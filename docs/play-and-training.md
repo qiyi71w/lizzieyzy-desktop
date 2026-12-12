@@ -786,26 +786,35 @@ available again.
     started on an empty board or a captured problem studies that original problem instead.
   - **Back to game record** from a study leaves without a question.
 - **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** bar's
-  **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
-  **Start** (开始抓取) minimizes the main window, takes one picture of the primary screen and shows it
-  full screen (dimmed): click the corner intersection (0,0), then the opposite corner of the first
-  square, then move until the blue grid covers the problem and click. Stones are read against
-  the board's own colour, measured in the middle of the marked grid's squares, so light or dark
-  wood, a dark theme and white or grey paper all work: a point is a stone when a ring round it
-  (clear of the lines and of the stone's centre, where move numbers, triangles and letters sit)
-  differs from the board by more than **Sensitivity** (灵敏度) allows and JPEG noise does not; a
-  white stone printed as an outline on paper is found by its round outline. The **Settings**
-  (参数设置) thresholds still bound what counts as dark or light. The problem becomes the
-  original problem of a **Tsumego analysis** session in **Edit**, in the board corner it came
-  from (on a square board as wide as the captured area's longer side when the board is smaller),
-  Black to play; a running session takes it as its new problem, asking first when its original
-  problem is unsaved. Escape or a zero first square cancels and the instructions return. Java ran
-  a separate Java helper and re-captured the live screen while the pointer moved; here the picture
-  is taken once by the
-  client itself: GDI on Windows, Core Graphics on macOS (needs System
-  Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
-  `GetImage` on X11 and the desktop portal's screenshot on Wayland (the desktop may ask for
-  permission). Only the primary screen is used, as in Java.
+  **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program. **Analyze** >
+  **Capture tsumego** shows the instructions first; **Start** (开始抓取) or Shift+T there, and
+  Shift+T on the workbench, start the capture straight away. It is refused before the screen is
+  taken, with the same reason as **Tsumego frame**, during a game, an engine match, **AI Coach**,
+  **Whole-game deep analysis** or on a Gomoku record.
+  - **Hide the main window before capturing** (抓取前隐藏主窗口), in the instructions window and in
+    its **Settings** (参数设置), hides the main window first so the problem under it is taken; it
+    comes back when the capture ends. Until switched, it is on with one display and off with
+    several. The capture waits until the window has actually gone (two seconds at most, then it goes
+    ahead), and takes the screen at once when it is not hidden.
+  - Each display is taken and frozen: each gets a full-screen window showing its own picture at
+    its own size (a picture pixel is a physical pixel of that display, at any display scale),
+    dimmed, and the one under the pointer has the focus. The problem is marked there as in **Align
+    board grid** (标定棋盘) below, on whichever display shows it: found automatically when the
+    display shows a regular grid, otherwise by three clicks, then adjusted by the corner squares,
+    with the magnifier, **Sensitivity** (灵敏度) and right-click a step back. The bar and the step's
+    guide float at the top of the screen and move to the other edge while the grid or the pointer
+    is under them and that edge is clear; clicks pass through the guide to the picture.
+  - Enter or **Import problem** (导入题面) on any display, Escape or **Cancel** (取消), or closing
+    any of the windows ends the capture on every display, brings the main window back with the
+    focus and leaves the instructions closed. Imported stones become the original problem of a
+    **Tsumego analysis** session in **Edit** exactly as for a picture file below, and a running
+    session keeps the record it set aside first.
+  - The client takes the pictures itself: GDI on Windows, Core Graphics on macOS (needs System
+    Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
+    `GetImage` for each display on X11. On Wayland the desktop portal's screenshot (the desktop
+    may ask for permission) gives one picture of the whole desktop, shown in one full-screen
+    window and fitted like a picture file. Java used only the primary screen and re-captured the
+    live screen while the pointer moved.
 - <a id="tsumego-pictures"></a>**Open tsumego picture** (打开图片; **Analyze**, the **Tsumego
   analysis** bar, function search) reads a problem from a PNG, JPEG, WebP or BMP file picked in
   the system's file dialog; **Paste tsumego picture** (粘贴图片识图; the same places) reads the

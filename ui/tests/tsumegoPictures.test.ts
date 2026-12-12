@@ -1,8 +1,9 @@
 // A problem picture's way in (ui/src/tsumego/calibration): the calibration of its grid (the grid
-// found in it, the three points, right click back a step, the corners dragged), what Ctrl+V /
-// Cmd+V and 粘贴图片识图 read from the clipboard (fixtures here, not the system clipboard), the
-// words for a refused picture, 抓取死活题 参数设置's ranges and defaults, and the words in every
-// language. Run with `npm test`.
+// found in it, the three points, right click back a step, the corners dragged), where a screen
+// capture's picture and the floating bar lie on its overlay, what Ctrl+V / Cmd+V and 粘贴图片识图
+// read from the clipboard (fixtures here, not the system clipboard), the words for a refused
+// picture, 抓取死活题 参数设置's ranges and defaults, and the words in every language (抓取前隐藏主窗口
+// among them). Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CalibrationGrid, TsumegoSessionView } from "../src/contract/generated.ts";
@@ -12,10 +13,13 @@ import {
   backCalibration,
   clickCalibration,
   cornerAt,
+  dockEdge,
   dragCorner,
   gridCorners,
+  screenFit,
   startCalibration,
   stepGuide,
+  type Box,
   type CalibrationState,
   type Pixel,
 } from "../src/tsumego/calibration/model.ts";
@@ -187,12 +191,36 @@ test("抓取死活题 参数设置 takes whole numbers in each range, names the 
   );
 });
 
+test("a screen capture's picture fills its overlay: a CSS pixel is the display's scale of picture pixels", () => {
+  // A 150 % display: 2880 × 1620 physical pixels under a 1920 × 1080 overlay.
+  const fit = screenFit({ width: 1920, height: 1080 }, { width: 2880, height: 1620 });
+  assert.deepEqual(fit, { scale: 2 / 3, x: 0, y: 0 });
+  const toPicture = ([x, y]: Pixel): Pixel => [(x - fit.x) / fit.scale, (y - fit.y) / fit.scale];
+  assert.deepEqual(toPicture([960, 540]), [1440, 810]);
+  assert.deepEqual(toPicture([1920, 1080]), [2880, 1620]);
+  // At 100 % a CSS pixel is a picture pixel.
+  assert.deepEqual(screenFit({ width: 2560, height: 1440 }, { width: 2560, height: 1440 }), { scale: 1, x: 0, y: 0 });
+  // A picture of another shape stays whole, centred.
+  assert.deepEqual(screenFit({ width: 1000, height: 1000 }, { width: 2000, height: 1000 }), { scale: 0.5, x: 0, y: 250 });
+});
+
+test("the bar floating over a screen capture moves away from the pointer and the grid, and stays when both edges are busy", () => {
+  const zones: Record<"top" | "bottom", Box> = { top: { x: 600, y: -12, w: 720, h: 120 }, bottom: { x: 600, y: 972, w: 720, h: 120 } };
+  assert.equal(dockEdge("top", zones, [100, 50], null), "top", "the pointer elsewhere");
+  assert.equal(dockEdge("top", zones, [900, 50], null), "bottom", "the pointer under the bar");
+  assert.equal(dockEdge("bottom", zones, [900, 50], null), "bottom", "it does not come back while the pointer is there");
+  const grid: Box = { x: 700, y: 900, w: 300, h: 150 };
+  assert.equal(dockEdge("bottom", zones, null, grid), "top", "the grid under the bar");
+  assert.equal(dockEdge("top", zones, [900, 50], grid), "top", "both edges busy: it stays");
+  assert.equal(dockEdge("top", zones, null, { x: 100, y: 0, w: 400, h: 400 }), "top", "a grid beside it");
+});
+
 const PRODUCT_KEYS = [
   "calibTitle", "calibSummary", "calibSensitivity", "calibSensitivityTip", "calibRestart", "calibDone",
   "calibStepCorner", "calibStepDiagonal", "calibStepExtent", "calibAdjustFound", "calibAdjust", "calibKeysFirst", "calibKeys",
   "tsumegoPictureEmpty", "tsumegoPictureUnsupported", "tsumegoPictureTooLarge", "tsumegoPictureTooManyPixels",
   "tsumegoPictureCorrupt", "tsumegoPictureNoClipboard", "tsumegoClipboardUnreadable", "tsumegoPictureFailed", "tsumegoDiscardOnPicture",
-  "tsumegoDiscardAndImport", "captureRange", "captureRestoreDefaults",
+  "tsumegoDiscardAndImport", "captureRange", "captureRestoreDefaults", "captureHideMain", "captureHideMainTip",
 ];
 
 test("every word of the problem pictures is written in all six languages, with the same placeholders", () => {

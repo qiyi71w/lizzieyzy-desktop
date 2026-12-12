@@ -1,6 +1,7 @@
 // The words of a problem picture's way in, in every interface language: the calibration layer
 // (its bar, the step guides on the picture), why a picture was refused, the question before an
-// imported problem replaces unsaved 原题面, and 抓取死活题 参数设置's range check and 恢复默认.
+// imported problem replaces unsaved 原题面, 抓取死活题 参数设置's range check and 恢复默认, and
+// 抓取前隐藏主窗口.
 import { registerProduct } from "../../i18n/index.ts";
 
 registerProduct({
@@ -30,6 +31,8 @@ registerProduct({
     tsumegoDiscardAndImport: "放弃题面并导入",
     captureRange: "「{0}」须为 {1} 到 {2} 之间的整数。",
     captureRestoreDefaults: "恢复默认",
+    captureHideMain: "抓取前隐藏主窗口",
+    captureHideMainTip: "抓完会自动恢复。只有一块屏幕时默认开启，有多块屏幕时默认关闭。",
   },
   ZhTw: {
     calibTitle: "標定棋盤",
@@ -57,6 +60,8 @@ registerProduct({
     tsumegoDiscardAndImport: "放棄題面並匯入",
     captureRange: "「{0}」須為 {1} 到 {2} 之間的整數。",
     captureRestoreDefaults: "恢復預設",
+    captureHideMain: "抓取前隱藏主視窗",
+    captureHideMainTip: "抓完會自動恢復。只有一個螢幕時預設開啟，有多個螢幕時預設關閉。",
   },
   EnUs: {
     calibTitle: "Align board grid",
@@ -84,6 +89,8 @@ registerProduct({
     tsumegoDiscardAndImport: "Discard problem and import",
     captureRange: "{0} must be a whole number from {1} to {2}.",
     captureRestoreDefaults: "Restore defaults",
+    captureHideMain: "Hide the main window before capturing",
+    captureHideMainTip: "It comes back when the capture ends. On by default with one display, off with several.",
   },
   JaJp: {
     calibTitle: "盤面の位置合わせ",
@@ -111,6 +118,8 @@ registerProduct({
     tsumegoDiscardAndImport: "問題図を破棄して取り込む",
     captureRange: "「{0}」は {1} から {2} までの整数で入力してください。",
     captureRestoreDefaults: "既定に戻す",
+    captureHideMain: "キャプチャー前にメインウィンドウを隠す",
+    captureHideMainTip: "キャプチャーが終わると元に戻ります。ディスプレイが 1 台なら既定でオン、複数台ならオフです。",
   },
   KoKr: {
     calibTitle: "바둑판 격자 맞추기",
@@ -138,6 +147,8 @@ registerProduct({
     tsumegoDiscardAndImport: "문제를 버리고 가져오기",
     captureRange: "'{0}'은(는) {1}에서 {2} 사이의 정수여야 합니다.",
     captureRestoreDefaults: "기본값으로",
+    captureHideMain: "캡처 전에 메인 창 숨기기",
+    captureHideMainTip: "캡처가 끝나면 다시 나타납니다. 디스플레이가 하나면 기본으로 켜지고, 여러 개면 꺼집니다.",
   },
   ThTh: {
     calibTitle: "จัดตารางให้ตรงกระดาน",
@@ -165,5 +176,7 @@ registerProduct({
     tsumegoDiscardAndImport: "ทิ้งโจทย์และนำเข้า",
     captureRange: "\"{0}\" ต้องเป็นจำนวนเต็มตั้งแต่ {1} ถึง {2}",
     captureRestoreDefaults: "คืนค่าเริ่มต้น",
+    captureHideMain: "ซ่อนหน้าต่างหลักก่อนจับภาพ",
+    captureHideMainTip: "จะกลับมาแสดงเมื่อจับภาพเสร็จ ค่าเริ่มต้นเปิดเมื่อมีหน้าจอเดียว และปิดเมื่อมีหลายหน้าจอ",
   },
 });

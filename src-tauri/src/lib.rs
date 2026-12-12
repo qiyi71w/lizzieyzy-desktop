@@ -1787,6 +1787,10 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().set_capture_settings(settings)?;
             Ok(changed(&app, &shared, done))
         }
+        Command::SetCaptureHideMainWindow { hide } => {
+            let done = shared.workbench.lock().unwrap().set_capture_hide_main_window(hide)?;
+            Ok(changed(&app, &shared, done))
+        }
         Command::SetTsumegoButtonShown { shown } => {
             let done = shared.workbench.lock().unwrap().set_tsumego_button_shown(shown)?;
             Ok(changed(&app, &shared, done))
@@ -2978,8 +2982,8 @@ pub fn run() {
                 }
                 let _ = app.emit_to("main", HAWKEYE_CLOSED_EVENT, ());
             }
-            // 抓取死活题's overlay closed by the window manager: the capture is cancelled.
-            WindowEvent::CloseRequested { .. } if window.label() == tsumego_capture::WINDOW => {
+            // 抓取死活题's overlay closed by the window manager: the whole capture is cancelled.
+            WindowEvent::CloseRequested { .. } if window.label().starts_with(tsumego_capture::WINDOW_PREFIX) => {
                 tsumego_capture::overlay_closing(window.app_handle());
             }
             // 批量分析进度表's own close box closes only it (AnalysisTable's JFrame does not exit).
@@ -3204,11 +3208,13 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         big_winrate::toggle_big_winrate,
         on_top::set_window_on_top,
         tsumego_capture::start_tsumego_capture,
+        tsumego_capture::tsumego_capture_overlay,
         tsumego_capture::tsumego_capture_picture,
         tsumego_capture::tsumego_capture_preview,
-        tsumego_capture::tsumego_capture_spacing,
+        tsumego_capture::tsumego_capture_problem,
         tsumego_capture::tsumego_capture_finish,
         tsumego_capture::tsumego_capture_cancel,
+        tsumego_capture::tsumego_capture_hide_main,
         tsumego_image::tsumego_image_open,
         tsumego_image::tsumego_image_paste,
         tsumego_image::tsumego_image_picture,
@@ -3293,11 +3299,13 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         big_winrate::toggle_big_winrate,
         on_top::set_window_on_top,
         tsumego_capture::start_tsumego_capture,
+        tsumego_capture::tsumego_capture_overlay,
         tsumego_capture::tsumego_capture_picture,
         tsumego_capture::tsumego_capture_preview,
-        tsumego_capture::tsumego_capture_spacing,
+        tsumego_capture::tsumego_capture_problem,
         tsumego_capture::tsumego_capture_finish,
         tsumego_capture::tsumego_capture_cancel,
+        tsumego_capture::tsumego_capture_hide_main,
         tsumego_image::tsumego_image_open,
         tsumego_image::tsumego_image_paste,
         tsumego_image::tsumego_image_picture,

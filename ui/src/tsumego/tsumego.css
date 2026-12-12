@@ -9,7 +9,8 @@
   outline: none;
 }
 
-/* 抓取死活题 at (20, 20): each step's text beside its picture; 参数设置, the tip and 开始抓取 below. */
+/* 抓取死活题 at (20, 20): each step's text beside its picture, 抓取前隐藏主窗口 under them; 参数设置,
+   the tip and 开始抓取 below. */
 .capture-frame {
   left: 20px;
   top: 20px;
@@ -27,8 +28,21 @@
   display: block;
   border-radius: var(--ds-radius-s);
 }
+/* The check box with its name, the note under the name; the steps set the window's width and these
+   wrap in it. */
+.capture-hide {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  width: 0;
+  min-width: 100%;
+  margin-top: 16px;
+}
+.capture-hide .engine-hint {
+  padding-left: 19px;
+}
 
-/* 参数设置: five numbers. */
+/* 参数设置: five numbers, 灵敏度 and 抓取前隐藏主窗口. */
 .capture-settings {
   width: min(480px, 92vw);
 }

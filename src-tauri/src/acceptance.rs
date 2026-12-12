@@ -7,7 +7,10 @@
 //!   answered `{"result": {"type": "Unchanged"}, "other_record": true}`.
 //! - `{"query": "view"}` → `{"view": <WorkbenchView>}` (full view).
 //! - `{"query": "ui"}` → `{"ui": <object>}`: the page's own report of focus, title, dialogs and
-//!   visible text, collected through the `acceptance-probe` event.
+//!   visible text, collected through the `acceptance-probe` event. With `"window": <label>` only
+//!   that window reports, through the `acceptance-window-probe` event (抓取死活题's overlays).
+//! - `{"query": "windows"}` → `{"windows": [{label, visible, focused, position, size}]}`: every
+//!   open webview window, placed in physical pixels.
 //! - `{"fault": "float_hide" | "layout_place", "enabled": <bool>}` → the same object: while
 //!   enabled, hiding the 棋盘同步工具 float board fails as a native hide error would, or placing
 //!   the windows of a layout that restores them fails as a refused native placement would.
@@ -18,6 +21,9 @@
 //!   enabled, the window `window` (the main one when left out; `independent-main` for 浮动主棋盘)
 //!   keeps what it is handed, views or scenes, and takes them in order once disabled, as a page
 //!   slower than the core would (the window is told through the `acceptance-view-hold` event).
+//! - `{"fault": "displays", "displays": [{x, y, width, height, scale}] | null}` → the same object:
+//!   抓取死活题 takes these displays (physical pixels) for the system's, its overlays placed on
+//!   them instead of made full screen, until `null` clears them.
 //!
 //! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every board synchronization line in and out
 //! (and each launch, stop, end and exit) is appended to it as
@@ -114,6 +120,7 @@ struct Request {
     fault: Option<String>,
     enabled: Option<bool>,
     window: Option<String>,
+    displays: Option<Vec<crate::screen::Display>>,
 }
 
 #[tauri::command]
@@ -151,16 +158,41 @@ fn handle(app: &AppHandle, line: &str) -> Value {
         let _ = app.emit_to(window, "acceptance-view-hold", enabled);
         return json!({ "fault": fault, "enabled": enabled, "window": window });
     }
+    if req.fault.as_deref() == Some("displays") {
+        let displays = req.displays;
+        let shown = json!({ "fault": "displays", "displays": displays.as_ref().map(|d| d.len()) });
+        crate::tsumego_capture::stand_in_displays(displays);
+        return shown;
+    }
     match req.query.as_deref() {
         Some("view") => json!({ "view": shared.workbench.lock().unwrap().inspect() }),
         Some("ui") => {
             let (tx, rx) = mpsc::channel();
             *UI_REPLY.lock().unwrap() = Some(tx);
-            let _ = app.emit("acceptance-probe", ());
+            let _ = match req.window.as_deref() {
+                Some(window) => app.emit_to(window, "acceptance-window-probe", ()),
+                None => app.emit("acceptance-probe", ()),
+            };
             match rx.recv_timeout(Duration::from_secs(5)) {
                 Ok(report) => json!({ "ui": report }),
                 Err(_) => json!({ "error": { "kind": "Unavailable", "message": "no UI report" } }),
             }
+        }
+        Some("windows") => {
+            let windows: Vec<Value> = app
+                .webview_windows()
+                .into_iter()
+                .map(|(label, w)| {
+                    json!({
+                        "label": label,
+                        "visible": w.is_visible().ok(),
+                        "focused": w.is_focused().ok(),
+                        "position": w.outer_position().ok().map(|p| [p.x, p.y]),
+                        "size": w.inner_size().ok().map(|s| [s.width, s.height]),
+                    })
+                })
+                .collect();
+            json!({ "windows": windows })
         }
         _ => json!({ "error": { "kind": "InvalidArgument", "message": "expected command or query" } }),
     }

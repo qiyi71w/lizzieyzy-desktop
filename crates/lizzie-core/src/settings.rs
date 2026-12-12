@@ -692,6 +692,9 @@ pub struct TsumegoSettings {
     pub capture: CaptureSettings,
     /// 自定义工具栏 > 死活: the 死活 button on the top toolbar (`show-tsume-go-menu`, on).
     pub show_button: bool,
+    /// 抓取前隐藏主窗口: `None` until the user chooses, then the choice
+    /// ([`TsumegoSettings::hides_main_window`]).
+    pub hide_main_window: Option<bool>,
 }
 
 impl Default for TsumegoSettings {
@@ -700,7 +703,17 @@ impl Default for TsumegoSettings {
             frame: TsumegoFrameSettings::default(),
             capture: CaptureSettings::default(),
             show_button: true,
+            hide_main_window: None,
         }
+    }
+}
+
+impl TsumegoSettings {
+    /// Whether 抓取死活题 hides the main window before the screen is captured, with `displays`
+    /// displays: as the user chose, else with one display (the window would cover the problem)
+    /// and not with several (the problem is usually on another display).
+    pub fn hides_main_window(&self, displays: usize) -> bool {
+        self.hide_main_window.unwrap_or(displays <= 1)
     }
 }
 

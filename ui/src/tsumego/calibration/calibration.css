@@ -1,10 +1,11 @@
 /* The calibration of a board picture (view.ts): the whole window, a bar in the toolbar's grammar on
-   top and the picture on the workbench's ground under it.
+   top and the picture on the workbench's ground under it; over a screen capture the picture fills
+   the window and the bar floats.
 
    The marks are drawn over a picture, not over the program's surfaces, so they keep 抓取死活题's
-   colours in every theme (capture.css): the grid in its area blue, the pointer's crosshair green,
-   the stones read as black in yellow and as white in magenta, outlined so they show on any
-   picture. view.ts reads them. */
+   colours in every theme: the grid in its area blue, the pointer's crosshair green, the stones
+   read as black in yellow and as white in magenta, outlined so they show on any picture, and over
+   a frozen screen Java's faint dimming. view.ts reads them. */
 :root,
 [data-theme] {
   --calib-grid: rgba(0, 0, 200, 0.784);
@@ -13,6 +14,7 @@
   --calib-white: rgb(255, 0, 255);
   --calib-handle: #ffffff;
   --calib-ink: rgba(0, 0, 0, 0.55);
+  --calib-dim: rgba(0, 0, 0, 0.098); /* Color(0, 0, 0, 25) */
 }
 
 .calib {
@@ -44,9 +46,17 @@
   white-space: nowrap;
 }
 .calib-summary {
+  display: inline-grid;
   color: var(--ds-text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* The text over the room it keeps (view.ts). */
+.calib-summary > * {
+  grid-area: 1 / 1;
+}
+.calib-summary > [aria-hidden] {
+  visibility: hidden;
 }
 .calib-actions {
   display: flex;
@@ -119,4 +129,43 @@
 }
 .calib-lens[hidden] {
   display: none;
+}
+
+/* A screen capture (calib-screen): the bar and the step's guide float together over the frozen
+   picture (the dock), centred at the top or, when the work comes under them, at the bottom with
+   the bar at the edge. Only the bar takes the pointer: around it and through the guide it reaches
+   the picture, wherever the dock has to stay. */
+.calib-dock {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+.calib-dock > .calib-bar {
+  pointer-events: auto;
+  cursor: default;
+}
+.calib-dock[data-edge="bottom"] {
+  top: auto;
+  bottom: 12px;
+  flex-direction: column-reverse;
+}
+.calib-dock input {
+  user-select: text;
+}
+.calib-screen .calib-bar {
+  border-bottom: none;
+  border-radius: var(--ds-radius-l);
+  box-shadow: var(--ds-shadow-pop);
+}
+.calib-screen .calib-guide {
+  position: static;
+  translate: none;
 }

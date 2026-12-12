@@ -1445,6 +1445,15 @@ impl Workbench {
         Ok(true)
     }
 
+    /// 抓取前隐藏主窗口 (`None`: as the displays suggest).
+    pub fn set_capture_hide_main_window(&mut self, hide: Option<bool>) -> Result<bool, ApiError> {
+        if self.config.tsumego.hide_main_window == hide {
+            return Ok(false);
+        }
+        self.commit_config(|c| c.tsumego.hide_main_window = hide)?;
+        Ok(true)
+    }
+
     /// 抓取死活题's thresholds, for the platform capture.
     pub fn capture_settings(&self) -> CaptureSettings {
         self.config.tsumego.capture

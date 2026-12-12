@@ -12,20 +12,14 @@ import { message } from "../dialogs";
 import { errorText } from "../errorText";
 import { product, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
-import { calibrate, type PictureSource } from "./calibration/view";
+import { calibrate, rgbaPicture, type PictureSource } from "./calibration/view";
 import { editingPaste, readClipboard, rejectionMessage, tooLarge, type ClipboardContent } from "./calibration/source";
 import { confirmDiscardProblem } from "./confirm";
 import "./calibration/text";
 
 /** The held picture, as the calibration layer reads it. */
 const heldPicture: PictureSource = {
-  async picture() {
-    const bytes = await invoke<ArrayBuffer>("tsumego_image_picture");
-    const header = new DataView(bytes, 0, 8);
-    const width = header.getUint32(0, true);
-    const height = header.getUint32(4, true);
-    return createImageBitmap(new ImageData(new Uint8ClampedArray(bytes, 8, width * height * 4), width, height));
-  },
+  picture: async () => rgbaPicture(await invoke<ArrayBuffer>("tsumego_image_picture")),
   preview: (grid: CalibrationGrid, settings: CaptureSettings) => invoke<number[] | null>("tsumego_image_preview", { grid, settings }),
   problem: (grid: CalibrationGrid, direction: number, settings: CaptureSettings) =>
     invoke<CapturedProblem>("tsumego_image_problem", { grid, direction, settings }),
@@ -84,7 +78,7 @@ async function calibrateLoaded(loaded: PictureLoad, record: number | null): Prom
     if (!go || !saved) return;
     let result;
     try {
-      result = await calibrate(heldPicture, loaded.detected, saved);
+      result = await calibrate(heldPicture, loaded.detected, saved, { notify: messageNoModal });
     } catch (e) {
       // The held picture could not be shown: said, and the problem stays as it was.
       await failed(e);

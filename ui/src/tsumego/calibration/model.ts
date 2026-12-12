@@ -3,7 +3,8 @@
 // the core found in the picture, or from the improved three-point marking (the corner point, the
 // next point along the diagonal, the far corner), and ends in 调整 (adjust), where the four corners
 // of the grid are dragged until its lines lie on the board's. A right click goes back one step.
-// Pure geometry in picture pixels: no DOM, no Tauri, so the tests run it as it is.
+// Pure geometry in picture pixels (and, for where the picture and the bar lie on the screen, CSS
+// pixels): no DOM, no Tauri, so the tests run it as it is.
 import type { CalibrationGrid, DetectedGrid } from "../../contract/generated.ts";
 
 export type Pixel = [number, number];
@@ -180,4 +181,42 @@ export function stoneCounts(stones: readonly number[]): { black: number; white: 
     else if (s === 2) white++;
   }
   return { black, white };
+}
+
+/** A rectangle in CSS pixels. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Picture pixel to CSS pixel of the stage: `stage = offset + picture * scale`. */
+export interface Fit {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+/** A screen capture's picture on its overlay: the display's own picture fills the overlay, so a
+ *  picture pixel is a physical pixel of the display and a CSS pixel is the display's scale of
+ *  them (at 150 %, 2880 picture pixels across a 1920-pixel-wide overlay). Kept whole and centred
+ *  should the two disagree. */
+export function screenFit(stage: { width: number; height: number }, picture: { width: number; height: number }): Fit {
+  const scale = Math.min(stage.width / picture.width, stage.height / picture.height);
+  return { scale, x: (stage.width - picture.width * scale) / 2, y: (stage.height - picture.height * scale) / 2 };
+}
+
+export type Edge = "top" | "bottom";
+
+/** The edge of a screen picture the floating bar sits at: it keeps `edge` until the pointer or
+ *  the grid comes under it there (`zones`: where it sits at each edge, with room round it), then
+ *  moves to the other edge if that one is clear. */
+export function dockEdge(edge: Edge, zones: Record<Edge, Box>, pointer: Pixel | null, grid: Box | null): Edge {
+  const inside = (p: Pixel, z: Box) => p[0] >= z.x && p[0] <= z.x + z.w && p[1] >= z.y && p[1] <= z.y + z.h;
+  const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const busy = (z: Box) => (pointer !== null && inside(pointer, z)) || (grid !== null && overlaps(grid, z));
+  if (!busy(zones[edge])) return edge;
+  const other: Edge = edge === "top" ? "bottom" : "top";
+  return busy(zones[other]) ? edge : other;
 }

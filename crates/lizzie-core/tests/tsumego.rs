@@ -1,16 +1,16 @@
 //! 死活围墙 and 抓取死活题: modern pure-function frame invariants (contour-based automatic
 //! attacker detection, structured empty/all-edges/invalid-wall outcomes, 4-direction & non-square
 //! symmetry, flexible 4-corner/edge ko-threat placement, frame komi & allow-box coordinates),
-//! settings backward compatibility, screen recognition against synthetic pictures, and workbench
-//! 死活分析 session commands through the public `Workbench::tsumego` operation.
+//! settings backward compatibility, 抓取前隐藏主窗口, and workbench 死活分析 session commands
+//! through the public `Workbench::tsumego` operation.
 
 use lizzie_core::api::{CommandResult, TsumegoCommand, TsumegoEnterOutcome, TsumegoFrameFailure, TsumegoPhase};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
 use lizzie_core::record::{BoardSize, GameRecord, Point, RecordFormat, Stone, ROOT};
-use lizzie_core::settings::{CaptureSettings, Storage, TsumegoFrameSettings, TsumegoSettings};
-use lizzie_core::tsumego::capture::{self, CapturedProblem, Picture, Selection};
+use lizzie_core::settings::{Storage, TsumegoFrameSettings, TsumegoSettings};
+use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::tsumego::{
     build_frame, max_wall_distance, Frame, FrameOptions, FrameOutcome, TsumegoAttacker, TsumegoKoThreat, TsumegoToPlay,
     MAX_FRAME_KOMI, MIN_WALL_DISTANCE,
@@ -912,97 +912,39 @@ fn tsumego_frame_settings_load_legacy_without_allow_box_only_and_round_trip() {
     assert_eq!(decoded, modern);
 }
 
-// ---------------------------------------------------------------------------- capture
-
-const WOOD: [u8; 3] = [220, 179, 92];
-
-/// A picture of wood with stones drawn as discs of radius 8 at grid points.
-struct Canvas {
-    w: u32,
-    h: u32,
-    rgba: Vec<u8>,
-}
-
-impl Canvas {
-    fn new(w: u32, h: u32) -> Canvas {
-        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-        for _ in 0..w * h {
-            rgba.extend_from_slice(&[WOOD[0], WOOD[1], WOOD[2], 255]);
-        }
-        Canvas { w, h, rgba }
-    }
-
-    fn set(&mut self, x: i32, y: i32, c: [u8; 3]) {
-        if x >= 0 && y >= 0 && (x as u32) < self.w && (y as u32) < self.h {
-            let i = ((y as u32 * self.w + x as u32) * 4) as usize;
-            self.rgba[i..i + 3].copy_from_slice(&c);
-        }
-    }
-
-    fn disc(&mut self, cx: i32, cy: i32, c: [u8; 3]) {
-        for y in cy - 8..=cy + 8 {
-            for x in cx - 8..=cx + 8 {
-                if (x - cx).pow(2) + (y - cy).pow(2) <= 64 {
-                    self.set(x, y, c);
-                }
-            }
-        }
-    }
-
-    fn picture(&self) -> Picture<'_> {
-        Picture {
-            width: self.w,
-            height: self.h,
-            rgba: &self.rgba,
-        }
-    }
-}
+// ---------------------------------------------------------------------------- 抓取前隐藏主窗口
 
 #[test]
-fn step_two_gives_the_spacing_and_the_corner_or_cancels_on_a_zero_spacing() {
-    assert_eq!(capture::spacing((20, 20), (40, 41)), Some((20, 21)));
-    assert_eq!(capture::spacing((20, 20), (20, 40)), None);
-    assert_eq!(capture::spacing((20, 20), (40, 20)), None);
-    assert_eq!(capture::direction((20, 20), (40, 40)), 1);
-    assert_eq!(capture::direction((20, 20), (0, 40)), 2);
-    assert_eq!(capture::direction((20, 20), (40, 0)), 3);
-    assert_eq!(capture::direction((20, 20), (0, 0)), 4);
-}
+fn hiding_the_main_window_follows_the_displays_until_chosen_and_the_choice_is_kept() {
+    // Settings saved before the option existed load with no choice made.
+    let legacy: TsumegoSettings =
+        serde_json::from_str(r#"{"showButton": false, "capture": {"blackOffset": 100}}"#).expect("legacy group loads");
+    assert_eq!(legacy.hide_main_window, None);
+    // No choice: hidden with one display, left in view with several.
+    assert!(legacy.hides_main_window(1));
+    assert!(!legacy.hides_main_window(2));
+    assert!(!legacy.hides_main_window(3));
 
-#[test]
-fn the_marked_area_fits_whole_squares_and_needs_half_a_square() {
-    // 83 px at about 20 px a square is four squares of 20.75.
-    let s = Selection::new((20, 20), (20, 20), (103, 60)).unwrap();
-    assert_eq!((s.board_width(), s.board_height()), (5, 3));
-    assert!(Selection::new((20, 20), (20, 20), (29, 60)).is_none());
-    assert!(Selection::new((20, 20), (20, 20), (20, 60)).is_none());
-}
-
-#[test]
-fn the_marked_area_reads_the_stones_at_its_intersections() {
-    let mut c = Canvas::new(200, 120);
-    // Grid origin (20,20), spacing 20: 5 x 3 intersections.
-    c.disc(40, 20, [20, 20, 20]); // (1,0) black
-    c.disc(60, 40, [250, 250, 250]); // (2,1) white disc on wood
-    let s = Selection::new((20, 20), (20, 20), (100, 60)).unwrap();
-    let settings = CaptureSettings::default();
-    #[rustfmt::skip]
-    let expected = vec![
-        0, 1, 0, 0, 0,
-        0, 0, 2, 0, 0,
-        0, 0, 0, 0, 0,
-    ];
-    assert_eq!(s.recognize(&c.picture(), &settings), expected);
-    let problem = s.problem(capture::direction((20, 20), (40, 40)), &c.picture(), &settings);
-    assert_eq!(
-        problem,
-        CapturedProblem {
-            direction: 1,
-            width: 5,
-            height: 3,
-            stones: expected
-        }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = opened(tmp.path(), "(;SZ[19])");
+    assert!(wb.set_capture_hide_main_window(Some(false)).unwrap());
+    assert!(
+        !wb.set_capture_hide_main_window(Some(false)).unwrap(),
+        "the same choice changes nothing"
     );
+    // A choice holds whatever the displays, and after a restart.
+    let mut wb = opened(tmp.path(), "(;SZ[19])");
+    assert_eq!(wb.config().tsumego.hide_main_window, Some(false));
+    assert!(!wb.config().tsumego.hides_main_window(1));
+    assert!(wb.set_capture_hide_main_window(Some(true)).unwrap());
+    let mut wb = opened(tmp.path(), "(;SZ[19])");
+    assert!(wb.config().tsumego.hides_main_window(3));
+    // 恢复默认: the displays decide again.
+    assert!(wb.set_capture_hide_main_window(None).unwrap());
+    let wb = opened(tmp.path(), "(;SZ[19])");
+    assert_eq!(wb.config().tsumego.hide_main_window, None);
+    assert!(wb.config().tsumego.hides_main_window(1));
+    assert!(!wb.config().tsumego.hides_main_window(2));
 }
 
 // ---------------------------------------------------------------------------- workbench

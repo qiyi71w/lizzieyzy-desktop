@@ -1,12 +1,13 @@
 // 抓取死活题's instructions (CaptureTsumeGoFrame.java) and its 参数设置 (CaptureTsumeGoSettings.java),
-// and LizzieFrame.startCaptureTsumeGo. Rust owns the saved settings and reads the captured problem,
-// which goes into 死活分析's 编题态 (commands.ts); these windows hold only their drafts.
+// both with this product's 抓取前隐藏主窗口, and LizzieFrame.startCaptureTsumeGo. Rust owns the
+// saved settings and reads the captured problem, which goes into 死活分析's 编题态 (commands.ts);
+// these windows hold only their drafts.
 import { invoke } from "@tauri-apps/api/core";
 import { run, shownRecord, state } from "../app";
 import { errorText } from "../errorText";
 import { closeBox, formPanel, message } from "../dialogs";
 import { parseJavaInt } from "../display/dialogs";
-import { button, footer, primaryButton, row } from "../engine/controls";
+import { button, checkbox, footer, primaryButton, row, switchRow } from "../engine/controls";
 import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
@@ -113,14 +114,25 @@ function windowBox(title: string, cls: string, close: () => void): { box: HTMLDi
 
 let captureWindow: HTMLElement | null = null;
 
+/** 抓取前隐藏主窗口 in the open instructions window. */
+let frameHide: HTMLInputElement | null = null;
+
 function closeCaptureFrame(): void {
   captureWindow?.remove();
   captureWindow = null;
+  frameHide = null;
+}
+
+/** 抓取前隐藏主窗口 as a capture would take it now, and as it is while the user has not chosen
+ *  (one display: on; several: off). */
+function hideMainWindow(): Promise<{ hide: boolean; by_default: boolean }> {
+  return invoke("tsumego_capture_hide_main");
 }
 
 /** LizzieFrame.openCaptureTsumego: the instructions window at (20, 20), always above the
- *  workbench; an open one is replaced. */
-export function openCaptureFrame(): void {
+ *  workbench; an open one is replaced. 抓取前隐藏主窗口 under the steps is saved when switched. */
+export async function openCaptureFrame(): Promise<void> {
+  const hidden = await hideMainWindow();
   closeCaptureFrame();
   const { box, body } = windowBox(t("CaptureTsumeGoFrame.title"), "capture-frame", closeCaptureFrame);
   box.dataset.key = "capture.frame";
@@ -135,11 +147,20 @@ export function openCaptureFrame(): void {
     picture.alt = "";
     grid.append(text, picture);
   });
+  const hide = checkbox(product("captureHideMain"), hidden.hide);
+  hide.input.dataset.key = "capture.hideMain";
+  frameHide = hide.input;
+  const hint = el("div", "engine-hint", product("captureHideMainTip"));
+  hint.id = "capture-hide-main-tip";
+  hide.input.setAttribute("aria-describedby", hint.id);
+  hide.input.addEventListener("change", () => void run({ type: "SetCaptureHideMainWindow", hide: hide.input.checked }));
+  const hideRow = el("div", "capture-hide");
+  hideRow.append(hide.label, hint);
   const settings = button(t("CaptureTsumeGoFrame.btnSettings"), () => void openCaptureSettings());
   settings.dataset.key = "capture.settings";
   const start = primaryButton(t("CaptureTsumeGoFrame.btnStart"), () => void startCapture());
   start.dataset.key = "capture.start";
-  body.append(grid);
+  body.append(grid, hideRow);
   // 参数设置 and the tip leave the window open; 开始抓取 hides it.
   footer(body, { start: [settings, el("span", "engine-hint", t("CaptureTsumeGoFrame.lblTip"))], primary: start });
   box.addEventListener("keydown", (e) => {
@@ -157,13 +178,15 @@ export function openCaptureFrame(): void {
 /** A Java label as a row name: without its trailing colon. */
 const named = (text: string) => text.replace(/\s*[:：]\s*$/, "");
 
-/** 参数设置 over the instructions window: five IntDocument fields and 灵敏度 as one group of rows.
- *  确定 saves them all and closes when each is a whole number in its range; else it names the first
- *  that is not with its range and leaves the window open on that field. 恢复默认 puts the defaults
- *  in the fields, saved by 确定 like a typed value. */
+/** 参数设置 over the instructions window: five IntDocument fields, 灵敏度 and 抓取前隐藏主窗口 as one
+ *  group of rows. 确定 saves them all and closes when each number is a whole number in its range;
+ *  else it names the first that is not with its range and leaves the window open on that field.
+ *  恢复默认 puts the defaults in the fields, and gives 抓取前隐藏主窗口 back to the displays, saved
+ *  by 确定 like a typed value. */
 async function openCaptureSettings(): Promise<void> {
   const saved = state.view?.settings.tsumego.capture;
   if (!saved) return;
+  const hidden = await hideMainWindow();
   const body = el("div", "capture-settings");
   const names: Record<CaptureField, string> = {
     blackOffset: named(t("CaptureTsumeGoSettings.lblBlackOffset")),
@@ -178,6 +201,12 @@ async function openCaptureSettings(): Promise<void> {
     fields[field] = intField(saved[field], `capture.${field}`);
     row(body, names[field], field === "sensitivity" ? product("calibSensitivityTip") : "", fields[field]);
   }
+  const chosen = state.view?.settings.tsumego.hideMainWindow ?? null;
+  const hideMain = switchRow(body, product("captureHideMain"), product("captureHideMainTip"), hidden.hide).input;
+  hideMain.dataset.key = "capture.settingsHideMain";
+  /** Until switched, 抓取前隐藏主窗口 stays as chosen, or follows the displays when never chosen. */
+  let hideDraft: boolean | null = chosen;
+  hideMain.addEventListener("change", () => (hideDraft = hideMain.checked));
   const dialog = formPanel(t("CaptureTsumeGoSettings.title"), body);
   const confirm = primaryButton(t("CaptureTsumeGoSettings.btnConfirm"), async () => {
     const typed = Object.fromEntries(CAPTURE_FIELDS.map(({ field }) => [field, fields[field].value])) as Record<CaptureField, string>;
@@ -189,6 +218,11 @@ async function openCaptureSettings(): Promise<void> {
       return;
     }
     void run({ type: "SetCaptureSettings", settings: checked.settings });
+    if (hideDraft !== chosen) {
+      await run({ type: "SetCaptureHideMainWindow", hide: hideDraft });
+      // The instructions window under it shows the new choice.
+      if (frameHide) frameHide.checked = (await hideMainWindow()).hide;
+    }
     await dialog.close();
   });
   confirm.dataset.key = "capture.settingsConfirm";
@@ -196,6 +230,8 @@ async function openCaptureSettings(): Promise<void> {
   cancel.dataset.key = "capture.settingsCancel";
   const restore = button(product("captureRestoreDefaults"), () => {
     for (const { field } of CAPTURE_FIELDS) fields[field].value = String(CAPTURE_DEFAULTS[field]);
+    hideMain.checked = hidden.by_default;
+    hideDraft = null;
   });
   restore.dataset.key = "capture.settingsDefaults";
   footer(body, { start: [restore], primary: confirm, cancel });
@@ -210,18 +246,16 @@ export let captureRecord: number | null = null;
 /** The unsaved 原题面 agreed to be replaced when that capture started. */
 export let captureDiscard: TsumegoProblemTag | null = null;
 
-/** LizzieFrame.startCaptureTsumeGo: the instructions window hides and the full-screen overlay opens
- *  over a picture of the screen (Rust minimizes the main window first and restores it after). The
- *  captured problem replaces a running session's 原题面, so unsaved 原题面 is asked about first. */
+/** LizzieFrame.startCaptureTsumeGo: what would refuse 死活分析 refuses the capture before the screen
+ *  is frozen (run says why), and unsaved 原题面, which the captured problem replaces, is asked about.
+ *  Then the instructions window hides and the overlays open over pictures of the displays (Rust
+ *  hides the main window first when 抓取前隐藏主窗口 says so, and shows it again after). */
 export async function startCapture(): Promise<void> {
-  let discard: TsumegoProblemTag | null = null;
-  if (state.view?.tsumego?.problem_dirty) {
-    const go = await checkReplace(shownRecord(), "capture");
-    if (!go) return;
-    discard = go.discard;
-  }
-  captureRecord = shownRecord();
-  captureDiscard = discard;
+  const record = shownRecord();
+  const go = await checkReplace(record, "capture");
+  if (!go) return;
+  captureRecord = record;
+  captureDiscard = go.discard;
   closeCaptureFrame();
   if (document.documentElement.dataset.os === "mac" && !macHintShown) {
     macHintShown = true;

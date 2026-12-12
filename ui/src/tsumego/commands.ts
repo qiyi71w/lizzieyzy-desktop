@@ -42,7 +42,7 @@ async function enterLocalStudy(): Promise<void> {
 Object.assign(COMMANDS, {
   "game.tsumego": { run: () => void enterTsumego() },
   "game.local-study": { run: () => void enterLocalStudy() },
-  "menu.captureTsumeGo": { run: openCaptureFrame },
+  "menu.captureTsumeGo": { run: () => void openCaptureFrame() },
   "menu.openTsumegoImage": { run: () => void openProblemPicture() },
   "menu.pasteTsumegoImage": { run: () => void pasteProblemPicture() },
   // 自定义工具栏 > 死活 (show-tsume-go-menu).
@@ -78,12 +78,15 @@ registerViewHandler((view) => refreshTsumegoBar(view.tsumego));
 
 // CaptureTsumeGo.processStoneData: the captured stones become 原题面 in 编题态, ready to be checked
 // and corrected before the analysis (a session already running keeps the record it will restore).
-// With another record open by then the problem is dropped. A cancelled capture shows the
-// instructions again.
-void listen<CapturedProblem | null>("tsumego-capture-done", (e) => {
-  if (e.payload) void enterProblem(e.payload, captureRecord, captureDiscard, "capture");
+// With another record open by then the problem is dropped. 灵敏度 tuned on the screen is kept for
+// the next capture. A cancelled capture just ends: the instructions stay in 分析 > 抓取死活题.
+void listen<{ problem: CapturedProblem; sensitivity: number }>("tsumego-capture-done", (e) => {
+  const saved = state.view?.settings.tsumego.capture;
+  if (saved && e.payload.sensitivity !== saved.sensitivity) {
+    void run({ type: "SetCaptureSettings", settings: { ...saved, sensitivity: e.payload.sensitivity } });
+  }
+  void enterProblem(e.payload.problem, captureRecord, captureDiscard, "capture");
 });
-void listen("tsumego-capture-cancelled", () => openCaptureFrame());
 // A record file dropped on the window while 死活分析 runs opens like 打开棋谱 (Rust hands the drop
 // here), so leaving the session asks first when 原题面 is unsaved.
 void listen<string>("tsumego-dropped-record", (e) => void run({ type: "OpenRecord", path: e.payload, source: "Drop" }));

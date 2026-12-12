@@ -1,187 +1,674 @@
-//! 抓取死活题 (Java `LizzieFrame.startCaptureTsumeGo` and its helper process): the main window is
-//! minimized, the primary screen is captured, and a borderless full-screen window shows that
-//! picture (dimmed as Java's translucent overlay dims the desktop) for the three clicks. The
-//! overlay asks for the stones read in its marked area as the pointer moves; finishing reports the
-//! captured problem to the main window, which loads it like any edit and opens 死活题. Escape, a
-//! zero grid spacing or closing the overlay cancel: the main window comes back with the 抓取死活题
-//! instructions, as after Java's `esc`.
+//! 抓取死活题 (Java `LizzieFrame.startCaptureTsumeGo` and its helper process). Each display is
+//! captured once and covered by a borderless overlay that shows its picture, frozen, under the
+//! calibration layer of the problem pictures (`ui/src/tsumego/calibration`), so the problem can
+//! be marked on whichever display shows it. 抓取前隐藏主窗口 hides the main window first; the
+//! capture then waits only until the window has left the screen, at most [`HIDE_LIMIT`].
+//! Finishing the calibration on any overlay reports the problem to the main window, which enters
+//! it into 死活分析's 编题态.
+//! Finishing, Escape or closing any overlay ends the whole capture: every overlay goes and the
+//! main window comes back with the focus.
 //!
-//! Java took a fresh screen capture on every pointer move over a translucent window; here the
-//! picture is taken once, so the overlay itself is never part of what is read.
+//! A Wayland desktop lets no program read the screen or place a window on a given display: there
+//! the desktop portal's one picture of the whole desktop is calibrated in one overlay, fitted to it
+//! as an imported picture is.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lizzie_core::api::{ApiError, ErrorKind};
-use lizzie_core::tsumego::capture::{self, CapturePreview, CapturedProblem, Picture, Selection};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use crate::appearance::Grounded;
-use crate::storage::WebviewData;
+use lizzie_core::settings::{CaptureSettings, Language, TsumegoSettings};
+use lizzie_core::tsumego::capture::CapturedProblem;
+use lizzie_core::tsumego::image::DecodedImage;
+use lizzie_core::tsumego::recognize::{detect_grid, CalibrationGrid, DetectedGrid};
+use serde::Serialize;
+use tauri::ipc::Response;
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 
-use crate::screen::{self, Screenshot};
+use crate::appearance::Grounded;
+use crate::screen::{self, Display, Pictures};
+use crate::storage::WebviewData;
+use crate::tsumego_image::{picture_response, read_problem, read_stones};
 use crate::State;
 
-pub(crate) const WINDOW: &str = "tsumego-capture";
-/// Payload: `CapturedProblem | null` (null: the area was never marked, nothing to load).
+/// The overlays' window labels: this, then the overlay's place among them.
+pub(crate) const WINDOW_PREFIX: &str = "tsumego-capture-";
+/// The finished capture, to the main window. Payload: [`CaptureDone`].
 pub const DONE_EVENT: &str = "tsumego-capture-done";
-pub const CANCELLED_EVENT: &str = "tsumego-capture-cancelled";
 
-/// The picture of the capture in progress.
-#[derive(Default)]
-pub struct Capture(Mutex<Option<Screenshot>>);
+/// How often, and for how long at most, the capture checks whether the hidden main window has
+/// left the screen.
+const HIDE_POLL: Duration = Duration::from_millis(10);
+const HIDE_LIMIT: Duration = Duration::from_secs(2);
 
 fn unavailable(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorKind::Unavailable, message)
 }
 
-fn restore_main(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.unminimize();
-        let _ = main.show();
-        let _ = main.set_focus();
-    }
+/// One overlay: its picture and the grid found in it, and the display it covers. Without a
+/// display (a Wayland desktop) the picture is the whole desktop's, fitted to the overlay; with one
+/// it is that display's, shown frozen at its own size.
+struct Overlay {
+    label: String,
+    picture: Arc<DecodedImage>,
+    detected: Option<DetectedGrid>,
+    display: Option<Display>,
 }
 
-/// Ends the capture: the overlay goes, the main window comes back and hears `event`.
-fn finish(app: &AppHandle, event: &str, problem: Option<CapturedProblem>) {
-    app.state::<Capture>().0.lock().unwrap().take();
-    if let Some(overlay) = app.get_webview_window(WINDOW) {
-        let _ = overlay.destroy();
-    }
-    restore_main(app);
-    if event == DONE_EVENT {
-        let _ = app.emit_to("main", DONE_EVENT, problem);
-    } else {
-        let _ = app.emit_to("main", CANCELLED_EVENT, ());
-    }
+/// The capture from its start to its end.
+#[derive(Default)]
+enum Session {
+    #[default]
+    Idle,
+    /// Hiding the main window and taking the pictures.
+    Starting {
+        main_hidden: bool,
+    },
+    Open {
+        overlays: Vec<Overlay>,
+        main_hidden: bool,
+    },
 }
 
-/// 开始抓取 / Shift+T. Async: building a window inside a synchronous command deadlocks on Windows.
-#[tauri::command]
-pub async fn start_tsumego_capture(app: AppHandle) -> Result<(), ApiError> {
-    if let Some(overlay) = app.get_webview_window(WINDOW) {
-        let _ = overlay.set_focus();
-        return Ok(());
-    }
-    let monitor = app
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .ok_or_else(|| unavailable("no primary screen"))?;
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.minimize();
-    }
-    let (pos, size, scale) = (*monitor.position(), *monitor.size(), monitor.scale_factor());
-    let shot = tauri::async_runtime::spawn_blocking(move || {
-        // Let the minimize animation uncover the screen.
-        std::thread::sleep(Duration::from_millis(600));
-        screen::capture(pos.x, pos.y, size.width, size.height, scale)
-    })
-    .await
-    .map_err(|e| unavailable(e.to_string()))
-    .and_then(|r| r.map_err(unavailable));
-    let shot = match shot {
-        Ok(shot) => shot,
-        Err(e) => {
-            restore_main(&app);
-            return Err(e);
+/// What ending a capture undoes: the overlays to close, and whether the main window was hidden.
+#[derive(Debug, PartialEq)]
+struct Ended {
+    overlays: Vec<String>,
+    main_hidden: bool,
+}
+
+impl Session {
+    /// Starts a capture unless one is running.
+    fn begin(&mut self) -> bool {
+        let idle = matches!(self, Session::Idle);
+        if idle {
+            *self = Session::Starting { main_hidden: false };
         }
+        idle
+    }
+
+    /// The main window is being hidden: the end shows it again.
+    fn hid_main(&mut self) {
+        if let Session::Starting { main_hidden } = self {
+            *main_hidden = true;
+        }
+    }
+
+    /// The pictures are taken: `overlays` show them.
+    fn open(&mut self, overlays: Vec<Overlay>) {
+        if let Session::Starting { main_hidden } = *self {
+            *self = Session::Open { overlays, main_hidden };
+        }
+    }
+
+    fn overlay(&self, label: &str) -> Option<&Overlay> {
+        match self {
+            Session::Open { overlays, .. } => overlays.iter().find(|o| o.label == label),
+            _ => None,
+        }
+    }
+
+    /// The overlay to give the focus: the one on the display under the pointer (`pointer` in
+    /// physical pixels), else the first.
+    fn overlay_at(&self, pointer: Option<(f64, f64)>) -> Option<&str> {
+        let Session::Open { overlays, .. } = self else {
+            return None;
+        };
+        let under = |o: &&Overlay| pointer.is_some_and(|(x, y)| o.display.is_some_and(|d| d.contains(x, y)));
+        overlays
+            .iter()
+            .find(under)
+            .or(overlays.first())
+            .map(|o| o.label.as_str())
+    }
+
+    /// Ends the capture at whatever stage it reached; `None` when none runs.
+    fn end(&mut self) -> Option<Ended> {
+        match std::mem::take(self) {
+            Session::Idle => None,
+            Session::Starting { main_hidden } => Some(Ended {
+                overlays: Vec::new(),
+                main_hidden,
+            }),
+            Session::Open { overlays, main_hidden } => Some(Ended {
+                overlays: overlays.into_iter().map(|o| o.label).collect(),
+                main_hidden,
+            }),
+        }
+    }
+}
+
+/// The capture in progress.
+#[derive(Default)]
+pub struct Capture(Mutex<Session>);
+
+/// Polls `gone` every [`HIDE_POLL`] until it holds, for at most [`HIDE_LIMIT`], `sleep` doing the
+/// waiting; returns whether it held. A window already gone costs no wait.
+fn wait_until(mut gone: impl FnMut() -> bool, mut sleep: impl FnMut(Duration)) -> bool {
+    let mut waited = Duration::ZERO;
+    while !gone() {
+        if waited >= HIDE_LIMIT {
+            return false;
+        }
+        sleep(HIDE_POLL);
+        waited += HIDE_POLL;
+    }
+    true
+}
+
+/// Hides the main window and returns once it has left the screen: the window system no longer
+/// shows it (on X11 the server has unmapped it, on Windows the desktop has been composed without
+/// it, with the hiding animation off). After [`HIDE_LIMIT`] it returns anyway and the capture goes
+/// ahead, the window possibly still in the picture.
+fn hide_main(main: &WebviewWindow) {
+    #[cfg(windows)]
+    set_transitions(main, false);
+    let _ = main.hide();
+    let mut off_screen = off_screen_check(main);
+    wait_until(
+        || main.is_visible().is_ok_and(|shown| !shown) && off_screen(),
+        std::thread::sleep,
+    );
+    // SAFETY: no arguments; it returns once the desktop has been composed again.
+    #[cfg(windows)]
+    let _ = unsafe { windows::Win32::Graphics::Dwm::DwmFlush() };
+}
+
+fn show_main(main: &WebviewWindow) {
+    let _ = main.show();
+    #[cfg(windows)]
+    set_transitions(main, true);
+}
+
+/// Windows animates a window that hides; the capture would catch it fading.
+#[cfg(windows)]
+fn set_transitions(main: &WebviewWindow, on: bool) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
+    let Ok(hwnd) = main.hwnd() else { return };
+    let disabled = i32::from(!on);
+    // SAFETY: the attribute takes a BOOL, which `disabled` is, and it outlives the call.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            std::ptr::from_ref(&disabled).cast(),
+            size_of::<i32>() as u32,
+        )
     };
-    *app.state::<Capture>().0.lock().unwrap() = Some(shot);
-    let built = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("capture.html".into()))
-        .grounded(&app)
-        .webview_data(&app)
+}
+
+/// On X11: whether the server has unmapped the main window, which the hide only asks for.
+#[cfg(target_os = "linux")]
+fn off_screen_check(main: &WebviewWindow) -> Box<dyn FnMut() -> bool> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use x11rb::protocol::xproto::{ConnectionExt, MapState};
+    let window = match main.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Xlib(h)) => h.window as u32,
+        Ok(RawWindowHandle::Xcb(h)) => h.window.get(),
+        _ => return Box::new(|| true),
+    };
+    let Ok((conn, _)) = x11rb::connect(None) else {
+        return Box::new(|| true);
+    };
+    Box::new(move || {
+        let attributes = conn.get_window_attributes(window).ok().and_then(|c| c.reply().ok());
+        attributes.is_none_or(|a| a.map_state != MapState::VIEWABLE)
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn off_screen_check(_main: &WebviewWindow) -> impl FnMut() -> bool {
+    || true
+}
+
+/// Acceptance builds: displays standing in for the system's, the overlays placed on them rather
+/// than made full screen.
+#[cfg(feature = "acceptance")]
+static STAND_IN: Mutex<Option<Vec<Display>>> = Mutex::new(None);
+
+#[cfg(feature = "acceptance")]
+pub fn stand_in_displays(displays: Option<Vec<Display>>) {
+    *STAND_IN.lock().unwrap() = displays;
+}
+
+/// The displays, and whether the overlays go full screen on them.
+fn displays(app: &AppHandle) -> Result<(Vec<Display>, bool), ApiError> {
+    #[cfg(feature = "acceptance")]
+    if let Some(displays) = STAND_IN.lock().unwrap().clone() {
+        return Ok((displays, false));
+    }
+    let monitors = app.available_monitors().map_err(|e| unavailable(e.to_string()))?;
+    let displays: Vec<Display> = monitors
+        .iter()
+        .map(|m| Display {
+            x: m.position().x,
+            y: m.position().y,
+            width: m.size().width,
+            height: m.size().height,
+            scale: m.scale_factor(),
+        })
+        .collect();
+    if displays.is_empty() {
+        return Err(unavailable("no screen"));
+    }
+    Ok((displays, true))
+}
+
+/// The pictures with the grid each shows, found side by side.
+fn with_grids(pictures: Vec<DecodedImage>) -> Vec<(DecodedImage, Option<DetectedGrid>)> {
+    std::thread::scope(|s| {
+        let finding: Vec<_> = pictures
+            .into_iter()
+            .map(|p| {
+                s.spawn(move || {
+                    let found = detect_grid(&p.picture());
+                    (p, found)
+                })
+            })
+            .collect();
+        finding.into_iter().map(|f| f.join().expect("grid detection")).collect()
+    })
+}
+
+/// An overlay: on `display` in physical pixels (a logical placement is converted at the scale of
+/// the display the window starts on), or where the window system puts it.
+fn build_overlay(
+    app: &AppHandle,
+    label: &str,
+    display: Option<&Display>,
+    full_screen: bool,
+) -> tauri::Result<WebviewWindow> {
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("capture.html".into()))
+        .grounded(app)
+        .webview_data(app)
         .title("")
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
-        .position(f64::from(pos.x) / scale, f64::from(pos.y) / scale)
-        .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)
-        .fullscreen(true)
-        .focused(true)
-        .disable_drag_drop_handler()
-        .build();
-    if let Err(e) = built {
-        app.state::<Capture>().0.lock().unwrap().take();
-        restore_main(&app);
-        return Err(unavailable(format!("opening the capture window failed: {e}")));
+        .visible(false)
+        .focused(false)
+        .disable_drag_drop_handler();
+    if let Some(d) = display {
+        let [x, y, width, height] = d.points();
+        builder = builder.position(x, y).inner_size(width, height);
     }
+    let window = builder.build()?;
+    if let Some(d) = display {
+        window.set_position(PhysicalPosition::new(d.x, d.y))?;
+        window.set_size(PhysicalSize::new(d.width, d.height))?;
+    }
+    window.show()?;
+    // Full screen on the display the window is on, without a Space of its own: macOS's native full
+    // screen gives each window one, so with one set of Spaces for all displays only one overlay
+    // would show at a time. Elsewhere this is the usual full screen.
+    if full_screen {
+        window.set_simple_fullscreen(true)?;
+    }
+    Ok(window)
+}
+
+/// Hides the main window when 抓取前隐藏主窗口 says so, takes the pictures and opens their
+/// overlays.
+async fn open(app: &AppHandle) -> Result<(), ApiError> {
+    let (displays, full_screen) = displays(app)?;
+    let hide = app
+        .state::<State>()
+        .workbench
+        .lock()
+        .unwrap()
+        .config()
+        .tsumego
+        .hides_main_window(displays.len());
+    if let Some(main) = app.get_webview_window("main").filter(|_| hide) {
+        app.state::<Capture>().0.lock().unwrap().hid_main();
+        tauri::async_runtime::spawn_blocking(move || hide_main(&main))
+            .await
+            .map_err(|e| unavailable(e.to_string()))?;
+    }
+    let areas = displays.clone();
+    let pictures = tauri::async_runtime::spawn_blocking(move || {
+        screen::capture(&areas).map(|pictures| match pictures {
+            Pictures::Displays(each) => with_grids(each)
+                .into_iter()
+                .zip(areas.into_iter().map(Some))
+                .collect::<Vec<_>>(),
+            #[cfg(target_os = "linux")]
+            Pictures::Desktop(all) => with_grids(vec![all]).into_iter().zip([None]).collect(),
+        })
+    })
+    .await
+    .map_err(|e| unavailable(e.to_string()))?
+    .map_err(unavailable)?;
+    let overlays: Vec<Overlay> = pictures
+        .into_iter()
+        .enumerate()
+        .map(|(i, ((picture, detected), display))| Overlay {
+            label: format!("{WINDOW_PREFIX}{i}"),
+            picture: Arc::new(picture),
+            detected,
+            display,
+        })
+        .collect();
+    let placed: Vec<(String, Option<Display>)> = overlays.iter().map(|o| (o.label.clone(), o.display)).collect();
+    app.state::<Capture>().0.lock().unwrap().open(overlays);
+    for (label, display) in &placed {
+        // A desktop's picture goes full screen wherever the window system puts it.
+        let full = full_screen || display.is_none();
+        build_overlay(app, label, display.as_ref(), full)
+            .map_err(|e| unavailable(format!("opening the capture window failed: {e}")))?;
+    }
+    focus_overlay(app);
     Ok(())
 }
 
-/// The captured picture: width and height (little-endian `u32`), then RGBA pixels.
-#[tauri::command]
-pub fn tsumego_capture_picture(capture: tauri::State<'_, Capture>) -> Result<tauri::ipc::Response, ApiError> {
-    let guard = capture.0.lock().unwrap();
-    let shot = guard.as_ref().ok_or_else(|| unavailable("no capture in progress"))?;
-    let mut bytes = Vec::with_capacity(8 + shot.rgba.len());
-    bytes.extend_from_slice(&shot.width.to_le_bytes());
-    bytes.extend_from_slice(&shot.height.to_le_bytes());
-    bytes.extend_from_slice(&shot.rgba);
-    Ok(tauri::ipc::Response::new(bytes))
-}
-
-fn read<T>(app: &AppHandle, f: impl FnOnce(&Picture) -> T) -> Option<T> {
-    let capture = app.state::<Capture>();
-    let guard = capture.0.lock().unwrap();
-    let shot = guard.as_ref()?;
-    Some(f(&Picture {
-        width: shot.width,
-        height: shot.height,
-        rgba: &shot.rgba,
-    }))
-}
-
-fn settings(app: &AppHandle) -> lizzie_core::settings::CaptureSettings {
-    app.state::<State>().workbench.lock().unwrap().capture_settings()
-}
-
-/// Step 3's marked area from the origin to `cursor` (picture pixels) with the stones read in it;
-/// `None` while it is narrower than half a square.
-#[tauri::command]
-pub fn tsumego_capture_preview(
-    app: AppHandle,
-    origin: (i32, i32),
-    gap: (i32, i32),
-    cursor: (i32, i32),
-) -> Option<CapturePreview> {
-    let selection = Selection::new(origin, gap, cursor)?;
-    let settings = settings(&app);
-    read(&app, |picture| selection.preview(picture, &settings))
-}
-
-/// Step 2's click: a zero spacing cancels like Java's `quit`.
-#[tauri::command]
-pub async fn tsumego_capture_spacing(app: AppHandle, origin: (i32, i32), at: (i32, i32)) -> Option<(i32, i32)> {
-    let gap = capture::spacing(origin, at);
-    if gap.is_none() {
-        finish(&app, CANCELLED_EVENT, None);
+/// Gives the focus to the overlay on the display under the pointer.
+fn focus_overlay(app: &AppHandle) {
+    let pointer = app.cursor_position().ok().map(|p| (p.x, p.y));
+    let label = app
+        .state::<Capture>()
+        .0
+        .lock()
+        .unwrap()
+        .overlay_at(pointer)
+        .map(str::to_owned);
+    if let Some(overlay) = label.and_then(|l| app.get_webview_window(&l)) {
+        let _ = overlay.set_focus();
     }
-    gap
 }
 
-/// Step 3's click (`close`): the main window loads what was read; an area never marked loads
-/// nothing.
+/// Ends the capture: every overlay goes, and the main window comes back (shown again when it was
+/// hidden) with the focus. Whether a capture was running.
+fn end(app: &AppHandle) -> bool {
+    let Some(ended) = app.state::<Capture>().0.lock().unwrap().end() else {
+        return false;
+    };
+    // On macOS each overlay leaving its full screen gives back the menu bar and Dock as they were
+    // when it entered: the last to enter leaves first, so the first restores them as they were.
+    for label in ended.overlays.iter().rev() {
+        if let Some(overlay) = app.get_webview_window(label) {
+            if cfg!(target_os = "macos") {
+                let _ = overlay.set_simple_fullscreen(false);
+            }
+            let _ = overlay.destroy();
+        }
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        if ended.main_hidden {
+            show_main(&main);
+        }
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    true
+}
+
+/// 开始抓取 / Shift+T. Async: building a window inside a synchronous command deadlocks on Windows.
+/// A capture already running takes the focus instead.
 #[tauri::command]
-pub async fn tsumego_capture_finish(app: AppHandle, origin: (i32, i32), first: (i32, i32), cursor: (i32, i32)) {
-    let problem = capture::spacing(origin, first).and_then(|gap| {
-        let selection = Selection::new(origin, gap, cursor)?;
-        let settings = settings(&app);
-        read(&app, |picture| {
-            selection.problem(capture::direction(origin, first), picture, &settings)
-        })
-    });
-    finish(&app, DONE_EVENT, problem);
+pub async fn start_tsumego_capture(app: AppHandle) -> Result<(), ApiError> {
+    if !app.state::<Capture>().0.lock().unwrap().begin() {
+        focus_overlay(&app);
+        return Ok(());
+    }
+    let opened = open(&app).await;
+    if opened.is_err() {
+        end(&app);
+    }
+    opened
 }
 
-/// Escape.
+/// What an overlay's page starts from.
+#[derive(Serialize)]
+pub struct OverlayStart {
+    language: Language,
+    /// The saved recognition settings, 灵敏度 among them.
+    settings: CaptureSettings,
+    detected: Option<DetectedGrid>,
+    /// The picture is the display under the overlay: shown at its own size, frozen.
+    frozen: bool,
+}
+
+/// What the asking overlay starts from. Its page is up, so the window is on screen: the focus goes
+/// to the overlay under the pointer again, which a window system may have refused while the
+/// overlays were still appearing.
+#[tauri::command]
+pub fn tsumego_capture_overlay(app: AppHandle, window: WebviewWindow) -> Result<OverlayStart, ApiError> {
+    let (detected, frozen) = {
+        let capture = app.state::<Capture>();
+        let session = capture.0.lock().unwrap();
+        let overlay = session
+            .overlay(window.label())
+            .ok_or_else(|| unavailable("no capture in progress"))?;
+        (overlay.detected, overlay.display.is_some())
+    };
+    focus_overlay(&app);
+    let state = app.state::<State>();
+    let workbench = state.workbench.lock().unwrap();
+    Ok(OverlayStart {
+        language: workbench.active_language(),
+        settings: workbench.capture_settings(),
+        detected,
+        frozen,
+    })
+}
+
+fn picture(app: &AppHandle, window: &WebviewWindow) -> Option<Arc<DecodedImage>> {
+    let capture = app.state::<Capture>();
+    let session = capture.0.lock().unwrap();
+    session.overlay(window.label()).map(|o| Arc::clone(&o.picture))
+}
+
+/// The overlay's picture ([`picture_response`]).
+#[tauri::command]
+pub fn tsumego_capture_picture(app: AppHandle, window: WebviewWindow) -> Result<Response, ApiError> {
+    let picture = picture(&app, &window).ok_or_else(|| unavailable("no capture in progress"))?;
+    Ok(picture_response(&picture))
+}
+
+/// The stones read in the overlay's picture ([`read_stones`]).
+#[tauri::command]
+pub async fn tsumego_capture_preview(
+    app: AppHandle,
+    window: WebviewWindow,
+    grid: CalibrationGrid,
+    settings: CaptureSettings,
+) -> Option<Vec<u8>> {
+    read_stones(picture(&app, &window)?, grid, settings).await
+}
+
+/// The problem in the overlay's picture ([`read_problem`]).
+#[tauri::command]
+pub async fn tsumego_capture_problem(
+    app: AppHandle,
+    window: WebviewWindow,
+    grid: CalibrationGrid,
+    direction: u8,
+    settings: CaptureSettings,
+) -> Result<CapturedProblem, ApiError> {
+    read_problem(picture(&app, &window), grid, direction, settings).await
+}
+
+/// The finished capture as the main window receives it.
+#[derive(Clone, Serialize)]
+pub struct CaptureDone {
+    problem: CapturedProblem,
+    /// 灵敏度 as the calibration left it.
+    sensitivity: i32,
+}
+
+/// 导入题面 on an overlay: the capture ends and the main window enters the problem.
+#[tauri::command]
+pub async fn tsumego_capture_finish(app: AppHandle, problem: CapturedProblem, sensitivity: i32) {
+    if end(&app) {
+        let _ = app.emit_to("main", DONE_EVENT, CaptureDone { problem, sensitivity });
+    }
+}
+
+/// Escape or 取消 on an overlay.
 #[tauri::command]
 pub async fn tsumego_capture_cancel(app: AppHandle) {
-    finish(&app, CANCELLED_EVENT, None);
+    end(&app);
 }
 
-/// The overlay's own close request cancels the capture.
+/// An overlay's own close request ends the capture.
 pub fn overlay_closing(app: &AppHandle) {
-    finish(app, CANCELLED_EVENT, None);
+    end(app);
+}
+
+/// 抓取前隐藏主窗口 as a capture would take it now, and as it is until the user chooses.
+#[derive(Serialize)]
+pub struct HideMainWindow {
+    hide: bool,
+    by_default: bool,
+}
+
+#[tauri::command]
+pub fn tsumego_capture_hide_main(app: AppHandle) -> HideMainWindow {
+    let displays = displays(&app).map_or(1, |(d, _)| d.len());
+    let chosen = app.state::<State>().workbench.lock().unwrap().config().tsumego;
+    HideMainWindow {
+        hide: chosen.hides_main_window(displays),
+        by_default: TsumegoSettings::default().hides_main_window(displays),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A primary display and, to its left and a little lower, one at 150 %.
+    const PRIMARY: Display = Display {
+        x: 0,
+        y: 0,
+        width: 2560,
+        height: 1440,
+        scale: 1.0,
+    };
+    const LEFT: Display = Display {
+        x: -2880,
+        y: 180,
+        width: 2880,
+        height: 1620,
+        scale: 1.5,
+    };
+
+    fn overlay(label: &str, display: Option<Display>) -> Overlay {
+        Overlay {
+            label: label.into(),
+            picture: Arc::new(DecodedImage {
+                width: 1,
+                height: 1,
+                rgba: vec![0; 4],
+            }),
+            detected: None,
+            display,
+        }
+    }
+
+    fn open_on(displays: &[Display], main_hidden: bool) -> Session {
+        let mut s = Session::default();
+        assert!(s.begin());
+        if main_hidden {
+            s.hid_main();
+        }
+        s.open(
+            displays
+                .iter()
+                .enumerate()
+                .map(|(i, d)| overlay(&format!("{WINDOW_PREFIX}{i}"), Some(*d)))
+                .collect(),
+        );
+        s
+    }
+
+    #[test]
+    fn each_display_maps_its_physical_pixels_through_its_own_scale() {
+        // A window covering the 150 % display is 1920 × 1080 points, from (-1920, 120).
+        assert_eq!(LEFT.points(), [-1920.0, 120.0, 1920.0, 1080.0]);
+        assert_eq!(PRIMARY.points(), [0.0, 0.0, 2560.0, 1440.0]);
+        // Physical points belong to one display each, the edge to the one it starts.
+        assert!(LEFT.contains(-1.0, 300.0) && !PRIMARY.contains(-1.0, 300.0));
+        assert!(PRIMARY.contains(0.0, 300.0) && !LEFT.contains(0.0, 300.0));
+        assert!(!LEFT.contains(-100.0, 179.0), "above the lower display");
+        assert!(LEFT.contains(-2880.0, 1799.0) && !LEFT.contains(-2880.0, 1800.0));
+    }
+
+    #[test]
+    fn the_overlay_under_the_pointer_takes_the_focus() {
+        let s = open_on(&[PRIMARY, LEFT], false);
+        assert_eq!(s.overlay_at(Some((-100.0, 900.0))), Some("tsumego-capture-1"));
+        assert_eq!(s.overlay_at(Some((100.0, 900.0))), Some("tsumego-capture-0"));
+        // Off every display, or the pointer unknown: the first.
+        assert_eq!(s.overlay_at(Some((-100.0, 10.0))), Some("tsumego-capture-0"));
+        assert_eq!(s.overlay_at(None), Some("tsumego-capture-0"));
+        // A desktop's one overlay has no display.
+        let mut desktop = Session::default();
+        desktop.begin();
+        desktop.open(vec![overlay("tsumego-capture-0", None)]);
+        assert_eq!(desktop.overlay_at(Some((5.0, 5.0))), Some("tsumego-capture-0"));
+    }
+
+    #[test]
+    fn ending_closes_every_overlay_once_and_shows_a_hidden_main_window() {
+        // Finishing, Escape and an overlay's close all end the capture this way.
+        let mut s = open_on(&[PRIMARY, LEFT], true);
+        assert!(!s.begin(), "a second capture waits for this one");
+        assert!(s.overlay("tsumego-capture-1").is_some());
+        assert_eq!(
+            s.end(),
+            Some(Ended {
+                overlays: vec!["tsumego-capture-0".into(), "tsumego-capture-1".into()],
+                main_hidden: true
+            })
+        );
+        assert_eq!(s.end(), None, "ended once");
+        assert!(s.overlay("tsumego-capture-0").is_none());
+        // With the main window left in view there is nothing to show again.
+        let mut s = open_on(&[PRIMARY], false);
+        assert_eq!(
+            s.end(),
+            Some(Ended {
+                overlays: vec!["tsumego-capture-0".into()],
+                main_hidden: false
+            })
+        );
+        // A start that fails before the overlays (no picture) still shows the hidden window.
+        let mut s = Session::default();
+        assert!(s.begin());
+        s.hid_main();
+        assert_eq!(
+            s.end(),
+            Some(Ended {
+                overlays: vec![],
+                main_hidden: true
+            })
+        );
+        assert!(s.begin(), "the next capture can start");
+    }
+
+    #[test]
+    fn the_capture_waits_only_until_the_hidden_window_has_left_the_screen() {
+        let run = |gone_after: usize| {
+            let mut checks = 0;
+            let mut slept = Vec::new();
+            let held = wait_until(
+                || {
+                    checks += 1;
+                    checks > gone_after
+                },
+                |d| slept.push(d),
+            );
+            (held, slept)
+        };
+        // Left in view, or already gone: no wait at all.
+        assert_eq!(run(0), (true, vec![]));
+        // Gone at the fourth check: three short polls, nothing fixed.
+        assert_eq!(run(3), (true, vec![HIDE_POLL; 3]));
+        // Never gone: the wait gives up at its limit.
+        let (held, slept) = run(usize::MAX);
+        assert!(!held);
+        assert_eq!(slept.iter().sum::<Duration>(), HIDE_LIMIT);
+    }
 }

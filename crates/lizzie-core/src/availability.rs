@@ -461,6 +461,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::OpeningLibrary { .. }
         | C::InspectMatchRules
         | C::SetCaptureSettings { .. }
+        | C::SetCaptureHideMainWindow { .. }
         | C::SetTsumegoButtonShown { .. }
         | C::SetTopToolbarSettings { .. }
         | C::SetBottomButtons { .. } => None,

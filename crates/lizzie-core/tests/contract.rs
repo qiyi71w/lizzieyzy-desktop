@@ -180,7 +180,7 @@ fn generate() -> String {
         TsumegoMode, TsumegoPhase, TsumegoAnchor, TsumegoCommand, TsumegoEnterOutcome,
         TsumegoPreviewView, TsumegoAppliedFrameView, TsumegoSessionView, TsumegoProblemTag,
         TsumegoStudyRegion, TsumegoBalanceUnavailable, TsumegoStudyView,
-        lizzie_core::tsumego::capture::CapturedProblem, lizzie_core::tsumego::capture::CapturePreview,
+        lizzie_core::tsumego::capture::CapturedProblem,
         lizzie_core::tsumego::recognize::CalibrationGrid, lizzie_core::tsumego::recognize::DetectedGrid,
         lizzie_core::tsumego::image::ImageRejection, lizzie_core::tsumego::image::PictureLoad,
         lizzie_core::engine::ssh::SshSettings, lizzie_core::engine::ssh::RemoteFailure,

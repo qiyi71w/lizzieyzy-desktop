@@ -107,32 +107,34 @@ fn held(app: &AppHandle) -> Option<Arc<DecodedImage>> {
     app.state::<ImportedPicture>().0.lock().unwrap().clone()
 }
 
-/// The held picture: width and height (little-endian `u32`), then RGBA pixels, as
-/// `tsumego_capture_picture` sends a screen capture.
-#[tauri::command]
-pub fn tsumego_image_picture(app: AppHandle) -> Result<Response, ApiError> {
-    let image = held(&app).ok_or_else(|| unavailable("no picture is being calibrated"))?;
+/// A picture as the calibration layer reads it: width and height (little-endian `u32`), then
+/// RGBA pixels.
+pub(crate) fn picture_response(image: &DecodedImage) -> Response {
     let mut bytes = Vec::with_capacity(8 + image.rgba.len());
     bytes.extend_from_slice(&image.width.to_le_bytes());
     bytes.extend_from_slice(&image.height.to_le_bytes());
     bytes.extend_from_slice(&image.rgba);
-    Ok(Response::new(bytes))
+    Response::new(bytes)
 }
 
-/// The stones read at `grid` with `settings` (the calibration's sensitivity over the saved
-/// thresholds), row-major; `None` without a picture or for a grid that is no board.
-#[tauri::command]
-pub async fn tsumego_image_preview(app: AppHandle, grid: CalibrationGrid, settings: CaptureSettings) -> Option<Vec<u8>> {
-    let image = held(&app).filter(|_| grid.is_valid())?;
+/// The stones of `image` at `grid` with `settings` (the calibration's sensitivity over the saved
+/// thresholds), row-major; `None` for a grid that is no board.
+pub(crate) async fn read_stones(
+    image: Arc<DecodedImage>,
+    grid: CalibrationGrid,
+    settings: CaptureSettings,
+) -> Option<Vec<u8>> {
+    if !grid.is_valid() {
+        return None;
+    }
     tauri::async_runtime::spawn_blocking(move || recognize(&image.picture(), &grid, &settings))
         .await
         .ok()
 }
 
-/// The finished calibration: the problem at `grid`, for the board corner `direction`.
-#[tauri::command]
-pub async fn tsumego_image_problem(
-    app: AppHandle,
+/// The finished calibration of `image`: the problem at `grid`, for the board corner `direction`.
+pub(crate) async fn read_problem(
+    image: Option<Arc<DecodedImage>>,
     grid: CalibrationGrid,
     direction: u8,
     settings: CaptureSettings,
@@ -140,10 +142,34 @@ pub async fn tsumego_image_problem(
     if !grid.is_valid() || !(1..=4).contains(&direction) {
         return Err(ApiError::new(ErrorKind::InvalidArgument, "calibration grid"));
     }
-    let image = held(&app).ok_or_else(|| unavailable("no picture is being calibrated"))?;
+    let image = image.ok_or_else(|| unavailable("no picture is being calibrated"))?;
     tauri::async_runtime::spawn_blocking(move || grid.problem(direction, &image.picture(), &settings))
         .await
         .map_err(|e| unavailable(e.to_string()))
+}
+
+/// The held picture ([`picture_response`]).
+#[tauri::command]
+pub fn tsumego_image_picture(app: AppHandle) -> Result<Response, ApiError> {
+    let image = held(&app).ok_or_else(|| unavailable("no picture is being calibrated"))?;
+    Ok(picture_response(&image))
+}
+
+/// The stones read in the held picture ([`read_stones`]); `None` without one.
+#[tauri::command]
+pub async fn tsumego_image_preview(app: AppHandle, grid: CalibrationGrid, settings: CaptureSettings) -> Option<Vec<u8>> {
+    read_stones(held(&app)?, grid, settings).await
+}
+
+/// The problem in the held picture ([`read_problem`]).
+#[tauri::command]
+pub async fn tsumego_image_problem(
+    app: AppHandle,
+    grid: CalibrationGrid,
+    direction: u8,
+    settings: CaptureSettings,
+) -> Result<CapturedProblem, ApiError> {
+    read_problem(held(&app), grid, direction, settings).await
 }
 
 /// The calibration ended (finished or cancelled): the picture is let go.

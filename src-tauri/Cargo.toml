@@ -55,12 +55,14 @@ http = "1"
 # Pure Rust system font discovery, run on a blocking worker without workbench locks.
 fontdb = "0.23"
 
-# 抓取死活题's screen picture (see src/screen.rs) and the 弈客 web window's webview packing (see
-# src/yike_browser.rs); all already part of the dependency tree.
+# 抓取死活题's screen picture (see src/screen.rs), the hidden main window's X11 state before it (see
+# src/tsumego_capture.rs) and the 弈客 web window's webview packing (see src/yike_browser.rs); all
+# already part of the dependency tree.
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "0.13"
 zbus = "5"
 gtk = "0.18"
+raw-window-handle = "0.6"
 
 # Web 旁观's LAN address without a default route (`getifaddrs`, see src/web_board.rs); already
 # part of the dependency tree.
@@ -80,7 +82,8 @@ rfd = { version = "0.16", default-features = false }
 # IpHelper/Ndis/WinSock: Web 旁观's LAN address without a default route (GetAdaptersAddresses).
 # WindowsAndMessaging: restacking 黑白胜率大字 when its 窗口置顶 is switched (SetWindowPos).
 # Shell/Com: where Roaming is when it cannot be reached, for the start-up error (SHGetKnownFolderPath).
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# Dwm: 抓取死活题 hides the main window without its animation and waits for the desktop without it.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 # Isolated acceptance builds only: a loopback control channel that dispatches the same commands

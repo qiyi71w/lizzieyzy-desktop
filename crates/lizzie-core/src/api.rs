@@ -781,6 +781,11 @@ pub enum Command {
     SetCaptureSettings {
         settings: crate::settings::CaptureSettings,
     },
+    /// 抓取前隐藏主窗口 switched in 抓取死活题 or its 参数设置; `None` goes back to following the
+    /// displays (恢复默认).
+    SetCaptureHideMainWindow {
+        hide: Option<bool>,
+    },
     /// 自定义工具栏 > 死活 (`show-tsume-go-menu`).
     SetTsumegoButtonShown {
         shown: bool,

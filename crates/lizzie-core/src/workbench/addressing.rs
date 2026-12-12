@@ -273,6 +273,7 @@ fn addresses_record(command: &Command) -> bool {
         | C::OpeningLibrary { .. }
         | C::InspectMatchRules
         | C::SetCaptureSettings { .. }
+        | C::SetCaptureHideMainWindow { .. }
         | C::SetTsumegoButtonShown { .. }
         | C::SetTopToolbarSettings { .. }
         | C::SetBottomButtons { .. } => false,

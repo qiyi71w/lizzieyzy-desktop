@@ -1,33 +1,75 @@
-//! A picture of one area of the screen in physical pixels, for 抓取死活题 (Java `Robot`
-//! `createScreenCapture`). Windows reads the desktop with GDI, macOS with Core Graphics, an X11
-//! session with `GetImage` on the root window, and a Wayland session through the desktop portal's
-//! screenshot (which may ask the user for permission once).
+//! Pictures of the screen in physical pixels for 抓取死活题 (Java `Robot` `createScreenCapture`),
+//! one of each display. Windows reads the desktop with GDI, macOS with Core Graphics, an X11
+//! session with `GetImage` on the root window. A Wayland session lets no program read the screen
+//! itself: the desktop portal's screenshot (which may ask the user for permission once) is one
+//! picture of the whole desktop.
 
-/// RGBA pixels, row-major.
-pub struct Screenshot {
+use lizzie_core::tsumego::image::DecodedImage;
+
+/// A display in physical pixels of the virtual screen, with its scale factor (physical pixels per
+/// logical pixel).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+pub struct Display {
+    pub x: i32,
+    pub y: i32,
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub scale: f64,
 }
 
-/// The area `x, y, width, height` in physical pixels of the virtual screen; `scale` is the
-/// display's scale factor (macOS works in points).
-pub fn capture(x: i32, y: i32, width: u32, height: u32, scale: f64) -> Result<Screenshot, String> {
-    if width == 0 || height == 0 {
+impl Display {
+    /// The display in points (physical pixels over its scale): the logical size of a window that
+    /// covers it, and the global display coordinates Core Graphics takes on macOS.
+    pub fn points(&self) -> [f64; 4] {
+        let s = self.scale;
+        [
+            f64::from(self.x) / s,
+            f64::from(self.y) / s,
+            f64::from(self.width) / s,
+            f64::from(self.height) / s,
+        ]
+    }
+
+    /// Whether the physical point `(x, y)` lies on this display.
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= f64::from(self.x)
+            && y >= f64::from(self.y)
+            && x < f64::from(self.x) + f64::from(self.width)
+            && y < f64::from(self.y) + f64::from(self.height)
+    }
+}
+
+/// What a capture took: a picture of each display in their order, or on a Wayland desktop one
+/// picture of all of them.
+pub enum Pictures {
+    Displays(Vec<DecodedImage>),
+    #[cfg(target_os = "linux")]
+    Desktop(DecodedImage),
+}
+
+/// Pictures of `displays`.
+pub fn capture(displays: &[Display]) -> Result<Pictures, String> {
+    if displays.iter().any(|d| d.width == 0 || d.height == 0) {
         return Err("empty screen area".into());
     }
-    platform::capture(x, y, width, height, scale)
+    platform::capture(displays)
 }
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::Screenshot;
+    use super::{Display, Pictures};
+    use lizzie_core::tsumego::image::DecodedImage;
     use windows::Win32::Graphics::Gdi::{
         BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
         SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, DIB_RGB_COLORS, SRCCOPY,
     };
 
-    pub fn capture(x: i32, y: i32, width: u32, height: u32, _scale: f64) -> Result<Screenshot, String> {
+    pub fn capture(displays: &[Display]) -> Result<Pictures, String> {
+        let pictures = displays.iter().map(|d| area(d.x, d.y, d.width, d.height));
+        pictures.collect::<Result<_, _>>().map(Pictures::Displays)
+    }
+
+    fn area(x: i32, y: i32, width: u32, height: u32) -> Result<DecodedImage, String> {
         let (w, h) = (width as i32, height as i32);
         let mut rgba = vec![0u8; width as usize * height as usize * 4];
         // SAFETY: every handle is created here, checked, and released before returning.
@@ -74,21 +116,28 @@ mod platform {
             px.swap(0, 2);
             px[3] = 255;
         }
-        Ok(Screenshot { width, height, rgba })
+        Ok(DecodedImage { width, height, rgba })
     }
 }
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::Screenshot;
+    use super::{Display, Pictures};
+    use lizzie_core::tsumego::image::DecodedImage;
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use objc2_core_graphics::{kCGNullWindowID, CGDataProvider, CGImage, CGWindowImageOption, CGWindowListOption};
 
-    pub fn capture(x: i32, y: i32, width: u32, height: u32, scale: f64) -> Result<Screenshot, String> {
-        let rect = CGRect::new(
-            CGPoint::new(f64::from(x) / scale, f64::from(y) / scale),
-            CGSize::new(f64::from(width) / scale, f64::from(height) / scale),
-        );
+    pub fn capture(displays: &[Display]) -> Result<Pictures, String> {
+        displays
+            .iter()
+            .map(|d| area(d.points()))
+            .collect::<Result<_, _>>()
+            .map(Pictures::Displays)
+    }
+
+    /// The area in global display coordinates (points).
+    fn area([x, y, width, height]: [f64; 4]) -> Result<DecodedImage, String> {
+        let rect = CGRect::new(CGPoint::new(x, y), CGSize::new(width, height));
         // ScreenCaptureKit replaces it, but the call still works and needs only the screen
         // recording permission Java's helper needed too.
         #[allow(deprecated)]
@@ -113,7 +162,7 @@ mod platform {
                 rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
             }
         }
-        Ok(Screenshot {
+        Ok(DecodedImage {
             width: iw as u32,
             height: ih as u32,
             rgba,
@@ -123,17 +172,18 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::Screenshot;
+    use super::{Display, Pictures};
+    use lizzie_core::tsumego::image::DecodedImage;
 
-    pub fn capture(x: i32, y: i32, width: u32, height: u32, _scale: f64) -> Result<Screenshot, String> {
+    pub fn capture(displays: &[Display]) -> Result<Pictures, String> {
         if std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland")) {
-            portal(x, y, width, height)
-        } else {
-            x11(x, y, width, height)
+            return portal().map(Pictures::Desktop);
         }
+        let pictures = displays.iter().map(|d| x11(d.x, d.y, d.width, d.height));
+        pictures.collect::<Result<_, _>>().map(Pictures::Displays)
     }
 
-    fn x11(x: i32, y: i32, width: u32, height: u32) -> Result<Screenshot, String> {
+    fn x11(x: i32, y: i32, width: u32, height: u32) -> Result<DecodedImage, String> {
         use x11rb::connection::Connection;
         use x11rb::protocol::xproto::{ConnectionExt, ImageFormat, ImageOrder};
         let (conn, screen) = x11rb::connect(None).map_err(|e| format!("X11: {e}"))?;
@@ -177,12 +227,12 @@ mod platform {
                 rgba.extend_from_slice(&[r, g, b, 255]);
             }
         }
-        Ok(Screenshot { width, height, rgba })
+        Ok(DecodedImage { width, height, rgba })
     }
 
     /// `org.freedesktop.portal.Screenshot`: a non-interactive picture of the whole desktop as a
-    /// PNG file, cut to the area.
-    fn portal(x: i32, y: i32, width: u32, height: u32) -> Result<Screenshot, String> {
+    /// PNG file.
+    fn portal() -> Result<DecodedImage, String> {
         use std::collections::HashMap;
         use zbus::blocking::{Connection, Proxy};
         use zbus::zvariant::{OwnedValue, Value};
@@ -226,14 +276,11 @@ mod platform {
         let picture = image::open(&path).map_err(|e| format!("screenshot portal: {e}"));
         let _ = std::fs::remove_file(&path);
         let picture = picture?.to_rgba8();
-        let (pw, ph) = picture.dimensions();
-        let (x, y) = (x.clamp(0, pw as i32) as u32, y.clamp(0, ph as i32) as u32);
-        let (width, height) = (width.min(pw - x), height.min(ph - y));
-        let cut = image::imageops::crop_imm(&picture, x, y, width, height).to_image();
-        Ok(Screenshot {
+        let (width, height) = picture.dimensions();
+        Ok(DecodedImage {
             width,
             height,
-            rgba: cut.into_raw(),
+            rgba: picture.into_raw(),
         })
     }
 

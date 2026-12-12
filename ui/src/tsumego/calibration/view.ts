@@ -1,17 +1,18 @@
 // The calibration of a board picture (model.ts), as a layer over the whole window: a bar in the
-// toolbar's grammar on top (the grid's size and the stones read, 灵敏度, 重新标定, 取消 | 完成) and
-// the picture under it, fitted to the window. On the picture: the step's guide floating at its
-// top, the grid with its stones read (yellow dots for black, magenta for white, as 抓取死活题 marks
-// them), the four corner handles while adjusting, and a magnifier beside the pointer while
-// marking a point or dragging a corner. A right click goes back a step, Escape cancels, Enter
-// finishes. The source (an imported picture now, the screen capture later) holds the picture and
-// reads the stones; this layer holds only the calibration being made and the sensitivity draft.
+// toolbar's grammar (the grid's size and the stones read, 灵敏度, 重新标定, 取消 | 完成) and the
+// picture. On the picture: the step's guide floating at its top, the grid with its stones read
+// (yellow dots for black, magenta for white, as 抓取死活题 marks them), the four corner handles
+// while adjusting, and a magnifier beside the pointer while marking a point or dragging a corner.
+// A right click goes back a step, Escape cancels, Enter finishes. An imported picture is fitted
+// under the bar; a screen capture's picture fills its overlay at its own size, frozen, the bar
+// and the guide floating over it at the edge away from the work. The source holds the picture
+// and reads the stones; this layer holds only the calibration being made and the sensitivity
+// draft.
 import type { CalibrationGrid, CaptureSettings, CapturedProblem, DetectedGrid } from "../../contract/generated";
 import { openModalLayer } from "../../dialogs";
 import { stepper } from "../../design/stepper";
 import { onThemeChange, token } from "../../design/theme";
 import { product } from "../../i18n";
-import { messageNoModal } from "../../match/dialogs";
 import { CAPTURE_FIELDS } from "./source";
 import {
   backCalibration,
@@ -25,7 +26,11 @@ import {
   startCalibration,
   stepGuide,
   stoneCounts,
+  dockEdge,
+  screenFit,
+  type Box,
   type CalibrationState,
+  type Edge,
   type Pixel,
 } from "./model";
 import "./text";
@@ -45,9 +50,29 @@ export interface CalibrationResult {
   sensitivity: number;
 }
 
+export interface CalibrationOptions {
+  /** The picture is the screen under the window (a screen capture): it fills the window at its
+   *  own size, and the bar and the guide float over it. */
+  screen?: boolean;
+  /** Says, without a dialog, that the problem could not be read; the layer stays open. */
+  notify(text: string): void;
+}
+
+/** A picture the core sends as width and height (little-endian `u32`), then RGBA pixels. */
+export function rgbaPicture(bytes: ArrayBuffer): Promise<ImageBitmap> {
+  const header = new DataView(bytes, 0, 8);
+  const width = header.getUint32(0, true);
+  const height = header.getUint32(4, true);
+  return createImageBitmap(new ImageData(new Uint8ClampedArray(bytes, 8, width * height * 4), width, height));
+}
+
 /** The margin round the fitted picture, and the guide's distance from the top, in CSS pixels. */
 const MARGIN = 16;
 const GUIDE_TOP = 12;
+/** Over a screen picture: the floating bar's distance from the edge, and the room round it the
+ *  pointer or the grid entering moves it to the other edge. */
+const DOCK_GAP = 12;
+const DOCK_ROOM = 24;
 /** The magnifier's side; it shows the picture twice as large as the layer does, and at least at
  *  twice its own pixels. */
 const LENS = 168;
@@ -72,6 +97,7 @@ function markColors() {
     white: token("--calib-white"),
     handle: token("--calib-handle"),
     ink: token("--calib-ink"),
+    dim: token("--calib-dim"),
   };
 }
 
@@ -92,7 +118,13 @@ let shown: Shown | null = null;
 /** Calibrates the source's picture, starting from the grid found in it (`found`) or the three
  *  points; resolves to the problem read with 完成, or null when cancelled. `settings` are the saved
  *  recognition settings; 灵敏度 starts from them. */
-export async function calibrate(source: PictureSource, found: DetectedGrid | null, settings: CaptureSettings): Promise<CalibrationResult | null> {
+export async function calibrate(
+  source: PictureSource,
+  found: DetectedGrid | null,
+  settings: CaptureSettings,
+  options: CalibrationOptions,
+): Promise<CalibrationResult | null> {
+  const screen = options.screen ?? false;
   const picture = await source.picture();
   const { promise, resolve } = Promise.withResolvers<CalibrationResult | null>();
   const previous = document.activeElement as HTMLElement | null;
@@ -108,7 +140,7 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
   let open = true;
 
   const layer = document.createElement("div");
-  layer.className = "calib";
+  layer.className = screen ? "calib calib-screen" : "calib";
   layer.dataset.name = "tsumego.calibration";
   layer.setAttribute("role", "dialog");
   layer.setAttribute("aria-modal", "true");
@@ -122,10 +154,17 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
   const title = document.createElement("span");
   title.className = "calib-title";
   title.textContent = product("calibTitle");
+  // The summary keeps the room of the longest it says, so the bar wraps alike at every step and the
+  // picture under it stays where it is.
   const summary = document.createElement("span");
   summary.className = "calib-summary";
-  summary.dataset.name = "calib.summary";
-  summary.setAttribute("role", "status");
+  const summaryText = document.createElement("span");
+  summaryText.dataset.name = "calib.summary";
+  summaryText.setAttribute("role", "status");
+  const summaryRoom = document.createElement("span");
+  summaryRoom.setAttribute("aria-hidden", "true");
+  summaryRoom.textContent = product("calibSummary", 19, 19, 188, 188);
+  summary.append(summaryText, summaryRoom);
   const segment = (key: string, text: string, act: () => void) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -199,7 +238,8 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
   actions.append(capsule("calib.restartCap", restart), capsule("calib.finish", cancel, done));
   bar.append(title, summary, capsule("calib.sensitivityCap", sensitivityGroup), actions);
 
-  // ---- the picture, the guide and the magnifier
+  // ---- the picture, the guide and the magnifier; over a screen picture the bar and the guide
+  // float together (the dock)
   const stage = document.createElement("div");
   stage.className = "calib-stage";
   const canvas = document.createElement("canvas");
@@ -220,8 +260,20 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
   lens.dataset.name = "calib.lens";
   lens.hidden = true;
   const lg = lens.getContext("2d")!;
-  stage.append(canvas, guide, lens);
-  layer.append(bar, stage);
+  const dock = document.createElement("div");
+  dock.className = "calib-dock";
+  let edge: Edge = "top";
+  if (screen) {
+    dock.dataset.edge = edge;
+    dock.append(bar, guide);
+    stage.append(canvas, dock, lens);
+    layer.append(stage);
+  } else {
+    stage.append(canvas, guide, lens);
+    layer.append(bar, stage);
+  }
+  /** A pointer event on the floating bar, not on the picture. */
+  const onDock = (e: Event) => screen && dock.contains(e.target as Node);
   function showGuide() {
     const step = product(stepGuide(state));
     if (guideStep.textContent !== step) guideStep.textContent = step;
@@ -249,10 +301,11 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
     return tallest;
   };
 
-  // The picture fits below the tallest guide, which floats over the stage but never over the
-  // picture, and stays put while the steps' guides change.
+  // An imported picture fits below the tallest guide, which floats over the stage but never over
+  // the picture, and stays put while the steps' guides change. A screen picture fills the stage.
   const view = () => {
     const box = stage.getBoundingClientRect();
+    if (screen) return { ...screenFit(box, picture), stage: box };
     const top = GUIDE_TOP + tallestGuide() + 8;
     const scale = Math.max(0.01, Math.min((box.width - 2 * MARGIN) / picture.width, (box.height - top - MARGIN) / picture.height, 6));
     return {
@@ -391,6 +444,11 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
     g.clearRect(0, 0, width, height);
     g.imageSmoothingEnabled = fit.scale < 1;
     g.drawImage(picture, fit.x, fit.y, picture.width * fit.scale, picture.height * fit.scale);
+    // The frozen screen, faintly dimmed as Java's translucent overlay dimmed the desktop.
+    if (screen) {
+      g.fillStyle = colors.dim;
+      g.fillRect(fit.x, fit.y, picture.width * fit.scale, picture.height * fit.scale);
+    }
     const toStage = (p: Pixel): Pixel => [fit.x + p[0] * fit.scale, fit.y + p[1] * fit.scale];
     const grid = drawnGrid();
     if (grid) drawGrid(g, grid, toStage, 1, state.step === "adjust");
@@ -410,11 +468,12 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
       line(g, 0, y, width, y);
       line(g, x, 0, x, height);
     }
+    if (screen) placeDock(grid, toStage);
     paintLens(toStage);
     showGuide();
     const count = grid && stones && stones.length === grid.columns * grid.rows ? stoneCounts(stones) : null;
     const text = grid && count ? product("calibSummary", grid.columns, grid.rows, count.black, count.white) : "";
-    if (summary.textContent !== text) summary.textContent = text;
+    if (summaryText.textContent !== text) summaryText.textContent = text;
     const ready = state.step === "adjust";
     done.classList.toggle("disabled", !ready);
     done.setAttribute("aria-disabled", String(!ready));
@@ -454,7 +513,7 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
     // Beside the pointer: the first corner of it with room in the stage and clear of the guide.
     const [sx, sy] = toStage(cursor);
     const gap = 24;
-    const g = guide.getBoundingClientRect();
+    const g = (screen ? dock : guide).getBoundingClientRect();
     const gx = g.left - fit.stage.left;
     const gy = g.top - fit.stage.top;
     const fits = ([x, y]: Pixel) => x >= 0 && y >= 0 && x + size <= fit.stage.width && y + size <= fit.stage.height
@@ -465,6 +524,26 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
     lens.style.top = `${Math.max(0, Math.min(top, fit.stage.height - size))}px`;
   };
 
+  /** Over a screen picture the bar moves to the other edge when the grid comes under it, or the
+   *  pointer while it marks a point or drags a corner (pressing the bar's buttons stays possible
+   *  while adjusting). */
+  const placeDock = (grid: CalibrationGrid | null, toStage: (p: Pixel) => Pixel) => {
+    const { width, height } = fit.stage;
+    const w = dock.offsetWidth;
+    const h = dock.offsetHeight;
+    const zone = (top: number): Box => ({ x: (width - w) / 2 - DOCK_ROOM, y: top - DOCK_ROOM, w: w + 2 * DOCK_ROOM, h: h + 2 * DOCK_ROOM });
+    let area: Box | null = null;
+    if (grid) {
+      const corners = gridCorners(grid).map(toStage);
+      area = { x: corners[0][0], y: corners[0][1], w: corners[3][0] - corners[0][0], h: corners[3][1] - corners[0][1] };
+    }
+    const aiming = cursor && onPicture(cursor) && (state.step !== "adjust" || drag !== null) ? toStage(cursor) : null;
+    const next = dockEdge(edge, { top: zone(DOCK_GAP), bottom: zone(height - DOCK_GAP - h) }, aiming, area);
+    if (next === edge) return;
+    edge = next;
+    dock.dataset.edge = edge;
+  };
+
   const update = () => {
     requestPreview();
     repaint();
@@ -473,13 +552,13 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
   // ---- the pointer
   stage.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    if (drag) return;
+    if (drag || onDock(e)) return;
     state = backCalibration(state);
     stones = null;
     update();
   });
   stage.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || onDock(e)) return;
     const at = toPicture(e);
     cursor = at;
     if (state.step === "adjust" && state.grid) {
@@ -496,6 +575,14 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
     update();
   });
   stage.addEventListener("pointermove", (e) => {
+    if (!drag && onDock(e)) {
+      // Over the bar: no point is aimed at.
+      cursor = null;
+      hover = null;
+      stage.classList.remove("on-handle");
+      repaint();
+      return;
+    }
     cursor = toPicture(e);
     if (drag && state.grid) {
       state = { ...state, grid: dragCorner(drag.from, drag.corner, cursor) };
@@ -567,7 +654,7 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
       finish({ problem, sensitivity: draft.sensitivity });
     } catch (e) {
       console.error("calibration problem", e);
-      messageNoModal(product("tsumegoPictureFailed"));
+      options.notify(product("tsumegoPictureFailed"));
       closing = false;
     }
   }
@@ -614,8 +701,9 @@ export async function calibrate(source: PictureSource, found: DetectedGrid | nul
 }
 
 /** What the acceptance channel reports of the calibration: its step, the grid drawn and the
- *  stones read, whether the magnifier shows, the guide, and where the picture is on the screen
- *  (picture pixel `p` is at `stage.x + view.x + p * view.scale`), or null when none is open. */
+ *  stones read, whether the magnifier shows, the guide, where the picture is on the screen
+ *  (picture pixel `p` is at `stage.x + view.x + p * view.scale`) and, over a screen picture,
+ *  where the floating bar is, or null when none is open. */
 export function calibrationReport() {
   if (!shown) return null;
   const { state, grid, stones, view } = shown;
@@ -634,11 +722,14 @@ export function calibrationReport() {
     lens: shown.lens,
     sensitivity: shown.sensitivity,
     guide: layer.querySelector(".calib-guide")?.textContent ?? "",
-    summary: layer.querySelector(".calib-summary")?.textContent ?? "",
+    summary: layer.querySelector('[data-name="calib.summary"]')?.textContent ?? "",
     view: view ? { scale: view.scale, x: view.x + view.stage.left, y: view.y + view.stage.top } : null,
     rect: box(layer),
     guideRect: box(layer.querySelector(".calib-guide")!),
     lensRect: shown.lens ? box(layer.querySelector(".calib-lens")!) : null,
+    dock: layer.classList.contains("calib-screen")
+      ? { edge: (layer.querySelector<HTMLElement>(".calib-dock")!).dataset.edge, rect: box(layer.querySelector(".calib-dock")!) }
+      : null,
     focused: layer.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key ?? null : null,
     controls: [...layer.querySelectorAll<HTMLElement>(".calib-bar button, .calib-bar input")].map((c) => ({
       key: c.dataset.key ?? "",
