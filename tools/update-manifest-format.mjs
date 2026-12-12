@@ -1,4 +1,5 @@
 import { isUtf8 } from "node:buffer";
+import { createHash, createPublicKey, verify } from "node:crypto";
 
 export const MANIFEST_NAME = "lizzieyzy-tauri-update.json";
 // This reserved, non-SemVer value is signed in the same Minisign trusted-comment field that
@@ -16,16 +17,6 @@ export function webUrl(value) {
     return url.hostname && !url.username && !url.password ? url : null;
   } catch {
     return null;
-  }
-}
-
-function legacyWebUrl(value) {
-  if (typeof value !== "string") return false;
-  try {
-    const url = new URL(value.trim());
-    return (url.protocol === "https:" || url.protocol === "http:") && !!url.hostname;
-  } catch {
-    return false;
   }
 }
 
@@ -55,45 +46,62 @@ export function validatePayload(manifest) {
   validatePlatforms(manifest.platforms);
 }
 
-function validatePlatforms(platforms, legacy = false) {
-  const validUrl = legacy ? legacyWebUrl : webUrl;
+function validatePlatforms(platforms) {
   if (!isObject(platforms) || Object.keys(platforms).length === 0) throw new Error("has no platforms");
   for (const [key, entry] of Object.entries(platforms)) {
-    if (!validUrl(entry?.url)) throw new Error(`has no valid url for ${key}`);
-    const validSignature = legacy
-      ? typeof entry.signature === "string" && entry.signature.trim()
-      : hasPackageSignature(entry.signature);
-    if (!validSignature) {
-      throw new Error(`has an invalid package signature for ${key}`);
-    }
+    if (!webUrl(entry?.url)) throw new Error(`has no valid url for ${key}`);
+    if (!hasPackageSignature(entry.signature)) throw new Error(`has an invalid package signature for ${key}`);
     if (!isPositiveInteger(entry.size)) throw new Error(`has no size for ${key}`);
-    if (entry.mirrors !== undefined && !(Array.isArray(entry.mirrors) && entry.mirrors.every(validUrl))) {
+    if (entry.mirrors !== undefined && !(Array.isArray(entry.mirrors) && entry.mirrors.every(webUrl))) {
       throw new Error(`has an invalid mirror for ${key}`);
     }
   }
 }
 
-/** Read metadata for the pointer tool's tag/shape checks. The client authenticates the envelope. */
-export function readEnvelope(text, { allowLegacy = false } = {}) {
-  if (Buffer.byteLength(text) > MAX_MANIFEST_BYTES) throw new Error("is unexpectedly large");
+/** The update public key in `text`, the content of a Tauri `.key.pub` file: base64 of a Minisign
+ *  public key file, whose key line holds `Ed`, the 8-byte key id and the Ed25519 key. */
+export function publicKey(text) {
+  const line = decodeBase64(text.trim())?.toString("utf8").trim().split(/\r?\n/)[1];
+  const bytes = decodeBase64(line);
+  if (bytes?.length !== 42 || bytes[0] !== 0x45 || bytes[1] !== 0x64) throw new Error("is not a Minisign public key");
+  const key = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: bytes.subarray(10).toString("base64url") }, format: "jwk" });
+  return { id: bytes.subarray(2, 10), key };
+}
+
+/** The manifest of the signed envelope `bytes` (a Buffer) once its signature verifies with `key`
+ *  (from publicKey) and its trusted comment names the manifest purpose, as the program checks it
+ *  (crates/lizzie-core/src/update/manifest.rs): prehashed Minisign only. Throws with the reason,
+ *  phrased to follow the file's name. */
+export function openManifest(bytes, key) {
+  if (bytes.length > MAX_MANIFEST_BYTES) throw new Error("is unexpectedly large");
+  if (!isUtf8(bytes)) throw new Error("is not UTF-8 text");
   let envelope;
   try {
-    envelope = JSON.parse(text);
+    envelope = JSON.parse(bytes.toString("utf8"));
   } catch {
     throw new Error("is not JSON");
   }
-  // Existing pointers may predate signed manifests. Their version still guards against downgrade.
-  if (allowLegacy && isObject(envelope) && !Object.hasOwn(envelope, "payload") && !Object.hasOwn(envelope, "signature")) {
-    if (typeof envelope.version !== "string") throw new Error("has no version");
-    if (envelope.prerelease != null && typeof envelope.prerelease !== "boolean") {
-      throw new Error("has no valid channel mark");
-    }
-    validatePlatforms(envelope.platforms, true);
-    return { version: envelope.version.trim().replace(/^v/, "") };
-  }
-  if (!isObject(envelope) || typeof envelope.payload !== "string" ||
-      typeof envelope.signature !== "string" || !envelope.signature.trim()) {
+  if (!isObject(envelope) || typeof envelope.payload !== "string" || typeof envelope.signature !== "string") {
     throw new Error("is not a signed manifest envelope");
+  }
+  const text = decodeBase64(envelope.signature);
+  const lines = text && isUtf8(text) ? text.toString("utf8").trim().split(/\r?\n/) : [];
+  const packet = decodeBase64(lines[1]);
+  const global = decodeBase64(lines[3]);
+  const trusted = lines[2]?.startsWith("trusted comment: ") ? lines[2].slice(17) : null;
+  if (packet?.length !== 74 || packet[0] !== 0x45 || packet[1] !== 0x44 || global?.length !== 64 || trusted === null) {
+    throw new Error("has a malformed signature");
+  }
+  if (!packet.subarray(2, 10).equals(key.id)) throw new Error("is signed with another key");
+  const signature = packet.subarray(10);
+  const digest = createHash("blake2b512").update(envelope.payload, "utf8").digest();
+  if (!verify(null, digest, key.key, signature) ||
+      !verify(null, Buffer.concat([signature, Buffer.from(trusted, "utf8")]), key.key, global)) {
+    throw new Error("has a signature that does not verify");
+  }
+  const purposes = trusted.split("\t").filter((field) => field.startsWith("version:"));
+  if (purposes.length !== 1 || purposes[0] !== `version:${MANIFEST_PURPOSE}`) {
+    throw new Error("is signed for another use than an update manifest");
   }
   let manifest;
   try {
@@ -103,4 +111,14 @@ export function readEnvelope(text, { allowLegacy = false } = {}) {
   }
   validatePayload(manifest);
   return manifest;
+}
+
+/** -1, 0 or 1 as release version `a` (`X.Y.Z`) is older than, the same as or newer than `b`; null
+ *  when either is not `X.Y.Z`. */
+export function compareVersions(a, b) {
+  const parts = (v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  if (!x || !y) return null;
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i < 0 ? 0 : Math.sign(x[i] - y[i]);
 }

@@ -2,67 +2,42 @@
 // Copies a published release's update manifest to the pointer release the program reads
 // (.github/workflows/update-pointer.yml, docs/updates.md#the-pointer-releases).
 //
-//   node tools/update-pointer.mjs --tag <release tag> [--repo <owner/name>] [--dry-run]
+//   node tools/update-pointer.mjs --tag <release tag> --update-pubkey <file> [--repo <owner/name>]
+//                                 [--sources <owner/name>,...] [--dry-run]
 //
 // The release must be published and carry `lizzieyzy-tauri-update.json`, the signed manifest
-// uploaded with its packages. This step checks its shape and tag and copies the file unchanged;
-// it has no signing key. Clients verify the signature independently.
-// The manifest's `prerelease` mark decides the pointer: `tauri-beta` for a test release, else
-// `tauri-stable`, in the same repository (--repo, default $GITHUB_REPOSITORY). The manifest there
-// is replaced, unless it is of a newer version: then the step changes nothing and succeeds,
-// saying it skipped. A manifest there that cannot be read is replaced. If the replacement upload
-// fails, the previous manifest is put back and the step fails. A missing pointer release is
-// created as a pre-release that is not the latest release. --dry-run reads the releases and
-// prints what it would do without writing. Output lines that a GitHub runner would read as
-// workflow commands (`::` or `##[`, from a tag, a manifest or `gh`) are printed after `> `.
-// Uses the GitHub CLI `gh`, authenticated through GH_TOKEN or `gh auth login`.
+// uploaded with its packages. This step has no signing key: it verifies that manifest with the
+// update public key (the `.key.pub` file) as the program does, checks that it is for the tag's
+// version and that every package it lists is on that release at its GitHub address with its size,
+// and copies the file unchanged. Its signed channel mark decides the pointer: `tauri-beta` for a
+// test release, else `tauri-stable`, in the same repository (--repo, default $GITHUB_REPOSITORY).
+//
+// Pointers are compared by release sequence, never by version: a newer sequence that withdraws a
+// release to an older version replaces the pointer like any other. Before writing, the step reads
+// the pointer and the same pointer in the other repositories the program reads (--sources, default
+// both of them). It changes nothing and succeeds when the pointer already carries this manifest, or
+// when it or another repository's carries a newer sequence (`skip:`). It fails without writing when
+// any of them carries this sequence with other content. A manifest there that does not verify
+// counts for nothing and is replaced. The replaced manifest stays on the pointer as
+// `lizzieyzy-tauri-update.previous.json`; if uploading the new one fails, the replaced one is put
+// back and the step fails. A missing pointer release is created as a pre-release that is not the
+// latest release. --dry-run reads the releases and prints what it would do without writing.
+// Output lines that a GitHub runner would read as workflow commands (`::` or `##[`, from a tag, a
+// manifest or `gh`) are printed after `> `. Uses the GitHub CLI `gh` (tools/update-github.mjs).
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tagVersion } from "./release-version.mjs";
-import { MANIFEST_NAME, readEnvelope } from "./update-manifest-format.mjs";
+import { MANIFEST_NAME, publicKey } from "./update-manifest-format.mjs";
+import {
+  PREVIOUS_NAME, SOURCES, decisions, describe, downloadAsset, examine, gh, latest, pointerOf, readPointer, release,
+} from "./update-github.mjs";
 
 export { MANIFEST_NAME };
 const NOTES = `Pointer release: ${MANIFEST_NAME} here is the update manifest of the newest release of this channel, `
   + "read by LizzieYzy Next's Check for updates. It is replaced on every release; download packages from the release itself.";
-
-/** `gh` with `args`; throws with its own error lines when it fails. */
-function gh(args) {
-  const run = spawnSync("gh", args, { encoding: "utf8" });
-  if (run.error) throw new Error(`gh could not run: ${run.error.message}`);
-  if (run.status !== 0) throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${run.stderr.trim()}`);
-  return run.stdout;
-}
-
-/** The release `tag` of `repo` with `fields`, or null when the repository has no such release. */
-function release(repo, tag, fields) {
-  const run = spawnSync("gh", ["release", "view", tag, "--repo", repo, "--json", fields], { encoding: "utf8" });
-  if (run.error) throw new Error(`gh could not run: ${run.error.message}`);
-  if (run.status === 0) return JSON.parse(run.stdout);
-  if (/release not found/i.test(run.stderr)) return null;
-  throw new Error(`gh release view ${tag} failed: ${run.stderr.trim()}`);
-}
-
-/** What was read is not a usable manifest (as opposed to `gh` failing to read it). */
-class ManifestError extends Error {}
-
-/** The manifest on release `tag`, downloaded into `dir`; `gh` failures throw an Error, an asset
- *  that is not a manifest a ManifestError (its `file` still downloaded). */
-function download(repo, tag, dir, options) {
-  fs.mkdirSync(dir, { recursive: true });
-  gh(["release", "download", tag, "--repo", repo, "--pattern", MANIFEST_NAME, "--dir", dir]);
-  const file = path.join(dir, MANIFEST_NAME);
-  const text = fs.readFileSync(file, "utf8");
-  try {
-    const { version, prerelease } = readEnvelope(text, options);
-    return { file, version, prerelease };
-  } catch (error) {
-    throw new ManifestError(`${MANIFEST_NAME} on ${tag} ${error.message}`);
-  }
-}
 
 /** `text` with every line that a GitHub runner would read as a workflow command (`::name::` or
  *  `##[name]`, after any leading space) prefixed by `> `: tags, `gh` errors and manifest text
@@ -71,21 +46,39 @@ function inert(text) {
   return text.replace(/^(\s*)(::|##\[)/gm, "$1> $2");
 }
 
-/** Whether release version `a` (`X.Y.Z`) is newer than `b`; null when either is not `X.Y.Z`. */
-function newer(a, b) {
-  const parts = (v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);
-  const [x, y] = [parts(a), parts(b)];
-  if (!x || !y) return null;
-  const i = x.findIndex((n, k) => n !== y[k]);
-  return i >= 0 && x[i] > y[i];
-}
-
 const quote = (arg) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`);
 
-/** Copies the manifest of release `tag` to its pointer release; with `dryRun`, only prints. */
-export function updatePointer({ tag, repo, dryRun = false, log = (line) => console.log(inert(line)) }) {
+/** Fails unless every package `manifest` lists is at the GitHub address of an asset of release
+ *  `tag`, published in one of `repos`, with the listed size; `assets` are those of `tag` in `repo`. */
+function checkPackages(manifest, tag, repo, repos, assets) {
+  const listed = new Map([[repo, assets]]);
+  for (const [platform, { url, size }] of Object.entries(manifest.platforms)) {
+    const [, owner, at, file] = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/releases\/download\/([\w.-]+)\/([\w.-]+)$/.exec(url) ?? [];
+    if (!owner || !repos.includes(owner)) {
+      throw new Error(`${MANIFEST_NAME} on ${tag} lists ${platform} at ${url}, not on a release in ${repos.join(" or ")}`);
+    }
+    if (at !== tag) throw new Error(`${MANIFEST_NAME} on ${tag} lists ${platform} on release ${at}`);
+    if (!listed.has(owner)) {
+      const other = release(owner, tag, "isDraft,assets");
+      listed.set(owner, other && !other.isDraft ? other.assets : []);
+    }
+    const asset = listed.get(owner).find((item) => item.name === file);
+    if (!asset) throw new Error(`release ${tag} in ${owner} has no ${file}, the ${platform} package its manifest lists`);
+    if (asset.size !== size) throw new Error(`${file} on ${tag} in ${owner} has ${asset.size} bytes; its manifest says ${size}`);
+  }
+}
+
+/** Copies the manifest of release `tag` to its pointer release; with `dryRun`, only prints.
+ *  `pubkeyFile` is the update public key's `.key.pub` file. */
+export function updatePointer({ tag, repo, pubkeyFile, sources = SOURCES, dryRun = false, log = (line) => console.log(inert(line)) }) {
   const version = tagVersion(tag);
   if (!version) throw new Error(`${tag} is not a release tag (tauri-next-YYYY-MM-DD.N)`);
+  let key;
+  try {
+    key = publicKey(fs.readFileSync(pubkeyFile, "utf8"));
+  } catch (error) {
+    throw new Error(`the update public key ${pubkeyFile} ${error.message}`);
+  }
   const published = release(repo, tag, "isDraft,assets");
   if (!published) throw new Error(`${repo} has no release ${tag}`);
   if (published.isDraft) throw new Error(`release ${tag} is a draft: publish it first`);
@@ -94,45 +87,68 @@ export function updatePointer({ tag, repo, dryRun = false, log = (line) => conso
   }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "update-pointer-"));
   try {
-    const manifest = download(repo, tag, path.join(work, "release"));
+    const found = examine(downloadAsset(repo, tag, MANIFEST_NAME, path.join(work, "release")), key, `${repo} ${tag}`);
+    if (!found.manifest) throw new Error(`${MANIFEST_NAME} on ${tag} ${found.invalid}`);
+    const { manifest } = found;
     if (manifest.version !== version) {
       throw new Error(`${MANIFEST_NAME} on ${tag} is for version ${manifest.version}, not ${version}`);
     }
-    const pointer = manifest.prerelease ? "tauri-beta" : "tauri-stable";
-    log(`release: ${repo} ${tag}, version ${version}, ${manifest.prerelease ? "test release" : "release"}`);
+    checkPackages(manifest, tag, repo, [...new Set([repo, ...sources])], published.assets);
+    const pointer = pointerOf(manifest.prerelease);
+    const decision = (item) => `#${item.manifest.sequence} (version ${item.manifest.version})`;
+    log(`release: ${repo} ${tag}, version ${version}, ${manifest.prerelease ? "test release" : "release"} #${manifest.sequence}`);
     log(`target: ${repo} ${pointer}`);
-    const current = release(repo, pointer, "assets");
-    // The manifest on the pointer now: { file, version } or { file, unreadable }; a `gh` failure
-    // reading it stops the step before any write.
-    let previous = null;
-    if (current?.assets.some((asset) => asset.name === MANIFEST_NAME)) {
-      const dir = path.join(work, "pointer");
-      try {
-        previous = download(repo, pointer, dir, { allowLegacy: true });
-      } catch (error) {
-        if (!(error instanceof ManifestError)) throw error;
-        previous = { file: path.join(dir, MANIFEST_NAME), unreadable: error.message };
-      }
+    const here = readPointer(repo, pointer, key, path.join(work, "pointer"));
+    const others = sources.filter((other) => other !== repo).map((other, i) => [other, readPointer(other, pointer, key, path.join(work, `other-${i}`))]);
+    for (const [where, seen] of [[repo, here], ...others]) {
+      if (!seen) log(`found: ${where} ${pointer}: no release`);
+      else for (const item of [seen.current, seen.previous].filter(Boolean)) log(`found: ${describe(item.where, item)}`);
+      if (seen && !seen.current) log(`found: ${describe(`${where} ${pointer}`, null)}`);
     }
-    if (previous?.version && newer(previous.version, version)) {
-      log(`skip: ${pointer} already carries version ${previous.version}, newer than ${version}; it is left as it is`);
+    const mine = decisions([here?.current, here?.previous], manifest.prerelease);
+    const theirs = decisions(others.flatMap(([, seen]) => [seen?.current, seen?.previous]), manifest.prerelease);
+    try {
+      latest([found, ...mine, ...theirs]);
+    } catch (error) {
+      throw new Error(`${error.message}. Nothing was written; sign this release's manifest again with `
+        + "tools/update-manifest.mjs, which takes the next sequence, and upload it in place of this one");
+    }
+    const newer = [latest(mine), latest(theirs)].find((item) => item && item.manifest.sequence > manifest.sequence);
+    if (newer) {
+      log(`skip: ${newer.where} already carries ${decision(newer)}, newer than #${manifest.sequence}; ${repo} ${pointer} is left as it is`);
       log(dryRun ? "dry run: nothing was written" : "done: nothing was written");
-      return { version, pointer, created: false, skipped: true };
+      return { version, sequence: manifest.sequence, pointer, created: false, written: false };
     }
+    if (here?.current?.bytes.equals(found.bytes)) {
+      log(`unchanged: ${repo} ${pointer} already carries this manifest, ${decision(found)}`);
+      log(dryRun ? "dry run: nothing was written" : "done: nothing was written");
+      return { version, sequence: manifest.sequence, pointer, created: false, written: false };
+    }
+    const upload = (file) => ["release", "upload", pointer, file, "--repo", repo, "--clobber"];
     const commands = [];
-    if (!current) {
+    if (!here) {
       log(`create: release ${pointer} (pre-release, not latest)`);
       commands.push(["release", "create", pointer, "--repo", repo, "--prerelease", "--latest=false",
         "--title", pointer, "--notes", NOTES]);
     }
-    if (previous) {
-      const was = previous.version ?? `unreadable (${previous.unreadable})`;
-      log(`replace: ${MANIFEST_NAME} on ${pointer}, version ${was} -> ${version}`);
-    } else {
-      log(`upload: ${MANIFEST_NAME} to ${pointer}, version ${version}`);
+    const replaced = here?.current;
+    // Only a decision of this channel is worth keeping; anything else there counts for nothing.
+    const keep = mine.includes(replaced);
+    if (keep) {
+      const kept = path.join(work, "kept", PREVIOUS_NAME);
+      fs.mkdirSync(path.dirname(kept));
+      fs.writeFileSync(kept, replaced.bytes);
+      log(`keep: ${decision(replaced)} as ${PREVIOUS_NAME} on ${pointer}`);
+      commands.push(upload(kept));
     }
-    const upload = (file) => ["release", "upload", pointer, file, "--repo", repo, "--clobber"];
-    commands.push(upload(manifest.file));
+    if (replaced) {
+      const was = keep ? decision(replaced)
+        : replaced.manifest ? `${decision(replaced)} of the other channel` : `unusable (it ${replaced.invalid})`;
+      log(`replace: ${MANIFEST_NAME} on ${pointer}, ${was} -> ${decision(found)}`);
+    } else {
+      log(`upload: ${MANIFEST_NAME} to ${pointer}, ${decision(found)}`);
+    }
+    commands.push(upload(found.file));
     for (const args of commands) {
       if (dryRun) {
         log(`dry run, not run: gh ${args.map(quote).join(" ")}`);
@@ -141,43 +157,56 @@ export function updatePointer({ tag, repo, dryRun = false, log = (line) => conso
       try {
         gh(args);
       } catch (error) {
+        if (args[3] !== found.file) {
+          throw new Error(`${error.message}\n${MANIFEST_NAME} on ${pointer} was not changed: run this step again`);
+        }
+        if (!replaced) throw error;
         // --clobber deletes the asset before uploading: a failed upload can leave the pointer
         // without a manifest, so the one read above goes back.
-        if (args[1] !== "upload" || !previous) throw error;
         try {
-          gh(upload(previous.file));
+          gh(upload(replaced.file));
         } catch (restoreError) {
-          throw new Error(`${error.message}\nputting the previous ${MANIFEST_NAME} back on ${pointer} also failed, `
-            + `so ${pointer} may have no manifest until this step runs again: ${restoreError.message}`);
+          const kept = keep
+            ? `; ${PREVIOUS_NAME} on it keeps ${decision(replaced)}, so no older release can take its place` : "";
+          throw new Error(`${error.message}\nputting the replaced ${MANIFEST_NAME} back on ${pointer} also failed, `
+            + `so ${pointer} has no manifest until this step runs again${kept}: ${restoreError.message}`);
         }
-        throw new Error(`${error.message}\nthe previous ${MANIFEST_NAME} was put back on ${pointer}`);
+        throw new Error(`${error.message}\nthe replaced ${MANIFEST_NAME} was put back on ${pointer}: run this step again`);
       }
     }
-    log(dryRun ? "dry run: nothing was written" : `done: ${pointer} carries version ${version}`);
-    return { version, pointer, created: !current, skipped: false };
+    log(dryRun ? "dry run: nothing was written" : `done: ${pointer} carries ${decision(found)}`);
+    return { version, sequence: manifest.sequence, pointer, created: !here, written: !dryRun };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const usage = "usage: node tools/update-pointer.mjs --tag <release tag> [--repo <owner/name>] [--dry-run]";
+  const usage = "usage: node tools/update-pointer.mjs --tag <release tag> --update-pubkey <file> [--repo <owner/name>] "
+    + "[--sources <owner/name>,...] [--dry-run]";
   const options = { repo: process.env.GITHUB_REPOSITORY, dryRun: false };
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--dry-run") options.dryRun = true;
-    else if ((argv[i] === "--tag" || argv[i] === "--repo") && i + 1 < argv.length) options[argv[i].slice(2)] = argv[++i];
-    else {
+    else if (["--tag", "--repo", "--sources", "--update-pubkey"].includes(argv[i]) && i + 1 < argv.length) {
+      options[argv[i].slice(2)] = argv[++i];
+    } else {
       console.error(usage);
       process.exit(2);
     }
   }
-  if (!options.tag || !options.repo) {
+  if (!options.tag || !options.repo || !options["update-pubkey"]) {
     console.error(usage);
     process.exit(2);
   }
   try {
-    updatePointer(options);
+    updatePointer({
+      tag: options.tag,
+      repo: options.repo,
+      pubkeyFile: options["update-pubkey"],
+      sources: options.sources ? options.sources.split(",") : SOURCES,
+      dryRun: options.dryRun,
+    });
   } catch (error) {
     console.error(inert(`update-pointer: ${error.message}`));
     process.exit(1);
