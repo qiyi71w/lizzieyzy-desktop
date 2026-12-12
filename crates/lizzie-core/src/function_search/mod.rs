@@ -6,7 +6,8 @@
 //! (`engine.disconnect-zhizi`, an action) and 对局参数 (`menu.engineGameParameters`, 棋局's
 //! engine-game parameters panel) added, the later upstream's 棋盘坐标 settings row
 //! (`config.theme.coordinates`, after 胜率目数字体) and this product's 界面主题 row
-//! (`config.theme.interface`, after 当前主题) added, edited in place; their text
+//! (`config.theme.interface`, after 当前主题) added, and this product's 局部研究
+//! (`game.local-study`, 分析's entry to 死活分析's 局部研究, after 死活题) added, edited in place; their text
 //! matches `ui/src/i18n/productStrings.json` and the Java resource bundles. The three later 顶部工具栏 > 自定义内容
 //! items 激进度, 广度 and 候选点上限 (`menu.showPDAInMenu`, `menu.showWRNInMenu`,
 //! `menu.showSuggestionLimit`) are added the same way, titled by the newer Java resource text with

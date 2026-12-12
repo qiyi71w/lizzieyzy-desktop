@@ -1,7 +1,7 @@
-// 死活分析's and 抓取死活题's entries of the command catalog (Menu.java 分析 menu, the 死活 toolbar
-// button and its 自定义工具栏 check item, FunctionCatalog game.tsumego / menu.captureTsumeGo), their
-// keys (Input.java VK_E / VK_T with Shift, and Enter to start the analysis in 编题态), the capture
-// overlay's results and the bar's view.
+// 死活分析's, 局部研究's and 抓取死活题's entries of the command catalog (Menu.java 分析 menu, the 死活
+// toolbar button and its 自定义工具栏 check item, FunctionCatalog game.tsumego / game.local-study /
+// menu.captureTsumeGo), their keys (Input.java VK_E / VK_T with Shift, and Enter to start the
+// analysis in 编题态), the capture overlay's results and the bar's view.
 import { listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
@@ -9,13 +9,13 @@ import type { CapturedProblem } from "../contract/generated";
 import { message } from "../dialogs";
 import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
-import { focusTsumegoBar, refreshTsumegoBar, startTsumegoAnalysis } from "./bar";
+import { focusTsumegoBar, refreshTsumegoBar, startTsumegoAnalysis, switchTsumegoMode } from "./bar";
 import { captureRecord, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal } from "./model";
 
 /** 死活题: enters 死活分析 on the shown position (empty board or a local shape: 编题态 with the frame
- *  previewed). A position the frame cannot take as a whole says why; a running session takes the
- *  keyboard to its bar. */
+ *  previewed; stones on all four edges: 局部研究, whose bar says how to mark a region). A board too
+ *  small for any frame says why; a running session takes the keyboard to its bar. */
 async function enterTsumego(): Promise<void> {
   if (state.view?.tsumego) {
     focusTsumegoBar();
@@ -26,8 +26,18 @@ async function enterTsumego(): Promise<void> {
   if (refusal) await message(t("Message.title"), product(refusal.key, ...refusal.args), "warning");
 }
 
+/** 局部研究: studies the shown position as it stands; a session in 死活围墙 switches to it, one
+ *  already studying takes the keyboard to its bar. */
+async function enterLocalStudy(): Promise<void> {
+  const session = state.view?.tsumego;
+  if (session?.mode === "Frame") await switchTsumegoMode("LocalStudy");
+  else if (session) focusTsumegoBar();
+  else await run({ type: "Tsumego", op: { op: "EnterLocalStudy" } });
+}
+
 Object.assign(COMMANDS, {
   "game.tsumego": { run: () => void enterTsumego() },
+  "game.local-study": { run: () => void enterLocalStudy() },
   "menu.captureTsumeGo": { run: openCaptureFrame },
   // 自定义工具栏 > 死活 (show-tsume-go-menu).
   "menu.showTsumeGoMenu": {

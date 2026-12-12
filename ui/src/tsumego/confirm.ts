@@ -1,5 +1,6 @@
 // The one question before unsaved 原题面 is dropped: on 返回原谱, before another action (打开棋谱,
-// 新建棋盘, 切换棋类, 人机对局, 引擎对战, AI 陪练) ends the session, and before a capture replaces it.
+// 新建棋盘, 切换棋类, 人机对局, 引擎对战, AI 陪练) ends the session, before a capture replaces it, and
+// before switching to 局部研究 goes back to the position the problem came from.
 // Staying is the default answer; each button names what it does.
 import { dispatch, lastReplaced } from "../contract/client";
 import { ask } from "../dialogs";
@@ -11,10 +12,11 @@ const QUESTIONS = {
   back: ["tsumegoDiscardOnBack", "tsumegoDiscardAndBack"],
   leave: ["tsumegoDiscardOnLeave", "tsumegoDiscardAndContinue"],
   capture: ["tsumegoDiscardOnCapture", "tsumegoDiscardAndCapture"],
+  study: ["tsumegoDiscardOnStudy", "tsumegoDiscardAndStudy"],
 } as const;
 
 /** Asks whether to drop the unsaved 原题面: `back` for 返回原谱, `leave` before another action,
- *  `capture` before a capture replaces it. */
+ *  `capture` before a capture replaces it, `study` before switching to 局部研究. */
 export function confirmDiscardProblem(kind: keyof typeof QUESTIONS): Promise<boolean> {
   const [text, discard] = QUESTIONS[kind];
   const body = document.createElement("div");

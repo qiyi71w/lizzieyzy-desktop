@@ -144,15 +144,24 @@ impl Workbench {
         ))
     }
 
-    /// Both engines' saved-analysis payloads (`LZ`/`LZOP`, `LZ2`/`LZOP2`) of the open record.
+    /// Both engines' saved-analysis payloads (`LZ`/`LZOP`, `LZ2`/`LZOP2`) of the open record;
+    /// none for results made with a komi the record does not keep.
     fn write_payloads<T>(&self, write: impl FnOnce(Analysis) -> T) -> T {
         let rec = &self.doc.record;
-        let primary = |id| self.store.payload(rec, id);
-        let secondary = |id| self.secondary_store.payload(rec, id);
+        let saved = !self.results_for_another_komi();
+        let primary = |id| saved.then(|| self.store.payload(rec, id)).flatten();
+        let secondary = |id| saved.then(|| self.secondary_store.payload(rec, id)).flatten();
         write(Analysis {
             primary: &primary,
             secondary: &secondary,
         })
+    }
+
+    /// Whether the stores hold results made with a komi the record does not keep: 局部研究's
+    /// 平衡贴目 or a komi typed there. Saves and exports carry none of them, as the record they
+    /// write keeps the game komi.
+    fn results_for_another_komi(&self) -> bool {
+        self.tsumego_studying() && self.komi != self.doc.record.info.komi
     }
 
     /// The comment pane while an engine is loaded (`LizzieFrame.appendComment` writes the
@@ -186,7 +195,7 @@ impl Workbench {
     /// `data.comment` without the Fox session's mutation guard), so they are not refused while
     /// Fox owns the board. An engine game's comments stay as they are (SGFParser.java:1556).
     pub(super) fn prepare_save_comments(&mut self) {
-        if self.pk_board_view().is_some() {
+        if self.pk_board_view().is_some() || self.results_for_another_komi() {
             return;
         }
         let edits = self.save_comment_edits(&self.doc.record, &self.store, self.comment_secondary());
@@ -228,7 +237,8 @@ impl Workbench {
             ExportKind::RawWithComments => {
                 // The store is the one BoardData result: imported data was loaded into it and
                 // live analysis replaces it only when stronger.
-                let comment = |id| self.formatted_comment(rec, &self.store, self.comment_secondary(), id, labels);
+                let saved = !self.results_for_another_komi();
+                let comment = |id| saved.then(|| self.formatted_comment(rec, &self.store, self.comment_secondary(), id, labels)).flatten();
                 self.write_payloads(|a| {
                     sgf_write::write_export_analyzed(rec, &Export::RawWithComments { comment: &comment }, Some(a))
                 })
@@ -260,6 +270,10 @@ impl Workbench {
 
     /// 复制棋谱到剪贴板 (`SGFParser.saveToString(false)`): the record as a save writes it.
     pub fn record_text(&self, application: &str) -> String {
+        if self.results_for_another_komi() {
+            let none = AnalysisStore::default();
+            return self.analyzed_text(&self.doc.record, &none, None, None, application, self.save_mark());
+        }
         self.analyzed_text(
             &self.doc.record,
             &self.store,

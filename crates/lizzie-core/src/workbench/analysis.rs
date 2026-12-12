@@ -348,7 +348,7 @@ impl AnalysisStore {
         }
     }
 
-    fn is_stale(&self, node: NodeId) -> bool {
+    pub(in crate::workbench) fn is_stale(&self, node: NodeId) -> bool {
         self.stale.contains(&node)
     }
 
@@ -1698,7 +1698,7 @@ impl Workbench {
 
     /// Java's `clearBestMovesAfter(start)` for a changed analysis context (komi, manual rules):
     /// the secondary engine's results only go in 双引擎模式; otherwise they are kept and saved.
-    fn clear_best_moves(&mut self) {
+    pub(super) fn clear_best_moves(&mut self) {
         self.store.reset(self.doc.id);
         if self.double_engine() {
             self.secondary_store.reset(self.doc.id);
@@ -2013,6 +2013,11 @@ impl Workbench {
     /// Every komi change of the game: the document records it and the stored analysis of the
     /// game is discarded (`clearBestMovesAfter(start)`).
     pub(super) fn apply_komi(&mut self, komi: f64) -> bool {
+        // 局部研究 analyses with a komi of its own and the record keeps the game komi, whichever
+        // entry sets it.
+        if self.tsumego_studying() {
+            return self.tsumego_take_study_komi(komi);
+        }
         let recorded = matches!(self.edit_document(DocumentEdit::SetKomi { komi }), Ok(true));
         if !recorded && komi == self.komi {
             return false;
@@ -2657,6 +2662,12 @@ impl Workbench {
                     let tracked_points = if secondary { Vec::new() } else { self.attended_points(node) };
                     let pda = self.engine_pda(instance);
                     let wrn = self.engine_wrn(instance, &result);
+                    // The foreground engine's lead for the shown position (局部研究's 平衡贴目
+                    // may wait for it).
+                    let lead = match (secondary, result.score_lead) {
+                        (false, Some(lead)) if node == self.cursor && result.visits > 0 => Some((lead, result.to_play)),
+                        _ => None,
+                    };
                     let rec = &self.doc.record;
                     let cache = self.config.engine.analysis.enable_lizzie_cache;
                     let store = if secondary {
@@ -2693,6 +2704,9 @@ impl Workbench {
                     if let Some(result) = matched { self.match_analysis(&result, elapsed); }
                     if owned && !secondary {
                         self.estimate_fetched((doc, node), instance);
+                    }
+                    if let Some((lead, to_play)) = lead {
+                        self.tsumego_lead_arrived(node, lead, to_play);
                     }
                 }
                 _ => {}

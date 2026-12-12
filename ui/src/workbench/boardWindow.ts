@@ -226,7 +226,7 @@ export function bootBoardWindow(): void {
   });
   window.addEventListener("mousemove", (e) => {
     if (selection) {
-      send({ type: "select", range: range(e), end: false, click: false });
+      send({ type: "select", range: range(e), point: pointAt(e.clientX, e.clientY), end: false, click: false });
       return;
     }
     if (grab && e.buttons & 1) {
@@ -253,7 +253,7 @@ export function bootBoardWindow(): void {
   window.addEventListener("mouseup", (e) => {
     if (selection) {
       if (e.button !== selection.button) return;
-      send({ type: "select", range: range(e), end: true, click: e.altKey && e.clientX === selection.x && e.clientY === selection.y });
+      send({ type: "select", range: range(e), point: pointAt(e.clientX, e.clientY), end: true, click: e.altKey && e.clientX === selection.x && e.clientY === selection.y });
       selection = null;
       return;
     }

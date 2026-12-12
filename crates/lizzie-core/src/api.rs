@@ -1271,6 +1271,14 @@ pub enum CommandResult {
     /// Choosing a file for 仅导出原题面 SGF appended `.sgf` and that file already exists; ask,
     /// then send `TsumegoCommand::ExportProblemSgfTo` with this path.
     NeedsTsumegoProblemOverwriteConfirmation { path: String },
+    /// 局部研究 → 死活围墙 without a chosen region on a position no frame fits as a whole: a
+    /// local region has to be chosen first.
+    TsumegoStudyNeedsRegion,
+    /// 切换先手 started 局部研究 again from its start position; `variations_reset` when trial
+    /// moves went with it.
+    TsumegoStudyRestarted { variations_reset: bool },
+    /// 平衡贴目 locked `komi` (the lead it was computed from was already there or just arrived).
+    TsumegoKomiBalanced { komi: f64 },
     /// Answer to [`Command::ClickReview`]; `None` when no move on the current line, the current
     /// node included, was played at the point.
     ClickReview { review: Option<ClickReviewView> },

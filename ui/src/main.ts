@@ -38,7 +38,7 @@ import { startNoticesClosed } from "./startNotices";
 import "./quickLinks";
 import { boardUi, candidatesShownFor, onBoardUiChange } from "./display/state";
 import { markTreeTooWide, onTreeTooWideCleared, treeFit } from "./display/variationTree";
-import { onRegionUiChange, regionDrag, selectionClicked, selectionDragged, selectionReleased } from "./analysis/region";
+import { onRegionUiChange, regionDrag } from "./analysis/region";
 import { bindReplayHost, finishReplayBranch, replayLength, replaying, type ReplayTarget } from "./display/replay";
 import { autoplayReport, autoReplayLength, bindAutoplayHost, subAutoplayLength, subWheeled } from "./display/autoplay";
 import { bindClickReview, clickReviewReport, pointerAt, reviewScene } from "./display/clickReview";
@@ -80,7 +80,7 @@ import { ogsKifuReport, startOgsKifu } from "./ogskifu/commands";
 import { handleOnlineKey, onlineReport, startOnline } from "./online/commands";
 import { bindCommentEditor, commentEditing } from "./editing/comment";
 import { contextMenuItems, contextMenuOpen } from "./editing/contextMenu";
-import { bindBoardInput, handleEditKey, pressBoard, releaseBoard } from "./editing/input";
+import { bindBoardInput, dragSelection, endSelection, handleEditKey, pressBoard, releaseBoard } from "./editing/input";
 import { editing } from "./editing/state";
 import { appMenuKey } from "./appMenuKey";
 import { bindCaptureSurface, copyMainBoardPicture, copySubBoardPicture, saveMainBoardPicture, saveSubBoardPicture, saveWinratePicture } from "./recovery/capture";
@@ -1810,12 +1810,11 @@ function independentInput(input: IndependentInput): void {
       // The window reports every selection press; only one that started a selection moves it.
       if (!floatSelecting) break;
       if (!input.end) {
-        selectionDragged(input.range);
+        dragSelection(input.range, input.point);
         break;
       }
       floatSelecting = false;
-      selectionReleased(input.range);
-      if (input.click) selectionClicked();
+      endSelection(input.range, input.point, input.click);
       break;
     case "release":
       if (!v.score) releaseBoard(input.point, input.button);

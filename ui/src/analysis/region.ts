@@ -112,6 +112,28 @@ export function selectionClicked(): void {
   if (state.view?.region.points.length) clearSelect();
 }
 
+// ------------------------------------------------------------------ 局部研究
+
+/** 局部研究's 框选／追加区域: while lit, every left press on the board adds a region. */
+let studyTool = false;
+
+/** Whether 框选／追加区域 is lit (only while a study runs). */
+export function studyToolLit(): boolean {
+  return studyTool && !!state.view?.tsumego?.study;
+}
+
+export function setStudyTool(on: boolean): void {
+  if (studyTool === on) return;
+  studyTool = on;
+  changed();
+}
+
+/** A 局部研究 selection being dragged, always drawn as an allowed region; null clears it. */
+export function studySelectionDragged(range: { from: Point; to: Point } | null): void {
+  dragging = range && { allow: true, ...range };
+  changed();
+}
+
 // ------------------------------------------------------------------ toolbar
 
 /** selectAllow / selectAvoid: the first press lights the button and starts the selection mode,

@@ -179,6 +179,7 @@ fn generate() -> String {
         TsumegoFrameFailure,
         TsumegoMode, TsumegoPhase, TsumegoAnchor, TsumegoCommand, TsumegoEnterOutcome,
         TsumegoPreviewView, TsumegoAppliedFrameView, TsumegoSessionView, TsumegoProblemTag,
+        TsumegoStudyRegion, TsumegoBalanceUnavailable, TsumegoStudyView,
         lizzie_core::tsumego::capture::CapturedProblem, lizzie_core::tsumego::capture::CapturePreview,
         lizzie_core::engine::ssh::SshSettings, lizzie_core::engine::ssh::RemoteFailure,
         lizzie_core::engine::cloud::CloudStartFailure, lizzie_core::engine::diagnosis::StartupDiagnosis,

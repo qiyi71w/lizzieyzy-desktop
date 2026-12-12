@@ -1167,6 +1167,7 @@ impl Workbench {
     /// (`Leelaz.playMove`, `Leelaz.undo`). Whole-board syncs (opening a record, 棋盘同步) use
     /// [`Self::move_to`] and are not judged.
     pub(super) fn step_to(&mut self, target: NodeId) -> bool {
+        let target = self.tsumego_study_floor(target);
         if target == self.cursor {
             return false;
         }

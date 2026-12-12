@@ -2,7 +2,7 @@
 // mouseMoved and keyPressed, LizzieFrame onClicked / onClickedRight / openRightClickMenu /
 // DraggedReleased). Every document change goes through the Edit command or a catalog entry.
 import { run, state, unavailable } from "../app";
-import { regionMenuEntries, selecting, selectionClicked, selectionDragged, selectionPressed, selectionReleased } from "../analysis/region";
+import { regionMenuEntries, selecting, selectionClicked, selectionDragged, selectionPressed, selectionReleased, studySelectionDragged, studyToolLit } from "../analysis/region";
 import { undo } from "../analysis/table";
 import { COMMANDS, setDisplay } from "../commands";
 import type { Point, Stone } from "../contract/generated";
@@ -169,7 +169,9 @@ function toggleNameWinrates(): void {
   setDisplay({ nameWinrates: !state.view!.settings.display.nameWinrates });
 }
 
-function leftPress(detail: number, point: Point | null, onNames: boolean): void {
+/** A left press at `point`; `drag` false when the press is already released (局部研究 tells a
+ *  click at its release), so no stone drag starts. */
+function leftPress(detail: number, point: Point | null, onNames: boolean, drag = true): void {
   const v = state.view!;
   const settings = v.settings.edit;
   const game = v.game;
@@ -199,7 +201,7 @@ function leftPress(detail: number, point: Point | null, onNames: boolean): void 
     // onClicked (LizzieFrame.java:9705-9714): a press on a stone starts 点击棋子回看, then a drag
     // with 启用拖动棋子 (never released onto the board during a game); Board.place ignores it.
     pressStone(point, false);
-    if (settings.allowDrag && !v.editing.trying && !game) moving = { from: point, color: stone, picked: false, at: positionKey() };
+    if (drag && settings.allowDrag && !v.editing.trying && !game) moving = { from: point, color: stone, picked: false, at: positionKey() };
     return;
   }
   if (game) {
@@ -262,6 +264,11 @@ export function pressBoard(point: Point | null, button: number, detail: number, 
     return false;
   }
   if (contextMenuShowing()) return false;
+  // 局部研究: a left press waits for its release to tell a click (a move) from a drag (a region).
+  if (state.view.tsumego?.study && button === 0) {
+    studyPress = { point, last: point, region: altKey || studyToolLit(), detail, onNames };
+    return true;
+  }
   // Alt or a lit region button: the press starts a region selection, not a board edit.
   if (selecting(altKey)) {
     selectionPressed(altKey);
@@ -312,17 +319,60 @@ export function bindBoardInput(boards: HTMLElement[], boardHost: BoardHost): voi
   });
 }
 
-/** A region selection on the main window's boards from its press to the release (selectDragged /
- *  selectReleased); a release with Alt where it was pressed is mouseClicked's 清除区域. */
+// ------------------------------------------------------------------ selections
+
+/** 局部研究's left press until its release: a drag from the pressed intersection to another one
+ *  (`last`, the latest under the pointer) adds an allowed region, and so does any press with Alt
+ *  or 框选／追加区域 lit; a plain click plays as usual. */
+let studyPress: { point: Point | null; last: Point | null; region: boolean; detail: number; onNames: boolean } | null = null;
+
+type Range = { from: Point; to: Point };
+
+/** What a release of the study press adds now, or null when it plays. */
+function studyRange(): Range | null {
+  const { point: from, last: to, region } = studyPress ?? {};
+  if (!from || !to) return null;
+  return region || from.x !== to.x || from.y !== to.y ? { from, to } : null;
+}
+
+/** A selection press dragged over `range` (selectDragged) with `point` the intersection under
+ *  the pointer, or null off the grid (the study's region runs to it). */
+export function dragSelection(range: Range | null, point: Point | null): void {
+  if (!studyPress) {
+    selectionDragged(range);
+    return;
+  }
+  studyPress.last = point ?? studyPress.last;
+  studySelectionDragged(studyRange());
+}
+
+/** A selection press released over `range` at `point` (selectReleased; `altClick`, a release
+ *  with Alt where it was pressed, is mouseClicked's 清除区域). The study's press adds its region
+ *  or plays. */
+export function endSelection(range: Range | null, point: Point | null, altClick: boolean): void {
+  const press = studyPress;
+  if (!press) {
+    selectionReleased(range);
+    if (altClick) selectionClicked();
+    return;
+  }
+  press.last = point ?? press.last;
+  const chosen = studyRange();
+  studyPress = null;
+  studySelectionDragged(null);
+  if (chosen) void run({ type: "Tsumego", op: { op: "AddStudyRegion", ...chosen } });
+  else if (!press.region) leftPress(press.detail, press.point, press.onNames, false);
+}
+
+/** A selection on the main window's boards from its press to the release. */
 function trackSelection(press: MouseEvent): void {
   const range = (ev: MouseEvent) => host.selectRange(press.clientX, press.clientY, ev.clientX, ev.clientY);
-  const move = (ev: MouseEvent) => selectionDragged(range(ev));
+  const move = (ev: MouseEvent) => dragSelection(range(ev), host.pointAt(ev.clientX, ev.clientY));
   const up = (ev: MouseEvent) => {
     if (ev.button !== press.button) return;
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
-    selectionReleased(range(ev));
-    if (ev.altKey && ev.clientX === press.clientX && ev.clientY === press.clientY) selectionClicked();
+    endSelection(range(ev), host.pointAt(ev.clientX, ev.clientY), ev.altKey && ev.clientX === press.clientX && ev.clientY === press.clientY);
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
