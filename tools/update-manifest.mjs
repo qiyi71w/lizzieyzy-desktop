@@ -26,7 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tagVersion } from "./release-version.mjs";
 import {
-  MANIFEST_NAME, MANIFEST_PURPOSE, MAX_MANIFEST_BYTES, compareVersions, envelopeText, isObject, openManifest, packageEnding, publicKey,
+  MANIFEST_NAME, MANIFEST_PURPOSE, MAX_MANIFEST_BYTES, compareVersions, envelopeText, isObject, openManifest, packageFileProblem, publicKey,
   validatePayload, webUrl,
 } from "./update-manifest-format.mjs";
 import { SOURCES, decisions, latest, pointerOf, readPointer, releaseManifests } from "./update-github.mjs";
@@ -86,12 +86,9 @@ function platformsFrom(options, version) {
     if (entry?.version !== version) throw new Error(`${path.basename(fragment)} must be version ${version}`);
     if (!isObject(entry.platforms)) throw new Error(`${path.basename(fragment)} has no platforms`);
     for (const [key, item] of Object.entries(entry.platforms)) {
-      const ending = packageEnding(key, version);
-      if (!ending) throw new Error(`unknown update platform ${key}`);
       const file = item?.file;
-      if (typeof file !== "string" || !/^[a-z\d][\w.-]*$/i.test(file) || !file.endsWith(ending)) {
-        throw new Error(`${key} requires a package file named <name>${ending}, as tools/package.mjs writes it`);
-      }
+      const problem = packageFileProblem(key, version, file);
+      if (problem) throw new Error(problem);
       if (Object.hasOwn(platforms, key)) throw new Error(`${key} appears twice`);
       platforms[key] = { url: `${base}/${encodeURIComponent(file)}`, signature: item.signature,
         size: item.size, mirrors: item.mirrors };
@@ -133,6 +130,10 @@ function generate(options) {
     }
     const base = withdraw ? signed[0].manifest
       : { prerelease: options.prerelease, notesUrl: `${REPOSITORY}/releases/tag/${tag}`, platforms };
+    for (const [key, { url }] of withdraw ? Object.entries(base.platforms) : []) {
+      const problem = packageFileProblem(key, version, decodeURIComponent(new URL(url).pathname.split("/").pop()));
+      if (problem) throw new Error(`${signed[0].where}: ${problem}`);
+    }
     const pointer = pointerOf(base.prerelease);
     const published = decisions(sources.flatMap((repo, i) => {
       const found = readPointer(repo, pointer, key, path.join(work, `pointer-${i}`));

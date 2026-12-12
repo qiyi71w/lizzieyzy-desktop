@@ -17,10 +17,13 @@ const PACKAGES = new Map([
   ["linux-x86_64-deb", "linux-x64.deb"],
 ]);
 
-/** The end of the package file name of update platform `platform` for release `version`, or null
- *  when the platform is not one of the update platforms. */
-export function packageEnding(platform, version) {
-  return PACKAGES.has(platform) ? `_${version}_${PACKAGES.get(platform)}` : null;
+/** Why `file` cannot be the package of update platform `platform` for release `version`, or null
+ *  when it is named as tools/package.mjs names that package. */
+export function packageFileProblem(platform, version, file) {
+  if (!PACKAGES.has(platform)) return `${platform} is not an update platform`;
+  const ending = `_${version}_${PACKAGES.get(platform)}`;
+  return typeof file === "string" && /^[a-z\d][\w.-]*$/i.test(file) && file.endsWith(ending) ? null
+    : `${platform} requires a package file named <name>${ending}, as tools/package.mjs writes it`;
 }
 
 /** The signed manifest file as tools/update-manifest.mjs writes it. */
@@ -103,10 +106,10 @@ export function openManifest(bytes, key) {
   if (!isObject(envelope) || typeof envelope.payload !== "string" || typeof envelope.signature !== "string") {
     throw new Error("is not a signed manifest envelope");
   }
-  // Lines as the program's Minisign decoder reads them (Rust `str::lines`): the first is the
-  // untrusted comment, whatever it holds; nothing is trimmed.
+  // Lines as the program's Minisign decoder reads them (Rust `str::lines`, split at "\n" and
+  // "\r\n"): the first is the untrusted comment, whatever it holds; nothing else is trimmed.
   const text = decodeBase64(envelope.signature);
-  const lines = text && isUtf8(text) ? text.toString("utf8").split("\n").map((line) => line.replace(/\r$/, "")) : [];
+  const lines = text && isUtf8(text) ? text.toString("utf8").split(/\r?\n/) : [];
   const packet = decodeBase64(lines[1]);
   const global = decodeBase64(lines[3]);
   const trusted = lines[2]?.startsWith("trusted comment: ") ? lines[2].slice(17) : null;
@@ -136,15 +139,15 @@ export function openManifest(bytes, key) {
 
 /** Fails unless `bytes`, a manifest file that opened as `manifest`, is in the exact form
  *  tools/update-manifest.mjs writes, so that what the program reads is what was checked here (it
- *  refuses, for one, a field given twice), and has a publication date the program can read. */
+ *  refuses, for one, a field given twice), with the publication date as the tool writes it. */
 export function checkPublishable(bytes, manifest) {
   const { payload, signature } = JSON.parse(bytes.toString("utf8"));
   if (bytes.toString("utf8") !== envelopeText(payload, signature) || JSON.stringify(JSON.parse(payload)) !== payload) {
     throw new Error("is not in the form tools/update-manifest.mjs writes");
   }
   const date = manifest.pub_date;
-  if (date != null && (typeof date !== "string" || Number.isNaN(Date.parse(date))
-      || !/^\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d:\d\d(\.\d+)?([Zz]|[+-]\d\d:\d\d)$/.test(date))) {
+  const time = typeof date === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(date) ? new Date(date) : null;
+  if (date != null && (!time || Number.isNaN(time.getTime()) || time.toISOString().replace(/\.000Z$/, "Z") !== date)) {
     throw new Error("has an invalid pub_date");
   }
 }

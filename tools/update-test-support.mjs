@@ -12,14 +12,16 @@ import { after } from "node:test";
 export const MANIFEST = "lizzieyzy-tauri-update.json";
 export const PREVIOUS = "lizzieyzy-tauri-update.previous.json";
 
-// `gh release list|view|download|create|upload` on the releases of $FAKE_GH_STATE
+// `gh release view|download|create|upload` and `gh api --paginate repos/<repo>/releases …` (the tag
+// names, one per line) on the releases of $FAKE_GH_STATE
 // ({ repos: { "owner/name": { tag: { isDraft, isPrerelease, latest, assets: { name: base64 },
 // unfinished: { name: true } } } } }); every call is kept. `upload --clobber` deletes an asset of
 // the same name before uploading, as the gh manual says ("Delete and re-upload existing assets of
 // the same name"). Each upload takes the next entry of `failUploads`: `true` fails after that
 // deletion, as a network error during the transfer would; "stored" stores the asset and then
 // fails, as a lost response would; "unfinished" leaves an asset that is listed but not uploaded
-// (state "starter", not downloadable) and fails. It runs as the script of `node fake-gh.cjs
+// (state "starter", not downloadable) and fails. Each download takes the next entry of
+// `failDownloads`: `true` fails. It runs as the script of `node fake-gh.cjs
 // <args>`, or preloaded into a Node named gh.exe (`gh.exe <args>`, whose first argument Node has
 // taken for the script path); preloaded into any other Node it does nothing.
 const FAKE_GH = `const fs = require("fs"), path = require("path");
@@ -33,12 +35,16 @@ if (require.main === module || preloaded) {
   const option = (name) => args[args.indexOf(name) + 1];
   const fail = (message) => { save(); fs.writeSync(2, message + "\\n"); process.exit(1); };
   const [, command, tag] = args;
+  if (args[0] === "api") {
+    const [, repo] = /^repos\\/([^/]+\\/[^/]+)\\/releases\\b/.exec(args.find((arg) => arg.startsWith("repos/"))) ?? [];
+    fs.writeSync(1, Object.keys(state.repos[repo] ?? {}).map((name) => name + "\\n").join(""));
+    save();
+    process.exit(0);
+  }
   const releases = command === "create" ? (state.repos[option("--repo")] ??= {}) : state.repos[option("--repo")] ?? {};
   const release = releases[tag];
   if (command === "create") {
     releases[tag] = { isDraft: false, isPrerelease: args.includes("--prerelease"), latest: !args.includes("--latest=false"), assets: {} };
-  } else if (command === "list") {
-    fs.writeSync(1, JSON.stringify(Object.keys(releases).map((tagName) => ({ tagName }))));
   } else if (!release) {
     fail("release not found");
   } else if (command === "view") {
@@ -54,6 +60,7 @@ if (require.main === module || preloaded) {
     const name = option("--pattern");
     if (!(name in release.assets)) fail("no assets match the file pattern");
     if (release.unfinished?.[name]) fail("HTTP 404: asset not uploaded");
+    if (state.failDownloads.shift()) fail("HTTP 502: download failed");
     fs.writeFileSync(path.join(option("--dir"), name), Buffer.from(release.assets[name], "base64"));
   } else if (command === "upload") {
     const name = path.basename(args[3]);
@@ -107,12 +114,13 @@ const mapAssets = (repos, fn) => Object.fromEntries(Object.entries(repos).map(([
     assets: Object.fromEntries(Object.entries(release.assets ?? {}).map(([name, data]) => [name, fn(data)])) }]))]));
 
 /** Repositories `repos` ({ "owner/name": { tag: { isDraft, assets: { name: text or Buffer } } } }) in
- *  the stand-in, in a directory of their own; `failUploads` lists, in order, which uploads fail. */
-export function standIn(t, repos, failUploads = []) {
+ *  the stand-in, in a directory of their own; `failUploads` and `failDownloads` list, in order,
+ *  which uploads and downloads fail. */
+export function standIn(t, repos, failUploads = [], failDownloads = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "update-tools-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "state.json");
-  fs.writeFileSync(file, JSON.stringify({ repos: mapAssets(repos, encode), calls: [], failUploads }));
+  fs.writeFileSync(file, JSON.stringify({ repos: mapAssets(repos, encode), calls: [], failUploads, failDownloads }));
   return {
     dir,
     /** `node <script> <args>` with the stand-in for `gh` and `env` added. */

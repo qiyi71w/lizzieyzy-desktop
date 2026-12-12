@@ -55,8 +55,8 @@ function resigned(text, edit) {
 }
 
 /** The stand-in with `repos`, and `publish(version, options)` running the step for that release. */
-function setup(t, repos, failUploads) {
-  const gh = standIn(t, repos, failUploads);
+function setup(t, repos, failUploads, failDownloads) {
+  const gh = standIn(t, repos, failUploads, failDownloads);
   const key = path.join(gh.dir, "update.key.pub");
   fs.writeFileSync(key, KEY.pubkey);
   gh.publish = (version, { repo = A, dryRun = false, args = ["--update-pubkey", key] } = {}) =>
@@ -245,6 +245,10 @@ test("the step publishes only what the program accepts, and counts every pointer
     [JSON.stringify({ payload, signature }), /is not in the form/],
     [JSON.stringify({ payload, signature, note: "x" }, null, 2) + "\n", /is not in the form/],
     [manifest("2612.20.2", 5, { pub_date: "20 Dec 2026" }), /has an invalid pub_date/],
+    // A date the program's RFC 3339 parser refuses, though JavaScript rolls it over to 2 March.
+    [manifest("2612.20.2", 5, { pub_date: "2026-02-30T00:00:00Z" }), /has an invalid pub_date/],
+    // The program splits lines at "\n" and "\r\n" only: a bare "\r" ending the last line stays in it.
+    [resigned(ours, (signed) => [...signed.slice(0, 3), `${signed[3]}\r`]), /has a malformed signature/],
   ]) {
     for (const dryRun of [true, false]) {
       const gh = setup(t, { [A]: { [releaseTag("2612.20.2")]: published(text) } });
@@ -297,6 +301,8 @@ test("a release that is missing, a draft, or without the manifest or packages fo
       { [`lizzieyzy-next_${version}_macos-arm64.app.tar.gz`]: "x".repeat(7) }), /darwin-x86_64-app/],
     [listing({ "linux-x86_64-appimage": entry(at(A, appImage("2612.20.2"))) }, { [appImage("2612.20.2")]: "x".repeat(7) }),
       /linux-x86_64-appimage/],
+    [listing({ "linux-x86_64-appimage": entry(at(A, `_${version}_linux-x64.AppImage`)) }, { [`_${version}_linux-x64.AppImage`]: "x".repeat(7) }),
+      /linux-x86_64-appimage/],
   ]) {
     for (const dryRun of [true, false]) {
       const gh = setup(t, { [A]: releases });
@@ -346,6 +352,14 @@ test("a failed replacement puts the replaced manifest back; when that fails too,
   assert.equal(again.status, 0, again.stderr);
   assert.equal(lost.asset(A, "tauri-stable"), ours);
   assert.equal(lost.asset(A, "tauri-stable", PREVIOUS), replaced);
+
+  // Reading the pointer again after the failed upload needs only its manifest: a kept file that
+  // cannot be downloaded then does not stop the replaced one from going back.
+  const unread = setup(t, repos(), [false, true], [false, false, false, true]);
+  const back2 = unread.publish("2612.20.3");
+  assert.equal(back2.status, 1);
+  assert.match(back2.stderr, /put back/);
+  assert.equal(unread.asset(A, "tauri-stable"), replaced);
 });
 
 test("an upload GitHub stored before reporting an error stays; an unfinished upload does not block the next run", (t) => {

@@ -66,8 +66,9 @@ export function describe(where, found) {
 export const uploaded = (assets) => assets.filter((asset) => (asset.state ?? "uploaded") === "uploaded");
 
 /** The pointer release `pointer` of `repo`, its assets downloaded under `dir`: null when there is
- *  none, else `{ current, previous }`, each an examined manifest or null when absent. */
-export function readPointer(repo, pointer, key, dir) {
+ *  none, else `{ current, previous }`, each an examined manifest or null when absent; `previous`
+ *  is not read (null) when `withPrevious` is false. */
+export function readPointer(repo, pointer, key, dir, { withPrevious = true } = {}) {
   const found = release(repo, pointer, "assets");
   if (!found) return null;
   const assets = uploaded(found.assets);
@@ -76,19 +77,20 @@ export function readPointer(repo, pointer, key, dir) {
     : null);
   return {
     current: read(MANIFEST_NAME, `${repo} ${pointer}`),
-    previous: read(PREVIOUS_NAME, `${repo} ${pointer} (previous)`),
+    previous: withPrevious ? read(PREVIOUS_NAME, `${repo} ${pointer} (previous)`) : null,
   };
 }
 
 /** Every manifest that verifies with `key` on a release `tauri-next-*` of `repos`, drafts
  *  included, downloaded under `dir`; each also names its `tag`. A manifest is uploaded to its
- *  release right after signing, so these are all the decisions signed so far. */
+ *  release right after signing, so these are all the decisions signed so far. Every release is
+ *  listed, page by page. */
 export function releaseManifests(repos, key, dir) {
   const found = [];
   let read = 0;
   for (const repo of repos) {
-    const tags = JSON.parse(gh(["release", "list", "--repo", repo, "--limit", "1000", "--json", "tagName"]));
-    for (const { tagName: tag } of tags) {
+    const tags = gh(["api", "--paginate", `repos/${repo}/releases?per_page=100`, "--jq", ".[].tag_name"]).split("\n");
+    for (const tag of tags) {
       if (!tag.startsWith("tauri-next-")) continue;
       const view = release(repo, tag, "assets");
       if (!view || !uploaded(view.assets).some((asset) => asset.name === MANIFEST_NAME)) continue;

@@ -33,7 +33,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tagVersion } from "./release-version.mjs";
-import { MANIFEST_NAME, checkPublishable, packageEnding, publicKey } from "./update-manifest-format.mjs";
+import { MANIFEST_NAME, checkPublishable, packageFileProblem, publicKey } from "./update-manifest-format.mjs";
 import {
   PREVIOUS_NAME, SOURCES, decisions, describe, downloadAsset, examine, gh, latest, pointerOf, readPointer, release, uploaded,
 } from "./update-github.mjs";
@@ -62,11 +62,8 @@ function checkPackages(manifest, tag, repo, repos, assets) {
       throw new Error(`${MANIFEST_NAME} on ${tag} lists ${platform} at ${url}, not on a release in ${repos.join(" or ")}`);
     }
     if (at !== tag) throw new Error(`${MANIFEST_NAME} on ${tag} lists ${platform} on release ${at}`);
-    const ending = packageEnding(platform, manifest.version);
-    if (!ending || !file.endsWith(ending)) {
-      throw new Error(`${MANIFEST_NAME} on ${tag} lists ${file} for ${platform}, `
-        + (ending ? `whose package is named <name>${ending}` : "which is not an update platform"));
-    }
+    const problem = packageFileProblem(platform, manifest.version, file);
+    if (problem) throw new Error(`${MANIFEST_NAME} on ${tag} lists ${file}: ${problem}`);
     if (!listed.has(owner)) {
       const other = release(owner, tag, "isDraft,assets");
       listed.set(owner, other && !other.isDraft ? uploaded(other.assets) : []);
@@ -186,7 +183,7 @@ export function updatePointer({ tag, repo, pubkeyFile, sources = SOURCES, dryRun
         // rather than assumed: a lost response can follow a stored upload.
         let now;
         try {
-          now = readPointer(repo, pointer, key, path.join(work, "after"))?.current;
+          now = readPointer(repo, pointer, key, path.join(work, "after"), { withPrevious: false })?.current;
         } catch (readError) {
           throw new Error(`${error.message}\nreading ${pointer} again failed too, so what it carries now is unknown: `
             + `run this step again (${readError.message})`);

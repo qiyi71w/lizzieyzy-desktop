@@ -275,7 +275,10 @@ repositories the program reads, it reads the channel's pointer releases (see
 [below](#the-pointer-releases)) and every `tauri-next-` release, drafts included, takes the
 highest sequence among the manifests there that verify with the public key, and adds one; the
 first release of a channel is `#1`. A manifest uploaded to its release, even a draft, therefore
-holds its sequence before it reaches a pointer. The tool prints the sequence, for example
+holds its sequence before it reaches a pointer. Upload each signed manifest before signing
+another release of the channel: two manifests signed before either is uploaded get the same
+sequence, and the pointer step publishes only the first of them to reach a pointer. The tool
+prints the sequence, for example
 `update-manifest: 2612.20.1 (official #3, after #2, version 2612.13.1), … -> lizzieyzy-tauri-update.json`.
 A release is signed once, and each release signed normally is newer than every release of the
 channel signed before it. The tool refuses, without writing a file:
@@ -321,6 +324,8 @@ in the form `tools/update-manifest.mjs` writes or has an invalid date, it is for
 than the tag's, or a package it lists is not an asset of this release in one of the two
 repositories, at its GitHub address, named for its platform and version and with the listed size.
 The workflow runs the step from the repository's default branch, whatever commit the tag is on.
+GitHub takes the workflow file itself from the tagged commit, so tag releases only on commits
+that contain this workflow.
 
 Pointers are compared by release sequence, never by version. Before writing, the step reads the
 pointer and the same channel's pointer in the other repository, and prints what each carries

@@ -251,6 +251,17 @@ test("--withdraw signs an earlier release's own manifest again as the channel's 
     assert.equal(run.status, 1, of);
     assert.match(run.stderr, reason);
   }
+  // An earlier manifest listing a package not named for its platform is not signed again.
+  const misnamed = signDirectly(work, { version: "2612.20.2", sequence: 1, prerelease: false, pub_date: "2026-12-20T00:00:00Z",
+    notesUrl: `https://github.com/${A}/releases/tag/${releaseTag("2612.20.2")}`, platforms: { "darwin-x86_64-app": {
+      url: `https://github.com/${A}/releases/download/${releaseTag("2612.20.2")}/lizzieyzy-next_2612.20.2_macos-arm64.app.tar.gz`,
+      signature: PACKAGE_SIGNATURE, size: 9 } } });
+  work.gh.set(A, { [releaseTag("2612.20.1")]: release(first.text), [releaseTag("2612.20.2")]: release(misnamed),
+    [releaseTag("2612.20.3")]: release(third.text), "tauri-stable": pointer(third.text) });
+  const wrongArch = work.generate(["--withdraw", "--tag", releaseTag("2612.20.2"), "--out", "refused.json"]);
+  assert.equal(wrongArch.status, 1);
+  assert.match(wrongArch.stderr, /darwin-x86_64-app requires a package file named <name>_2612\.20\.2_macos-x64\.app\.tar\.gz/);
+  assert.equal(fs.existsSync(path.join(work.cwd, "refused.json")), false);
   // A test release withdraws within its own channel, which has no current release yet.
   const beta = sign(work, "2612.21.1", ["--prerelease"]);
   work.gh.set(B, { [releaseTag("2612.21.1")]: release(beta.text) });
