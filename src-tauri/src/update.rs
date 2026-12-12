@@ -1304,7 +1304,13 @@ mod tests {
                     return Err(r::ResourceError::Invalid(format!("{url} unreachable")));
                 }
                 let body = self.0.clone().into_bytes();
-                Ok(r::FetchResponse { status: 200, total_length: Some(body.len() as u64), body: Box::new(std::io::Cursor::new(body)) })
+                Ok(r::FetchResponse {
+                    status: 200,
+                    total_length: Some(body.len() as u64),
+                    content_type: None,
+                    content_range: None,
+                    body: Box::new(std::io::Cursor::new(body)),
+                })
             }
         }
         let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();

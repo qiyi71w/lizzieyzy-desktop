@@ -65,6 +65,8 @@ impl r::Fetch for Fetch {
         Ok(r::FetchResponse {
             status: if offset == 0 { 200 } else { 206 },
             total_length: Some(self.0.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(Cursor::new(self.0[offset..].to_vec())),
         })
     }
@@ -613,6 +615,8 @@ impl r::Fetch for CancelFetch {
         Ok(r::FetchResponse {
             status: 200,
             total_length: Some(self.bytes.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(CancelRead {
                 bytes: Cursor::new(self.bytes.clone()),
                 cancel: self.cancel.clone(),
@@ -1314,6 +1318,8 @@ impl r::Fetch for Katago {
         Ok(r::FetchResponse {
             status: 200,
             total_length: Some(body.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(Cursor::new(body.clone().into_bytes())),
         })
     }
@@ -1897,6 +1903,8 @@ impl r::Fetch for NvidiaSource {
         Ok(r::FetchResponse {
             status: if offset == 0 { 200 } else { 206 },
             total_length: Some(body.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(Cursor::new(body[offset..].to_vec())),
         })
     }

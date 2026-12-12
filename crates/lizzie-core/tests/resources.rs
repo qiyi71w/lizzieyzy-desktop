@@ -517,6 +517,8 @@ impl Fetch for MemoryFetch {
         Ok(FetchResponse {
             status,
             total_length,
+            content_type: None,
+            content_range: None,
             body: Box::new(Cursor::new(data)),
         })
     }

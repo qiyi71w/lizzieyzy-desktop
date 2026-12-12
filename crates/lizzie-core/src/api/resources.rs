@@ -178,6 +178,17 @@ pub enum ResourceCommand {
         settings: DownloadSettings,
         expected: DownloadSettings,
     },
+    /// Manually probe each source permitted by `settings`, reading at most 1 MiB of an actual
+    /// catalog Release file per source. Does not save `settings`, write download targets or touch
+    /// download task progress. Starting a new run cancels any earlier run; stale results from an
+    /// earlier run are discarded.
+    StartDownloadSpeedTest {
+        settings: DownloadSettings,
+    },
+    /// Stop the running manual download speed test when `run` matches it.
+    CancelDownloadSpeedTest {
+        run: u64,
+    },
 }
 /// Preview requiring a separate ApplySetup confirmation.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -465,6 +476,10 @@ pub struct ResourcesView {
     pub download: DownloadSettings,
     /// The accelerators 下载源 offers, in the order shown.
     pub download_sites: Vec<DownloadSite>,
+    /// Current or last manual download speed test (高级选项); separate from resource downloads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub speed_test: Option<SpeedTestView>,
     /// Saved profiles a setup may update, in list order.
     pub setup_targets: Vec<SetupTargetView>,
 }
