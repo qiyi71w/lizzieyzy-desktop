@@ -2,6 +2,7 @@ use super::{Release, ReleaseAsset};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 // Match tools/update-manifest.mjs. Tauri signs this marker in the trusted comment's version
@@ -44,13 +45,14 @@ impl ManifestKey {
         }
         // Interpret the payload only after authentication. In particular, no untrusted version
         // or address goes into the result, the updater or the release link.
+        let digest = format!("{:x}", Sha256::digest(payload.as_bytes()));
         let payload: Payload = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
-        payload.validate()
+        payload.validate(digest)
     }
 }
 
 impl Payload {
-    fn validate(self) -> Result<Release, String> {
+    fn validate(self, digest: String) -> Result<Release, String> {
         let version = self.version.parse::<semver::Version>().map_err(|e| e.to_string())?;
         if !(1..=MAX_SEQUENCE).contains(&self.sequence) {
             return Err("invalid release sequence".into());
@@ -81,6 +83,7 @@ impl Payload {
             sequence: self.sequence,
             notes_url: self.notes_url,
             platforms: self.platforms,
+            digest,
         })
     }
 }

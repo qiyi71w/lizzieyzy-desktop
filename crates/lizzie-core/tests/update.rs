@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
@@ -18,10 +19,11 @@ use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::resources::{redirect_allowed, DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult};
 use lizzie_core::settings::{DownloadSettings, DownloadSource, Storage};
 use lizzie_core::update::{
-    self as update, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, ManifestSource,
-    UpdateChannel, UpdateSettings, BETA_POINTER, MANIFEST_SOURCES, STABLE_POINTER,
+    self as update, AcceptedReleases, CheckOutcome, CheckResult, Discovery, FailureKind, InstallForm, InstalledApp,
+    ManifestCheck, ManifestSource, Unconfirmed, UpdateChannel, UpdateSettings, BETA_POINTER, MANIFEST_SOURCES,
+    STABLE_POINTER,
 };
-use lizzie_core::workbench::{UpdateDownloadJob, UpdateStep, UpdateTask, Workbench};
+use lizzie_core::workbench::{UpdateDownloadJob, UpdateNote, UpdateStep, UpdateTask, Workbench};
 use serde_json::json;
 
 struct NoEngine;
@@ -61,9 +63,14 @@ fn entry(name: &str) -> serde_json::Value {
 
 /// A release manifest with entries for Windows NSIS, macOS x86_64 and the Linux AppImage.
 fn payload(version: &str, prerelease: bool) -> serde_json::Value {
+    payload_at(version, prerelease, 42)
+}
+
+/// [`payload`] with release sequence `sequence`.
+fn payload_at(version: &str, prerelease: bool, sequence: u64) -> serde_json::Value {
     json!({
         "version": version,
-        "sequence": 42,
+        "sequence": sequence,
         "prerelease": prerelease,
         "notesUrl": format!("https://example.test/releases/{version}"),
         "platforms": {
@@ -103,6 +110,10 @@ fn signed(payload: &serde_json::Value) -> String {
 
 fn manifest(version: &str, prerelease: bool) -> String {
     signed(&payload(version, prerelease))
+}
+
+fn manifest_at(version: &str, prerelease: bool, sequence: u64) -> String {
+    signed(&payload_at(version, prerelease, sequence))
 }
 
 /// Manifests by address; an address not listed is unreachable.
@@ -150,9 +161,23 @@ fn b() -> &'static ManifestSource {
 const STABLE: UpdateChannel = UpdateChannel::Stable;
 const BETA: UpdateChannel = UpdateChannel::Beta;
 
-/// A check on 自动.
+/// Long enough that no official read in these tests is still running when it passes.
+const WAIT: Duration = Duration::from_secs(5);
+
+/// A check of `app` on `channel` along `route`, nothing accepted before and no third-party
+/// accelerator to fall back on.
+fn check(app: &InstalledApp, channel: UpdateChannel, route: DownloadRoute) -> ManifestCheck {
+    ManifestCheck { installed: app.clone(), channel, route, fallback: Vec::new(), accepted: AcceptedReleases::default() }
+}
+
+/// `check` read through `fetch`, and judged against the releases it accepted when it started.
+fn settled(check: &ManifestCheck, fetch: &(dyn Fetch + Sync)) -> CheckResult {
+    update::discover(check, pubkey(), WAIT, fetch).settle(&check.accepted).0
+}
+
+/// A check on 自动 with nothing accepted before.
 fn discover(app: &InstalledApp, channel: UpdateChannel, site: &Site) -> CheckResult {
-    update::discover(app, channel, &DownloadRoute::default(), pubkey(), site)
+    settled(&check(app, channel, DownloadRoute::default()), site)
 }
 
 /// Saves 下载源 as 网络设置 does, sent from the setting saved now.
@@ -250,10 +275,10 @@ fn only_the_program_key_and_manifest_purpose_authorize_all_release_fields() {
     }
     for bad in counterfeit {
         let site = Site::default().with(a().stable, bad);
-        let fetch = Recorded(&site, Default::default());
-        let result = update::discover(&app, STABLE, &DownloadRoute::default(), pubkey(), &fetch);
+        let fetch = Recorded::new(&site);
+        let result = settled(&check(&app, STABLE, DownloadRoute::default()), &fetch);
         assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::InvalidCandidate));
-        assert_eq!(fetch.1.take(), [a().stable, b().stable]);
+        assert_eq!(sorted(fetch.asked()), sorted(vec![a().stable.to_string(), b().stable.to_string()]));
         let with_good = site.with(b().stable, manifest("0.2.0", false));
         assert_eq!(offered_version(&discover(&app, STABLE, &with_good)).as_deref(), Some("0.2.0"));
     }
@@ -272,7 +297,8 @@ fn only_the_program_key_and_manifest_purpose_authorize_all_release_fields() {
 #[test]
 fn a_build_that_cannot_update_itself_reads_nothing() {
     // An empty site: any read would fail the check instead of giving these answers.
-    let site = Recorded(&Site::default(), Default::default());
+    let empty = Site::default();
+    let site = Recorded::new(&empty);
     let mut unsigned = installed(InstallForm::AppImage);
     unsigned.signing_configured = false;
     for (app, expected) in [
@@ -280,14 +306,15 @@ fn a_build_that_cannot_update_itself_reads_nothing() {
         (unsigned, CheckOutcome::SigningNotConfigured),
         (installed(InstallForm::Other), CheckOutcome::UnsupportedForm),
     ] {
-        let result = update::discover(&app, STABLE, &DownloadRoute::default(), pubkey(), &site);
+        let result = settled(&check(&app, STABLE, DownloadRoute::default()), &site);
         assert_eq!(result.outcome, expected, "{:?}", app.form);
-        assert!(site.1.take().is_empty());
+        assert!(site.asked().is_empty());
     }
     for key in ["", "not a public key"] {
-        let result = update::discover(&installed(InstallForm::AppImage), STABLE, &DownloadRoute::default(), key, &site);
+        let check = check(&installed(InstallForm::AppImage), STABLE, DownloadRoute::default());
+        let result = update::discover(&check, key, WAIT, &site).settle(&AcceptedReleases::default()).0;
         assert_eq!(result.outcome, CheckOutcome::SigningNotConfigured);
-        assert!(site.1.take().is_empty());
+        assert!(site.asked().is_empty());
     }
 }
 
@@ -379,19 +406,21 @@ fn the_stable_channel_offers_the_package_of_this_installation_only() {
     );
 }
 
+/// Of a channel's sources, the manifest with the higher release sequence is current, wherever it
+/// is listed and whichever version it names.
 #[test]
-fn the_newer_of_the_two_sources_is_offered_whichever_it_is() {
+fn the_higher_release_sequence_of_the_two_sources_is_current_whichever_it_is() {
     let app = installed(InstallForm::AppImage);
     for (newer, older) in [(a(), b()), (b(), a())] {
         let site = Site::default()
-            .with(newer.stable, manifest("0.3.0", false))
-            .with(older.stable, manifest("0.2.0", false));
-        assert_eq!(
-            offered_version(&discover(&app, STABLE, &site)).as_deref(),
-            Some("0.3.0"),
-            "{} newer",
-            newer.name
-        );
+            .with(newer.stable, manifest_at("0.3.0", false, 43))
+            .with(older.stable, manifest_at("0.2.0", false, 42));
+        assert_eq!(offered_version(&discover(&app, STABLE, &site)).as_deref(), Some("0.3.0"), "{} newer", newer.name);
+        // A higher sequence that names an earlier version withdraws the later one.
+        let withdrawn = Site::default()
+            .with(newer.stable, manifest_at("0.2.0", false, 44))
+            .with(older.stable, manifest_at("0.3.0", false, 43));
+        assert_eq!(offered_version(&discover(&app, STABLE, &withdrawn)).as_deref(), Some("0.2.0"), "{} newer", newer.name);
     }
 }
 
@@ -451,10 +480,10 @@ fn a_check_fails_only_when_every_source_fails() {
 fn the_beta_channel_takes_the_highest_release_of_both_pointers_of_every_source() {
     let app = installed(InstallForm::AppImage);
     let site = Site::default()
-        .with(a().stable, manifest("0.2.0", false))
-        .with(a().beta, manifest("0.3.0-beta.1", true))
-        .with(b().stable, manifest("0.2.1", false))
-        .with(b().beta, manifest("0.3.0-beta.2", true));
+        .with(a().stable, manifest_at("0.2.0", false, 41))
+        .with(a().beta, manifest_at("0.3.0-beta.1", true, 7))
+        .with(b().stable, manifest_at("0.2.1", false, 42))
+        .with(b().beta, manifest_at("0.3.0-beta.2", true, 8));
     let result = discover(&app, BETA, &site);
     assert_eq!(offered_version(&result).as_deref(), Some("0.3.0-beta.2"));
     let read: Vec<_> = result.reads.iter().map(|r| (r.source, r.pointer)).collect();
@@ -470,9 +499,10 @@ fn the_beta_channel_takes_the_highest_release_of_both_pointers_of_every_source()
     // 正式 reads the 正式 pointers only.
     assert_eq!(offered_version(&discover(&app, STABLE, &site)).as_deref(), Some("0.2.1"));
 
+    // Each channel counts its own sequence: the same number in the other channel is no conflict.
     let stable_newer = Site::default()
-        .with(a().beta, manifest("0.3.0-beta.1", true))
-        .with(b().stable, manifest("0.3.0", false));
+        .with(a().beta, manifest_at("0.3.0-beta.1", true, 42))
+        .with(b().stable, manifest_at("0.3.0", false, 42));
     assert_eq!(
         offered_version(&discover(&app, BETA, &stable_newer)).as_deref(),
         Some("0.3.0")
@@ -513,30 +543,29 @@ fn the_beta_channel_reports_a_pointer_no_source_could_give() {
     );
 }
 
+/// Only a channel's current manifest counts: a newer one without this installation's package
+/// leaves no package, and an older manifest of that channel that has one is not used instead.
+/// The other channel's current manifest still can be.
 #[test]
-fn a_lower_release_with_this_installations_package_wins_over_a_higher_one_without() {
+fn an_older_manifest_of_a_channel_never_stands_in_for_its_current_one() {
     let app = installed(InstallForm::Deb);
-    let mut with_deb = payload("0.2.0", false);
+    let mut with_deb = payload_at("0.2.0", false, 42);
     with_deb["platforms"]["linux-x86_64-deb"] = entry("app.deb");
     let site = Site::default()
-        .with(a().stable, manifest("0.3.0", false))
+        .with(a().stable, manifest_at("0.3.0", false, 43))
         .with(b().stable, signed(&with_deb));
-    let CheckOutcome::Offer(offer) = discover(&app, STABLE, &site).outcome else {
+    assert_eq!(discover(&app, STABLE, &site).outcome, CheckOutcome::NoPackage);
+    let current = Site::default().with(b().stable, signed(&with_deb));
+    let CheckOutcome::Offer(offer) = discover(&app, STABLE, &current).outcome else {
         panic!("no offer")
     };
     assert_eq!((offer.release.version.to_string(), offer.key.as_str()), ("0.2.0".into(), "linux-x86_64-deb"));
-
-    // A newer release without the package, and the other source not newer: no package.
-    let only_older = Site::default()
-        .with(a().stable, manifest("0.3.0", false))
-        .with(b().stable, manifest("0.1.0", false));
-    assert_eq!(discover(&app, STABLE, &only_older).outcome, CheckOutcome::NoPackage);
     // Nothing newer anywhere: already up to date.
     let none_newer = Site::default()
-        .with(a().stable, manifest("0.1.0", false))
-        .with(b().stable, manifest("0.0.9", false));
+        .with(a().stable, manifest_at("0.1.0", false, 43))
+        .with(b().stable, manifest_at("0.0.9", false, 42));
     assert_eq!(discover(&app, STABLE, &none_newer).outcome, CheckOutcome::NoUpdate);
-    // 测试: the newest test release has no package, a lower release has.
+    // 测试: the current test release has no package, the current release has.
     let beta = Site::default()
         .with(a().beta, manifest("0.4.0-beta.1", true))
         .with(b().stable, signed(&with_deb));
@@ -544,37 +573,65 @@ fn a_lower_release_with_this_installations_package_wins_over_a_higher_one_withou
 }
 
 #[test]
-fn between_equal_versions_a_release_then_the_earlier_source_is_offered() {
+fn between_equal_versions_a_release_goes_before_a_test_release() {
     let app = installed(InstallForm::AppImage);
     let noted = |version: &str, prerelease: bool, notes: &str| {
         let mut m = payload(version, prerelease);
         m["notesUrl"] = json!(notes);
         signed(&m)
     };
-    let notes = |site: &Site, channel: UpdateChannel| match discover(&app, channel, site).outcome {
-        CheckOutcome::Offer(offer) => offer.release.notes_url.unwrap(),
-        other => panic!("{other:?}"),
-    };
-    let sources = Site::default()
-        .with(a().stable, noted("0.2.0", false, "https://a.test/n"))
-        .with(b().stable, noted("0.2.0", false, "https://b.test/n"));
-    assert_eq!(notes(&sources, STABLE), "https://a.test/n");
-    assert_eq!(notes(&sources, BETA), "https://a.test/n");
-    // The same version on a 测试 pointer (of the earlier source) goes after the release.
     let channels = Site::default()
         .with(a().beta, noted("0.2.0", true, "https://a.test/beta"))
         .with(b().stable, noted("0.2.0", false, "https://b.test/n"));
-    assert_eq!(notes(&channels, BETA), "https://b.test/n");
+    let CheckOutcome::Offer(offer) = discover(&app, BETA, &channels).outcome else {
+        panic!("no offer")
+    };
+    assert_eq!(offer.release.notes_url.as_deref(), Some("https://b.test/n"));
 }
 
-/// Answers as `Site` does and keeps every address asked for.
-struct Recorded<'a>(&'a Site, std::cell::RefCell<Vec<String>>);
+/// Answers as `Site` does, an address in `slow` only after its delay, and keeps every address
+/// asked for.
+struct Recorded<'a> {
+    site: &'a Site,
+    slow: HashMap<String, Duration>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl<'a> Recorded<'a> {
+    fn new(site: &'a Site) -> Self {
+        Recorded { site, slow: HashMap::new(), asked: Mutex::default() }
+    }
+
+    fn slow(mut self, url: &str, millis: u64) -> Self {
+        self.slow.insert(url.into(), Duration::from_millis(millis));
+        self
+    }
+
+    /// The addresses asked for since the last call, in the order asked.
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut self.asked.lock().unwrap())
+    }
+}
 
 impl Fetch for Recorded<'_> {
     fn get(&self, url: &str, start: Option<u64>) -> ResourceResult<FetchResponse> {
-        self.1.borrow_mut().push(url.into());
-        self.0.get(url, start)
+        self.asked.lock().unwrap().push(url.into());
+        if let Some(delay) = self.slow.get(url) {
+            std::thread::sleep(*delay);
+        }
+        self.site.get(url, start)
     }
+}
+
+fn sorted<T: Ord>(mut items: Vec<T>) -> Vec<T> {
+    items.sort();
+    items
+}
+
+/// Whether `first` was asked for before `then`.
+fn before(asked: &[String], first: &str, then: &str) -> bool {
+    let at = |url: &str| asked.iter().position(|a| a == url);
+    matches!((at(first), at(then)), (Some(f), Some(t)) if f < t)
 }
 
 /// Through a chosen accelerator, each manifest is read from its accelerated address first and
@@ -585,16 +642,18 @@ fn the_accelerator_is_read_before_each_github_manifest_address() {
     let route = DownloadRoute::Accelerated("https://acc.test/gh/".into());
     let fast = |url: &str| format!("https://acc.test/gh/{url}");
     let site = Site::default()
-        .with(&fast(a().stable), manifest("0.3.0", false))
-        .with(b().stable, manifest("0.2.0", false));
-    let fetch = Recorded(&site, Default::default());
-    let result = update::discover(&app, STABLE, &route, pubkey(), &fetch);
+        .with(&fast(a().stable), manifest_at("0.3.0", false, 43))
+        .with(b().stable, manifest_at("0.2.0", false, 42));
+    let fetch = Recorded::new(&site);
+    let result = settled(&check(&app, STABLE, route), &fetch);
     assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"));
+    let asked = fetch.asked();
     assert_eq!(
-        fetch.1.take(),
-        [fast(a().stable), fast(b().stable), b().stable.to_string()],
+        sorted(asked.clone()),
+        sorted(vec![fast(a().stable), fast(b().stable), b().stable.to_string()]),
         "the accelerated address answered for the first source and failed for the second"
     );
+    assert!(before(&asked, &fast(b().stable), b().stable), "{asked:?}");
     let reads: Vec<_> = result.reads.iter().map(|r| (r.url.clone(), r.result.is_ok())).collect();
     assert_eq!(
         reads,
@@ -616,7 +675,7 @@ fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
     let site = Site::default()
         .with(&fast(a().stable), manifest("0.2.0", true))
         .with(a().stable, manifest("0.3.0", false));
-    let result = update::discover(&app, STABLE, &route, pubkey(), &site);
+    let result = settled(&check(&app, STABLE, route.clone()), &site);
     assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"), "{:?}", result.outcome);
     let reads: Vec<_> = result.reads.iter().take(2).map(|r| (r.url.clone(), r.result.is_ok())).collect();
     assert_eq!(reads, [(fast(a().stable), false), (a().stable.to_string(), true)]);
@@ -625,14 +684,14 @@ fn an_accelerated_manifest_of_the_other_channel_gives_way_to_the_direct_one() {
     let site = Site::default()
         .with(&fast(a().beta), manifest("0.4.0", false))
         .with(a().beta, manifest("0.3.0-beta.1", true));
-    let result = update::discover(&app, BETA, &route, pubkey(), &site);
+    let result = settled(&check(&app, BETA, route.clone()), &site);
     assert_eq!(offered_version(&result).as_deref(), Some("0.3.0-beta.1"), "{:?}", result.outcome);
     assert_eq!(result.beta_failure, None);
     // Both addresses give a test release on the stable pointer: there is no trusted response.
     let site = Site::default()
         .with(&fast(a().stable), manifest("0.2.0", true))
         .with(a().stable, manifest("0.3.0", true));
-    let result = update::discover(&app, STABLE, &route, pubkey(), &site);
+    let result = settled(&check(&app, STABLE, route), &site);
     assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::InvalidCandidate));
 }
 
@@ -644,15 +703,230 @@ fn a_signed_manifest_with_a_malformed_package_signature_gives_way_to_the_direct_
     let mut malformed = payload("0.3.0", false);
     malformed["platforms"]["linux-x86_64-appimage"]["signature"] = json!("c2ln");
     let site = Site::default().with(&fast, signed(&malformed));
-    let result = update::discover(&app, STABLE, &route, pubkey(), &site);
+    let result = settled(&check(&app, STABLE, route.clone()), &site);
     assert_eq!(result.outcome, CheckOutcome::Failed(FailureKind::InvalidCandidate));
     let site = site.with(a().stable, manifest("0.2.0", false));
-    let fetch = Recorded(&site, Default::default());
-    let result = update::discover(&app, STABLE, &route, pubkey(), &fetch);
+    let fetch = Recorded::new(&site);
+    let result = settled(&check(&app, STABLE, route), &fetch);
     assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"));
-    assert_eq!(fetch.1.take(), [
-        fast, a().stable.to_string(), format!("https://acc.test/gh/{}", b().stable), b().stable.to_string(),
-    ]);
+    let asked = fetch.asked();
+    let fast_b = format!("https://acc.test/gh/{}", b().stable);
+    assert_eq!(sorted(asked.clone()), sorted(vec![fast.clone(), a().stable.to_string(), fast_b.clone(), b().stable.to_string()]));
+    assert!(before(&asked, &fast, a().stable) && before(&asked, &fast_b, b().stable), "{asked:?}");
+}
+
+/// The releases accepted from a check of `channel` that reads `manifest` at the first source.
+fn accepting(channel: UpdateChannel, manifest: String) -> AcceptedReleases {
+    let pointer = if channel == BETA { a().beta } else { a().stable };
+    let site = Site::default().with(pointer, manifest);
+    let found = update::discover(&check(&installed(InstallForm::AppImage), channel, DownloadRoute::default()), pubkey(), WAIT, &site);
+    found.settle(&AcceptedReleases::default()).1
+}
+
+/// A chosen accelerator's manifests can offer a newer release, but GitHub is asked only when the
+/// accelerator fails, so with nothing newer the check cannot say this is the latest version.
+#[test]
+fn a_chosen_accelerators_manifests_alone_cannot_confirm_the_latest_version() {
+    let app = installed(InstallForm::AppImage);
+    let route = DownloadRoute::Accelerated("https://acc.test/gh/".into());
+    let fast = |url: &str| format!("https://acc.test/gh/{url}");
+    let site = Site::default()
+        .with(&fast(a().stable), manifest("0.1.0", false))
+        .with(&fast(b().stable), manifest("0.1.0", false));
+    let fetch = Recorded::new(&site);
+    let result = settled(&check(&app, STABLE, route.clone()), &fetch);
+    assert_eq!(result.outcome, CheckOutcome::Unconfirmed(Unconfirmed::ThirdPartyOnly));
+    assert!(fetch.asked().iter().all(|url| url.starts_with("https://acc.test/")));
+    // GitHub answered for the second source: the same release, confirmed.
+    let site = Site::default()
+        .with(&fast(a().stable), manifest("0.1.0", false))
+        .with(b().stable, manifest("0.1.0", false));
+    assert_eq!(settled(&check(&app, STABLE, route.clone()), &site).outcome, CheckOutcome::NoUpdate);
+    let newer = Site::default().with(&fast(a().stable), manifest("0.2.0", false));
+    assert_eq!(offered_version(&settled(&check(&app, STABLE, route), &newer)).as_deref(), Some("0.2.0"));
+}
+
+/// Only an official read of a channel's current manifest confirms there is no newer version: an
+/// official manifest older than an accelerator's copy does not.
+#[test]
+fn an_older_official_manifest_does_not_confirm_a_newer_accelerated_one() {
+    let app = installed(InstallForm::AppImage);
+    let route = DownloadRoute::Accelerated("https://acc.test/gh/".into());
+    let fast = |url: &str| format!("https://acc.test/gh/{url}");
+    let site = Site::default()
+        .with(&fast(a().stable), manifest_at("0.1.0", false, 102))
+        .with(b().stable, manifest_at("0.1.0", false, 101));
+    let result = settled(&check(&app, STABLE, route.clone()), &site);
+    assert_eq!(result.outcome, CheckOutcome::Unconfirmed(Unconfirmed::ThirdPartyOnly));
+    let site = site.with(b().stable, manifest_at("0.1.0", false, 102));
+    assert_eq!(settled(&check(&app, STABLE, route), &site).outcome, CheckOutcome::NoUpdate);
+}
+
+/// An accelerator's copy older than the release this installation accepted is not usable: that
+/// manifest is read at GitHub next, and no other accelerator is asked.
+#[test]
+fn a_chosen_accelerators_older_copy_gives_way_to_github() {
+    let app = installed(InstallForm::AppImage);
+    let route = DownloadRoute::Accelerated("https://acc.test/gh/".into());
+    let fast = |url: &str| format!("https://acc.test/gh/{url}");
+    let mut stale = check(&app, STABLE, route);
+    stale.accepted = accepting(STABLE, manifest_at("0.2.0", false, 43));
+    let site = Site::default()
+        .with(&fast(a().stable), manifest_at("0.3.0", false, 42))
+        .with(a().stable, manifest_at("0.2.0", false, 43))
+        .with(&fast(b().stable), manifest_at("0.2.0", false, 43));
+    let fetch = Recorded::new(&site);
+    let result = settled(&stale, &fetch);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"), "never the older copy's later version");
+    let asked = fetch.asked();
+    assert_eq!(sorted(asked.clone()), sorted(vec![fast(a().stable), a().stable.to_string(), fast(b().stable)]));
+    assert!(before(&asked, &fast(a().stable), a().stable), "{asked:?}");
+    assert!(result.reads[0].result.is_err(), "{}", result.reads[0]);
+}
+
+/// Every source of a channel is read and compared: a fast source's older manifest does not end
+/// the check before a slow source's newer one, and a slow older one does not replace a newer one.
+#[test]
+fn a_fast_older_manifest_does_not_decide_before_a_slow_newer_one() {
+    let app = installed(InstallForm::AppImage);
+    let site = Site::default()
+        .with(a().stable, manifest_at("0.2.0", false, 100))
+        .with(b().stable, manifest_at("0.3.0", false, 101));
+    for slow in [b().stable, a().stable] {
+        let fetch = Recorded::new(&site).slow(slow, 300);
+        let result = settled(&check(&app, STABLE, DownloadRoute::default()), &fetch);
+        assert_eq!(offered_version(&result).as_deref(), Some("0.3.0"), "{slow} slow");
+    }
+}
+
+/// 自动 asks the third-party accelerators only for a channel no official address gave a usable
+/// manifest in time, through every one of them. Their manifest can offer a newer release but not
+/// confirm there is none, and an official answer arriving later still counts.
+#[test]
+fn automatic_asks_accelerators_only_when_official_sources_do_not_answer_in_time() {
+    let app = installed(InstallForm::AppImage);
+    let acc = |url: &str| format!("https://acc.test/gh/{url}");
+    let auto = |channel| ManifestCheck { fallback: vec!["https://acc.test/gh/".into()], ..check(&app, channel, DownloadRoute::Official) };
+    let read = |check: &ManifestCheck, fetch: &Recorded| {
+        update::discover(check, pubkey(), Duration::from_secs(1), fetch).settle(&check.accepted).0
+    };
+    // An official source answers: no third-party request.
+    let site = Site::default()
+        .with(a().stable, manifest("0.2.0", false))
+        .with(&acc(b().stable), manifest("0.2.0", false));
+    let fetch = Recorded::new(&site);
+    assert_eq!(offered_version(&read(&auto(STABLE), &fetch)).as_deref(), Some("0.2.0"));
+    assert_eq!(sorted(fetch.asked()), sorted(vec![a().stable.to_string(), b().stable.to_string()]));
+    // None does: every accelerated address of the channel is read, and a newer release offered.
+    let site = Site::default().with(&acc(b().stable), manifest("0.2.0", false));
+    let fetch = Recorded::new(&site);
+    assert_eq!(offered_version(&read(&auto(STABLE), &fetch)).as_deref(), Some("0.2.0"));
+    assert_eq!(
+        sorted(fetch.asked()),
+        sorted(vec![a().stable.to_string(), b().stable.to_string(), acc(a().stable), acc(b().stable)])
+    );
+    let site = Site::default().with(&acc(b().stable), manifest("0.1.0", false));
+    let result = read(&auto(STABLE), &Recorded::new(&site));
+    assert_eq!(result.outcome, CheckOutcome::Unconfirmed(Unconfirmed::ThirdPartyOnly));
+    // Too slow: the accelerators are read meanwhile, and the official newer release decides.
+    let site = Site::default()
+        .with(a().stable, manifest_at("0.3.0", false, 43))
+        .with(&acc(a().stable), manifest_at("0.2.0", false, 42));
+    let fetch = Recorded::new(&site).slow(a().stable, 2000);
+    assert_eq!(offered_version(&read(&auto(STABLE), &fetch)).as_deref(), Some("0.3.0"));
+    assert!(fetch.asked().contains(&acc(a().stable)));
+    // Only the channel without an official answer goes to the accelerators.
+    let site = Site::default()
+        .with(a().stable, manifest("0.1.0", false))
+        .with(&acc(a().beta), manifest_at("0.2.0-beta.1", true, 5));
+    let fetch = Recorded::new(&site);
+    assert_eq!(offered_version(&read(&auto(BETA), &fetch)).as_deref(), Some("0.2.0-beta.1"));
+    let asked = fetch.asked();
+    let third_party: Vec<_> = asked.iter().filter(|url| url.starts_with("https://acc.test/")).collect();
+    assert_eq!(sorted(third_party), sorted(vec![&acc(a().beta), &acc(b().beta)]), "{asked:?}");
+}
+
+/// One release sequence is one signed manifest: two that differ stop the whole check, whichever
+/// source or channel they came from, and nothing is accepted. The same manifest twice is fine.
+#[test]
+fn two_different_manifests_with_one_release_sequence_stop_the_check() {
+    let app = installed(InstallForm::AppImage);
+    let noted = |notes: &str| {
+        let mut m = payload("0.2.0", false);
+        m["notesUrl"] = json!(notes);
+        signed(&m)
+    };
+    let same = Site::default()
+        .with(a().stable, manifest("0.2.0", false))
+        .with(b().stable, manifest("0.2.0", false));
+    assert_eq!(offered_version(&discover(&app, STABLE, &same)).as_deref(), Some("0.2.0"));
+    let differ = Site::default()
+        .with(a().stable, noted("https://a.test/n"))
+        .with(b().stable, noted("https://b.test/n"));
+    let found = update::discover(&check(&app, STABLE, DownloadRoute::default()), pubkey(), WAIT, &differ);
+    let (result, accepted) = found.settle(&AcceptedReleases::default());
+    assert_eq!((result.outcome, accepted), (CheckOutcome::Conflict, AcceptedReleases::default()));
+    // A conflict in the test channel stops the release channel's offer too.
+    let beta = Site::default()
+        .with(a().stable, manifest_at("0.3.0", false, 50))
+        .with(a().beta, manifest_at("0.4.0-beta.1", true, 9))
+        .with(b().beta, manifest_at("0.4.0-beta.2", true, 9));
+    assert_eq!(discover(&app, BETA, &beta).outcome, CheckOutcome::Conflict);
+    // A manifest that differs from the one accepted with its sequence: the record stays.
+    let mut known = check(&app, STABLE, DownloadRoute::default());
+    known.accepted = accepting(STABLE, manifest_at("0.2.0", false, 43));
+    let replaced = Site::default().with(b().stable, manifest_at("0.3.0", false, 43));
+    let (result, next) = update::discover(&known, pubkey(), WAIT, &replaced).settle(&known.accepted);
+    assert_eq!((result.outcome, next), (CheckOutcome::Conflict, known.accepted.clone()));
+}
+
+/// Each channel accepts its own highest release sequence; a check of 正式 leaves 测试's record.
+#[test]
+fn each_channel_accepts_its_own_highest_release_sequence() {
+    let app = installed(InstallForm::AppImage);
+    let site = Site::default()
+        .with(a().stable, manifest_at("0.2.0", false, 43))
+        .with(b().stable, manifest_at("0.1.0", false, 41))
+        .with(b().beta, manifest_at("0.3.0-beta.1", true, 7));
+    let found = update::discover(&check(&app, BETA, DownloadRoute::default()), pubkey(), WAIT, &site);
+    let (_, accepted) = found.settle(&AcceptedReleases::default());
+    let sequence = |a: &Option<update::AcceptedRelease>| a.as_ref().map(|a| a.sequence);
+    assert_eq!((sequence(&accepted.stable), sequence(&accepted.beta)), (Some(43), Some(7)));
+    let newer = Site::default().with(a().stable, manifest_at("0.2.1", false, 44));
+    let found = update::discover(&check(&app, STABLE, DownloadRoute::default()), pubkey(), WAIT, &newer);
+    let (_, next) = found.settle(&accepted);
+    assert_eq!((sequence(&next.stable), next.beta), (Some(44), accepted.beta));
+}
+
+/// Manifests older than the accepted release are not used, and never say this is the latest
+/// version; in a 测试 check, a channel with only older ones is reported as incomplete.
+#[test]
+fn manifests_older_than_the_accepted_release_never_say_this_is_the_latest() {
+    let app = installed(InstallForm::AppImage);
+    let mut known = check(&app, STABLE, DownloadRoute::default());
+    known.accepted = accepting(STABLE, manifest_at("0.2.0", false, 43));
+    let replay = Site::default()
+        .with(a().stable, manifest_at("0.3.0", false, 42))
+        .with(b().stable, manifest_at("0.3.0", false, 42));
+    let (result, next) = update::discover(&known, pubkey(), WAIT, &replay).settle(&known.accepted);
+    assert_eq!(result.outcome, CheckOutcome::Unconfirmed(Unconfirmed::Outdated));
+    assert_eq!(next, known.accepted);
+    assert!(result.reads.iter().all(|r| r.result.is_err()), "{:?}", result.reads);
+    // The accepted release itself is current.
+    let current = replay.with(a().stable, manifest_at("0.2.0", false, 43));
+    assert_eq!(offered_version(&settled(&known, &current)).as_deref(), Some("0.2.0"));
+
+    let mut both = check(&app, BETA, DownloadRoute::default());
+    both.accepted = AcceptedReleases {
+        stable: known.accepted.stable.clone(),
+        beta: accepting(BETA, manifest_at("0.3.0-beta.2", true, 9)).beta,
+    };
+    let site = Site::default()
+        .with(a().stable, manifest_at("0.2.0", false, 43))
+        .with(a().beta, manifest_at("0.4.0-beta.1", true, 8));
+    let result = settled(&both, &site);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"));
+    assert_eq!((result.stable_failure, result.beta_failure), (None, Some(FailureKind::Outdated)));
 }
 
 /// 自定义's address: an `https://` address is saved ending in `/`; anything else is refused with
@@ -770,7 +1044,7 @@ fn a_saved_accelerator_with_credentials_is_not_used_and_the_settings_file_is_kep
         Some(UpdateTask::Check(job)) => job,
         other => panic!("expected a check, got {other:?}"),
     };
-    assert_eq!(check.route, DownloadRoute::Github);
+    assert_eq!(check.check.route, DownloadRoute::Github);
     wb.complete_update_check(check.id, mirrored_offer("0.2.0"));
     let offer = offer_id(&mut wb);
     let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
@@ -878,8 +1152,8 @@ fn a_chosen_site_is_kept_by_its_id_and_never_replaced_by_another() {
     wb.set_download_sites(vec![site("two", "https://two.test/gh/"), site("one", "https://one.test/")]);
     let route = |wb: &mut Workbench| match wb.update(UpdateCommand::Check).unwrap().task {
         Some(UpdateTask::Check(job)) => {
-            wb.complete_update_check(job.id, CheckResult { outcome: CheckOutcome::NoUpdate, stable_failure: None, beta_failure: None, reads: Vec::new() });
-            job.route
+            wb.complete_update_check(job.id, Discovery::failed(FailureKind::Fetch, Vec::new()));
+            job.check.route
         }
         other => panic!("expected a check, got {other:?}"),
     };
@@ -891,9 +1165,13 @@ fn a_chosen_site_is_kept_by_its_id_and_never_replaced_by_another() {
 
 // ------------------------------------------------------------------ the coordinator
 
-fn offer_result(version: &str) -> CheckResult {
-    let site = Site::default().with(a().stable, manifest(version, false));
-    discover(&installed(InstallForm::AppImage), STABLE, &site)
+/// What a check of the test installation on 自动 read from `site`, for the workbench to judge.
+fn read_from(site: &Site) -> Discovery {
+    update::discover(&check(&installed(InstallForm::AppImage), STABLE, DownloadRoute::default()), pubkey(), WAIT, site)
+}
+
+fn offer_result(version: &str) -> Discovery {
+    read_from(&Site::default().with(a().stable, manifest(version, false)))
 }
 
 fn started(dir: &Path, settings: Option<UpdateSettings>) -> Workbench {
@@ -1191,15 +1469,7 @@ fn a_manual_check_is_not_withdrawn_and_old_check_results_are_dropped() {
         .task
         .is_none());
     assert!(view(&mut wb).checking, "an unknown task's result is dropped");
-    wb.complete_update_check(
-        auto,
-        CheckResult {
-            outcome: CheckOutcome::NoUpdate,
-            stable_failure: None,
-            beta_failure: None,
-            reads: Vec::new(),
-        },
-    );
+    wb.complete_update_check(auto, read_from(&Site::default().with(a().stable, manifest_at("0.1.0", false, 41))));
     let manual = check_id(wb.update(UpdateCommand::Check).unwrap());
     wb.update(UpdateCommand::Settings {
         settings: UpdateSettings {
@@ -1215,7 +1485,7 @@ fn a_manual_check_is_not_withdrawn_and_old_check_results_are_dropped() {
 }
 
 /// An offer whose package is on GitHub with one mirror elsewhere.
-fn mirrored_offer(version: &str) -> CheckResult {
+fn mirrored_offer(version: &str) -> Discovery {
     let github = format!("https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-{version}.AppImage");
     let manifest = json!({
         "version": version,
@@ -1229,7 +1499,7 @@ fn mirrored_offer(version: &str) -> CheckResult {
         }},
     });
     let site = Site::default().with(a().stable, signed(&manifest));
-    discover(&installed(InstallForm::AppImage), STABLE, &site)
+    read_from(&site)
 }
 
 /// 下载源 decides a package's addresses: 自动 its own (GitHub, then the mirror), 仅 GitHub the
@@ -1280,7 +1550,7 @@ fn changing_only_the_download_source_keeps_the_automatic_check_and_its_offer() {
         other => panic!("expected a check, got {other:?}"),
     };
     assert_eq!(choose(&mut wb, DownloadSource::Custom, "https://acc.test/"), Saved::Done);
-    assert_eq!(check.route, DownloadRoute::Official, "the check goes on as it started");
+    assert_eq!(check.check.route, DownloadRoute::Official, "the check goes on as it started");
     assert!(view(&mut wb).auto_check_active && view(&mut wb).checking);
     let job = download(wb.complete_update_check(check.id, mirrored_offer("0.2.0")));
     assert_eq!(job.spec.urls, [format!("https://acc.test/{github}").as_str(), github]);
@@ -1311,6 +1581,190 @@ fn changing_only_the_download_source_keeps_the_automatic_check_and_its_offer() {
     .unwrap();
     let v = view(&mut wb);
     assert!(v.result.is_none() && !v.auto_check_active);
+}
+
+/// Runs the check `step` started against `site`, as the platform adapter does.
+fn answer(wb: &mut Workbench, step: UpdateStep, site: &Site) -> UpdateStep {
+    let Some(UpdateTask::Check(job)) = step.task else {
+        panic!("expected a check, got {:?}", step.task)
+    };
+    let found = update::discover(&job.check, pubkey(), WAIT, site);
+    wb.complete_update_check(job.id, found)
+}
+
+fn offered(v: &UpdateView) -> Option<String> {
+    v.result.as_ref().and_then(|r| r.offer.as_ref()).map(|o| o.version.clone())
+}
+
+/// Sequences 100, 101 and 102 name 1.0.1, 1.0.2 and 1.0.1 again: #102 withdraws 1.0.2. From then
+/// on 1.0.2 is never offered or installed again, across starts, from a replayed #101, from a
+/// prepared package or from a check that started before #102 was accepted.
+#[test]
+fn a_withdrawn_release_is_never_offered_again_from_an_older_manifest() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |version: &str, sequence| manifest_at(version, false, sequence);
+    let mut wb = started(dir.path(), None);
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    answer(&mut wb, step, &Site::default().with(a().stable, at("1.0.1", 100)));
+    assert_eq!(offered(&view(&mut wb)).as_deref(), Some("1.0.1"));
+    drop(wb);
+
+    // The next start's automatic check finds #101 and prepares 1.0.2 without installing it.
+    let mut wb = started(dir.path(), Some(UpdateSettings { auto_download: true, ..AUTO }));
+    let step = wb.update_application_ready();
+    let job = download(answer(&mut wb, step, &Site::default().with(b().stable, at("1.0.2", 101))));
+    wb.complete_update_download(job.id, Ok(job.dir.join("app.AppImage")));
+    let withdrawn = offer_id(&mut wb);
+    assert_eq!(view(&mut wb).download.phase, UpdateDownloadPhase::Ready);
+    // Another program window's check started meanwhile, before #102 was known.
+    let mut other = started(dir.path(), None);
+    let late = other.update(UpdateCommand::Check).unwrap();
+    // #102: the prepared 1.0.2 cannot be installed any more; 1.0.1 is offered.
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    answer(&mut wb, step, &Site::default().with(a().stable, at("1.0.1", 102)).with(b().stable, at("1.0.2", 101)));
+    let v = view(&mut wb);
+    assert_eq!((offered(&v).as_deref(), v.download.phase), (Some("1.0.1"), UpdateDownloadPhase::None));
+    assert!(wb.update(UpdateCommand::Update { offer: withdrawn }).unwrap().task.is_none());
+    let offer = offer_id(&mut wb);
+    let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
+    assert_eq!(job.offer.release.version.to_string(), "1.0.1");
+    // The other window's check ends with #101 only: judged by the record as it is now.
+    answer(&mut other, late, &Site::default().with(b().stable, at("1.0.2", 101)));
+    let v = view(&mut other);
+    assert_eq!(v.result.map(|r| (r.outcome, r.unconfirmed)), Some((UpdateOutcome::Unconfirmed, Some(Unconfirmed::Outdated))));
+    drop((wb, other));
+
+    // Later starts: replays offer nothing and cannot say this is the latest version.
+    let mut wb = started(dir.path(), None);
+    for replay in [at("1.0.2", 101), at("1.0.1", 100)] {
+        let step = wb.update(UpdateCommand::Check).unwrap();
+        answer(&mut wb, step, &Site::default().with(a().stable, replay.clone()).with(b().stable, replay));
+        let v = view(&mut wb);
+        assert_eq!(v.result.map(|r| (r.outcome, r.unconfirmed)), Some((UpdateOutcome::Unconfirmed, Some(Unconfirmed::Outdated))));
+    }
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    answer(&mut wb, step, &Site::default().with(a().stable, at("1.0.2", 101)).with(b().stable, at("1.0.1", 102)));
+    assert_eq!(offered(&view(&mut wb)).as_deref(), Some("1.0.1"));
+    // An installation of 1.0.2 from before the withdrawal is not downgraded.
+    let mut wb = workbench(dir.path());
+    let newer = InstalledApp { version: semver::Version::new(1, 0, 2), ..installed(InstallForm::AppImage) };
+    wb.set_update_installation(newer, dir.path().join("cache/updates"));
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    answer(&mut wb, step, &Site::default().with(a().stable, at("1.0.1", 102)));
+    assert_eq!(view(&mut wb).result.map(|r| r.outcome), Some(UpdateOutcome::NoUpdate));
+}
+
+/// A package for an offer that another window's check has since withdrawn is never handed over
+/// to install, whether it was prepared before or its download ends after: 立即更新 checks again.
+#[test]
+fn a_release_withdrawn_in_another_window_is_not_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |version: &str, sequence| manifest_at(version, false, sequence);
+    let current = Site::default().with(b().stable, at("1.0.2", 101));
+    let withdrawing = Site::default().with(a().stable, at("1.0.1", 102)).with(b().stable, at("1.0.2", 101));
+    let installs = |step: &UpdateStep| matches!(step.task, Some(UpdateTask::Install(_)));
+    // One window prepared 1.0.2; another is downloading it after 立即更新.
+    let mut prepared = started(dir.path(), Some(UpdateSettings { auto_download: true, ..AUTO }));
+    let step = prepared.update_application_ready();
+    let job = download(answer(&mut prepared, step, &current));
+    prepared.complete_update_download(job.id, Ok(job.dir.join("app.AppImage")));
+    let ready = offer_id(&mut prepared);
+    let mut downloading = started(dir.path(), None);
+    let step = downloading.update(UpdateCommand::Check).unwrap();
+    answer(&mut downloading, step, &current);
+    let offer = offer_id(&mut downloading);
+    let job = download(downloading.update(UpdateCommand::Update { offer }).unwrap());
+    // A third window accepts #102, which withdraws 1.0.2.
+    let mut other = started(dir.path(), None);
+    let step = other.update(UpdateCommand::Check).unwrap();
+    answer(&mut other, step, &withdrawing);
+    assert_eq!(offered(&view(&mut other)).as_deref(), Some("1.0.1"));
+
+    let step = prepared.update(UpdateCommand::Update { offer: ready }).unwrap();
+    assert!(!installs(&step), "{:?}", step.task);
+    answer(&mut prepared, step, &withdrawing);
+    let v = view(&mut prepared);
+    assert_eq!((offered(&v).as_deref(), v.download.phase), (Some("1.0.1"), UpdateDownloadPhase::None));
+    let step = downloading.complete_update_download(job.id, Ok(job.dir.join("app.AppImage")));
+    assert!(!installs(&step), "{:?}", step.task);
+    answer(&mut downloading, step, &withdrawing);
+    assert_eq!(offered(&view(&mut downloading)).as_deref(), Some("1.0.1"));
+}
+
+/// Two windows finishing their checks at the same moment keep the higher release: neither writes
+/// its older one over the record the other has just saved.
+#[test]
+fn checks_finishing_together_keep_the_highest_accepted_release() {
+    for _ in 0..40 {
+        let dir = tempfile::tempdir().unwrap();
+        let file = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).update_releases_file();
+        let found = [101, 102].map(|sequence| read_from(&Site::default().with(a().stable, manifest_at("1.0.2", false, sequence))));
+        let mut windows = [(); 2].map(|_| started(dir.path(), None));
+        let ids = windows.each_mut().map(|wb| check_id(wb.update(UpdateCommand::Check).unwrap()));
+        let together = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for ((wb, id), found) in windows.iter_mut().zip(ids).zip(found) {
+                let together = &together;
+                scope.spawn(move || {
+                    together.wait();
+                    wb.complete_update_check(id, found);
+                });
+            }
+        });
+        assert_eq!(AcceptedReleases::load(&file).unwrap().stable.map(|r| r.sequence), Some(102));
+    }
+}
+
+/// A record of accepted releases that cannot be read is never taken for empty: the check fails
+/// without reading anything, and the file stays as it is.
+#[test]
+fn an_unreadable_record_of_accepted_releases_fails_the_check_and_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).update_releases_file();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{not json").unwrap();
+    let mut wb = started(dir.path(), None);
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    assert!(step.task.is_none(), "nothing is read");
+    assert!(matches!(&step.notes[..], [UpdateNote::Warning(_)]), "{:?}", step.notes);
+    let v = view(&mut wb);
+    assert_eq!(v.result.map(|r| (r.outcome, r.failure)), Some((UpdateOutcome::Failed, Some(FailureKind::Record))));
+    assert!(!v.busy);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{not json");
+}
+
+#[cfg(unix)]
+#[path = "support/permissions.rs"]
+mod permissions;
+
+/// A newer release that cannot be saved as accepted is not used: the check fails, nothing is
+/// offered, and the record keeps the release accepted before. A later check saves it.
+#[cfg(unix)]
+#[test]
+fn a_release_that_cannot_be_recorded_is_not_offered() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let file = Storage::in_dirs(&dir.path().join("config"), &data).update_releases_file();
+    let mut wb = started(dir.path(), None);
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    answer(&mut wb, step, &Site::default().with(a().stable, manifest_at("1.0.1", false, 100)));
+    let accepted = std::fs::read(&file).unwrap();
+    let newer = Site::default().with(a().stable, manifest_at("1.0.2", false, 101));
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    let set = |mode| std::fs::set_permissions(&data, std::fs::Permissions::from_mode(mode)).unwrap();
+    set(0o555);
+    let step = permissions::obeying_permissions(|| answer(&mut wb, step, &newer));
+    set(0o755);
+    assert!(step.notes.iter().any(|n| matches!(n, UpdateNote::Warning(_))), "{:?}", step.notes);
+    let v = view(&mut wb);
+    assert_eq!(v.result.as_ref().map(|r| (r.outcome, r.failure)), Some((UpdateOutcome::Failed, Some(FailureKind::Record))));
+    assert_eq!((offered(&v), v.remind), (None, 1), "only the first check's offer was shown");
+    assert_eq!(std::fs::read(&file).unwrap(), accepted);
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    answer(&mut wb, step, &newer);
+    assert_eq!(offered(&view(&mut wb)).as_deref(), Some("1.0.2"));
+    assert_ne!(std::fs::read(&file).unwrap(), accepted);
 }
 
 // ------------------------------------------------------------------ Java import

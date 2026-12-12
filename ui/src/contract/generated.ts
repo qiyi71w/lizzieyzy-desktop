@@ -3612,7 +3612,7 @@ export type UpdateCommand = { "type": "Settings", settings: UpdateSettings, } | 
 
 export type UpdateOrigin = "Automatic" | "Manual";
 
-export type UpdateOutcome = "UnavailableBuild" | "SigningNotConfigured" | "UnsupportedForm" | "NoUpdate" | "NoPackage" | "Offer" | "Failed";
+export type UpdateOutcome = "UnavailableBuild" | "SigningNotConfigured" | "UnsupportedForm" | "NoUpdate" | "Unconfirmed" | "NoPackage" | "Offer" | "Failed" | "Conflict";
 
 export type UpdateDownloadPhase = "None" | "Downloading" | "Paused" | "Cancelled" | "Failed" | "Ready";
 
@@ -3630,11 +3630,15 @@ notes_url: string | null, };
 
 export type UpdateResultView = { outcome: UpdateOutcome, failure: FailureKind | null, 
 /**
+ * With [`UpdateOutcome::Unconfirmed`]: why the check cannot say this is the latest version.
+ */
+unconfirmed: Unconfirmed | null, 
+/**
  * The channel the check used.
  */
 channel: UpdateChannel, 
 /**
- * 测试 channel: one candidate could not be verified (`UpdateCheckFeedback.warning`).
+ * 测试 channel: one channel gave no usable manifest (`UpdateCheckFeedback.warning`).
  */
 stable_candidate_failed: boolean, beta_candidate_failed: boolean, offer: UpdateOfferView | null, };
 
@@ -3707,7 +3711,9 @@ export type UpdateChannel = "Stable" | "Beta";
 
 export type InstallForm = "Nsis" | "App" | "AppImage" | "PortableZip" | "Deb" | "Other" | "Unpackaged";
 
-export type FailureKind = "Fetch" | "InvalidCandidate" | "Unexpected";
+export type FailureKind = "Fetch" | "InvalidCandidate" | "Unexpected" | "Outdated" | "Record";
+
+export type Unconfirmed = "ThirdPartyOnly" | "Outdated";
 
 export type Preferences = { rankMode: string, rankNum: number, styleIndex: number, densityIndex: number, paceIndex: number, variationIndex: number, };
 

@@ -222,7 +222,9 @@ keys you trusted (`ssh-known-hosts.json`). Everything else is in the local data 
 (存档与读档) slots (`save/`), the files of automatic analysis, engine games and **Contribute**
 (跑谱贡献) (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`, `contribution/`), the
 board synchronization tool's settings (`readboard_java/`), the **AI Commentary** (AI 解说)
-account list (`chatgpt/`) and the strength-estimate models and caches.
+account list (`chatgpt/`), the strength-estimate models and caches, and the update releases
+this program has accepted (`update-releases.json` with its lock file `update-releases.lock`, see
+[Updates](updates.md#where-updates-come-from)).
 
 | System | Configuration folder | Local data folder |
 | --- | --- | --- |

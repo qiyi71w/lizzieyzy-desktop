@@ -114,7 +114,7 @@ changed in Check for updates; …` and shows the saved choice.
 
 | Choice | Addresses tried |
 | --- | --- |
-| **Automatic** (自动), the default | The file's own addresses in order: GitHub, then the manifest's `mirrors`. No third-party accelerator. |
+| **Automatic** (自动), the default | The file's own addresses in order: GitHub, then the manifest's `mirrors`. No third-party accelerator, except that update manifests are also read through the built-in accelerator sites when GitHub does not give them in time (see [where updates come from](#where-updates-come-from)); this version offers no site yet. |
 | **GitHub only** (仅 GitHub) | For a file on GitHub, its GitHub address alone: no mirror, accelerator or custom address. |
 | An accelerator site | A file's GitHub address through the site first, then GitHub directly. No mirror and no other site. This version offers no site yet: one is added only after its terms, HTTPS, resumed downloads and whole-file digests have been checked. |
 | **Custom accelerator address** (自定义加速地址) | The same through the address entered in **Config > Advanced**: the `https://<server>/` address followed by the whole GitHub address (see [Engines](engines.md) for its form). |
@@ -172,15 +172,46 @@ two repositories, in this order:
 2. `qiyi71w/lizzieyzy-desktop`
 
 **Official** reads the `tauri-stable` manifest of both; **Test** reads the `tauri-stable` and
-`tauri-beta` manifests of both. A manifest counts only for the channel it was published for: a
-test release on `tauri-stable` is passed over, and so is a release on `tauri-beta`. Of the rest,
-the program offers the newest version that is newer than the running program and has a package
-for this installation; when the newest one has no such package, a lower one that has is offered.
-Between equal versions a release goes before a test release, then the first repository before
-the second. A repository that cannot be reached, has no pointer release yet, or returns a
+`tauri-beta` manifests of both. They are all read at the same time, and the check waits for every
+one of them, however early another answers. A manifest counts only for the channel it was
+published for: a test release on `tauri-stable` is passed over, and so is a release on
+`tauri-beta`. A repository that cannot be reached, has no pointer release yet, or returns a
 manifest that is malformed, unsigned, signed with another key or on the wrong channel is skipped.
-The check fails if none of its sources provides a trusted manifest. **Test** also says when
-neither repository gave a usable manifest for one of its channels.
+
+Each channel numbers its releases with a release sequence, and every repository and mirror of a
+channel carries the same signed manifest for a given number (see
+[the release manifest](#the-release-manifest)). Of a channel's manifests, the one with the highest
+sequence is the channel's current manifest, whichever repository gave it and however quickly. A
+release is withdrawn by a manifest with a higher sequence that names an earlier version. The program
+remembers, per channel, the highest sequence it has accepted and which manifest that was
+(`update-releases.json` in the local data folder, see
+[Settings and data](settings-and-data.md#data-folders)), and never uses a manifest with a lower
+sequence: an outdated copy, such as an accelerator's cache or a replayed old manifest, cannot bring
+back a release that a newer manifest withdrew, also after a restart. The record is saved before a
+result is shown.
+
+Of the current manifests (one for **Official**, two for **Test**), the program offers the newest
+version that is newer than the running program and has a package for this installation; between
+equal versions a release goes before a test release. When a channel's current manifest has no
+package for this installation, an older manifest of that channel is not used instead. A withdrawn
+release is not offered again: a check that finds the withdrawal replaces its offer, and a package
+of it that was already downloaded cannot be installed through that offer any more. When another
+window of the program accepted the withdrawal, **Update now** (立即更新) on the old offer checks
+again instead of installing. An installed program is never downgraded. The result of a check is
+one of these:
+
+| Result | When |
+| --- | --- |
+| `An update is available.` | A current manifest names a newer version with a package for this installation. |
+| `A newer release exists, but no matching installable update is available.` | A current manifest names a newer version, but none has a package for this installation. |
+| `There is no newer version on the official channel.` (**Test**: `No verified official or test release is newer than the installed version.`) | No newer version, and GitHub gave every current manifest. |
+| `No newer version was found, but this time the update information came only through a third-party accelerator, …` | No newer version, but a current manifest came only through an accelerator: its signature shows who published it, not that nothing newer exists. **GitHub only** confirms it. |
+| `No newer version was found, but the update sources returned only release information older than what this program has already accepted, …` | Every signed manifest was older than the accepted one. |
+| `The update sources gave two different update manifests for the same release. …` | Two signed manifests of one channel have the same sequence but different contents, or one differs from the manifest accepted with that sequence. The check uses neither, whichever source or speed, and accepts nothing. |
+| `Could not check the official channel. …` and the other failures | No source gave a usable manifest. |
+| `This program could not read or save its record of update releases, …` | The record cannot be read (it is kept as it is, never taken for empty) or the newly accepted sequence cannot be saved. Nothing the check found is used. |
+
+**Test** also says when one of its channels gave no usable manifest (`Check incomplete: …`).
 
 The program verifies the signed manifest with its built-in update key before it shows a version,
 offers a release link or uses a package address. The signature covers the channel, release
@@ -190,15 +221,17 @@ Each package's separate signature is checked against the package after downloadi
 before installing (see [update signing](#update-signing)).
 
 With an accelerator chosen in **Download source**, each manifest is read at its accelerated
-address first, and at GitHub when that gives no usable manifest: one that cannot be read, fails
-verification, or was published for the other channel than its pointer's. A signed manifest the
-accelerator still serves from an older copy is still usable, so until the accelerator refreshes
-it the check can say there is no update, or no package for this installation, although GitHub
-already has one. **Automatic** and **GitHub only** read the manifests at GitHub directly. The
-program's log has one `update check:` line per manifest address read, with its version or why it
-was not used, then the result of the check. When the saved manual proxy cannot be used to make
-any connection, the check fails with that reason, and each manifest address the check would have
-read has its line saying `not read: no connection can be made through the saved proxy (<reason>)`.
+address first, and at GitHub only when that gives no usable manifest: one that cannot be read,
+fails verification, was published for the other channel than its pointer's, or is older than the
+accepted one. No other accelerator is asked. **GitHub only** reads the manifests at GitHub
+directly. **Automatic** reads them at GitHub, and also through each built-in accelerator site for
+a channel that GitHub did not give a usable manifest within 5 seconds (or at all); this version
+offers no site, so it reads GitHub alone. The program's log has one `update check:` line per
+manifest address read, with its version and release sequence or why it was not used, then the
+result of the check and any release sequence it accepted. When the saved manual proxy cannot be
+used to make any connection, the check fails with that reason, and each manifest address the check
+would have read has its line saying `not read: no connection can be made through the saved proxy
+(<reason>)`.
 
 ## Update signing
 
@@ -402,4 +435,6 @@ manifest with it, and never reuse the release key for a fixture. Write test mani
 `LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens the 30-second wait for data before a download moves
 on to its next address. `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES` lists accelerator sites for
 **Download source** in place of the built-in ones, as comma-separated `id=https://<server>/`
-items each named by its id.
+items each named by its id; under **Automatic** these are also the sites update manifests are
+read through when GitHub does not give them in time. The record of accepted releases
+(`update-releases.json`) is per data folder, so a fresh data folder starts with none.

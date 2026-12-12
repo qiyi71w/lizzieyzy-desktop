@@ -1,25 +1,33 @@
 //! 检查更新 (Java `featurecat.lizzie.update`): the saved update preferences, which installation
 //! this client is, and the discovery of a newer release from the project's update manifests.
 //!
-//! The program verifies the signed manifest before using its channel, version, package entries
-//! or release link. Platform entries are keyed `{os}-{arch}-{form}` (for example
+//! The program verifies the signed manifest before using its channel, release sequence, version,
+//! package entries or release link. Platform entries are keyed `{os}-{arch}-{form}` (for example
 //! `windows-x86_64-nsis`). The shell checks each package's separate, version-bound signature
 //! after downloading and again before installing.
 //!
-//! This module does no I/O of its own: manifests are read through a caller-owned
-//! [`crate::resources::Fetch`], each from the candidates of a [`DownloadRoute`] (下载源, saved
-//! with the network settings rather than here).
+//! A check reads the manifests of every channel it needs from every source ([`discover`]), then
+//! judges them against what this installation accepted before ([`Discovery::settle`],
+//! [`AcceptedReleases`]): each channel's current manifest is the one with its highest 发布序号,
+//! which can withdraw a release by naming an earlier version.
+//!
+//! Manifests are read through a caller-owned [`crate::resources::Fetch`], each from the candidates
+//! of a [`DownloadRoute`] (下载源, saved with the network settings rather than here).
 
+mod accepted;
 pub mod deb;
 mod manifest;
 pub mod portable;
 
+pub use accepted::{AcceptedRelease, AcceptedReleases};
 use crate::resources::{DownloadRoute, Fetch};
+use manifest::ManifestKey;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Read;
-use manifest::ManifestKey;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 use ts_rs::TS;
 
 /// The update manifest's file name, a release asset of every release.
@@ -41,8 +49,20 @@ pub struct ManifestSource {
     pub beta: &'static str,
 }
 
-/// Every source a check reads, in the order that decides between equal versions. A source is
-/// added here alone: [`discover`] and its callers read whatever this lists.
+impl ManifestSource {
+    /// The pointer release of 正式 (`test` false) or 测试, and the address of its manifest.
+    fn pointer(&self, test: bool) -> (&'static str, &'static str) {
+        if test {
+            (BETA_POINTER, self.beta)
+        } else {
+            (STABLE_POINTER, self.stable)
+        }
+    }
+}
+
+/// Every source a check reads, in the order of the log. A source is added here alone:
+/// [`discover`] and its callers read whatever this lists. Every source of a channel distributes
+/// the same signed manifests, so the order decides nothing else.
 pub const MANIFEST_SOURCES: &[ManifestSource] = &[
     ManifestSource {
         name: "wimi321/lizzieyzy-next",
@@ -203,6 +223,9 @@ pub struct Release {
     pub sequence: u64,
     pub notes_url: Option<String>,
     pub platforms: BTreeMap<String, ReleaseAsset>,
+    /// SHA-256 (lowercase hex) of the signed manifest text: what tells two manifests of one
+    /// release sequence apart.
+    pub digest: String,
 }
 
 /// What one check found (Java `UpdateCheckResult.Reason`).
@@ -214,11 +237,37 @@ pub enum CheckOutcome {
     SigningNotConfigured,
     /// The installation form updates through another route (not this client's handover).
     UnsupportedForm,
+    /// No newer release, and an official source gave every channel's current manifest.
     NoUpdate,
+    /// No newer release was found, but the check cannot say this is the latest one.
+    Unconfirmed(Unconfirmed),
     /// A newer release has no package for this installation.
     NoPackage,
     Offer(Box<Offer>),
     Failed(FailureKind),
+    /// Two signed manifests of one channel have the same release sequence but different contents,
+    /// or one differs from the manifest accepted with that sequence. The check used neither and
+    /// accepted nothing.
+    Conflict,
+}
+
+impl fmt::Display for CheckOutcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CheckOutcome::Offer(o) => write!(f, "offer {} #{} ({})", o.release.version, o.release.sequence, o.key),
+            other => write!(f, "{other:?}"),
+        }
+    }
+}
+
+/// Why a check that found no newer release cannot say this is the latest one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum Unconfirmed {
+    /// A channel's current manifest came only through third-party accelerators: a signature
+    /// proves who published it, not that no newer one exists.
+    ThirdPartyOnly,
+    /// The sources gave only manifests older than the ones this installation already accepted.
+    Outdated,
 }
 
 /// Java `UpdateCheckResult.FailureKind`.
@@ -229,6 +278,10 @@ pub enum FailureKind {
     /// A manifest could not be authenticated or did not describe the expected channel.
     InvalidCandidate,
     Unexpected,
+    /// (A 测试 check's channel) the sources gave only manifests older than the one accepted.
+    Outdated,
+    /// The record of accepted releases ([`AcceptedReleases`]) could not be read or saved.
+    Record,
 }
 
 /// A newer release with a package for this installation.
@@ -249,15 +302,15 @@ pub struct ManifestRead {
     pub pointer: &'static str,
     /// The address read: the manifest's own, or its accelerated address.
     pub url: String,
-    /// The version of the release the manifest describes, or why it was not considered.
-    pub result: Result<semver::Version, String>,
+    /// The version and release sequence of the manifest, or why it was not used.
+    pub result: Result<(semver::Version, u64), String>,
 }
 
 impl fmt::Display for ManifestRead {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (source, pointer, url) = (self.source, self.pointer, &self.url);
         match &self.result {
-            Ok(version) => write!(f, "{source} {pointer} from {url}: {version}"),
+            Ok((version, sequence)) => write!(f, "{source} {pointer} from {url}: {version} #{sequence}"),
             Err(why) => write!(f, "{source} {pointer} from {url}: not used: {why}"),
         }
     }
@@ -268,17 +321,18 @@ impl fmt::Display for ManifestRead {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckResult {
     pub outcome: CheckOutcome,
-    /// 测试 channel: no source's [`STABLE_POINTER`] manifest could be used.
+    /// 测试 channel: no source gave a usable [`STABLE_POINTER`] manifest.
     pub stable_failure: Option<FailureKind>,
-    /// 测试 channel: no source's [`BETA_POINTER`] manifest could be used.
+    /// 测试 channel: no source gave a usable [`BETA_POINTER`] manifest.
     pub beta_failure: Option<FailureKind>,
-    /// In [`MANIFEST_SOURCES`] order, a manifest's accelerated address before its own; empty when
-    /// the check read nothing.
+    /// The official reads in [`MANIFEST_SOURCES`] order (a manifest's accelerated address before
+    /// its own), then the third-party ones; empty when the check read nothing.
     pub reads: Vec<ManifestRead>,
 }
 
 impl CheckResult {
-    fn of(outcome: CheckOutcome) -> Self {
+    /// A result with no read behind it.
+    pub fn of(outcome: CheckOutcome) -> Self {
         CheckResult {
             outcome,
             stable_failure: None,
@@ -308,130 +362,352 @@ fn fetch_text(fetch: &dyn Fetch, url: &str) -> Result<String, String> {
     String::from_utf8(body).map_err(|e| e.to_string())
 }
 
-/// Java `UpdateDiscovery.discover`: one check of `channel`, run off the state lock.
+/// How long 自动 waits for an official address to give a channel a usable manifest before it also
+/// reads that channel through the third-party accelerators ([`ManifestCheck::fallback`]).
+pub const OFFICIAL_WAIT: Duration = Duration::from_secs(5);
+
+/// 正式 and 测试, in the order of the arrays a check keeps per channel.
+const CHANNELS: [UpdateChannel; 2] = [UpdateChannel::Stable, UpdateChannel::Beta];
+
+/// One check to run off the state lock: what [`discover`] reads and what it judges by.
+#[derive(Clone, Debug)]
+pub struct ManifestCheck {
+    pub installed: InstalledApp,
+    /// 更新检查选择快照: the channel when the check started.
+    pub channel: UpdateChannel,
+    /// 下载源 when the check started.
+    pub route: DownloadRoute,
+    /// 自动's third-party accelerators (prefixes ending in `/`, put before a whole GitHub
+    /// address): a channel's manifests are also read through each of them when no official
+    /// address gave a usable one in time. Empty for the other 下载源 choices.
+    pub fallback: Vec<String>,
+    /// The releases accepted when the check started. A manifest older than its channel's is not
+    /// usable, so an accelerator's older copy gives way to the manifest's own address.
+    pub accepted: AcceptedReleases,
+}
+
+/// A signed manifest of the expected channel that a check read.
+#[derive(Clone, Debug)]
+struct Found {
+    release: Release,
+    /// Read at the manifest's own address, not through an accelerator.
+    official: bool,
+}
+
+/// What one check read ([`discover`]), to be judged against the releases accepted when it is
+/// used ([`Discovery::settle`]).
+#[derive(Clone, Debug)]
+pub struct Discovery {
+    /// The answer of a check that counts no manifest: the build cannot check, or no read could
+    /// be made.
+    answer: Option<CheckOutcome>,
+    version: semver::Version,
+    /// The manifest entry of this installation.
+    key: String,
+    beta: bool,
+    /// Per channel (正式, 测试): every signed manifest of that channel the check read.
+    found: [Vec<Found>; 2],
+    /// Per channel: the worst reason a read gave no signed manifest of that channel.
+    failure: [Option<FailureKind>; 2],
+    /// Every manifest address read, as [`CheckResult::reads`].
+    pub reads: Vec<ManifestRead>,
+}
+
+impl Discovery {
+    fn answered(outcome: CheckOutcome) -> Self {
+        Discovery {
+            answer: Some(outcome),
+            version: semver::Version::new(0, 0, 0),
+            key: String::new(),
+            beta: false,
+            found: Default::default(),
+            failure: [None; 2],
+            reads: Vec::new(),
+        }
+    }
+
+    /// A check that could not read: it fails with `kind`, and `reads` notes each address.
+    pub fn failed(kind: FailureKind, reads: Vec<ManifestRead>) -> Self {
+        Discovery {
+            reads,
+            ..Self::answered(CheckOutcome::Failed(kind))
+        }
+    }
+
+    /// Judges what the check read against `accepted`, the releases accepted now. Returns the
+    /// result, and the accepted releases it leaves, to be saved before the result is used.
+    ///
+    /// Two signed manifests of one channel with the same release sequence but different contents
+    /// (one of them may be the accepted one) stop the whole check: [`CheckOutcome::Conflict`],
+    /// nothing accepted. Otherwise each channel's current manifest is the one with its highest
+    /// sequence that is not below the accepted one, accepted from now on. Of the current
+    /// manifests, the newest version above the installed one with a package for this installation
+    /// is offered, a release before a test release of the same version. A release withdrawn by a
+    /// higher sequence naming an earlier version is not offered, and nothing older is downloaded
+    /// in its place. With no newer version the check confirms this is the latest only when an
+    /// official source gave every current manifest; it never does from manifests older than the
+    /// accepted ones alone.
+    pub fn settle(self, accepted: &AcceptedReleases) -> (CheckResult, AcceptedReleases) {
+        let mut next = accepted.clone();
+        let Discovery { answer, version, key, beta, found, failure, reads } = self;
+        let result = |outcome, missing: [Option<FailureKind>; 2], reads| CheckResult {
+            outcome,
+            stable_failure: missing[0].filter(|_| beta),
+            beta_failure: missing[1].filter(|_| beta),
+            reads,
+        };
+        if let Some(outcome) = answer {
+            return (result(outcome, [None; 2], reads), next);
+        }
+        let channels = if beta { 2 } else { 1 };
+        let conflict = (0..channels).any(|c| {
+            let mut seen: BTreeMap<u64, &str> =
+                accepted.get(CHANNELS[c]).map(|a| (a.sequence, a.sha256.as_str())).into_iter().collect();
+            found[c]
+                .iter()
+                .any(|f| *seen.entry(f.release.sequence).or_insert(&f.release.digest) != f.release.digest)
+        });
+        if conflict {
+            return (result(CheckOutcome::Conflict, [None; 2], reads), next);
+        }
+        let mut current = Vec::new();
+        let mut confirmed = true;
+        let mut missing = [None; 2];
+        for c in 0..channels {
+            let floor = accepted.get(CHANNELS[c]).map_or(0, |a| a.sequence);
+            let usable = || found[c].iter().filter(|f| f.release.sequence >= floor);
+            match usable().max_by_key(|f| f.release.sequence) {
+                Some(top) => {
+                    if top.release.sequence > floor {
+                        let release = AcceptedRelease { sequence: top.release.sequence, sha256: top.release.digest.clone() };
+                        next.set(CHANNELS[c], release);
+                    }
+                    confirmed &= usable().any(|f| f.official && f.release.sequence == top.release.sequence);
+                    current.push(&top.release);
+                }
+                None if found[c].is_empty() => missing[c] = Some(failure[c].unwrap_or(FailureKind::Fetch)),
+                None => missing[c] = Some(FailureKind::Outdated),
+            }
+        }
+        let newer = || current.iter().copied().filter(|r| r.version > version);
+        let best = newer()
+            .filter(|r| r.platforms.contains_key(&key))
+            .fold(None, |best: Option<&Release>, r| match best {
+                Some(b) if !preferred(r, b) => Some(b),
+                _ => Some(r),
+            });
+        let outcome = if let Some(release) = best {
+            let asset = release.platforms[&key].clone();
+            CheckOutcome::Offer(Box::new(Offer { release: release.clone(), key, asset }))
+        } else if newer().next().is_some() {
+            CheckOutcome::NoPackage
+        } else if !current.is_empty() {
+            if confirmed {
+                CheckOutcome::NoUpdate
+            } else {
+                CheckOutcome::Unconfirmed(Unconfirmed::ThirdPartyOnly)
+            }
+        } else if missing.contains(&Some(FailureKind::Outdated)) {
+            CheckOutcome::Unconfirmed(Unconfirmed::Outdated)
+        } else if missing.contains(&Some(FailureKind::InvalidCandidate)) {
+            CheckOutcome::Failed(FailureKind::InvalidCandidate)
+        } else {
+            CheckOutcome::Failed(FailureKind::Fetch)
+        };
+        (result(outcome, missing, reads), next)
+    }
+}
+
+/// Java `UpdateDiscovery.discover`: one check of `check.channel`, run off the state lock.
 ///
-/// 正式 reads every source's [`STABLE_POINTER`] manifest; 测试 reads every source's
-/// [`STABLE_POINTER`] and [`BETA_POINTER`] manifests. Each pointer uses the first of its `route`
-/// candidates (through the chosen accelerator, then its own address) that gives an authenticated
-/// manifest for that channel. Of those, the newest release with a package for this installation is
-/// offered. Between equal versions, a release goes before a test release, then the earlier
-/// source before the later. No trusted response is a failed check, not an up-to-date result.
-pub fn discover(
-    installed: &InstalledApp,
-    channel: UpdateChannel,
-    route: &DownloadRoute,
-    pubkey: &str,
-    fetch: &dyn Fetch,
-) -> CheckResult {
+/// 正式 reads every source's [`STABLE_POINTER`] manifest; 测试 also every source's
+/// [`BETA_POINTER`] manifest. All of them are read at once, each from its `check.route`
+/// candidates: through a chosen accelerator first and at the manifest's own address only when that
+/// gives no usable manifest; otherwise at its own address, and under 自动 also through each of
+/// `check.fallback` for a channel no official address gave a usable manifest within
+/// `official_wait` (or at all). A usable manifest is signed with `pubkey`, for that channel, and
+/// not older than the one the channel accepted. The check waits for every read it started, however
+/// early another one answers.
+pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fetch: &(dyn Fetch + Sync)) -> Discovery {
+    let installed = &check.installed;
     if installed.form == InstallForm::Unpackaged {
-        return CheckResult::of(CheckOutcome::UnavailableBuild);
+        return Discovery::answered(CheckOutcome::UnavailableBuild);
     }
     if !installed.signing_configured {
-        return CheckResult::of(CheckOutcome::SigningNotConfigured);
+        return Discovery::answered(CheckOutcome::SigningNotConfigured);
     }
-    let Ok(key_for_manifests) = ManifestKey::new(pubkey) else {
-        return CheckResult::of(CheckOutcome::SigningNotConfigured);
+    let Ok(manifest_key) = ManifestKey::new(pubkey) else {
+        return Discovery::answered(CheckOutcome::SigningNotConfigured);
     };
     let Some(key) = installed.asset_key().filter(|_| installed.form.hands_over()) else {
-        return CheckResult::of(CheckOutcome::UnsupportedForm);
+        return Discovery::answered(CheckOutcome::UnsupportedForm);
     };
-    let beta = channel == UpdateChannel::Beta;
-    let pointers: &[bool] = if beta { &[false, true] } else { &[false] };
-    let mut reads = Vec::new();
-    // Per pointer (正式, 测试): whether any source's manifest was used, else the worst failure.
-    let mut used = [false; 2];
-    let mut failure: [Option<FailureKind>; 2] = [None; 2];
-    let mut best: Option<Release> = None;
-    let mut newer_without_package = false;
+    let beta = check.channel == UpdateChannel::Beta;
+    let tests: &[bool] = if beta { &[false, true] } else { &[false] };
+    let floor = CHANNELS.map(|c| check.accepted.get(c).map_or(0, |a| a.sequence));
+    let mut chains = Vec::new();
     for source in MANIFEST_SOURCES {
-        for &test in pointers {
-            match read_manifest(fetch, route, source, test, &key_for_manifests, &mut reads) {
-                Ok(release) => {
-                    used[test as usize] = true;
-                    if release.version > installed.version {
-                        if !release.platforms.contains_key(&key) {
-                            newer_without_package = true;
-                        } else if best.as_ref().is_none_or(|b| preferred(&release, b)) {
-                            best = Some(release);
-                        }
-                    }
-                }
-                Err(kind) => {
-                    let worst = &mut failure[test as usize];
-                    if *worst != Some(FailureKind::InvalidCandidate) {
-                        *worst = Some(kind);
-                    }
-                }
+        for &test in tests {
+            let candidates = check.route.candidates(source.pointer(test).1, &[]);
+            if matches!(check.route, DownloadRoute::Accelerated(_)) {
+                chains.push(Chain { source, test, urls: candidates });
+            } else {
+                chains.extend(candidates.into_iter().map(|url| Chain { source, test, urls: vec![url] }));
             }
         }
     }
-    let outcome = match best {
-        Some(release) => {
-            let asset = release.platforms[&key].clone();
-            CheckOutcome::Offer(Box::new(Offer { release, key, asset }))
+    let official = chains.len();
+    for source in MANIFEST_SOURCES {
+        for &test in tests {
+            let own = source.pointer(test).1;
+            chains.extend(check.fallback.iter().map(|prefix| Chain { source, test, urls: vec![format!("{prefix}{own}")] }));
         }
-        None if newer_without_package => CheckOutcome::NoPackage,
-        None if used.contains(&true) => CheckOutcome::NoUpdate,
-        None if failure.contains(&Some(FailureKind::InvalidCandidate)) => {
-            CheckOutcome::Failed(FailureKind::InvalidCandidate)
+    }
+    let done = read_all(&chains, official, official_wait, fetch, &manifest_key, floor);
+    let mut found: [Vec<Found>; 2] = Default::default();
+    let mut failure = [None; 2];
+    let mut reads = Vec::new();
+    for (chain, attempts) in chains.iter().zip(done) {
+        let (pointer, own) = chain.source.pointer(chain.test);
+        let c = chain.test as usize;
+        for Attempt { url, result } in attempts {
+            let result = match result {
+                Ok(release) => {
+                    let used = if release.sequence < floor[c] {
+                        Err(format!(
+                            "release #{} is older than release #{} this program accepted",
+                            release.sequence, floor[c]
+                        ))
+                    } else {
+                        Ok((release.version.clone(), release.sequence))
+                    };
+                    found[c].push(Found { release, official: url == own });
+                    used
+                }
+                Err((kind, why)) => {
+                    if failure[c] != Some(FailureKind::InvalidCandidate) {
+                        failure[c] = Some(kind);
+                    }
+                    Err(why)
+                }
+            };
+            reads.push(ManifestRead { source: chain.source.name, pointer, url, result });
         }
-        None => CheckOutcome::Failed(FailureKind::Fetch),
-    };
-    let unused = |i: usize| if beta && !used[i] { failure[i] } else { None };
-    CheckResult {
-        outcome,
-        stable_failure: unused(0),
-        beta_failure: unused(1),
-        reads,
+    }
+    Discovery { answer: None, version: installed.version.clone(), key, beta, found, failure, reads }
+}
+
+/// The addresses of one manifest a check reads, in turn until one gives a usable manifest.
+struct Chain {
+    source: &'static ManifestSource,
+    test: bool,
+    urls: Vec<String>,
+}
+
+/// One read of a manifest address: the signed manifest of the expected channel, or why not.
+struct Attempt {
+    url: String,
+    result: Result<Release, (FailureKind, String)>,
+}
+
+impl Attempt {
+    fn usable(&self, floor: u64) -> bool {
+        self.result.as_ref().is_ok_and(|r| r.sequence >= floor)
     }
 }
 
-/// Whether `release` goes before `other` of the releases a check may offer.
-fn preferred(release: &Release, other: &Release) -> bool {
-    release.version > other.version || (release.version == other.version && other.prerelease && !release.prerelease)
+/// Reads `chains` on threads of their own: `chains[..official]` at once, and each of the
+/// third-party ones after them once its channel needs it: when that channel's official reads have
+/// all ended, or `official_wait` has passed, without a usable manifest (one not below the
+/// channel's `floor`). Returns every chain's reads, none for one never started; it ends when every
+/// started chain has.
+fn read_all(
+    chains: &[Chain],
+    official: usize,
+    official_wait: Duration,
+    fetch: &(dyn Fetch + Sync),
+    key: &ManifestKey,
+    floor: [u64; 2],
+) -> Vec<Vec<Attempt>> {
+    let mut done: Vec<Vec<Attempt>> = chains.iter().map(|_| Vec::new()).collect();
+    let deadline = Instant::now() + official_wait;
+    std::thread::scope(|scope| {
+        let (tx, rx) = mpsc::channel();
+        let start = |i: usize| {
+            let (tx, chain) = (tx.clone(), &chains[i]);
+            scope.spawn(move || {
+                let _ = tx.send((i, read_chain(fetch, key, chain, floor[chain.test as usize])));
+            });
+        };
+        (0..official).for_each(start);
+        let mut running = official;
+        // Per channel: the official reads still running, whether one gave a usable manifest, and
+        // the third-party reads not started.
+        let mut left = [0; 2];
+        chains[..official].iter().for_each(|c| left[c.test as usize] += 1);
+        let mut answered = [false; 2];
+        let mut waiting: [Vec<usize>; 2] = Default::default();
+        (official..chains.len()).for_each(|i| waiting[chains[i].test as usize].push(i));
+        loop {
+            let expired = Instant::now() >= deadline;
+            for c in 0..2 {
+                if answered[c] {
+                    waiting[c].clear();
+                } else if left[c] == 0 || expired {
+                    running += waiting[c].len();
+                    waiting[c].drain(..).for_each(start);
+                }
+            }
+            if running == 0 {
+                break;
+            }
+            let next = if waiting.iter().any(|w| !w.is_empty()) {
+                rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            } else {
+                rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+            };
+            let (i, attempts) = match next {
+                Ok(read) => read,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            running -= 1;
+            if i < official {
+                let c = chains[i].test as usize;
+                left[c] -= 1;
+                answered[c] |= attempts.iter().any(|a| a.usable(floor[c]));
+            }
+            done[i] = attempts;
+        }
+    });
+    done
 }
 
-/// Uses the first authenticated response for the expected pointer and records every attempt.
-fn read_manifest(
-    fetch: &dyn Fetch,
-    route: &DownloadRoute,
-    source: &ManifestSource,
-    test: bool,
-    key: &ManifestKey,
-    reads: &mut Vec<ManifestRead>,
-) -> Result<Release, FailureKind> {
-    let (pointer, url) = if test {
-        (BETA_POINTER, source.beta)
-    } else {
-        (STABLE_POINTER, source.stable)
-    };
-    let mut failure = FailureKind::Fetch;
-    for url in route.candidates(url, &[]) {
-        let result = fetch_text(fetch, &url)
+/// Reads `chain`'s addresses in turn until one gives a usable manifest (not below `floor`).
+fn read_chain(fetch: &dyn Fetch, key: &ManifestKey, chain: &Chain, floor: u64) -> Vec<Attempt> {
+    let mut attempts = Vec::new();
+    for url in &chain.urls {
+        let result = fetch_text(fetch, url)
             .map_err(|e| (FailureKind::Fetch, format!("unreachable: {e}")))
-            .and_then(|text| {
-                key.open(&text).map_err(|e| (FailureKind::InvalidCandidate, format!("invalid manifest: {e}")))
-            })
+            .and_then(|text| key.open(&text).map_err(|e| (FailureKind::InvalidCandidate, format!("invalid manifest: {e}"))))
             .and_then(|release| {
-                if release.prerelease == test {
+                if release.prerelease == chain.test {
                     return Ok(release);
                 }
                 let label = if release.prerelease { "a test release" } else { "not a test release" };
                 Err((FailureKind::InvalidCandidate, format!("{} is {label}", release.version)))
             });
-        let rejected = match result {
-            Ok(release) => {
-                reads.push(ManifestRead { source: source.name, pointer, url, result: Ok(release.version.clone()) });
-                return Ok(release);
-            }
-            Err((kind, why)) => {
-                if kind == FailureKind::InvalidCandidate {
-                    failure = kind;
-                }
-                why
-            }
-        };
-        reads.push(ManifestRead { source: source.name, pointer, url, result: Err(rejected) });
+        let attempt = Attempt { url: url.clone(), result };
+        let usable = attempt.usable(floor);
+        attempts.push(attempt);
+        if usable {
+            break;
+        }
     }
-    Err(failure)
+    attempts
+}
+
+/// Whether `release` goes before `other` of the releases a check may offer.
+fn preferred(release: &Release, other: &Release) -> bool {
+    release.version > other.version || (release.version == other.version && other.prerelease && !release.prerelease)
 }
