@@ -25,6 +25,8 @@ import {
   refusalText,
   sourceLabel,
   sourceOf,
+  speedTestEntryChoice,
+  speedTestEntryMatchesDraft,
   speedTestEntryName,
   speedTestFailureText,
   speedTestPlan,
@@ -497,6 +499,13 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     if (proxyDirty) lines.push(product("speedTestProxyNotice"));
     speedTestSub.textContent = lines.join("\n");
 
+    const active = document.activeElement;
+    const focusedInPanel = active instanceof HTMLElement && speedTestPanel.contains(active);
+    const focusedInList = active instanceof HTMLElement && speedTestList.contains(active);
+    const focusedKey = focusedInList ? active.dataset.key ?? null : null;
+    const focusedKeepAuto = active === keepAutoBtn;
+    const focusedBtn = active === speedTestBtn;
+
     if (st?.running) {
       speedTestBtn.textContent = st.cancelling ? product("speedTestStopping") : product("speedTestStop");
       speedTestBtn.disabled = st.cancelling;
@@ -506,9 +515,13 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
       speedTestBtn.disabled = false;
       speedTestBtn.title = "";
     }
+    if (focusedBtn && speedTestBtn.disabled) source.focus({ preventScroll: true });
 
     speedTestPanel.hidden = !st;
-    if (!st) return;
+    if (!st) {
+      if (focusedInPanel) source.focus({ preventScroll: true });
+      return;
+    }
 
     const rows: HTMLElement[] = [];
     const head = document.createElement("div");
@@ -529,8 +542,9 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
 
     for (const entry of st.entries) {
       const targetVal = speedTestTargetSelectValue(entry.target);
-      const isSelected = source.value === targetVal;
-      const selectable = [...source.options].some((o) => o.value === targetVal && !o.disabled);
+      const isSelected = speedTestEntryMatchesDraft(entry, draft);
+      const selectable = [...source.options].some((o) => o.value === targetVal && !o.disabled)
+        && (entry.target.type !== "Custom" || githubAccelerator(entry.destination) !== null);
       const item = document.createElement("div");
       item.className = "speed-test-entry" + (isSelected ? " selected" : "");
       item.dataset.key = `settings.download.speedTest.entry.${targetVal}`;
@@ -582,9 +596,12 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
       const chooseBtn = button(
         isSelected ? product("speedTestSelected") : product("speedTestUse"),
         () => {
-          source.value = targetVal;
+          const choice = speedTestEntryChoice(entry);
+          source.value = choice.sourceValue;
+          if (choice.customPrefix !== null) customPrefix.value = choice.customPrefix;
           sourceChanged();
           source.dispatchEvent(new Event("input"));
+          if (choice.customPrefix !== null) customPrefix.dispatchEvent(new Event("input"));
         },
         !isSelected && selectable,
       );
@@ -606,6 +623,18 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
       ? product("speedTestDraftPending", label, t("SetKataRules.btnApply"))
       : product("speedTestDraftCurrent", label);
     keepAutoBtn.hidden = source.value === "Auto";
+
+    // Keep keyboard focus inside the modal box when rows rebuild or a clicked button hides/disables
+    // itself, so Escape, Enter and Tab in dialogs.ts stay active.
+    if (focusedInList) {
+      const same = focusedKey
+        ? speedTestList.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(focusedKey)}"]`)
+        : null;
+      if (same && !same.disabled) same.focus({ preventScroll: true });
+      else source.focus({ preventScroll: true });
+    } else if (focusedKeepAuto && keepAutoBtn.hidden) {
+      source.focus({ preventScroll: true });
+    }
   };
   refreshSpeedTest();
   /** 下载源 refused by the core: a draft made before 检查更新 saved another now shows that one. */

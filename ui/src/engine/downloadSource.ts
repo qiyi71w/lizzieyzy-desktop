@@ -420,6 +420,32 @@ export function speedTestTargetSelectValue(target: SpeedTestTarget): string {
   return "Custom";
 }
 
+/** Whether the speed-test row `entry` matches the current Settings `draft`. For a Custom entry,
+ *  both the selected mode and the normalized accelerator prefix must match the tested destination. */
+export function speedTestEntryMatchesDraft(entry: SpeedTestEntry, draft: DownloadSettings): boolean {
+  if (entry.target.type === "Github") return draft.source.type === "GithubOnly";
+  if (entry.target.type === "Site") {
+    return draft.source.type === "Site" && draft.source.id === entry.target.id;
+  }
+  if (draft.source.type !== "Custom") return false;
+  const tested = githubAccelerator(entry.destination);
+  const current = githubAccelerator(draft.customPrefix);
+  return tested !== null && tested === current;
+}
+
+/** Draft values to apply when the user clicks Use on a speed-test row: always sets the select
+ *  value, and for a Custom row restores its normalized tested prefix into the custom input. */
+export function speedTestEntryChoice(entry: SpeedTestEntry): {
+  sourceValue: string;
+  customPrefix: string | null;
+} {
+  const sourceValue = speedTestTargetSelectValue(entry.target);
+  if (entry.target.type === "Custom") {
+    return { sourceValue, customPrefix: githubAccelerator(entry.destination) ?? entry.destination };
+  }
+  return { sourceValue, customPrefix: null };
+}
+
 /** Human-readable name of a 下载源 choice for status text. */
 export function sourceLabel(value: string, sites: DownloadSite[]): string {
   if (value === "Auto") return product("downloadSourceAuto");

@@ -3,11 +3,13 @@
 // Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DownloadSite } from "../src/contract/generated.ts";
+import type { DownloadSite, SpeedTestEntry } from "../src/contract/generated.ts";
 import { setLanguage } from "../src/i18n/index.ts";
 import {
   formatSpeed,
   formatTtfb,
+  speedTestEntryChoice,
+  speedTestEntryMatchesDraft,
   speedTestFailureText,
   speedTestPlan,
   speedTestTargetSelectValue,
@@ -89,4 +91,44 @@ test("metric formatting and failure localization avoid NaN and cover all failure
       assert.ok(text.length > 0 && !text.includes("{"), `bad text for ${language} ${failure.kind}: ${text}`);
     }
   }
+});
+
+test("Custom speed-test row matches normalized tested destination and restores it on choice", () => {
+  const customEntry: SpeedTestEntry = {
+    target: { type: "Custom" },
+    label: "Custom",
+    destination: "https://custom-a.test/",
+    status: "Done",
+    ttfbMs: 25,
+    bytesRead: 1024 * 1024,
+    bytesPerSec: 2_000_000,
+    failure: null,
+  };
+  const siteEntry: SpeedTestEntry = {
+    ...customEntry,
+    target: { type: "Site", id: "alpha" },
+    label: "Alpha",
+    destination: "https://alpha.test/",
+  };
+  const ghEntry: SpeedTestEntry = {
+    ...customEntry,
+    target: { type: "Github" },
+    label: "GitHub",
+    destination: "github.com",
+  };
+
+  assert.equal(speedTestEntryMatchesDraft(customEntry, { source: { type: "Custom" }, customPrefix: "https://custom-a.test/" }), true);
+  assert.equal(speedTestEntryMatchesDraft(customEntry, { source: { type: "Custom" }, customPrefix: "https://custom-a.test" }), true);
+  assert.equal(speedTestEntryMatchesDraft(customEntry, { source: { type: "Custom" }, customPrefix: "https://custom-b.test/" }), false);
+  assert.equal(speedTestEntryMatchesDraft(customEntry, { source: { type: "Custom" }, customPrefix: "" }), false);
+  assert.equal(speedTestEntryMatchesDraft(customEntry, { source: { type: "Auto" }, customPrefix: "https://custom-a.test/" }), false);
+  assert.deepEqual(speedTestEntryChoice(customEntry), { sourceValue: "Custom", customPrefix: "https://custom-a.test/" });
+
+  assert.equal(speedTestEntryMatchesDraft(siteEntry, { source: { type: "Site", id: "alpha" }, customPrefix: "" }), true);
+  assert.equal(speedTestEntryMatchesDraft(siteEntry, { source: { type: "Site", id: "beta" }, customPrefix: "" }), false);
+  assert.deepEqual(speedTestEntryChoice(siteEntry), { sourceValue: "site:alpha", customPrefix: null });
+
+  assert.equal(speedTestEntryMatchesDraft(ghEntry, { source: { type: "GithubOnly" }, customPrefix: "" }), true);
+  assert.equal(speedTestEntryMatchesDraft(ghEntry, { source: { type: "Auto" }, customPrefix: "" }), false);
+  assert.deepEqual(speedTestEntryChoice(ghEntry), { sourceValue: "GithubOnly", customPrefix: null });
 });
