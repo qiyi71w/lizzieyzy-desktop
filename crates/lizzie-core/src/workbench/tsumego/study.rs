@@ -131,6 +131,10 @@ impl StudyStart {
         if let Some((source, node)) = self.source.as_ref().filter(|_| own) {
             if replay.is_some() {
                 start = record.graft_node(ROOT, source, *node);
+                // Its side to play is the study's (起点先手), stated as its `PL`: a first trial
+                // move of the other colour, or a trial stone switched, does not change it.
+                let start_node = record.node_mut(start);
+                start_node.explicit_to_play = Some(start_node.to_play);
             }
             record.graft_children(start, source, *node);
         }
@@ -224,7 +228,7 @@ impl Workbench {
 
     /// Whether 死活分析 owns `node`'s position: the session's root, and in 局部研究 also the
     /// study's start and the record move replayed before it (kept for its ko). Deleting refuses
-    /// them and browsing stays below them.
+    /// them, browsing stays below them and a study's edits never change them.
     pub(in crate::workbench) fn tsumego_holds(&self, node: NodeId) -> bool {
         self.tsumego_active()
             && (node == ROOT || self.study().is_some_and(|s| self.doc.record.path_to(s.start_node).contains(&node)))
@@ -235,6 +239,42 @@ impl Workbench {
         match self.study() {
             Some(study) if target != study.start_node && self.tsumego_holds(target) => study.start_node,
             _ => target,
+        }
+    }
+
+    /// Whether 局部研究 refuses `edit`: the record's single write path keeps the study's start
+    /// position as it is. Refused are edits that remove or rewrite the start or a node above it
+    /// (its stones, through the move or setup that placed them, and its side to play), edits that
+    /// replace the whole record, and moves or branches added above the start; trial moves from the
+    /// start on, comments, marks and game information go through.
+    pub(in crate::workbench) fn tsumego_study_refuses(&self, edit: &DocumentEdit) -> bool {
+        let Some(start) = self.study().map(|s| s.start_node) else {
+            return false;
+        };
+        let above = |at: NodeId| at != start && self.tsumego_holds(at);
+        match *edit {
+            DocumentEdit::Remove { node } | DocumentEdit::SetToPlay { node, .. } => self.tsumego_holds(node),
+            DocumentEdit::EditStone { at, point, .. } => {
+                self.doc.record.stone_origin(at, point).is_some_and(|n| self.tsumego_holds(n))
+            }
+            DocumentEdit::SetupStone { .. }
+            | DocumentEdit::SetupClearAll
+            | DocumentEdit::SetupSideToPlay { .. }
+            | DocumentEdit::ConvertToStartingPosition { .. }
+            | DocumentEdit::ReplaceWithPosition { .. }
+            | DocumentEdit::SyncSnapshot { .. }
+            | DocumentEdit::SyncMainline { .. }
+            | DocumentEdit::Transform(_) => true,
+            DocumentEdit::Play { at, .. }
+            | DocumentEdit::Pass { at, .. }
+            | DocumentEdit::PassBranch { at, .. }
+            | DocumentEdit::PlayBranch { at, .. }
+            | DocumentEdit::AddBranch { at, .. }
+            | DocumentEdit::AddSourceBranch { at, .. }
+            | DocumentEdit::EndPlaceholder { at, .. }
+            | DocumentEdit::Insert { at, .. }
+            | DocumentEdit::AppendSnapshot { at, .. } => above(at),
+            _ => false,
         }
     }
 

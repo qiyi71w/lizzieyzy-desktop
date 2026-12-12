@@ -750,9 +750,10 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   the **Tsumego analysis** bar's mode switch, or Shift+E and the **Tsumego** button on stones that
   reach all four edges) studies a local fight of a real game: every stone, capture and the game
   information stay, a ko just taken is still a ko, and what followed the position in the record
-  becomes the start of the study's trial variations; browsing back stops at that start. Leaving
-  restores the record set aside, its engine results and the calculation region in use; the
-  calculation region settings are never changed.
+  becomes the start of the study's trial variations. Browsing back stops at that start, and its
+  position stays as it is: deleting, moving or recolouring its stones does nothing, while the stones
+  of trial moves can be edited as usual. Leaving restores the record set aside, its engine results
+  and the calculation region in use; the calculation region settings are never changed.
   - A click on the board plays a trial move as usual. A drag across two or more intersections marks
     an area the engine's search is confined to (`kata-analyze` `allow` for both colours); further
     drags add areas, for example outside ko threats. Alt+drag also marks an area, and so does every

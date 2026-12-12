@@ -19,7 +19,7 @@ import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
 import { confirmDiscardProblem } from "./confirm";
 import { openCaptureFrame } from "./dialogs";
-import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge } from "./model";
+import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge } from "./model";
 import { frameFailureMessage, validateWallDistance, type ProductMessage } from "./validation";
 import "./text";
 import "./bar.css";
@@ -129,15 +129,16 @@ function choices<T extends string>(key: string, label: string, options: [T, stri
 }
 
 /** The settings the core answered for, with `patch` over them; the reply shows in the notes. A
- *  墙面间距 typed but not yet entered goes with them, or stops them when it is out of range. */
-async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<void> {
+ *  墙面间距 typed but not yet entered goes with them, or stops them when it is out of range.
+ *  Whether the core took them: false when they were refused or could not be saved. */
+async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<boolean> {
   const s = state.view?.tsumego;
-  if (!s) return;
+  if (!s) return false;
   const wall = readWall();
   if (!wall.ok) {
     ui.note = wall.note;
     repaint();
-    return;
+    return false;
   }
   ui.note = null;
   const typed = wall.value === null ? {} : { wallDistance: wall.value };
@@ -145,11 +146,12 @@ async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<void> {
   if (r?.type === "TsumegoFrameApplied") ui.note = r.variations_reset ? { key: "tsumegoVariationsReset", args: [] } : null;
   else if (r?.type === "TsumegoNotFramed") ui.note = frameFailureMessage(r.reason);
   repaint();
+  return r !== null && r.type !== "Refused";
 }
 
 /** 分析 (or Enter in 编题态): the frame is built from 原题面 and the engine analyses it; moves
  *  alternate again, as after Java's 确定. A 墙面间距 still being typed is taken first; out of
- *  range, it is marked and nothing starts. */
+ *  range, or not taken (refused, or its save failed), nothing starts. */
 export async function startTsumegoAnalysis(): Promise<void> {
   const wall = readWall();
   if (!wall.ok) {
@@ -157,7 +159,7 @@ export async function startTsumegoAnalysis(): Promise<void> {
     repaint();
     return;
   }
-  if (wall.value !== null) await setFrame({ wallDistance: wall.value });
+  if (wall.value !== null && !(await setFrame({ wallDistance: wall.value }))) return;
   ui.note = null;
   const r = await send({ op: "StartAnalysis" });
   if (r?.type === "TsumegoFrameApplied") choosePlacement("alternate", false);
@@ -521,6 +523,10 @@ export function bindTsumegoBar(onLayout: () => void): void {
       greyed(resetKomi, !study.komi_locked);
       startToPlay.set(study.to_play);
     }
+    // A refusal about the session as it stood goes once the session no longer says so; a typed
+    // 墙面间距 out of range keeps its own note while the field is marked.
+    const draftNote = wall.classList.contains("invalid") && (ui.note?.key === "tsumegoWallDistanceRange" || ui.note?.key === "tsumegoBoardTooSmall");
+    if (ui.note && !draftNote && noteOutlived(ui.note, s)) ui.note = null;
     const shown = sessionNotes(s);
     if (ui.note && !shown.some((n) => n.key === ui.note!.key)) shown.push(ui.note);
     const text = JSON.stringify(shown);

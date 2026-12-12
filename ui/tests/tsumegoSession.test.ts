@@ -8,7 +8,7 @@ import type { Command, CommandResult, TsumegoPreviewView, TsumegoSessionView, Ts
 import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
-import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frameKomi, readStudyDepth, readStudyKomi, sessionNotes, studyKomiBadge } from "../src/tsumego/model.ts";
+import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frameKomi, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, studyKomiBadge } from "../src/tsumego/model.ts";
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
 import "../src/tsumego/text.ts";
@@ -110,6 +110,23 @@ test("局部研究 guides the first region, then says nothing; 死活围墙's fr
   const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", phase: "Analyzing", preview: null, study: { ...STUDY, ...study } });
   assert.deepEqual(sessionNotes(studying({})), [{ key: "tsumegoStudyHint", args: [] }]);
   assert.deepEqual(sessionNotes(studying({ regions: [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }] })), []);
+});
+
+test("a refused 分析 or mode switch leaves its note only while the session still gives that reason", () => {
+  const empty = { key: "tsumegoEmptyProblem", args: [] };
+  // 分析 on an empty 原题面: the note stays while the preview says the same, and goes once stones
+  // make the frame build or the preview gives another reason.
+  assert.equal(noteOutlived(empty, session({ preview: { status: "EmptyBoard" } })), false);
+  assert.equal(noteOutlived(empty, session()), true);
+  assert.equal(noteOutlived(empty, session({ preview: { status: "InvalidWallDistance", min: 2, max: 1 } })), true);
+  // A frame refused while analysing is the answer to that action: it stays until the next.
+  assert.equal(noteOutlived({ key: "tsumegoWallDistanceRange", args: [2, 6] }, ANALYZING), false);
+  // 请先框选 stays until the study has an area; other notes (a rebuilt frame) are not about state.
+  const needs = { key: "tsumegoStudyNeedsRegion", args: [] };
+  const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", phase: "Analyzing", preview: null, study: { ...STUDY, ...study } });
+  assert.equal(noteOutlived(needs, studying({})), false);
+  assert.equal(noteOutlived(needs, studying({ regions: [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }] })), true);
+  assert.equal(noteOutlived({ key: "tsumegoVariationsReset", args: [] }, session()), false);
 });
 
 test("a locked 平衡贴目 shows beside the game komi, the game komi shows nothing", () => {

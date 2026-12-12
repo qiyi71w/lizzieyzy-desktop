@@ -98,6 +98,9 @@ impl Workbench {
     }
 
     fn write_edit(&mut self, edit: DocumentEdit, local: bool) -> Result<Applied, EditError> {
+        if self.tsumego_study_refuses(&edit) {
+            return Ok(Applied::default());
+        }
         let move_played = matches!(
             &edit,
             DocumentEdit::Play { .. }

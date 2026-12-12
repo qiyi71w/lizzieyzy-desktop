@@ -20,7 +20,7 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{self, sgf};
 use lizzie_core::layout::{Format, LayoutId};
-use lizzie_core::record::{BoardSize, GameRecord, GameType, MarkKind, NodeId, Point, RecordFormat, Stone, ROOT};
+use lizzie_core::record::{BoardSize, GameRecord, GameType, MarkKind, NodeId, Point, RecordFormat, Stone, StoneChange, ROOT};
 use lizzie_core::settings::{
     self, Config, GameSettings, HumanSlTrainingSettings, MatchSettings, Storage, TsumegoFrameSettings,
 };
@@ -2406,11 +2406,16 @@ fn balanced_komi_waits_for_the_first_lead_locks_rounds_rebalances_and_never_reac
     let cmds = h.serve_gtp(fg);
     assert!(cmds.iter().any(|c| c == "komi 26.5"), "{cmds:?}");
 
-    // Trial moves keep the locked komi whatever their leads.
-    play(&mut h, 10, 10);
+    // Consecutive trial moves keep the locked komi whatever their leads; no komi is sent again.
+    for (point, lead) in [((10, 10), 3.0), ((10, 12), -6.5), ((12, 12), 11.0)] {
+        play(&mut h, point.0, point.1);
+        let cmds = h.serve_gtp(fg);
+        assert!(!cmds.iter().any(|c| c.starts_with("komi ")), "{cmds:?}");
+        h.feed(fg, &info_line("D10", 50, 0.7, lead));
+        assert_eq!(komi(&mut h), (26.5, true, false), "{point:?}");
+    }
+    h.wb.navigate(Navigation::Back(2));
     h.serve_gtp(fg);
-    h.feed(fg, &info_line("D10", 50, 0.7, 3.0));
-    assert_eq!(komi(&mut h), (26.5, true, false));
     // 重新平衡 at once from the lead here: White to play leads by 3.
     assert_eq!(
         study_op(&mut h, TsumegoCommand::BalanceKomi),
@@ -2766,11 +2771,46 @@ fn a_study_begun_right_after_a_ko_capture_keeps_the_ko_for_the_board_and_the_eng
     play(&mut h, 10, 10);
     h.wb.navigate(Navigation::Back(5));
     assert_eq!(h.wb.cursor(), start);
-    // Nor can the start be deleted from under the study.
-    for op in [EditCommand::DeleteMoveNoHint, EditCommand::DeleteMove { confirmed: None }] {
-        assert_eq!(h.dispatch(Command::Edit { op }), CommandResult::Unchanged);
+    // Nor can the start be deleted or rewritten from under the study: not the replayed capture,
+    // not a stone of the position before it, from the start or from a trial move.
+    let stone_edit = |point: Point, change: StoneChange| Command::Edit {
+        op: EditCommand::EditStone { point, change },
+    };
+    let start_edits = || {
+        [
+            Command::Edit { op: EditCommand::DeleteMoveNoHint },
+            Command::Edit { op: EditCommand::DeleteMove { confirmed: None } },
+            stone_edit(Point { x: 2, y: 1 }, StoneChange::Delete),
+            stone_edit(Point { x: 2, y: 1 }, StoneChange::Switch),
+            stone_edit(Point { x: 1, y: 0 }, StoneChange::MoveTo { point: Point { x: 9, y: 9 } }),
+        ]
+    };
+    for command in start_edits() {
+        assert_eq!(h.dispatch(command.clone()), CommandResult::Unchanged, "{command:?}");
     }
+    assert_eq!((h.wb.cursor(), h.wb.view(false).position.stones), (start, start_stones.clone()));
+    h.wb.navigate(Navigation::Forward(1));
+    let trial = h.wb.cursor();
+    for command in start_edits().into_iter().skip(2) {
+        assert_eq!(h.dispatch(command.clone()), CommandResult::Unchanged, "{command:?}");
+    }
+    h.wb.navigate(Navigation::First);
     assert_eq!((h.wb.cursor(), h.wb.view(false).position.stones), (start, start_stones));
+    // The trial's own stone stays editable.
+    assert!(h.wb.goto_node(trial).unwrap());
+    assert_eq!(h.dispatch(stone_edit(Point { x: 10, y: 10 }, StoneChange::Delete)), CommandResult::Done);
+    assert_eq!(h.wb.cursor(), start);
+    // Switching the first trial stone's colour leaves White to play at the start, the ko intact.
+    play(&mut h, 10, 10);
+    assert_eq!(h.dispatch(stone_edit(Point { x: 10, y: 10 }, StoneChange::Switch)), CommandResult::Done);
+    h.wb.navigate(Navigation::First);
+    let v = h.wb.view(false);
+    assert_eq!((h.wb.cursor(), v.position.to_play), (start, Stone::White));
+    let retake = h.wb.edit(EditCommand::Play {
+        point: Point { x: 1, y: 1 },
+        color: None,
+    });
+    assert!(!matches!(retake, Ok(CommandResult::Done)), "{retake:?}");
 }
 
 #[test]

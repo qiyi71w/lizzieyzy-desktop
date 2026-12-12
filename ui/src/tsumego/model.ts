@@ -42,6 +42,18 @@ export function sessionNotes(session: TsumegoSessionView): ProductMessage[] {
   }
 }
 
+/** The keys of a frame refused for 原题面 ([`frameFailureMessage`]). */
+const FRAME_FAILURES: Record<string, true> = { tsumegoEmptyProblem: true, tsumegoAllEdgesTouched: true, tsumegoBoardTooSmall: true, tsumegoWallDistanceRange: true };
+
+/** Whether a note the bar keeps from a refused action no longer holds for `session`: 请先框选 once
+ *  the study has an area, a frame refused for 原题面 once 编题态's preview no longer gives that
+ *  reason (a frame refused while analysing stays until the next action). */
+export function noteOutlived(note: ProductMessage, session: TsumegoSessionView): boolean {
+  if (note.key === "tsumegoStudyNeedsRegion") return (session.study?.regions.length ?? 0) > 0;
+  if (!FRAME_FAILURES[note.key] || session.study || session.phase !== "Editing") return false;
+  return !sessionNotes(session).some((n) => n.key === note.key);
+}
+
 /** The attacker 自动检测 resolved to, for the 自动（黑攻） badge; null with a chosen attacker or
  *  while no frame is resolved. */
 export function autoAttacker(session: TsumegoSessionView): Stone | null {
