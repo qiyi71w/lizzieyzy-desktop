@@ -5,7 +5,7 @@
 
 use lizzie_core::api::{
     AnalysisScope, Command, CommandResult, CommentaryCommand, CommentaryMode, ConnectionCommand, EditCommand,
-    FlashTarget, GameCommand, OpenSource, RecordReplaced, RecoveryCommand, SlotRef, StrengthCommand,
+    FlashTarget, GameCommand, OpenSource, RecordReplaced, RecoveryCommand, SlotRef, StrengthCommand, TsumegoCommand,
 };
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
@@ -149,11 +149,11 @@ fn every_command_that_acts_on_the_open_record_is_held_to_the_record_it_was_sent_
     let settings = wb.config().clone();
     let point = Point { x: 3, y: 3 };
     let held = [
-        // The dialogs: 编辑棋局信息, 规则面板, 设置棋盘大小, 死活题, the game dialogs.
+        // The dialogs: 编辑棋局信息, 规则面板, 设置棋盘大小, 死活分析, the game dialogs.
         game_info(),
         Command::SetKataRules { rules: "{}".into(), komi: 6.5, rule_set: None, auto_load: true },
         Command::Edit { op: EditCommand::SetBoardSize { width: 13, height: 13 } },
-        Command::Edit { op: EditCommand::FrameTsumego { settings: settings.tsumego.frame.clone() } },
+        Command::Tsumego { op: TsumegoCommand::SetFrameSettings { settings: settings.tsumego.frame } },
         Command::Game { op: GameCommand::Continue { kind: lizzie_core::api::GameKind::Genmove, human: Some(lizzie_core::record::Stone::Black) } },
         // Direct input: stones, passes, marks, the bottom bar's delete, variations, comments.
         click(3, 3),

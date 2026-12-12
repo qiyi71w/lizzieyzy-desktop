@@ -2,9 +2,9 @@
 //! attacker detection, structured empty/all-edges/invalid-wall outcomes, 4-direction & non-square
 //! symmetry, flexible 4-corner/edge ko-threat placement, frame komi & allow-box coordinates),
 //! settings backward compatibility, screen recognition against synthetic pictures, and workbench
-//! commands through the public `Workbench::edit` operation.
+//! 死活分析 session commands through the public `Workbench::tsumego` operation.
 
-use lizzie_core::api::{CommandResult, EditCommand, TsumegoFrameFailure};
+use lizzie_core::api::{CommandResult, TsumegoCommand, TsumegoEnterOutcome, TsumegoFrameFailure, TsumegoPhase};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
@@ -1070,39 +1070,44 @@ fn to_end(wb: &mut Workbench) {
 }
 
 #[test]
-fn framing_replaces_the_record_with_the_framed_position_and_its_komi() {
+fn analysis_frames_the_entered_position_and_saves_the_chosen_frame_settings() {
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = opened(tmp.path(), PROBLEM);
     to_end(&mut wb);
     let cursor = wb.cursor();
     let before = rec(&wb).position(cursor);
     let to_play = rec(&wb).node(cursor).to_play;
-    let revision = wb.document().revision;
     let expected = build_frame(SIZE, &before.stones, to_play == B, &plain(1))
         .into_frame()
         .unwrap();
 
+    assert_eq!(
+        wb.tsumego(TsumegoCommand::Enter).unwrap(),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal,
+        }
+    );
     let mut chosen = frame_settings(1);
     chosen.allow_box_only = true;
-    let result = wb.edit(EditCommand::FrameTsumego { settings: chosen }).unwrap();
     assert_eq!(
-        result,
-        CommandResult::TsumegoFramed {
+        wb.tsumego(TsumegoCommand::SetFrameSettings { settings: chosen }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.tsumego(TsumegoCommand::StartAnalysis).unwrap(),
+        CommandResult::TsumegoFrameApplied {
             attacker: expected.attacker,
             komi: expected.komi,
             no_room: vec![],
+            variations_reset: false,
         }
     );
     let r = rec(&wb);
     assert_eq!(wb.cursor(), ROOT);
-    assert!(r.node(ROOT).children.is_empty(), "moves and variations are discarded");
     assert_eq!(r.position(ROOT).stones, expected.stones);
     assert_eq!(r.node(ROOT).to_play == B, expected.black_to_play);
-    assert_eq!((r.info.black.as_str(), r.info.white.as_str()), ("", ""));
-    assert!(r.node(ROOT).comment.is_empty());
     assert_eq!(r.info.komi, expected.komi);
     assert_eq!(wb.view(false).komi, expected.komi);
-    assert!(wb.document().revision > revision);
     assert_eq!(wb.config().tsumego.frame, chosen);
 
     // Reloading from disk preserves `allow_box_only = true`.
@@ -1111,96 +1116,29 @@ fn framing_replaces_the_record_with_the_framed_position_and_its_komi() {
 }
 
 #[test]
-fn invalid_wall_distance_is_explicitly_rejected_without_falling_back_to_saved_value() {
+fn analysis_of_an_empty_problem_is_refused_and_stays_in_editing() {
     let tmp = tempfile::tempdir().unwrap();
-    let mut wb = opened(tmp.path(), PROBLEM);
-    let three = wb
-        .edit(EditCommand::FrameTsumego {
-            settings: frame_settings(3),
-        })
-        .unwrap();
-    assert!(matches!(three, CommandResult::TsumegoFramed { .. }));
-
-    let mut other = opened(tmp.path(), PROBLEM);
-    assert_eq!(other.config().tsumego.frame.wall_distance, 3, "the valid choice is saved");
-    let revision = other.document().revision;
-    let before_stones = rec(&other).position(ROOT).stones;
-
-    for bad in [0, -2, 17] {
-        let res = other
-            .edit(EditCommand::FrameTsumego {
-                settings: frame_settings(bad),
-            })
-            .unwrap();
-        assert_eq!(
-            res,
-            CommandResult::TsumegoNotFramed {
-                reason: TsumegoFrameFailure::InvalidWallDistance { min: 1, max: 16 },
-            },
-            "bad wall_distance {bad} must be explicitly rejected"
-        );
-        assert_eq!(other.document().revision, revision, "record must stay untouched");
-        assert_eq!(rec(&other).position(ROOT).stones, before_stones);
-        assert_eq!(
-            other.config().tsumego.frame.wall_distance, 3,
-            "saved valid wall_distance must not be overwritten"
-        );
-    }
-
-    // Upper limit follows the current board size (9×9 allows at most 6).
-    let mut small = opened(tmp.path(), "(;SZ[9]AB[cc]AW[dd])");
-    let res = small
-        .edit(EditCommand::FrameTsumego {
-            settings: frame_settings(7),
-        })
-        .unwrap();
+    let mut wb = opened(tmp.path(), "(;SZ[19])");
     assert_eq!(
-        res,
-        CommandResult::TsumegoNotFramed {
-            reason: TsumegoFrameFailure::InvalidWallDistance { min: 1, max: 6 },
+        wb.tsumego(TsumegoCommand::Enter).unwrap(),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingEmpty,
         }
     );
-}
-
-#[test]
-fn empty_board_and_all_edges_touched_return_structured_non_framed_status() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut empty_wb = opened(tmp.path(), "(;SZ[19])");
-    let empty_rev = empty_wb.document().revision;
-    let empty_res = empty_wb
-        .edit(EditCommand::FrameTsumego {
-            settings: frame_settings(1),
-        })
-        .unwrap();
+    let saved = wb.config().tsumego.frame;
     assert_eq!(
-        empty_res,
+        wb.tsumego(TsumegoCommand::StartAnalysis).unwrap(),
         CommandResult::TsumegoNotFramed {
             reason: TsumegoFrameFailure::EmptyBoard,
         }
     );
-    assert_eq!(empty_wb.document().revision, empty_rev);
-    assert!(rec(&empty_wb).position(ROOT).stones.iter().all(|s| s.is_none()));
-
-    let mut edges_wb = opened(tmp.path(), "(;SZ[19]AB[aj][sj][ja]AW[js];B[dd])");
-    let revision = edges_wb.document().revision;
-    let result = edges_wb
-        .edit(EditCommand::FrameTsumego {
-            settings: frame_settings(2),
-        })
-        .unwrap();
-    assert_eq!(
-        result,
-        CommandResult::TsumegoNotFramed {
-            reason: TsumegoFrameFailure::AllEdgesTouched,
-        }
-    );
-    assert_eq!(edges_wb.document().revision, revision);
-    assert_eq!(rec(&edges_wb).node(ROOT).children.len(), 1);
-    assert_eq!(edges_wb.config().tsumego.frame.wall_distance, 1);
+    assert_eq!(wb.view(false).tsumego.unwrap().phase, TsumegoPhase::Editing);
+    assert!(rec(&wb).position(ROOT).stones.iter().all(|s| s.is_none()));
+    assert_eq!(wb.config().tsumego.frame, saved);
 }
 
-fn captured(direction: u8, width: u16, height: u16, stones: Vec<u8>) -> EditCommand {
-    EditCommand::LoadCapturedProblem {
+fn captured(direction: u8, width: u16, height: u16, stones: Vec<u8>) -> TsumegoCommand {
+    TsumegoCommand::EnterCaptured {
         problem: CapturedProblem {
             direction,
             width,
@@ -1211,7 +1149,7 @@ fn captured(direction: u8, width: u16, height: u16, stones: Vec<u8>) -> EditComm
 }
 
 #[test]
-fn a_captured_problem_goes_to_its_corner_of_a_new_board_with_black_to_play() {
+fn a_captured_problem_goes_to_its_corner_with_black_to_play() {
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = opened(tmp.path(), PROBLEM);
     let stones = vec![1, 0, 2, 0, 1, 0];
@@ -1222,12 +1160,11 @@ fn a_captured_problem_goes_to_its_corner_of_a_new_board_with_black_to_play() {
         (4, [(16, 17), (18, 17), (17, 18)]),
     ] {
         assert_eq!(
-            wb.edit(captured(direction, 3, 2, stones.clone())).unwrap(),
+            wb.tsumego(captured(direction, 3, 2, stones.clone())).unwrap(),
             CommandResult::Done
         );
         let r = rec(&wb);
         assert_eq!(r.size, SIZE);
-        assert!(r.node(ROOT).children.is_empty());
         assert_eq!(r.node(ROOT).to_play, B);
         let pos = r.position(ROOT);
         let placed: Vec<_> = points.iter().map(|&(x, y)| pos.at(Point { x, y })).collect();
@@ -1237,18 +1174,18 @@ fn a_captured_problem_goes_to_its_corner_of_a_new_board_with_black_to_play() {
 }
 
 #[test]
-fn a_capture_larger_than_the_board_opens_a_square_board_of_its_width() {
+fn a_capture_wider_than_the_board_opens_a_square_board_of_its_width() {
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = opened(tmp.path(), "(;SZ[9])");
     let mut stones = vec![0; 11 * 4];
     stones[10] = 2;
-    wb.edit(captured(1, 11, 4, stones)).unwrap();
+    assert_eq!(wb.tsumego(captured(1, 11, 4, stones)).unwrap(), CommandResult::Done);
     let r = rec(&wb);
     assert_eq!(r.size, BoardSize { width: 11, height: 11 });
     assert_eq!(r.position(ROOT).at(Point { x: 10, y: 0 }), Some(W));
     assert!(
-        wb.edit(captured(1, 3, 2, vec![0; 5])).is_err(),
+        wb.tsumego(captured(1, 3, 2, vec![0; 5])).is_err(),
         "rows that do not match the size"
     );
-    assert!(wb.edit(captured(5, 3, 2, vec![0; 6])).is_err(), "no such corner");
+    assert!(wb.tsumego(captured(5, 3, 2, vec![0; 6])).is_err(), "no such corner");
 }

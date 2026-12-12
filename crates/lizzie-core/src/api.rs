@@ -1252,13 +1252,6 @@ pub enum CommandResult {
         generated_config: Option<String>,
         unchecked_config: Option<String>,
     },
-    /// 死活题 framed the position: names the resolved attacker, applied frame komi (围墙贴目), and
-    /// each colour in `no_room` whose requested ko threat had no legal space, attacker first.
-    TsumegoFramed {
-        attacker: Stone,
-        komi: f64,
-        no_room: Vec<Stone>,
-    },
     /// 死活题 could not frame the position and left the record unchanged.
     TsumegoNotFramed { reason: TsumegoFrameFailure },
     /// Structured outcome of entering 死活分析 ([`TsumegoCommand::Enter`]).
@@ -1272,8 +1265,9 @@ pub enum CommandResult {
         variations_reset: bool,
     },
     /// Leaving 死活分析 (via `Exit` or a cross-action trigger) requires user confirmation because
-    /// 原题面 has unsaved edits or comes from an unsaved capture.
-    TsumegoNeedsDiscardConfirmation,
+    /// 原题面 has unsaved edits or comes from an unsaved capture. An agreed discard sends
+    /// `TsumegoCommand::Exit` with this `problem`.
+    TsumegoNeedsDiscardConfirmation { problem: TsumegoProblemTag },
     /// Choosing a file for 仅导出原题面 SGF appended `.sgf` and that file already exists; ask,
     /// then send `TsumegoCommand::ExportProblemSgfTo` with this path.
     NeedsTsumegoProblemOverwriteConfirmation { path: String },

@@ -682,9 +682,38 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
 
 ## Life-and-death problems
 
-- <a id="tsumego-frame"></a>**Tsumego frame** (**Analyze** > **Tsumego frame**, Shift+E, the top
-  toolbar's **Tsumego** (死活) button, function search): surrounds the current local problem with an
-  attacker's wall and balanced outside territory so an engine focuses on the problem.
+- <a id="tsumego-frame"></a>**Tsumego frame** (死活题; **Analyze** > **Tsumego frame**, Shift+E,
+  the top toolbar's **Tsumego** (死活) button, function search) starts a **Tsumego analysis**
+  (死活分析) session on the shown position: an empty board starts an empty problem, a local shape
+  becomes the original problem (原题面). The open record is set aside untouched, with its cursor,
+  komi and engine results. A position whose stones reach all four edges, or a board too small for
+  a frame, starts no session and says why in a message. The engine keeps running, paused, while
+  the problem is edited.
+  - The **Tsumego analysis** bar sits between the workbench and the bottom toolbar, so it never
+    covers the board. Its first line holds **Edit** (编题) / **Analyze** (分析), the attacker
+    **Auto detect** resolved (for example `Auto (Black attacks)`), the frame komi, **Options**
+    (参数), notes, **Back to game record** (返回原谱), **Keep on main board** (保留到主棋盘),
+    **Save as SGF** (另存为 SGF) and **Export original problem** (仅导出原题面). **Options** opens
+    a second line with **To Play** (先手方), **Attacker** (进攻方), **Add Ko Threat** (添加劫材),
+    **Wall Distance** (墙面间距), **Search inside frame only** (仅限框内搜索) and, in **Edit**,
+    **Frame preview** (围墙预览) and the problem tools: **Problem to play** (题面先手, the original
+    problem's own side to play, which **To Play**'s **Keep on** (继承) takes and the exported or
+    kept problem keeps), **Clear problem** (清空题面), **Position** (位置) with five anchors,
+    one-line moves and **Capture** (屏幕抓取). It is open from a 900×600 window up until the user
+    toggles it; in a short window the bar scrolls within about a third of the window. Every
+    control is reached with Tab; Space or Enter presses it. A **Wall Distance** still being typed
+    counts when **Analyze** or another option is pressed; out of range, it is marked and nothing
+    changes.
+  - In **Edit**, left click places Black, right click places White, clicking a stone of the same
+    colour removes it and clicking the other colour replaces it. **Frame preview** draws the wall,
+    outside territory and ko threats the frame would add as translucent stones (ko threats
+    marked with a square) and follows every change. Notes in the bar, not dialogs, say when the
+    problem is empty, its stones reach all four edges at this wall distance, a side's ko threats
+    have no room, or **Wall Distance** is out of range.
+  - Enter or **Analyze** builds the frame and analyses it: moves alternate again and variations
+    can be tried. Changing a frame option rebuilds the frame and clears the trial variations (the
+    bar says so); **Search inside frame only** alone keeps them. **Edit** goes back to the
+    original problem.
   - **Auto detect** (自动检测) identifies the outer surrounding side (attacker) and inner surrounded
     side (defender) from the stones' open-side outer contour, bounding-box enclosure, and outward
     distribution relative to the problem's corner/edge/center anchor—rather than comparing stone
@@ -693,35 +722,43 @@ instead of acting. Opening a Gomoku record, or making the empty record a Gomoku 
   - Wall and territory filling run through a single canonical orientation across all four sides
     (left, right, top and bottom) on both square and non-square boards without ever overwriting or
     removing original problem stones.
-  - **Wall Distance** (墙面间距) must be a whole number from `1` up to `max(width, height) - 3` for
-    the open board; invalid inputs, empty boards, and positions whose stones plus wall gap reach
-    all four edges leave the open record unchanged and report the reason instead of silently falling
-    back to an older saved distance or doing nothing.
-  - **Add Ko Threat** (添加劫材) scans all four board corners (both horizontal and vertical
-    orientations) and then safe edge slots inside the opposite territory without touching the
-    problem interior or outer wall safety margin, reporting a missing side only when no legal slot
-    exists.
-  - **Confirm** replaces the open record with a new game holding only the framed position: moves,
-    variations, names and the root comment go, the side to play is kept or set by **To Play**
-    (先手方), and the komi becomes the frame komi (calculated from the exact attacker/defender
-    outside area difference to a half-integer within ±150, negated when White attacks) and is sent
-    to the engine like a typed komi. The dialog's valid choices are remembered, together with the
-    persisted `allowBoxOnly` frame setting (default `false`; older settings files without it load
-    with `false`). Framing is refused during a game, an engine match, **AI Coach** or
-    **Whole-game deep analysis**. Java's habit of going back before an earlier frame never applied
-    after a real frame and is not kept.
-- **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego frame**
-  dialog's **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
+  - **Wall Distance** must be a whole number from `1` up to `max(width, height) - 3` for the
+    board; anything else is marked in the field and the frame keeps the last valid distance.
+  - **Add Ko Threat** scans all four board corners (both horizontal and vertical orientations) and
+    then safe edge slots inside the opposite territory without touching the problem interior or
+    outer wall safety margin, reporting a missing side only when no legal slot exists.
+  - The frame komi is calculated from the exact attacker/defender outside area difference to a
+    half-integer within ±150, negated when White attacks, and is sent to the engine. The frame
+    options are remembered, `allowBoxOnly` included (default `false`; older settings files without
+    it load with `false`).
+  - **Back to game record** restores the set-aside record with its cursor, komi and engine results.
+    **Keep on main board** makes the session's record a new unsaved record: the framed position
+    with its trial variations in **Analyze**, the original problem alone in **Edit**; the record
+    set aside stays reachable with undo. **Export original problem** saves only the original
+    problem (no frame, no variations) through the system save dialog.
+  - Leaving a session whose original problem is unsaved asks first: on **Back to game record**,
+    and before opening a record (a dropped file included), a new board, switching the game type,
+    or starting a game, an engine game or **AI Coach**. **Stay in tsumego analysis** (留在死活分析)
+    is the default and drops the action; discarding leaves the session and continues the
+    action. The answer applies to the problem asked about: if it changed meanwhile (the question
+    was answered in another window), nothing is dropped. A saved problem leaves without a
+    question.
+  - Sessions are refused during a game, an engine match, **AI Coach** or **Whole-game deep
+    analysis**.
+- **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** bar's
+  **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program.
   **Start** (开始抓取) minimizes the main window, takes one picture of the primary screen and shows it
   full screen (dimmed): click the corner intersection (0,0), then the opposite corner of the first
   square, then move until the blue grid covers the problem and click. Stones are read with Java's
   helper rules (near-gray pixels of a square-sized box: enough dark pixels make black; enough light
   ones make white when the box shows a stone's edge or shading, not a flat white background) and the
-  **Settings** (参数设置) thresholds. The problem lands in the board corner it came from on a new board
-  (square of the captured width when the board is smaller), Black to play, and **Tsumego frame**
-  opens. Escape or a zero first square cancels and the instructions return. Java ran a separate Java
-  helper and re-captured the live screen while the pointer moved; here the picture is taken once by
-  the client itself: GDI on Windows, Core Graphics on macOS (needs System Settings > Privacy &
-  Security > Screen & System Audio Recording; a one-time hint says so), `GetImage` on X11 and the
-  desktop portal's screenshot on Wayland (the desktop may ask for permission). Only the primary
-  screen is used, as in Java.
+  **Settings** (参数设置) thresholds. The problem becomes the original problem of a **Tsumego
+  analysis** session in **Edit**, in the board corner it came from (on a square board as wide as
+  the captured area's longer side when the board is smaller), Black to play; a running session
+  takes it as its new problem, asking first when its original problem is unsaved. Escape or a
+  zero first square cancels and the instructions return. Java ran a separate Java helper and
+  re-captured the live screen while the pointer moved; here the picture is taken once by the
+  client itself: GDI on Windows, Core Graphics on macOS (needs System
+  Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
+  `GetImage` on X11 and the desktop portal's screenshot on Wayland (the desktop may ask for
+  permission). Only the primary screen is used, as in Java.

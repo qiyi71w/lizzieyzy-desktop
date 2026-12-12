@@ -551,8 +551,6 @@ impl Workbench {
                 self.convert_to_start();
                 done(true)
             }
-            EditCommand::FrameTsumego { settings } => self.frame_tsumego(settings),
-            EditCommand::LoadCapturedProblem { problem } => self.load_captured_problem(problem),
         }
     }
 
@@ -781,16 +779,6 @@ impl Workbench {
             self.read_record_marks();
             self.land(ROOT);
         }
-    }
-
-    /// `Board.flattenWithCondition`: the record becomes a new game holding `stones` as its root
-    /// position (setup mode ends, the rules are a new game's) and browsing goes there.
-    pub(super) fn adopt_position(&mut self, stones: Vec<Option<Stone>>, to_play: Stone) -> Result<(), ApiError> {
-        self.edit_op(DocumentEdit::ReplaceWithPosition { stones, to_play })?;
-        self.editing.setup_mode = false;
-        self.begin_new_game_rules();
-        self.land(ROOT);
-        Ok(())
     }
 
     fn set_setup_mode(&mut self, enabled: bool, confirmed: Option<EditTarget>) -> Result<CommandResult, ApiError> {

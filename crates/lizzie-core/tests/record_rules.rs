@@ -14,9 +14,7 @@ use lizzie_core::engine::rules::KataRules;
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{sgf, sgf_write};
 use lizzie_core::record::{GameType, GomokuRule, Point, RecordFormat};
-use lizzie_core::settings::{AiTimeMode, GameSettings, Storage, TsumegoFrameSettings};
-use lizzie_core::tsumego::capture::CapturedProblem;
-use lizzie_core::tsumego::{TsumegoAttacker, TsumegoKoThreat, TsumegoToPlay};
+use lizzie_core::settings::{AiTimeMode, GameSettings, Storage};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 /// Each engine: the commands it was sent and not yet answered, the rules it holds, whether it
@@ -225,11 +223,11 @@ fn edit_confirmed(wb: &mut Workbench, command: impl Fn(Option<lizzie_core::api::
     }
 }
 
-/// A game with Japanese rules and a small corner group, so that it can be framed as a problem.
+/// A game with Japanese rules and a small corner group.
 const JAPANESE_GAME: &str = "(;SZ[19]KM[6.5]RU[Japanese]AB[bb][cb][bc]AW[cc][dc][cd];B[db])";
 
 /// The ways a new game begins on the board (AI 陪练 on a new board has its own scenarios).
-const NEW_GAMES: [&str; 6] = ["清空棋盘", "新建棋谱", "新对局", "摆成新局面：死活题框定", "摆成新局面：抓取死活题", "设置棋盘大小"];
+const NEW_GAMES: [&str; 4] = ["清空棋盘", "新建棋谱", "新对局", "设置棋盘大小"];
 
 fn begin_new_game(wb: &mut Workbench, how: &str) {
     match how {
@@ -246,21 +244,6 @@ fn begin_new_game(wb: &mut Workbench, how: &str) {
             let settings = GameSettings { play_black: true, auto_save: false, ..GameSettings::default() };
             let start = GameCommand::Start { kind: GameKind::Genmove, settings, autoplay: None, engine: None };
             assert_eq!(wb.game(start).unwrap(), CommandResult::Done);
-        }
-        "摆成新局面：死活题框定" => {
-            let settings = TsumegoFrameSettings {
-                to_play: TsumegoToPlay::Keep,
-                attacker: TsumegoAttacker::Auto,
-                ko_threat: TsumegoKoThreat::None,
-                wall_distance: 1,
-                allow_box_only: false,
-            };
-            let framed = wb.edit(EditCommand::FrameTsumego { settings }).unwrap();
-            assert!(matches!(framed, CommandResult::TsumegoFramed { .. }), "{framed:?}");
-        }
-        "摆成新局面：抓取死活题" => {
-            let problem = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 1] };
-            wb.edit(EditCommand::LoadCapturedProblem { problem }).unwrap();
         }
         "设置棋盘大小" => {
             wb.edit(EditCommand::SetBoardSize { width: 13, height: 13 }).unwrap();

@@ -94,6 +94,9 @@ const HAWKEYE_SUB_WINDOW: &str = "hawkeye-sub";
 const BATCH_WINDOW: &str = "batch-table";
 /// A 超级鹰眼 window was closed by its own close box; the main window toggles it off.
 pub const HAWKEYE_CLOSED_EVENT: &str = "hawkeye-closed";
+/// A record file dropped while 死活分析 runs (payload: its path). The page opens it as 打开棋谱
+/// does, so leaving the session asks first when 原题面 is unsaved.
+const TSUMEGO_DROPPED_EVENT: &str = "tsumego-dropped-record";
 
 pub struct Shared {
     pub workbench: Mutex<Workbench>,
@@ -441,9 +444,16 @@ fn dropped(app: &AppHandle, paths: &[PathBuf]) {
     let Some(shared) = app.try_state::<State>() else { return };
     let shared = shared.inner().clone();
     match paths {
-        // A single dropped file opens like the command line (LizzieFrame.java:4048).
+        // A single dropped file opens like the command line (LizzieFrame.java:4048). During
+        // 死活分析 the page sends the open, which ends the session first (asking when 原题面 is
+        // unsaved); a read started under the session would be refused when it completes.
         [path] => {
-            start_open(app, &shared, path.to_string_lossy().into_owned(), OpenSource::Drop);
+            let path = path.to_string_lossy().into_owned();
+            if shared.workbench.lock().unwrap().tsumego_active() {
+                let _ = app.emit(TSUMEGO_DROPPED_EVENT, path);
+            } else {
+                start_open(app, &shared, path, OpenSource::Drop);
+            }
         }
         [] => {}
         // Several files start 批量分析 (`openOrdinaryBatchAnalysis(files, true)`).

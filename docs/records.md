@@ -283,9 +283,10 @@ Opening, browsing, saving, exporting and editing game records.
     [rules panel](analysis.md#rules-panel)) and a ready KataGo in front, every new Go board sets
     the engine back to those startup rules and reads them back, the same way they are applied
     when the engine starts: **Clear board**, **New empty board**, **File > New board**, **Set
-    board size**, a framed or captured life-and-death problem, a board cleared by board
-    synchronization, a game against the AI or an **AI Coach** game started on a new
-    board, and an empty board that takes the board size or game type of a newly chosen engine.
+    board size**, a board cleared by board synchronization, a game against the AI or an
+    **AI Coach** game started on a new board, and an empty board that takes the board size or
+    game type of a newly chosen engine. A **Tsumego analysis** (死活分析) session is not a new
+    board: it keeps the rules of the record it was started from.
     Rules the engine already confirmed are not sent again. When the engine does not confirm
     them, the usual question about rules the engine cannot use appears (see
     [Analysis](analysis.md#rules-panel)). In a new game where the engine moves first, the rules

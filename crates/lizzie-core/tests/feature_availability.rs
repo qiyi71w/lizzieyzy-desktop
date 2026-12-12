@@ -152,16 +152,16 @@ fn listed_commands() -> Vec<(Command, &'static str)> {
             "gomokuUnavailableStrength",
         ),
         (
-            C::Edit {
-                op: EditCommand::FrameTsumego {
+            C::Tsumego {
+                op: TsumegoCommand::SetFrameSettings {
                     settings: TsumegoFrameSettings::default(),
                 },
             },
             tsumego,
         ),
         (
-            C::Edit {
-                op: EditCommand::LoadCapturedProblem {
+            C::Tsumego {
+                op: TsumegoCommand::EnterCaptured {
                     problem: CapturedProblem {
                         direction: 1,
                         width: 2,

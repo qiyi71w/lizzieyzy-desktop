@@ -2,7 +2,7 @@
 // Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyFrameResult, frameFailureMessage, maxWallDistance, validateWallDistance } from "../src/tsumego/validation.ts";
+import { frameFailureMessage, maxWallDistance, validateWallDistance } from "../src/tsumego/validation.ts";
 
 test("wall distance validation matches core bounds and rejects non-integers and out-of-range inputs", () => {
   const b19 = { width: 19, height: 19 };
@@ -36,24 +36,8 @@ test("wall distance validation matches core bounds and rejects non-integers and 
   assert.deepEqual(frameFailureMessage(tiny.failure), { key: "tsumegoBoardTooSmall", args: [] });
 });
 
-test("structured frame results map to explicit feedback keys and preserve attacker, komi, and no_room", () => {
-  assert.deepEqual(classifyFrameResult({ type: "TsumegoNotFramed", reason: { type: "EmptyBoard" } }), {
-    kind: "notFramed",
-    key: "tsumegoEmptyBoard",
-    args: [],
-  });
-  assert.deepEqual(classifyFrameResult({ type: "TsumegoNotFramed", reason: { type: "AllEdgesTouched" } }), {
-    kind: "notFramed",
-    key: "tsumegoAllEdgesTouched",
-    args: [],
-  });
-  assert.deepEqual(
-    classifyFrameResult({ type: "TsumegoNotFramed", reason: { type: "InvalidWallDistance", min: 1, max: 16 } }),
-    { kind: "notFramed", key: "tsumegoWallDistanceRange", args: [1, 16] },
-  );
-  assert.deepEqual(
-    classifyFrameResult({ type: "TsumegoFramed", attacker: "White", komi: -7.5, no_room: ["Black"] }),
-    { kind: "framed", attacker: "White", komi: -7.5, noRoom: ["Black"] },
-  );
-  assert.deepEqual(classifyFrameResult({ type: "Unchanged" }), { kind: "ignored" });
+test("each reason a frame cannot be built names its own message, the range with its bounds", () => {
+  assert.deepEqual(frameFailureMessage({ type: "EmptyBoard" }), { key: "tsumegoEmptyProblem", args: [] });
+  assert.deepEqual(frameFailureMessage({ type: "AllEdgesTouched" }), { key: "tsumegoAllEdgesTouched", args: [] });
+  assert.deepEqual(frameFailureMessage({ type: "InvalidWallDistance", min: 1, max: 16 }), { key: "tsumegoWallDistanceRange", args: [1, 16] });
 });

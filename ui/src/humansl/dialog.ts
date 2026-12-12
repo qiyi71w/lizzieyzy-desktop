@@ -864,7 +864,8 @@ export function openHumanSlDialog(locateMode = false): void {
       render();
       return;
     }
-    if (!result || result.type === "Refused") {
+    // A refusal, or declining to drop a 死活分析 session's unsaved 原题面, started nothing.
+    if (!result || result.type === "Refused" || result.type === "TsumegoNeedsDiscardConfirmation") {
       setPhase("idle");
       render();
     }

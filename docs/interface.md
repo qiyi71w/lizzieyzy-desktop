@@ -114,6 +114,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   step buttons are named after what they do (**Go to first move** (跳到第一手), **Previous ten
   moves** (向前十手), …). A click on a toolbar button does not take the focus, and a click on the
   board gives the arrow keys back to the moves.
+- The **Tsumego analysis** (死活分析) bar under the workbench is different: each of its controls is
+  its own `Tab` stop, and `Enter` or `Space` presses the focused one. Elsewhere `Enter` starts the
+  analysis while the problem is edited. See [Tsumego frame](play-and-training.md#tsumego-frame).
 - Dialogs keep their title and button row in place while the content between them scrolls. The
   close box in a dialog's title is reached by mouse or `Esc`, not by `Tab`. A dialog whose changes
   wait for **OK** has **OK** and **Cancel** (its close box cancels); one that applies
@@ -130,7 +133,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 - A dialog acts on the record it was opened on. When another record is opened while a dialog is
   still up, confirming the dialog changes nothing in the new record and the dialog closes
   without a message: **Edit game info**, **Set board size**, the KataGo rules panel and the
-  **Gomoku rule** panel, the dialogs that frame a life-and-death problem or start a game, an
+  **Gomoku rule** panel, the dialogs that start a game, an
   engine game, a coach game or an analysis, a comment being edited, a board context menu and
   the toolbar's komi and draw bias fields all behave this way. The same holds for what was
   asked on one record and carried out later: a save slot's new or overwriting save behind its
