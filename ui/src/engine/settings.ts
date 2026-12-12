@@ -361,7 +361,7 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   const sourceRow = row(advanced, product("downloadSource"), `${product("downloadSourceSub")}\n${product("downloadSourceTiming")}`, source);
   sourceRow.dataset.settingTarget = "config.download.source";
   const sourceError = rowError(sourceRow, [source]);
-  const customPrefix = input(savedDownload.customPrefix); customPrefix.dataset.key = "settings.download.customPrefix";
+  const customPrefix = input(savedDownload.customPrefix); customPrefix.dataset.key = "settings.download.githubAccelerator";
   customPrefix.placeholder = "https://"; customPrefix.spellcheck = false; customPrefix.autocomplete = "off"; customPrefix.inputMode = "url";
   const customError = rowError(row(advanced, product("downloadSourceCustom"), product("customPrefixSub"), customPrefix), [customPrefix]);
   const refuseCustom = (reason = product("customPrefixInvalid")) => { showPage("advanced"); customError.show(customPrefix, reason); customPrefix.focus(); };

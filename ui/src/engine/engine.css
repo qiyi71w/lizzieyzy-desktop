@@ -183,7 +183,7 @@
   width: calc(var(--ds-size) * 5.5);
 }
 /* 下载源's custom accelerator address: room for a whole address, never wider than its row. */
-.ds-row input[data-key="settings.download.customPrefix"] {
+.ds-row input[data-key="settings.download.githubAccelerator"] {
   width: calc(var(--ds-size) * 18);
   max-width: 100%;
 }

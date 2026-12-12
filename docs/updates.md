@@ -123,7 +123,9 @@ Whatever the choice, files that are not on GitHub (katagotraining.org weights, t
 runtime) keep their own addresses, the proxy in the network settings is used (a manual proxy that
 cannot be reached is not bypassed), and every file is checked the same way: engine packages and
 weights against their pinned size and SHA-256, update packages against their signature. The
-custom address is kept while another choice is selected. A chosen site that this version no
+custom address is kept while another choice is selected. A site or custom address may hand a
+download on (redirect) only over HTTPS within that site or to GitHub; a redirect anywhere else
+gives that address up, and the file comes from GitHub. A chosen site that this version no
 longer offers, or a custom address with a user name or password that an earlier version saved,
 is not used and nothing is sent to it or to another accelerator in its place: downloads come from
 GitHub alone, and both places say so until another choice is made or the address is corrected.

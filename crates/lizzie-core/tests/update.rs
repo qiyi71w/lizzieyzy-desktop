@@ -12,7 +12,7 @@ use lizzie_core::api::{
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::resources::{DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult};
+use lizzie_core::resources::{redirect_allowed, DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult};
 use lizzie_core::settings::{DownloadSettings, DownloadSource, Storage};
 use lizzie_core::update::{
     self as update, parse_release, CheckOutcome, CheckResult, FailureKind, InstallForm, InstalledApp, ManifestSource,
@@ -509,6 +509,35 @@ fn the_custom_address_takes_only_an_https_address() {
     assert_eq!(choose(&mut wb, DownloadSource::Custom, ""), refused("Network.githubAcceleratorInvalid"));
     assert_eq!(choose(&mut wb, DownloadSource::Auto, "https://acc.test/gh/"), Saved::Done);
     assert_eq!(saved(&wb), DownloadSettings { source: DownloadSource::Auto, custom_prefix: "https://acc.test/gh/".into() });
+}
+
+/// Where an accelerator's answer may send a download: over HTTPS within its own site or to
+/// GitHub's hosts, nowhere else. GitHub's and other official addresses follow their redirects.
+#[test]
+fn an_accelerator_hands_a_download_on_only_within_its_site_or_to_github() {
+    let through = "https://acc.test/gh/https://github.com/o/r/releases/download/v1/a.zip";
+    for allowed in [
+        "https://acc.test/cache/a.zip",
+        "https://github.com/o/r/releases/download/v1/a.zip",
+        "https://objects.githubusercontent.com/a",
+        "https://release-assets.githubusercontent.com/a",
+    ] {
+        assert!(redirect_allowed(through, allowed), "{allowed}");
+    }
+    for refused in [
+        "https://other.test/a.zip",
+        "http://acc.test/cache/a.zip",
+        "https://acc.test:8443/a.zip",
+        "http://github.com/o/r/releases/download/v1/a.zip",
+        "https://github.com.other.test/a.zip",
+        "https://othergithubusercontent.com/a",
+        "not an address",
+    ] {
+        assert!(!redirect_allowed(through, refused), "{refused}");
+    }
+    for official in ["https://github.com/o/r/releases/download/v1/a.zip", "https://media.katagotraining.org/a.bin.gz"] {
+        assert!(redirect_allowed(official, "https://cdn.test/a"), "{official}");
+    }
 }
 
 /// The custom address's format, the same table as the interface's check

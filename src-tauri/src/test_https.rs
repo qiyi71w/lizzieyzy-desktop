@@ -21,6 +21,8 @@ pub enum Answer {
     Status(u16),
     /// The request is read and never answered.
     Silent,
+    /// A `302 Found` to this address.
+    Redirect(String),
 }
 
 /// A request: its path and the offset of its `Range` header.
@@ -132,6 +134,11 @@ fn serve(stream: TcpStream, config: Arc<rustls::ServerConfig>, routes: &[(String
             return;
         }
         Some(Answer::Silent) => return hold(tls),
+        Some(Answer::Redirect(location)) => {
+            let _ = write!(tls, "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let _ = tls.flush();
+            return;
+        }
         None => {
             let _ = tls.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             return;

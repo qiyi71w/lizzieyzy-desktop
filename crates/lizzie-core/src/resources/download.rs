@@ -72,6 +72,23 @@ impl DownloadRoute {
     }
 }
 
+/// Whether an answer to `first` may redirect the request to `next`. An address through an
+/// accelerator (its prefix before a whole GitHub address) is handed on only over HTTPS, within
+/// that site or to GitHub (`github.com` and its `githubusercontent.com` file hosts), so a chosen
+/// site cannot pass the download to one nobody chose: the address is then given up for the next.
+/// Other addresses (GitHub's own, katagotraining's, NVIDIA's) follow their redirects.
+pub fn redirect_allowed(first: &str, next: &str) -> bool {
+    if first.starts_with(GITHUB) || !first.contains(GITHUB) {
+        return true;
+    }
+    let (Ok(first), Ok(next)) = (url::Url::parse(first), url::Url::parse(next)) else {
+        return false;
+    };
+    next.scheme() == "https"
+        && (next.origin() == first.origin()
+            || next.host_str().is_some_and(|host| host == "github.com" || host.ends_with(".githubusercontent.com")))
+}
+
 /// A public GitHub accelerator this version offers by name (下载源's 加速站). The saved choice is
 /// its `id`, which stays with this one service whatever the order of the list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]

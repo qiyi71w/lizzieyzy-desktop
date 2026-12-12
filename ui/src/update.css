@@ -34,7 +34,6 @@
 
 /* 综合设置 > 关于 > 检查更新: the channel, 下载源 and automatic options as grouped rows, then the
    status line, the offer a check found and the buttons under the group. */
-.update-choice.disabled,
 .update-check.disabled {
   color: var(--ds-text-off);
 }
