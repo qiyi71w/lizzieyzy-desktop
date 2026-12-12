@@ -182,7 +182,8 @@ Each channel numbers its releases with a release sequence, and every repository 
 channel carries the same signed manifest for a given number (see
 [the release manifest](#the-release-manifest)). Of a channel's manifests, the one with the highest
 sequence is the channel's current manifest, whichever repository gave it and however quickly. A
-release is withdrawn by a manifest with a higher sequence that names an earlier version. The program
+release is withdrawn by a manifest with a higher sequence that names an earlier version (see
+[withdrawing a release](#withdrawing-a-release)). The program
 remembers, per channel, the highest sequence it has accepted and which manifest that was
 (`update-releases.json` in the local data folder, see
 [Settings and data](settings-and-data.md#data-folders)), and never uses a manifest with a lower
