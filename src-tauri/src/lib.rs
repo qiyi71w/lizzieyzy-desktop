@@ -2982,9 +2982,9 @@ pub fn run() {
                 }
                 let _ = app.emit_to("main", HAWKEYE_CLOSED_EVENT, ());
             }
-            // 抓取死活题's overlay closed by the window manager: the whole capture is cancelled.
+            // 抓取死活题's overlay closed by the window manager: its capture is cancelled.
             WindowEvent::CloseRequested { .. } if window.label().starts_with(tsumego_capture::WINDOW_PREFIX) => {
-                tsumego_capture::overlay_closing(window.app_handle());
+                tsumego_capture::overlay_closing(window.app_handle(), window.label());
             }
             // 批量分析进度表's own close box closes only it (AnalysisTable's JFrame does not exit).
             WindowEvent::CloseRequested { .. } if window.label() == BATCH_WINDOW => {}

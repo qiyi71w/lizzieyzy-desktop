@@ -24,6 +24,9 @@
 //! - `{"fault": "displays", "displays": [{x, y, width, height, scale}] | null}` → the same object:
 //!   抓取死活题 takes these displays (physical pixels) for the system's, its overlays placed on
 //!   them instead of made full screen, until `null` clears them.
+//! - `{"fault": "overlay_hold", "enabled": <bool>}` → the same object: while enabled, 抓取死活题
+//!   opens its first overlay and holds back the others until disabled, as a window system slow to
+//!   create windows would.
 //!
 //! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every board synchronization line in and out
 //! (and each launch, stop, end and exit) is appended to it as
@@ -163,6 +166,10 @@ fn handle(app: &AppHandle, line: &str) -> Value {
         let shown = json!({ "fault": "displays", "displays": displays.as_ref().map(|d| d.len()) });
         crate::tsumego_capture::stand_in_displays(displays);
         return shown;
+    }
+    if let (Some(fault @ "overlay_hold"), Some(enabled)) = (req.fault.as_deref(), req.enabled) {
+        crate::tsumego_capture::hold_overlays(enabled);
+        return json!({ "fault": fault, "enabled": enabled });
     }
     match req.query.as_deref() {
         Some("view") => json!({ "view": shared.workbench.lock().unwrap().inspect() }),

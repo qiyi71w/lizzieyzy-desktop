@@ -32,7 +32,8 @@ use crate::storage::WebviewData;
 use crate::tsumego_image::{picture_response, read_problem, read_stones};
 use crate::State;
 
-/// The overlays' window labels: this, then the overlay's place among them.
+/// The overlays' window labels: this, then the capture's number and the overlay's place among
+/// its overlays.
 pub(crate) const WINDOW_PREFIX: &str = "tsumego-capture-";
 /// The finished capture, to the main window. Payload: [`CaptureDone`].
 pub const DONE_EVENT: &str = "tsumego-capture-done";
@@ -56,9 +57,17 @@ struct Overlay {
     display: Option<Display>,
 }
 
-/// The capture from its start to its end.
+/// The capture from its start to its end, and how many captures have begun: the running one's
+/// number is in its overlays' labels, so a window or a call left from an earlier capture never acts
+/// on a later one.
 #[derive(Default)]
-enum Session {
+struct Session {
+    begun: u64,
+    stage: Stage,
+}
+
+#[derive(Default)]
+enum Stage {
     #[default]
     Idle,
     /// Hiding the main window and taking the pictures.
@@ -78,33 +87,45 @@ struct Ended {
     main_hidden: bool,
 }
 
+/// The label of overlay `place` of capture `capture`.
+fn overlay_label(capture: u64, place: usize) -> String {
+    format!("{WINDOW_PREFIX}{capture}-{place}")
+}
+
 impl Session {
-    /// Starts a capture unless one is running.
-    fn begin(&mut self) -> bool {
-        let idle = matches!(self, Session::Idle);
-        if idle {
-            *self = Session::Starting { main_hidden: false };
+    /// Starts a capture unless one is running; its number.
+    fn begin(&mut self) -> Option<u64> {
+        if !matches!(self.stage, Stage::Idle) {
+            return None;
         }
-        idle
+        self.begun += 1;
+        self.stage = Stage::Starting { main_hidden: false };
+        Some(self.begun)
     }
 
     /// The main window is being hidden: the end shows it again.
     fn hid_main(&mut self) {
-        if let Session::Starting { main_hidden } = self {
+        if let Stage::Starting { main_hidden } = &mut self.stage {
             *main_hidden = true;
         }
     }
 
-    /// The pictures are taken: `overlays` show them.
-    fn open(&mut self, overlays: Vec<Overlay>) {
-        if let Session::Starting { main_hidden } = *self {
-            *self = Session::Open { overlays, main_hidden };
+    /// The pictures of capture `capture` are taken: `overlays` show them. False when that capture
+    /// is no longer the one starting.
+    fn open(&mut self, capture: u64, overlays: Vec<Overlay>) -> bool {
+        match self.stage {
+            Stage::Starting { main_hidden } if self.begun == capture => {
+                self.stage = Stage::Open { overlays, main_hidden };
+                true
+            }
+            _ => false,
         }
     }
 
+    /// The running capture's overlay labelled `label`.
     fn overlay(&self, label: &str) -> Option<&Overlay> {
-        match self {
-            Session::Open { overlays, .. } => overlays.iter().find(|o| o.label == label),
+        match &self.stage {
+            Stage::Open { overlays, .. } => overlays.iter().find(|o| o.label == label),
             _ => None,
         }
     }
@@ -112,7 +133,7 @@ impl Session {
     /// The overlay to give the focus: the one on the display under the pointer (`pointer` in
     /// physical pixels), else the first.
     fn overlay_at(&self, pointer: Option<(f64, f64)>) -> Option<&str> {
-        let Session::Open { overlays, .. } = self else {
+        let Stage::Open { overlays, .. } = &self.stage else {
             return None;
         };
         let under = |o: &&Overlay| pointer.is_some_and(|(x, y)| o.display.is_some_and(|d| d.contains(x, y)));
@@ -123,19 +144,29 @@ impl Session {
             .map(|o| o.label.as_str())
     }
 
-    /// Ends the capture at whatever stage it reached; `None` when none runs.
-    fn end(&mut self) -> Option<Ended> {
-        match std::mem::take(self) {
-            Session::Idle => None,
-            Session::Starting { main_hidden } => Some(Ended {
+    /// Ends capture `capture` at whatever stage it reached; `None` when it is not the one running.
+    fn end(&mut self, capture: u64) -> Option<Ended> {
+        if self.begun != capture {
+            return None;
+        }
+        match std::mem::take(&mut self.stage) {
+            Stage::Idle => None,
+            Stage::Starting { main_hidden } => Some(Ended {
                 overlays: Vec::new(),
                 main_hidden,
             }),
-            Session::Open { overlays, main_hidden } => Some(Ended {
+            Stage::Open { overlays, main_hidden } => Some(Ended {
                 overlays: overlays.into_iter().map(|o| o.label).collect(),
                 main_hidden,
             }),
         }
+    }
+
+    /// Ends the running capture when `overlay` is one of its overlays; `None` otherwise (no
+    /// capture runs, or the window is left from an earlier one).
+    fn end_from(&mut self, overlay: &str) -> Option<Ended> {
+        self.overlay(overlay)?;
+        self.end(self.begun)
     }
 }
 
@@ -232,6 +263,29 @@ pub fn stand_in_displays(displays: Option<Vec<Display>>) {
     *STAND_IN.lock().unwrap() = displays;
 }
 
+/// Acceptance builds: while set, a capture opens its first overlay and holds back the others, as a
+/// window system slow to create windows would.
+#[cfg(feature = "acceptance")]
+static HOLD_OVERLAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "acceptance")]
+pub fn hold_overlays(hold: bool) {
+    HOLD_OVERLAYS.store(hold, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(feature = "acceptance")]
+async fn overlays_released() {
+    let _ = tauri::async_runtime::spawn_blocking(|| {
+        while HOLD_OVERLAYS.load(std::sync::atomic::Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    })
+    .await;
+}
+
+#[cfg(not(feature = "acceptance"))]
+async fn overlays_released() {}
+
 /// The displays, and whether the overlays go full screen on them.
 fn displays(app: &AppHandle) -> Result<(Vec<Display>, bool), ApiError> {
     #[cfg(feature = "acceptance")]
@@ -310,8 +364,9 @@ fn build_overlay(
 }
 
 /// Hides the main window when 抓取前隐藏主窗口 says so, takes the pictures and opens their
-/// overlays.
-async fn open(app: &AppHandle) -> Result<(), ApiError> {
+/// overlays for capture `capture`. An overlay built after that capture has ended (one of its
+/// overlays closed while the others were still appearing) is closed at once, and no more are built.
+async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
     let (displays, full_screen) = displays(app)?;
     let hide = app
         .state::<State>()
@@ -345,19 +400,29 @@ async fn open(app: &AppHandle) -> Result<(), ApiError> {
         .into_iter()
         .enumerate()
         .map(|(i, ((picture, detected), display))| Overlay {
-            label: format!("{WINDOW_PREFIX}{i}"),
+            label: overlay_label(capture, i),
             picture: Arc::new(picture),
             detected,
             display,
         })
         .collect();
     let placed: Vec<(String, Option<Display>)> = overlays.iter().map(|o| (o.label.clone(), o.display)).collect();
-    app.state::<Capture>().0.lock().unwrap().open(overlays);
-    for (label, display) in &placed {
+    if !app.state::<Capture>().0.lock().unwrap().open(capture, overlays) {
+        return Ok(());
+    }
+    for (i, (label, display)) in placed.iter().enumerate() {
+        if i > 0 {
+            overlays_released().await;
+        }
         // A desktop's picture goes full screen wherever the window system puts it.
         let full = full_screen || display.is_none();
-        build_overlay(app, label, display.as_ref(), full)
+        let window = build_overlay(app, label, display.as_ref(), full)
             .map_err(|e| unavailable(format!("opening the capture window failed: {e}")))?;
+        // The capture ended while this window was being built: its end did not see it.
+        if app.state::<Capture>().0.lock().unwrap().overlay(label).is_none() {
+            close_overlay(&window);
+            return Ok(());
+        }
     }
     focus_overlay(app);
     Ok(())
@@ -378,20 +443,26 @@ fn focus_overlay(app: &AppHandle) {
     }
 }
 
-/// Ends the capture: every overlay goes, and the main window comes back (shown again when it was
-/// hidden) with the focus. Whether a capture was running.
-fn end(app: &AppHandle) -> bool {
-    let Some(ended) = app.state::<Capture>().0.lock().unwrap().end() else {
+/// Closes an overlay, first giving back on macOS the menu bar and Dock as they were when it went
+/// full screen.
+fn close_overlay(overlay: &WebviewWindow) {
+    if cfg!(target_os = "macos") {
+        let _ = overlay.set_simple_fullscreen(false);
+    }
+    let _ = overlay.destroy();
+}
+
+/// Undoes an ended capture: every overlay goes, and the main window comes back (shown again when it
+/// was hidden) with the focus. Whether a capture ended.
+fn finish(app: &AppHandle, ended: Option<Ended>) -> bool {
+    let Some(ended) = ended else {
         return false;
     };
-    // On macOS each overlay leaving its full screen gives back the menu bar and Dock as they were
-    // when it entered: the last to enter leaves first, so the first restores them as they were.
+    // The last overlay to go full screen leaves first, so the first restores macOS's menu bar and
+    // Dock as they were before the capture.
     for label in ended.overlays.iter().rev() {
         if let Some(overlay) = app.get_webview_window(label) {
-            if cfg!(target_os = "macos") {
-                let _ = overlay.set_simple_fullscreen(false);
-            }
-            let _ = overlay.destroy();
+            close_overlay(&overlay);
         }
     }
     if let Some(main) = app.get_webview_window("main") {
@@ -404,17 +475,24 @@ fn end(app: &AppHandle) -> bool {
     true
 }
 
+/// Ends the running capture when `overlay` is one of its overlays. Whether it did.
+fn end_from(app: &AppHandle, overlay: &str) -> bool {
+    let ended = app.state::<Capture>().0.lock().unwrap().end_from(overlay);
+    finish(app, ended)
+}
+
 /// 开始抓取 / Shift+T. Async: building a window inside a synchronous command deadlocks on Windows.
 /// A capture already running takes the focus instead.
 #[tauri::command]
 pub async fn start_tsumego_capture(app: AppHandle) -> Result<(), ApiError> {
-    if !app.state::<Capture>().0.lock().unwrap().begin() {
+    let Some(capture) = app.state::<Capture>().0.lock().unwrap().begin() else {
         focus_overlay(&app);
         return Ok(());
-    }
-    let opened = open(&app).await;
+    };
+    let opened = open(&app, capture).await;
     if opened.is_err() {
-        end(&app);
+        let ended = app.state::<Capture>().0.lock().unwrap().end(capture);
+        finish(&app, ended);
     }
     opened
 }
@@ -498,23 +576,24 @@ pub struct CaptureDone {
     sensitivity: i32,
 }
 
-/// 导入题面 on an overlay: the capture ends and the main window enters the problem.
+/// 导入题面 on an overlay: the capture ends and the main window enters the problem. An overlay of
+/// no running capture changes nothing.
 #[tauri::command]
-pub async fn tsumego_capture_finish(app: AppHandle, problem: CapturedProblem, sensitivity: i32) {
-    if end(&app) {
+pub async fn tsumego_capture_finish(app: AppHandle, window: WebviewWindow, problem: CapturedProblem, sensitivity: i32) {
+    if end_from(&app, window.label()) {
         let _ = app.emit_to("main", DONE_EVENT, CaptureDone { problem, sensitivity });
     }
 }
 
 /// Escape or 取消 on an overlay.
 #[tauri::command]
-pub async fn tsumego_capture_cancel(app: AppHandle) {
-    end(&app);
+pub async fn tsumego_capture_cancel(app: AppHandle, window: WebviewWindow) {
+    end_from(&app, window.label());
 }
 
-/// An overlay's own close request ends the capture.
-pub fn overlay_closing(app: &AppHandle) {
-    end(app);
+/// An overlay's own close request (`label` its window's) ends its capture.
+pub fn overlay_closing(app: &AppHandle, label: &str) {
+    end_from(app, label);
 }
 
 /// 抓取前隐藏主窗口 as a capture would take it now, and as it is until the user chooses.
@@ -567,19 +646,21 @@ mod tests {
         }
     }
 
+    /// Capture 1 opened on `displays`.
     fn open_on(displays: &[Display], main_hidden: bool) -> Session {
         let mut s = Session::default();
-        assert!(s.begin());
+        assert_eq!(s.begin(), Some(1));
         if main_hidden {
             s.hid_main();
         }
-        s.open(
+        assert!(s.open(
+            1,
             displays
                 .iter()
                 .enumerate()
-                .map(|(i, d)| overlay(&format!("{WINDOW_PREFIX}{i}"), Some(*d)))
+                .map(|(i, d)| overlay(&overlay_label(1, i), Some(*d)))
                 .collect(),
-        );
+        ));
         s
     }
 
@@ -598,54 +679,79 @@ mod tests {
     #[test]
     fn the_overlay_under_the_pointer_takes_the_focus() {
         let s = open_on(&[PRIMARY, LEFT], false);
-        assert_eq!(s.overlay_at(Some((-100.0, 900.0))), Some("tsumego-capture-1"));
-        assert_eq!(s.overlay_at(Some((100.0, 900.0))), Some("tsumego-capture-0"));
+        assert_eq!(s.overlay_at(Some((-100.0, 900.0))), Some("tsumego-capture-1-1"));
+        assert_eq!(s.overlay_at(Some((100.0, 900.0))), Some("tsumego-capture-1-0"));
         // Off every display, or the pointer unknown: the first.
-        assert_eq!(s.overlay_at(Some((-100.0, 10.0))), Some("tsumego-capture-0"));
-        assert_eq!(s.overlay_at(None), Some("tsumego-capture-0"));
+        assert_eq!(s.overlay_at(Some((-100.0, 10.0))), Some("tsumego-capture-1-0"));
+        assert_eq!(s.overlay_at(None), Some("tsumego-capture-1-0"));
         // A desktop's one overlay has no display.
         let mut desktop = Session::default();
-        desktop.begin();
-        desktop.open(vec![overlay("tsumego-capture-0", None)]);
-        assert_eq!(desktop.overlay_at(Some((5.0, 5.0))), Some("tsumego-capture-0"));
+        let capture = desktop.begin().unwrap();
+        desktop.open(capture, vec![overlay(&overlay_label(capture, 0), None)]);
+        assert_eq!(desktop.overlay_at(Some((5.0, 5.0))), Some("tsumego-capture-1-0"));
     }
 
     #[test]
     fn ending_closes_every_overlay_once_and_shows_a_hidden_main_window() {
         // Finishing, Escape and an overlay's close all end the capture this way.
         let mut s = open_on(&[PRIMARY, LEFT], true);
-        assert!(!s.begin(), "a second capture waits for this one");
-        assert!(s.overlay("tsumego-capture-1").is_some());
+        assert_eq!(s.begin(), None, "a second capture waits for this one");
+        assert!(s.overlay("tsumego-capture-1-1").is_some());
         assert_eq!(
-            s.end(),
+            s.end_from("tsumego-capture-1-1"),
             Some(Ended {
-                overlays: vec!["tsumego-capture-0".into(), "tsumego-capture-1".into()],
+                overlays: vec!["tsumego-capture-1-0".into(), "tsumego-capture-1-1".into()],
                 main_hidden: true
             })
         );
-        assert_eq!(s.end(), None, "ended once");
-        assert!(s.overlay("tsumego-capture-0").is_none());
+        assert_eq!(s.end_from("tsumego-capture-1-0"), None, "ended once");
+        assert_eq!(s.end(1), None, "ended once");
+        assert!(s.overlay("tsumego-capture-1-0").is_none());
         // With the main window left in view there is nothing to show again.
         let mut s = open_on(&[PRIMARY], false);
         assert_eq!(
-            s.end(),
+            s.end_from("tsumego-capture-1-0"),
             Some(Ended {
-                overlays: vec!["tsumego-capture-0".into()],
+                overlays: vec!["tsumego-capture-1-0".into()],
                 main_hidden: false
             })
         );
         // A start that fails before the overlays (no picture) still shows the hidden window.
         let mut s = Session::default();
-        assert!(s.begin());
+        let capture = s.begin().unwrap();
         s.hid_main();
         assert_eq!(
-            s.end(),
+            s.end(capture),
             Some(Ended {
                 overlays: vec![],
                 main_hidden: true
             })
         );
-        assert!(s.begin(), "the next capture can start");
+        assert_eq!(s.begin(), Some(2), "the next capture can start");
+    }
+
+    #[test]
+    fn what_is_left_of_an_ended_capture_never_acts_on_the_next() {
+        // The first overlay of two closes while the second is still being built.
+        let mut s = open_on(&[PRIMARY, LEFT], false);
+        assert!(s.end_from("tsumego-capture-1-0").is_some());
+        // The second, built afterwards, belongs to no capture: it is closed at once.
+        assert!(s.overlay("tsumego-capture-1-1").is_none());
+        assert_eq!(s.end_from("tsumego-capture-1-1"), None);
+        // The next capture's overlays have labels of their own; a finish, cancel or close from
+        // the earlier capture's windows, or the end of its failed start, leaves it running.
+        let next = s.begin().unwrap();
+        assert_eq!(next, 2);
+        assert!(
+            !s.open(1, vec![overlay(&overlay_label(1, 0), Some(PRIMARY))]),
+            "the earlier start is over"
+        );
+        assert!(s.open(next, vec![overlay(&overlay_label(next, 0), Some(PRIMARY))]));
+        assert_eq!(s.end_from("tsumego-capture-1-0"), None);
+        assert_eq!(s.end_from("tsumego-capture-1-1"), None);
+        assert_eq!(s.end(1), None);
+        assert!(s.overlay("tsumego-capture-2-0").is_some(), "still running");
+        assert!(s.end_from("tsumego-capture-2-0").is_some());
     }
 
     #[test]
