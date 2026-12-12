@@ -288,7 +288,9 @@ const SIDE: usize = 2;
 const MAX_PERIOD: usize = 800;
 
 /// How strongly a thin line runs through each position along `axis`, averaged over `span`
-/// across: dark lines (`dark`) or light ones.
+/// across: dark lines (`dark`) or light ones. A line differs from both its sides; a step (the
+/// picture's own border against the screen, a stone's edge) differs from one side only and
+/// carries no line.
 fn profile(l: &Luma, axis: Axis, span: (usize, usize), dark: bool) -> Vec<f64> {
     let (length, across) = match axis {
         Axis::Rows => (l.height, l.width),
@@ -307,8 +309,8 @@ fn profile(l: &Luma, axis: Axis, span: (usize, usize), dark: bool) -> Vec<f64> {
                 Axis::Rows => (l.at(q, p - SIDE), l.at(q, p), l.at(q, p + SIDE)),
                 Axis::Columns => (l.at(p - SIDE, q), l.at(p, q), l.at(p + SIDE, q)),
             };
-            let response = if dark { a + b - 2.0 * here } else { 2.0 * here - a - b };
-            sum += f64::from(response.max(0.0) / 2.0);
+            let response = if dark { a.min(b) - here } else { here - a.max(b) };
+            sum += f64::from(response.max(0.0));
             n += 1;
         }
         *slot = sum / f64::from(n.max(1));
