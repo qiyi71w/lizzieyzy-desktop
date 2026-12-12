@@ -184,6 +184,10 @@ struct PendingSave {
     path: String,
     /// A 更多保存 export rather than a save of the record.
     export: Option<ExportKind>,
+    /// True for 仅导出原题面 SGF: never overwrites `doc.path` or `doc.saved_revision`.
+    tsumego_problem_export: bool,
+    /// Session id and revision of the active 死活分析 原题面 captured by this save/export, cleared on success.
+    tsumego_problem_revision: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -455,6 +459,8 @@ pub struct Workbench {
     web_board: web_board::WebBoardFlow,
     /// 检查更新: the check, offer, package preparation and installation handover.
     update: update::UpdateFlow,
+    /// Reversible 死活分析 session (isolated from the pre-session record and caches).
+    tsumego_session: Option<tsumego::TsumegoSession>,
 }
 
 impl Workbench {
@@ -658,6 +664,7 @@ impl Workbench {
             ogs_kifu: ogs_kifu::OgsKifuFlow::default(),
             web_board: web_board::WebBoardFlow::default(),
             update: update::UpdateFlow::default(),
+            tsumego_session: None,
         }
     }
 
@@ -842,8 +849,8 @@ impl Workbench {
                 });
                 self.online_open_failed(ticket);
             }
-            Ok(_) if self.game_active() || self.match_active() || self.fox_owns_board() => {
-                // A read started before the game began is not adopted into it.
+            Ok(_) if self.game_active() || self.match_active() || self.fox_owns_board() || self.tsumego_active() => {
+                // A read started before the game or 死活分析 session began is not adopted into it.
                 self.outcome = Some(OpenOutcome::Failed {
                     ticket,
                     message_key: play::OPEN_IN_GAME.to_string(),
@@ -1024,12 +1031,15 @@ impl Workbench {
         self.prepare_save_comments();
         let ticket = self.next_save;
         self.next_save += 1;
+        let tsumego_problem_revision = self.tsumego_problem_revision();
         self.saves.push(PendingSave {
             ticket,
             document: self.doc.id,
             revision: self.doc.revision,
             path: path.to_string(),
             export: None,
+            tsumego_problem_export: false,
+            tsumego_problem_revision,
         });
         SaveJob {
             ticket,
@@ -1068,24 +1078,40 @@ impl Workbench {
                 });
             }
             Ok(()) => {
-                if self.doc.id == save.document && !automatic {
-                    match save.export {
-                        None => {
-                            self.doc.path = Some(save.path.clone());
-                            self.doc.format = Some(RecordFormat::Sgf);
-                            self.doc.saved_revision = Some(save.revision);
+                if !automatic {
+                    if save.tsumego_problem_export {
+                        if let Some((session_id, rev)) = save.tsumego_problem_revision {
+                            self.tsumego_mark_problem_saved(session_id, rev);
+                            if self.tsumego_session_id() == Some(session_id) {
+                                if let Some(parent) = Path::new(&save.path).parent() {
+                                    self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
+                                    // The written file stands even if the folder cannot be remembered.
+                                    let _ = self.save_persisted();
+                                }
+                            }
                         }
-                        Some(ExportKind::Raw) => {
-                            self.doc.path = Some(save.path.clone());
-                            self.doc.format = Some(RecordFormat::Sgf);
-                            self.doc.saved_revision = None;
+                    } else if self.doc.id == save.document {
+                        match save.export {
+                            None => {
+                                self.doc.path = Some(save.path.clone());
+                                self.doc.format = Some(RecordFormat::Sgf);
+                                self.doc.saved_revision = Some(save.revision);
+                            }
+                            Some(ExportKind::Raw) => {
+                                self.doc.path = Some(save.path.clone());
+                                self.doc.format = Some(RecordFormat::Sgf);
+                                self.doc.saved_revision = None;
+                            }
+                            Some(ExportKind::RawWithComments | ExportKind::Branch) => {}
                         }
-                        Some(ExportKind::RawWithComments | ExportKind::Branch) => {}
-                    }
-                    if let Some(parent) = Path::new(&save.path).parent() {
-                        self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
-                        // The written file stands even if the folder cannot be remembered.
-                        let _ = self.save_persisted();
+                        if let Some((session_id, rev)) = save.tsumego_problem_revision {
+                            self.tsumego_mark_problem_saved(session_id, rev);
+                        }
+                        if let Some(parent) = Path::new(&save.path).parent() {
+                            self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
+                            // The written file stands even if the folder cannot be remembered.
+                            let _ = self.save_persisted();
+                        }
                     }
                 }
                 self.save_outcome = Some(SaveOutcome::Saved {
@@ -1707,6 +1733,7 @@ impl Workbench {
             contribution: self.contribution_view(),
             contribution_notices: Vec::new(),
             human_sl_continuation: None,
+            tsumego: self.tsumego_view(),
             byoyomi_voices: Vec::new(),
         }
     }

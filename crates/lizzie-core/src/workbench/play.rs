@@ -295,7 +295,7 @@ impl Workbench {
         if let Some(result) = self.human_sl_gate(command) { return Some(result); }
         if self.match_active() { return self.match_gate(command); }
         if !self.game_active() {
-            return None;
+            return self.tsumego_gate(command);
         }
         let ending = self.play.session.as_ref().is_some_and(|s| s.step == Step::Ending);
         match command {
@@ -332,6 +332,7 @@ impl Workbench {
             | Command::Region { .. }
             | Command::Tracking { .. }
             | Command::Batch { .. }
+            | Command::Tsumego { .. }
             | Command::Tuning { op: TuningCommand::StartBenchmark { .. } }
             // A resource plan's 立即切换 restarts or switches the foreground engine.
             | Command::Resource { op: ResourceCommand::ApplySetup { switch_now: true, .. } } => Some(refused(PLAY_MODE)),

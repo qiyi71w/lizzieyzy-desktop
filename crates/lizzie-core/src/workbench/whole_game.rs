@@ -154,6 +154,7 @@ impl Workbench {
         Some(((required as f64 * 1000.0 / speed).round() as u64).max(1))
     }
     pub fn start_whole_game_analysis(&mut self, visits: u32) -> Result<Result<bool, String>, ApiError> {
+        if self.tsumego_active() { return Ok(Err("EngineManager.setupModeActive".into())); }
         if self.whole_game_active() || self.whole_game.releasing.is_some() { return Ok(Ok(false)); }
         if !(500..=1_000_000).contains(&visits) { return Ok(Err("WholeGameAnalysis.visits.invalid".into())); }
         let path = self.doc.record.path_to(self.doc.record.line_end(ROOT));

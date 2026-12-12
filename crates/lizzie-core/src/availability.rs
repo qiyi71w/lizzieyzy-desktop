@@ -8,6 +8,7 @@
 use crate::api::{
     Command, CommentaryCommand, ContributionCommand, EditCommand, FoxCommand, FoxKifuCommand, HawkeyeCommand,
     HumanSlCommand, KataEstimateMode, OgsKifuCommand, OnlineCommand, ScoreCommand, StrengthCommand, TencentKifuCommand,
+    TsumegoCommand,
 };
 use crate::record::GameType;
 
@@ -281,6 +282,23 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | ContributionCommand::OpenLink { .. } => None,
         },
         C::Edit { op } => edit_feature(op),
+        C::Tsumego { op } => match op {
+            TsumegoCommand::Exit { .. } => None,
+            TsumegoCommand::Enter
+            | TsumegoCommand::EnterCaptured { .. }
+            | TsumegoCommand::ToggleProblemStone { .. }
+            | TsumegoCommand::SetProblemStone { .. }
+            | TsumegoCommand::ClearProblem
+            | TsumegoCommand::SetProblemToPlay { .. }
+            | TsumegoCommand::AlignProblem { .. }
+            | TsumegoCommand::NudgeProblem { .. }
+            | TsumegoCommand::SetFrameSettings { .. }
+            | TsumegoCommand::StartAnalysis
+            | TsumegoCommand::SwitchToEditing
+            | TsumegoCommand::KeepOnMainBoard
+            | TsumegoCommand::ExportProblemSgf { .. }
+            | TsumegoCommand::ExportProblemSgfTo { .. } => Some(Feature::Tsumego),
+        },
         C::CloudAccount { .. }
         | C::CloudActivate { .. }
         | C::CloudLocal

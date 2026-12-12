@@ -51,6 +51,19 @@ pub(super) struct Editing {
     trial: Option<Trial>,
 }
 
+impl Editing {
+    /// Creates an editing state with a single undo target (`before`), used when 保留到主棋盘
+    /// adopts a 死活分析 record while keeping the pre-session record on the standard undo stack.
+    pub(super) fn with_undo(record: Arc<GameRecord>, cursor: NodeId) -> Self {
+        Self {
+            setup_mode: false,
+            before: Some(EditState { record, cursor }),
+            after: None,
+            trial: None,
+        }
+    }
+}
+
 fn refused(key: &str) -> Result<CommandResult, ApiError> {
     Ok(CommandResult::Refused {
         message_key: key.to_string(),
@@ -602,8 +615,12 @@ impl Workbench {
         done(true)
     }
 
-    /// `Board.deleteMove` of `node`: asks while something follows it; the root clears the board.
+    /// `Board.deleteMove` of `node`: asks while something follows it; the root clears the board
+    /// (protected while 死活分析 owns the root position).
     fn delete(&mut self, node: NodeId, confirmed: Option<EditTarget>) -> Result<CommandResult, ApiError> {
+        if self.tsumego_active() && node == ROOT {
+            return done(false);
+        }
         if let Some(answer) = self.confirmation(!self.doc.record.node(node).children.is_empty(), confirmed) {
             return Ok(answer);
         }

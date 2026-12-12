@@ -8,7 +8,7 @@
 use super::Workbench;
 use crate::api::{
     Command, CommandReply, CommandResult, CommentaryCommand, GameCommand, HumanSlCommand, MatchCommand,
-    RecordReplaced, RecoveryCommand, StrengthCommand,
+    RecordReplaced, RecoveryCommand, StrengthCommand, TsumegoCommand,
 };
 
 /// Whether `command` acts on the open record: it changes the record, its browsing position or
@@ -83,6 +83,23 @@ fn addresses_record(command: &Command) -> bool {
             | HumanSlCommand::Abort
             | HumanSlCommand::AbortThen { .. }
             | HumanSlCommand::ReviewFrom { .. } => false,
+        },
+        C::Tsumego { op } => match op {
+            TsumegoCommand::Exit { .. } => false,
+            TsumegoCommand::Enter
+            | TsumegoCommand::EnterCaptured { .. }
+            | TsumegoCommand::ToggleProblemStone { .. }
+            | TsumegoCommand::SetProblemStone { .. }
+            | TsumegoCommand::ClearProblem
+            | TsumegoCommand::SetProblemToPlay { .. }
+            | TsumegoCommand::AlignProblem { .. }
+            | TsumegoCommand::NudgeProblem { .. }
+            | TsumegoCommand::SetFrameSettings { .. }
+            | TsumegoCommand::StartAnalysis
+            | TsumegoCommand::SwitchToEditing
+            | TsumegoCommand::KeepOnMainBoard
+            | TsumegoCommand::ExportProblemSgf { .. }
+            | TsumegoCommand::ExportProblemSgfTo { .. } => true,
         },
         // 存档与读档 writes the open record into a slot; what names its slot, the panel's
         // settings and the automatic saves (the record open at their moment) are of no record.

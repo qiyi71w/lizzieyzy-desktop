@@ -5,7 +5,7 @@
 use lizzie_core::api::{
     Command, CommandResult, CommentaryCommand, ContributionCommand, EditCommand, FoxCommand, FoxKifuCommand,
     HawkeyeCommand, HumanSlCommand, KataEstimateMode, OgsKifuCommand, OnlineCommand, OpenSource, ScoreCommand,
-    StrengthCommand, TencentKifuCommand,
+    StrengthCommand, TencentKifuCommand, TsumegoCommand,
 };
 use lizzie_core::availability::{unavailable, Feature, TABLE};
 use lizzie_core::engine::gtp::LaunchSpec;
@@ -169,6 +169,12 @@ fn listed_commands() -> Vec<(Command, &'static str)> {
                         stones: vec![1, 2, 0, 0],
                     },
                 },
+            },
+            tsumego,
+        ),
+        (
+            C::Tsumego {
+                op: TsumegoCommand::Enter,
             },
             tsumego,
         ),

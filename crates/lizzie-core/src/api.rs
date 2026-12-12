@@ -22,6 +22,7 @@ mod online;
 mod recovery;
 mod resources;
 mod tencent_kifu;
+mod tsumego;
 mod tuning;
 mod update;
 mod web_board;
@@ -47,6 +48,7 @@ pub use online::*;
 pub use recovery::*;
 pub use resources::*;
 pub use tencent_kifu::*;
+pub use tsumego::*;
 pub use tuning::*;
 pub use update::*;
 pub use web_board::*;
@@ -773,6 +775,8 @@ pub enum Command {
     /// shows; `Unchanged` when it shows no 本局规则. Only reads the frozen record.
     InspectMatchRules,
     HumanSl { op: HumanSlCommand },
+    /// 死活分析 reversible session commands.
+    Tsumego { op: TsumegoCommand },
     /// 抓取死活题 参数设置 确定 (`CaptureTsumeGoSettings.saveSettings`).
     SetCaptureSettings {
         settings: crate::settings::CaptureSettings,
@@ -1257,6 +1261,22 @@ pub enum CommandResult {
     },
     /// 死活题 could not frame the position and left the record unchanged.
     TsumegoNotFramed { reason: TsumegoFrameFailure },
+    /// Structured outcome of entering 死活分析 ([`TsumegoCommand::Enter`]).
+    TsumegoEntered { outcome: TsumegoEnterOutcome },
+    /// 死活分析 applied a frame from pure 原题面 (`StartAnalysis` or `SetFrameSettings` in 分析态).
+    TsumegoFrameApplied {
+        attacker: Stone,
+        komi: f64,
+        no_room: Vec<Stone>,
+        /// True when rebuilding the frame in 分析态 reset previously played trial variations.
+        variations_reset: bool,
+    },
+    /// Leaving 死活分析 (via `Exit` or a cross-action trigger) requires user confirmation because
+    /// 原题面 has unsaved edits or comes from an unsaved capture.
+    TsumegoNeedsDiscardConfirmation,
+    /// Choosing a file for 仅导出原题面 SGF appended `.sgf` and that file already exists; ask,
+    /// then send `TsumegoCommand::ExportProblemSgfTo` with this path.
+    NeedsTsumegoProblemOverwriteConfirmation { path: String },
     /// Answer to [`Command::ClickReview`]; `None` when no move on the current line, the current
     /// node included, was played at the point.
     ClickReview { review: Option<ClickReviewView> },
@@ -2016,6 +2036,8 @@ pub struct WorkbenchView {
     /// 跑谱贡献 messages, once each, in order.
     pub contribution_notices: Vec<ContributionNotice>,
     pub human_sl_continuation: Option<HumanSlContinuation>,
+    /// Active 死活分析 reversible session projection (`None` outside 死活分析).
+    pub tsumego: Option<TsumegoSessionView>,
     /// 读秒 countdown voices to play (`sound/<n>.wav`), once each.
     pub byoyomi_voices: Vec<u8>,
     /// The session rules could not be applied to an engine taking part; ask whether to analyse

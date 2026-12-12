@@ -404,6 +404,7 @@ impl Workbench {
             | Command::ResumeWholeGameAnalysis
             | Command::Tracking { .. }
             | Command::Batch { .. }
+            | Command::Tsumego { .. }
             | Command::Tuning {
                 op: TuningCommand::StartBenchmark { .. },
             }
