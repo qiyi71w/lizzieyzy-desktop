@@ -425,7 +425,11 @@ fn run(profile: &[f64], spacing: f64) -> Option<Run> {
     if peaks.len() < 3 {
         return None;
     }
-    let mut strengths: Vec<f64> = peaks.iter().map(|p| p.1).collect();
+    // The lines are measured against the strongest third of the positions that carry anything
+    // like a line (a tenth of the strongest), not of all positions: a problem covering little of a
+    // screen would otherwise be measured against the texture of the screen around it.
+    let top = peaks.iter().map(|p| p.1).fold(0.0, f64::max);
+    let mut strengths: Vec<f64> = peaks.iter().map(|p| p.1).filter(|s| *s >= top * 0.1).collect();
     strengths.sort_by(|a, b| b.total_cmp(a));
     let strong = &strengths[..strengths.len().div_ceil(3)];
     let reference = strong[strong.len() / 2];

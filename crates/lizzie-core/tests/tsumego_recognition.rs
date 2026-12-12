@@ -527,18 +527,20 @@ fn a_cropped_corner_points_to_its_board_corner() {
 fn a_picture_on_a_darker_or_lighter_screen_is_found_within_its_own_border() {
     // The border between the picture and the screen around it is a step, not a line: a board
     // edge less than a square from that border keeps the grid inside the picture. The open sides
-    // run on for over half a square, as a cropped problem does.
+    // run on for over half a square, as a cropped problem does. The problem covers little of a
+    // screen with a texture of its own (a wallpaper), which carries no lines either.
     let screens = [(WHITE_PAPER, [12, 24, 70]), (GREY_PAPER, [20, 20, 20]), (WOOD, [30, 30, 30]), (DARK_THEME, [245, 245, 245])];
     for (style, screen) in screens {
-        let cell = 36.0;
+        let cell = 20.0;
         let margin = cell * 0.8;
         let mut d = Drawing::new(style, grid(margin, margin, cell, 10, 8));
         d.edges = Edges { top: true, left: true, right: false, bottom: false };
         d.stones = vec![(2, 0, W), (3, 0, B), (0, 1, W), (1, 1, W), (2, 1, W), (3, 1, B), (0, 2, B), (1, 2, B), (2, 2, B), (4, 2, B)];
         let (w, h) = ((margin + cell * 9.6) as u32, (margin + cell * 7.6) as u32);
         let picture = d.draw(w, h);
-        let (x, y) = (230, 170);
+        let (x, y) = (700, 300);
         let mut screen = Canvas::new(w + 2 * x, h + 2 * y, screen);
+        screen.noise(3);
         screen.blit(&picture, x, y);
         let shown = Drawing {
             grid: grid(margin + f64::from(x), margin + f64::from(y), cell, 10, 8),
