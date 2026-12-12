@@ -169,6 +169,47 @@ registerProduct({
   },
 });
 
+// What a check that compared signed update manifests could not settle: whether this is the latest
+// version, two manifests of one release that differ, and its own record of accepted releases.
+registerProduct({
+  ZhCn: {
+    updateUnconfirmedThirdParty: "未发现新版本，但这次的更新信息只来自第三方加速站，无法确认已是最新版本。如需确认，请把下载源改为“{0}”后再检查。",
+    updateUnconfirmedOutdated: "未发现新版本，但更新来源只返回了比本程序已接受的更旧的发布信息，无法确认已是最新版本。请稍后再检查。",
+    updateConflict: "更新来源对同一次发布给出了两份不同的更新清单，已停止本次检查，两份都没有使用。请稍后再检查。",
+    updateRecordFailed: "无法读取或保存本机的更新记录，本次检查的结果没有使用。请确认程序数据文件夹可以写入后重试。",
+  },
+  ZhTw: {
+    updateUnconfirmedThirdParty: "未發現新版本，但這次的更新資訊只來自第三方加速站，無法確認已是最新版本。如需確認，請將下載來源改為「{0}」後再檢查。",
+    updateUnconfirmedOutdated: "未發現新版本，但更新來源只傳回了比本程式已接受的更舊的發布資訊，無法確認已是最新版本。請稍後再檢查。",
+    updateConflict: "更新來源對同一次發布提供了兩份不同的更新清單，已停止本次檢查，兩份都沒有使用。請稍後再檢查。",
+    updateRecordFailed: "無法讀取或儲存本機的更新紀錄，本次檢查的結果沒有使用。請確認程式資料資料夾可以寫入後重試。",
+  },
+  EnUs: {
+    updateUnconfirmedThirdParty: "No newer version was found, but this time the update information came only through a third-party accelerator, so this may not be the latest version. To confirm, set the download source to {0} and check again.",
+    updateUnconfirmedOutdated: "No newer version was found, but the update sources returned only release information older than what this program has already accepted, so this may not be the latest version. Check again later.",
+    updateConflict: "The update sources gave two different update manifests for the same release. The check stopped and used neither. Check again later.",
+    updateRecordFailed: "This program could not read or save its record of update releases, so the result of this check was not used. Make sure the program's data folder can be written to, then retry.",
+  },
+  JaJp: {
+    updateUnconfirmedThirdParty: "新しいバージョンは見つかりませんでしたが、今回の更新情報はサードパーティの高速化サイトからのみ取得したため、最新版かどうか確認できません。確認するには、ダウンロード元を「{0}」に変更してからもう一度確認してください。",
+    updateUnconfirmedOutdated: "新しいバージョンは見つかりませんでしたが、更新元から返されたのは本プログラムが受け入れ済みのものより古いリリース情報だけだったため、最新版かどうか確認できません。しばらくしてからもう一度確認してください。",
+    updateConflict: "更新元が同じリリースについて異なる 2 つの更新マニフェストを返しました。確認を中止し、どちらも使用していません。しばらくしてからもう一度確認してください。",
+    updateRecordFailed: "本プログラムの更新記録を読み込めないか保存できなかったため、今回の確認結果は使用していません。プログラムのデータフォルダーに書き込めることを確認してから再試行してください。",
+  },
+  KoKr: {
+    updateUnconfirmedThirdParty: "새 버전을 찾지 못했지만, 이번 업데이트 정보는 서드파티 가속 사이트에서만 받아 최신 버전인지 확인할 수 없습니다. 확인하려면 다운로드 소스를 '{0}'(으)로 바꾼 뒤 다시 확인하세요.",
+    updateUnconfirmedOutdated: "새 버전을 찾지 못했지만, 업데이트 소스가 이 프로그램이 이미 받아들인 것보다 오래된 릴리스 정보만 반환해 최신 버전인지 확인할 수 없습니다. 잠시 후 다시 확인하세요.",
+    updateConflict: "업데이트 소스가 같은 릴리스에 대해 서로 다른 업데이트 매니페스트 두 개를 반환했습니다. 확인을 중단했으며 어느 쪽도 사용하지 않았습니다. 잠시 후 다시 확인하세요.",
+    updateRecordFailed: "이 프로그램의 업데이트 기록을 읽거나 저장하지 못해 이번 확인 결과를 사용하지 않았습니다. 프로그램 데이터 폴더에 쓸 수 있는지 확인한 뒤 다시 시도하세요.",
+  },
+  ThTh: {
+    updateUnconfirmedThirdParty: "ไม่พบเวอร์ชันใหม่ แต่ครั้งนี้ข้อมูลอัปเดตมาจากเว็บไซต์เร่งความเร็วของบุคคลที่สามเท่านั้น จึงยืนยันไม่ได้ว่าเป็นเวอร์ชันล่าสุด หากต้องการยืนยัน ให้เปลี่ยนแหล่งดาวน์โหลดเป็น “{0}” แล้วตรวจสอบอีกครั้ง",
+    updateUnconfirmedOutdated: "ไม่พบเวอร์ชันใหม่ แต่แหล่งอัปเดตส่งกลับมาเฉพาะข้อมูลรุ่นที่เก่ากว่าที่โปรแกรมนี้ยอมรับไว้แล้ว จึงยืนยันไม่ได้ว่าเป็นเวอร์ชันล่าสุด โปรดตรวจสอบอีกครั้งในภายหลัง",
+    updateConflict: "แหล่งอัปเดตส่งไฟล์รายการอัปเดตสองฉบับที่ไม่ตรงกันสำหรับรุ่นเดียวกัน จึงหยุดการตรวจสอบและไม่ได้ใช้ทั้งสองฉบับ โปรดตรวจสอบอีกครั้งในภายหลัง",
+    updateRecordFailed: "โปรแกรมนี้อ่านหรือบันทึกประวัติการอัปเดตไม่ได้ จึงไม่ได้ใช้ผลการตรวจสอบครั้งนี้ โปรดตรวจสอบว่าเขียนไฟล์ลงในโฟลเดอร์ข้อมูลของโปรแกรมได้ แล้วลองอีกครั้ง",
+  },
+});
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -240,13 +281,13 @@ function downloadStatus(u: UpdateView): string {
   return error ? `${text}\n${error}` : text;
 }
 
-/** UpdateCheckFeedback.warning: one 测试-channel candidate could not be verified. */
+/** UpdateCheckFeedback.warning: one 测试-channel candidate gave no usable manifest. */
 function warning(r: UpdateResultView): string {
   if (r.stable_candidate_failed === r.beta_candidate_failed) return "";
   return r.stable_candidate_failed ? t("WindowsUpdate.partialCheck.stable") : t("WindowsUpdate.partialCheck.beta");
 }
 
-/** UpdateCheckFeedback.message. */
+/** UpdateCheckFeedback.message, and what comparing signed manifests could not settle. */
 function feedback(r: UpdateResultView): string {
   const beta = r.channel === "Beta";
   switch (r.outcome) {
@@ -254,10 +295,14 @@ function feedback(r: UpdateResultView): string {
     case "SigningNotConfigured": return product("updateSigningNotConfigured");
     case "UnsupportedForm": return product("updateUnsupportedForm");
     case "NoUpdate": return beta ? t("WindowsUpdate.noUpdate.beta") : t("WindowsUpdate.noUpdate.stable");
+    case "Unconfirmed":
+      return r.unconfirmed === "Outdated" ? product("updateUnconfirmedOutdated") : product("updateUnconfirmedThirdParty", product("downloadSourceGithubOnly"));
     case "NoPackage": return t("WindowsUpdate.noPackage");
     case "Failed":
       if (r.failure === "Fetch") return beta ? t("WindowsUpdate.fetchFailed.beta") : t("WindowsUpdate.fetchFailed.stable");
+      if (r.failure === "Record") return product("updateRecordFailed");
       return t("WindowsUpdate.checkFailed");
+    case "Conflict": return product("updateConflict");
     case "Offer": return t("WindowsUpdate.available");
   }
 }
@@ -449,7 +494,8 @@ export function buildUpdateSection(host: HTMLElement): void {
     } else {
       const extra = warning(u.result);
       result.textContent = extra ? `${feedback(u.result)}\n${extra}` : feedback(u.result);
-      tone = u.result.outcome === "Failed" ? "error" : extra ? "warning" : null;
+      const outcome = u.result.outcome;
+      tone = outcome === "Failed" || outcome === "Conflict" ? "error" : extra || outcome === "Unconfirmed" ? "warning" : null;
     }
     result.hidden = !result.textContent;
     result.classList.toggle("update-error", tone === "error");

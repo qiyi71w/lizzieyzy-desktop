@@ -247,6 +247,16 @@ impl Workbench {
             DownloadSource::Custom => accelerated(r::github_accelerator(&d.custom_prefix).ok()),
         }
     }
+    /// 自动's third-party accelerators for update manifests
+    /// ([`crate::update::ManifestCheck::fallback`]): every site this version offers, read only
+    /// when the official addresses do not give a channel's manifest in time. None for the other
+    /// choices.
+    pub(super) fn manifest_fallback(&self) -> Vec<String> {
+        match self.config.download.source {
+            DownloadSource::Auto => self.resources.sites.iter().map(|s| s.prefix.clone()).collect(),
+            _ => Vec::new(),
+        }
+    }
     /// The accelerators 下载源 offers in place of [`r::builtin_download_sites`] (an acceptance
     /// build's local stand-ins). Each prefix must be one [`r::github_accelerator`] accepts.
     pub fn set_download_sites(&mut self, sites: Vec<r::DownloadSite>) {

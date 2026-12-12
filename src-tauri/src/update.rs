@@ -19,7 +19,7 @@ use lizzie_core::update::deb::{self, Handover, Package};
 use lizzie_core::update::portable::{self, PortableFailure, Recovery};
 use lizzie_core::update::{self as u, InstallForm, InstalledApp, Offer};
 use lizzie_core::workbench::{
-    DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask,
+    DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateNote, UpdateStep, UpdateTask,
 };
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -259,6 +259,12 @@ pub fn dispatch(app: &AppHandle, shared: &State, op: UpdateCommand) -> Result<Co
 }
 
 fn run(app: &AppHandle, shared: &State, step: UpdateStep) {
+    for note in &step.notes {
+        match note {
+            UpdateNote::Info(line) => shared.log.info(line),
+            UpdateNote::Warning(line) => shared.log.warn(line),
+        }
+    }
     if step.changed {
         publish(app, shared);
     }
@@ -324,11 +330,11 @@ fn fetcher(shared: &State) -> Result<UpdateFetch, String> {
 
 fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
     let network = shared.workbench.lock().unwrap().resource_network();
-    let (result, client_failure) = discover(&job.installed, job.channel, &job.route, pubkey(), &network);
+    let (found, client_failure) = discover(&job.check, pubkey(), &network);
     if let Some(e) = client_failure {
         shared.log.warn(&format!("update check: {e}"));
     }
-    for read in &result.reads {
+    for read in &found.reads {
         let line = format!("update check: {read}");
         if read.result.is_ok() {
             shared.log.info(&line);
@@ -336,8 +342,7 @@ fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
             shared.log.warn(&line);
         }
     }
-    shared.log.info(&format!("update check: {}", describe(&result.outcome)));
-    let step = shared.workbench.lock().unwrap().complete_update_check(job.id, result);
+    let step = shared.workbench.lock().unwrap().complete_update_check(job.id, found);
     run(app, shared, step);
 }
 
@@ -346,13 +351,7 @@ fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
 /// when the saved proxy cannot make a client. Such a client failure is the check's `Fetch`
 /// failure, returned with its message; no request was sent, and each manifest address the check
 /// would have read is noted as not read because of the proxy.
-fn discover(
-    installed: &InstalledApp,
-    channel: u::UpdateChannel,
-    route: &r::DownloadRoute,
-    pubkey: &str,
-    network: &NetworkSettings,
-) -> (u::CheckResult, Option<String>) {
+fn discover(check: &u::ManifestCheck, pubkey: &str, network: &NetworkSettings) -> (u::Discovery, Option<String>) {
     struct Lazy<'a> {
         network: &'a NetworkSettings,
         client: OnceLock<Result<UpdateFetch, String>>,
@@ -372,10 +371,10 @@ fn discover(
         network,
         client: OnceLock::new(),
     };
-    let result = u::discover(installed, channel, route, pubkey, &fetch);
+    let found = u::discover(check, pubkey, u::OFFICIAL_WAIT, &fetch);
     match fetch.client.into_inner() {
         Some(Err(e)) => {
-            let reads = result
+            let reads = found
                 .reads
                 .into_iter()
                 .map(|read| u::ManifestRead {
@@ -383,22 +382,9 @@ fn discover(
                     ..read
                 })
                 .collect();
-            let result = u::CheckResult {
-                outcome: u::CheckOutcome::Failed(u::FailureKind::Fetch),
-                stable_failure: None,
-                beta_failure: None,
-                reads,
-            };
-            (result, Some(e))
+            (u::Discovery::failed(u::FailureKind::Fetch, reads), Some(e))
         }
-        _ => (result, None),
-    }
-}
-
-fn describe(outcome: &u::CheckOutcome) -> String {
-    match outcome {
-        u::CheckOutcome::Offer(o) => format!("offer {} ({})", o.release.version, o.key),
-        other => format!("{other:?}"),
+        _ => (found, None),
     }
 }
 
@@ -1083,12 +1069,22 @@ mod tests {
             signing_configured,
         }
     }
+    /// A check of `installed` on `channel` under 自动, nothing accepted before.
+    fn check_of(installed: InstalledApp, channel: UpdateChannel) -> u::ManifestCheck {
+        u::ManifestCheck {
+            installed,
+            channel,
+            route: r::DownloadRoute::default(),
+            fallback: Vec::new(),
+            accepted: u::AcceptedReleases::default(),
+        }
+    }
 
     #[test]
     fn a_build_without_the_update_key_says_so_whatever_the_proxy() {
         for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
-            let route = r::DownloadRoute::default();
-            let (result, client_failure) = discover(&appimage(false), channel, &route, "", &invalid_proxy("bad host"));
+            let (found, client_failure) = discover(&check_of(appimage(false), channel), "", &invalid_proxy("bad host"));
+            let result = found.settle(&u::AcceptedReleases::default()).0;
             assert!(
                 matches!(result.outcome, u::CheckOutcome::SigningNotConfigured),
                 "{channel:?}: {:?}",
@@ -1102,8 +1098,8 @@ mod tests {
     fn a_proxy_that_makes_no_client_fails_the_check_and_notes_each_manifest_not_read() {
         // An empty host is refused before any request could be made.
         for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
-            let route = r::DownloadRoute::default();
-            let (result, client_failure) = discover(&appimage(true), channel, &route, TEST_PUBKEY, &invalid_proxy(""));
+            let (found, client_failure) = discover(&check_of(appimage(true), channel), TEST_PUBKEY, &invalid_proxy(""));
+            let result = found.settle(&u::AcceptedReleases::default()).0;
             assert!(
                 matches!(result.outcome, u::CheckOutcome::Failed(u::FailureKind::Fetch)),
                 "{:?}",
@@ -1160,6 +1156,7 @@ mod tests {
             sequence: 1,
             notes_url: None,
             platforms: [(key.clone(), asset.clone())].into(),
+            digest: String::new(),
         };
         Offer { release, key, asset }
     }
@@ -1283,13 +1280,8 @@ mod tests {
         let Some(UpdateTask::Check(check)) = wb.update(UpdateCommand::Check).unwrap().task else {
             panic!("no check")
         };
-        let result = u::CheckResult {
-            outcome: u::CheckOutcome::Offer(Box::new(test_offer("9.0.0", urls, "c2ln", 50_000))),
-            stable_failure: None,
-            beta_failure: None,
-            reads: Vec::new(),
-        };
-        wb.complete_update_check(check.id, result);
+        let found = read_offer(&check.check, urls);
+        wb.complete_update_check(check.id, found);
         let offer = wb.view(false).update.result.and_then(|r| r.offer).expect("an offer").id;
         let Some(UpdateTask::Download(job)) = wb.update(UpdateCommand::Update { offer }).unwrap().task else {
             panic!("no download")
@@ -1299,6 +1291,36 @@ mod tests {
         let result = prepare(&client(), &job, |_| {}, |url, e| log.push(format!("{url}: {e:?}")), |_| Ok(()));
         wb.complete_update_download(job.id, result.map_err(Some));
         (wb.view(false).update.download, log)
+    }
+
+    /// What `check` read: the first source's 正式 manifest, signed with a throwaway key, offering
+    /// 9.0.0 with its package at `urls` (the manifest's address, then its mirrors).
+    fn read_offer(check: &u::ManifestCheck, urls: &[String]) -> u::Discovery {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        struct One(String);
+        impl r::Fetch for One {
+            fn get(&self, url: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+                if url != u::MANIFEST_SOURCES[0].stable {
+                    return Err(r::ResourceError::Invalid(format!("{url} unreachable")));
+                }
+                let body = self.0.clone().into_bytes();
+                Ok(r::FetchResponse { status: 200, total_length: Some(body.len() as u64), body: Box::new(std::io::Cursor::new(body)) })
+            }
+        }
+        let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let package = serde_json::json!({"url": urls[0], "mirrors": &urls[1..], "signature": TEST_SIGNATURE, "size": 50_000});
+        let payload = serde_json::json!({
+            "version": "9.0.0",
+            "prerelease": false,
+            "sequence": 1,
+            "platforms": {"linux-x86_64-appimage": package},
+        })
+        .to_string();
+        let comment = "timestamp:1\tfile:manifest\tversion:lizzieyzy-update-manifest-v1";
+        let signature = minisign::sign(Some(&key.pk), &key.sk, payload.as_bytes(), Some(comment), None).unwrap();
+        let manifest = serde_json::json!({"payload": payload, "signature": STANDARD.encode(signature.into_string())});
+        let pubkey = STANDARD.encode(key.pk.to_box().unwrap().into_string());
+        u::discover(check, &pubkey, Duration::ZERO, &One(manifest.to_string()))
     }
 
     /// When no address delivers the package, the failure keeps the last address's reason (a

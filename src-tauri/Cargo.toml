@@ -93,3 +93,5 @@ tempfile = "3"
 # `test`: a mock program for the update signature check's tests, which call the check the
 # program uses (it needs the updater plugin of a running program).
 tauri = { version = "=2.12.4", features = ["test"] }
+# Signs a throwaway update manifest for the tests that need a found update.
+minisign = "0.7.9"

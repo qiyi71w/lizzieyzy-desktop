@@ -1,4 +1,4 @@
-use crate::update::{FailureKind, InstallForm, UpdateChannel, UpdateSettings};
+use crate::update::{FailureKind, InstallForm, Unconfirmed, UpdateChannel, UpdateSettings};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -28,16 +28,21 @@ pub enum UpdateOrigin {
     Manual,
 }
 
-/// Java `UpdateCheckResult.Reason`.
+/// Java `UpdateCheckResult.Reason`, with the outcomes of comparing signed manifests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum UpdateOutcome {
     UnavailableBuild,
     SigningNotConfigured,
     UnsupportedForm,
     NoUpdate,
+    /// No newer release was found, but this may not be the latest one
+    /// ([`UpdateResultView::unconfirmed`] says why).
+    Unconfirmed,
     NoPackage,
     Offer,
     Failed,
+    /// Two signed manifests of one channel and release sequence differ: nothing was used.
+    Conflict,
 }
 
 /// Java `UpdateCheckCoordinator.DownloadPhase`.
@@ -145,9 +150,11 @@ pub struct UpdateOfferView {
 pub struct UpdateResultView {
     pub outcome: UpdateOutcome,
     pub failure: Option<FailureKind>,
+    /// With [`UpdateOutcome::Unconfirmed`]: why the check cannot say this is the latest version.
+    pub unconfirmed: Option<Unconfirmed>,
     /// The channel the check used.
     pub channel: UpdateChannel,
-    /// 测试 channel: one candidate could not be verified (`UpdateCheckFeedback.warning`).
+    /// 测试 channel: one channel gave no usable manifest (`UpdateCheckFeedback.warning`).
     pub stable_candidate_failed: bool,
     pub beta_candidate_failed: bool,
     pub offer: Option<UpdateOfferView>,
