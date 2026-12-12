@@ -9,35 +9,25 @@
 //! position that needs no frame it only moved browsing to an unrelated earlier move.
 
 use super::Workbench;
-use crate::api::{ApiError, CommandResult, ErrorKind};
+use crate::api::{ApiError, CommandResult, ErrorKind, TsumegoFrameFailure};
 use crate::record::{BoardSize, Point, Stone};
 use crate::settings::{CaptureSettings, TsumegoFrameSettings};
 use crate::tsumego::capture::CapturedProblem;
-use crate::tsumego::{build_frame, FrameOptions};
+use crate::tsumego::{build_frame, FrameOptions, FrameOutcome};
 
 /// The largest board a captured problem opens (`SetBoardSize`'s limit).
 const MAX_BOARD: u16 = 52;
 
 impl Workbench {
-    /// 死活题 确定.
+    /// 死活题 确定: validates `wall_distance` explicitly against the current board size, builds
+    /// the modern frame, and returns structured feedback when the board is empty, touches all four
+    /// edges, or has an invalid wall distance (never silently falling back to an older saved
+    /// value).
     pub(super) fn frame_tsumego(&mut self, choices: TsumegoFrameSettings) -> Result<CommandResult, ApiError> {
         if self.whole_game_active() {
             return Ok(CommandResult::Refused {
                 message_key: "WholeGameAnalysis.conflict.analysis".into(),
             });
-        }
-        // A 墙面间距 that is not above 0 (or did not parse) keeps the saved one.
-        let saved = self.config.tsumego.frame;
-        let choices = TsumegoFrameSettings {
-            wall_distance: if choices.wall_distance > 0 {
-                choices.wall_distance
-            } else {
-                saved.wall_distance
-            },
-            ..choices
-        };
-        if choices != saved {
-            self.commit_config(|c| c.tsumego.frame = choices)?;
         }
         let record = &self.doc.record;
         let position = record.position(self.cursor);
@@ -48,9 +38,27 @@ impl Workbench {
             ko_threat: choices.ko_threat,
             wall_distance: choices.wall_distance,
         };
-        let Some(frame) = build_frame(record.size, &position.stones, black_to_play, &options).frame else {
-            return Ok(CommandResult::Unchanged);
+        let frame = match build_frame(record.size, &position.stones, black_to_play, &options) {
+            FrameOutcome::Built(frame) => frame,
+            FrameOutcome::EmptyBoard => {
+                return Ok(CommandResult::TsumegoNotFramed {
+                    reason: TsumegoFrameFailure::EmptyBoard,
+                });
+            }
+            FrameOutcome::AllEdgesTouched { .. } => {
+                return Ok(CommandResult::TsumegoNotFramed {
+                    reason: TsumegoFrameFailure::AllEdgesTouched,
+                });
+            }
+            FrameOutcome::InvalidWallDistance { min, max } => {
+                return Ok(CommandResult::TsumegoNotFramed {
+                    reason: TsumegoFrameFailure::InvalidWallDistance { min, max },
+                });
+            }
         };
+        if choices != self.config.tsumego.frame {
+            self.commit_config(|c| c.tsumego.frame = choices)?;
+        }
         let to_play = if frame.black_to_play {
             Stone::Black
         } else {
@@ -59,7 +67,11 @@ impl Workbench {
         self.adopt_position(frame.stones, to_play)?;
         // `setKomi` + `changeKomi`: the frame's komi is kept like one the user typed.
         self.set_komi(frame.komi)?;
-        Ok(CommandResult::TsumegoFramed { no_room: frame.no_room })
+        Ok(CommandResult::TsumegoFramed {
+            attacker: frame.attacker,
+            komi: frame.komi,
+            no_room: frame.no_room,
+        })
     }
 
     /// The finished 抓取死活题.

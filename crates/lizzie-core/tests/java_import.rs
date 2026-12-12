@@ -4119,6 +4119,7 @@ fn tsumego_choices_capture_thresholds_and_button_import_like_java_reads_them() {
             attacker: TsumegoAttacker::Auto,
             ko_threat: TsumegoKoThreat::None,
             wall_distance: 5,
+            allow_box_only: false,
         }
     );
     assert!(!t.show_button);

@@ -14,6 +14,7 @@ import { button, footer, primaryButton, row, segmented } from "../engine/control
 import { plainJava } from "../engine/tuningText";
 import { product, registerProduct, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
+import { classifyFrameResult, frameFailureMessage, validateWallDistance } from "./validation";
 import "./tsumego.css";
 
 // The macOS hint names the path in each language's own System Settings (macOS 15 and later).
@@ -21,26 +22,50 @@ registerProduct({
   ZhCn: {
     tsumegoCaptureStartFailed: "未能开始抓取死活题。",
     tsumegoCaptureMacPermission: "抓取死活题需要录屏权限。\n请在 系统设置 → 隐私与安全 → 录屏与系统录音 中允许本应用。",
+    tsumegoEmptyBoard: "当前棋盘为空，无法构建死活围墙。请先摆入题目棋子。",
+    tsumegoAllEdgesTouched: "棋子已接近棋盘四边，当前墙面间距下无法构建死活围墙。请减小墙面间距或调整棋形位置。",
+    tsumegoWallDistanceRange: "墙面间距须为 {0} 到 {1} 之间的整数。",
+    tsumegoBoardTooSmall: "当前棋盘尺寸过小，无法构建死活围墙。",
   },
   ZhTw: {
     tsumegoCaptureStartFailed: "未能開始抓取死活題。",
     tsumegoCaptureMacPermission: "抓取死活題需要螢幕錄影權限。\n請在 系統設定 → 隱私權與安全性 → 螢幕與系統錄音 中允許本應用程式。",
+    tsumegoEmptyBoard: "目前棋盤為空，無法建構死活圍牆。請先擺入題目棋子。",
+    tsumegoAllEdgesTouched: "棋子已接近棋盤四邊，目前牆面間距下無法建構死活圍牆。請減小牆面間距或調整棋形位置。",
+    tsumegoWallDistanceRange: "牆面間距須為 {0} 到 {1} 之間的整數。",
+    tsumegoBoardTooSmall: "目前棋盤尺寸過小，無法建構死活圍牆。",
   },
   EnUs: {
     tsumegoCaptureStartFailed: "Could not start capturing a tsumego.",
     tsumegoCaptureMacPermission: "Capturing a tsumego needs permission to record the screen.\nAllow this app in System Settings → Privacy & Security → Screen & System Audio Recording.",
+    tsumegoEmptyBoard: "The board is empty. Place the problem stones before building a tsumego frame.",
+    tsumegoAllEdgesTouched: "Stones reach all four edges at this wall distance, leaving no room for a tsumego frame. Use a smaller wall distance or adjust the position.",
+    tsumegoWallDistanceRange: "Wall distance must be a whole number from {0} to {1}.",
+    tsumegoBoardTooSmall: "This board is too small to build a tsumego frame.",
   },
   JaJp: {
     tsumegoCaptureStartFailed: "詰碁のキャプチャーを開始できませんでした。",
     tsumegoCaptureMacPermission: "詰碁をキャプチャーするには画面収録の許可が必要です。\nシステム設定 → プライバシーとセキュリティ → 画面収録とシステムオーディオ録音 で、このアプリを許可してください。",
+    tsumegoEmptyBoard: "碁盤が空のため詰碁の囲いを作成できません。先に問題の石を配置してください。",
+    tsumegoAllEdgesTouched: "石が四辺に近く、現在の壁の間隔では詰碁の囲いを作成できません。壁の間隔を小さくするか、配置を調整してください。",
+    tsumegoWallDistanceRange: "壁の間隔は {0} から {1} までの整数で入力してください。",
+    tsumegoBoardTooSmall: "現在の碁盤サイズでは小さすぎるため、詰碁の囲いを作成できません。",
   },
   KoKr: {
     tsumegoCaptureStartFailed: "사활 화면 캡처를 시작하지 못했습니다.",
     tsumegoCaptureMacPermission: "사활 화면 캡처에는 화면 기록 권한이 필요합니다.\n시스템 설정 → 개인정보 보호 및 보안 → 화면 및 시스템 오디오 녹음에서 이 앱을 허용하세요.",
+    tsumegoEmptyBoard: "바둑판이 비어 있어 사활 울타리를 만들 수 없습니다. 먼저 문제의 돌을 배치하세요.",
+    tsumegoAllEdgesTouched: "돌이 네 변에 모두 가까워 현재 벽 간격으로는 사활 울타리를 만들 수 없습니다. 벽 간격을 줄이거나 배치를 조정하세요.",
+    tsumegoWallDistanceRange: "벽 간격은 {0}에서 {1} 사이의 정수여야 합니다.",
+    tsumegoBoardTooSmall: "현재 바둑판 크기가 너무 작아 사활 울타리를 만들 수 없습니다.",
   },
   ThTh: {
     tsumegoCaptureStartFailed: "เริ่มจับสึเมโกะไม่ได้",
     tsumegoCaptureMacPermission: "การจับภาพสึเมโกะต้องได้รับสิทธิ์บันทึกหน้าจอ\nอนุญาตแอปนี้ได้ที่ การตั้งค่าระบบ → ความเป็นส่วนตัวและความปลอดภัย → การบันทึกหน้าจอและเสียงระบบ",
+    tsumegoEmptyBoard: "กระดานว่างอยู่ จึงสร้างกรอบสึเมโกะไม่ได้ โปรดวางหมากของโจทย์ก่อน",
+    tsumegoAllEdgesTouched: "หมากอยู่ชิดทั้งสี่ด้านของกระดาน จึงสร้างกรอบสึเมโกะด้วยระยะห่างกำแพงนี้ไม่ได้ โปรดลดระยะห่างกำแพงหรือปรับตำแหน่งหมาก",
+    tsumegoWallDistanceRange: "ระยะห่างกำแพงต้องเป็นจำนวนเต็มตั้งแต่ {0} ถึง {1}",
+    tsumegoBoardTooSmall: "ขนาดกระดานนี้เล็กเกินกว่าจะสร้างกรอบสึเมโกะได้",
   },
 });
 
@@ -146,6 +171,7 @@ export function openTsumego(): void {
   const saved = state.view?.settings.tsumego.frame;
   if (!saved) return;
   const record = shownRecord();
+  const openedSize = state.view?.document.size ?? { width: 19, height: 19 };
   const { box, body } = windowBox(t("TsumeGoFrame.title"), "tsumego-frame", closeTsumego);
   box.dataset.name = "tsumego.frame";
   // 先手方, 进攻方, 添加劫材 and 墙面间距 as one group of rows.
@@ -165,7 +191,11 @@ export function openTsumego(): void {
     ["Defender", t("TsumeGoFrame.rdoKoDefender")],
     ["None", t("TsumeGoFrame.rdoKoNone")],
   ]);
-  const wall = intField(saved.wallDistance, "tsumego.wall");
+  const wall = el("input");
+  wall.type = "text";
+  wall.inputMode = "numeric";
+  wall.value = String(saved.wallDistance);
+  wall.dataset.key = "tsumego.wall";
   row(body, t("TsumeGoFrame.lblToPlay"), "", toPlay.el);
   row(body, t("TsumeGoFrame.lblAttacker"), "", attacker.el);
   row(body, t("TsumeGoFrame.lblKoThreat"), "", koThreat.el);
@@ -176,13 +206,22 @@ export function openTsumego(): void {
     closeTsumego();
   }));
   capture.dataset.key = "tsumego.capture";
-  const confirm = primaryButton(t("TsumeGoFrame.btnConfirm"), () => {
+  const confirm = primaryButton(t("TsumeGoFrame.btnConfirm"), async () => {
+    const boardSize = state.view?.document.id === record ? state.view.document.size : openedSize;
+    const checked = validateWallDistance(wall.value, boardSize);
+    if (!checked.ok) {
+      const msg = frameFailureMessage(checked.failure);
+      await message(t("Message.title"), product(msg.key, ...msg.args));
+      wall.focus();
+      wall.select();
+      return;
+    }
     const settings: TsumegoFrameSettings = {
       toPlay: toPlay.get(),
       attacker: attacker.get(),
       koThreat: koThreat.get(),
-      // Integer.parseInt failing keeps the saved distance, as does a value not above 0 (core).
-      wallDistance: parseJavaInt(wall.value) ?? 0,
+      wallDistance: checked.value,
+      allowBoxOnly: saved.allowBoxOnly,
     };
     closeTsumego();
     void frame(settings, record);
@@ -207,15 +246,20 @@ export function openTsumego(): void {
   confirm.focus();
 }
 
-/** 确定: build the frame, end insert mode (Menu.clearInsert), then one message per side whose ko
- *  threats found no room (Tsumego.buildCoverWall). With another record open by then nothing was
- *  framed and that record keeps its way of placing stones. */
+/** 确定: build the frame, end insert mode when framed, and surface structured feedback for
+ *  empty boards, all-edges-touched positions, invalid wall distances, and missing ko-threat room.
+ *  With another record open by then nothing was framed and that record stays untouched. */
 async function frame(settings: TsumegoFrameSettings, record: number | null): Promise<void> {
   const result = await edit({ op: "FrameTsumego", settings }, record);
   if (!result || result.type === "Refused" || result === OTHER_RECORD) return;
+  const feedback = classifyFrameResult(result);
+  if (feedback.kind === "notFramed") {
+    await message(t("Message.title"), product(feedback.key, ...feedback.args));
+    return;
+  }
+  if (feedback.kind !== "framed") return;
   choosePlacement("alternate", false);
-  if (result.type !== "TsumegoFramed") return;
-  for (const color of result.no_room) {
+  for (const color of feedback.noRoom) {
     const side = color === "Black" ? t("Tsumego.noRoomForKoThreat.black") : t("Tsumego.noRoomForKoThreat.white");
     await message(t("Message.title"), `${t("Tsumego.noRoomForKoThreat1")} [${side}] ${t("Tsumego.noRoomForKoThreat2")}`);
   }
