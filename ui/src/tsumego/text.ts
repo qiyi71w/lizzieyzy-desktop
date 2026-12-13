@@ -80,6 +80,9 @@ registerProduct({
     tsumegoIsolateTip: "把框选区域的棋子提取到死活围墙的编题态；切回局部研究即可回到这里。",
     tsumegoDiscardOnStudy: "原题面还没有保存，转到局部研究后将无法找回。要保留它，请先选择「仅导出原题面」。",
     tsumegoDiscardAndStudy: "放弃题面并转到局部研究",
+    tsumegoDiscardOnLeaveInStudy: "原题面还没有保存。继续这个操作会退出死活分析，题面将无法找回。",
+    tsumegoDiscardOnCaptureInStudy: "原题面还没有保存，抓取的题目会替换它，替换后无法找回。",
+    tsumegoActionUnavailable: "死活分析进行中，不能使用这项功能。请先选择「返回原谱」或「保留到主棋盘」。",
   },
   ZhTw: {
     tsumegoBar: "死活分析",
@@ -157,6 +160,9 @@ registerProduct({
     tsumegoIsolateTip: "把框選區域的棋子提取到死活圍牆的編題態；切回局部研究即可回到這裡。",
     tsumegoDiscardOnStudy: "原題面還沒有儲存，轉到局部研究後將無法找回。要保留它，請先選擇「僅匯出原題面」。",
     tsumegoDiscardAndStudy: "放棄題面並轉到局部研究",
+    tsumegoDiscardOnLeaveInStudy: "原題面還沒有儲存。繼續這個操作會退出死活分析，題面將無法找回。",
+    tsumegoDiscardOnCaptureInStudy: "原題面還沒有儲存，抓取的題目會取代它，取代後無法找回。",
+    tsumegoActionUnavailable: "死活分析進行中，無法使用這項功能。請先選擇「返回原譜」或「保留到主棋盤」。",
   },
   EnUs: {
     tsumegoBar: "Tsumego analysis",
@@ -234,6 +240,9 @@ registerProduct({
     tsumegoIsolateTip: "Takes the stones in the marked areas into a tsumego frame to edit. Switch back to Local study to return here.",
     tsumegoDiscardOnStudy: "The original problem hasn't been saved and can't be recovered after switching to Local study. To keep it, choose Export original problem first.",
     tsumegoDiscardAndStudy: "Discard problem and switch",
+    tsumegoDiscardOnLeaveInStudy: "The original problem hasn't been saved. Continuing leaves tsumego analysis, and the problem can't be recovered.",
+    tsumegoDiscardOnCaptureInStudy: "The original problem hasn't been saved. The captured problem replaces it, and it can't be recovered.",
+    tsumegoActionUnavailable: "This isn't available during tsumego analysis. Choose Back to game record or Keep on main board first.",
   },
   JaJp: {
     tsumegoBar: "詰碁解析",
@@ -311,6 +320,9 @@ registerProduct({
     tsumegoIsolateTip: "選んだ範囲の石を詰碁の囲いの編集に取り出します。局所検討に切り替えるとここに戻ります。",
     tsumegoDiscardOnStudy: "元の問題図はまだ保存されていません。局所検討に切り替えると復元できません。残す場合は、先に「元の問題図だけ書き出す」を選んでください。",
     tsumegoDiscardAndStudy: "問題図を破棄して切り替える",
+    tsumegoDiscardOnLeaveInStudy: "元の問題図はまだ保存されていません。この操作を続けると詰碁解析を終了し、問題図は復元できません。",
+    tsumegoDiscardOnCaptureInStudy: "元の問題図はまだ保存されていません。取り込んだ問題図に置き換わり、復元できません。",
+    tsumegoActionUnavailable: "詰碁解析中はこの操作を使えません。先に「元の棋譜に戻る」か「メイン碁盤に残す」を選んでください。",
   },
   KoKr: {
     tsumegoBar: "사활 분석",
@@ -388,6 +400,9 @@ registerProduct({
     tsumegoIsolateTip: "선택한 영역의 돌을 사활 울타리 편집으로 가져갑니다. 부분 연구로 다시 전환하면 여기로 돌아옵니다.",
     tsumegoDiscardOnStudy: "원래 문제가 아직 저장되지 않았습니다. 부분 연구로 전환하면 되찾을 수 없습니다. 남기려면 먼저 '원래 문제만 내보내기'를 선택하세요.",
     tsumegoDiscardAndStudy: "문제를 버리고 전환",
+    tsumegoDiscardOnLeaveInStudy: "원래 문제가 아직 저장되지 않았습니다. 이 작업을 계속하면 사활 분석이 끝나고 문제를 되찾을 수 없습니다.",
+    tsumegoDiscardOnCaptureInStudy: "원래 문제가 아직 저장되지 않았습니다. 캡처한 문제로 바뀌며 되찾을 수 없습니다.",
+    tsumegoActionUnavailable: "사활 분석 중에는 이 기능을 사용할 수 없습니다. 먼저 '원래 기보로 돌아가기' 또는 '주 바둑판에 남기기'를 선택하세요.",
   },
   ThTh: {
     tsumegoBar: "วิเคราะห์สึเมโกะ",
@@ -465,5 +480,8 @@ registerProduct({
     tsumegoIsolateTip: "นำหมากในพื้นที่ที่เลือกไปแก้ในกรอบสึเมโกะ เปลี่ยนกลับเป็นศึกษาเฉพาะส่วนเพื่อกลับมาที่นี่",
     tsumegoDiscardOnStudy: "โจทย์เดิมยังไม่ได้บันทึก และจะกู้คืนไม่ได้หลังเปลี่ยนเป็นศึกษาเฉพาะส่วน หากต้องการเก็บไว้ โปรดเลือก \"ส่งออกเฉพาะโจทย์เดิม\" ก่อน",
     tsumegoDiscardAndStudy: "ทิ้งโจทย์และเปลี่ยน",
+    tsumegoDiscardOnLeaveInStudy: "โจทย์เดิมยังไม่ได้บันทึก หากทำต่อ จะออกจากการวิเคราะห์สึเมโกะและกู้โจทย์คืนไม่ได้",
+    tsumegoDiscardOnCaptureInStudy: "โจทย์เดิมยังไม่ได้บันทึก โจทย์ที่จับภาพมาจะแทนที่และกู้โจทย์เดิมคืนไม่ได้",
+    tsumegoActionUnavailable: "ใช้ฟังก์ชันนี้ระหว่างการวิเคราะห์สึเมโกะไม่ได้ โปรดเลือก \"กลับไปบันทึกหมากเดิม\" หรือ \"เก็บไว้บนกระดานหลัก\" ก่อน",
   },
 });

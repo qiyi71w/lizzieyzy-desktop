@@ -39,7 +39,7 @@ type Replacing = "capture" | "picture";
 export async function checkReplace(record: number | null, kind: Replacing): Promise<{ discard: TsumegoProblemTag | null } | null> {
   const r = await run({ type: "Tsumego", op: { op: "CheckImport" } }, record);
   if (r?.type === "Done") return { discard: null };
-  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem(kind))) return { discard: r.problem };
+  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem(kind, r.mode))) return { discard: r.problem };
   return null;
 }
 
@@ -47,7 +47,7 @@ export async function checkReplace(record: number | null, kind: Replacing): Prom
  *  after that answer is asked about once more. */
 export async function enterProblem(problem: CapturedProblem, record: number | null, discard: TsumegoProblemTag | null, kind: Replacing): Promise<void> {
   const r = await run({ type: "Tsumego", op: { op: "EnterCaptured", problem, discard } }, record);
-  if (r?.type !== "TsumegoNeedsDiscardConfirmation" || !(await confirmDiscardProblem(kind))) return;
+  if (r?.type !== "TsumegoNeedsDiscardConfirmation" || !(await confirmDiscardProblem(kind, r.mode))) return;
   await run({ type: "Tsumego", op: { op: "EnterCaptured", problem, discard: r.problem } }, record);
 }
 
@@ -86,9 +86,7 @@ async function calibrateLoaded(loaded: PictureLoad, record: number | null): Prom
     }
     if (!result) return;
     // 灵敏度 tuned on the picture is kept for the next one.
-    if (result.sensitivity !== saved.sensitivity) {
-      void run({ type: "SetCaptureSettings", settings: { ...saved, sensitivity: result.sensitivity } });
-    }
+    if (result.sensitivity !== saved.sensitivity) void run({ type: "SetCaptureSensitivity", sensitivity: result.sensitivity });
     await enterProblem(result.problem, record, go.discard, "picture");
   } finally {
     await invoke("tsumego_image_close");

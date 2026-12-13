@@ -302,6 +302,10 @@ also differs from Java's.
   words for it. English `Switch to On-demand 1x in advanced settings, or check the Zhizi plan.`
   reads `Switch Connection mode to On-demand 1x, or check the Zhizi plan.`; simplified Chinese
   `请在高级设置中切换到“按量 1x”` reads `请在“连接方式”中切换到“按量 1x”`.
+- The **Capture Tsumego** **Settings** (参数设置) labels for the black and white shares
+  (`CaptureTsumeGoSettings.lblBlackPercent`, `lblWhitePercent`) in simplified and traditional
+  Chinese gave `(0-100)`, while the values are checked from 1; they read `(1-100)`, as the
+  English, Japanese, Korean and Thai labels already do.
 - The **Contribute** (跑谱贡献) settings' simultaneous-games tip is two strings that the window
   joins on systems other than Windows (`ContributeSettings.gamesTip` and `gamesTip2`), and the
   English and Thai sentences ran together. English

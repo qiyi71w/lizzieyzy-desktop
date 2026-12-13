@@ -26,7 +26,7 @@ use crate::availability::Feature;
 use crate::engine::runtime::InstanceId;
 use crate::formats::sgf_write;
 use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, Point, Stone, ROOT};
-use crate::settings::{CaptureSettings, TsumegoFrameSettings};
+use crate::settings::{CaptureSettingOutOfRange, CaptureSettings, TsumegoFrameSettings};
 use crate::tsumego::capture::CapturedProblem;
 use crate::tsumego::{build_frame, max_wall_distance, Frame, FrameOptions, FrameOutcome, MIN_WALL_DISTANCE};
 
@@ -37,6 +37,10 @@ const MAX_BOARD: u16 = 52;
 
 /// Search move depth for optional box-only `allow` restriction in 死活围墙 分析态.
 const BOX_ONLY_ALLOW_UNTIL: u32 = study::MAX_STUDY_DEPTH;
+
+/// Why an action that would mix with the session's record is refused while 死活分析 runs (返回原谱
+/// or 保留到主棋盘 first).
+pub(super) const TSUMEGO_REFUSED: &str = "product.tsumegoActionUnavailable";
 
 /// The frame settings a session on a board of `size` starts with: the saved ones, with a wall
 /// distance too large for this board clamped to its largest (the saved setting stays).
@@ -246,9 +250,9 @@ impl TsumegoSession {
         }
     }
 
-    /// The discard question about this session's 原题面 as it stands.
+    /// The discard question about this session's 原题面 as it stands, in the mode it is asked in.
     fn discard_question(&self) -> CommandResult {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem: self.problem_tag() }
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem: self.problem_tag(), mode: self.mode }
     }
 }
 
@@ -351,6 +355,10 @@ fn refused(key: &str) -> CommandResult {
     CommandResult::Refused {
         message_key: key.to_string(),
     }
+}
+
+fn capture_range_error(bad: CaptureSettingOutOfRange) -> ApiError {
+    ApiError::new(ErrorKind::InvalidArgument, format!("{} must be {} to {}", bad.setting, bad.min, bad.max))
 }
 
 impl Workbench {
@@ -492,7 +500,7 @@ impl Workbench {
                     | EditCommand::TryPlay
                     | EditCommand::Transform { .. },
             } => {
-                return Some(refused("EngineManager.setupModeActive"));
+                return Some(refused(TSUMEGO_REFUSED));
             }
             _ => {}
         }
@@ -1457,15 +1465,25 @@ impl Workbench {
         Ok(CommandResult::Done)
     }
 
-    /// 抓取死活题 参数设置 确定 and the calibration's 识别灵敏度: each value within its range
-    /// ([`CaptureSettings::out_of_range`]); Java kept whatever integers were typed.
+    /// 抓取死活题 参数设置 确定: each value within its range ([`CaptureSettings::out_of_range`]);
+    /// Java kept whatever integers were typed.
     pub fn set_capture_settings(&mut self, settings: CaptureSettings) -> Result<bool, ApiError> {
         if let Some(bad) = settings.out_of_range() {
-            return Err(ApiError::new(
-                ErrorKind::InvalidArgument,
-                format!("{} must be {} to {}", bad.setting, bad.min, bad.max),
-            ));
+            return Err(capture_range_error(bad));
         }
+        self.store_capture_settings(settings)
+    }
+
+    /// The calibration's 识别灵敏度 kept for the next picture: only 灵敏度 is checked and changed,
+    /// so a 参数设置 value kept from before the ranges stays as it was and does not hold it back.
+    pub fn set_capture_sensitivity(&mut self, sensitivity: i32) -> Result<bool, ApiError> {
+        if let Some(bad) = (CaptureSettings { sensitivity, ..CaptureSettings::default() }).out_of_range() {
+            return Err(capture_range_error(bad));
+        }
+        self.store_capture_settings(CaptureSettings { sensitivity, ..self.config.tsumego.capture })
+    }
+
+    fn store_capture_settings(&mut self, settings: CaptureSettings) -> Result<bool, ApiError> {
         if self.config.tsumego.capture == settings {
             return Ok(false);
         }

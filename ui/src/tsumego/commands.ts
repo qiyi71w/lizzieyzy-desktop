@@ -85,9 +85,7 @@ registerViewHandler((view) => {
 // the next capture. A cancelled capture just ends: the instructions stay in 分析 > 抓取死活题.
 void listen<{ problem: CapturedProblem; sensitivity: number }>("tsumego-capture-done", (e) => {
   const saved = state.view?.settings.tsumego.capture;
-  if (saved && e.payload.sensitivity !== saved.sensitivity) {
-    void run({ type: "SetCaptureSettings", settings: { ...saved, sensitivity: e.payload.sensitivity } });
-  }
+  if (saved && e.payload.sensitivity !== saved.sensitivity) void run({ type: "SetCaptureSensitivity", sensitivity: e.payload.sensitivity });
   void enterProblem(e.payload.problem, captureRecord, captureDiscard, "capture");
 });
 // A record file dropped on the window while 死活分析 runs opens like 打开棋谱 (Rust hands the drop

@@ -59,7 +59,8 @@ LOCALES = {
 # the other program; it says this app. The random opening's win-rate condition read 不低于最高值 in
 # Chinese; the core measures from the engine's first choice, as the other languages say. The VIP
 # hint sent the user to advanced settings, which this product's Zhizi page does not have; it names
-# 连接方式 as RemoteCompute.connectionMode reads in each language.
+# 连接方式 as RemoteCompute.connectionMode reads in each language. 抓取死活题 参数设置's black and
+# white share labels said 0-100 in Chinese; the values are checked from 1, as the other languages say.
 #
 # The English groups make the English interface say what each control does, the same way in every
 # place (docs/localization.md):
@@ -162,6 +163,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         # 不再提示 (see above).
         "LizzieFrame.noNoticeAgain": "不再提示 (可在[菜单-设置]中再次打开)",
         # Wrong statements (see above).
+        "CaptureTsumeGoSettings.lblBlackPercent": "黑最低占比(1-100):",
+        "CaptureTsumeGoSettings.lblWhitePercent": "白最低占比(1-100):",
         "RemoteCompute.error.vipHint": "当前账号可能未开通 VIP 包月，或暂时没有可用的 VIP 算力节点。请在“连接方式”中切换到“按量 1x”，或检查智子账号套餐。",
         "RemoteCompute.payment.providerNotice": "算力服务与支付由智子提供，本软件不保存支付信息。",
         "SetAnaGameRandomStart.lblWinrate.text": "胜率不低于首选",
@@ -241,6 +244,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         # 不再提示 (see above).
         "LizzieFrame.noNoticeAgain": "不再提示 (可在[選單-設定]中再次開啟)",
         # Wrong statements (see above).
+        "CaptureTsumeGoSettings.lblBlackPercent": "黑最低佔比(1-100):",
+        "CaptureTsumeGoSettings.lblWhitePercent": "白最低佔比(1-100):",
         "RemoteCompute.payment.providerNotice": "算力服務與支付由智子提供，本軟體不儲存支付資訊。",
         "SetAnaGameRandomStart.lblWinrate.text": "勝率不低於首選",
         # Engine entries (see above).

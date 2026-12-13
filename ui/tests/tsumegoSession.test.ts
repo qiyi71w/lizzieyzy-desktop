@@ -4,7 +4,7 @@
 // 死活题 and 局部研究. Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Command, CommandResult, TsumegoPreviewView, TsumegoSessionView, TsumegoStudyView } from "../src/contract/generated.ts";
+import type { Command, CommandResult, TsumegoMode, TsumegoPreviewView, TsumegoSessionView, TsumegoStudyView } from "../src/contract/generated.ts";
 import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
@@ -12,6 +12,7 @@ import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frameKomi, note
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
 import "../src/tsumego/text.ts";
+import "../src/tsumego/calibration/text.ts";
 
 const LANGUAGES = ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const;
 
@@ -169,12 +170,12 @@ const ASKED = { session: 2, revision: 5 };
 const EXIT: Command = { type: "Tsumego", op: { op: "Exit", discard: ASKED } };
 
 /** A core with a session whose 原题面 is unsaved: an action asks about the problem as it stands,
- *  an exit answered for that problem restores RESTORED_DOC, and the action then runs. `edited`
- *  changes the problem while the user is being asked (the question was open in another window).
- *  Records what was sent and whether the user was asked. */
-function core(answer: boolean, edited = false) {
+ *  in `mode`; an exit answered for that problem restores RESTORED_DOC, and the action then runs.
+ *  `edited` changes the problem while the user is being asked (the question was open in another
+ *  window). Records what was sent and the mode each question was asked in. */
+function core(answer: boolean, edited = false, mode: TsumegoMode = "Frame") {
   const sent: [Command, number | null][] = [];
-  let asked = 0;
+  const asked: TsumegoMode[] = [];
   let exited = false;
   let problem = ASKED;
   const io = {
@@ -182,21 +183,29 @@ function core(answer: boolean, edited = false) {
       sent.push([command, record]);
       if (command.type === "Tsumego" && command.op.op === "Exit") {
         const discard = command.op.discard;
-        if (discard?.session !== problem.session || discard.revision !== problem.revision) return { type: "TsumegoNeedsDiscardConfirmation", problem };
+        if (discard?.session !== problem.session || discard.revision !== problem.revision) return { type: "TsumegoNeedsDiscardConfirmation", problem, mode };
         exited = true;
         return { type: "Done" };
       }
-      return exited ? { type: "Done" } : { type: "TsumegoNeedsDiscardConfirmation", problem };
+      return exited ? { type: "Done" } : { type: "TsumegoNeedsDiscardConfirmation", problem, mode };
     },
-    confirmLeave: async () => {
-      asked++;
+    confirmLeave: async (_command: Command, askedIn: TsumegoMode) => {
+      asked.push(askedIn);
       if (edited) problem = { ...problem, revision: problem.revision + 1 };
       return answer;
     },
     replacedBy: () => (exited ? RESTORED_DOC : null),
   };
-  return { io, sent, asked: () => asked, exited: () => exited };
+  return { io, sent, asked: () => asked.length, askedIn: () => asked, exited: () => exited };
 }
+
+test("the question before another action is asked in the mode the session is in", async () => {
+  for (const mode of ["Frame", "LocalStudy"] as const) {
+    const c = core(false, false, mode);
+    await dispatchLeavingTsumego(ACTIONS[0][1], SESSION_DOC, c.io);
+    assert.deepEqual(c.askedIn(), [mode]);
+  }
+});
 
 test("declining to drop unsaved 原题面 keeps the session and drops each of the six actions", async () => {
   for (const [name, action] of ACTIONS) {
@@ -239,7 +248,7 @@ test("nothing is asked when the core does not ask, and 返回原谱 and the mode
   const io = {
     dispatch: async (command: Command): Promise<CommandResult> => {
       sent.push(command);
-      return command.type === "Tsumego" ? { type: "TsumegoNeedsDiscardConfirmation", problem: ASKED } : { type: "Done" };
+      return command.type === "Tsumego" ? { type: "TsumegoNeedsDiscardConfirmation", problem: ASKED, mode: "Frame" } : { type: "Done" };
     },
     confirmLeave: async () => {
       asked++;
@@ -273,7 +282,8 @@ const PRODUCT_KEYS = [
   "tsumegoDepthCustom", "tsumegoDepthRange", "tsumegoKomi", "tsumegoKomiRange", "tsumegoBalanceKomi", "tsumegoBalanceKomiTip",
   "tsumegoRebalance", "tsumegoBalancing", "tsumegoCancelBalance", "tsumegoResetKomi", "tsumegoBalancedKomi",
   "tsumegoBalanceNoEngine", "tsumegoBalanceNotKataGo", "tsumegoStartToPlay", "tsumegoStartToPlayTip", "tsumegoIsolate",
-  "tsumegoIsolateTip", "tsumegoDiscardOnStudy", "tsumegoDiscardAndStudy",
+  "tsumegoIsolateTip", "tsumegoDiscardOnStudy", "tsumegoDiscardAndStudy", "tsumegoDiscardOnLeaveInStudy",
+  "tsumegoDiscardOnCaptureInStudy", "tsumegoActionUnavailable",
 ];
 const JAVA_KEYS = [
   "TsumeGoFrame.lblToPlay", "TsumeGoFrame.rdoKeepOn", "TsumeGoFrame.rdoBlackToPlay", "TsumeGoFrame.rdoWhiteToPlay",
@@ -301,6 +311,21 @@ test("every word of the 死活分析 bar is written in all six languages, with t
   for (const key of ["Menu.localStudy", "FunctionSearch.aliases.game.local-study", "FunctionSearch.description.game.local-study"]) {
     for (const language of LANGUAGES) assert.ok(own[language]?.[key], `${key} in ${language}`);
     assert.notEqual(own.EnUs[key], own.ZhCn[key], `${key} in English`);
+  }
+});
+
+test("a question asked in 局部研究 does not send the user to 仅导出原题面, which only 死活围墙's bar has", () => {
+  for (const [frame, study] of [
+    ["tsumegoDiscardOnLeave", "tsumegoDiscardOnLeaveInStudy"],
+    ["tsumegoDiscardOnCapture", "tsumegoDiscardOnCaptureInStudy"],
+    ["tsumegoDiscardOnPicture", "tsumegoDiscardOnPictureInStudy"],
+  ]) {
+    for (const language of LANGUAGES) {
+      const exportProblem = productIn(language, "tsumegoExportProblem");
+      assert.ok(productIn(language, frame).includes(exportProblem), `${frame} in ${language}`);
+      const text = productIn(language, study);
+      assert.ok(text !== study && !text.includes(exportProblem), `${study} in ${language}`);
+    }
   }
 });
 

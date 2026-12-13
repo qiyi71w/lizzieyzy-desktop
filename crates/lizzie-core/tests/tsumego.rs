@@ -948,6 +948,25 @@ fn hiding_the_main_window_follows_the_pictures_taken_until_chosen_and_the_choice
     assert!(!wb.config().tsumego.hides_main_window(2));
 }
 
+#[test]
+fn sensitivity_tuned_in_the_calibration_is_kept_beside_values_from_before_the_ranges() {
+    // A settings file kept from before the ranges: a black share of 0 the 参数设置 would refuse.
+    let tmp = tempfile::tempdir().unwrap();
+    let config = Storage::in_dirs(&tmp.path().join("config"), &tmp.path().join("data")).config_file;
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(&config, r#"{"tsumego": {"capture": {"blackPercent": 0}}}"#).unwrap();
+    let mut wb = opened(tmp.path(), "(;SZ[19])");
+    assert_eq!(wb.config().tsumego.capture.black_percent, 0);
+
+    assert!(wb.set_capture_sensitivity(70).unwrap());
+    assert!(!wb.set_capture_sensitivity(70).unwrap(), "the same sensitivity changes nothing");
+    assert!(wb.set_capture_sensitivity(101).is_err(), "sensitivity keeps its own range");
+    // Kept for the next picture, after a restart, with the old value left as it was.
+    let wb = opened(tmp.path(), "(;SZ[19])");
+    let capture = wb.config().tsumego.capture;
+    assert_eq!((capture.sensitivity, capture.black_percent), (70, 0));
+}
+
 // ---------------------------------------------------------------------------- workbench
 
 struct NoEngines;
@@ -1120,7 +1139,7 @@ fn a_capture_wider_than_the_board_opens_a_square_board_of_its_width() {
 /// Sends a capture, agreeing to drop the unsaved 原题面 of the capture before when asked.
 fn capture_discarding(wb: &mut Workbench, mut command: TsumegoCommand) -> CommandResult {
     match wb.tsumego(command.clone()).unwrap() {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => {
             if let TsumegoCommand::EnterCaptured { discard, .. } = &mut command {
                 *discard = Some(problem);
             }

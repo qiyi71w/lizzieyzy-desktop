@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CalibrationGrid, TsumegoSessionView } from "../src/contract/generated.ts";
-import { productIn } from "../src/i18n/index.ts";
+import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
 import {
   backCalibration,
@@ -215,12 +215,30 @@ test("the bar floating over a screen capture moves away from the pointer and the
   assert.equal(dockEdge("top", zones, null, { x: 100, y: 0, w: 400, h: 400 }), "top", "a grid beside it");
 });
 
+test("抓取死活题 参数设置's labels give the range each value is checked against, in every language", () => {
+  const labels: [CaptureField, string][] = [
+    ["blackOffset", "CaptureTsumeGoSettings.lblBlackOffset"],
+    ["whiteOffset", "CaptureTsumeGoSettings.lblWhiteOffset"],
+    ["blackPercent", "CaptureTsumeGoSettings.lblBlackPercent"],
+    ["whitePercent", "CaptureTsumeGoSettings.lblWhitePercent"],
+    ["grayOffset", "CaptureTsumeGoSettings.lblGrayOffset"],
+  ];
+  for (const [field, key] of labels) {
+    const { min, max } = CAPTURE_FIELDS.find((f) => f.field === field)!;
+    for (const language of LANGUAGES) {
+      const range = tIn(language, key).match(/\((\d+)\s*-\s*(\d+)\)/);
+      assert.deepEqual([Number(range?.[1]), Number(range?.[2])], [min, max], `${key} in ${language}`);
+    }
+  }
+});
+
 const PRODUCT_KEYS = [
   "calibTitle", "calibSummary", "calibSensitivity", "calibSensitivityTip", "calibRestart", "calibDone",
   "calibStepCorner", "calibStepDiagonal", "calibStepExtent", "calibAdjustFound", "calibAdjust", "calibKeysFirst", "calibKeys",
   "tsumegoPictureEmpty", "tsumegoPictureUnsupported", "tsumegoPictureTooLarge", "tsumegoPictureTooManyPixels",
   "tsumegoPictureCorrupt", "tsumegoPictureNoClipboard", "tsumegoClipboardUnreadable", "tsumegoPictureFailed", "tsumegoDiscardOnPicture",
-  "tsumegoDiscardAndImport", "captureRange", "captureRestoreDefaults", "captureHideMain", "captureHideMainTip",
+  "tsumegoDiscardOnPictureInStudy", "tsumegoDiscardAndImport", "captureRange", "captureRestoreDefaults", "captureHideMain",
+  "captureHideMainTip",
 ];
 
 test("every word of the problem pictures is written in all six languages, with the same placeholders", () => {

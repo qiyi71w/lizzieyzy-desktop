@@ -170,7 +170,7 @@ export async function startTsumegoAnalysis(): Promise<void> {
 
 async function backToRecord(): Promise<void> {
   const r = await send({ op: "Exit", discard: null });
-  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("back"))) await send({ op: "Exit", discard: r.problem });
+  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("back", r.mode))) await send({ op: "Exit", discard: r.problem });
 }
 
 async function exportProblem(): Promise<void> {
@@ -187,7 +187,7 @@ export async function switchTsumegoMode(mode: TsumegoMode): Promise<void> {
   if (state.view?.tsumego?.mode === mode) return;
   ui.note = null;
   let r = await send({ op: "SwitchMode", mode, discard: null });
-  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("study"))) r = await send({ op: "SwitchMode", mode, discard: r.problem });
+  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("study", r.mode))) r = await send({ op: "SwitchMode", mode, discard: r.problem });
   if (r?.type === "TsumegoStudyNeedsRegion") ui.note = { key: "tsumegoStudyNeedsRegion", args: [] };
   repaint();
 }

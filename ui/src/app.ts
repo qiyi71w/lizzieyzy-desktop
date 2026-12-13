@@ -203,6 +203,8 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "LizzieFrame.setupModeRequiresRootOnly": t("LizzieFrame.setupModeRequiresRootOnly"),
           "EngineManager.setupModeActive": t("EngineManager.setupModeActive"),
           "SpinAndMirror.noneSquareError": t("SpinAndMirror.noneSquareError"),
+          // What 死活分析 refuses while it runs (返回原谱 or 保留到主棋盘 first).
+          "product.tsumegoActionUnavailable": product("tsumegoActionUnavailable"),
           // 局部研究's 平衡贴目 without an engine that gives a score lead.
           "product.tsumegoBalanceNoEngine": product("tsumegoBalanceNoEngine"),
           "product.tsumegoBalanceNotKataGo": product("tsumegoBalanceNotKataGo"),
