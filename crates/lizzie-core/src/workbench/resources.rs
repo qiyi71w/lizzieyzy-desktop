@@ -1499,20 +1499,61 @@ fn safe_detail(text: &str, store: &r::ResourceStore) -> String {
         .collect()
 }
 fn fetch_text(fetch: &dyn r::Fetch, url: &str) -> r::ResourceResult<String> {
+    let clock = r::MonotonicClock::new();
+    let cancel = AtomicBool::new(false);
+    fetch_text_bounded(fetch, &clock, url, &cancel, r::STALL_TIMEOUT)
+}
+
+fn fetch_text_bounded(
+    fetch: &dyn r::Fetch,
+    clock: &dyn r::ProbeClock,
+    url: &str,
+    cancel: &AtomicBool,
+    stall_timeout: std::time::Duration,
+) -> r::ResourceResult<String> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(r::ResourceError::Cancelled);
+    }
     let mut response = fetch.get(url, None)?;
     if response.status != 200 {
         return Err(r::ResourceError::Http(response.status));
     }
-    let mut body = String::new();
-    response
-        .body
-        .by_ref()
-        .take(4 * 1024 * 1024 + 1)
-        .read_to_string(&mut body)?;
-    if body.len() > 4 * 1024 * 1024 {
-        return Err(r::ResourceError::Invalid("Remote metadata too large".into()));
+    const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 16 * 1024];
+    let mut last_data = clock.now();
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err(r::ResourceError::Cancelled);
+        }
+        match response.body.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if raw.len().saturating_add(n) > MAX_METADATA_BYTES {
+                    return Err(r::ResourceError::Invalid("Remote metadata too large".into()));
+                }
+                raw.extend_from_slice(&buf[..n]);
+                last_data = clock.now();
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if cancel.load(Ordering::Acquire) {
+                    return Err(r::ResourceError::Cancelled);
+                }
+                if clock.now().saturating_sub(last_data) >= stall_timeout {
+                    return Err(r::ResourceError::TimedOut(
+                        "Timed out reading remote metadata".into(),
+                    ));
+                }
+            }
+            Err(e) => {
+                if cancel.load(Ordering::Acquire) {
+                    return Err(r::ResourceError::Cancelled);
+                }
+                return Err(r::ResourceError::Interrupted(e.to_string()));
+            }
+        }
     }
-    Ok(body)
+    String::from_utf8(raw).map_err(|_| r::ResourceError::Invalid("Remote metadata is not valid UTF-8".into()))
 }
 /// Loads the official network list: katagotraining's networks table in its order, with the
 /// strongest network's digest and size from its API (Java `fetchOfficialWeights`). The table must
@@ -1789,8 +1830,20 @@ fn run_job(
                     human_sl_model = Some(result?.path.to_string_lossy().into_owned());
                 }
                 ResourceItem::NvidiaRuntime { backend, .. } => {
-                    let cuda = fetch_text(&manifest_fetch, r::CUDA_MANIFEST_URL)?;
-                    let cudnn = fetch_text(&manifest_fetch, r::CUDNN_MANIFEST_URL)?;
+                    let cuda = fetch_text_bounded(
+                        &manifest_fetch,
+                        clock,
+                        r::CUDA_MANIFEST_URL,
+                        &job.cancel,
+                        policy.stall_timeout,
+                    )?;
+                    let cudnn = fetch_text_bounded(
+                        &manifest_fetch,
+                        clock,
+                        r::CUDNN_MANIFEST_URL,
+                        &job.cancel,
+                        policy.stall_timeout,
+                    )?;
                     let packages = r::nvidia_runtime_packages(&cuda, &cudnn, backend)?;
                     let mut archives = Vec::new();
                     for p in packages {

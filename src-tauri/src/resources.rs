@@ -201,6 +201,9 @@ pub struct CancelHttpFetch {
     /// [`r::download_adaptive`] can track slow/no-data windows without a total-request timeout
     /// cutting off large legitimate downloads.
     chunk_poll: Option<Duration>,
+    /// Upper bound on waiting for HTTP response headers (`request.send()`) when no global
+    /// total-request `.timeout(...)` is set on the client.
+    header_timeout: Option<Duration>,
 }
 impl CancelHttpFetch {
     pub fn new(settings: &NetworkSettings, cancel: Arc<AtomicBool>) -> r::ResourceResult<Self> {
@@ -218,33 +221,37 @@ impl CancelHttpFetch {
         roots: Vec<reqwest::Certificate>,
         cancel: Arc<AtomicBool>,
     ) -> r::ResourceResult<Self> {
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .map_err(|e| r::ResourceError::Invalid(e.to_string()))?;
-        let mut b = reqwest::Client::builder()
-            .user_agent(concat!("LizzieYzy-Next/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(timeout.min(Duration::from_secs(10)))
-            .timeout(timeout)
-            .redirect(redirect_policy());
-        for root in roots {
-            b = b.add_root_certificate(root);
-        }
-        let b = with_proxy_async(b, settings).map_err(r::ResourceError::InvalidProxy)?;
-        let client = {
-            let _guard = rt.enter();
-            b.build().map_err(http_error)?
-        };
-        Ok(Self {
-            client,
+        Self::build_inner(
+            settings,
+            timeout.min(Duration::from_secs(10)),
+            Some(timeout),
+            None,
+            None,
+            roots,
             cancel,
-            rt: Arc::new(rt),
-            chunk_poll: None,
-        })
+        )
     }
     pub(crate) fn build_adaptive(
         settings: &NetworkSettings,
+        roots: Vec<reqwest::Certificate>,
+        cancel: Arc<AtomicBool>,
+    ) -> r::ResourceResult<Self> {
+        Self::build_inner(
+            settings,
+            Duration::from_secs(15),
+            None,
+            Some(Duration::from_millis(200)),
+            Some(stall_timeout()),
+            roots,
+            cancel,
+        )
+    }
+    fn build_inner(
+        settings: &NetworkSettings,
+        connect_timeout: Duration,
+        total_timeout: Option<Duration>,
+        chunk_poll: Option<Duration>,
+        header_timeout: Option<Duration>,
         roots: Vec<reqwest::Certificate>,
         cancel: Arc<AtomicBool>,
     ) -> r::ResourceResult<Self> {
@@ -255,8 +262,11 @@ impl CancelHttpFetch {
             .map_err(|e| r::ResourceError::Invalid(e.to_string()))?;
         let mut b = reqwest::Client::builder()
             .user_agent(concat!("LizzieYzy-Next/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(15))
+            .connect_timeout(connect_timeout)
             .redirect(redirect_policy());
+        if let Some(timeout) = total_timeout {
+            b = b.timeout(timeout);
+        }
         for root in roots {
             b = b.add_root_certificate(root);
         }
@@ -269,7 +279,8 @@ impl CancelHttpFetch {
             client,
             cancel,
             rt: Arc::new(rt),
-            chunk_poll: Some(Duration::from_millis(200)),
+            chunk_poll,
+            header_timeout,
         })
     }
     fn fetch_range_cancellable(
@@ -291,10 +302,21 @@ impl CancelHttpFetch {
             request = request.header(reqwest::header::RANGE, header);
         }
         let result = self.rt.block_on(async {
+            let send_fut = async {
+                match self.header_timeout {
+                    Some(limit) => match tokio::time::timeout(limit, request.send()).await {
+                        Ok(res) => res.map_err(http_error),
+                        Err(_) => Err(r::ResourceError::TimedOut(
+                            "Timed out waiting for response headers".into(),
+                        )),
+                    },
+                    None => request.send().await.map_err(http_error),
+                }
+            };
             tokio::select! {
                 biased;
                 _ = wait_either_cancelled(&self.cancel, req_cancel.as_deref()) => Err(r::ResourceError::Cancelled),
-                res = request.send() => res.map_err(http_error),
+                res = send_fut => res,
             }
         })?;
         let status = result.status().as_u16();
@@ -2069,6 +2091,190 @@ mod tests {
             .unwrap_err();
             assert!(matches!(err, r::ResourceError::Unreachable(_)), "{err:?}");
             assert_eq!(good_fallback.requests().len(), before, "unreachable manual proxy must never fall back to direct");
+        }
+
+        #[test]
+        fn repro_r06_1_silent_probe_header_times_out_within_probe_timeout() {
+            let data = package();
+            let server = Server::start(vec![
+                ("/silent", Answer::Silent),
+                ("/good", Answer::File(data.clone())),
+                ("/stalled", Answer::StallAfter(data.clone(), 64 * 1024)),
+                ("/fail", Answer::Status(502)),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = client(&NetworkSettings::default(), vec![authority()], cancel.clone());
+            let policy = short_policy(); // probe_timeout = 400ms
+
+            // (a) Multi-official parallel_probe with [Silent, Good] must finish quickly via Good, not hang!
+            let dir_a = tempfile::tempdir().unwrap();
+            let urls_a = vec![server.url("/silent"), server.url("/good")];
+            let plan_a = r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: urls_a[0].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                        tier: r::CandidateTier::Official,
+                    },
+                    r::DownloadCandidate {
+                        url: urls_a[1].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::OfficialMirror,
+                            label: "R2".into(),
+                            destination: "r2.test".into(),
+                        },
+                        tier: r::CandidateTier::Official,
+                    },
+                ],
+                adaptive: true,
+            };
+            let t0 = Instant::now();
+            let done_a = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir_a.path(),
+                &spec_for(urls_a, &data),
+                &plan_a,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .expect("parallel_probe must time out Silent candidate and download from Good");
+            assert_eq!(std::fs::read(&done_a.path).unwrap(), *data);
+            assert!(
+                t0.elapsed() < Duration::from_secs(3),
+                "parallel_probe hung on Silent candidate: {:?}",
+                t0.elapsed()
+            );
+
+            // (b) Background ProbeWave during stalled primary with [Good, Silent] third-party sites
+            //     must time out Silent and switch to Good quickly!
+            let dir_b = tempfile::tempdir().unwrap();
+            let urls_b = vec![server.url("/stalled"), server.url("/good"), server.url("/silent")];
+            let plan_b = r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: urls_b[0].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                        tier: r::CandidateTier::Official,
+                    },
+                    r::DownloadCandidate {
+                        url: urls_b[1].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "alpha".into() },
+                            label: "alpha".into(),
+                            destination: "alpha.test".into(),
+                        },
+                        tier: r::CandidateTier::ThirdParty,
+                    },
+                    r::DownloadCandidate {
+                        url: urls_b[2].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "beta".into() },
+                            label: "beta".into(),
+                            destination: "beta.test".into(),
+                        },
+                        tier: r::CandidateTier::ThirdParty,
+                    },
+                ],
+                adaptive: true,
+            };
+            let t1 = Instant::now();
+            let done_b = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir_b.path(),
+                &spec_for(urls_b, &data),
+                &plan_b,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .expect("background ProbeWave must time out Silent sibling and switch to Good");
+            assert_eq!(std::fs::read(&done_b.path).unwrap(), *data);
+            assert!(
+                t1.elapsed() < Duration::from_secs(3),
+                "background ProbeWave hung on Silent sibling: {:?}",
+                t1.elapsed()
+            );
+
+            // (c) [Failed, Silent] terminates boundedly within probe_timeout instead of hanging!
+            let dir_c = tempfile::tempdir().unwrap();
+            let urls_c = vec![server.url("/fail"), server.url("/silent")];
+            let plan_c = r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: urls_c[0].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                        tier: r::CandidateTier::Official,
+                    },
+                    r::DownloadCandidate {
+                        url: urls_c[1].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "beta".into() },
+                            label: "beta".into(),
+                            destination: "beta.test".into(),
+                        },
+                        tier: r::CandidateTier::ThirdParty,
+                    },
+                ],
+                adaptive: true,
+            };
+            let t2 = Instant::now();
+            let err_c = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir_c.path(),
+                &spec_for(urls_c, &data),
+                &plan_c,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap_err();
+            assert!(
+                t2.elapsed() < Duration::from_secs(3),
+                "exhausted [Failed, Silent] hung instead of timing out boundedly: {:?} ({err_c:?})",
+                t2.elapsed()
+            );
+
+            // (d) Direct Fetch::get (used by fetch_text / NVIDIA manifests) against a Silent server
+            //     enforces header_timeout and returns TimedOut instead of hanging indefinitely.
+            let header_bounded = CancelHttpFetch::build_inner(
+                &NetworkSettings::default(),
+                Duration::from_secs(5),
+                None,
+                Some(Duration::from_millis(50)),
+                Some(Duration::from_millis(300)),
+                vec![authority()],
+                cancel.clone(),
+            )
+            .unwrap();
+            let t3 = Instant::now();
+            let err_d = r::Fetch::get(&header_bounded, &server.url("/silent"), None)
+                .err()
+                .expect("silent header must time out");
+            assert!(matches!(err_d, r::ResourceError::TimedOut(_)), "{err_d:?}");
+            assert!(
+                t3.elapsed() < Duration::from_secs(2),
+                "direct get hung on Silent headers: {:?}",
+                t3.elapsed()
+            );
         }
     }
 }

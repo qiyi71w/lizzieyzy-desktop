@@ -1425,3 +1425,274 @@ fn download_plan_enforces_mode_limits_for_github_and_non_github_resources() {
         assert!(!p.adaptive);
     }
 }
+
+#[test]
+fn repro_r06_1_trickle_probe_enforces_probe_timeout() {
+    let clock = Arc::new(FakeClock::new());
+    let data = vec![0x5Au8; 512 * 1024];
+    let fetch = MockFetch::new(clock.clone(), move |_url, _range, clock, _| {
+        // Trickles 16 KiB every 1 s without ever returning WouldBlock: 256 KiB takes 16 s > 10 s timeout.
+        let mut steps = Vec::new();
+        for _ in 0..16 {
+            steps.push(BodyStep::Data {
+                delay: Duration::from_secs(1),
+                bytes: 16 * 1024,
+            });
+        }
+        let (body, _) = ScriptedBody::scripted(data.clone(), steps, clock.clone());
+        Ok(FetchResponse {
+            status: 206,
+            total_length: Some(10 * 1024 * 1024),
+            content_type: Some("application/octet-stream".into()),
+            content_range: Some(ContentRange {
+                start: 0,
+                end: 262_143,
+                total: 10 * 1024 * 1024,
+            }),
+            body: Box::new(body),
+        })
+    });
+    let target = r::ProbeTarget {
+        url: "https://alpha.test/trickle".into(),
+        file_name: "trickle.zip".into(),
+        expected_size: Some(10 * 1024 * 1024),
+        expected_magic: None,
+    };
+    let cancel = AtomicBool::new(false);
+    let err = r::probe_url(
+        &fetch,
+        clock.as_ref(),
+        "https://alpha.test/trickle",
+        &target,
+        0,
+        256 * 1024,
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::TimedOut, .. }),
+        "expected TimedOut, got {err:?}"
+    );
+    assert!(clock.now() <= Duration::from_secs(11), "probe must stop at 10s, got {:?}", clock.now());
+}
+
+#[test]
+fn repro_r06_2_nvidia_manifest_fetch_tolerates_wouldblock() {
+    let clock = Arc::new(FakeClock::new());
+    let cuda_json = br#"{"cuda_cudart":{"windows-x86_64":{"relative_path":"cuda_cudart.zip","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size":"10"}}}"#.to_vec();
+    let cudnn_json = br#"{"cudnn":{"windows-x86_64":{"relative_path":"cudnn.zip","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size":"10"}}}"#.to_vec();
+    let fetch = MockFetch::new(clock.clone(), move |url, _range, clock, _| {
+        let raw = if url == r::CUDA_MANIFEST_URL {
+            cuda_json.clone()
+        } else if url == r::CUDNN_MANIFEST_URL {
+            cudnn_json.clone()
+        } else {
+            return Err(ResourceError::Http(404));
+        };
+        let half = raw.len() / 2;
+        let rest = raw.len() - half;
+        let (body, _) = ScriptedBody::scripted(
+            raw.clone(),
+            vec![
+                BodyStep::Data {
+                    delay: Duration::from_millis(10),
+                    bytes: half,
+                },
+                BodyStep::Silent {
+                    delay: Duration::from_millis(200),
+                },
+                BodyStep::Data {
+                    delay: Duration::from_millis(50),
+                    bytes: rest,
+                },
+            ],
+            clock.clone(),
+        );
+        Ok(FetchResponse {
+            status: 200,
+            total_length: Some(raw.len() as u64),
+            content_type: Some("application/json".into()),
+            content_range: None,
+            body: Box::new(body),
+        })
+    });
+
+    let dir = TempDir::new().unwrap();
+    let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+    let mut wb = Workbench::new(storage, None, Box::new(NoLaunch), vec![dir.path().into()]);
+    let inspect = wb
+        .begin_resource_task(ResourceCommand::Inspect { refresh: false })
+        .unwrap();
+    assert!(wb.complete_resource_task(
+        inspect.id,
+        Ok(lizzie_core::workbench::ResourceCompletion {
+            machine: Some(r::MachineFacts {
+                os: "windows".into(),
+                arch: "x86_64".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    ));
+    let job = wb
+        .begin_resource_task(ResourceCommand::Download {
+            item: ResourceItem::NvidiaRuntime {
+                backend: "cuda".into(),
+                confirmed: true,
+            },
+        })
+        .unwrap();
+
+    let run = run_resource_job_adaptive(
+        &job,
+        &fetch,
+        clock.as_ref(),
+        &fast_policy(),
+        &FakeProbe,
+        |_, _| {},
+    );
+    let err_msg = match &run.result {
+        Err(e) => e.to_string(),
+        Ok(_) => String::new(),
+    };
+    assert!(
+        !err_msg.contains("simulated stall") && !err_msg.contains("WouldBlock") && !err_msg.contains("would block"),
+        "manifest fetch failed on WouldBlock: {err_msg}"
+    );
+    assert!(wb.complete_resource_task(job.id, run));
+
+    // Also verify a stalled manifest body exceeding stall_timeout aborts with TimedOut (not infinite loop).
+    let stall_clock = Arc::new(FakeClock::new());
+    let stall_fetch = MockFetch::new(stall_clock.clone(), move |_url, _range, clock, _| {
+        let (body, _) = ScriptedBody::scripted(
+            b"{\"cuda_cudart\":".to_vec(),
+            vec![
+                BodyStep::Data {
+                    delay: Duration::from_millis(10),
+                    bytes: 4,
+                },
+                BodyStep::Silent {
+                    delay: Duration::from_secs(31),
+                },
+            ],
+            clock.clone(),
+        );
+        Ok(FetchResponse {
+            status: 200,
+            total_length: None,
+            content_type: Some("application/json".into()),
+            content_range: None,
+            body: Box::new(body),
+        })
+    });
+    let job2 = wb
+        .begin_resource_task(ResourceCommand::Download {
+            item: ResourceItem::NvidiaRuntime {
+                backend: "cuda".into(),
+                confirmed: true,
+            },
+        })
+        .unwrap();
+    let run2 = run_resource_job_adaptive(
+        &job2,
+        &stall_fetch,
+        stall_clock.as_ref(),
+        &fast_policy(),
+        &FakeProbe,
+        |_, _| {},
+    );
+    assert!(
+        matches!(run2.result, Err(ResourceError::TimedOut(_))),
+        "stalled manifest body must time out cleanly, got {:?}",
+        run2.result.as_ref().err()
+    );
+}
+
+#[test]
+fn repro_r06_3_oversized_chunked_response_capped_and_fails_over() {
+    struct CountingOversizedFetch {
+        good: Vec<u8>,
+        bad_read: Arc<AtomicU64>,
+    }
+    struct CountingBody {
+        remaining: usize,
+        counter: Arc<AtomicU64>,
+    }
+    impl Read for CountingBody {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.remaining == 0 {
+                return Ok(0);
+            }
+            let n = buf.len().min(self.remaining);
+            buf[..n].fill(0xAB);
+            self.remaining -= n;
+            self.counter.fetch_add(n as u64, Ordering::Relaxed);
+            Ok(n)
+        }
+    }
+    impl Fetch for CountingOversizedFetch {
+        fn get(&self, url: &str, _start: Option<u64>) -> RResult<FetchResponse> {
+            if url.contains("bad-chunked") {
+                Ok(FetchResponse {
+                    status: 200,
+                    total_length: None, // simulates Transfer-Encoding: chunked
+                    content_type: Some("application/octet-stream".into()),
+                    content_range: None,
+                    body: Box::new(CountingBody {
+                        remaining: 2_000_000,
+                        counter: self.bad_read.clone(),
+                    }),
+                })
+            } else {
+                Ok(FetchResponse {
+                    status: 200,
+                    total_length: Some(self.good.len() as u64),
+                    content_type: Some("application/octet-stream".into()),
+                    content_range: None,
+                    body: Box::new(io::Cursor::new(self.good.clone())),
+                })
+            }
+        }
+    }
+
+    let good = payload(100_000);
+    let bad_read = Arc::new(AtomicU64::new(0));
+    let fetch = CountingOversizedFetch {
+        good: good.clone(),
+        bad_read: bad_read.clone(),
+    };
+    let clock = FakeClock::new();
+    let dir = TempDir::new().unwrap();
+    let urls = vec![
+        "https://bad-chunked.test/file.bin".into(),
+        "https://good.test/file.bin".into(),
+    ];
+    let spec = DownloadSpec {
+        urls: urls.clone(),
+        file_name: "pkg.bin".into(),
+        size: Some(good.len() as u64),
+        sha256: Some(sha256_hex(&good)),
+    };
+    let plan = DownloadPlan::from_urls(&urls, false);
+    let cancel = AtomicBool::new(false);
+
+    let done = r::download_adaptive(
+        &fetch,
+        &clock,
+        dir.path(),
+        &spec,
+        &plan,
+        &fast_policy(),
+        &cancel,
+        |_| {},
+        |_| {},
+    )
+    .expect("oversized chunked source must fail over to good source");
+    assert_eq!(fs::read(&done.path).unwrap(), good);
+    assert!(!dir.path().join("pkg.bin.part").exists());
+    let read_from_bad = bad_read.load(Ordering::Relaxed);
+    assert!(
+        read_from_bad <= 100_000 + 64 * 1024,
+        "oversized chunked source must be cut off near spec.size (100_000), read {read_from_bad} bytes"
+    );
+}

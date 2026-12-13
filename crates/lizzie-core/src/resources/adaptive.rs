@@ -364,6 +364,8 @@ struct ProbeWave {
     cancel: Arc<AtomicBool>,
     pending: usize,
     best: Option<(usize, ProbeSample)>,
+    started_at: Duration,
+    timed_out: bool,
 }
 
 /// Rolling transfer throughput and stall tracker driven purely by [`ProbeClock`].
@@ -871,6 +873,10 @@ fn parallel_probe(
     let mut results = Vec::new();
     let mut fatal: Option<ResourceError> = None;
 
+    let wave_start = clock.now();
+    let mut timed_out = false;
+    let mut received = 0usize;
+
     std::thread::scope(|scope| {
         for &idx in indices {
             let tx = tx.clone();
@@ -893,28 +899,61 @@ fn parallel_probe(
         }
         drop(tx);
 
-        for (idx, res) in rx {
-            if cancel.load(Ordering::Acquire) {
-                wave_cancel.store(true, Ordering::Release);
-                fatal = Some(ResourceError::Cancelled);
-                continue;
+        while received < indices.len() {
+            match rx.recv_timeout(policy.poll_interval) {
+                Ok((idx, res)) => {
+                    received += 1;
+                    if cancel.load(Ordering::Acquire) {
+                        wave_cancel.store(true, Ordering::Release);
+                        fatal = Some(ResourceError::Cancelled);
+                        continue;
+                    }
+                    if matches!(
+                        res,
+                        Err(ProbeOutcomeError::Failed {
+                            failure: SpeedTestFailure::InvalidProxy,
+                            ..
+                        })
+                    ) {
+                        wave_cancel.store(true, Ordering::Release);
+                    } else if matches!(res, Err(ProbeOutcomeError::Cancelled)) && !timed_out {
+                        wave_cancel.store(true, Ordering::Release);
+                    }
+                    raw[idx] = Some(res);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if cancel.load(Ordering::Acquire) {
+                        wave_cancel.store(true, Ordering::Release);
+                        fatal = Some(ResourceError::Cancelled);
+                    } else if !timed_out && clock.now().saturating_sub(wave_start) >= policy.probe_timeout {
+                        timed_out = true;
+                        wave_cancel.store(true, Ordering::Release);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
-            if matches!(
-                res,
-                Err(ProbeOutcomeError::Failed {
-                    failure: SpeedTestFailure::InvalidProxy,
-                    ..
-                }) | Err(ProbeOutcomeError::Cancelled)
-            ) {
-                wave_cancel.store(true, Ordering::Release);
-            }
-            raw[idx] = Some(res);
         }
     });
 
     // Process outcomes in deterministic candidate order so logs and `last_failure` never depend on thread scheduling.
     for &idx in indices {
-        let Some(res) = raw[idx].take() else { continue };
+        let res = match raw[idx].take() {
+            Some(r) => r,
+            None if timed_out && !cancel.load(Ordering::Acquire) => Err(ProbeOutcomeError::Failed {
+                failure: SpeedTestFailure::TimedOut,
+                detail: "Probe timed out".into(),
+            }),
+            None => continue,
+        };
+        let res = match res {
+            Err(ProbeOutcomeError::Cancelled) if timed_out && !cancel.load(Ordering::Acquire) => {
+                Err(ProbeOutcomeError::Failed {
+                    failure: SpeedTestFailure::TimedOut,
+                    detail: "Probe timed out".into(),
+                })
+            }
+            other => other,
+        };
         let cand = &plan.candidates[idx];
         match res {
             Ok(sample) => {
@@ -1234,6 +1273,8 @@ fn run_attempt(
                     cancel: wc,
                     pending,
                     best: None,
+                    started_at: clock.now(),
+                    timed_out: false,
                 });
                 true
             };
@@ -1271,6 +1312,8 @@ fn run_attempt(
                     plan,
                     states,
                     cancel,
+                    clock.now(),
+                    policy.probe_timeout,
                     None, // still connecting (0 bytes)
                     true, // no progress yet: any valid probed candidate wins
                     on_event,
@@ -1429,7 +1472,8 @@ fn run_attempt(
                     cancel_wave(&mut active_wave, probe_gen);
                     return Ok(AttemptOutcome::Fatal(ResourceError::Cancelled));
                 }
-                let stalled = tracker.no_data_elapsed(clock.now()) >= policy.no_data_switch_timeout;
+                let now = clock.now();
+                let stalled = tracker.no_data_elapsed(now) >= policy.no_data_switch_timeout;
                 if let Some(decision) = drain_probes(
                     &probe_rx,
                     &mut active_wave,
@@ -1437,6 +1481,8 @@ fn run_attempt(
                     plan,
                     states,
                     cancel,
+                    now,
+                    policy.probe_timeout,
                     None,
                     true, // still 0 payload bytes in this attempt
                     on_event,
@@ -1556,6 +1602,30 @@ fn run_attempt(
                 }
             }
 
+            let max_bytes = match (total, response.content_range) {
+                (Some(t), Some(cr)) => Some(t.min(cr.end.saturating_add(1))),
+                (Some(t), None) => Some(t),
+                (None, Some(cr)) => Some(cr.end.saturating_add(1)),
+                (None, None) => None,
+            };
+            if first_n > 0 {
+                let base_offset = if resumed { offset } else { 0 };
+                if let Some(limit) = max_bytes {
+                    let next_total = base_offset.saturating_add(first_n as u64);
+                    if next_total > limit {
+                        drop(response);
+                        if resumed {
+                            let _ = fs::remove_file(part);
+                        }
+                        cancel_wave(&mut active_wave, probe_gen);
+                        return Ok(AttemptOutcome::Failed(ResourceError::Integrity {
+                            expected: limit.to_string(),
+                            actual: next_total.to_string(),
+                        }));
+                    }
+                }
+            }
+
             // Single writer: open `.part` only on the coordinator thread.
             let mut output = match OpenOptions::new()
                 .write(true)
@@ -1625,6 +1695,8 @@ fn run_attempt(
                         plan,
                         states,
                         cancel,
+                        now,
+                        policy.probe_timeout,
                         current_bps,
                         stalled,
                         on_event,
@@ -1698,6 +1770,19 @@ fn run_attempt(
                                 drop(response);
                                 cancel_wave(&mut active_wave, probe_gen);
                                 return Ok(AttemptOutcome::Fatal(ResourceError::Cancelled));
+                            }
+                            if let Some(limit) = max_bytes {
+                                let next_total = bytes.saturating_add(n as u64);
+                                if next_total > limit {
+                                    drop(output);
+                                    drop(response);
+                                    let _ = fs::remove_file(part);
+                                    cancel_wave(&mut active_wave, probe_gen);
+                                    return Ok(AttemptOutcome::Failed(ResourceError::Integrity {
+                                        expected: limit.to_string(),
+                                        actual: next_total.to_string(),
+                                    }));
+                                }
                             }
                             if let Err(e) = output.write_all(&buffer[..n]) {
                                 cancel_wave(&mut active_wave, probe_gen);
@@ -1895,10 +1980,18 @@ fn drain_probes(
     plan: &DownloadPlan,
     states: &mut [CandidateState],
     cancel: &AtomicBool,
+    now: Duration,
+    probe_timeout: Duration,
     current_bps: Option<u64>,
     no_speed_margin_required: bool,
     on_event: &mut impl FnMut(DownloadEvent),
 ) -> Option<ProbeDecision> {
+    if let Some(wave) = wave_slot.as_mut() {
+        if !wave.timed_out && now.saturating_sub(wave.started_at) >= probe_timeout {
+            wave.timed_out = true;
+            wave.cancel.store(true, Ordering::Release);
+        }
+    }
     let mut wave_finished = false;
     while let Ok((gen, idx, res)) = rx.try_recv() {
         // Ignore stale results from earlier probe waves or after cancellation.
@@ -1928,7 +2021,23 @@ fn drain_probes(
                     wave.best = Some((idx, sample));
                 }
             }
-            Err(ProbeOutcomeError::Cancelled) => {}
+            Err(ProbeOutcomeError::Cancelled) => {
+                if wave.timed_out && !cancel.load(Ordering::Acquire) {
+                    let detail = "Probe timed out".to_string();
+                    on_event(DownloadEvent::ProbeFailed {
+                        source: cand.source.clone(),
+                        url: cand.url.clone(),
+                        failure: SpeedTestFailure::TimedOut,
+                        detail: detail.clone(),
+                    });
+                    states[idx] = CandidateState::Failed;
+                    on_event(DownloadEvent::SourceAttemptEnded {
+                        source: cand.source.clone(),
+                        url: cand.url.clone(),
+                        error: Some(probe_error_to_resource(SpeedTestFailure::TimedOut, detail).to_string()),
+                    });
+                }
+            }
             Err(ProbeOutcomeError::Failed { failure, detail }) => {
                 on_event(DownloadEvent::ProbeFailed {
                     source: cand.source.clone(),

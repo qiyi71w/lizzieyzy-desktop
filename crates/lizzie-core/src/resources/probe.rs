@@ -473,6 +473,14 @@ fn probe_url_inner(
                     }
                 }
                 bytes_read += n as u64;
+                let elapsed = clock.now().saturating_sub(t_start);
+                if (bytes_read < max_bytes && elapsed >= timeout) || elapsed > timeout {
+                    drop(response);
+                    return Err(ProbeOutcomeError::Failed {
+                        failure: SpeedTestFailure::TimedOut,
+                        detail: "Probe timed out reading data".into(),
+                    });
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if is_cancelled() {
