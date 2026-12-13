@@ -32,7 +32,7 @@ registerProduct({
     captureRange: "「{0}」须为 {1} 到 {2} 之间的整数。",
     captureRestoreDefaults: "恢复默认",
     captureHideMain: "抓取前隐藏主窗口",
-    captureHideMainTip: "抓完会自动恢复。只有一块屏幕时默认开启，有多块屏幕时默认关闭。",
+    captureHideMainTip: "抓完会自动恢复。只有一块屏幕或在 Wayland 下时默认开启，其他情况下有多块屏幕时默认关闭。",
   },
   ZhTw: {
     calibTitle: "標定棋盤",
@@ -61,7 +61,7 @@ registerProduct({
     captureRange: "「{0}」須為 {1} 到 {2} 之間的整數。",
     captureRestoreDefaults: "恢復預設",
     captureHideMain: "抓取前隱藏主視窗",
-    captureHideMainTip: "抓完會自動恢復。只有一個螢幕時預設開啟，有多個螢幕時預設關閉。",
+    captureHideMainTip: "抓完會自動恢復。只有一個螢幕或在 Wayland 下時預設開啟，其他情況下有多個螢幕時預設關閉。",
   },
   EnUs: {
     calibTitle: "Align board grid",
@@ -90,7 +90,7 @@ registerProduct({
     captureRange: "{0} must be a whole number from {1} to {2}.",
     captureRestoreDefaults: "Restore defaults",
     captureHideMain: "Hide the main window before capturing",
-    captureHideMainTip: "It comes back when the capture ends. On by default with one display, off with several.",
+    captureHideMainTip: "It comes back when the capture ends. On by default with one display or on Wayland, off with several displays elsewhere.",
   },
   JaJp: {
     calibTitle: "盤面の位置合わせ",
@@ -119,7 +119,7 @@ registerProduct({
     captureRange: "「{0}」は {1} から {2} までの整数で入力してください。",
     captureRestoreDefaults: "既定に戻す",
     captureHideMain: "キャプチャー前にメインウィンドウを隠す",
-    captureHideMainTip: "キャプチャーが終わると元に戻ります。ディスプレイが 1 台なら既定でオン、複数台ならオフです。",
+    captureHideMainTip: "キャプチャーが終わると元に戻ります。ディスプレイが 1 台のとき、または Wayland では既定でオン、それ以外で複数台ならオフです。",
   },
   KoKr: {
     calibTitle: "바둑판 격자 맞추기",
@@ -148,7 +148,7 @@ registerProduct({
     captureRange: "'{0}'은(는) {1}에서 {2} 사이의 정수여야 합니다.",
     captureRestoreDefaults: "기본값으로",
     captureHideMain: "캡처 전에 메인 창 숨기기",
-    captureHideMainTip: "캡처가 끝나면 다시 나타납니다. 디스플레이가 하나면 기본으로 켜지고, 여러 개면 꺼집니다.",
+    captureHideMainTip: "캡처가 끝나면 다시 나타납니다. 디스플레이가 하나이거나 Wayland에서는 기본으로 켜지고, 그 밖에 여러 개면 꺼집니다.",
   },
   ThTh: {
     calibTitle: "จัดตารางให้ตรงกระดาน",
@@ -177,6 +177,6 @@ registerProduct({
     captureRange: "\"{0}\" ต้องเป็นจำนวนเต็มตั้งแต่ {1} ถึง {2}",
     captureRestoreDefaults: "คืนค่าเริ่มต้น",
     captureHideMain: "ซ่อนหน้าต่างหลักก่อนจับภาพ",
-    captureHideMainTip: "จะกลับมาแสดงเมื่อจับภาพเสร็จ ค่าเริ่มต้นเปิดเมื่อมีหน้าจอเดียว และปิดเมื่อมีหลายหน้าจอ",
+    captureHideMainTip: "จะกลับมาแสดงเมื่อจับภาพเสร็จ ค่าเริ่มต้นเปิดเมื่อมีหน้าจอเดียวหรือใช้ Wayland และปิดเมื่อมีหลายหน้าจอในกรณีอื่น",
   },
 });
