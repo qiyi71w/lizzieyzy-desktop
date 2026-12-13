@@ -302,7 +302,7 @@ fn profile(l: &Luma, axis: Axis, span: (usize, usize), dark: bool) -> Vec<f64> {
     };
     let (from, to) = (span.0.min(across), span.1.min(across));
     let mut out = vec![0.0; length];
-    if to <= from || length <= 2 * WIDE {
+    if to <= from || length <= 2 * SIDE {
         return out;
     }
     let stride = ((to - from) / 700).max(1);
@@ -310,12 +310,19 @@ fn profile(l: &Luma, axis: Axis, span: (usize, usize), dark: bool) -> Vec<f64> {
         Axis::Rows => l.at(q, p),
         Axis::Columns => l.at(p, q),
     };
-    for (p, slot) in out.iter_mut().enumerate().take(length - WIDE).skip(WIDE) {
+    for (p, slot) in out.iter_mut().enumerate().take(length - SIDE).skip(SIDE) {
+        // Each offset where its samples lie in the picture: a line close to its border is still one.
+        let offsets: &[usize] = if p >= WIDE && p + WIDE < length {
+            &[SIDE, WIDE]
+        } else {
+            &[SIDE]
+        };
         let (mut sum, mut n) = (0.0f64, 0u32);
         for q in (from..to).step_by(stride) {
             let here = at(p, q);
-            let response = [SIDE, WIDE]
-                .map(|s| {
+            let response = offsets
+                .iter()
+                .map(|&s| {
                     let (a, b) = (at(p - s, q), at(p + s, q));
                     if dark {
                         a.min(b) - here
@@ -323,7 +330,6 @@ fn profile(l: &Luma, axis: Axis, span: (usize, usize), dark: bool) -> Vec<f64> {
                         here - a.max(b)
                     }
                 })
-                .into_iter()
                 .fold(0.0, f32::max);
             sum += f64::from(response);
             n += 1;

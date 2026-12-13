@@ -106,10 +106,11 @@ impl Canvas {
 
     /// Copies `picture` in with its upper-left corner at `(x, y)`, as a screen shows a window.
     fn blit(&mut self, picture: &Canvas, x: u32, y: u32) {
+        let row_bytes = (picture.w * 4) as usize;
         for row in 0..picture.h {
             let from = (row * picture.w * 4) as usize;
             let to = (((y + row) * self.w + x) * 4) as usize;
-            self.rgba[to..to + (picture.w * 4) as usize].copy_from_slice(&picture.rgba[from..from + (picture.w * 4) as usize]);
+            self.rgba[to..to + row_bytes].copy_from_slice(&picture.rgba[from..from + row_bytes]);
         }
     }
 
@@ -554,6 +555,20 @@ fn a_picture_on_a_darker_or_lighter_screen_is_found_within_its_own_border() {
             ..d
         };
         assert_found(&shown, &screen, 1);
+    }
+}
+
+#[test]
+fn a_board_cropped_to_its_edges_keeps_its_outer_lines() {
+    // A tall board cut out right at its edges: the outer lines two or three pixels from the
+    // picture's border are lines like the others, and the problem keeps every row and column.
+    for (style, margin) in [(WOOD, 2.0), (WOOD, 3.0), (WHITE_PAPER, 2.0), (WHITE_PAPER, 3.0)] {
+        let cell = 22.0;
+        let mut d = Drawing::new(style, grid(margin, margin, cell, 9, 13));
+        d.stones = vec![(1, 1, B), (2, 1, W), (4, 6, B), (7, 11, W), (3, 11, B)];
+        let size = |lines: u16| (margin * 2.0 + cell * f64::from(lines - 1)) as u32 + 1;
+        let canvas = d.draw(size(9), size(13));
+        assert_found(&d, &canvas, 1);
     }
 }
 
