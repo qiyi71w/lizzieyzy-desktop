@@ -718,9 +718,10 @@ impl Workbench {
 
     /// Puts back the rules context of a record coming back. Rules chosen since were sent to the
     /// engines: a fresh revision makes them confirm the record's rules again, and what waits on
-    /// them follows it. A record that declares no rules keeps the ones chosen (Java leaves the
-    /// engine's rules as they were last set); whether its stored analysis, made under the earlier
-    /// rules, no longer counts is returned for the caller to drop once the record is back.
+    /// them follows it. A record that sends the engines no rules (it declares none, or the user
+    /// chose to go on with the engines' rules) keeps the ones chosen, as Java leaves the engine's
+    /// rules as they were last set; whether its stored analysis, made under the earlier rules, no
+    /// longer counts is returned for the caller to drop once the record's stores are back.
     #[must_use]
     fn restore_rules_context(&mut self, rules: RulesContext) -> bool {
         let changed = self.rules_revision != rules.rules_revision;
@@ -740,7 +741,7 @@ impl Workbench {
         }
         self.awaits_engine_rules = rules.awaits_engine_rules;
         self.rules_prompt = rules.rules_prompt;
-        changed && matches!(self.session_rules, SessionRules::Unspecified)
+        changed && self.target_rules().is_none()
     }
 
     fn tsumego_enter(&mut self) -> Result<CommandResult, ApiError> {
@@ -1382,7 +1383,7 @@ impl Workbench {
         self.store = origin.store;
         self.secondary_store = origin.secondary_store;
         if analysis_stale {
-            self.clear_best_moves();
+            self.reset_analysis();
         }
         self.editing = origin.editing;
         self.scoring = origin.scoring;

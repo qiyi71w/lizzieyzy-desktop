@@ -736,8 +736,9 @@ available again.
     it load with `false`).
   - **Back to game record** restores the set-aside record with its cursor, komi and engine results.
     If the rules were changed during the session, a record that declares its rules sends them to
-    KataGo again. A record that declares none keeps the rules chosen, as the engine does, and drops
-    the engine results made under the earlier rules.
+    KataGo again. A record that declares none, or is analysed with **Use engine's rules**, keeps
+    the rules chosen, as the engine does, and drops the results of both engines made under the
+    earlier rules.
     **Keep on main board** makes the session's record a new unsaved record: the framed position
     with its trial variations in **Analyze**, the original problem alone in **Edit**; the record
     set aside stays reachable with undo. **Export original problem** saves only the original

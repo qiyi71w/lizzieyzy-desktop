@@ -3124,8 +3124,8 @@ fn rules_chosen_in_an_isolated_frame_stay_there_when_the_study_comes_back() {
             // made under them.
             assert_eq!(shown, Some(77));
             assert_eq!(h.world.rules(fg), study_rules, "{cmds:?}");
-            let rules_at = cmds.iter().rposition(|c| c.starts_with("kata-set-rules"));
-            let search_at = cmds.iter().rposition(|c| c.starts_with("kata-analyze"));
+            let rules_at = cmds.iter().position(|c| c.starts_with("kata-set-rules"));
+            let search_at = cmds.iter().position(|c| c.starts_with("kata-analyze"));
             assert!(rules_at.is_some() && rules_at < search_at, "{cmds:?}");
         } else {
             // Declaring none, it keeps the rules chosen, as the engine does, and nothing analysed
@@ -3315,4 +3315,82 @@ fn back_to_a_record_without_rules_lets_a_leela_second_engine_analyse_without_a_q
     assert!(sec_cmds.iter().any(|c| c.starts_with("lz-analyze")), "{sec_cmds:?}");
     assert!(!h.wb.record_text("test").contains("RU["));
     assert!(!h.wb.record_text("test").contains("C3"), "no stale result is saved");
+}
+
+/// Enters a frame of the corner, analyses it and changes KataGo's rules there, answering any
+/// question about them.
+fn frame_with_other_rules(h: &mut Harness, engines: &[InstanceId]) {
+    let fg = engines[0];
+    let before = h.world.rules(fg);
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
+    ));
+    assert!(matches!(
+        study_op(h, TsumegoCommand::StartAnalysis),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    engines.iter().for_each(|&id| drop(h.serve_gtp(id)));
+    assert!(matches!(
+        h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(),
+        CommandResult::RulesApplied { .. }
+    ));
+    engines.iter().for_each(|&id| drop(h.serve_gtp(id)));
+    if let Some(prompt) = h.wb.view(false).rules_prompt {
+        assert!(h.wb.answer_rules_prompt(prompt.prompt, true));
+    }
+    engines.iter().for_each(|&id| drop(h.serve_gtp(id)));
+    assert_ne!(h.world.rules(fg), before);
+}
+
+#[test]
+fn back_to_a_record_analysed_with_the_engines_rules_drops_what_they_made_before_the_change() {
+    // The record declares rules a Leela second engine cannot use; the user goes on with the
+    // engines' rules.
+    let mut h = Harness::new();
+    h.leela_secondary = true;
+    h.open_sgf("(;GM[1]SZ[19]KM[7.5]RU[chinese]AB[cc][dc][ec]AW[cd][dd][ed];B[pp])");
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    let prompt = h.wb.view(false).rules_prompt.expect("Leela cannot use the record's rules");
+    assert!(h.wb.answer_rules_prompt(prompt.prompt, true));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
+    assert_eq!(h.wb.view(false).analysis.map(|a| a.visits), Some(77));
+    frame_with_other_rules(&mut h, &[fg, sec]);
+    let chosen = h.world.rules(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    // Still with the engines' rules, now the ones chosen: nothing made under the earlier ones.
+    assert_eq!(h.wb.view(false).analysis.map(|a| a.visits), None);
+    let mut fg_cmds = h.serve_gtp(fg);
+    fg_cmds.extend(h.serve_gtp(fg));
+    h.serve_gtp(sec);
+    assert!(h.wb.view(false).rules_prompt.is_none(), "{fg_cmds:?}");
+    assert_eq!(h.world.rules(fg), chosen, "{fg_cmds:?}");
+    assert!(fg_cmds.iter().any(|c| c.starts_with("kata-analyze")), "{fg_cmds:?}");
+    assert!(!h.wb.record_text("test").contains("C3"), "no stale result is saved");
+}
+
+#[test]
+fn back_to_a_record_without_rules_out_of_double_engine_mode_drops_the_second_engines_results() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]KM[7.5]AB[cc][dc][ec]AW[cd][dd][ed];B[pp])");
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    h.feed(sec, &info_line("D10", 70, 0.6, 2.0));
+    assert_eq!(h.wb.view(false).secondary.unwrap().analysis.unwrap().visits, 70);
+    frame_with_other_rules(&mut h, &[fg, sec]);
+    // Out of 双引擎模式 the second engine's results are kept and saved, so they must go too.
+    h.wb.apply_layout(LayoutId::BuiltIn(Format::Default)).unwrap();
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    assert!(!h.wb.record_text("test").contains("LZ2["), "{}", h.wb.record_text("test"));
+    h.wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
+    assert!(h.wb.view(false).secondary.and_then(|s| s.analysis).is_none());
 }

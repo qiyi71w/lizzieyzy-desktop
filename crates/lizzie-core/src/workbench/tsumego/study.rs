@@ -721,7 +721,7 @@ impl Workbench {
             self.store = kept.store;
             self.secondary_store = kept.secondary_store;
             if analysis_stale {
-                self.clear_best_moves();
+                self.reset_analysis();
             }
             self.made = Some((prev, self.doc.id));
             self.tree_sent_for = None;
