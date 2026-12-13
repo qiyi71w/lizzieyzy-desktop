@@ -305,7 +305,9 @@ also differs from Java's.
 - The **Capture Tsumego** **Settings** (参数设置) labels for the black and white shares
   (`CaptureTsumeGoSettings.lblBlackPercent`, `lblWhitePercent`) in simplified and traditional
   Chinese gave `(0-100)`, while the values are checked from 1; they read `(1-100)`, as the
-  English, Japanese, Korean and Thai labels already do.
+  English, Japanese, Korean and Thai labels already do. The Korean labels called both minimum
+  shares a maximum (`최대 비율`) and read `최소 비율`; the Thai black label said the share of black
+  people (`ของคนดำ`) and reads `เปอร์เซ็นต์ต่ำสุดสีดำ`, as the white one does.
 - The **Contribute** (跑谱贡献) settings' simultaneous-games tip is two strings that the window
   joins on systems other than Windows (`ContributeSettings.gamesTip` and `gamesTip2`), and the
   English and Thai sentences ran together. English
