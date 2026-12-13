@@ -23,6 +23,7 @@ use crate::api::{
     TsumegoPreviewView, TsumegoProblemTag, TsumegoSessionView,
 };
 use crate::availability::Feature;
+use crate::engine::rules::KataRules;
 use crate::engine::runtime::InstanceId;
 use crate::formats::sgf_write;
 use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, Point, Stone, ROOT};
@@ -91,6 +92,9 @@ pub(super) struct RulesContext {
     awaits_engine_rules: Option<u64>,
     pending_prompt: Option<(u64, RulesKey)>,
     rules_prompt: Option<RulesPromptView>,
+    /// For a record that declares no rules: the rules the foreground engine had confirmed, which
+    /// its analysis was made with.
+    engine_rules: Option<KataRules>,
 }
 
 /// Pure 原题面 kept strictly separate from 死活围墙 stones and parameters.
@@ -704,6 +708,9 @@ impl Workbench {
 
     /// The rules context, for a record about to be set aside; what waits on it goes with it.
     fn take_rules_context(&mut self) -> RulesContext {
+        let engine_rules = matches!(self.session_rules, SessionRules::Unspecified)
+            .then(|| self.engines.foreground().and_then(|fg| self.engines.confirmed_rules(fg)).cloned())
+            .flatten();
         RulesContext {
             session_rules: self.session_rules.clone(),
             rules_revision: self.rules_revision,
@@ -713,15 +720,23 @@ impl Workbench {
             awaits_engine_rules: self.awaits_engine_rules.take(),
             pending_prompt: self.pending_prompt.take(),
             rules_prompt: self.rules_prompt.take(),
+            engine_rules,
         }
     }
 
     /// Puts back the rules context of a record coming back. Rules chosen since were sent to the
-    /// engines: a fresh revision makes them confirm the record's rules again, and what waits on
-    /// them follows it.
+    /// engines: a fresh revision makes them confirm the record's rules again, or, for a record
+    /// that declares none, the rules the engine had before; what waits on them follows it.
     fn restore_rules_context(&mut self, rules: RulesContext) {
-        self.session_rules = rules.session_rules;
         if self.rules_revision != rules.rules_revision {
+            self.session_rules = match (rules.session_rules, rules.engine_rules) {
+                (SessionRules::Unspecified, Some(engine)) => SessionRules::Valid {
+                    raw: None,
+                    json: engine.to_gtp_argument(),
+                    rules: engine,
+                },
+                (declared, _) => declared,
+            };
             let new_rev = self.issue_rules_revision();
             self.rules_revision = new_rev;
             self.rules_override = rules.rules_override.map(|(_, fg, sec)| (new_rev, fg, sec));
@@ -729,6 +744,7 @@ impl Workbench {
             self.new_game_rules = rules.new_game_rules.map(|(doc, _)| (doc, new_rev));
             self.pending_prompt = rules.pending_prompt.map(|(id, (_, fg, sec))| (id, (new_rev, fg, sec)));
         } else {
+            self.session_rules = rules.session_rules;
             self.rules_override = rules.rules_override;
             self.rules_prompted = rules.rules_prompted;
             self.new_game_rules = rules.new_game_rules;

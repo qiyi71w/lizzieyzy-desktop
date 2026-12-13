@@ -3071,38 +3071,86 @@ fn a_study_back_from_a_discarded_picture_keeps_its_board_for_the_next_picture() 
 
 #[test]
 fn rules_chosen_in_an_isolated_frame_stay_there_when_the_study_comes_back() {
+    // A record declaring its rules, and one declaring none (studied with the engine's rules).
+    let records = [(FULL_BOARD.to_string(), Some("chinese")), (FULL_BOARD.replace("RU[chinese]", ""), None)];
+    for (sgf, declared) in records {
+        let mut h = Harness::new();
+        h.open_sgf(&sgf);
+        let fg = h.start_primary();
+        assert!(h.wb.navigate(Navigation::Forward(2)));
+        h.serve_gtp(fg);
+        study_op(&mut h, TsumegoCommand::Enter);
+        let region = TsumegoCommand::AddStudyRegion { from: Point { x: 0, y: 0 }, to: Point { x: 5, y: 5 } };
+        study_op(&mut h, region);
+        h.serve_gtp(fg);
+        h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
+        let study_rules = h.world.rules(fg);
+        let to = |mode| TsumegoCommand::SwitchMode { mode, discard: None };
+        assert_eq!(study_op(&mut h, to(TsumegoMode::Frame)), CommandResult::Done);
+        assert!(matches!(
+            study_op(&mut h, TsumegoCommand::StartAnalysis),
+            CommandResult::TsumegoFrameApplied { .. }
+        ));
+        h.serve_gtp(fg);
+        assert!(matches!(
+            h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(),
+            CommandResult::RulesApplied { .. }
+        ));
+        h.serve_gtp(fg);
+        assert_ne!(h.world.rules(fg), study_rules, "{declared:?}");
+        // Back in the study: its rules go to the engine again before it searches, with its
+        // analysis made under them; a record declaring none still declares none.
+        assert_eq!(study_op(&mut h, to(TsumegoMode::LocalStudy)), CommandResult::Done);
+        assert_eq!(h.wb.view(false).analysis.unwrap().visits, 77);
+        let mut cmds = h.serve_gtp(fg);
+        cmds.extend(h.serve_gtp(fg));
+        assert_eq!(h.world.rules(fg), study_rules, "{declared:?} {cmds:?}");
+        let rules_at = cmds.iter().rposition(|c| c.starts_with("kata-set-rules"));
+        let search_at = cmds.iter().rposition(|c| c.starts_with("kata-analyze"));
+        assert!(rules_at.is_some() && rules_at < search_at, "{declared:?} {cmds:?}");
+        assert_eq!(h.wb.document().record.info.rules.as_deref(), declared);
+        assert_eq!(h.wb.record_text("test").contains("RU["), declared.is_some());
+    }
+}
+
+#[test]
+fn a_study_of_the_record_back_from_a_picture_takes_the_records_board() {
     let mut h = Harness::new();
-    h.open_sgf(FULL_BOARD);
-    let fg = h.start_primary();
-    assert!(h.wb.navigate(Navigation::Forward(2)));
-    h.serve_gtp(fg);
-    study_op(&mut h, TsumegoCommand::Enter);
-    let region = TsumegoCommand::AddStudyRegion { from: Point { x: 0, y: 0 }, to: Point { x: 5, y: 5 } };
-    study_op(&mut h, region);
-    h.serve_gtp(fg);
-    h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
-    let study_rules = h.world.rules(fg);
-    let to = |mode| TsumegoCommand::SwitchMode { mode, discard: None };
-    assert_eq!(study_op(&mut h, to(TsumegoMode::Frame)), CommandResult::Done);
+    h.open_sgf("(;GM[1]SZ[9]KM[7.5]AB[cc][dc]AW[cd];B[ee])");
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    let origin = h.wb.document().id;
+    // A frame of the record's position, then a tall picture replaces it.
     assert!(matches!(
-        study_op(&mut h, TsumegoCommand::StartAnalysis),
-        CommandResult::TsumegoFrameApplied { .. }
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
     ));
-    h.serve_gtp(fg);
-    assert!(matches!(
-        h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(),
-        CommandResult::RulesApplied { .. }
-    ));
-    h.serve_gtp(fg);
-    assert_ne!(h.world.rules(fg), study_rules);
-    // Back in the study: its rules go to the engine again, with its analysis made under them.
-    assert_eq!(study_op(&mut h, to(TsumegoMode::LocalStudy)), CommandResult::Done);
-    assert_eq!(h.wb.view(false).analysis.unwrap().visits, 77);
-    let mut cmds = h.serve_gtp(fg);
-    cmds.extend(h.serve_gtp(fg));
-    assert_eq!(h.world.rules(fg), study_rules, "{cmds:?}");
-    assert!(cmds.iter().any(|c| c.starts_with("kata-analyze")), "{cmds:?}");
-    assert_eq!(h.wb.document().record.info.rules.as_deref(), Some("chinese"));
+    let mut tall = vec![0u8; 4 * 12];
+    tall[0] = 1;
+    assert_eq!(
+        capture_discarding(&mut h, CapturedProblem { direction: 1, width: 4, height: 12, stones: tall.clone() }),
+        CommandResult::Done
+    );
+    let to_study = |discard| Command::Tsumego {
+        op: TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard },
+    };
+    // The picture is dropped for a study of the record's position, on the record's board.
+    let tag = asks(h.dispatch(to_study(None)));
+    assert_eq!(h.dispatch(to_study(Some(tag))), CommandResult::Done);
+    let nine = BoardSize { width: 9, height: 9 };
+    assert_eq!(h.wb.document().record.size, nine);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
+    // A second picture, dropped too, back to the kept study: still the record's board.
+    let picture = CapturedProblem { direction: 1, width: 4, height: 12, stones: tall };
+    assert_eq!(capture_discarding(&mut h, picture), CommandResult::Done);
+    let tag = asks(h.dispatch(to_study(None)));
+    assert_eq!(h.dispatch(to_study(Some(tag))), CommandResult::Done);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
+    let corner = CapturedProblem { direction: 4, width: 2, height: 2, stones: vec![0, 0, 0, 1] };
+    assert_eq!(capture_discarding(&mut h, corner), CommandResult::Done);
+    assert_eq!(h.wb.document().record.size, nine);
+    assert_eq!(h.wb.document().record.position(ROOT).at(Point { x: 8, y: 8 }), Some(Stone::Black));
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
+    assert_eq!(h.wb.document().id, origin);
 }
 
 #[test]

@@ -693,12 +693,18 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
-    // Clipboard text that cannot be a record is ignored by 粘贴 before it ends a 死活分析 session
-    // or asks about its unsaved 原题面: nothing would open.
-    if matches!(command, Command::PasteRecord { .. })
-        && !Workbench::is_record_text(&app.clipboard().read_text().unwrap_or_default())
-    {
-        return Ok(CommandReply { result: CommandResult::Unchanged, replaced: None, other_record: false });
+    // 粘贴 reads the clipboard once, before the gates. Text that does not read as a record opens
+    // nothing: it neither ends a 死活分析 session nor asks about its unsaved 原题面 (outside a
+    // session a damaged record still opens to report why it could not be read).
+    let mut pasted = None;
+    if let Command::PasteRecord { .. } = command {
+        let text = app.clipboard().read_text().unwrap_or_default();
+        let read = Workbench::is_record_text(&text).then(|| Workbench::read_clipboard_record(&text));
+        let in_session = shared.workbench.lock().unwrap().tsumego_active();
+        match read {
+            Some(read) if read.is_ok() || !in_session => pasted = Some((text, read)),
+            _ => return Ok(CommandReply { result: CommandResult::Unchanged, replaced: None, other_record: false }),
+        }
     }
     let mut record = Workbench::command_record(&command, document);
     let (before_gate, open, gate, exited_session) = {
@@ -726,7 +732,7 @@ pub async fn dispatch(
             if exited_session {
                 publish(&app, &shared);
             }
-            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner).await;
+            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, pasted).await;
             // A command may start an engine without changing the view.
             check_launches(&app, &shared);
             result?
@@ -735,6 +741,12 @@ pub async fn dispatch(
     let wb = shared.workbench.lock().unwrap();
     Ok(dispatch_reply(&wb, result, record, open, before_gate, exited_session))
 }
+
+/// Clipboard text 粘贴 read and what it reads as.
+type Pasted = (
+    String,
+    Result<(lizzie_core::record::RecordFormat, lizzie_core::record::GameRecord), formats::ReadError>,
+);
 
 fn dispatch_reply(
     wb: &Workbench,
@@ -758,13 +770,15 @@ fn dispatch_reply(
 /// `record`: the record the command is held to (`Workbench::command_record`). The arms of the
 /// commands that act on the open record take the workbench through `open_record!`, which asks
 /// again under the lock the command runs in: a record adopted since `dispatch` asked is not the
-/// one the command was sent for.
+/// one the command was sent for. `pasted`: for 粘贴, the clipboard text `dispatch` read and what
+/// it reads as.
 async fn run_command(
     app: AppHandle,
     shared: State,
     command: Command,
     record: Option<u64>,
     chooser_owner: Option<tauri::Window>,
+    pasted: Option<Pasted>,
 ) -> Result<CommandResult, ApiError> {
     match command {
         Command::CloudAccount { op, owner } => cloud_dispatch::account_scoped(app, shared, op, owner).await,
@@ -821,7 +835,7 @@ async fn run_command(
             Ok(CommandResult::OpenStarted { ticket })
         }
         Command::PasteRecord { confirmed } => {
-            let text = app.clipboard().read_text().unwrap_or_default();
+            let (text, result) = pasted.expect("dispatch reads the clipboard for a paste");
             // Decided and registered under one lock: a record adopted in between would be the
             // one the pasted record replaces.
             let begun = open_record!(shared, record).begin_paste(&text, confirmed);
@@ -829,7 +843,6 @@ async fn run_command(
                 Ok(ticket) => ticket,
                 Err(answer) => return Ok(answer),
             };
-            let result = Workbench::read_clipboard_record(&text);
             if let Err(e) = &result {
                 shared
                     .log

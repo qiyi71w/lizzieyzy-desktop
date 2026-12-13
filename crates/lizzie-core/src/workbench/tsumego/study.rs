@@ -96,6 +96,17 @@ impl StudyStart {
         }
     }
 
+    /// The start position as a clean 原题面 at `revision`.
+    fn problem(&self, revision: u64) -> TsumegoProblem {
+        TsumegoProblem {
+            size: self.size,
+            stones: self.stones.clone(),
+            to_play: self.to_play,
+            dirty: false,
+            revision,
+        }
+    }
+
     /// The study's record with `to_play` to play at its start, and that start. With the record's
     /// own side to play, the start is the move that reached the position, replayed on the
     /// position before it, and the original continuation follows; otherwise (or for a position
@@ -315,13 +326,7 @@ impl Workbench {
     pub(super) fn tsumego_begin_study(&mut self) {
         let origin = self.capture_origin_snapshot();
         let start = StudyStart::of_record(&origin.doc.record, origin.cursor, origin.komi);
-        let problem = TsumegoProblem {
-            size: start.size,
-            stones: start.stones.clone(),
-            to_play: start.to_play,
-            dirty: false,
-            revision: 0,
-        };
+        let problem = start.problem(0);
         let frame = super::session_frame(self.config.tsumego.frame, start.size);
         let (komi, komi_changed) = (origin.komi, origin.komi_changed);
         self.tsumego_session = Some(TsumegoSession {
@@ -729,12 +734,12 @@ impl Workbench {
         }
         let origin_komi = session.origin.komi;
         let start = if session.record_position {
-            session.problem = TsumegoProblem {
-                dirty: false,
-                revision: session.problem.revision + 1,
-                ..session.problem.clone()
-            };
-            StudyStart::of_record(&session.origin.doc.record, session.origin.cursor, origin_komi)
+            // The record's position again: it is the session's 原题面 from now on, whatever
+            // problem (a picture included) the frame held, and the frame fits its board.
+            let start = StudyStart::of_record(&session.origin.doc.record, session.origin.cursor, origin_komi);
+            session.problem = start.problem(session.problem.revision + 1);
+            session.frame = session_frame(session.frame, start.size);
+            start
         } else {
             // A problem set up or captured in the session: the study is of it, and it stays
             // the session's problem (unsaved edits still ask before the session ends).
