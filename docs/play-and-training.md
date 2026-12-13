@@ -693,9 +693,9 @@ available again.
   says why in a message. The engine keeps running, paused, while the problem is edited.
   - The **Tsumego analysis** bar sits between the workbench and the bottom toolbar, so it never
     covers the board. Its first line holds the mode switch **Tsumego frame** (死活围墙) / **Local
-    study**, then in the frame **Edit** (编题) / **Analyze** (分析), the attacker
-    **Auto detect** resolved (for example `Auto (Black attacks)`), the frame komi, **Options**
-    (参数), notes, **Back to game record** (返回原谱), **Keep on main board** (保留到主棋盘),
+    study**, then in the frame **Edit** (编题) / **Analyze** (分析), the attacker **Auto detect**
+    (自动检测) resolved (for example `Auto (Black attacks)`), the frame komi, **Options** (参数),
+    notes, **Back to game record** (返回原谱), **Keep on main board** (保留到主棋盘),
     **Save as SGF** (另存为 SGF) and **Export original problem** (仅导出原题面). **Options** opens
     a second line with **To Play** (先手方), **Attacker** (进攻方), **Add Ko Threat** (添加劫材),
     **Wall Distance** (墙面间距), **Search inside frame only** (仅限框内搜索) and, in **Edit**,
@@ -717,7 +717,7 @@ available again.
     can be tried. Changing a frame option rebuilds the frame and clears the trial variations (the
     bar says so); **Search inside frame only** alone keeps them. **Edit** goes back to the
     original problem.
-  - **Auto detect** (自动检测) identifies the outer surrounding side (attacker) and inner surrounded
+  - **Auto detect** identifies the outer surrounding side (attacker) and inner surrounded
     side (defender) from the stones' open-side outer contour, bounding-box enclosure, and outward
     distribution relative to the problem's corner/edge/center anchor—rather than comparing stone
     counts—so a large surrounded dragon with more stones than the outer wall is still classified as
@@ -755,8 +755,10 @@ available again.
   information stay, a ko just taken is still a ko, and what followed the position in the record
   becomes the start of the study's trial variations. Browsing back stops at that start, and its
   position stays as it is: deleting, moving or recolouring its stones does nothing, while the stones
-  of trial moves can be edited as usual. Leaving restores the record set aside, its engine results
-  and the calculation region in use; the calculation region settings are never changed.
+  of trial moves can be edited as usual. **Back to game record** restores the record set aside, its
+  engine results and the calculation region in use; **Keep on main board** makes the study the
+  record instead, with the record set aside reachable with undo and no calculation region. The
+  calculation region settings are never changed.
   - A click on the board plays a trial move as usual. A drag across two or more intersections marks
     an area the engine's search is confined to (`kata-analyze` `allow` for both colours); further
     drags add areas, for example outside ko threats. Alt+drag also marks an area, and so does every
