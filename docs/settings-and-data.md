@@ -77,7 +77,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   the first field that is not and stays open, and **Restore defaults** (恢复默认) fills in the
   defaults, and gives **Hide the main window before capturing** back to the displays, for
   **Confirm** to save. A value brought over from Java or kept in a settings file outside its
-  range is read as the nearest value in range until it is saved again.
+  range is read as the nearest value in range until it is saved again. **Sensitivity** tuned while
+  aligning a picture or a capture is saved on its own and leaves such a value as it is.
   Java's own themes also come over: every folder of Java's `theme/` (in the Java folder, else the
   Java program folder) that holds a `theme.txt` becomes a theme of this client with the same
   name, together with the board, background and stone images it shows, found as Java finds them

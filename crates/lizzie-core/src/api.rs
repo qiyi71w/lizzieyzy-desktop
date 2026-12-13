@@ -781,6 +781,11 @@ pub enum Command {
     SetCaptureSettings {
         settings: crate::settings::CaptureSettings,
     },
+    /// 识别灵敏度 tuned in the calibration, kept for the next picture: only 灵敏度 is checked and
+    /// changed, so a 参数设置 value kept from before the ranges does not hold it back.
+    SetCaptureSensitivity {
+        sensitivity: i32,
+    },
     /// 抓取前隐藏主窗口 switched in 抓取死活题 or its 参数设置; `None` goes back to following the
     /// displays (恢复默认).
     SetCaptureHideMainWindow {
@@ -1271,8 +1276,9 @@ pub enum CommandResult {
     },
     /// Leaving 死活分析 (via `Exit` or a cross-action trigger) requires user confirmation because
     /// 原题面 has unsaved edits or comes from an unsaved capture. An agreed discard sends
-    /// `TsumegoCommand::Exit` with this `problem`.
-    TsumegoNeedsDiscardConfirmation { problem: TsumegoProblemTag },
+    /// `TsumegoCommand::Exit` with this `problem`. `mode` is the session's mode when asked:
+    /// 仅导出原题面, the way to keep 原题面, is on 死活围墙's bar only.
+    TsumegoNeedsDiscardConfirmation { problem: TsumegoProblemTag, mode: TsumegoMode },
     /// Choosing a file for 仅导出原题面 SGF appended `.sgf` and that file already exists; ask,
     /// then send `TsumegoCommand::ExportProblemSgfTo` with this path.
     NeedsTsumegoProblemOverwriteConfirmation { path: String },

@@ -5,12 +5,12 @@
 // keeping that problem, then sends the action again for the record the session restored. An
 // answer that comes after the problem changed (the question was open in another window) drops
 // nothing and the action with it.
-import type { Command, CommandResult } from "../contract/generated.ts";
+import type { Command, CommandResult, TsumegoMode } from "../contract/generated.ts";
 
 export interface ExitGuardIo {
   dispatch(command: Command, record: number | null): Promise<CommandResult>;
-  /** Asks whether to drop the unsaved 原题面 and go on with `command`. */
-  confirmLeave(command: Command): Promise<boolean>;
+  /** Asks whether to drop the unsaved 原题面 and go on with `command`, in the session's `mode`. */
+  confirmLeave(command: Command, mode: TsumegoMode): Promise<boolean>;
   /** The record the last command replaced the open one with (the restored record after an exit). */
   replacedBy(): number | null;
 }
@@ -25,7 +25,7 @@ export async function dispatchLeavingTsumego(command: Command, record: number | 
   const result = await io.dispatch(command, record);
   const ownQuestion = command.type === "Tsumego" && ["Exit", "SwitchMode", "CheckImport", "EnterCaptured"].includes(command.op.op);
   if (result.type !== "TsumegoNeedsDiscardConfirmation" || ownQuestion) return result;
-  if (!(await io.confirmLeave(command))) return result;
+  if (!(await io.confirmLeave(command, result.mode))) return result;
   const exit = await io.dispatch({ type: "Tsumego", op: { op: "Exit", discard: result.problem } }, null);
   if (exit.type !== "Done") return exit;
   return io.dispatch(command, record === null ? null : io.replacedBy() ?? record);

@@ -374,7 +374,7 @@ const RICH_RECORD: &str = "(;GM[1]SZ[19]KM[5.5]RU[japanese]PB[Alpha]PW[Beta]RE[B
 /// The discard question's problem; panics on any other answer.
 fn asks(result: CommandResult) -> TsumegoProblemTag {
     match result {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => problem,
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => problem,
         other => panic!("expected the discard question, got {other:?}"),
     }
 }
@@ -392,7 +392,7 @@ fn back_discarding(h: &mut Harness) -> CommandResult {
     match h.dispatch(Command::Tsumego {
         op: TsumegoCommand::Exit { discard: None },
     }) {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => h.dispatch(exit_discarding(problem)),
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => h.dispatch(exit_discarding(problem)),
         other => other,
     }
 }
@@ -957,7 +957,7 @@ fn a_picture_replaces_unsaved_edits_only_on_an_answer_about_that_revision() {
         op: TsumegoCommand::EnterCaptured { problem: problem.clone(), discard },
     };
     let asked = |r: CommandResult| match r {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => problem,
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => problem,
         other => panic!("not asked: {other:?}"),
     };
     let black_at_origin = |h: &Harness| h.wb.document().record.position(ROOT).at(Point { x: 0, y: 0 }) == Some(Stone::Black);
@@ -982,7 +982,7 @@ fn capture_discarding(h: &mut Harness, problem: CapturedProblem) -> CommandResul
         op: TsumegoCommand::EnterCaptured { problem: problem.clone(), discard },
     };
     match h.dispatch(enter(None)) {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem } => h.dispatch(enter(Some(problem))),
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => h.dispatch(enter(Some(problem))),
         other => other,
     }
 }
@@ -2835,6 +2835,52 @@ fn leaving_the_frame_for_a_study_studies_the_record_position_or_the_problem_set_
     assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
     assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
     assert!(!h.wb.tsumego_active());
+}
+
+#[test]
+fn a_discard_question_names_the_mode_it_is_asked_in_and_refusals_name_the_session() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]KM[6.5])");
+    study_op(&mut h, TsumegoCommand::Enter);
+    study_op(
+        &mut h,
+        TsumegoCommand::ToggleProblemStone {
+            point: Point { x: 3, y: 3 },
+            color: Stone::Black,
+        },
+    );
+    let gomoku = Command::Edit {
+        op: EditCommand::SetGameType {
+            game_type: GameType::Gomoku,
+        },
+    };
+    let question = |h: &mut Harness, command: Command| match h.dispatch(command) {
+        CommandResult::TsumegoNeedsDiscardConfirmation { mode, .. } => mode,
+        other => panic!("expected the discard question, got {other:?}"),
+    };
+    // In 死活围墙, where 仅导出原题面 is on the bar.
+    assert_eq!(question(&mut h, gomoku.clone()), TsumegoMode::Frame);
+    // In 局部研究 of the unsaved problem, where it is not: before another action and before a
+    // picture replaces the problem.
+    let to_study = TsumegoCommand::SwitchMode {
+        mode: TsumegoMode::LocalStudy,
+        discard: None,
+    };
+    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    assert_eq!(question(&mut h, gomoku), TsumegoMode::LocalStudy);
+    assert_eq!(question(&mut h, Command::Tsumego { op: TsumegoCommand::CheckImport }), TsumegoMode::LocalStudy);
+
+    // What the session refuses says 死活分析 is on, not 摆子模式.
+    let session = CommandResult::Refused {
+        message_key: "product.tsumegoActionUnavailable".into(),
+    };
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::TryPlay }), session);
+    assert_eq!(h.dispatch(Command::StartWholeGameAnalysis { visits: 500 }), session);
+    assert_eq!(
+        h.wb.start_whole_game_analysis(500).unwrap(),
+        Err("product.tsumegoActionUnavailable".to_string())
+    );
+    assert!(h.wb.tsumego_active());
 }
 
 #[test]

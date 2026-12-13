@@ -1807,6 +1807,10 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().set_capture_settings(settings)?;
             Ok(changed(&app, &shared, done))
         }
+        Command::SetCaptureSensitivity { sensitivity } => {
+            let done = shared.workbench.lock().unwrap().set_capture_sensitivity(sensitivity)?;
+            Ok(changed(&app, &shared, done))
+        }
         Command::SetCaptureHideMainWindow { hide } => {
             let done = shared.workbench.lock().unwrap().set_capture_hide_main_window(hide)?;
             Ok(changed(&app, &shared, done))
