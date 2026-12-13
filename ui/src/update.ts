@@ -285,10 +285,11 @@ function downloadStatus(u: UpdateView): string {
   return error ? `${text}\n${error}` : text;
 }
 
-/** The line under the status while the package downloads: its source (or, for a moment, the
- *  switch of source just made), speed and time left, each once the core measured it. One line
- *  that gives way (ellipsis, the whole in its tooltip) and stays while the download runs, empty
- *  when nothing is measured, so the window does not change height as the line changes. */
+/** The line under the status while the package downloads: its speed and time left, each once
+ *  the core measured it, then its source (or, for a moment, the switch of source just made). One
+ *  line whose end gives way (ellipsis, the whole in its tooltip), so a long source never hides the
+ *  measures; it stays while the download runs, empty when nothing is measured, so the window does
+ *  not change height as the line changes. */
 function transferRow(key: string): { row: HTMLElement; show: (u: UpdateView) => void } {
   const row = el("div", "update-transfer");
   row.dataset.key = key;
@@ -297,7 +298,7 @@ function transferRow(key: string): { row: HTMLElement; show: (u: UpdateView) => 
     row.hidden = u.installing || d.phase !== "Downloading";
     const switched = recentSwitch("update", d.switched, repaintUpdate);
     const transfer = transferText({ source: d.source, bytesPerSec: d.bytes_per_sec, etaSecs: d.eta_secs });
-    const line = row.hidden || !d.started || d.verifying ? "" : [switched ?? transfer.source, transfer.speed, transfer.remaining].filter(Boolean).join(" · ");
+    const line = row.hidden || !d.started || d.verifying ? "" : [transfer.speed, transfer.remaining, switched ?? transfer.source].filter(Boolean).join(" · ");
     row.textContent = line;
     row.title = line;
   };
@@ -517,6 +518,8 @@ export function buildUpdateSection(host: HTMLElement): void {
     updateNow.disabled = u.busy;
     retry.hidden = !offer || (d.phase !== "Cancelled" && d.phase !== "Failed");
     retry.disabled = u.busy;
+    // A stopped transfer continues; a failed one starts again.
+    retry.textContent = d.phase === "Failed" ? product("dlRetry") : t("WindowsUpdate.btnResume");
     changeSource.hidden = !offer || d.error !== "Sources";
     pause.hidden = cancel.hidden = !downloading(d);
     pause.textContent = d.phase === "Paused" ? t("WindowsUpdate.btnResume") : t("WindowsUpdate.btnPause");

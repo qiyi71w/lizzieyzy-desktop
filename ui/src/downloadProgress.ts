@@ -108,21 +108,24 @@ export function switchText(notice: DownloadSwitchNotice): string | null {
 
 /** How long a switch stays told: long enough to read, then the line shows the source again. */
 const NOTICE_MS = 8000;
-/** The switch each download (`owner`) told last, and until when. */
-const told = new Map<string, { id: string; until: number }>();
+/** The switch told last, per kind of download (the part of `owner` before its `:`; one resource
+ *  task runs at a time, one update download): whose it was, which one and until when. A later
+ *  transfer of the kind replaces it, so ended transfers leave nothing behind. */
+const told = new Map<string, { owner: string; id: string; until: number }>();
 /** The switch `owner`'s download made lately, for `NOTICE_MS` after it is first shown, else null.
  *  `repaint` draws the place again once the note is over (a stalled transfer sends no view then).
  *  A download that has not switched (`notice` undefined) forgets the last one, so the next
  *  transfer of the same file tells its own switch again. */
 export function recentSwitch(owner: string, notice: DownloadSwitchNotice | undefined, repaint: () => void): string | null {
-  if (!notice) { told.delete(owner); return null; }
+  const kind = owner.split(":")[0]!;
+  if (!notice) { told.delete(kind); return null; }
   const text = switchText(notice);
   if (!text) return null;
   const id = JSON.stringify(notice), now = Date.now();
-  let entry = told.get(owner);
-  if (entry?.id !== id) {
-    entry = { id, until: now + NOTICE_MS };
-    told.set(owner, entry);
+  let entry = told.get(kind);
+  if (entry?.owner !== owner || entry.id !== id) {
+    entry = { owner, id, until: now + NOTICE_MS };
+    told.set(kind, entry);
     setTimeout(repaint, NOTICE_MS + 50);
   }
   return now < entry.until ? text : null;

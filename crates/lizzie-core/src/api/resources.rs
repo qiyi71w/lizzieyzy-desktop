@@ -313,11 +313,13 @@ pub struct ResourceOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub diagnosis: Option<crate::engine::diagnosis::StartupDiagnosis>,
-    /// A download no address could deliver: why the last one failed. The download can be retried
-    /// or the download source changed.
+    /// A download no address could deliver: why the last one failed. The download can be retried.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_failure: Option<super::SourceFailure>,
+    /// The addresses tried were the download source's (a file on GitHub), so changing it may
+    /// help; a file with addresses of its own (katagotraining.org, NVIDIA) does not follow it.
+    pub follows_download_source: bool,
     /// A download this computer could not write (disk full, no permission); no address was
     /// blamed for it.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -1021,9 +1021,13 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   the technical detail goes to the log (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
   only a general failure adds a second line with the detail, its sensitive parts removed.
   A download that no allowed address delivered says so, with why the last address failed, and
-  the footer then offers **Change download source** (修改下载源), which opens **Config > Advanced**
-  at **Download source**, and, for a download started in this window, **Retry** (重试), which
-  starts it again with the source then saved. A download this computer could not write says
+  offers, for a download started in this window, **Retry** (重试). When the file comes from
+  GitHub, the message and the footer also offer **Change download source** (修改下载源), which
+  opens **Config > Advanced** at **Download source**; **Retry** then starts it again with the
+  source then saved. A file with addresses of its own, such as a weight from the KataGo training
+  site, does not follow the download source and is not offered it. Closing **Engine settings**
+  and opening it again keeps the failure and its buttons until another task starts (the check
+  that opening it runs does not clear them). A download this computer could not write says
   whether the disk is full, the folder may not be written or another local error stopped it,
   without blaming an address and without either button; a file that fails its size or SHA-256
   check keeps its integrity message and is not offered as a network retry.

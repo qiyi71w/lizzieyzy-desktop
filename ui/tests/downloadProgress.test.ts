@@ -91,11 +91,13 @@ test("a download this computer could not write says what to fix, by cause", () =
   }
 });
 
-test("a download no address delivered adds why the last one failed", () => {
+test("a download no address delivered adds why the last one failed, and offers a source change only for a file that follows it", () => {
   for (const language of LANGUAGES) {
     setLanguage(language);
-    const text = sourcesFailedText({ type: "Http", status: 503 });
+    const text = sourcesFailedText({ type: "Http", status: 503 }, true);
     assert.ok(text.split("\n").length === 2 && text.includes("503"), `${language}: ${text}`);
-    assert.equal(sourcesFailedText({ type: "Other" }).split("\n").length, 1, language);
+    assert.equal(sourcesFailedText({ type: "Other" }, true).split("\n").length, 1, language);
+    const direct = sourcesFailedText({ type: "Other" }, false);
+    assert.ok(direct && direct !== sourcesFailedText({ type: "Other" }, true), `${language}: ${direct}`);
   }
 });

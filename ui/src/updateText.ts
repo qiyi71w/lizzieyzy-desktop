@@ -12,7 +12,10 @@ registerProduct({
     updateLastHttp: "最后尝试的下载地址返回了错误（HTTP {0}）。",
     updateLastInterrupted: "从最后尝试的下载地址下载时中途断开了。",
     updateLastIntercepted: "连接最后尝试的下载地址时，HTTPS 连接被本机软件或网络拦截。",
-    updateLastWrongSize: "从最后尝试的下载地址得到的文件大小不对。",
+    updateLastTls: "与最后尝试的下载地址建立安全连接失败，或它的证书无效。",
+    updateLastRedirect: "最后尝试的下载地址把下载转到了不允许的网站，已拒绝。",
+    updateLastRange: "最后尝试的下载地址没能正确接着下载剩下的部分。",
+    updateLastContent: "最后尝试的下载地址返回的是网页或其他内容，不是这个文件。",
   },
   ZhTw: {
     updateLastUnreachable: "最後嘗試的下載位址無法連線。",
@@ -21,7 +24,10 @@ registerProduct({
     updateLastHttp: "最後嘗試的下載位址傳回了錯誤（HTTP {0}）。",
     updateLastInterrupted: "從最後嘗試的下載位址下載時中途中斷了。",
     updateLastIntercepted: "連線最後嘗試的下載位址時，HTTPS 連線被本機軟體或網路攔截。",
-    updateLastWrongSize: "從最後嘗試的下載位址取得的檔案大小不對。",
+    updateLastTls: "與最後嘗試的下載位址建立安全連線失敗，或它的憑證無效。",
+    updateLastRedirect: "最後嘗試的下載位址把下載轉到了不允許的網站，已拒絕。",
+    updateLastRange: "最後嘗試的下載位址沒能正確接著下載剩下的部分。",
+    updateLastContent: "最後嘗試的下載位址傳回的是網頁或其他內容，不是這個檔案。",
   },
   EnUs: {
     updateLastUnreachable: "The last download address tried could not be reached.",
@@ -30,7 +36,10 @@ registerProduct({
     updateLastHttp: "The last download address tried returned an error (HTTP {0}).",
     updateLastInterrupted: "The download from the last address tried broke off part-way.",
     updateLastIntercepted: "The HTTPS connection to the last download address tried was intercepted by software on this computer or by the network.",
-    updateLastWrongSize: "The file from the last download address tried had the wrong size.",
+    updateLastTls: "The secure connection to the last download address tried failed, or its certificate is not valid.",
+    updateLastRedirect: "The last download address tried sent the download on to a site that is not allowed, so it was refused.",
+    updateLastRange: "The last download address tried did not continue the download correctly.",
+    updateLastContent: "The last download address tried returned a web page or other content instead of the file.",
   },
   JaJp: {
     updateLastUnreachable: "最後に試したダウンロード先に接続できませんでした。",
@@ -39,7 +48,10 @@ registerProduct({
     updateLastHttp: "最後に試したダウンロード先がエラーを返しました（HTTP {0}）。",
     updateLastInterrupted: "最後に試したダウンロード先からのダウンロードが途中で切れました。",
     updateLastIntercepted: "最後に試したダウンロード先への HTTPS 接続が、このコンピューターのソフトウェアまたはネットワークに遮断されました。",
-    updateLastWrongSize: "最後に試したダウンロード先から取得したファイルのサイズが正しくありません。",
+    updateLastTls: "最後に試したダウンロード先との安全な接続に失敗したか、その証明書が無効です。",
+    updateLastRedirect: "最後に試したダウンロード先が許可されていないサイトへ転送しようとしたため、拒否しました。",
+    updateLastRange: "最後に試したダウンロード先が、ダウンロードの続きを正しく送りませんでした。",
+    updateLastContent: "最後に試したダウンロード先が返したのは Web ページなどで、このファイルではありませんでした。",
   },
   KoKr: {
     updateLastUnreachable: "마지막으로 시도한 다운로드 주소에 연결할 수 없습니다.",
@@ -48,7 +60,10 @@ registerProduct({
     updateLastHttp: "마지막으로 시도한 다운로드 주소가 오류를 반환했습니다(HTTP {0}).",
     updateLastInterrupted: "마지막으로 시도한 다운로드 주소에서 다운로드가 중간에 끊겼습니다.",
     updateLastIntercepted: "마지막으로 시도한 다운로드 주소로의 HTTPS 연결이 이 컴퓨터의 소프트웨어나 네트워크에 의해 가로채졌습니다.",
-    updateLastWrongSize: "마지막으로 시도한 다운로드 주소에서 받은 파일의 크기가 맞지 않습니다.",
+    updateLastTls: "마지막으로 시도한 다운로드 주소와 보안 연결을 맺지 못했거나 인증서가 유효하지 않습니다.",
+    updateLastRedirect: "마지막으로 시도한 다운로드 주소가 허용되지 않은 사이트로 다운로드를 넘기려 해서 거부했습니다.",
+    updateLastRange: "마지막으로 시도한 다운로드 주소가 다운로드의 나머지 부분을 올바르게 이어 보내지 않았습니다.",
+    updateLastContent: "마지막으로 시도한 다운로드 주소가 이 파일이 아닌 웹 페이지 등 다른 내용을 보냈습니다.",
   },
   ThTh: {
     updateLastUnreachable: "เชื่อมต่อที่อยู่ดาวน์โหลดที่ลองล่าสุดไม่ได้",
@@ -57,7 +72,10 @@ registerProduct({
     updateLastHttp: "ที่อยู่ดาวน์โหลดที่ลองล่าสุดส่งข้อผิดพลาดกลับมา (HTTP {0})",
     updateLastInterrupted: "การดาวน์โหลดจากที่อยู่ที่ลองล่าสุดขาดกลางคัน",
     updateLastIntercepted: "การเชื่อมต่อ HTTPS ไปยังที่อยู่ดาวน์โหลดที่ลองล่าสุดถูกซอฟต์แวร์ในเครื่องนี้หรือเครือข่ายสกัดกั้น",
-    updateLastWrongSize: "ไฟล์ที่ได้จากที่อยู่ดาวน์โหลดที่ลองล่าสุดมีขนาดไม่ถูกต้อง",
+    updateLastTls: "เชื่อมต่ออย่างปลอดภัยกับที่อยู่ดาวน์โหลดที่ลองล่าสุดไม่สำเร็จ หรือใบรับรองของที่อยู่นั้นไม่ถูกต้อง",
+    updateLastRedirect: "ที่อยู่ดาวน์โหลดที่ลองล่าสุดส่งต่อการดาวน์โหลดไปยังเว็บไซต์ที่ไม่อนุญาต จึงถูกปฏิเสธ",
+    updateLastRange: "ที่อยู่ดาวน์โหลดที่ลองล่าสุดส่งส่วนที่เหลือของการดาวน์โหลดมาไม่ถูกต้อง",
+    updateLastContent: "ที่อยู่ดาวน์โหลดที่ลองล่าสุดส่งหน้าเว็บหรือเนื้อหาอื่นกลับมาแทนไฟล์นี้",
   },
 });
 
@@ -69,7 +87,10 @@ export function lastAddressText(failure: SourceFailure): string | null {
     case "Http": return product(failure.status === 404 || failure.status === 410 ? "updateLastNotFound" : "updateLastHttp", String(failure.status));
     case "Interrupted": return product("updateLastInterrupted");
     case "Intercepted": return product("updateLastIntercepted");
-    case "WrongSize": return product("updateLastWrongSize");
+    case "Tls": return product("updateLastTls");
+    case "RedirectRefused": return product("updateLastRedirect");
+    case "InvalidRange": return product("updateLastRange");
+    case "UnexpectedContent": return product("updateLastContent");
     case "Other": return null;
   }
 }

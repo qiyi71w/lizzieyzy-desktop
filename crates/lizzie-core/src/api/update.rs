@@ -119,8 +119,14 @@ pub enum SourceFailure {
     Interrupted,
     /// The HTTPS connection was answered with data that is not TLS.
     Intercepted,
-    /// The file that arrived was not the size the manifest gives.
-    WrongSize,
+    /// The TLS handshake or the certificate check failed.
+    Tls,
+    /// The address redirected to a site downloads may not be sent to.
+    RedirectRefused,
+    /// A resumed transfer's answer did not match the part asked for.
+    InvalidRange,
+    /// The address answered with something that is not the file (an error page).
+    UnexpectedContent,
     Other,
 }
 impl SourceFailure {
@@ -132,7 +138,10 @@ impl SourceFailure {
             E::Http(status) => Self::Http { status: *status },
             E::Interrupted(_) => Self::Interrupted,
             E::Intercepted(_) => Self::Intercepted,
-            E::Integrity { .. } => Self::WrongSize,
+            E::Tls(_) => Self::Tls,
+            E::RedirectRefused(_) => Self::RedirectRefused,
+            E::InvalidRange(_) => Self::InvalidRange,
+            E::UnexpectedContent(_) => Self::UnexpectedContent,
             _ => Self::Other,
         }
     }

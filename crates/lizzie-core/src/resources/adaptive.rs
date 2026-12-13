@@ -507,6 +507,27 @@ impl TransferTracker {
     fn no_data_elapsed(&self, now: Duration) -> Duration {
         now.saturating_sub(self.last_data_at)
     }
+
+    /// What the transfer shows at `now`: its bytes from `source`, the speed and time left only
+    /// while they can be measured.
+    fn progress(
+        &self,
+        now: Duration,
+        bytes: u64,
+        total: Option<u64>,
+        source: &DownloadSourceInfo,
+        switched: Option<&DownloadSwitchNotice>,
+        no_data_timeout: Duration,
+    ) -> DownloadProgress {
+        DownloadProgress {
+            bytes,
+            total,
+            source: Some(source.clone()),
+            bytes_per_sec: self.display_speed(now, no_data_timeout),
+            eta_secs: self.eta_secs(now, bytes, total, no_data_timeout),
+            switched: switched.cloned(),
+        }
+    }
 }
 
 fn bytes_per_sec(bytes: u64, elapsed: Duration) -> u64 {
@@ -860,6 +881,8 @@ pub fn download_adaptive_with_route(
     }
 
     let mut written_here = false;
+    // The bytes and total the transfer last showed, kept for the switch's own report.
+    let mut shown: (u64, Option<u64>) = (0, spec.size);
     let mut probe_gen: u64 = 0;
 
     // Step 2: Bounded transfer loop (at most one active transfer + single writer at any time).
@@ -880,6 +903,10 @@ pub fn download_adaptive_with_route(
                 observe_probe_failure(&ev, &mut failed_keys, &mut evicted_keys);
                 on_event(ev);
             };
+            let mut report = |p: DownloadProgress| {
+                shown = (p.bytes, p.total);
+                progress(p);
+            };
             run_attempt(
                 fetch,
                 clock,
@@ -896,7 +923,7 @@ pub fn download_adaptive_with_route(
                 &mut written_here,
                 &mut probe_gen,
                 current_switch.as_ref(),
-                &mut progress,
+                &mut report,
                 &mut emit,
             )
         };
@@ -961,8 +988,14 @@ pub fn download_adaptive_with_route(
                 });
                 current_switch = Some(notice);
                 current_idx = to;
+                progress(switched_progress(shown, &plan.candidates[current_idx].source, current_switch.as_ref()));
             }
             AttemptOutcome::Failed(err) => {
+                // A stop that came with the failure: the source is not blamed for it.
+                if let Err(cancel_err) = check_cancel(cancel) {
+                    let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+                    return (Err(cancel_err), obs);
+                }
                 states[current_idx] = CandidateState::Failed;
                 let failed_key = RouteKey::from_source_info(&candidate.source);
                 failed_keys.insert(failed_key.clone());
@@ -972,10 +1005,6 @@ pub fn download_adaptive_with_route(
                     url: candidate.url.clone(),
                     error: Some(err.to_string()),
                 });
-                if let Err(cancel_err) = check_cancel(cancel) {
-                    let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
-                    return (Err(cancel_err), obs);
-                }
                 last_failure = Some(err);
 
                 let next_res = {
@@ -1026,9 +1055,20 @@ pub fn download_adaptive_with_route(
                 });
                 current_switch = Some(notice);
                 current_idx = next_idx;
+                progress(switched_progress(shown, &plan.candidates[current_idx].source, current_switch.as_ref()));
             }
         }
     }
+}
+
+/// A switch told at once, before the new source sends anything: the bytes kept so far, the new
+/// source and why, and no speed or time left until that source is measured.
+fn switched_progress(
+    (bytes, total): (u64, Option<u64>),
+    source: &DownloadSourceInfo,
+    switched: Option<&DownloadSwitchNotice>,
+) -> DownloadProgress {
+    DownloadProgress { bytes, total, source: Some(source.clone()), bytes_per_sec: None, eta_secs: None, switched: switched.cloned() }
 }
 
 fn observe_probe_failure(
@@ -1860,14 +1900,7 @@ fn run_attempt(
                 *written_here = true;
                 let now = clock.now();
                 tracker.on_bytes(now, first_n as u64, policy.slow_speed_bytes_per_sec);
-                progress(DownloadProgress {
-                    bytes,
-                    total,
-                    source: Some(candidate.source.clone()),
-                    bytes_per_sec: tracker.display_speed(now, policy.no_data_switch_timeout),
-                    eta_secs: tracker.eta_secs(now, bytes, total, policy.no_data_switch_timeout),
-                    switched: current_switch.cloned(),
-                });
+                progress(tracker.progress(now, bytes, total, &candidate.source, current_switch, policy.no_data_switch_timeout));
                 last_progress_at = Some(now);
             }
 
@@ -1992,19 +2025,18 @@ fn run_attempt(
                                 .is_none_or(|t| now.saturating_sub(t) >= policy.progress_interval)
                                 || total == Some(bytes);
                             if should_emit {
-                                progress(DownloadProgress {
-                                    bytes,
-                                    total,
-                                    source: Some(candidate.source.clone()),
-                                    bytes_per_sec: tracker.display_speed(now, policy.no_data_switch_timeout),
-                                    eta_secs: tracker.eta_secs(now, bytes, total, policy.no_data_switch_timeout),
-                                    switched: current_switch.cloned(),
-                                });
+                                progress(tracker.progress(now, bytes, total, &candidate.source, current_switch, policy.no_data_switch_timeout));
                                 last_progress_at = Some(now);
                             }
                         }
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                             let now = clock.now();
+                            // No data now: the bytes that came last are shown, and the speed and
+                            // time left go once they cannot be measured, not kept from before.
+                            if last_progress_at.is_none_or(|t| now.saturating_sub(t) >= policy.progress_interval) {
+                                progress(tracker.progress(now, bytes, total, &candidate.source, current_switch, policy.no_data_switch_timeout));
+                                last_progress_at = Some(now);
+                            }
                             let no_data = tracker.no_data_elapsed(now);
                             if no_data >= policy.no_data_switch_timeout && !is_last_resort {
                                 if !plan.adaptive {

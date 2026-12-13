@@ -179,11 +179,14 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   const taskText = el("span", "ob-task-name");
   const taskBar = el("progress");
   const taskBytes = el("span", "ob-task-bytes");
-  // The transfer's source, or for a moment the source it switched to; it gives way (ellipsis)
-  // before the bytes and the time left.
+  taskBytes.dataset.key = "guide.task.bytes";
+  // The speed and the time left, which may wrap between their words in a narrow window, and the
+  // transfer's source, or for a moment the source it switched to, which gives way (ellipsis).
+  const taskRate = el("span", "ob-task-rate");
+  taskRate.dataset.key = "guide.task.rate";
   const taskSource = el("span", "ob-task-source");
   taskSource.dataset.key = "guide.task.source";
-  task.append(taskText, taskBar, taskBytes, taskSource);
+  task.append(taskText, taskBar, taskBytes, taskRate, taskSource);
   const back = el("button", "", product("obBack"));
   back.type = "button";
   back.dataset.key = "guide.back";
@@ -203,7 +206,9 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     if (!now) return;
     taskText.textContent = now.text;
     taskText.title = now.text;
-    taskBytes.textContent = [now.total || now.bytes ? byteProgress(now.bytes, now.total) : "", now.rate].filter(Boolean).join(" · ");
+    taskBytes.textContent = now.total || now.bytes ? byteProgress(now.bytes, now.total) : "";
+    taskRate.textContent = now.rate;
+    taskRate.hidden = !now.rate;
     if (now.total) { taskBar.max = now.total; taskBar.value = now.bytes; } else taskBar.removeAttribute("value");
     taskSource.textContent = now.source;
     taskSource.title = now.source;
@@ -394,7 +399,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       primary: { text: primary.textContent, disabled: primary.disabled },
       back: !back.hidden,
       skip: skip.hidden ? null : skip.textContent,
-      task: task.hidden ? null : { text: taskText.textContent, bytes: taskBytes.textContent },
+      task: task.hidden ? null : { text: taskText.textContent, bytes: taskBytes.textContent, rate: taskRate.textContent, source: taskSource.textContent },
       box: frame.getBoundingClientRect().toJSON(),
       footerTop: foot.getBoundingClientRect().top,
       // What the guide cuts short: an element whose content is wider than its box, or an option

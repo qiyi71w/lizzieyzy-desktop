@@ -195,14 +195,17 @@ by an unverified one.
 
 The download fails only when every allowed address failed; the message then says why the last
 address failed (it could not be reached, did not answer in time, did not have the file or answered
-another HTTP error, broke off part-way, had its HTTPS connection intercepted, or delivered a file
-of the wrong size), and **Change download source** (修改下载源) appears: in **Check for updates**
-it shows the **Download source** row above it, in **New version available** it opens **Config**
-at that row; **Resume** or **Update now** then downloads again with the source saved. A package
-this computer could not write says instead whether the disk is full, the cache folder may not be
-written or another local error stopped it. A package whose signature or version binding does not match is deleted and
-refused as an integrity error: it is never retried as a network error against another address, and
-an installed version is never downgraded. **Pause** and **Cancel** stop both the active transfer and
+another HTTP error, broke off part-way, had its HTTPS connection intercepted, failed the secure
+connection or its certificate, redirected to a site that is not allowed, did not continue the
+download correctly, or sent a web page instead of the file), and **Change download source**
+(修改下载源) appears: in **Check for updates** it shows the **Download source** row above it, in
+**New version available** it opens **Config** at that row; **Retry** (重试) in **Check for
+updates** or **Update now** then downloads again with the source saved. A package this computer
+could not write says instead whether the disk is full, the cache folder may not be written or
+another local error stopped it. A package whose signature or version binding does not match, or
+that still has the wrong size from the last address, is deleted and refused as an integrity
+error, without **Change download source**: it is never retried as a network error against another
+address, and an installed version is never downgraded. **Pause** and **Cancel** stop both the active transfer and
 any in-flight probes immediately, keep the partial file so **Resume** continues from it, and try no
 further address. The log records probed sources, switches and each address tried, without
 credentials.

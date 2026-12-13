@@ -981,7 +981,8 @@ impl Workbench {
                 ("failed", "AutoSetup.packageConfigBlocked", path.to_string_lossy().into_owned())
             }
             Err(e) => {
-                let downloading = task.operation == ResourceOperation::Download;
+                // A repair downloads packages and the runtime too: its failures read the same.
+                let downloading = matches!(task.operation, ResourceOperation::Download | ResourceOperation::RepairTensorRt);
                 match &e {
                     r::ResourceError::Io(io) if downloading => local_failure = Some(crate::api::LocalFailure::of(io)),
                     r::ResourceError::Unreachable(_)
@@ -1038,6 +1039,7 @@ impl Workbench {
             detail: detail.clone(),
             diagnosis,
             source_failure,
+            follows_download_source: source_failure.is_some() && sources.iter().any(|(url, _)| url.contains("https://github.com/")),
             local_failure,
         });
         for (url, failure) in &sources {

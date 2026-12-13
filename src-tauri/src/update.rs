@@ -551,7 +551,8 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
 
 /// Adaptive package download, then independent signature verification: a package whose signature
 /// fails is deleted and refused as [`UpdateError::Integrity`] — never retried as a network error,
-/// and never cached as a preferred route.
+/// and never cached as a preferred route. A package of the wrong size from the last address is
+/// refused the same way: the file was bad, not the network.
 #[allow(clippy::too_many_arguments)]
 fn prepare_adaptive_with_route(
     fetch: &(dyn r::Fetch + Sync),
@@ -593,6 +594,7 @@ fn prepare_adaptive_with_route(
             }
         },
         Err(r::ResourceError::Cancelled) => (Err(UpdateError::Generic.into()), obs),
+        Err(r::ResourceError::Integrity { .. }) => (Err(UpdateError::Integrity.into()), obs),
         // This computer could not write the package: said as such, never blamed on an address.
         Err(r::ResourceError::Io(e)) => (
             Err(DownloadFailure {
@@ -1357,6 +1359,15 @@ mod tests {
             server.requests(),
             [("/a/pkg.AppImage".to_string(), None), ("/b/pkg.AppImage".to_string(), None)]
         );
+
+        // Every address sends it short: the package is refused as a bad file, not a network one.
+        let short = Arc::new(data[..150_000].to_vec());
+        let server = Server::start(vec![("/a/pkg.AppImage", Answer::File(short.clone())), ("/b/pkg.AppImage", Answer::File(short))]);
+        let urls = vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")];
+        let dir = tempfile::tempdir().unwrap();
+        let job = package_job(dir.path(), urls, &data, "c2ln");
+        let result = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Ok(()));
+        assert_eq!(result, Err(UpdateError::Integrity.into()));
     }
 
     /// A throwaway update key (`tauri signer generate`, its secret key not kept) and its

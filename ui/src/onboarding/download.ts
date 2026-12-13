@@ -4,10 +4,10 @@
 // without it, or installed before, is checked with this weight before use. Once checked, the pair
 // is added as a new managed engine, made the default and started (no 确认引擎配置). The chain belongs
 // to the program, not to the guide: closing the guide leaves it running. A failure stops it, is
-// shown on 完成 and in 引擎设置's status line, and is not retried; a download no address delivered
-// also offers to change the download source before 下载并继续 starts the chain again.
+// shown on 完成 and in 引擎设置's status line, and is not retried; a file on GitHub no address
+// delivered also offers to change the download source before 下载并继续 starts the chain again.
 import { registerViewHandler, run } from "../app";
-import type { Asset, DownloadSourceInfo, DownloadSwitchNotice, Model, ResourceCommand, ResourceEngineChoice, ResourceResult } from "../contract/generated";
+import type { Asset, DownloadSourceInfo, DownloadSwitchNotice, Model, ResourceCommand, ResourceEngineChoice, ResourceOutcome, ResourceResult } from "../contract/generated";
 import { diagnosisText } from "../engine/diagnosis";
 import { recentSwitch, transferText } from "../downloadProgress";
 import { product } from "../i18n";
@@ -25,8 +25,9 @@ export interface DownloadState {
   modelName: string;
   /** Why it stopped (phase "failed"). */
   reason: string;
-  /** It stopped on a download no address delivered: changing the download source may help. */
-  sourcesFailed: boolean;
+  /** It stopped on a download of a file on GitHub that no address delivered: changing the
+   *  download source may help. */
+  changeSource: boolean;
   /** The running task's bytes, while one downloads, and what the core measured of its transfer. */
   bytes: number;
   total: number | null;
@@ -50,10 +51,10 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 
-function fail(reason: string, sourcesFailed = false): void {
+function fail(reason: string, changeSource = false): void {
   if (!chain) return;
   chain.task = null;
-  chain.state = { ...chain.state, phase: "failed", reason, sourcesFailed, transfer: null };
+  chain.state = { ...chain.state, phase: "failed", reason, changeSource, transfer: null };
   // 引擎设置 says it too (its status line), as for its own tasks.
   setupStatus(product("obDownloadFailed", reason));
   changed();
@@ -79,6 +80,9 @@ async function startTask(phase: DownloadPhase, op: ResourceCommand): Promise<voi
     chain.task = result.task;
     // A check's task names no package: 引擎设置 stops it at the checked package's row.
     if (op.type === "Verify") taskResource(result.task, op.target.assetId);
+    // A task that ended before the answer that started it: its outcome is already in the view.
+    const ended = resourceView()?.lastOutcome;
+    if (ended?.task === result.task) settle(ended);
   } else fail(resourceText("AutoSetup.failed"));
 }
 
@@ -139,12 +143,17 @@ registerViewHandler((view) => {
     changed();
   }
   const outcome = r?.lastOutcome;
-  if (!outcome || outcome.task !== chain.task) return;
+  if (outcome?.task === chain.task) settle(outcome);
+});
+
+/** The chain's current task ended: the next phase, or the failure it stopped on. */
+function settle(outcome: ResourceOutcome): void {
+  if (!chain) return;
   chain.task = null;
   if (outcome.status === "done") void next();
   else if (outcome.status === "cancelled") fail(product("obDownloadStopped"));
-  else fail(outcomeText(outcome), !!outcome.sourceFailure);
-});
+  else fail(outcomeText(outcome), outcome.followsDownloadSource);
+}
 
 /** The recommended package and weight for this computer, with their total size; null with why
  *  there is none. */
@@ -164,7 +173,7 @@ export function recommendedDownload(): { asset: Asset; model: Model; packageName
 /** Starts the chain for the recommended pair; one that already runs is left as it is. */
 export function startRecommendedDownload(asset: Asset, model: Model, packageName: string, modelName: string): void {
   if (chain && chain.state.phase !== "done" && chain.state.phase !== "failed") return;
-  chain = { asset, model, task: null, state: { phase: "model", packageName, modelName, reason: "", sourcesFailed: false, bytes: 0, total: null, transfer: null } };
+  chain = { asset, model, task: null, state: { phase: "model", packageName, modelName, reason: "", changeSource: false, bytes: 0, total: null, transfer: null } };
   const r = resourceView();
   if (r?.modelPresence[model.id]?.path) void next();
   else void startTask("model", { type: "Download", item: { type: "Model", model: model.id } });

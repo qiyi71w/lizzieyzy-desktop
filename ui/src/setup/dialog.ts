@@ -58,9 +58,10 @@ let lastEnded = 0;
 /** The first-use guide's tasks. A failure of one keeps Java's 一键设置失败 as its window's title:
  *  the guide is that flow, whichever task it runs. */
 const guideTasks = new Set<number>();
-/** A download no address delivered: the change of download source it offers, and, for one this
- *  window started, the command 重试 sends again from the same control. Kept until the next task. */
-let recovery: { origin?: TaskOrigin } | null = null;
+/** A download no address delivered: whether changing the download source may help (a file on
+ *  GitHub), and, for one this window started, the command 重试 sends again from the same control.
+ *  Kept until the next task. */
+let recovery: { origin?: TaskOrigin; changeSource: boolean } | null = null;
 /** A guide command on its way, with the last task known when it was sent: a task numbered after
  *  it that ends meanwhile is that command's. */
 let guideAfter: number | null = null;
@@ -89,10 +90,11 @@ export function resourceView(): ResourcesView | null { return resources ?? state
 /** 权重管理's official table; a view carries it only when it changed, so the last one stays. */
 const noRows: OfficialWeightView[] = [];
 export function officialWeightRows(): OfficialWeightView[] { return officialWeights ?? state.view?.official_weights ?? noRows; }
-/** The resources as a page draws them: a task's byte counts left out. A page redrawn on every
- *  progress step would drop presses on it (its 停止 among them) while a download runs. */
+/** The resources as a page draws them: a task's byte counts and transfer measurements left out.
+ *  A page redrawn on every progress step would drop presses on it (its 停止 among them) while a
+ *  download runs. */
 export function resourceShape(r: ResourcesView): string {
-  return JSON.stringify({ ...r, task: r.task && { ...r.task, bytes: 0, total: 0 } });
+  return JSON.stringify({ ...r, task: r.task && { ...r.task, bytes: 0, total: 0, bytesPerSec: null, etaSecs: null, source: null, switched: null } });
 }
 export function setupBusy(): boolean { return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting; }
 export function setupStatus(text: string): void { footerStatus = text; refreshWindow?.(); }
@@ -115,17 +117,24 @@ registerViewHandler((view) => {
   if (view.resources) resources = view.resources;
   if (view.official_weights) officialWeights = view.official_weights;
   if (view.tuning) tuning = view.tuning;
-  if (view.resources?.task) { lastTask = Math.max(lastTask, view.resources.task.id); recovery = null; }
+  // A check (the one opening this window starts among them) keeps a failed download's 重试 and
+  // 修改下载源: it downloads nothing that they would replace.
+  if (view.resources?.task) { lastTask = Math.max(lastTask, view.resources.task.id); if (view.resources.task.kind !== "inspect") recovery = null; }
   const outcome = view.resources?.lastOutcome;
   if (outcome) {
     const guide = guideTasks.delete(outcome.task) || (guideAfter !== null && outcome.task > guideAfter);
-    const origin = origins.get(outcome.task);
+    // Also a task that ended before the answer that started it.
+    const origin = origins.get(outcome.task) ?? (starting && outcome.task > starting.after ? starting : undefined);
     origins.delete(outcome.task); taskResources.delete(outcome.task); lastEnded = Math.max(lastEnded, outcome.task);
     const id = `resource:${outcome.task}:${outcome.status}`;
     if (!seenOutcomes.has(id)) {
       seenOutcomes.add(id);
-      footerStatus = outcomeText(outcome);
-      recovery = outcome.sourceFailure ? { origin: origin?.op ? origin : undefined } : null;
+      // A finished check leaves a failed download's message and actions where they were.
+      const keep = recovery && outcome.operation === "Inspect" && outcome.status === "done";
+      if (!keep) {
+        footerStatus = outcomeText(outcome);
+        recovery = outcome.sourceFailure ? { origin: origin?.op ? origin : undefined, changeSource: outcome.followsDownloadSource } : null;
+      }
       if (outcome.status === "failed") void message(guide ? t("AutoSetup.failed") : failureTitle(outcome.operation), footerStatus, "error");
     }
   }
@@ -597,7 +606,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     // unsaved changes) stays beside it.
     status.textContent = cards.get(active)?.footer?.status() || (progress.hidden ? footerStatus : "");
     retry.hidden = !recovery?.origin || busy;
-    changeSource.hidden = !recovery || busy;
+    changeSource.hidden = !recovery?.changeSource || busy;
     placeTask();
   }
   function paintProgress() {

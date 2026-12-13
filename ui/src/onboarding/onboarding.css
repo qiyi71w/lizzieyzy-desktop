@@ -351,6 +351,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.ob-task-rate {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ob-task-rate[hidden] {
+  display: none;
+}
 /* The download's source, or the switch it just made: one line that gives way (ellipsis), its
    whole text in the tooltip. */
 .ob-task-source {

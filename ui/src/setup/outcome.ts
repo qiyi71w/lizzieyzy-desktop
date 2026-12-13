@@ -10,7 +10,7 @@ export function outcomeText(outcome: ResourceOutcome): string {
   if (outcome.diagnosis) return diagnosisText(outcome.diagnosis);
   if (outcome.localFailure) return localFailureText(outcome.localFailure);
   // An intercepted HTTPS connection keeps its own advice (exclude this program from the filter).
-  if (outcome.sourceFailure && outcome.messageKey !== "AutoSetup.httpsIntercepted") return sourcesFailedText(outcome.sourceFailure);
+  if (outcome.sourceFailure && outcome.messageKey !== "AutoSetup.httpsIntercepted") return sourcesFailedText(outcome.sourceFailure, outcome.followsDownloadSource);
   const text = resourceText(outcome.messageKey);
   return text.includes("%s") ? javaFormat(text, outcome.detail) : [text, outcome.detail].filter(Boolean).join("\n");
 }

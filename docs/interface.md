@@ -422,7 +422,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   without **Confirm engine setup**. The guide's footer shows the download's source, its recent
   speed and the time left as on **Engine settings** (see [Engines](engines.md)). A failure is
   shown on **Finish** and in **Engine settings** and is not retried; when no address delivered a
-  file, **Engine** offers **Change download source** (修改下载源) beside **Download the recommended
+  file that comes from GitHub, **Engine** offers **Change download source** (修改下载源) beside **Download the recommended
   engine and weight** (下载推荐的引擎和权重), which opens **Config > Advanced** at **Download
   source** (下载源) above the guide. Engines added in **Engine settings** after it are listed on **Engine**
   with their state. While the guide is in progress no engine starts by itself: not after its

@@ -3681,7 +3681,7 @@ eta_secs?: number,
  */
 switched?: DownloadSwitchNotice, };
 
-export type SourceFailure = { "type": "Unreachable" } | { "type": "TimedOut" } | { "type": "Http", status: number, } | { "type": "Interrupted" } | { "type": "Intercepted" } | { "type": "WrongSize" } | { "type": "Other" };
+export type SourceFailure = { "type": "Unreachable" } | { "type": "TimedOut" } | { "type": "Http", status: number, } | { "type": "Interrupted" } | { "type": "Intercepted" } | { "type": "Tls" } | { "type": "RedirectRefused" } | { "type": "InvalidRange" } | { "type": "UnexpectedContent" } | { "type": "Other" };
 
 export type LocalFailure = "Space" | "Permission" | "Other";
 
@@ -5137,10 +5137,14 @@ detail: string,
  */
 diagnosis?: StartupDiagnosis, 
 /**
- * A download no address could deliver: why the last one failed. The download can be retried
- * or the download source changed.
+ * A download no address could deliver: why the last one failed. The download can be retried.
  */
 sourceFailure?: SourceFailure, 
+/**
+ * The addresses tried were the download source's (a file on GitHub), so changing it may
+ * help; a file with addresses of its own (katagotraining.org, NVIDIA) does not follow it.
+ */
+followsDownloadSource: boolean, 
 /**
  * A download this computer could not write (disk full, no permission); no address was
  * blamed for it.

@@ -174,9 +174,17 @@ fn failed_download_says_whether_addresses_or_this_computer_failed() {
     assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.downloadSourcesFailed"));
     assert_eq!((outcome.source_failure, outcome.local_failure), (Some(SourceFailure::Http { status: 503 }), None));
     assert_eq!(outcome.detail, "", "the interface says why in its own language");
+    assert!(outcome.follows_download_source, "a package on GitHub follows the download source");
     let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
     assert!(logs.iter().any(|l| l.contains("gave up https://github.com/")), "{logs:?}");
     assert!(logs.iter().any(|l| l.contains("failed: AutoSetup.downloadSourcesFailed") && l.contains("503")), "{logs:?}");
+
+    // Each reason the interface has words for reaches it without the core's English.
+    let job = package_job(&mut wb, &bytes);
+    assert!(wb.complete_resource_task(job.id, Err(r::ResourceError::Tls("certificate expired".into()))));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.message_key.as_str(), outcome.source_failure), ("AutoSetup.downloadSourcesFailed", Some(SourceFailure::Tls)));
+    assert_eq!(outcome.detail, "");
 
     for (kind, cause) in [
         (io::ErrorKind::StorageFull, LocalFailure::Space),
