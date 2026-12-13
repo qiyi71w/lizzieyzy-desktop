@@ -419,8 +419,12 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   the guide does not stop it): the weight, then the package, whose check as it is installed
   already has the weight for the CUDA probe a driver may need (a package not checked with it is
   checked again with the weight); the engine is then added, made the default and started,
-  without **Confirm engine setup**. A failure is shown on **Finish** and in **Engine settings**
-  and is not retried; engines added in **Engine settings** after it are listed on **Engine**
+  without **Confirm engine setup**. The guide's footer shows the download's source, its recent
+  speed and the time left as on **Engine settings** (see [Engines](engines.md)). A failure is
+  shown on **Finish** and in **Engine settings** and is not retried; when no address delivered a
+  file that comes from GitHub, **Engine** offers **Change download source** (修改下载源) beside **Download the recommended
+  engine and weight** (下载推荐的引擎和权重), which opens **Config > Advanced** at **Download
+  source** (下载源) above the guide. Engines added in **Engine settings** after it are listed on **Engine**
   with their state. While the guide is in progress no engine starts by itself: not after its
   import (**Engine** shows the imported engines as not checked) nor when the program starts
   midway (a language restart, a quit); only the user's own choices on **Engine** start one (the

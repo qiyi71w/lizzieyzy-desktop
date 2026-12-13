@@ -16,7 +16,10 @@ import { product, registerProduct, t } from "./i18n";
 import { footer, groupTitle, row, switchRow } from "./engine/controls";
 import { customUsable, fillSources, notInForce, refusalText, sourceOf, sourceValue } from "./engine/downloadSource";
 import { openSettingsAt, registerSettingTargets } from "./engine/settingsTargets";
+import { recentSwitch, transferText } from "./downloadProgress";
+import { highlight } from "./search/highlight";
 import { resourceView } from "./setup/dialog";
+import { localFailureText } from "./setup/setupText";
 import "./update.css";
 
 registerProduct({
@@ -228,9 +231,10 @@ function button(text: string, key: string, onClick: () => void): HTMLButtonEleme
 const downloading = (d: UpdateDownloadView) => d.phase === "Downloading" || d.phase === "Paused";
 
 /** UpdateText.userFacingError, with why the last download address failed or what the system
- *  itself said. */
+ *  itself said; a package this computer could not write says what to fix here. */
 function downloadErrorText(d: UpdateDownloadView): string | null {
   if (d.error === null) return null;
+  if (d.error === "Local") return localFailureText(d.local_failure ?? "Other");
   const extra = d.error === "Sources" && d.source_failure ? lastAddressText(d.source_failure) : d.detail;
   return [failureText(d.error), extra].filter(Boolean).join("\n");
 }
@@ -279,6 +283,34 @@ function downloadStatus(u: UpdateView): string {
   }
   const error = downloadErrorText(d);
   return error ? `${text}\n${error}` : text;
+}
+
+/** The line under the status while the package downloads: its speed and time left, each once
+ *  the core measured it, then its source (or, for a moment, the switch of source just made). One
+ *  line whose end gives way (ellipsis, the whole in its tooltip), so a long source never hides the
+ *  measures; it stays while the download runs, empty when nothing is measured, so the window does
+ *  not change height as the line changes. */
+function transferRow(key: string): { row: HTMLElement; show: (u: UpdateView) => void } {
+  const row = el("div", "update-transfer");
+  row.dataset.key = key;
+  const show = (u: UpdateView) => {
+    const d = u.download;
+    row.hidden = u.installing || d.phase !== "Downloading";
+    const switched = recentSwitch("update", d.switched, repaintUpdate);
+    const transfer = transferText({ source: d.source, bytesPerSec: d.bytes_per_sec, etaSecs: d.eta_secs });
+    const line = row.hidden || !d.started || d.verifying ? "" : [transfer.speed, transfer.remaining, switched ?? transfer.source].filter(Boolean).join(" · ");
+    row.textContent = line;
+    row.title = line;
+  };
+  return { row, show };
+}
+
+/** Both places that show the transfer, drawn again (a switch's note is over). */
+function repaintUpdate(): void {
+  const u = state.view?.update;
+  if (!u) return;
+  if (section?.root.isConnected) section.show(u);
+  offerWindow?.show(u);
 }
 
 /** UpdateCheckFeedback.warning: one 测试-channel candidate gave no usable manifest. */
@@ -420,7 +452,8 @@ export function buildUpdateSection(host: HTMLElement): void {
   result.dataset.key = "update.result";
   result.setAttribute("aria-live", "polite");
   const details = el("div", "update-details");
-  host.append(result, details);
+  const transfer = transferRow("update.transfer");
+  host.append(result, transfer.row, details);
 
   let offerId: number | null = null;
   /** After the rows' first view: an offer in a later one was found while they are open. */
@@ -434,9 +467,15 @@ export function buildUpdateSection(host: HTMLElement): void {
   const pause = button("", "update.offerPause", () => void run({ type: "Update", op: { type: "TogglePause" } }));
   const cancel = button(t("WindowsUpdate.btnCancel"), "update.offerCancel", () => void run({ type: "Update", op: { type: "Cancel" } }));
   const release = button(t("WindowsUpdate.btnRelease"), "update.release", () => void openRelease());
+  // No address delivered the package: 下载源 is the row above, shown and focused.
+  const changeSource = button(product("dlChangeSource"), "update.changeSource", () => {
+    highlight(sourceRow);
+    sourceRow.scrollIntoView({ block: "center", inline: "nearest" });
+    source.focus({ preventScroll: true });
+  });
   const buttons = el("div", "engine-actions update-actions");
   buttons.dataset.settingTarget = "menu.checkUpdate";
-  buttons.append(checkNow, updateNow, retry, pause, cancel, release);
+  buttons.append(checkNow, updateNow, retry, changeSource, pause, cancel, release);
   host.append(buttons);
 
   const show = (u: UpdateView) => {
@@ -479,6 +518,9 @@ export function buildUpdateSection(host: HTMLElement): void {
     updateNow.disabled = u.busy;
     retry.hidden = !offer || (d.phase !== "Cancelled" && d.phase !== "Failed");
     retry.disabled = u.busy;
+    // A stopped transfer continues; a failed one starts again.
+    retry.textContent = d.phase === "Failed" ? product("dlRetry") : t("WindowsUpdate.btnResume");
+    changeSource.hidden = !offer || d.error !== "Sources";
     pause.hidden = cancel.hidden = !downloading(d);
     pause.textContent = d.phase === "Paused" ? t("WindowsUpdate.btnResume") : t("WindowsUpdate.btnPause");
     release.hidden = !offer;
@@ -500,6 +542,7 @@ export function buildUpdateSection(host: HTMLElement): void {
     result.hidden = !result.textContent;
     result.classList.toggle("update-error", tone === "error");
     result.classList.toggle("update-warn", tone === "warning");
+    transfer.show(u);
     // An offer found while the rows are open: its long account must not push the buttons that
     // act on it out of sight.
     if (appeared) buttons.scrollIntoView({ block: "nearest" });
@@ -509,7 +552,7 @@ export function buildUpdateSection(host: HTMLElement): void {
   shown = true;
 }
 
-registerSettingTargets("about", ["menu.checkUpdate"]);
+registerSettingTargets("about", ["menu.checkUpdate", "update.download-source"]);
 
 // ------------------------------------------------------------------ 发现新版本
 
@@ -588,16 +631,19 @@ function openOffer(focus: boolean): void {
   status.dataset.key = "update.status";
   status.setAttribute("aria-label", t("WindowsUpdate.accessibility.status"));
   status.setAttribute("aria-live", "polite");
-  body.append(details.heading, current, extra, details.summary, details.bar, status);
+  const transfer = transferRow("update.transfer");
+  body.append(details.heading, current, extra, details.summary, details.bar, status, transfer.row);
 
   // 查看 Release and the download's 取消 / 暂停 do not end the window; 稍后 closes it.
   const release = button(t("WindowsUpdate.btnRelease"), "update.release", () => void openRelease());
   const closeButton = button(t("WindowsUpdate.btnLater"), "update.offerClose", () => close());
   const cancel = button(t("WindowsUpdate.btnCancel"), "update.offerCancel", () => void run({ type: "Update", op: { type: "Cancel" } }));
   const pause = button("", "update.offerPause", () => void run({ type: "Update", op: { type: "TogglePause" } }));
+  // No address delivered the package: 综合设置 at 检查更新's 下载源; 立即更新 then tries again.
+  const changeSource = button(product("dlChangeSource"), "update.changeSource", () => void openSettingsAt("update.download-source"));
   const update = button(t("WindowsUpdate.btnUpdate"), "update.updateNow", () => void run({ type: "Update", op: { type: "Update", offer: offer.id } }));
   update.classList.add("primary");
-  footer(body, { start: [release, cancel, pause], primary: update, cancel: closeButton });
+  footer(body, { start: [release, cancel, pause, changeSource], primary: update, cancel: closeButton });
   box.append(body);
 
   const show = (v: UpdateView) => {
@@ -614,9 +660,11 @@ function openOffer(focus: boolean): void {
     update.disabled = v.busy;
     cancel.disabled = pause.disabled = !downloading(d);
     pause.textContent = d.phase === "Paused" ? t("WindowsUpdate.btnResume") : t("WindowsUpdate.btnPause");
+    changeSource.hidden = d.error !== "Sources";
     const text = downloadStatus(v);
     if (text) status.textContent = text;
     status.classList.toggle("update-error", d.phase === "Failed" || d.error !== null);
+    transfer.show(v);
   };
   offerWindow = { id: offer.id, close, show };
   show(u);

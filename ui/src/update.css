@@ -80,6 +80,28 @@
 .update-result[hidden] {
   display: none;
 }
+/* A download's source (or the switch it just made), speed and time left: one line that gives
+   way (ellipsis, its whole text in the tooltip). Empty, it keeps its height, so the window does
+   not move as the line comes, changes and goes while the download runs. */
+.update-transfer {
+  min-height: 1.45em;
+  overflow: hidden;
+  color: var(--ds-text-2);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.update-transfer[hidden] {
+  display: none;
+}
+.engine-settings-form > .update-transfer {
+  align-self: stretch;
+  margin-top: 4px;
+}
+.update-offer .update-body > .update-transfer {
+  margin-top: 2px;
+}
 
 /* 提示条: a failure (danger) or a partial check (warning). */
 .update-error,

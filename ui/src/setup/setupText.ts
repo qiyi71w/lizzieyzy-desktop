@@ -1,5 +1,6 @@
-import type { ResourceCommand, ResourceOperation } from "../contract/generated";
+import type { LocalFailure, ResourceCommand, ResourceOperation, SourceFailure } from "../contract/generated";
 import { format, product, registerProduct, t } from "../i18n/index.ts";
+import { lastAddressText } from "../updateText.ts";
 
 registerProduct({
   EnUs: {
@@ -434,6 +435,9 @@ export function resourceText(key: string): string {
     "EngineThreadPolicy.benchmarkBusy": t("EngineThreadPolicy.benchmarkBusy"), "AutoSetup.nvidiaRuntimeNotApplicable": t("AutoSetup.nvidiaRuntimeNotApplicable"), "AutoSetup.tensorRtEngineMissing": t("AutoSetup.tensorRtEngineMissing"), "AutoSetup.tensorRtMissingWeight": t("AutoSetup.tensorRtMissingWeight"),
     "AutoSetup.downloadCancelled": t("AutoSetup.downloadCancelled"), "AutoSetup.downloadDone": t("AutoSetup.downloadDone"), "AutoSetup.failed": t("AutoSetup.failed"),
     "AutoSetup.httpsIntercepted": product("setupHttpsIntercepted"),
+    // The core's classes of a failed download; the outcome's own failure gives the exact sentence
+    // (outcome.ts).
+    "AutoSetup.downloadSourcesFailed": product("dlSourcesFailed"), "AutoSetup.downloadLocalFailed": product("dlLocalOther"),
     // 导入自定义权重 of a file that is no .bin.gz, .txt.gz or .onnx weight: the reason and the formats.
     "AutoSetup.weightUnsupported": product("setupWeightUnsupported"),
     "AutoSetup.weightChecksumFailed": t("AutoSetup.weightChecksumFailed"), "AutoSetup.experimentalBackendChecksumFailed": t("AutoSetup.experimentalBackendChecksumFailed"), "AutoSetup.packageChecksumFailed": product("setupPackageChecksumFailed"),
@@ -450,4 +454,64 @@ export function resourceText(key: string): string {
     "AutoSetup.cleanTensorRtCacheDone": t("AutoSetup.cleanTensorRtCacheDone"), "AutoSetup.cleanTensorRtCacheEmpty": t("AutoSetup.cleanTensorRtCacheEmpty"),
   };
   return strings[key] ?? t(key);
+}
+
+// A download that failed for a reason the user acts on: no address delivered the file (retry, or
+// for a file on GitHub change the download source; a file with addresses of its own does not
+// follow it), or this computer could not write it (free the disk, fix the folder's permissions).
+// 检查更新 says the same of its package.
+registerProduct({
+  ZhCn: {
+    dlSourcesFailed: "所有下载地址都没能下载到这个文件。请检查网络后重试，或修改下载源。",
+    dlSourcesFailedDirect: "所有下载地址都没能下载到这个文件。请检查网络后重试。",
+    dlLocalSpace: "磁盘空间不足，下载的文件无法保存。请释放磁盘空间后重试。",
+    dlLocalPermission: "没有写入下载文件夹的权限，下载的文件无法保存。请检查文件夹权限后重试。",
+    dlLocalOther: "下载的文件无法写入本机。请检查磁盘后重试。",
+  },
+  ZhTw: {
+    dlSourcesFailed: "所有下載位址都沒能下載到這個檔案。請檢查網路後重試，或修改下載來源。",
+    dlSourcesFailedDirect: "所有下載位址都沒能下載到這個檔案。請檢查網路後重試。",
+    dlLocalSpace: "磁碟空間不足，無法儲存下載的檔案。請釋放磁碟空間後重試。",
+    dlLocalPermission: "沒有寫入下載資料夾的權限，無法儲存下載的檔案。請檢查資料夾權限後重試。",
+    dlLocalOther: "無法將下載的檔案寫入本機。請檢查磁碟後重試。",
+  },
+  EnUs: {
+    dlSourcesFailed: "None of the download addresses delivered the file. Check your network and retry, or change the download source.",
+    dlSourcesFailedDirect: "None of the download addresses delivered the file. Check your network and retry.",
+    dlLocalSpace: "The disk is full, so the downloaded file could not be saved. Free up disk space and retry.",
+    dlLocalPermission: "This program may not write to the download folder, so the downloaded file could not be saved. Check the folder's permissions and retry.",
+    dlLocalOther: "The downloaded file could not be written to this computer. Check the disk and retry.",
+  },
+  JaJp: {
+    dlSourcesFailed: "どのダウンロード先からもファイルを取得できませんでした。ネットワークを確認して再試行するか、ダウンロード元を変更してください。",
+    dlSourcesFailedDirect: "どのダウンロード先からもファイルを取得できませんでした。ネットワークを確認して再試行してください。",
+    dlLocalSpace: "ディスクの空き容量が足りないため、ダウンロードしたファイルを保存できませんでした。空き容量を増やしてから再試行してください。",
+    dlLocalPermission: "ダウンロード先フォルダーへの書き込み権限がないため、ダウンロードしたファイルを保存できませんでした。フォルダーの権限を確認してから再試行してください。",
+    dlLocalOther: "ダウンロードしたファイルをこのコンピューターに書き込めませんでした。ディスクを確認してから再試行してください。",
+  },
+  KoKr: {
+    dlSourcesFailed: "어느 다운로드 주소에서도 파일을 받지 못했습니다. 네트워크를 확인한 뒤 다시 시도하거나 다운로드 소스를 변경하세요.",
+    dlSourcesFailedDirect: "어느 다운로드 주소에서도 파일을 받지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.",
+    dlLocalSpace: "디스크 공간이 부족해 다운로드한 파일을 저장하지 못했습니다. 디스크 공간을 확보한 뒤 다시 시도하세요.",
+    dlLocalPermission: "다운로드 폴더에 쓸 권한이 없어 다운로드한 파일을 저장하지 못했습니다. 폴더 권한을 확인한 뒤 다시 시도하세요.",
+    dlLocalOther: "다운로드한 파일을 이 컴퓨터에 쓰지 못했습니다. 디스크를 확인한 뒤 다시 시도하세요.",
+  },
+  ThTh: {
+    dlSourcesFailed: "ดาวน์โหลดไฟล์จากที่อยู่ใดก็ไม่ได้ โปรดตรวจสอบเครือข่ายแล้วลองอีกครั้ง หรือเปลี่ยนแหล่งดาวน์โหลด",
+    dlSourcesFailedDirect: "ดาวน์โหลดไฟล์จากที่อยู่ใดก็ไม่ได้ โปรดตรวจสอบเครือข่ายแล้วลองอีกครั้ง",
+    dlLocalSpace: "ดิสก์เต็ม จึงบันทึกไฟล์ที่ดาวน์โหลดไม่ได้ โปรดเพิ่มพื้นที่ว่างในดิสก์แล้วลองอีกครั้ง",
+    dlLocalPermission: "ไม่มีสิทธิ์เขียนไฟล์ลงในโฟลเดอร์ดาวน์โหลด จึงบันทึกไฟล์ที่ดาวน์โหลดไม่ได้ โปรดตรวจสอบสิทธิ์ของโฟลเดอร์แล้วลองอีกครั้ง",
+    dlLocalOther: "เขียนไฟล์ที่ดาวน์โหลดลงในเครื่องนี้ไม่ได้ โปรดตรวจสอบดิสก์แล้วลองอีกครั้ง",
+  },
+});
+
+/** Why this computer could not write a download, and what to do about it. */
+export function localFailureText(failure: LocalFailure): string {
+  return product(failure === "Space" ? "dlLocalSpace" : failure === "Permission" ? "dlLocalPermission" : "dlLocalOther");
+}
+
+/** A download no address delivered: the way out (changing the download source only for a file
+ *  that follows it), then why the last address failed. */
+export function sourcesFailedText(last: SourceFailure, followsDownloadSource: boolean): string {
+  return [product(followsDownloadSource ? "dlSourcesFailed" : "dlSourcesFailedDirect"), lastAddressText(last)].filter(Boolean).join("\n");
 }

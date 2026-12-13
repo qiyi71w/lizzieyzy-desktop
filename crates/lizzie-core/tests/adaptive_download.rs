@@ -1925,3 +1925,132 @@ fn repro_r06_3_oversized_chunked_response_capped_and_fails_over() {
         "oversized chunked source must be cut off near spec.size (100_000), read {read_from_bad} bytes"
     );
 }
+
+/// While a source sends nothing the download keeps showing the bytes that came, its speed and
+/// time left are dropped once they cannot be measured (never kept from before), and a switch is
+/// shown with the new source before that source sends anything.
+#[test]
+fn a_silent_source_shows_no_speed_or_time_left_and_a_switch_shows_before_new_bytes() {
+    let data = payload(1_000_000);
+    let spec = DownloadSpec {
+        urls: vec![GH_PKG.into()],
+        file_name: "silent.zip".into(),
+        size: Some(data.len() as u64),
+        sha256: Some(sha256_hex(&data)),
+    };
+    let plan = auto_plan_single_official(GH_PKG, &[test_sites()[0].clone()]);
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(FakeClock::new());
+    let probed = Arc::new((Mutex::new(false), Condvar::new()));
+    let (probed_c, d_c) = (probed.clone(), data.clone());
+    let fetch = MockFetch::new(clock.clone(), move |url, range, clock, _| {
+        if url == GH_PKG {
+            // 200 KB, then silence: held until the site's probe is over, so the switch follows it.
+            let mut steps = vec![
+                BodyStep::Data { delay: Duration::from_millis(100), bytes: 100_000 },
+                BodyStep::Data { delay: Duration::from_millis(100), bytes: 100_000 },
+            ];
+            steps.extend((0..5).map(|_| BodyStep::Silent { delay: Duration::from_secs(1) }));
+            steps.push(BodyStep::WaitGate(probed_c.clone()));
+            steps.extend((0..20).map(|_| BodyStep::Silent { delay: Duration::from_millis(100) }));
+            let (body, _) = ScriptedBody::scripted(d_c.clone(), steps, clock.clone());
+            return Ok(slice_response(&d_c, range, Box::new(body)));
+        }
+        if let Some((0, Some(_))) = range {
+            struct Probe(ScriptedBody, Arc<(Mutex<bool>, Condvar)>);
+            impl Read for Probe {
+                fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                    self.0.read(buf)
+                }
+            }
+            impl Drop for Probe {
+                fn drop(&mut self) {
+                    let gate = self.1.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(5));
+                        *gate.0.lock().unwrap() = true;
+                        gate.1.notify_all();
+                    });
+                }
+            }
+            let (body, _) = ScriptedBody::paced(d_c.clone(), 64 * 1024, Duration::from_millis(10), clock.clone());
+            return Ok(slice_response(&d_c, range, Box::new(Probe(body, probed_c.clone()))));
+        }
+        // The site's resumed transfer: a moment of silence before its first bytes.
+        let start = range.map_or(0, |(s, _)| s) as usize;
+        let (body, _) = ScriptedBody::scripted(d_c[start..].to_vec(), vec![BodyStep::Silent { delay: Duration::from_millis(300) }], clock.clone());
+        Ok(slice_response(&d_c, range, Box::new(body)))
+    });
+    let mut shown: Vec<DownloadProgress> = Vec::new();
+    let done = r::download_adaptive(
+        &fetch,
+        clock.as_ref(),
+        dir.path(),
+        &spec,
+        &plan,
+        &fast_policy(),
+        &AtomicBool::new(false),
+        |p| shown.push(p),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(fs::read(&done.path).unwrap(), data);
+    let kind = |p: &DownloadProgress| p.source.as_ref().map(|s| s.kind.clone());
+    let github = Some(DownloadSourceKind::Github);
+    assert!(
+        shown.iter().any(|p| kind(p) == github && p.bytes == 200_000 && p.bytes_per_sec.is_some() && p.eta_secs.is_some()),
+        "GitHub's speed and time left while it sends: {shown:?}"
+    );
+    let silent = shown.iter().position(|p| kind(p) == github && p.bytes == 200_000 && p.bytes_per_sec.is_none());
+    assert!(
+        silent.is_some_and(|i| shown[i].eta_secs.is_none()),
+        "a silent source drops its speed and time left: {shown:?}"
+    );
+    let switched = shown.iter().position(|p| p.switched.as_ref().is_some_and(|n| n.reason == DownloadSwitchReason::Stalled));
+    let first_new_bytes = shown.iter().position(|p| p.bytes > 200_000);
+    assert!(
+        switched.is_some_and(|i| first_new_bytes.is_some_and(|j| i < j)
+            && kind(&shown[i]) != github
+            && shown[i].bytes == 200_000
+            && shown[i].bytes_per_sec.is_none()
+            && shown[i].eta_secs.is_none()),
+        "the switch shows the new source before its bytes: {shown:?}"
+    );
+}
+
+/// A stop that arrives together with a source's failure stops the download without counting the
+/// failure against that source.
+#[test]
+fn a_stop_arriving_with_a_failure_does_not_count_against_the_source() {
+    let data = payload(200_000);
+    let spec = DownloadSpec {
+        urls: vec![GH_PKG.into()],
+        file_name: "stopped.zip".into(),
+        size: Some(data.len() as u64),
+        sha256: Some(sha256_hex(&data)),
+    };
+    let settings = DownloadSettings { source: DownloadSource::GithubOnly, custom_prefix: String::new() };
+    let plan = DownloadPlan::build(GH_PKG, &[], &settings, &[]);
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(FakeClock::new());
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_c = stop.clone();
+    let fetch = MockFetch::new(clock.clone(), move |_, _, _, _| {
+        stop_c.store(true, Ordering::SeqCst);
+        Err(ResourceError::Http(503))
+    });
+    let (result, observed) = r::download_adaptive_with_route(
+        &fetch,
+        clock.as_ref(),
+        dir.path(),
+        &spec,
+        &plan,
+        &r::RoutePlanHints::default(),
+        &fast_policy(),
+        &stop,
+        |_| {},
+        |_| {},
+    );
+    assert!(matches!(result, Err(ResourceError::Cancelled)), "{result:?}");
+    assert!(observed.failed.is_empty() && observed.evicted.is_empty(), "{observed:?}");
+}

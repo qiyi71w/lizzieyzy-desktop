@@ -907,8 +907,12 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   computer** (这台电脑) on **Overview**, or **Choose existing KataGo**. Meanwhile the other buttons
   that would start a task or change a resource are unavailable (their tooltip says why), read-only
   ones still work, and the window's navigation is held. The window's footer shows the task's name,
-  its object, done / total and percentage over a thin bar, without a stop button; on another page
-  it is a button back to the task's page, the one way past the held navigation, and back on
+  its object, done / total and percentage over a thin bar, without a stop button; for a download
+  it also shows the source it comes from (`Source: GitHub`), its recent speed and the time left
+  (speed and time left only once they can be measured: not while connecting, paused or checking,
+  nor the time left when the size is unknown). When the download changes source, that place says
+  why for a few seconds (`GitHub was too slow; switched to …`). On another page the footer
+  is a button back to the task's page, the one way past the held navigation, and back on
   **Weight management** it shows the tab (and the official row) the task belongs to; a cleanup reads
   **Cleaning** (正在清理) there. The performance page's benchmark stops with its own **Stop
   benchmark** (停止优化) (unavailable, with **Stopping** in its tooltip, while it stops).
@@ -1016,6 +1020,17 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   integrity check and the like), the window shows that one line in the interface language and
   the technical detail goes to the log (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
   only a general failure adds a second line with the detail, its sensitive parts removed.
+  A download that no allowed address delivered says so, with why the last address failed, and
+  offers, for a download started in this window, **Retry** (重试). When the file comes from
+  GitHub, the message and the footer also offer **Change download source** (修改下载源), which
+  opens **Config > Advanced** at **Download source**; **Retry** then starts it again with the
+  source then saved. A file with addresses of its own, such as a weight from the KataGo training
+  site, does not follow the download source and is not offered it. Closing **Engine settings**
+  and opening it again keeps the failure and its buttons until another task starts (the check
+  that opening it runs does not clear them). A download this computer could not write says
+  whether the disk is full, the folder may not be written or another local error stopped it,
+  without blaming an address and without either button; a file that fails its size or SHA-256
+  check keeps its integrity message and is not offered as a network retry.
   The copy keeps the file's name and extension, a name already taken gets `-1`, `-2`, … before
   the extension, and the weight is listed under **Custom weights** (自定义权重), where **Use this
   weight** writes its path into an engine entry's command line. An existing KataGo

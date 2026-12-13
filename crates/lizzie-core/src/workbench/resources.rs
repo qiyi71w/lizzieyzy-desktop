@@ -883,6 +883,11 @@ impl Workbench {
         let program_in_use = self.setup_profile().and_then(|(p, _)| split_command(&p.command).into_iter().next());
         // The failure the log keeps when the message shown is the whole explanation.
         let mut logged = None;
+        // A download that failed on every address, or that this computer could not write: the
+        // interface offers the way out of each (retry or change the download source; free the disk
+        // or fix the folder) instead of the core's English.
+        let mut source_failure = None;
+        let mut local_failure = None;
         let (status, key, detail) = match result {
             Ok(done) => {
                 let terminal = done
@@ -976,6 +981,25 @@ impl Workbench {
                 ("failed", "AutoSetup.packageConfigBlocked", path.to_string_lossy().into_owned())
             }
             Err(e) => {
+                // A repair downloads packages and the runtime too: its failures read the same.
+                let downloading = matches!(task.operation, ResourceOperation::Download | ResourceOperation::RepairTensorRt);
+                match &e {
+                    r::ResourceError::Io(io) if downloading => local_failure = Some(crate::api::LocalFailure::of(io)),
+                    r::ResourceError::Unreachable(_)
+                    | r::ResourceError::TimedOut(_)
+                    | r::ResourceError::Http(_)
+                    | r::ResourceError::Interrupted(_)
+                    | r::ResourceError::Intercepted(_)
+                    | r::ResourceError::Tls(_)
+                    | r::ResourceError::RedirectRefused(_)
+                    | r::ResourceError::InvalidRange(_)
+                    | r::ResourceError::UnexpectedContent(_)
+                        if downloading =>
+                    {
+                        source_failure = Some(crate::api::SourceFailure::of(&e))
+                    }
+                    _ => {}
+                }
                 let key = match &e {
                     r::ResourceError::ImportMismatch => "AutoSetup.importPackageMismatch",
                     r::ResourceError::ExperimentalPackage => "AutoSetup.importPackageExperimental",
@@ -989,6 +1013,8 @@ impl Workbench {
                     r::ResourceError::Integrity { .. } => task.integrity_key,
                     r::ResourceError::Intercepted(_) => "AutoSetup.httpsIntercepted",
                     r::ResourceError::UnsupportedWeight => "AutoSetup.weightUnsupported",
+                    _ if source_failure.is_some() => "AutoSetup.downloadSourcesFailed",
+                    _ if local_failure.is_some() => "AutoSetup.downloadLocalFailed",
                     _ => "AutoSetup.failed",
                 };
                 let text = safe_detail(&e.to_string(), &self.resources.store);
@@ -1012,6 +1038,9 @@ impl Workbench {
             operation: task.operation,
             detail: detail.clone(),
             diagnosis,
+            source_failure,
+            follows_download_source: source_failure.is_some() && sources.iter().any(|(url, _)| url.contains("https://github.com/")),
+            local_failure,
         });
         for (url, failure) in &sources {
             let safe = r::safe_log_url(url);

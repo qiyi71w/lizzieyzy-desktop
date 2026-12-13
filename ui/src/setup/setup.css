@@ -90,9 +90,14 @@
     padding: 2px 8px;
     white-space: normal;
   }
-  /* The footer's buttons (引擎列表's 放弃修改 / 保存修改 / 关闭) take a line of their own under the
-     status, at the end, and wrap there rather than leave the window. The status line is a button
-     high, as the task's line is, so the footer keeps its height while a task runs. */
+}
+
+/* The footer's buttons (引擎列表's 放弃修改 / 保存修改 / 关闭) take a line of their own under the
+   status, at the end, and wrap there rather than leave the window, so a download's line keeps
+   room for its amount and its source. The status line is a button high, as the task's line is,
+   so the footer keeps its height while a task runs. A failed download's reason takes the whole
+   width while 重试 or 修改下载源 stands beside it, the buttons going under it. */
+@container setup-window (max-width: 760px) {
   .setup-footer > .ds-footer {
     flex-wrap: wrap;
     row-gap: 8px;
@@ -100,6 +105,13 @@
   .setup-footer .ds-footer-start {
     flex-basis: 100%;
     min-height: var(--ds-control-h-l);
+  }
+  .setup-footer .ds-footer-start:has(> [data-key^="setup.download."]:not([hidden])) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .setup-footer .ds-footer-start:has(> [data-key^="setup.download."]:not([hidden])) > .setup-footer-status {
+    flex-basis: 100%;
   }
   .setup-footer .ds-footer-end {
     flex: 1 1 auto;
@@ -639,10 +651,16 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+/* Empty while a task's line shows: that line takes the room. */
+.setup-footer-status:empty {
+  flex: 0 1 0;
+}
 /* The task in progress: one line of Label text over a 4px bar, no taller than a button, so the
-   footer keeps its height. On another page than the task's it is a link back there. */
+   footer keeps its height. It takes the room left beside the status (empty while it runs) from
+   nothing up, so it never wraps the status under it. On another page than the task's it is a
+   link back there. */
 .setup-footer .setup-progress {
-  flex: 0 1 360px;
+  flex: 1 1 0;
   min-width: 0;
   height: auto;
   display: grid;
@@ -674,10 +692,12 @@
 .setup-footer .setup-progress > * {
   pointer-events: none;
 }
-/* The object gives way (ellipsis) before the name and the amount. */
+/* The object gives way (ellipsis) first, then a download's source (or the switch it just made);
+   the name and the amount (with the speed and the time left) stay whole. */
 .setup-progress-text {
   display: flex;
   min-width: 0;
+  overflow: hidden;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -687,10 +707,18 @@
   color: var(--ds-text);
   font-weight: 600;
 }
-.setup-progress-status {
+.setup-progress-status,
+.setup-progress-source {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: pre;
+}
+.setup-progress-status {
+  flex: 0 4 auto;
+}
+.setup-progress-source {
+  flex: 0 1 auto;
 }
 .setup-progress-amount {
   flex: none;
