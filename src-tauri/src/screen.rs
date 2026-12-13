@@ -55,6 +55,12 @@ pub fn capture(displays: &[Display]) -> Result<Pictures, String> {
     platform::capture(displays)
 }
 
+/// Whether the pictures come from the desktop portal: a Wayland session.
+#[cfg(target_os = "linux")]
+pub fn through_portal() -> bool {
+    platform::wayland()
+}
+
 /// Settles, while the main window is still in front, whether the program may take the pictures.
 /// A Wayland desktop portal asks the user once, and GNOME lets only the focused program ask: a
 /// capture that hid the main window first would be refused without the question. So until this
@@ -187,7 +193,7 @@ mod platform {
     /// Whether the portal has given this process a picture: its permission is settled.
     static ANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-    fn wayland() -> bool {
+    pub fn wayland() -> bool {
         std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland"))
     }
 

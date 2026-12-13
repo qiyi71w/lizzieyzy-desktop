@@ -42,6 +42,11 @@ pub const DONE_EVENT: &str = "tsumego-capture-done";
 /// left the screen.
 const HIDE_POLL: Duration = Duration::from_millis(10);
 const HIDE_LIMIT: Duration = Duration::from_secs(2);
+/// On a Wayland desktop nothing tells when the hidden window has gone: the compositor animates it
+/// away (GNOME shrinks and fades it for 150 ms), and the portal's picture would catch it. This
+/// long after the hide it has.
+#[cfg(target_os = "linux")]
+const PORTAL_HIDE: Duration = Duration::from_millis(300);
 
 fn unavailable(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorKind::Unavailable, message)
@@ -190,7 +195,8 @@ fn wait_until(mut gone: impl FnMut() -> bool, mut sleep: impl FnMut(Duration)) -
 
 /// Hides the main window and returns once it has left the screen: the window system no longer
 /// shows it (on X11 the server has unmapped it, on macOS the window server no longer lists it on
-/// screen, on Windows the desktop has been composed without it, with the hiding animation off).
+/// screen, on Windows the desktop has been composed without it, with the hiding animation off, on
+/// Wayland the compositor's animation has had [`PORTAL_HIDE`]).
 /// After [`HIDE_LIMIT`] it returns anyway and the capture goes ahead, the window possibly still in
 /// the picture.
 fn hide_main(main: &WebviewWindow) {
@@ -230,11 +236,16 @@ fn set_transitions(main: &WebviewWindow, on: bool) {
     };
 }
 
-/// On X11: whether the server has unmapped the main window, which the hide only asks for.
+/// On X11: whether the server has unmapped the main window, which the hide only asks for. Where the
+/// desktop portal takes the picture: whether [`PORTAL_HIDE`] has passed.
 #[cfg(target_os = "linux")]
 fn off_screen_check(main: &WebviewWindow) -> Box<dyn FnMut() -> bool> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use x11rb::protocol::xproto::{ConnectionExt, MapState};
+    if screen::through_portal() {
+        let hidden = std::time::Instant::now();
+        return Box::new(move || hidden.elapsed() >= PORTAL_HIDE);
+    }
     let window = match main.window_handle().map(|h| h.as_raw()) {
         Ok(RawWindowHandle::Xlib(h)) => h.window as u32,
         Ok(RawWindowHandle::Xcb(h)) => h.window.get(),

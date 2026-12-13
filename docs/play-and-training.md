@@ -797,7 +797,8 @@ available again.
     its **Settings** (参数设置), hides the main window first so the problem under it is taken; it
     comes back when the capture ends. Until switched, it is on with one display and off with
     several. The capture waits until the window has actually gone (two seconds at most, then it goes
-    ahead), and takes the screen at once when it is not hidden.
+    ahead; on Wayland, which does not tell, 0.3 seconds for the desktop's closing animation), and
+    takes the screen at once when it is not hidden.
   - Each display is taken and frozen: each gets a full-screen window showing its own picture at
     its own size (a picture pixel is a physical pixel of that display, at any display scale),
     dimmed, and the one under the pointer has the focus. The problem is marked there as in **Align
