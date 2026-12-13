@@ -23,6 +23,10 @@ pub enum Answer {
     Silent,
     /// A `302 Found` to this address.
     Redirect(String),
+    /// A `200 OK` ignoring `Range` completely, with a custom `Content-Type` and body.
+    Raw200 { content_type: String, body: Arc<Vec<u8>> },
+    /// A `206 Partial Content` with an explicit `Content-Range` header and body (for abnormal-range tests).
+    Bad206 { content_range: Option<String>, body: Arc<Vec<u8>> },
 }
 
 /// A request: its path and the offset of its `Range` header.
@@ -116,13 +120,18 @@ fn serve(stream: TcpStream, config: Arc<rustls::ServerConfig>, routes: &[(String
     }
     let head = String::from_utf8_lossy(&head).into_owned();
     let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
-    let offset = head.lines().find_map(|line| {
+    let range = head.lines().find_map(|line| {
         let (name, value) = line.split_once(':')?;
         if !name.eq_ignore_ascii_case("range") {
             return None;
         }
-        value.trim().strip_prefix("bytes=")?.strip_suffix('-')?.parse::<u64>().ok()
+        let spec = value.trim().strip_prefix("bytes=")?;
+        let (start, end) = spec.split_once('-')?;
+        let start = start.parse::<u64>().ok()?;
+        let end = if end.is_empty() { None } else { Some(end.parse::<u64>().ok()?) };
+        Some((start, end))
     });
+    let offset = range.map(|(start, _)| start);
     seen.lock().unwrap().push((path.clone(), offset));
     let answer = routes.iter().find(|(p, _)| *p == path).map(|(_, a)| a.clone());
     let (data, limit) = match answer {
@@ -139,6 +148,36 @@ fn serve(stream: TcpStream, config: Arc<rustls::ServerConfig>, routes: &[(String
             let _ = tls.flush();
             return;
         }
+        Some(Answer::Raw200 { content_type, body }) => {
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            if tls.write_all(header.as_bytes()).is_ok() {
+                for chunk in body.chunks(16 * 1024) {
+                    if tls.write_all(chunk).is_err() {
+                        break;
+                    }
+                }
+                let _ = tls.flush();
+            }
+            return;
+        }
+        Some(Answer::Bad206 { content_range, body }) => {
+            let mut header = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n",
+                body.len()
+            );
+            if let Some(cr) = content_range {
+                header.push_str(&format!("Content-Range: {cr}\r\n"));
+            }
+            header.push_str("Connection: close\r\n\r\n");
+            if tls.write_all(header.as_bytes()).is_ok() {
+                let _ = tls.write_all(&body);
+                let _ = tls.flush();
+            }
+            return;
+        }
         None => {
             let _ = tls.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             return;
@@ -146,18 +185,23 @@ fn serve(stream: TcpStream, config: Arc<rustls::ServerConfig>, routes: &[(String
     };
     let total = data.len();
     let start = offset.map_or(0, |o| o as usize).min(total);
-    let header = match offset {
+    let end = match range {
+        Some((_, Some(e))) => (e as usize).min(total.saturating_sub(1)),
+        _ => total.saturating_sub(1),
+    };
+    let body = if start <= end && start < total { &data[start..=end] } else { &[] };
+    let header = match range {
         Some(_) => format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{}/{total}\r\nConnection: close\r\n\r\n",
-            total - start,
-            total - 1
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{total}\r\nConnection: close\r\n\r\n",
+            body.len()
         ),
-        None => format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"),
+        None => format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+        ),
     };
     if tls.write_all(header.as_bytes()).is_err() {
         return;
     }
-    let body = &data[start..];
     let sent = body.len().min(limit);
     if tls.write_all(&body[..sent]).is_err() || tls.flush().is_err() {
         return;

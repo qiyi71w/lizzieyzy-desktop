@@ -4,7 +4,7 @@ use lizzie_core::{
     api::{ApiError, CommandResult, ErrorKind, ResourceCommand, ResourceEngineChoice, ResourceResult},
     resources as r,
     settings::{NetworkSettings, ProxyMode},
-    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, ResourceRun},
+    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, ResourceRun, SpeedTestJob},
 };
 use std::{
     io::{self, Read},
@@ -80,6 +80,51 @@ pub fn with_proxy(
     }
 }
 
+/// Java `NetworkProxy` for an async client: mirrors [`with_proxy`] so speed tests honour the exact
+/// same proxy rules and never fall back to direct when manual proxy is invalid.
+fn with_proxy_async(
+    b: reqwest::ClientBuilder,
+    settings: &NetworkSettings,
+) -> Result<reqwest::ClientBuilder, String> {
+    match settings.proxy_mode {
+        ProxyMode::Direct => Ok(b.no_proxy()),
+        ProxyMode::System => Ok(b),
+        ProxyMode::Manual => {
+            let host = settings.proxy_host.trim();
+            if host.is_empty() || settings.proxy_port == 0 {
+                return Err("Invalid manual proxy".into());
+            }
+            let host = if host.contains(':') && !host.starts_with('[') {
+                format!("[{host}]")
+            } else {
+                host.into()
+            };
+            let proxy = format!("http://{host}:{}", settings.proxy_port);
+            let text = |e: reqwest::Error| e.without_url().to_string();
+            Ok(b
+                .no_proxy()
+                .proxy(reqwest::Proxy::http(&proxy).map_err(text)?)
+                .proxy(reqwest::Proxy::https(&proxy).map_err(text)?))
+        }
+    }
+}
+
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let allowed = attempt
+            .previous()
+            .first()
+            .is_none_or(|first| r::redirect_allowed(first.as_str(), attempt.url().as_str()));
+        if attempt.previous().len() > 10 {
+            attempt.error("Too many redirects")
+        } else if allowed {
+            attempt.follow()
+        } else {
+            attempt.error("Redirect to another site refused")
+        }
+    })
+}
+
 /// HTTP client with one captured proxy setting for the whole task. It follows up to ten
 /// redirects, those of an accelerator only where [`r::redirect_allowed`] lets them lead. A request
 /// that gets no answer, or a read of its body that gets no data, fails after [`r::STALL_TIMEOUT`],
@@ -102,19 +147,7 @@ impl HttpFetch {
             .user_agent(concat!("LizzieYzy-Next/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
             .timeout(stall)
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                let allowed = attempt
-                    .previous()
-                    .first()
-                    .is_none_or(|first| r::redirect_allowed(first.as_str(), attempt.url().as_str()));
-                if attempt.previous().len() > 10 {
-                    attempt.error("Too many redirects")
-                } else if allowed {
-                    attempt.follow()
-                } else {
-                    attempt.error("Redirect to another site refused")
-                }
-            }));
+            .redirect(redirect_policy());
         for root in roots {
             b = b.add_root_certificate(root);
         }
@@ -123,6 +156,261 @@ impl HttpFetch {
             client: b.build().map_err(http_error)?,
         })
     }
+    fn fetch_range(&self, url: &str, range: Option<(u64, Option<u64>)>) -> r::ResourceResult<r::FetchResponse> {
+        let url = download_url(url);
+        let mut request = self.client.get(url);
+        if let Some((start, end)) = range {
+            let header = match end {
+                Some(last) => format!("bytes={start}-{last}"),
+                None => format!("bytes={start}-"),
+            };
+            request = request.header(reqwest::header::RANGE, header);
+        }
+        let result = request.send().map_err(http_error)?;
+        let status = result.status().as_u16();
+        let content_type = header_content_type(result.headers());
+        let mut total = result.content_length();
+        let mut content_range = None;
+        if status == 206 {
+            let expected_start = range.map_or(0, |(s, _)| s);
+            let cr = parse_content_range(result.headers(), total, expected_start)?;
+            total = Some(cr.total);
+            content_range = Some(cr);
+        }
+        Ok(r::FetchResponse {
+            status,
+            total_length: total,
+            content_type,
+            content_range,
+            body: Box::new(result),
+        })
+    }
+}
+
+/// Async-backed HTTP fetch that aborts an in-flight request or body read within milliseconds when
+/// `cancel` is set, closing the underlying socket immediately. Used by manual speed tests so
+/// clicking Stop on a slow or silent server responds in place without waiting for timeout.
+pub struct CancelHttpFetch {
+    client: reqwest::Client,
+    cancel: Arc<AtomicBool>,
+    rt: Arc<tokio::runtime::Runtime>,
+}
+impl CancelHttpFetch {
+    pub fn new(settings: &NetworkSettings, cancel: Arc<AtomicBool>) -> r::ResourceResult<Self> {
+        Self::build(settings, probe_timeout(), test_roots()?, cancel)
+    }
+    pub(crate) fn build(
+        settings: &NetworkSettings,
+        timeout: Duration,
+        roots: Vec<reqwest::Certificate>,
+        cancel: Arc<AtomicBool>,
+    ) -> r::ResourceResult<Self> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| r::ResourceError::Invalid(e.to_string()))?;
+        let mut b = reqwest::Client::builder()
+            .user_agent(concat!("LizzieYzy-Next/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(timeout.min(Duration::from_secs(10)))
+            .timeout(timeout)
+            .redirect(redirect_policy());
+        for root in roots {
+            b = b.add_root_certificate(root);
+        }
+        let b = with_proxy_async(b, settings).map_err(r::ResourceError::Invalid)?;
+        let client = {
+            let _guard = rt.enter();
+            b.build().map_err(http_error)?
+        };
+        Ok(Self {
+            client,
+            cancel,
+            rt: Arc::new(rt),
+        })
+    }
+    fn fetch_range(&self, url: &str, range: Option<(u64, Option<u64>)>) -> r::ResourceResult<r::FetchResponse> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err(r::ResourceError::Cancelled);
+        }
+        let url = download_url(url);
+        let mut request = self.client.get(url);
+        if let Some((start, end)) = range {
+            let header = match end {
+                Some(last) => format!("bytes={start}-{last}"),
+                None => format!("bytes={start}-"),
+            };
+            request = request.header(reqwest::header::RANGE, header);
+        }
+        let result = self.rt.block_on(async {
+            tokio::select! {
+                biased;
+                _ = wait_cancelled(&self.cancel) => Err(r::ResourceError::Cancelled),
+                res = request.send() => res.map_err(http_error),
+            }
+        })?;
+        let status = result.status().as_u16();
+        let content_type = header_content_type(result.headers());
+        let mut total = result.content_length();
+        let mut content_range = None;
+        if status == 206 {
+            let expected_start = range.map_or(0, |(s, _)| s);
+            let cr = parse_content_range(result.headers(), total, expected_start)?;
+            total = Some(cr.total);
+            content_range = Some(cr);
+        }
+        Ok(r::FetchResponse {
+            status,
+            total_length: total,
+            content_type,
+            content_range,
+            body: Box::new(CancelBody {
+                resp: Some(result),
+                buf: bytes::Bytes::new(),
+                pos: 0,
+                cancel: self.cancel.clone(),
+                rt: self.rt.clone(),
+            }),
+        })
+    }
+}
+impl r::Fetch for CancelHttpFetch {
+    fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        self.fetch_range(url, start.map(|s| (s, None)))
+    }
+    fn get_range(&self, url: &str, start: u64, end_inclusive: u64) -> r::ResourceResult<r::FetchResponse> {
+        self.fetch_range(url, Some((start, Some(end_inclusive))))
+    }
+}
+
+async fn wait_cancelled(cancel: &AtomicBool) {
+    while !cancel.load(Ordering::Acquire) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+struct CancelBody {
+    resp: Option<reqwest::Response>,
+    buf: bytes::Bytes,
+    pos: usize,
+    cancel: Arc<AtomicBool>,
+    rt: Arc<tokio::runtime::Runtime>,
+}
+impl Read for CancelBody {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if self.cancel.load(Ordering::Acquire) {
+                let _guard = self.rt.enter();
+                self.resp = None;
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"));
+            }
+            if self.pos < self.buf.len() {
+                let avail = &self.buf[self.pos..];
+                let n = out.len().min(avail.len());
+                out[..n].copy_from_slice(&avail[..n]);
+                self.pos += n;
+                return Ok(n);
+            }
+            let Some(resp) = self.resp.as_mut() else {
+                return Ok(0);
+            };
+            let next = self.rt.block_on(async {
+                tokio::select! {
+                    biased;
+                    _ = wait_cancelled(&self.cancel) => Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled")),
+                    chunk = resp.chunk() => match chunk {
+                        Ok(Some(bytes)) => Ok(Some(bytes)),
+                        Ok(None) => Ok(None),
+                        Err(e) => {
+                            let kind = if e.is_timeout() { io::ErrorKind::TimedOut } else { io::ErrorKind::Other };
+                            Err(io::Error::new(kind, e.without_url().to_string()))
+                        }
+                    }
+                }
+            });
+            match next {
+                Ok(Some(bytes)) if bytes.is_empty() => continue,
+                Ok(Some(bytes)) => {
+                    self.buf = bytes;
+                    self.pos = 0;
+                }
+                Ok(None) => {
+                    let _guard = self.rt.enter();
+                    self.resp = None;
+                    return Ok(0);
+                }
+                Err(e) => {
+                    let _guard = self.rt.enter();
+                    self.resp = None;
+                    return Err(e);
+                }
+            }
+        }
+    }
+}
+impl Drop for CancelBody {
+    fn drop(&mut self) {
+        let _guard = self.rt.enter();
+        self.resp = None;
+    }
+}
+
+#[cfg(feature = "acceptance")]
+fn probe_timeout() -> Duration {
+    std::env::var("LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS")
+        .ok()
+        .and_then(|ms| ms.trim().parse().ok())
+        .map_or(r::PROBE_TIMEOUT, Duration::from_millis)
+}
+#[cfg(not(feature = "acceptance"))]
+fn probe_timeout() -> Duration {
+    r::PROBE_TIMEOUT
+}
+
+fn header_content_type(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_string)
+}
+
+fn parse_content_range(
+    headers: &reqwest::header::HeaderMap,
+    body_len: Option<u64>,
+    expected_start: u64,
+) -> r::ResourceResult<r::ContentRange> {
+    let range = headers
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.strip_prefix("bytes "))
+        .and_then(|s| s.split_once('/'));
+    let (span, length) = range.ok_or_else(|| r::ResourceError::InvalidRange("Missing Content-Range".into()))?;
+    let (first, last) = span
+        .split_once('-')
+        .ok_or_else(|| r::ResourceError::InvalidRange("Invalid Content-Range".into()))?;
+    let first = first
+        .parse::<u64>()
+        .map_err(|_| r::ResourceError::InvalidRange("Invalid range start".into()))?;
+    let last = last
+        .parse::<u64>()
+        .map_err(|_| r::ResourceError::InvalidRange("Invalid range end".into()))?;
+    let length = length
+        .parse::<u64>()
+        .map_err(|_| r::ResourceError::InvalidRange("Invalid range total".into()))?;
+    if first != expected_start
+        || last < first
+        || last >= length
+        || body_len.is_some_and(|n| n != last - first + 1)
+    {
+        return Err(r::ResourceError::InvalidRange("Mismatched Content-Range".into()));
+    }
+    Ok(r::ContentRange {
+        start: first,
+        end: last,
+        total: length,
+    })
 }
 #[cfg(feature = "acceptance")]
 fn stall_timeout() -> Duration {
@@ -182,6 +470,10 @@ fn http_error(e: reqwest::Error) -> r::ResourceError {
         Some(rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType)) => {
             r::ResourceError::Intercepted(text)
         }
+        Some(_) => r::ResourceError::Tls(text),
+        None if e.is_redirect() && text.contains("Redirect to another site refused") => {
+            r::ResourceError::RedirectRefused(text)
+        }
         None if e.is_timeout() => r::ResourceError::TimedOut(text),
         None if e.is_connect() => r::ResourceError::Unreachable(text),
         _ => r::ResourceError::Invalid(text),
@@ -200,48 +492,10 @@ fn rustls_error<'a>(cause: &'a (dyn std::error::Error + 'static)) -> Option<&'a 
 }
 impl r::Fetch for HttpFetch {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-        let url = download_url(url);
-        let mut request = self.client.get(url);
-        if let Some(offset) = start {
-            request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
-        }
-        let result = request.send().map_err(http_error)?;
-        let status = result.status().as_u16();
-        let mut total = result.content_length();
-        if status == 206 {
-            let range = result
-                .headers()
-                .get(reqwest::header::CONTENT_RANGE)
-                .and_then(|h| h.to_str().ok())
-                .and_then(|s| s.strip_prefix("bytes "))
-                .and_then(|s| s.split_once('/'));
-            let (span, length) = range.ok_or_else(|| r::ResourceError::Invalid("Missing Content-Range".into()))?;
-            let (first, last) = span
-                .split_once('-')
-                .ok_or_else(|| r::ResourceError::Invalid("Invalid Content-Range".into()))?;
-            let first = first
-                .parse::<u64>()
-                .map_err(|_| r::ResourceError::Invalid("Invalid range start".into()))?;
-            let last = last
-                .parse::<u64>()
-                .map_err(|_| r::ResourceError::Invalid("Invalid range end".into()))?;
-            let length = length
-                .parse::<u64>()
-                .map_err(|_| r::ResourceError::Invalid("Invalid range total".into()))?;
-            if first != start.unwrap_or(0)
-                || last < first
-                || last >= length
-                || total.is_some_and(|n| n != last - first + 1)
-            {
-                return Err(r::ResourceError::Invalid("Mismatched Content-Range".into()));
-            }
-            total = Some(length);
-        }
-        Ok(r::FetchResponse {
-            status,
-            total_length: total,
-            body: Box::new(result),
-        })
+        self.fetch_range(url, start.map(|s| (s, None)))
+    }
+    fn get_range(&self, url: &str, start: u64, end_inclusive: u64) -> r::ResourceResult<r::FetchResponse> {
+        self.fetch_range(url, Some((start, Some(end_inclusive))))
     }
 }
 #[cfg(feature = "acceptance")]
@@ -454,6 +708,57 @@ async fn complete_local_choice(
     }
     Ok(Some(c))
 }
+fn launch_speed_test(app: AppHandle, shared: State, job: SpeedTestJob) {
+    register(&job.cancel);
+    thread::spawn(move || {
+        let fetch = match CancelHttpFetch::new(&job.network, job.cancel.clone()) {
+            Ok(fetch) => fetch,
+            Err(e) => {
+                let failure = match e {
+                    r::ResourceError::Invalid(ref s) if s == "Invalid manual proxy" => r::SpeedTestFailure::InvalidProxy,
+                    _ => r::SpeedTestFailure::Other,
+                };
+                if shared
+                    .workbench
+                    .lock()
+                    .unwrap()
+                    .complete_download_speed_test(job.id, Some(failure))
+                {
+                    crate::publish(&app, &shared);
+                }
+                return;
+            }
+        };
+        let clock = r::MonotonicClock::new();
+        r::run_speed_test(
+            &job.candidates,
+            &job.target,
+            job.max_bytes,
+            &fetch,
+            &clock,
+            &job.cancel,
+            |index, entry, detail| {
+                let changed = shared
+                    .workbench
+                    .lock()
+                    .unwrap()
+                    .update_download_speed_test(job.id, index, entry, detail.as_deref());
+                if changed {
+                    crate::publish(&app, &shared);
+                }
+            },
+        );
+        if shared
+            .workbench
+            .lock()
+            .unwrap()
+            .complete_download_speed_test(job.id, None)
+        {
+            crate::publish(&app, &shared);
+        }
+    });
+}
+
 fn launch(app: AppHandle, shared: State, mut job: ResourceJob, network: NetworkSettings) {
     #[cfg(feature = "acceptance")]
     if let Ok(path) = std::env::var("LIZZIEYZY_TAURI_RESOURCE_CATALOG") {
@@ -558,6 +863,23 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
         }
         ResourceCommand::SetDownloadSource { settings, expected } => {
             let result = shared.workbench.lock().unwrap().set_download_source(settings, &expected)?;
+            crate::publish(&app, &shared);
+            return Ok(response(result));
+        }
+        ResourceCommand::StartDownloadSpeedTest { settings } => {
+            let started = shared.workbench.lock().unwrap().start_download_speed_test(settings);
+            match started {
+                Err(result) => return Ok(response(result)),
+                Ok(job) => {
+                    let task = job.id;
+                    crate::publish(&app, &shared);
+                    launch_speed_test(app, shared, job);
+                    return Ok(response(ResourceResult::Started { task }));
+                }
+            }
+        }
+        ResourceCommand::CancelDownloadSpeedTest { run } => {
+            let result = shared.workbench.lock().unwrap().cancel_download_speed_test(run);
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
@@ -1013,6 +1335,166 @@ mod tests {
             assert_eq!(sources.len(), 1, "{sources:?}");
             assert!(!dir.path().join("katago.zip.part").exists());
             assert!(!dir.path().join("katago.zip").exists());
+        }
+    }
+
+    mod speed_test_https {
+        use super::super::*;
+        use crate::test_https::{authority, Answer, Server};
+        use std::net::TcpListener;
+
+        fn gzip_file(len: usize) -> Arc<Vec<u8>> {
+            let mut data = vec![0x42u8; len];
+            data[0] = 0x1f;
+            data[1] = 0x8b;
+            Arc::new(data)
+        }
+
+        fn target_for(url: String, size: u64) -> r::ProbeTarget {
+            r::ProbeTarget {
+                url,
+                file_name: "b10c384h6nbttflrs.bin.gz".into(),
+                expected_size: Some(size),
+                expected_magic: Some(&[0x1f, 0x8b]),
+            }
+        }
+
+        fn fetch_with(settings: &NetworkSettings, timeout: Duration, roots: Vec<reqwest::Certificate>, cancel: Arc<AtomicBool>) -> CancelHttpFetch {
+            CancelHttpFetch::build(settings, timeout, roots, cancel).unwrap()
+        }
+
+        #[test]
+        fn bounded_range_and_ignored_range_200_both_stop_at_one_mib() {
+            let data = gzip_file(3 * 1024 * 1024);
+            let server = Server::start(vec![
+                ("/release.bin.gz", Answer::File(data.clone())),
+                (
+                    "/ignore-range.bin.gz",
+                    Answer::Raw200 {
+                        content_type: "application/octet-stream".into(),
+                        body: data.clone(),
+                    },
+                ),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = fetch_with(&NetworkSettings::default(), Duration::from_secs(5), vec![authority()], cancel.clone());
+            let clock = r::MonotonicClock::new();
+
+            // 1. Standard 206 Partial Content bounded to 1 MiB.
+            let t1 = target_for(server.url("/release.bin.gz"), data.len() as u64);
+            let s1 = r::probe_url(&fetch, &clock, &t1.url, &t1, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap();
+            assert_eq!(s1.bytes_read, r::MANUAL_PROBE_BYTES);
+            assert!(s1.bytes_per_sec > 0);
+            assert_eq!(server.requests()[0], ("/release.bin.gz".to_string(), Some(0)));
+
+            // 2. Server ignores Range and answers 200 OK with 3 MiB: probe stops at 1 MiB.
+            let t2 = target_for(server.url("/ignore-range.bin.gz"), data.len() as u64);
+            let s2 = r::probe_url(&fetch, &clock, &t2.url, &t2, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap();
+            assert_eq!(s2.bytes_read, r::MANUAL_PROBE_BYTES);
+            assert!(s2.bytes_per_sec > 0);
+        }
+
+        #[test]
+        fn rejects_html_login_fake_binary_bad_range_http_error_and_untrusted_tls() {
+            let data = gzip_file(2 * 1024 * 1024);
+            let html = Arc::new(b"<!DOCTYPE html><html><body>Login</body></html>".to_vec());
+            let mut fake_bin = b"<!DOCTYPE html><html><body>Login</body></html>".to_vec();
+            fake_bin.resize(data.len(), b' ');
+            let server = Server::start(vec![
+                ("/login", Answer::Raw200 { content_type: "text/html; charset=utf-8".into(), body: html }),
+                ("/fake-bin", Answer::Raw200 { content_type: "application/octet-stream".into(), body: Arc::new(fake_bin) }),
+                ("/bad-range", Answer::Bad206 { content_range: Some(format!("bytes 0-511/{}", data.len())), body: Arc::new(data[..512].to_vec()) }),
+                ("/no-range", Answer::Bad206 { content_range: None, body: Arc::new(data[..1024].to_vec()) }),
+                ("/err502", Answer::Status(502)),
+                ("/good", Answer::File(data.clone())),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = fetch_with(&NetworkSettings::default(), Duration::from_secs(5), vec![authority()], cancel.clone());
+            let clock = r::MonotonicClock::new();
+
+            let check_err = |path: &str| {
+                let t = target_for(server.url(path), data.len() as u64);
+                r::probe_url(&fetch, &clock, &t.url, &t, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap_err()
+            };
+            assert!(matches!(check_err("/login"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::UnexpectedContent, .. }));
+            assert!(matches!(check_err("/fake-bin"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::UnexpectedContent, .. }));
+            assert!(matches!(check_err("/bad-range"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::InvalidRange, .. }));
+            assert!(matches!(check_err("/no-range"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::InvalidRange, .. }));
+            assert!(matches!(check_err("/err502"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::Http { status: 502 }, .. }));
+
+            // Untrusted certificate (without test CA) fails with Tls.
+            let untrusted = fetch_with(&NetworkSettings::default(), Duration::from_secs(5), Vec::new(), cancel.clone());
+            let t = target_for(server.url("/good"), data.len() as u64);
+            assert!(matches!(
+                r::probe_url(&untrusted, &clock, &t.url, &t, 0, r::MANUAL_PROBE_BYTES, &cancel),
+                Err(r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::Tls, .. })
+            ));
+        }
+
+        #[test]
+        fn accelerator_redirect_refused_and_manual_proxy_not_bypassed() {
+            let data = gzip_file(2 * 1024 * 1024);
+            let file = "https://github.com/lightvector/KataGo/releases/download/v1.17.1/b10c384h6nbttflrs.bin.gz";
+            let elsewhere = Server::start(vec![("/file.bin.gz", Answer::File(data.clone()))]);
+            let accel = Server::start(vec![
+                (&format!("/away/{file}"), Answer::Redirect(elsewhere.url("/file.bin.gz"))),
+                (&format!("/home/{file}"), Answer::Redirect("/cached.bin.gz".into())),
+                ("/cached.bin.gz", Answer::File(data.clone())),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = fetch_with(&NetworkSettings::default(), Duration::from_secs(5), vec![authority()], cancel.clone());
+            let clock = r::MonotonicClock::new();
+
+            // Redirect to another third-party host is refused before contacting it.
+            let t_away = target_for(accel.url(&format!("/away/{file}")), data.len() as u64);
+            assert!(matches!(
+                r::probe_url(&fetch, &clock, &t_away.url, &t_away, 0, r::MANUAL_PROBE_BYTES, &cancel),
+                Err(r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::RedirectRefused, .. })
+            ));
+            assert!(elsewhere.requests().is_empty(), "third-party redirect target must receive zero requests");
+
+            // Redirect within the same accelerator origin is followed and measured.
+            let t_home = target_for(accel.url(&format!("/home/{file}")), data.len() as u64);
+            let sample = r::probe_url(&fetch, &clock, &t_home.url, &t_home, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap();
+            assert_eq!(sample.bytes_read, r::MANUAL_PROBE_BYTES);
+
+            // Unreachable manual proxy fails without sending a direct request to the target server.
+            let closed_port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            let bad_proxy = NetworkSettings {
+                proxy_mode: ProxyMode::Manual,
+                proxy_host: "127.0.0.1".into(),
+                proxy_port: closed_port,
+            };
+            let proxy_fetch = fetch_with(&bad_proxy, Duration::from_secs(5), vec![authority()], cancel.clone());
+            let before = elsewhere.requests().len();
+            let t_direct = target_for(elsewhere.url("/file.bin.gz"), data.len() as u64);
+            assert!(matches!(
+                r::probe_url(&proxy_fetch, &clock, &t_direct.url, &t_direct, 0, r::MANUAL_PROBE_BYTES, &cancel),
+                Err(r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::Unreachable, .. })
+            ));
+            assert_eq!(elsewhere.requests().len(), before, "unreachable manual proxy must never fall back to direct");
+        }
+
+        #[test]
+        fn cancel_aborts_silent_server_immediately() {
+            let server = Server::start(vec![("/silent", Answer::Silent)]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = fetch_with(&NetworkSettings::default(), Duration::from_secs(10), vec![authority()], cancel.clone());
+            let cancel_soon = cancel.clone();
+            let stopper = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(80));
+                cancel_soon.store(true, Ordering::Release);
+            });
+            let started = Instant::now();
+            let t = target_for(server.url("/silent"), 2 * 1024 * 1024);
+            let err = r::probe_url(&fetch, &r::MonotonicClock::new(), &t.url, &t, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap_err();
+            stopper.join().unwrap();
+            assert_eq!(err, r::ProbeOutcomeError::Cancelled);
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "cancel should abort silent probe quickly, took {:?}",
+                started.elapsed()
+            );
         }
     }
 }

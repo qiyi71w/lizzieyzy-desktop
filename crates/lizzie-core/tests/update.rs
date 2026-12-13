@@ -136,6 +136,8 @@ impl Fetch for Site {
         Ok(FetchResponse {
             status: 200,
             total_length: Some(body.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(Cursor::new(body.clone().into_bytes())),
         })
     }

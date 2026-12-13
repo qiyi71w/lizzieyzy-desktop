@@ -16,10 +16,22 @@ use std::{
 /// [`Fetch`] adapter fails a request, or a read of its body, that waits this long.
 pub const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Parsed `Content-Range: bytes start-end/total` of a `206 Partial Content` response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContentRange {
+    pub start: u64,
+    pub end: u64,
+    pub total: u64,
+}
+
 /// `total_length` is the entire resource length, not the length of a Range response body.
 pub struct FetchResponse {
     pub status: u16,
     pub total_length: Option<u64>,
+    /// Value of the `Content-Type` header when present.
+    pub content_type: Option<String>,
+    /// Parsed `Content-Range` when `status == 206`.
+    pub content_range: Option<ContentRange>,
     pub body: Box<dyn Read + Send>,
 }
 /// Adapter must honour the caller's proxy configuration, bound the connection time and fail a
@@ -27,6 +39,12 @@ pub struct FetchResponse {
 /// Range responses must start at the requested offset (validate Content-Range in the adapter).
 pub trait Fetch {
     fn get(&self, url: &str, start: Option<u64>) -> ResourceResult<FetchResponse>;
+    /// Bounded byte range `bytes={start}-{end_inclusive}` (`Range` header). Default delegates to
+    /// `get(url, Some(start))` for simple test doubles that do not distinguish bounded ranges.
+    fn get_range(&self, url: &str, start: u64, end_inclusive: u64) -> ResourceResult<FetchResponse> {
+        let _ = end_inclusive;
+        self.get(url, Some(start))
+    }
 }
 #[derive(Clone, Debug)]
 pub struct DownloadSpec {
@@ -220,9 +238,17 @@ impl<'a> RetryingFetch<'a> {
 }
 impl Fetch for RetryingFetch<'_> {
     fn get(&self, url: &str, start: Option<u64>) -> ResourceResult<FetchResponse> {
+        self.retry(|| self.fetch.get(url, start))
+    }
+    fn get_range(&self, url: &str, start: u64, end_inclusive: u64) -> ResourceResult<FetchResponse> {
+        self.retry(|| self.fetch.get_range(url, start, end_inclusive))
+    }
+}
+impl RetryingFetch<'_> {
+    fn retry(&self, mut call: impl FnMut() -> ResourceResult<FetchResponse>) -> ResourceResult<FetchResponse> {
         let mut retries = 0;
         loop {
-            match self.fetch.get(url, start) {
+            match call() {
                 Err(e) if e.before_response() && retries < CONNECT_RETRIES => {
                     retries += 1;
                     let until = Instant::now() + RETRY_DELAY;

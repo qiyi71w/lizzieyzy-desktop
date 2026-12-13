@@ -131,6 +131,20 @@ longer offers, or a custom address with a user name or password that an earlier 
 is not used and nothing is sent to it or to another accelerator in its place: downloads come from
 GitHub alone, and both places say so until another choice is made or the address is corrected.
 
+**Config > Advanced** also includes **Download speed test** (下载源测速) in the same group. Before
+starting, it lists the destinations that the current choice permits: **GitHub only** contacts
+`github.com` alone (no third-party site); **Automatic** tests GitHub and any accelerator sites
+built into the version; a chosen site or **Custom accelerator address** tests that site and GitHub
+only. Clicking **Test speed** (开始测速) reads up to 1 MiB of an actual catalog Release file per
+source via bounded HTTP `Range` requests (stopping at 1 MiB even when a server ignores `Range` with
+`200 OK`), using the saved network proxy and the same redirect rules as downloads, without writing
+to disk or changing download progress. HTTP errors, login or error pages, non-matching file headers
+or lengths, and abnormal `Content-Range` responses are reported as failures rather than speeds.
+Each row shows **First byte** (首字节), **Speed** (速度) or the failure reason, and **Test speed**
+turns in place into **Stop test** (停止测速) while running and **Retest** (重新测速) afterwards.
+**Use** (选择) and **Keep Automatic** (改回自动) only update the **Download source** draft on the
+page; nothing is saved until **Apply**.
+
 Earlier versions had **Update source** (更新源) and a **GitHub download accelerator** (GitHub
 下载加速地址). Their settings become **Custom accelerator address** with that address when an
 accelerator was set, otherwise **Automatic**; the proxy is kept. The settings file keeps the

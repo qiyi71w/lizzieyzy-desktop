@@ -4883,6 +4883,48 @@ name: string,
  */
 prefix: string, };
 
+export type SpeedTestTarget = { "type": "Github" } | { "type": "Site", id: string, } | { "type": "Custom" };
+
+export type SpeedTestEntryStatus = "Pending" | "Running" | "Done" | "Failed" | "Cancelled";
+
+export type SpeedTestFailure = { "kind": "http", status: number, } | { "kind": "unreachable" } | { "kind": "timedOut" } | { "kind": "interrupted" } | { "kind": "intercepted" } | { "kind": "tls" } | { "kind": "redirectRefused" } | { "kind": "unexpectedContent" } | { "kind": "invalidRange" } | { "kind": "invalidProxy" } | { "kind": "other" };
+
+export type SpeedTestEntry = { target: SpeedTestTarget, 
+/**
+ * Display name: "GitHub", the site's name, or empty for Custom (localized by the UI).
+ */
+label: string, 
+/**
+ * Safe destination shown to the user before and after testing (never contains credentials).
+ */
+destination: string, status: SpeedTestEntryStatus, 
+/**
+ * Time from request start to first body byte in milliseconds.
+ */
+ttfbMs: number | null, 
+/**
+ * Measured transfer speed in bytes per second.
+ */
+bytesPerSec: number | null, 
+/**
+ * Bytes actually read for this probe (at most `max_bytes`).
+ */
+bytesRead: number, failure: SpeedTestFailure | null, };
+
+export type SpeedTestView = { 
+/**
+ * Workbench-assigned run identity; stale updates from earlier runs are ignored.
+ */
+run: number, running: boolean, cancelling: boolean, 
+/**
+ * The catalog Release file name probed.
+ */
+sampleFile: string, 
+/**
+ * Maximum bytes read per source (`MANUAL_PROBE_BYTES`).
+ */
+maxBytes: number, entries: Array<SpeedTestEntry>, };
+
 export type ResourceItem = { "type": "Package", 
 /**
  * Catalog asset identifier.
@@ -5288,7 +5330,7 @@ confirmed: boolean, } | { "type": "EnableTensorRt" } | { "type": "SwitchBackToCu
 /**
  * Direct/System/Manual configuration.
  */
-settings: NetworkSettings, } | { "type": "SetDownloadSource", settings: DownloadSettings, expected: DownloadSettings, };
+settings: NetworkSettings, } | { "type": "SetDownloadSource", settings: DownloadSettings, expected: DownloadSettings, } | { "type": "StartDownloadSpeedTest", settings: DownloadSettings, } | { "type": "CancelDownloadSpeedTest", run: number, };
 
 export type ResourceResult = { "type": "Done" } | { "type": "Started", 
 /**
@@ -5429,6 +5471,10 @@ download: DownloadSettings,
  * The accelerators 下载源 offers, in the order shown.
  */
 downloadSites: Array<DownloadSite>, 
+/**
+ * Current or last manual download speed test (高级选项); separate from resource downloads.
+ */
+speedTest?: SpeedTestView, 
 /**
  * Saved profiles a setup may update, in list order.
  */

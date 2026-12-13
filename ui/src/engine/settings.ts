@@ -17,7 +17,21 @@ import { tagGameTypeSettings } from "../availability/settingTags";
 import { buildOpeningLibrarySettings } from "../openings/settingsGroup";
 import { holdAnalysis, SettingsSave, type PageSave, type Send } from "./settingsSave";
 import { githubAccelerator } from "./accelerator";
-import { fillSources, notInForce, refusalText, sourceOf } from "./downloadSource";
+import {
+  fillSources,
+  formatSpeed,
+  formatTtfb,
+  notInForce,
+  refusalText,
+  sourceLabel,
+  sourceOf,
+  speedTestEntryChoice,
+  speedTestEntryMatchesDraft,
+  speedTestEntryName,
+  speedTestFailureText,
+  speedTestPlan,
+  speedTestTargetSelectValue,
+} from "./downloadSource";
 
 registerProduct({
   ZhCn: {
@@ -348,7 +362,10 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     const label = document.createElement("label"); label.className = "settings-proxy-part"; label.append(text, control); return label;
   });
   const proxyAddress = row(advanced, t("ConfigDialog2.modern.proxy.manual"), "", ...address); proxyAddress.dataset.settingTarget = "config.proxy.manual-address";
-  const toggleManual = () => { host.disabled = port.disabled = mode.value !== "Manual"; }; mode.onchange = toggleManual; toggleManual();
+  let refreshSpeedTest = () => {};
+  const toggleManual = () => { host.disabled = port.disabled = mode.value !== "Manual"; refreshSpeedTest(); }; mode.onchange = toggleManual; toggleManual();
+  host.addEventListener("input", () => refreshSpeedTest());
+  port.addEventListener("input", () => refreshSpeedTest());
   const proxyError = rowError(proxyAddress, [mode, host, port]);
   // 下载源 and its custom accelerator address (downloadSource.ts), this product's own rows after
   // 网络代理: saved with 保存设置. 检查更新 on 关于 saves the same setting at once; while neither
@@ -373,8 +390,10 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     }
     if (source.value !== "Custom") customPrefix.dispatchEvent(new Event("input"));
     customPrefix.disabled = source.value !== "Custom";
+    refreshSpeedTest();
   };
   source.addEventListener("change", sourceChanged);
+  customPrefix.addEventListener("input", () => refreshSpeedTest());
   customPrefix.disabled = source.value !== "Custom";
   /** A saved setting that is not in force (a site this version does not offer, a custom address
    *  in another format) says so at its row; downloads then come from GitHub alone. */
@@ -384,6 +403,46 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     else if (why) sourceError.show(source, why);
   };
   showNotInForce();
+  // 下载源测速: in-place bounded Release-file speed test on 高级. Shows destinations before
+  // starting, honours the chosen mode, stops in place, and never saves automatically.
+  const speedTestBtn = button(product("speedTestStart"), () => void toggleSpeedTest());
+  speedTestBtn.dataset.key = "settings.download.speedTest";
+  const speedTestRow = row(advanced, product("speedTestTitle"), " ", speedTestBtn);
+  speedTestRow.dataset.settingTarget = "config.download.speed-test";
+  speedTestRow.classList.add("speed-test-row");
+  const speedTestSub = speedTestRow.querySelector<HTMLElement>(".ds-row-sub")!;
+  const speedTestPanel = document.createElement("div");
+  speedTestPanel.className = "speed-test-panel";
+  speedTestPanel.hidden = true;
+  const speedTestList = document.createElement("div");
+  speedTestList.className = "speed-test-list";
+  const speedTestFooter = document.createElement("div");
+  speedTestFooter.className = "speed-test-footer";
+  const speedTestStatus = document.createElement("span");
+  speedTestStatus.className = "speed-test-status";
+  speedTestStatus.setAttribute("role", "status");
+  const keepAutoBtn = button(product("speedTestKeepAuto"), () => {
+    source.value = "Auto";
+    sourceChanged();
+    source.dispatchEvent(new Event("input"));
+  });
+  keepAutoBtn.dataset.key = "settings.download.speedTest.keepAuto";
+  speedTestFooter.append(speedTestStatus, keepAutoBtn);
+  speedTestPanel.append(speedTestList, speedTestFooter);
+  speedTestRow.append(speedTestPanel);
+  const toggleSpeedTest = async () => {
+    const current = resourceView()?.speedTest;
+    if (current?.running) {
+      if (!current.cancelling) await resourceCommand({ type: "CancelDownloadSpeedTest", run: current.run });
+      return;
+    }
+    const draft: DownloadSettings = { source: sourceOf(source.value), customPrefix: customPrefix.value };
+    const plan = speedTestPlan(draft, sites());
+    if (plan.blocked === "custom") { refuseCustom(); return; }
+    if (plan.blocked === "site") { showPage("advanced"); sourceError.show(source, product("downloadSiteNotUsed")); source.focus(); return; }
+    const result = await resourceCommand({ type: "StartDownloadSpeedTest", settings: draft });
+    if (result?.type === "Refused") refuseDownload(result.message_key);
+  };
   // 日志与分析刷新 (3279-3310): 控制台隐藏时仍记录 GTP, 自动检测引擎是否存活 and the two refresh intervals.
   groupTitle(advanced, t("ConfigDialog2.modern.engineHealth.title"), t("ConfigDialog2.modern.engineHealth.subtitle"));
   const alwaysGtp = toggleRow(advanced, "config.engine.always-gtp", "settings.analysis.alwaysGtp", t("ConfigDialog2.modern.engineHealth.alwaysGtp"), t("ConfigDialog2.modern.engineHealth.alwaysGtpSub"), settings.alwaysGtp);
@@ -416,7 +475,184 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     for (const control of [source, customPrefix]) { control.dispatchEvent(new Event("input")); opened.set(control, shownValue(control)); }
     customPrefix.disabled = source.value !== "Custom";
     showNotInForce();
+    refreshSpeedTest();
   };
+  /** Downloads speed-test row projection: updates destination preview, in-place Start/Stop/Retest
+   *  button, and per-source measurements without rebuilding unchanged DOM. */
+  let lastSpeedTestKey = "";
+  refreshSpeedTest = () => {
+    const currentSites = sites();
+    const st = resourceView()?.speedTest ?? null;
+    const proxyDirty = edited(mode, host, port).length > 0;
+    const downloadDirty = edited(source, customPrefix).length > 0;
+    const renderKey = JSON.stringify([st, source.value, customPrefix.value, proxyDirty, downloadDirty, currentSites]);
+    if (renderKey === lastSpeedTestKey) return;
+    lastSpeedTestKey = renderKey;
+
+    const draft: DownloadSettings = { source: sourceOf(source.value), customPrefix: customPrefix.value };
+    const plan = speedTestPlan(draft, currentSites);
+    const lines: string[] = [];
+    if (plan.blocked === "custom") lines.push(product("speedTestPreviewCustomInvalid"));
+    else if (plan.blocked === "site") lines.push(product("speedTestPreviewSiteUnavailable"));
+    else if (plan.githubOnly) lines.push(product("speedTestPreviewGithubOnly"));
+    else lines.push(product("speedTestPreview", plan.targets.join(" · ")));
+    if (proxyDirty) lines.push(product("speedTestProxyNotice"));
+    speedTestSub.textContent = lines.join("\n");
+
+    const active = document.activeElement;
+    const focusedInPanel = active instanceof HTMLElement && speedTestPanel.contains(active);
+    const focusedInList = active instanceof HTMLElement && speedTestList.contains(active);
+    const focusedKey = focusedInList ? active.dataset.key ?? null : null;
+    const focusedKeepAuto = active === keepAutoBtn;
+    const focusedBtn = active === speedTestBtn;
+    // Focus fallback that always lands inside .modal-box even when search filtering hides sourceRow
+    // (display: none), keeping Escape, Enter (Apply) and Tab active in dialogs.ts.
+    const focusModalFallback = () => {
+      const box = body.closest<HTMLElement>(".modal-box");
+      for (const candidate of [source, box]) {
+        if (!candidate) continue;
+        if (candidate instanceof HTMLSelectElement && candidate.disabled) continue;
+        if (candidate !== box && candidate.getClientRects().length === 0) continue;
+        candidate.focus({ preventScroll: true });
+        if (document.activeElement === candidate) return;
+      }
+    };
+
+    if (st?.running) {
+      speedTestBtn.textContent = st.cancelling ? product("speedTestStopping") : product("speedTestStop");
+      speedTestBtn.disabled = st.cancelling;
+      speedTestBtn.title = st.cancelling ? product("speedTestStopping") : "";
+    } else {
+      speedTestBtn.textContent = st ? product("speedTestRetest") : product("speedTestStart");
+      speedTestBtn.disabled = false;
+      speedTestBtn.title = "";
+    }
+    if (focusedBtn && speedTestBtn.disabled) focusModalFallback();
+
+    speedTestPanel.hidden = !st;
+    if (!st) {
+      if (focusedInPanel) focusModalFallback();
+      return;
+    }
+
+    const rows: HTMLElement[] = [];
+    const head = document.createElement("div");
+    head.className = "speed-test-head";
+    head.setAttribute("aria-hidden", "true");
+    for (const [cls, label] of [
+      ["speed-test-source", product("speedTestColSource")],
+      ["speed-test-ttfb", product("speedTestColTtfb")],
+      ["speed-test-speed", product("speedTestColSpeed")],
+      ["speed-test-action", product("speedTestColAction")],
+    ]) {
+      const cell = document.createElement("span");
+      cell.className = cls;
+      cell.textContent = label;
+      head.append(cell);
+    }
+    rows.push(head);
+
+    for (const entry of st.entries) {
+      const targetVal = speedTestTargetSelectValue(entry.target);
+      const isSelected = speedTestEntryMatchesDraft(entry, draft);
+      const selectable = [...source.options].some((o) => o.value === targetVal && !o.disabled)
+        && (entry.target.type !== "Custom" || githubAccelerator(entry.destination) !== null);
+      const item = document.createElement("div");
+      item.className = "speed-test-entry" + (isSelected ? " selected" : "");
+      item.dataset.key = `settings.download.speedTest.entry.${targetVal}`;
+
+      const srcCol = document.createElement("div");
+      srcCol.className = "speed-test-source";
+      const nameLine = document.createElement("div");
+      nameLine.className = "speed-test-name-line";
+      const name = document.createElement("span");
+      name.className = "speed-test-name";
+      name.textContent = speedTestEntryName(entry);
+      nameLine.append(name);
+      if (entry.status === "Pending" || entry.status === "Running" || entry.status === "Cancelled") {
+        const stateTag = document.createElement("span");
+        stateTag.className = `speed-test-state ${entry.status.toLowerCase()}`;
+        stateTag.textContent = entry.status === "Running"
+          ? product("speedTestRunning")
+          : entry.status === "Cancelled"
+            ? product("speedTestCancelled")
+            : product("speedTestPending");
+        nameLine.append(stateTag);
+      }
+      srcCol.append(nameLine);
+
+      const dest = document.createElement("span");
+      dest.className = "speed-test-dest";
+      dest.textContent = entry.destination;
+      srcCol.append(dest);
+
+      if (entry.status === "Failed") {
+        const fail = document.createElement("span");
+        fail.className = "speed-test-fail";
+        fail.textContent = speedTestFailureText(entry.failure);
+        srcCol.append(fail);
+      }
+
+      const ttfb = document.createElement("span");
+      ttfb.className = "speed-test-ttfb";
+      ttfb.dataset.label = product("speedTestColTtfb");
+      ttfb.textContent = entry.status === "Done" ? formatTtfb(entry.ttfbMs) : "—";
+
+      const speed = document.createElement("span");
+      speed.className = "speed-test-speed";
+      speed.dataset.label = product("speedTestColSpeed");
+      speed.textContent = entry.status === "Done" ? formatSpeed(entry.bytesPerSec) : "—";
+
+      const actionCol = document.createElement("span");
+      actionCol.className = "speed-test-action";
+      const chooseBtn = button(
+        isSelected ? product("speedTestSelected") : product("speedTestUse"),
+        () => {
+          const choice = speedTestEntryChoice(entry);
+          source.value = choice.sourceValue;
+          if (choice.customPrefix !== null) customPrefix.value = choice.customPrefix;
+          sourceChanged();
+          source.dispatchEvent(new Event("input"));
+          if (choice.customPrefix !== null) customPrefix.dispatchEvent(new Event("input"));
+        },
+        !isSelected && selectable,
+      );
+      chooseBtn.dataset.key = `settings.download.speedTest.choose.${targetVal}`;
+      if (isSelected) {
+        chooseBtn.classList.add("speed-test-chosen");
+        chooseBtn.classList.remove("unavailable");
+        chooseBtn.title = "";
+      }
+      actionCol.append(chooseBtn);
+
+      item.append(srcCol, ttfb, speed, actionCol);
+      rows.push(item);
+    }
+    speedTestList.replaceChildren(...rows);
+
+    const label = sourceLabel(source.value, currentSites);
+    speedTestStatus.textContent = downloadDirty
+      ? product("speedTestDraftPending", label, t("SetKataRules.btnApply"))
+      : product("speedTestDraftCurrent", label);
+    keepAutoBtn.hidden = source.value === "Auto";
+
+    // Keep keyboard focus inside the modal box when rows rebuild or a clicked button hides/disables
+    // itself, so Escape, Enter and Tab in dialogs.ts stay active.
+    if (focusedInList) {
+      const same = focusedKey
+        ? speedTestList.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(focusedKey)}"]`)
+        : null;
+      if (same && !same.disabled && same.getClientRects().length > 0) {
+        same.focus({ preventScroll: true });
+        if (document.activeElement !== same) focusModalFallback();
+      } else {
+        focusModalFallback();
+      }
+    } else if (focusedKeepAuto && keepAutoBtn.hidden) {
+      focusModalFallback();
+    }
+  };
+  refreshSpeedTest();
   /** 下载源 refused by the core: a draft made before 检查更新 saved another now shows that one. */
   const refuseDownload = (key: string) => {
     if (key === "Network.githubAcceleratorInvalid") { refuseCustom(); return; }
@@ -424,10 +660,11 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     if (key === "Network.downloadSourceChanged" && now) adoptDownload(now);
     showPage("advanced"); sourceError.show(source, refusalText(key, t("WindowsUpdate.page.title"))); source.focus();
   };
-  // While neither 下载源 row is edited, they follow what 检查更新 saves.
+  // While neither 下载源 row is edited, they follow what 检查更新 saves; speed-test view updates live.
   const stopFollowing = registerViewHandler(() => {
     const now = resourceView()?.download;
     if (now && JSON.stringify(now) !== JSON.stringify(savedDownload) && !edited(source, customPrefix).length) adoptDownload(now);
+    refreshSpeedTest();
   });
   const dialog = formPanel(t("Menu.comprehensiveSettings"), body);
   /** 保存设置 (saveConfig): true once everything was applied and the dialog closed. */
@@ -513,6 +750,8 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   onOpened?.(body);
   await dialog.closed;
   stopFollowing();
+  const activeSpeedTest = resourceView()?.speedTest;
+  if (activeSpeedTest?.running) void resourceCommand({ type: "CancelDownloadSpeedTest", run: activeSpeedTest.run });
   stoneSounds.closed();
   openingLibraries.closed();
   for (const page of registered) page.closed?.();

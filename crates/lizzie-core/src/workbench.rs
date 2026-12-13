@@ -74,6 +74,7 @@ pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
 pub use resources::{
     fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceCompletion, ResourceJob, ResourceRun,
+    SpeedTestJob,
 };
 pub use update::{DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateNote, UpdateStep, UpdateTask};
 

@@ -11,6 +11,7 @@
 mod catalog;
 mod download;
 mod machine;
+mod probe;
 mod recommendation;
 mod runtime;
 mod setup;
@@ -21,6 +22,7 @@ mod weights;
 pub use catalog::*;
 pub use download::*;
 pub use machine::*;
+pub use probe::*;
 pub use recommendation::*;
 pub use runtime::*;
 pub use setup::*;
@@ -59,6 +61,12 @@ pub enum ResourceError {
     /// An HTTPS connection was answered with data that is not TLS: software on this computer that
     /// filters HTTPS (an ad blocker, security software) or the network intercepted it.
     Intercepted(String),
+    /// A TLS handshake or certificate verification failed.
+    Tls(String),
+    /// An accelerator redirected to an address that [`redirect_allowed`] refuses.
+    RedirectRefused(String),
+    /// A 206 Partial Content response lacked a valid or matching `Content-Range`.
+    InvalidRange(String),
     /// The response stopped before the whole file arrived: the connection broke, or nothing came
     /// for [`STALL_TIMEOUT`].
     Interrupted(String),
@@ -96,6 +104,9 @@ impl fmt::Display for ResourceError {
             }
             Self::Unreachable(s) => f.write_str(s),
             Self::Intercepted(s) => write!(f, "HTTPS connection intercepted: {s}"),
+            Self::Tls(s) => write!(f, "TLS error: {s}"),
+            Self::RedirectRefused(s) => write!(f, "Redirect to another site refused: {s}"),
+            Self::InvalidRange(s) => write!(f, "Invalid range response: {s}"),
             Self::Interrupted(s) => write!(f, "Download interrupted: {s}"),
             Self::TimedOut(s) => write!(f, "No answer in time: {s}"),
             Self::UnsupportedWeight => f.write_str("Unsupported weight file; expected .bin.gz, .txt.gz or .onnx"),

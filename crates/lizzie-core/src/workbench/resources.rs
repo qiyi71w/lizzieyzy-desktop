@@ -39,6 +39,10 @@ struct Active {
     /// Size/SHA-256 mismatch message: weights keep Java's weight key, engine packages say package.
     integrity_key: &'static str,
 }
+struct ActiveSpeedTest {
+    id: u64,
+    cancel: Arc<AtomicBool>,
+}
 struct Plan {
     id: u64,
     snapshot: Vec<EngineProfile>,
@@ -81,6 +85,8 @@ pub(super) struct ResourceFlow {
     remote_load: Option<u64>,
     /// The accelerators 下载源 offers ([`r::builtin_download_sites`], or an acceptance build's).
     sites: Vec<r::DownloadSite>,
+    /// Independent manual download speed test run (高级选项), never sharing `active` download state.
+    speed_test_active: Option<ActiveSpeedTest>,
 }
 impl ResourceFlow {
     pub(super) fn new(storage: &Storage) -> Self {
@@ -126,6 +132,7 @@ impl ResourceFlow {
             official_sent: None,
             remote_load: None,
             sites: r::builtin_download_sites(),
+            speed_test_active: None,
         }
     }
     pub(super) fn store(&self) -> &r::ResourceStore {
@@ -140,7 +147,20 @@ impl Drop for ResourceFlow {
         if let Some(t) = &self.active {
             t.cancel.store(true, Ordering::Release);
         }
+        if let Some(s) = &self.speed_test_active {
+            s.cancel.store(true, Ordering::Release);
+        }
     }
+}
+/// An immutable off-lock manual speed test run and its cancellation token.
+#[derive(Clone)]
+pub struct SpeedTestJob {
+    pub id: u64,
+    pub cancel: Arc<AtomicBool>,
+    pub target: r::ProbeTarget,
+    pub candidates: Vec<r::SpeedTestCandidate>,
+    pub max_bytes: u64,
+    pub network: NetworkSettings,
 }
 /// An immutable off-lock operation and its cancellation token.
 #[derive(Clone)]
@@ -226,6 +246,9 @@ impl Workbench {
         if let Some(t) = &self.resources.active {
             t.cancel.store(true, Ordering::Release);
         }
+        if let Some(s) = &self.resources.speed_test_active {
+            s.cancel.store(true, Ordering::Release);
+        }
     }
     pub fn resource_store(&self) -> r::ResourceStore {
         self.resources.store.clone()
@@ -300,6 +323,157 @@ impl Workbench {
         self.commit_config(|c| c.download = next)?;
         self.resources.revision += 1;
         Ok(ResourceResult::Done)
+    }
+    /// Starts a manual speed test for `settings` without saving it, writing files or touching
+    /// resource download tasks. Any earlier speed test is cancelled and its late updates ignored.
+    pub fn start_download_speed_test(&mut self, settings: DownloadSettings) -> Result<SpeedTestJob, ResourceResult> {
+        let target = self
+            .resources
+            .catalog
+            .speed_test_target()
+            .map_err(|_| refused("AutoSetup.failed"))?;
+        let candidates = r::speed_test_candidates(&settings, &self.resources.sites, &target).map_err(refused)?;
+        if let Some(prev) = self.resources.speed_test_active.take() {
+            prev.cancel.store(true, Ordering::Release);
+        }
+        self.resources.next += 1;
+        let id = self.resources.next;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let entries = candidates.iter().map(r::SpeedTestCandidate::pending_entry).collect();
+        self.resources.speed_test_active = Some(ActiveSpeedTest {
+            id,
+            cancel: cancel.clone(),
+        });
+        self.resources.view.speed_test = Some(r::SpeedTestView {
+            run: id,
+            running: true,
+            cancelling: false,
+            sample_file: target.file_name.clone(),
+            max_bytes: r::MANUAL_PROBE_BYTES,
+            entries,
+        });
+        self.resources.revision += 1;
+        let destinations: Vec<&str> = candidates.iter().map(|c| c.destination.as_str()).collect();
+        self.log(
+            false,
+            format!(
+                "download speed test {id} started ({}, max {} bytes): {}",
+                target.file_name,
+                r::MANUAL_PROBE_BYTES,
+                destinations.join(", ")
+            ),
+        );
+        Ok(SpeedTestJob {
+            id,
+            cancel,
+            target,
+            candidates,
+            max_bytes: r::MANUAL_PROBE_BYTES,
+            network: self.config.network.clone(),
+        })
+    }
+    /// Stops the running manual download speed test when `run` matches it.
+    pub fn cancel_download_speed_test(&mut self, run: u64) -> ResourceResult {
+        let Some(active) = self.resources.speed_test_active.as_ref().filter(|a| a.id == run) else {
+            return refused("AutoSetup.taskStale");
+        };
+        active.cancel.store(true, Ordering::Release);
+        if let Some(view) = self.resources.view.speed_test.as_mut().filter(|v| v.run == run) {
+            view.cancelling = true;
+        }
+        self.resources.revision += 1;
+        ResourceResult::Cancelled
+    }
+    /// Admits one entry update for speed test `run`. Stale runs and post-cancel non-cancelled
+    /// updates are ignored so old results never overwrite cancelled or newer runs.
+    pub fn update_download_speed_test(
+        &mut self,
+        run: u64,
+        index: usize,
+        entry: r::SpeedTestEntry,
+        detail: Option<&str>,
+    ) -> bool {
+        let Some(active) = self.resources.speed_test_active.as_ref().filter(|a| a.id == run) else {
+            return false;
+        };
+        if active.cancel.load(Ordering::Acquire) && entry.status != r::SpeedTestEntryStatus::Cancelled {
+            return false;
+        }
+        let Some(view) = self.resources.view.speed_test.as_mut().filter(|v| v.run == run) else {
+            return false;
+        };
+        let Some(slot) = view.entries.get_mut(index) else {
+            return false;
+        };
+        let log_line = match entry.status {
+            r::SpeedTestEntryStatus::Done => Some((
+                false,
+                format!(
+                    "download speed test {run} [{}] ok: ttfb={}ms speed={}B/s read={}B",
+                    entry.destination,
+                    entry.ttfb_ms.unwrap_or(0),
+                    entry.bytes_per_sec.unwrap_or(0),
+                    entry.bytes_read
+                ),
+            )),
+            r::SpeedTestEntryStatus::Failed => {
+                let extra = detail
+                    .map(|d| safe_detail(d, &self.resources.store))
+                    .unwrap_or_default();
+                Some((
+                    true,
+                    format!(
+                        "download speed test {run} [{}] failed: {:?} {}",
+                        entry.destination, entry.failure, extra
+                    ),
+                ))
+            }
+            _ => None,
+        };
+        *slot = entry;
+        self.resources.revision += 1;
+        if let Some((is_err, line)) = log_line {
+            self.log(is_err, line);
+        }
+        true
+    }
+    /// Finishes speed test `run`. If `fail_all` is given (for example an invalid manual proxy
+    /// before any request is sent), every unfinished entry is marked failed with that reason.
+    pub fn complete_download_speed_test(&mut self, run: u64, fail_all: Option<r::SpeedTestFailure>) -> bool {
+        if !self.resources.speed_test_active.as_ref().is_some_and(|a| a.id == run) {
+            return false;
+        }
+        let active = self.resources.speed_test_active.take().expect("checked speed test");
+        let cancelled = active.cancel.load(Ordering::Acquire);
+        if let Some(view) = self.resources.view.speed_test.as_mut().filter(|v| v.run == run) {
+            view.running = false;
+            view.cancelling = false;
+            for entry in &mut view.entries {
+                if matches!(entry.status, r::SpeedTestEntryStatus::Pending | r::SpeedTestEntryStatus::Running) {
+                    if let Some(failure) = &fail_all {
+                        entry.status = r::SpeedTestEntryStatus::Failed;
+                        entry.failure = Some(failure.clone());
+                    } else if cancelled {
+                        entry.status = r::SpeedTestEntryStatus::Cancelled;
+                    }
+                }
+            }
+        }
+        self.resources.revision += 1;
+        self.log(
+            fail_all.is_some(),
+            format!(
+                "download speed test {run} {}",
+                if fail_all.is_some() {
+                    "failed"
+                } else if cancelled {
+                    "cancelled"
+                } else {
+                    "done"
+                }
+            ),
+        );
+        true
     }
     /// Starts one off-lock operation. Refusal never creates a task or changes settings.
     pub fn begin_resource_task(&mut self, operation: ResourceCommand) -> Result<ResourceJob, Box<ResourceResult>> {
@@ -411,7 +585,9 @@ impl Workbench {
             | ResourceCommand::EnableTensorRt
             | ResourceCommand::SwitchBackToCuda
             | ResourceCommand::SetNetworkProxy { .. }
-            | ResourceCommand::SetDownloadSource { .. } => return Err(Box::new(refused("AutoSetup.failed"))),
+            | ResourceCommand::SetDownloadSource { .. }
+            | ResourceCommand::StartDownloadSpeedTest { .. }
+            | ResourceCommand::CancelDownloadSpeedTest { .. } => return Err(Box::new(refused("AutoSetup.failed"))),
         };
         self.resources.next += 1;
         let id = self.resources.next;
