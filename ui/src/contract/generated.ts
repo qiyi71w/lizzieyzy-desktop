@@ -3659,7 +3659,23 @@ detail: string | null,
 /**
  * With [`UpdateError::Sources`], why the last address failed.
  */
-source_failure: SourceFailure | null, };
+source_failure: SourceFailure | null, 
+/**
+ * Active download source, when downloading.
+ */
+source?: DownloadSourceInfo, 
+/**
+ * Recent download throughput in bytes/sec (`None` when insufficient data).
+ */
+bytes_per_sec?: number, 
+/**
+ * Estimated remaining time in seconds (`None` when total or speed is unknown).
+ */
+eta_secs?: number, 
+/**
+ * Latest source switch notice during this download.
+ */
+switched?: DownloadSwitchNotice, };
 
 export type SourceFailure = { "type": "Unreachable" } | { "type": "TimedOut" } | { "type": "Http", status: number, } | { "type": "Interrupted" } | { "type": "Intercepted" } | { "type": "WrongSize" } | { "type": "Other" };
 
@@ -4883,6 +4899,26 @@ name: string,
  */
 prefix: string, };
 
+export type DownloadSourceKind = { "kind": "github" } | { "kind": "officialMirror" } | { "kind": "site", id: string, } | { "kind": "custom" } | { "kind": "official" };
+
+export type DownloadSourceInfo = { kind: DownloadSourceKind, 
+/**
+ * Display name ("GitHub", site name, or safe host); empty for Custom (UI localizes).
+ */
+label: string, 
+/**
+ * Safe host or origin without credentials, query or fragment.
+ */
+destination: string, };
+
+export type DownloadSwitchReason = "selected" | "slowConnect" | "slowSpeed" | "stalled" | "failed";
+
+export type DownloadSwitchNotice = { from: DownloadSourceInfo | null, to: DownloadSourceInfo, reason: DownloadSwitchReason, 
+/**
+ * Monotonic switch sequence within the task.
+ */
+seq: number, };
+
 export type SpeedTestTarget = { "type": "Github" } | { "type": "Site", id: string, } | { "type": "Custom" };
 
 export type SpeedTestEntryStatus = "Pending" | "Running" | "Done" | "Failed" | "Cancelled";
@@ -5047,7 +5083,23 @@ phase: string,
 /**
  * Whether cancellation may be requested.
  */
-cancellable: boolean, };
+cancellable: boolean, 
+/**
+ * Active download source, when downloading.
+ */
+source?: DownloadSourceInfo, 
+/**
+ * Recent download throughput in bytes/sec (`None` when insufficient data).
+ */
+bytesPerSec?: number, 
+/**
+ * Estimated remaining time in seconds (`None` when total or speed is unknown).
+ */
+etaSecs?: number, 
+/**
+ * Latest source switch notice during this download.
+ */
+switched?: DownloadSwitchNotice, };
 
 export type ResourceOperation = "Inspect" | "Download" | "Verify" | "ChooseLocalEngine" | "RepairTensorRt" | "CleanNvidiaCache" | "ImportWeight" | "ImportPackage" | "ImportHumanSlModel" | "RepairAnalysisConfig";
 

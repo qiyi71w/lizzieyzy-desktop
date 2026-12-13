@@ -114,7 +114,7 @@ changed in Check for updates; …` and shows the saved choice.
 
 | Choice | Addresses tried |
 | --- | --- |
-| **Automatic** (自动), the default | The file's own addresses in order: GitHub, then the manifest's `mirrors`. No third-party accelerator, except that update manifests are also read through the built-in accelerator sites when GitHub does not give them in time (see [where updates come from](#where-updates-come-from)); this version offers no site yet. |
+| **Automatic** (自动), the default | Starts from the file's official addresses (GitHub, and any official mirror in the manifest; when more than one official source exists, they are probed in parallel first). Only when official sources are slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds without data) or fail does it probe built-in accelerator sites (reading at most 256 KiB per candidate, never counted in download progress) and switch when a candidate is at least 50% faster (or without a speed margin on stall or failure). Update manifests follow the same official-first fallback (see [where updates come from](#where-updates-come-from)). This version offers no built-in site yet. |
 | **GitHub only** (仅 GitHub) | For a file on GitHub, its GitHub address alone: no mirror, accelerator or custom address. |
 | An accelerator site | A file's GitHub address through the site first, then GitHub directly. No mirror and no other site. This version offers no site yet: one is added only after its terms, HTTPS, resumed downloads and whole-file digests have been checked. |
 | **Custom accelerator address** (自定义加速地址) | The same through the address entered in **Config > Advanced**: the `https://<server>/` address followed by the whole GitHub address (see [Engines](engines.md) for its form). |
@@ -152,26 +152,46 @@ earlier form until the settings are next saved.
 
 ### Downloading a package
 
-Downloads use the proxy set in the program's network settings. A package can come from several
-addresses, which **Download source** chooses (see [above](#where-downloads-come-from)): the
-address in the manifest and the manifest's `mirrors`, or the GitHub address through an
-accelerator and then directly. The download tries them in turn, each with the
-connection retries of engine downloads (two more attempts, half a second apart, when no
-connection can be made). It moves on to the next address when the current one cannot be reached,
-gives no answer or sends no data for 30 seconds, answers with an HTTP error, or delivers a file of
-the wrong size (which is discarded). The next address continues from the part that has arrived,
-or starts over when it does not resume the download or after a file of the wrong size. When an
-address resumes a part that another address delivered during the same download and the file then
-has the wrong size, that address downloads it once more from the start before the next address is
-tried.
-The download fails only when every address failed; the message then says why the last address
-failed (it could not be reached, did not answer in time, did not have the file or answered
+Downloads use the proxy set in the program's network settings (an invalid or unreachable manual proxy
+is never bypassed with a direct connection). A package can come from several addresses, which
+**Download source** chooses (see [above](#where-downloads-come-from)): under **Automatic**, a single
+official address starts right away, while multiple official addresses are probed in parallel to pick
+the faster one, and built-in accelerator sites are probed only when official sources are slow or
+fail; under a chosen site or **Custom accelerator address**, that address is used first and GitHub
+is the only fallback; under **GitHub only**, only GitHub is contacted.
+
+Under **Automatic**, when connecting takes more than 3 seconds or throughput stays below 1 MB/s for
+5 continuous seconds, the downloader probes remaining permitted candidates (at most 256 KiB per
+candidate, stopping at 256 KiB even when a server ignores `Range` with `200 OK`, rejecting HTML/JSON
+error pages and abnormal `Content-Range` responses, and never adding probe traffic to download
+progress). While the current transfer is still making progress, it switches only to a candidate at
+least 50% faster; when no better candidate is found, the progressing connection is kept. When 5
+seconds pass without data, or when an address cannot be reached, disconnects, fails TLS, redirects
+outside allowed hosts, answers with an HTTP error or error page, or delivers a file of the wrong
+size, it switches to the next available source without requiring a speed advantage. Each address
+keeps the connection retries of engine downloads (two more attempts, half a second apart, when no
+connection can be made), and retries across sources are bounded so downloads never ping-pong between
+sources.
+
+Only one source writes the partial file at a time. The next address continues from the part that has
+arrived when the server answers with a matching `206 Partial Content`, or restarts cleanly from byte
+0 when `Range` is ignored without concatenating duplicate bytes; error pages and mismatched range
+responses are rejected before overwriting a valid partial file. When an address resumes a part that
+another address delivered during the same download and the file then fails its size check, the
+corrupt partial file is discarded and that address downloads it once more from byte 0 before the
+remaining addresses are tried. Local filesystem write errors and invalid proxy settings stop the
+download immediately without trying another source, and an existing verified file is never replaced
+by an unverified one.
+
+The download fails only when every allowed address failed; the message then says why the last
+address failed (it could not be reached, did not answer in time, did not have the file or answered
 another HTTP error, broke off part-way, had its HTTPS connection intercepted, or delivered a file
-of the wrong size). A package whose signature does not match is deleted and refused: it is not
-fetched again from another address. **Pause** and **Cancel** stop at the address under way and
-keep the partial file. The log has an `update download from <address>` or `update download gave
-up <address>: <reason>` line for every address tried, the address a pause or cancel stopped at
-included (`update download gave up <address>: Cancelled`).
+of the wrong size). A package whose signature or version binding does not match is deleted and
+refused as an integrity error: it is never retried as a network error against another address, and
+an installed version is never downgraded. **Pause** and **Cancel** stop both the active transfer and
+any in-flight probes immediately, keep the partial file so **Resume** continues from it, and try no
+further address. The log records probed sources, switches and each address tried, without
+credentials.
 
 ## Where updates come from
 

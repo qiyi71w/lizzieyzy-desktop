@@ -1,3 +1,4 @@
+use crate::resources::{DownloadSourceInfo, DownloadSwitchNotice};
 use crate::update::{FailureKind, InstallForm, Unconfirmed, UpdateChannel, UpdateSettings};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -177,6 +178,22 @@ pub struct UpdateDownloadView {
     pub detail: Option<String>,
     /// With [`UpdateError::Sources`], why the last address failed.
     pub source_failure: Option<SourceFailure>,
+    /// Active download source, when downloading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<DownloadSourceInfo>,
+    /// Recent download throughput in bytes/sec (`None` when insufficient data).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bytes_per_sec: Option<u64>,
+    /// Estimated remaining time in seconds (`None` when total or speed is unknown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub eta_secs: Option<u64>,
+    /// Latest source switch notice during this download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub switched: Option<DownloadSwitchNotice>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]

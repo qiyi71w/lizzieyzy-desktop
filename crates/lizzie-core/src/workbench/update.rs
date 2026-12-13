@@ -22,7 +22,7 @@ use crate::api::{
     ApiError, SourceFailure, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError, UpdateOfferView,
     UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
 };
-use crate::resources::DownloadSpec;
+use crate::resources::{DownloadPlan, DownloadProgress, DownloadSourceInfo, DownloadSpec, DownloadSwitchNotice};
 use crate::update::{
     AcceptedReleases, CheckOutcome, CheckResult, Discovery, FailureKind, InstallForm, InstalledApp, ManifestCheck, Offer,
     UpdateChannel, UpdateSettings,
@@ -52,6 +52,8 @@ pub struct UpdateDownloadJob {
     /// address and its `mirrors` along [`crate::resources::DownloadRoute`]; its size, and no digest
     /// (the signature stands for it).
     pub spec: DownloadSpec,
+    /// Structured adaptive candidate plan captured when this transfer started.
+    pub plan: DownloadPlan,
     pub offer: Offer,
     pub cancel: Arc<AtomicBool>,
 }
@@ -124,6 +126,10 @@ struct Transfer {
     error: Option<UpdateError>,
     detail: Option<String>,
     source_failure: Option<SourceFailure>,
+    source: Option<DownloadSourceInfo>,
+    bytes_per_sec: Option<u64>,
+    eta_secs: Option<u64>,
+    switched: Option<DownloadSwitchNotice>,
 }
 
 pub(super) struct UpdateFlow {
@@ -490,12 +496,14 @@ impl Workbench {
     /// A transfer for the current offer, continuing a partial file left by an earlier one, from
     /// the package's addresses in the order the settings give now.
     fn launch_update_download(&mut self) -> UpdateStep {
-        let route = self.download_route();
+        let download_settings = self.config.download.clone();
+        let download_sites = self.download_sites();
         let id = self.update.next_id();
         let u = &mut self.update;
         let Some(offer) = u.offer().cloned() else {
             return UpdateStep::default();
         };
+        let plan = DownloadPlan::build(&offer.asset.url, &offer.asset.mirrors, &download_settings, &download_sites);
         let cancel = Arc::new(AtomicBool::new(false));
         u.active_download = Some(ActiveDownload {
             id,
@@ -505,15 +513,20 @@ impl Workbench {
         u.transfer.error = None;
         u.transfer.detail = None;
         u.transfer.source_failure = None;
+        u.transfer.bytes_per_sec = None;
+        u.transfer.eta_secs = None;
+        u.transfer.source = None;
+        u.transfer.switched = None;
         let job = UpdateDownloadJob {
             id,
             dir: u.staging.join(offer.release.version.to_string()),
             spec: DownloadSpec {
-                urls: route.candidates(&offer.asset.url, &offer.asset.mirrors),
+                urls: plan.urls(),
                 file_name: offer.asset.file_name(),
                 size: Some(offer.asset.size),
                 sha256: None,
             },
+            plan,
             offer,
             cancel,
         };
@@ -522,6 +535,11 @@ impl Workbench {
 
     /// Download progress of transfer `id`. Returns whether the view changed.
     pub fn update_download_progress(&mut self, id: u64, bytes: u64, total: Option<u64>) -> bool {
+        self.update_download_transfer_progress(id, &DownloadProgress::bytes_only(bytes, total))
+    }
+
+    /// Rich transfer progress of update download `id`. Returns whether the view changed.
+    pub fn update_download_transfer_progress(&mut self, id: u64, p: &DownloadProgress) -> bool {
         let u = &mut self.update;
         if u.active_download.as_ref().is_none_or(|a| a.id != id) || u.transfer.phase != UpdateDownloadPhase::Downloading
         {
@@ -529,9 +547,17 @@ impl Workbench {
         }
         let t = &mut u.transfer;
         t.started = true;
-        t.bytes = bytes;
-        t.total = total.unwrap_or(t.total);
+        t.bytes = p.bytes;
+        t.total = p.total.unwrap_or(t.total);
         t.verifying = false;
+        if p.source.is_some() {
+            t.source = p.source.clone();
+        }
+        t.bytes_per_sec = p.bytes_per_sec;
+        t.eta_secs = p.eta_secs;
+        if p.switched.is_some() {
+            t.switched = p.switched.clone();
+        }
         true
     }
 
@@ -543,6 +569,8 @@ impl Workbench {
         }
         u.transfer.verifying = true;
         u.transfer.bytes = u.transfer.total.max(u.transfer.bytes);
+        u.transfer.bytes_per_sec = None;
+        u.transfer.eta_secs = None;
         true
     }
 
@@ -554,6 +582,8 @@ impl Workbench {
         }
         u.active_download = None;
         u.transfer.verifying = false;
+        u.transfer.bytes_per_sec = None;
+        u.transfer.eta_secs = None;
         if u.invalidated {
             u.clear();
             return UpdateStep::changed();
@@ -600,6 +630,8 @@ impl Workbench {
                 }
                 u.resume_pending = false;
                 u.transfer.phase = UpdateDownloadPhase::Paused;
+                u.transfer.bytes_per_sec = None;
+                u.transfer.eta_secs = None;
                 UpdateStep::changed()
             }
             UpdateDownloadPhase::Paused => {
@@ -626,6 +658,8 @@ impl Workbench {
         u.resume_pending = false;
         u.prepared = None;
         u.transfer.phase = UpdateDownloadPhase::Cancelled;
+        u.transfer.bytes_per_sec = None;
+        u.transfer.eta_secs = None;
         UpdateStep::changed()
     }
 
@@ -739,6 +773,10 @@ impl Workbench {
                 error: t.error,
                 detail: t.detail.clone(),
                 source_failure: t.source_failure,
+                source: t.source.clone(),
+                bytes_per_sec: t.bytes_per_sec,
+                eta_secs: t.eta_secs,
+                switched: t.switched.clone(),
             },
             remind: u.show_offer,
             installing: u.installing,

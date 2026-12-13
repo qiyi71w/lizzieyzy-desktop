@@ -123,7 +123,7 @@ fn package_job_for(wb: &mut Workbench, asset: &str, bytes: &[u8]) -> ResourceJob
     a.executable_size_bytes = b"fixture executable".len() as u64;
     job
 }
-fn run(wb: &mut Workbench, job: &ResourceJob, fetch: &dyn r::Fetch) {
+fn run(wb: &mut Workbench, job: &ResourceJob, fetch: &(dyn r::Fetch + Sync)) {
     let result = run_resource_job(job, fetch, &Probe, |phase, b, t| {
         wb.resource_progress(job.id, phase, b, t);
     });
@@ -185,11 +185,18 @@ fn installed_package_that_does_not_start_is_reported_installed_and_failed() {
 }
 /// Answers the first `.1` requests as an HTTPS filter that intercepts the connection does, then
 /// serves the package.
-struct Intercepting(Vec<u8>, std::cell::Cell<u32>);
+struct Intercepting(Vec<u8>, std::sync::atomic::AtomicU32);
 impl r::Fetch for Intercepting {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-        if self.1.get() > 0 {
-            self.1.set(self.1.get() - 1);
+        if self
+            .1
+            .fetch_update(
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+                |n| n.checked_sub(1),
+            )
+            .is_ok()
+        {
             return Err(r::ResourceError::Intercepted(
                 "client error (Connect): received corrupt message of type InvalidContentType".into(),
             ));

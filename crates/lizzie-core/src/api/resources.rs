@@ -261,6 +261,22 @@ pub struct ResourceTaskView {
     pub phase: String,
     /// Whether cancellation may be requested.
     pub cancellable: bool,
+    /// Active download source, when downloading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<DownloadSourceInfo>,
+    /// Recent download throughput in bytes/sec (`None` when insufficient data).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bytes_per_sec: Option<u64>,
+    /// Estimated remaining time in seconds (`None` when total or speed is unknown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub eta_secs: Option<u64>,
+    /// Latest source switch notice during this download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub switched: Option<DownloadSwitchNotice>,
 }
 /// What a resource task does, as the user asked for it (the task commands of
 /// [`ResourceCommand`], under the same names). A failure is titled by it.

@@ -17,6 +17,8 @@ pub enum Answer {
     File(Arc<Vec<u8>>),
     /// As [`Answer::File`], but only its first `n` bytes of the answer arrive, then nothing more.
     StallAfter(Arc<Vec<u8>>, usize),
+    /// As [`Answer::File`], but sends only `n` bytes and immediately closes the connection (mid-stream disconnect).
+    DropAfter(Arc<Vec<u8>>, usize),
     /// This status without a body.
     Status(u16),
     /// The request is read and never answered.
@@ -134,9 +136,10 @@ fn serve(stream: TcpStream, config: Arc<rustls::ServerConfig>, routes: &[(String
     let offset = range.map(|(start, _)| start);
     seen.lock().unwrap().push((path.clone(), offset));
     let answer = routes.iter().find(|(p, _)| *p == path).map(|(_, a)| a.clone());
-    let (data, limit) = match answer {
-        Some(Answer::File(data)) => (data, usize::MAX),
-        Some(Answer::StallAfter(data, n)) => (data, n),
+    let (data, limit, drop_conn) = match answer {
+        Some(Answer::File(data)) => (data, usize::MAX, false),
+        Some(Answer::StallAfter(data, n)) => (data, n, false),
+        Some(Answer::DropAfter(data, n)) => (data, n, true),
         Some(Answer::Status(status)) => {
             let _ = write!(tls, "HTTP/1.1 {status} Status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             let _ = tls.flush();
@@ -206,7 +209,7 @@ fn serve(stream: TcpStream, config: Arc<rustls::ServerConfig>, routes: &[(String
     if tls.write_all(&body[..sent]).is_err() || tls.flush().is_err() {
         return;
     }
-    if sent < body.len() {
+    if sent < body.len() && !drop_conn {
         hold(tls);
     }
 }
