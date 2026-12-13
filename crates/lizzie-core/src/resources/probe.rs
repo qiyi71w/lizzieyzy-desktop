@@ -10,7 +10,10 @@ use super::{check_cancel, github_accelerator, invalid, Catalog, DownloadSite, Fe
 use crate::settings::{DownloadSettings, DownloadSource};
 use serde::{Deserialize, Serialize};
 use std::{
-    sync::atomic::AtomicBool,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 use ts_rs::TS;
@@ -283,20 +286,80 @@ pub fn probe_url(
     max_bytes: u64,
     cancel: &AtomicBool,
 ) -> Result<ProbeSample, ProbeOutcomeError> {
+    probe_url_inner(
+        fetch,
+        clock,
+        url,
+        target,
+        start,
+        max_bytes,
+        PROBE_TIMEOUT,
+        None,
+        cancel,
+    )
+}
+
+/// Bounded probe with both a per-wave cancel token (passed to [`Fetch::get_cancellable`]) and the
+/// parent download's cancel token, bounded by `timeout` on `clock`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn probe_url_cancellable(
+    fetch: &dyn Fetch,
+    clock: &dyn ProbeClock,
+    url: &str,
+    target: &ProbeTarget,
+    start: u64,
+    max_bytes: u64,
+    timeout: Duration,
+    req_cancel: &Arc<AtomicBool>,
+    parent_cancel: &AtomicBool,
+) -> Result<ProbeSample, ProbeOutcomeError> {
+    probe_url_inner(
+        fetch,
+        clock,
+        url,
+        target,
+        start,
+        max_bytes,
+        timeout,
+        Some(req_cancel),
+        parent_cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn probe_url_inner(
+    fetch: &dyn Fetch,
+    clock: &dyn ProbeClock,
+    url: &str,
+    target: &ProbeTarget,
+    start: u64,
+    max_bytes: u64,
+    timeout: Duration,
+    req_cancel: Option<&Arc<AtomicBool>>,
+    parent_cancel: &AtomicBool,
+) -> Result<ProbeSample, ProbeOutcomeError> {
+    let is_cancelled = || {
+        parent_cancel.load(Ordering::Acquire)
+            || req_cancel.is_some_and(|c| c.load(Ordering::Acquire))
+    };
     if max_bytes == 0 {
         return Err(ProbeOutcomeError::Failed {
             failure: SpeedTestFailure::Other,
             detail: "Probe byte limit must be positive".into(),
         });
     }
-    if check_cancel(cancel).is_err() {
+    if is_cancelled() {
         return Err(ProbeOutcomeError::Cancelled);
     }
     let end_inclusive = start.saturating_add(max_bytes - 1);
     let t_start = clock.now();
-    let mut response = fetch.get_range(url, start, end_inclusive).map_err(classify_error)?;
+    let mut response = match req_cancel {
+        Some(token) => fetch.get_cancellable(url, Some((start, Some(end_inclusive))), token),
+        None => fetch.get_range(url, start, end_inclusive),
+    }
+    .map_err(classify_error)?;
     let t_headers = clock.now();
-    if check_cancel(cancel).is_err() {
+    if is_cancelled() {
         drop(response);
         return Err(ProbeOutcomeError::Cancelled);
     }
@@ -383,7 +446,7 @@ pub fn probe_url(
     let mut buf = [0u8; 16 * 1024];
 
     while bytes_read < max_bytes {
-        if check_cancel(cancel).is_err() {
+        if is_cancelled() {
             drop(response);
             return Err(ProbeOutcomeError::Cancelled);
         }
@@ -394,7 +457,7 @@ pub fn probe_url(
                 if t_first_byte.is_none() {
                     t_first_byte = Some(clock.now());
                 }
-                if check_cancel(cancel).is_err() {
+                if is_cancelled() {
                     drop(response);
                     return Err(ProbeOutcomeError::Cancelled);
                 }
@@ -411,9 +474,22 @@ pub fn probe_url(
                 }
                 bytes_read += n as u64;
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if is_cancelled() {
+                    drop(response);
+                    return Err(ProbeOutcomeError::Cancelled);
+                }
+                if clock.now().saturating_sub(t_start) >= timeout {
+                    drop(response);
+                    return Err(ProbeOutcomeError::Failed {
+                        failure: SpeedTestFailure::TimedOut,
+                        detail: "Probe timed out waiting for data".into(),
+                    });
+                }
+            }
             Err(e) => {
                 drop(response);
-                if check_cancel(cancel).is_err() {
+                if is_cancelled() {
                     return Err(ProbeOutcomeError::Cancelled);
                 }
                 let failure = if e.kind() == std::io::ErrorKind::TimedOut {
@@ -431,7 +507,7 @@ pub fn probe_url(
     // Drop the body before reading the end clock / returning so ignored-Range 200 streams close at once.
     drop(response);
 
-    if check_cancel(cancel).is_err() {
+    if is_cancelled() {
         return Err(ProbeOutcomeError::Cancelled);
     }
     if bytes_read == 0 {
@@ -527,7 +603,7 @@ pub fn run_speed_test(
     }
 }
 
-fn is_non_binary_content_type(header: &str) -> bool {
+pub(crate) fn is_non_binary_content_type(header: &str) -> bool {
     let media = header.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     media.starts_with("text/")
         || matches!(
@@ -553,7 +629,7 @@ fn reject_head(head: &[u8], expected_magic: Option<&[u8]>) -> Option<String> {
     None
 }
 
-fn looks_like_text_page(head: &[u8]) -> bool {
+pub(crate) fn looks_like_text_page(head: &[u8]) -> bool {
     let bytes = head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(head);
     let trimmed = match bytes.iter().position(|b| !b.is_ascii_whitespace()) {
         Some(i) => &bytes[i..],
@@ -606,7 +682,11 @@ fn classify_error(err: ResourceError) -> ProbeOutcomeError {
             failure: SpeedTestFailure::InvalidRange,
             detail,
         },
-        ResourceError::Invalid(detail) if detail == "Invalid manual proxy" => ProbeOutcomeError::Failed {
+        ResourceError::UnexpectedContent(detail) => ProbeOutcomeError::Failed {
+            failure: SpeedTestFailure::UnexpectedContent,
+            detail,
+        },
+        ResourceError::InvalidProxy(detail) => ProbeOutcomeError::Failed {
             failure: SpeedTestFailure::InvalidProxy,
             detail,
         },

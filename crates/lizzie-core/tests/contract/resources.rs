@@ -3,7 +3,8 @@
 use lizzie_core::api::*;
 use lizzie_core::resources::{
     AppleFacts, Asset, AssetOrigin, CapabilityStatus, Catalog, ComputeCapability, CudaCompatibility, CudaProbeResult,
-    DownloadSite, EngineValidation, ExperimentalBackend, InstalledPackage, InstalledWeight, MachineFacts, ManagedProfile,
+    DownloadSite, DownloadSourceInfo, DownloadSourceKind, DownloadSwitchNotice, DownloadSwitchReason, EngineValidation,
+    ExperimentalBackend, InstalledPackage, InstalledWeight, MachineFacts, ManagedProfile,
     MissingDependency, Model, ModelCard, NvidiaGpu, NvidiaQueryStatus, PackageOption, Recommendation,
     RecommendationReason, RemoteWeight, ResourceInventory, ResourceReceipt, ResourceSource, RuntimePackage,
     RuntimeRequirement, SetupScope, SetupTargetKind, SpeedTestEntry, SpeedTestEntryStatus, SpeedTestFailure,
@@ -20,6 +21,7 @@ pub fn decls(cfg: &Config) -> Vec<String> {
         InstalledWeight, ResourceInventory, WeightCompatibility, RemoteWeight,
         ValidationStatus, EngineValidation, CudaProbeResult,
         NetworkSettings, ProxyMode, DownloadSource, DownloadSettings, DownloadSite,
+        DownloadSourceKind, DownloadSourceInfo, DownloadSwitchReason, DownloadSwitchNotice,
         SpeedTestTarget, SpeedTestEntryStatus, SpeedTestFailure, SpeedTestEntry, SpeedTestView,
         ResourceItem, LocalEngineChoice, ResourceEngineChoice, SetupScope, ResourcePlanView, ResourceTaskView,
         ResourceOperation, ResourceOutcome, ResourceSetupView, EngineStatusView, SetupTargetKind, SetupTargetView, ResourceAccelerationView, ResourceRepairView,
