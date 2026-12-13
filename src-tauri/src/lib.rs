@@ -20,6 +20,7 @@ mod independent;
 mod kifu_web;
 mod logging;
 mod matches;
+mod network_env;
 mod ogs_kifu;
 mod on_top;
 mod online;

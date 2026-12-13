@@ -469,7 +469,6 @@ impl Workbench {
         launcher: Box<dyn Launcher>,
         engine_roots: Vec<PathBuf>,
     ) -> Workbench {
-        let resources = resources::ResourceFlow::new(&storage);
         // The start-up rotation of a crashed session's periodic save happens here, before any
         // resume (see `recovery`).
         let recovery = crate::recovery::Store::open(&storage.save_dir);
@@ -481,6 +480,7 @@ impl Workbench {
             settings::SettingsFile::LeftAsItIs(cause) => Some(cause),
         };
         let mut config = loaded.config;
+        let resources = resources::ResourceFlow::new(&storage, &config.network);
         if first_use {
             config.onboarding = settings::Onboarding::InProgress { step: settings::OnboardingStep::Welcome, import: None };
         }

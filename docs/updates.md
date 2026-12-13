@@ -114,7 +114,7 @@ changed in Check for updates; …` and shows the saved choice.
 
 | Choice | Addresses tried |
 | --- | --- |
-| **Automatic** (自动), the default | Starts from the file's official addresses (GitHub, and any official mirror in the manifest; when more than one official source exists, they are probed in parallel first). Only when official sources are slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds without data) or fail does it probe built-in accelerator sites (reading at most 256 KiB per candidate, never counted in download progress) and switch when a candidate is at least 50% faster (or without a speed margin on stall or failure). Update manifests follow the same official-first fallback (see [where updates come from](#where-updates-come-from)). This version offers no built-in site yet. |
+| **Automatic** (自动), the default | Starts from the file's official addresses (GitHub, and any official mirror in the manifest; when more than one official source exists, they are probed in parallel first), or directly from a recently selected faster source cached within the last 24 hours under the same network and proxy environment when it is still permitted and able to serve the target file. Only when official sources are slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds without data) or fail does it probe built-in accelerator sites (reading at most 256 KiB per candidate, never counted in download progress) and switch when a candidate is at least 50% faster (or without a speed margin on stall or failure). A source with 3 consecutive real source failures is cooled down in **Automatic** mode for 24 hours (lifted by a network or proxy change, a successful manual speed test, or a successful download; cancellation, losing probes, and local disk or invalid-proxy errors are not counted). Route caching never runs background probes and never replaces signed update manifest checks (see [where updates come from](#where-updates-come-from)). This version offers no built-in site yet. |
 | **GitHub only** (仅 GitHub) | For a file on GitHub, its GitHub address alone: no mirror, accelerator or custom address. |
 | An accelerator site | A file's GitHub address through the site first, then GitHub directly. No mirror and no other site. This version offers no site yet: one is added only after its terms, HTTPS, resumed downloads and whole-file digests have been checked. |
 | **Custom accelerator address** (自定义加速地址) | The same through the address entered in **Config > Advanced**: the `https://<server>/` address followed by the whole GitHub address (see [Engines](engines.md) for its form). |
@@ -157,8 +157,15 @@ is never bypassed with a direct connection). A package can come from several add
 **Download source** chooses (see [above](#where-downloads-come-from)): under **Automatic**, a single
 official address starts right away, while multiple official addresses are probed in parallel to pick
 the faster one, and built-in accelerator sites are probed only when official sources are slow or
-fail; under a chosen site or **Custom accelerator address**, that address is used first and GitHub
-is the only fallback; under **GitHub only**, only GitHub is contacted.
+fail; under the same network and proxy environment, a recently selected faster source stays
+eligible for direct reuse for 24 hours (re-probing if it later slows down, stalls or fails), and
+any source with 3 consecutive real source failures is avoided in **Automatic** mode for 24 hours
+until a network or proxy change or a successful manual speed test clears it (manually selecting a
+site still tries it directly, and **GitHub only** never reuses a cached mirror or accelerator).
+Network or proxy changes clear cached routes and cooldowns immediately and discard late results
+from downloads or speed tests started before the change; under a chosen site or **Custom
+accelerator address**, that address is used first and GitHub is the only fallback; under **GitHub
+only**, only GitHub is contacted.
 
 Under **Automatic**, when connecting takes more than 3 seconds or throughput stays below 1 MB/s for
 5 continuous seconds, the downloader probes remaining permitted candidates (at most 256 KiB per

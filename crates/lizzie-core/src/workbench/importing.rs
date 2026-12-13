@@ -462,6 +462,7 @@ impl Workbench {
         self.logging_replaced();
         self.readboard_settings_changed();
         self.update_settings_replaced(previous_update);
+        self.sync_route_proxy();
         self.persisted = persisted;
         self.analysis_settings_changed(&previous_analysis);
         self.engines.set_pv_visits(self.config.display.pv_visits != PvVisitsMode::Off);

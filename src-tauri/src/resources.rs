@@ -855,15 +855,23 @@ fn launch_speed_test(app: AppHandle, shared: State, job: SpeedTestJob) {
                 return;
             }
         };
-        let clock = r::MonotonicClock::new();
+        let clock = shared.workbench.lock().unwrap().route_clock();
         r::run_speed_test(
             &job.candidates,
             &job.target,
             job.max_bytes,
             &fetch,
-            &clock,
+            clock.as_ref(),
             &job.cancel,
             |index, entry, detail| {
+                if entry.status == r::SpeedTestEntryStatus::Done {
+                    let current_network = shared.workbench.lock().unwrap().resource_network();
+                    let env = crate::network_env::capture(&current_network);
+                    let mut wb = shared.workbench.lock().unwrap();
+                    if wb.resource_network() == current_network {
+                        wb.sync_network_environment(env);
+                    }
+                }
                 let changed = shared
                     .workbench
                     .lock()
@@ -902,10 +910,10 @@ fn launch(app: AppHandle, shared: State, mut job: ResourceJob, network: NetworkS
             cancel: job.cancel.clone(),
         };
         let mut last = Instant::now() - Duration::from_secs(1);
-        let clock = r::MonotonicClock::new();
+        let clock = job.route_clock.clone();
         let policy = adaptive_policy();
         let mut run = match CancelHttpFetch::for_download(&network, job.cancel.clone()) {
-            Ok(fetch) => run_resource_job_adaptive(&job, &fetch, &clock, &policy, &probe, |phase, p| {
+            Ok(fetch) => run_resource_job_adaptive(&job, &fetch, clock.as_ref(), &policy, &probe, |phase, p| {
                 let terminal_or_switched = p.total == Some(p.bytes) || p.switched.is_some();
                 if last.elapsed() >= Duration::from_millis(120) || terminal_or_switched || phase != "downloading" {
                     let changed = shared
@@ -924,7 +932,15 @@ fn launch(app: AppHandle, shared: State, mut job: ResourceJob, network: NetworkS
         if job.cancel.load(Ordering::Acquire) && run.result.is_err() {
             run.result = Err(r::ResourceError::Cancelled);
         }
-        let changed = shared.workbench.lock().unwrap().complete_resource_task(job.id, run);
+        let current_network = shared.workbench.lock().unwrap().resource_network();
+        let current_env = crate::network_env::capture(&current_network);
+        let changed = {
+            let mut wb = shared.workbench.lock().unwrap();
+            if wb.resource_network() == current_network {
+                wb.sync_network_environment(current_env);
+            }
+            wb.complete_resource_task(job.id, run)
+        };
         if changed {
             crate::publish(&app, &shared);
         }
@@ -997,7 +1013,15 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             return Ok(response(result));
         }
         ResourceCommand::StartDownloadSpeedTest { settings } => {
-            let started = shared.workbench.lock().unwrap().start_download_speed_test(settings);
+            let network = shared.workbench.lock().unwrap().resource_network();
+            let env = crate::network_env::capture(&network);
+            let started = {
+                let mut wb = shared.workbench.lock().unwrap();
+                if wb.resource_network() == network {
+                    wb.sync_network_environment(env);
+                }
+                wb.start_download_speed_test(settings)
+            };
             match started {
                 Err(result) => return Ok(response(result)),
                 Ok(job) => {
@@ -1159,8 +1183,13 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
         }
         _ => {}
     }
+    let current_network = shared.workbench.lock().unwrap().resource_network();
+    let current_env = crate::network_env::capture(&current_network);
     let started = {
         let mut wb = shared.workbench.lock().unwrap();
+        if wb.resource_network() == current_network {
+            wb.sync_network_environment(current_env);
+        }
         let network = wb.resource_network();
         wb.begin_resource_task(op).map(|job| (job, network))
     };
@@ -2274,6 +2303,140 @@ mod tests {
                 t3.elapsed() < Duration::from_secs(2),
                 "direct get hung on Silent headers: {:?}",
                 t3.elapsed()
+            );
+        }
+
+        #[test]
+        fn route_cache_reuses_fast_third_party_over_https_and_github_only_never_touches_cached_site() {
+            use r::ProbeClock;
+            let data = Arc::new((0..300_000u32).map(|i| ((i * 19 + 5) % 251) as u8).collect::<Vec<u8>>());
+            let server = Server::start(vec![
+                ("/gh/file1.zip", Answer::StallAfter(data.clone(), 16_384)),
+                ("/gh/file2.zip", Answer::File(data.clone())),
+                ("/gh/file3.zip", Answer::File(data.clone())),
+                ("/alpha/file1.zip", Answer::File(data.clone())),
+                ("/alpha/file2.zip", Answer::File(data.clone())),
+                ("/alpha/file3.zip", Answer::File(data.clone())),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = CancelHttpFetch::build_adaptive(&NetworkSettings::default(), vec![authority()], cancel.clone()).unwrap();
+            let clock = r::MonotonicClock::new();
+            let policy = r::AdaptivePolicy {
+                no_data_switch_timeout: Duration::from_millis(350),
+                stall_timeout: Duration::from_millis(1200),
+                connect_retries: 0,
+                retry_delay: Duration::ZERO,
+                ..r::AdaptivePolicy::default()
+            };
+
+            let make_auto_plan = |name: &str| r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: server.url(&format!("/gh/{name}")),
+                        tier: r::CandidateTier::Official,
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                    },
+                    r::DownloadCandidate {
+                        url: server.url(&format!("/alpha/{name}")),
+                        tier: r::CandidateTier::ThirdParty,
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "alpha".into() },
+                            label: "alpha".into(),
+                            destination: server.url("/alpha"),
+                        },
+                    },
+                ],
+                adaptive: true,
+            };
+
+            let mut mem = r::RouteMemory::new(r::NetworkEnvironment::default());
+            let epoch = mem.epoch();
+            let env = mem.environment().clone();
+
+            // 1. Download 1: /gh/file1.zip stalls -> probes & switches to /alpha/file1.zip -> alpha cached.
+            let plan1 = make_auto_plan("file1.zip");
+            let (eff1, hints1) = mem.prepare_plan(&plan1, clock.now());
+            let dir1 = tempfile::tempdir().unwrap();
+            let (res1, obs1) = r::download_adaptive_with_route(
+                &fetch,
+                &clock,
+                dir1.path(),
+                &spec_for(eff1.urls(), &data),
+                &eff1,
+                &hints1,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            );
+            assert!(res1.is_ok(), "{res1:?}");
+            assert!(mem.record_download(&obs1, epoch, &env, clock.now()));
+
+            // 2. Download 2 (Auto): reuses cached alpha directly -> ZERO server requests to /gh/file2.zip!
+            let before2 = server.requests().len();
+            let plan2 = make_auto_plan("file2.zip");
+            let (eff2, hints2) = mem.prepare_plan(&plan2, clock.now());
+            assert_eq!(hints2.start_index, Some(1));
+            let dir2 = tempfile::tempdir().unwrap();
+            let (res2, obs2) = r::download_adaptive_with_route(
+                &fetch,
+                &clock,
+                dir2.path(),
+                &spec_for(eff2.urls(), &data),
+                &eff2,
+                &hints2,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            );
+            assert!(res2.is_ok(), "{res2:?}");
+            assert!(mem.record_download(&obs2, epoch, &env, clock.now()));
+            let reqs2 = &server.requests()[before2..];
+            assert!(
+                reqs2.iter().all(|(p, _)| p == "/alpha/file2.zip"),
+                "Auto reuse must contact cached alpha alone without hitting GitHub: {reqs2:?}"
+            );
+
+            // 3. Download 3 (GithubOnly): server proves ZERO requests to /alpha/file3.zip!
+            let before3 = server.requests().len();
+            let gh_only_plan = r::DownloadPlan {
+                candidates: vec![r::DownloadCandidate {
+                    url: server.url("/gh/file3.zip"),
+                    tier: r::CandidateTier::Official,
+                    source: r::DownloadSourceInfo {
+                        kind: r::DownloadSourceKind::Github,
+                        label: "GitHub".into(),
+                        destination: "github.com".into(),
+                    },
+                }],
+                adaptive: false,
+            };
+            let (eff3, hints3) = mem.prepare_plan(&gh_only_plan, clock.now());
+            assert_eq!(hints3.start_index, None);
+            let dir3 = tempfile::tempdir().unwrap();
+            let (res3, _) = r::download_adaptive_with_route(
+                &fetch,
+                &clock,
+                dir3.path(),
+                &spec_for(eff3.urls(), &data),
+                &eff3,
+                &hints3,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            );
+            assert!(res3.is_ok(), "{res3:?}");
+            let reqs3 = &server.requests()[before3..];
+            assert_eq!(
+                reqs3,
+                [("/gh/file3.zip".to_string(), None)],
+                "GithubOnly must never contact cached third-party site: {reqs3:?}"
             );
         }
     }

@@ -998,11 +998,20 @@ fn all_consumers_select_sources_and_enforce_mode_limits_and_project_progress() {
     wb.set_download_sites(sites.clone());
 
     // 1. Auto mode on b10-lightweight (GitHub weight) & QuickModel: official fails -> switches to alpha, projects source & switch!
-    for item in [
+    for (idx, item) in [
         ResourceItem::Model { model: "b10-lightweight".into() },
         ResourceItem::Model { model: "b10-balanced".into() },
         ResourceItem::QuickModel,
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // Start each consumer cold so this test verifies failover + switch projection for each
+        // consumer independently (same-network reuse is covered in `tests/route_cache.rs`).
+        wb.sync_network_environment(r::NetworkEnvironment {
+            network_id: format!("consumer-cold-{idx}"),
+            ..r::NetworkEnvironment::default()
+        });
         let mut job = wb
             .begin_resource_task(ResourceCommand::Download { item: item.clone() })
             .unwrap();

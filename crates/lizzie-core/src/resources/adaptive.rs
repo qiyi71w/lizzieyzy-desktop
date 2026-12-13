@@ -5,12 +5,12 @@ use super::{
     validate_download_response, validate_first_chunk, validate_sha256, verify_file, DownloadProgress,
     DownloadSite, DownloadSourceInfo, DownloadSourceKind, DownloadSpec, DownloadSwitchNotice,
     DownloadSwitchReason, Downloaded, Fetch, FetchResponse, ProbeClock, ProbeOutcomeError, ProbeSample,
-    ProbeTarget, ResourceError, ResourceResult, SpeedTestFailure, AUTO_PROBE_BYTES, CONNECT_RETRIES,
-    PROBE_TIMEOUT, RETRY_DELAY, STALL_TIMEOUT,
+    ProbeTarget, ResourceError, ResourceResult, RouteKey, RouteObservation, RoutePlanHints, SpeedTestFailure,
+    AUTO_PROBE_BYTES, CONNECT_RETRIES, PROBE_TIMEOUT, RETRY_DELAY, STALL_TIMEOUT,
 };
 use crate::settings::{DownloadSettings, DownloadSource};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     fs::{self, OpenOptions},
     io::{self, Read, Write},
     path::Path,
@@ -312,6 +312,15 @@ pub fn safe_log_url(raw: &str) -> String {
 /// Diagnostic and lifecycle events emitted by [`download_adaptive`] for logging and route tracking.
 #[derive(Clone, Debug)]
 pub enum DownloadEvent {
+    CacheReused {
+        source: DownloadSourceInfo,
+        url: String,
+        age_secs: u64,
+    },
+    SourceSkippedCooldown {
+        source: DownloadSourceInfo,
+        url: String,
+    },
     ProbeSucceeded {
         source: DownloadSourceInfo,
         url: String,
@@ -578,34 +587,82 @@ pub fn download_adaptive(
     plan: &DownloadPlan,
     policy: &AdaptivePolicy,
     cancel: &AtomicBool,
+    progress: impl FnMut(DownloadProgress),
+    on_event: impl FnMut(DownloadEvent),
+) -> ResourceResult<Downloaded> {
+    download_adaptive_with_route(
+        fetch,
+        clock,
+        directory,
+        spec,
+        plan,
+        &RoutePlanHints::default(),
+        policy,
+        cancel,
+        progress,
+        on_event,
+    )
+    .0
+}
+
+/// Like [`download_adaptive`], applying pre-resolved [`RoutePlanHints`] (cached preferred route and
+/// Automatic cooldown exclusions) and returning a pure [`RouteObservation`] that callers commit to
+/// [`super::RouteMemory`] once any post-download checks (such as update signature verification)
+/// complete under an unchanged network environment.
+#[allow(clippy::too_many_arguments)]
+pub fn download_adaptive_with_route(
+    fetch: &(dyn Fetch + Sync),
+    clock: &(dyn ProbeClock + Sync),
+    directory: &Path,
+    spec: &DownloadSpec,
+    plan: &DownloadPlan,
+    hints: &RoutePlanHints,
+    policy: &AdaptivePolicy,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(DownloadProgress),
     mut on_event: impl FnMut(DownloadEvent),
-) -> ResourceResult<Downloaded> {
+) -> (ResourceResult<Downloaded>, RouteObservation) {
+    for (source, url) in &hints.skipped_cooldown {
+        on_event(DownloadEvent::SourceSkippedCooldown {
+            source: source.clone(),
+            url: url.clone(),
+        });
+    }
     if !super::matches_pattern(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", &spec.file_name) || spec.file_name.ends_with(".part") {
-        return Err(invalid("Unsafe download file name"));
+        return (Err(invalid("Unsafe download file name")), RouteObservation::default());
     }
     if let Some(sha) = &spec.sha256 {
-        validate_sha256(sha)?;
+        if let Err(e) = validate_sha256(sha) {
+            return (Err(e), RouteObservation::default());
+        }
     }
     if plan.candidates.is_empty() {
-        return Err(invalid("No download address"));
+        return (Err(invalid("No download address")), RouteObservation::default());
     }
-    check_cancel(cancel)?;
-    fs::create_dir_all(directory)?;
+    if let Err(e) = check_cancel(cancel) {
+        return (Err(e), RouteObservation::default());
+    }
+    if let Err(e) = fs::create_dir_all(directory) {
+        return (Err(e.into()), RouteObservation::default());
+    }
     let target = directory.join(&spec.file_name);
     let part = directory.join(format!("{}.part", spec.file_name));
 
     if let Some(existing) = valid_existing(&target, spec) {
         progress(DownloadProgress::bytes_only(existing.size, Some(existing.size)));
-        return Ok(existing);
+        return (Ok(existing), RouteObservation::default());
     }
     if spec.size.is_some() || spec.sha256.is_some() {
         if let Some(mut complete) = valid_existing(&part, spec) {
-            check_cancel(cancel)?;
-            replace_file(&part, &target)?;
+            if let Err(e) = check_cancel(cancel) {
+                return (Err(e), RouteObservation::default());
+            }
+            if let Err(e) = replace_file(&part, &target) {
+                return (Err(e), RouteObservation::default());
+            }
             complete.path = target;
             progress(DownloadProgress::bytes_only(complete.size, Some(complete.size)));
-            return Ok(complete);
+            return (Ok(complete), RouteObservation::default());
         }
     }
 
@@ -620,6 +677,34 @@ pub fn download_adaptive(
     let mut last_failure: Option<ResourceError> = None;
     let mut switch_seq: u64 = 0;
     let mut current_switch: Option<DownloadSwitchNotice> = None;
+
+    let mut evicted_keys: BTreeSet<RouteKey> = BTreeSet::new();
+    let mut failed_keys: BTreeSet<RouteKey> = BTreeSet::new();
+    let mut winner_selected = false;
+
+    let finish_obs = |winner: Option<RouteKey>,
+                      winner_selected: bool,
+                      evicted: &BTreeSet<RouteKey>,
+                      failed: &BTreeSet<RouteKey>|
+     -> RouteObservation {
+        let evicted_vec = evicted
+            .iter()
+            .filter(|k| winner.as_ref() != Some(*k))
+            .cloned()
+            .collect();
+        let failed_vec = failed
+            .iter()
+            .filter(|k| winner.as_ref() != Some(*k))
+            .cloned()
+            .collect();
+        RouteObservation {
+            adaptive: plan.adaptive,
+            winner,
+            winner_selected,
+            evicted: evicted_vec,
+            failed: failed_vec,
+        }
+    };
 
     // Step 1: Initial candidate selection.
     let official_indices: Vec<usize> = plan
@@ -637,19 +722,46 @@ pub fn download_adaptive(
         .map(|(i, _)| i)
         .collect();
 
-    let mut current_idx = if plan.adaptive && official_indices.len() >= 2 {
-        let probed = parallel_probe(
-            fetch,
-            clock,
-            plan,
-            &probe_target,
-            &official_indices,
-            policy,
-            cancel,
-            &mut states,
-            &mut last_failure,
-            &mut on_event,
-        )?;
+    let mut started_from_cache = false;
+    let mut current_idx = if plan.adaptive
+        && hints.start_index.is_some_and(|idx| idx < plan.candidates.len())
+    {
+        let idx = hints.start_index.expect("checked start_index");
+        started_from_cache = true;
+        let cand = &plan.candidates[idx];
+        on_event(DownloadEvent::CacheReused {
+            source: cand.source.clone(),
+            url: cand.url.clone(),
+            age_secs: hints.cache_age_secs.unwrap_or(0),
+        });
+        idx
+    } else if plan.adaptive && official_indices.len() >= 2 {
+        winner_selected = true;
+        let probed = {
+            let mut emit = |ev: DownloadEvent| {
+                observe_probe_failure(&ev, &mut failed_keys, &mut evicted_keys);
+                on_event(ev);
+            };
+            parallel_probe(
+                fetch,
+                clock,
+                plan,
+                &probe_target,
+                &official_indices,
+                policy,
+                cancel,
+                &mut states,
+                &mut last_failure,
+                &mut emit,
+            )
+        };
+        let probed = match probed {
+            Ok(p) => p,
+            Err(e) => {
+                let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+                return (Err(e), obs);
+            }
+        };
         let best_fast_official = probed
             .iter()
             .copied()
@@ -660,22 +772,35 @@ pub fn download_adaptive(
             .copied()
             .max_by(|(_, a), (_, b)| a.bytes_per_sec.cmp(&b.bytes_per_sec).then_with(|| b.ttfb_ms.cmp(&a.ttfb_ms)));
 
-        if let Some((idx, _)) = best_fast_official {
+        let chosen = if let Some((idx, _)) = best_fast_official {
             idx
         } else if !third_party_indices.is_empty() {
             // All official sources failed or were slow: probe permitted third-party sites.
-            let tp_probed = parallel_probe(
-                fetch,
-                clock,
-                plan,
-                &probe_target,
-                &third_party_indices,
-                policy,
-                cancel,
-                &mut states,
-                &mut last_failure,
-                &mut on_event,
-            )?;
+            let tp_probed = {
+                let mut emit = |ev: DownloadEvent| {
+                    observe_probe_failure(&ev, &mut failed_keys, &mut evicted_keys);
+                    on_event(ev);
+                };
+                parallel_probe(
+                    fetch,
+                    clock,
+                    plan,
+                    &probe_target,
+                    &third_party_indices,
+                    policy,
+                    cancel,
+                    &mut states,
+                    &mut last_failure,
+                    &mut emit,
+                )
+            };
+            let tp_probed = match tp_probed {
+                Ok(p) => p,
+                Err(e) => {
+                    let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+                    return (Err(e), obs);
+                }
+            };
             let best_tp = tp_probed
                 .iter()
                 .copied()
@@ -689,19 +814,33 @@ pub fn download_adaptive(
                 }
                 (Some((off_idx, _)), _) => off_idx,
                 (None, None) => {
-                    return Err(last_failure.unwrap_or_else(|| invalid("No download source succeeded")));
+                    let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+                    return (
+                        Err(last_failure.unwrap_or_else(|| invalid("No download source succeeded"))),
+                        obs,
+                    );
                 }
             }
         } else if let Some((off_idx, _)) = best_any_official {
             off_idx
         } else {
-            return Err(last_failure.unwrap_or_else(|| invalid("No download source succeeded")));
+            let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+            return (
+                Err(last_failure.unwrap_or_else(|| invalid("No download source succeeded"))),
+                obs,
+            );
+        };
+        for &idx in &official_indices {
+            if idx != chosen {
+                evicted_keys.insert(RouteKey::from_source_info(&plan.candidates[idx].source));
+            }
         }
+        chosen
     } else {
         0
     };
 
-    if current_idx != 0 {
+    if current_idx != 0 && !started_from_cache {
         switch_seq += 1;
         let notice = DownloadSwitchNotice {
             from: None,
@@ -725,7 +864,10 @@ pub fn download_adaptive(
 
     // Step 2: Bounded transfer loop (at most one active transfer + single writer at any time).
     loop {
-        check_cancel(cancel)?;
+        if let Err(e) = check_cancel(cancel) {
+            let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+            return (Err(e), obs);
+        }
         let prev_fallback_used = matches!(
             states[current_idx],
             CandidateState::SwitchedOut { fallback_used: true, .. }
@@ -733,25 +875,31 @@ pub fn download_adaptive(
         states[current_idx] = CandidateState::Active;
         let candidate = &plan.candidates[current_idx];
 
-        let outcome = run_attempt(
-            fetch,
-            clock,
-            spec,
-            plan,
-            &probe_target,
-            policy,
-            &target,
-            &part,
-            cancel,
-            current_idx,
-            prev_fallback_used,
-            &mut states,
-            &mut written_here,
-            &mut probe_gen,
-            current_switch.as_ref(),
-            &mut progress,
-            &mut on_event,
-        );
+        let outcome = {
+            let mut emit = |ev: DownloadEvent| {
+                observe_probe_failure(&ev, &mut failed_keys, &mut evicted_keys);
+                on_event(ev);
+            };
+            run_attempt(
+                fetch,
+                clock,
+                spec,
+                plan,
+                &probe_target,
+                policy,
+                &target,
+                &part,
+                cancel,
+                current_idx,
+                prev_fallback_used,
+                &mut states,
+                &mut written_here,
+                &mut probe_gen,
+                current_switch.as_ref(),
+                &mut progress,
+                &mut emit,
+            )
+        };
 
         match outcome {
             AttemptOutcome::Done(done) => {
@@ -760,7 +908,9 @@ pub fn download_adaptive(
                     url: candidate.url.clone(),
                     error: None,
                 });
-                return Ok(done);
+                let winner = RouteKey::from_source_info(&candidate.source);
+                let obs = finish_obs(Some(winner), winner_selected, &evicted_keys, &failed_keys);
+                return (Ok(done), obs);
             }
             AttemptOutcome::Fatal(err) => {
                 on_event(DownloadEvent::SourceAttemptEnded {
@@ -768,7 +918,8 @@ pub fn download_adaptive(
                     url: candidate.url.clone(),
                     error: Some(err.to_string()),
                 });
-                return Err(err);
+                let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+                return (Err(err), obs);
             }
             AttemptOutcome::Switch {
                 to,
@@ -777,6 +928,12 @@ pub fn download_adaptive(
                 to_bps,
             } => {
                 let from_info = candidate.source.clone();
+                let from_key = RouteKey::from_source_info(&from_info);
+                evicted_keys.insert(from_key.clone());
+                if reason == DownloadSwitchReason::Stalled {
+                    failed_keys.insert(from_key);
+                }
+                winner_selected = true;
                 states[current_idx] = CandidateState::SwitchedOut {
                     last_speed_bps: from_bps.unwrap_or(0),
                     fallback_used: prev_fallback_used,
@@ -807,29 +964,50 @@ pub fn download_adaptive(
             }
             AttemptOutcome::Failed(err) => {
                 states[current_idx] = CandidateState::Failed;
+                let failed_key = RouteKey::from_source_info(&candidate.source);
+                failed_keys.insert(failed_key.clone());
+                evicted_keys.insert(failed_key);
                 on_event(DownloadEvent::SourceAttemptEnded {
                     source: candidate.source.clone(),
                     url: candidate.url.clone(),
                     error: Some(err.to_string()),
                 });
-                check_cancel(cancel)?;
+                if let Err(cancel_err) = check_cancel(cancel) {
+                    let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+                    return (Err(cancel_err), obs);
+                }
                 last_failure = Some(err);
 
-                let Some(next_idx) = select_next_after_failure(
-                    fetch,
-                    clock,
-                    plan,
-                    &probe_target,
-                    policy,
-                    cancel,
-                    &mut states,
-                    &mut last_failure,
-                    &mut on_event,
-                )?
-                else {
-                    return Err(last_failure.expect("at least one candidate failed"));
+                let next_res = {
+                    let mut emit = |ev: DownloadEvent| {
+                        observe_probe_failure(&ev, &mut failed_keys, &mut evicted_keys);
+                        on_event(ev);
+                    };
+                    select_next_after_failure(
+                        fetch,
+                        clock,
+                        plan,
+                        &probe_target,
+                        policy,
+                        cancel,
+                        &mut states,
+                        &mut last_failure,
+                        &mut emit,
+                    )
+                };
+                let next_idx = match next_res {
+                    Ok(Some(idx)) => idx,
+                    Ok(None) => {
+                        let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+                        return (Err(last_failure.expect("at least one candidate failed")), obs);
+                    }
+                    Err(e) => {
+                        let obs = finish_obs(None, false, &evicted_keys, &failed_keys);
+                        return (Err(e), obs);
+                    }
                 };
 
+                winner_selected = true;
                 switch_seq += 1;
                 let notice = DownloadSwitchNotice {
                     from: Some(candidate.source.clone()),
@@ -849,6 +1027,25 @@ pub fn download_adaptive(
                 current_switch = Some(notice);
                 current_idx = next_idx;
             }
+        }
+    }
+}
+
+fn observe_probe_failure(
+    ev: &DownloadEvent,
+    failed_keys: &mut BTreeSet<RouteKey>,
+    evicted_keys: &mut BTreeSet<RouteKey>,
+) {
+    if let DownloadEvent::ProbeFailed {
+        source,
+        failure,
+        ..
+    } = ev
+    {
+        if *failure != SpeedTestFailure::InvalidProxy {
+            let key = RouteKey::from_source_info(source);
+            failed_keys.insert(key.clone());
+            evicted_keys.insert(key);
         }
     }
 }

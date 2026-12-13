@@ -38,10 +38,14 @@ struct Active {
     success_key: &'static str,
     /// Size/SHA-256 mismatch message: weights keep Java's weight key, engine packages say package.
     integrity_key: &'static str,
+    route_epoch: u64,
+    network_env: r::NetworkEnvironment,
 }
 struct ActiveSpeedTest {
     id: u64,
     cancel: Arc<AtomicBool>,
+    route_epoch: u64,
+    network_env: r::NetworkEnvironment,
 }
 struct Plan {
     id: u64,
@@ -87,9 +91,13 @@ pub(super) struct ResourceFlow {
     sites: Vec<r::DownloadSite>,
     /// Independent manual download speed test run (高级选项), never sharing `active` download state.
     speed_test_active: Option<ActiveSpeedTest>,
+    /// Short-lived preferred download route cache and per-source Automatic cooldown tracker.
+    pub(super) route_memory: r::RouteMemory,
+    /// Shared monotonic clock for route cache and cooldown timestamps (replaceable in tests).
+    pub(super) route_clock: Arc<dyn r::ProbeClock + Send + Sync>,
 }
 impl ResourceFlow {
-    pub(super) fn new(storage: &Storage) -> Self {
+    pub(super) fn new(storage: &Storage, network: &NetworkSettings) -> Self {
         let catalog = r::Catalog::embedded().expect("embedded resource catalog");
         let view = ResourcesView {
             packages: catalog.assets.values().cloned().collect(),
@@ -133,6 +141,8 @@ impl ResourceFlow {
             remote_load: None,
             sites: r::builtin_download_sites(),
             speed_test_active: None,
+            route_memory: r::RouteMemory::new(r::NetworkEnvironment::from_settings(network)),
+            route_clock: Arc::new(r::MonotonicClock::new()),
         }
     }
     pub(super) fn store(&self) -> &r::ResourceStore {
@@ -182,6 +192,14 @@ pub struct ResourceJob {
     pub download: DownloadSettings,
     /// Captured admitted accelerator sites when the task started.
     pub download_sites: Vec<r::DownloadSite>,
+    /// Snapshot of route cache & cooldowns when the task started.
+    pub route_memory: r::RouteMemory,
+    /// Environment epoch when the task started (prevents stale backfill after network/proxy changes).
+    pub route_epoch: u64,
+    /// Network and proxy environment captured when the task started.
+    pub network_env: r::NetworkEnvironment,
+    /// Shared monotonic clock for evaluating cache/cooldown expiry.
+    pub route_clock: Arc<dyn r::ProbeClock + Send + Sync>,
 }
 /// An off-lock result. Only complete_resource_task may admit it into application state.
 #[derive(Default)]
@@ -210,6 +228,9 @@ pub struct ResourceRun {
     pub sources: Vec<(String, Option<String>)>,
     /// Structured sanitized probe and source-switch events for diagnostics logs.
     pub events: Vec<String>,
+    /// Pure route observations from adaptive downloads in this job, committed only if the
+    /// network/proxy environment has not changed since the job started.
+    pub route_observations: Vec<r::RouteObservation>,
 }
 impl From<r::ResourceResult<ResourceCompletion>> for ResourceRun {
     fn from(result: r::ResourceResult<ResourceCompletion>) -> Self {
@@ -218,6 +239,7 @@ impl From<r::ResourceResult<ResourceCompletion>> for ResourceRun {
             acceleration: None,
             sources: Vec::new(),
             events: Vec::new(),
+            route_observations: Vec::new(),
         }
     }
 }
@@ -262,6 +284,43 @@ impl Workbench {
     }
     pub fn resource_network(&self) -> NetworkSettings {
         self.config.network.clone()
+    }
+    /// Replaces the monotonic clock used by the route cache and cooldown tracker (for deterministic tests).
+    pub fn set_route_clock(&mut self, clock: Arc<dyn r::ProbeClock + Send + Sync>) {
+        self.resources.route_clock = clock;
+    }
+    /// Shared monotonic clock backing route cache and cooldown timestamps.
+    pub fn route_clock(&self) -> Arc<dyn r::ProbeClock + Send + Sync> {
+        self.resources.route_clock.clone()
+    }
+    /// Read-only access to the current route cache and cooldown state (for tests and diagnostics).
+    pub fn route_memory(&self) -> &r::RouteMemory {
+        &self.resources.route_memory
+    }
+    /// Updates the active network and proxy environment snapshot. Any change immediately clears
+    /// cached preferred sources and cooldowns and advances the environment epoch so in-flight
+    /// downloads or speed tests cannot backfill results.
+    pub fn sync_network_environment(&mut self, env: r::NetworkEnvironment) -> bool {
+        let had_entries = !self.resources.route_memory.is_empty();
+        let changed = self.resources.route_memory.sync_environment(env);
+        if changed && had_entries {
+            self.log(
+                false,
+                "download route cache and cooldowns cleared: network or proxy environment changed".into(),
+            );
+        }
+        changed
+    }
+    pub(super) fn sync_route_proxy(&mut self) -> bool {
+        let had_entries = !self.resources.route_memory.is_empty();
+        let changed = self.resources.route_memory.sync_proxy(&self.config.network);
+        if changed && had_entries {
+            self.log(
+                false,
+                "download route cache and cooldowns cleared: proxy settings changed".into(),
+            );
+        }
+        changed
     }
     /// 下载源 as downloads take it now: engine packages, the catalog's weights and update
     /// manifests and packages. A site this version does not offer, or a custom address in another
@@ -350,9 +409,13 @@ impl Workbench {
         let id = self.resources.next;
         let cancel = Arc::new(AtomicBool::new(false));
         let entries = candidates.iter().map(r::SpeedTestCandidate::pending_entry).collect();
+        let route_epoch = self.resources.route_memory.epoch();
+        let network_env = self.resources.route_memory.environment().clone();
         self.resources.speed_test_active = Some(ActiveSpeedTest {
             id,
             cancel: cancel.clone(),
+            route_epoch,
+            network_env,
         });
         self.resources.view.speed_test = Some(r::SpeedTestView {
             run: id,
@@ -409,12 +472,23 @@ impl Workbench {
         if active.cancel.load(Ordering::Acquire) && entry.status != r::SpeedTestEntryStatus::Cancelled {
             return false;
         }
+        let active_epoch = active.route_epoch;
+        let active_env = active.network_env.clone();
         let Some(view) = self.resources.view.speed_test.as_mut().filter(|v| v.run == run) else {
             return false;
         };
         let Some(slot) = view.entries.get_mut(index) else {
             return false;
         };
+        let cleared_cooldown = if entry.status == r::SpeedTestEntryStatus::Done {
+            let key = r::RouteKey::from_speed_test_entry(&entry);
+            self.resources
+                .route_memory
+                .record_manual_speed_test_success(&key, active_epoch, &active_env)
+        } else {
+            false
+        };
+        let cleared_dest = cleared_cooldown.then(|| entry.destination.clone());
         let log_line = match entry.status {
             r::SpeedTestEntryStatus::Done => Some((
                 false,
@@ -444,6 +518,12 @@ impl Workbench {
         self.resources.revision += 1;
         if let Some((is_err, line)) = log_line {
             self.log(is_err, line);
+        }
+        if let Some(dest) = cleared_dest {
+            self.log(
+                false,
+                format!("download source cooldown cleared by manual speed test: {dest}"),
+            );
         }
         true
     }
@@ -629,12 +709,16 @@ impl Workbench {
         };
         self.resources.view.detecting = matches!(operation, ResourceCommand::Inspect { .. });
         let cancel = Arc::new(AtomicBool::new(false));
+        let route_epoch = self.resources.route_memory.epoch();
+        let network_env = self.resources.route_memory.environment().clone();
         self.resources.active = Some(Active {
             id,
             cancel: cancel.clone(),
             success_key,
             integrity_key,
             operation: operation_kind,
+            route_epoch,
+            network_env: network_env.clone(),
             view: ResourceTaskView {
                 id,
                 kind: kind.into(),
@@ -675,6 +759,10 @@ impl Workbench {
             route: self.download_route(),
             download: self.config.download.clone(),
             download_sites: self.resources.sites.clone(),
+            route_memory: self.resources.route_memory.clone(),
+            route_epoch,
+            network_env,
+            route_clock: self.resources.route_clock.clone(),
         })
     }
     pub fn resource_progress(&mut self, id: u64, phase: &str, bytes: u64, total: Option<u64>) -> bool {
@@ -769,11 +857,19 @@ impl Workbench {
             acceleration,
             sources,
             events,
+            route_observations,
         } = run.into();
         if !self.resources.active.as_ref().is_some_and(|t| t.id == id) {
             return false;
         }
         let task = self.resources.active.take().expect("checked task");
+        let now = self.resources.route_clock.now();
+        for obs in &route_observations {
+            let _ = self
+                .resources
+                .route_memory
+                .record_download(obs, task.route_epoch, &task.network_env, now);
+        }
         self.resources.view.detecting = false;
         let diagnosis = result
             .as_ref()
@@ -1140,6 +1236,7 @@ impl Workbench {
             }
         }
         self.commit_config(|c| c.network = settings)?;
+        self.sync_route_proxy();
         self.resources.revision += 1;
         Ok(ResourceResult::Done)
     }
@@ -1584,9 +1681,8 @@ pub fn run_resource_job(
     probe: &dyn r::Probe,
     mut progress: impl FnMut(&str, u64, Option<u64>),
 ) -> ResourceRun {
-    let clock = r::MonotonicClock::new();
     let policy = r::AdaptivePolicy::default();
-    run_resource_job_adaptive(job, fetch, &clock, &policy, probe, |phase, p| {
+    run_resource_job_adaptive(job, fetch, job.route_clock.as_ref(), &policy, probe, |phase, p| {
         progress(phase, p.bytes, p.total)
     })
 }
@@ -1603,7 +1699,18 @@ pub fn run_resource_job_adaptive(
 ) -> ResourceRun {
     let mut sources = Vec::new();
     let mut events = Vec::new();
-    let result = run_job(job, fetch, clock, policy, probe, progress, &mut sources, &mut events);
+    let mut route_observations = Vec::new();
+    let result = run_job(
+        job,
+        fetch,
+        clock,
+        policy,
+        probe,
+        progress,
+        &mut sources,
+        &mut events,
+        &mut route_observations,
+    );
     let acceleration = result
         .is_err()
         .then(|| acceleration(&job.store, &job.catalog, job.machine.as_ref(), &job.host.loader_dirs).ok())
@@ -1613,11 +1720,20 @@ pub fn run_resource_job_adaptive(
         acceleration,
         sources,
         events,
+        route_observations,
     }
 }
 
 pub(crate) fn format_download_event(ev: &r::DownloadEvent) -> Option<String> {
     match ev {
+        r::DownloadEvent::CacheReused { source, age_secs, .. } => Some(format!(
+            "route cache reused {} (age {}s)",
+            source.destination, age_secs
+        )),
+        r::DownloadEvent::SourceSkippedCooldown { source, .. } => Some(format!(
+            "skipped cooled-down source {}",
+            source.destination
+        )),
         r::DownloadEvent::ProbeSucceeded { source, sample, .. } => Some(format!(
             "probe ok {} ({} B/s, ttfb {} ms, {} B)",
             source.destination, sample.bytes_per_sec, sample.ttfb_ms, sample.bytes_read
@@ -1660,11 +1776,13 @@ fn run_job(
     mut progress: impl FnMut(&str, r::DownloadProgress),
     sources: &mut Vec<(String, Option<String>)>,
     events: &mut Vec<String>,
+    route_observations: &mut Vec<r::RouteObservation>,
 ) -> r::ResourceResult<ResourceCompletion> {
     if job.cancel.load(Ordering::Acquire) {
         return Err(r::ResourceError::Cancelled);
     }
     let manifest_fetch = r::RetryingFetch::new(fetch, &job.cancel);
+    let mut route_memory = job.route_memory.clone();
     let mut record_event = |ev: r::DownloadEvent| {
         if let Some(line) = format_download_event(&ev) {
             events.push(line);
@@ -1672,6 +1790,29 @@ fn run_job(
         if let r::DownloadEvent::SourceAttemptEnded { url, error, .. } = ev {
             sources.push((url, error));
         }
+    };
+    let mut run_download = |dir: &Path,
+                            spec: &r::DownloadSpec,
+                            plan: &r::DownloadPlan,
+                            progress: &mut dyn FnMut(&str, r::DownloadProgress)|
+     -> r::ResourceResult<r::Downloaded> {
+        let now = clock.now();
+        let (effective_plan, hints) = route_memory.prepare_plan(plan, now);
+        let (res, obs) = r::download_adaptive_with_route(
+            fetch,
+            clock,
+            dir,
+            spec,
+            &effective_plan,
+            &hints,
+            policy,
+            &job.cancel,
+            |p| progress("downloading", p),
+            &mut record_event,
+        );
+        let _ = route_memory.record_download(&obs, job.route_epoch, &job.network_env, clock.now());
+        route_observations.push(obs);
+        res
     };
     let mut out = ResourceCompletion::default();
     let mut quick_model = None;
@@ -1694,17 +1835,7 @@ fn run_job(
                         size: Some(a.size_bytes),
                         sha256: Some(a.sha256.clone()),
                     };
-                    let d = r::download_adaptive(
-                        fetch,
-                        clock,
-                        &job.store.downloads_dir(),
-                        &spec,
-                        &plan,
-                        policy,
-                        &job.cancel,
-                        |p| progress("downloading", p),
-                        &mut record_event,
-                    )?;
+                    let d = run_download(&job.store.downloads_dir(), &spec, &plan, progress)?;
                     progress("installing", r::DownloadProgress::bytes_only(d.size, Some(d.size)));
                     installed_package = Some(job.store.install_package(
                         &job.catalog,
@@ -1732,17 +1863,7 @@ fn run_job(
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),
                     };
-                    let d = r::download_adaptive(
-                        fetch,
-                        clock,
-                        &job.store.weights_dir(),
-                        &spec,
-                        &plan,
-                        policy,
-                        &job.cancel,
-                        |p| progress("downloading", p),
-                        &mut record_event,
-                    )?;
+                    let d = run_download(&job.store.weights_dir(), &spec, &plan, progress)?;
                     job.store.register_weight(&job.catalog, &d)?;
                 }
                 ResourceItem::OnlineWeight { name } => {
@@ -1758,17 +1879,7 @@ fn run_job(
                         size: m.size_bytes,
                         sha256: m.sha256.clone(),
                     };
-                    let d = r::download_adaptive(
-                        fetch,
-                        clock,
-                        &job.store.weights_dir(),
-                        &spec,
-                        &plan,
-                        policy,
-                        &job.cancel,
-                        |p| progress("downloading", p),
-                        &mut record_event,
-                    )?;
+                    let d = run_download(&job.store.weights_dir(), &spec, &plan, progress)?;
                     job.store.register_weight(&job.catalog, &d)?;
                 }
                 ResourceItem::QuickModel => {
@@ -1785,17 +1896,7 @@ fn run_job(
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),
                     };
-                    let d = r::download_adaptive(
-                        fetch,
-                        clock,
-                        &job.store.quick_models_dir(),
-                        &spec,
-                        &plan,
-                        policy,
-                        &job.cancel,
-                        |p| progress("downloading", p),
-                        &mut record_event,
-                    )?;
+                    let d = run_download(&job.store.quick_models_dir(), &spec, &plan, progress)?;
                     quick_model = Some(d.path.to_string_lossy().into_owned());
                 }
                 ResourceItem::HumanSlModel => {
@@ -1813,17 +1914,7 @@ fn run_job(
                         size: Some(m.size_bytes),
                         sha256: Some(m.sha256.clone()),
                     };
-                    let result = r::download_adaptive(
-                        fetch,
-                        clock,
-                        &directory,
-                        &spec,
-                        &plan,
-                        policy,
-                        &job.cancel,
-                        |p| progress("downloading", p),
-                        &mut record_event,
-                    );
+                    let result = run_download(&directory, &spec, &plan, progress);
                     if result.is_err() && !matches!(result, Err(r::ResourceError::Cancelled)) {
                         let _ = std::fs::remove_file(directory.join(format!("{}.part", m.file_name)));
                     }
@@ -1849,17 +1940,7 @@ fn run_job(
                     for p in packages {
                         let spec = p.download_spec()?;
                         let plan = r::DownloadPlan::build(&p.url, &[], &job.download, &job.download_sites);
-                        let d = r::download_adaptive(
-                            fetch,
-                            clock,
-                            &job.store.runtime_downloads_dir(),
-                            &spec,
-                            &plan,
-                            policy,
-                            &job.cancel,
-                            |p| progress("downloading", p),
-                            &mut record_event,
-                        )?;
+                        let d = run_download(&job.store.runtime_downloads_dir(), &spec, &plan, progress)?;
                         archives.push((p, d.path));
                     }
                     progress("installing", r::DownloadProgress::bytes_only(0, None));
