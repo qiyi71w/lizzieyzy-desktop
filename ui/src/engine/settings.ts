@@ -505,6 +505,18 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     const focusedKey = focusedInList ? active.dataset.key ?? null : null;
     const focusedKeepAuto = active === keepAutoBtn;
     const focusedBtn = active === speedTestBtn;
+    // Focus fallback that always lands inside .modal-box even when search filtering hides sourceRow
+    // (display: none), keeping Escape, Enter (Apply) and Tab active in dialogs.ts.
+    const focusModalFallback = () => {
+      const box = body.closest<HTMLElement>(".modal-box");
+      for (const candidate of [source, box]) {
+        if (!candidate) continue;
+        if (candidate instanceof HTMLSelectElement && candidate.disabled) continue;
+        if (candidate !== box && candidate.getClientRects().length === 0) continue;
+        candidate.focus({ preventScroll: true });
+        if (document.activeElement === candidate) return;
+      }
+    };
 
     if (st?.running) {
       speedTestBtn.textContent = st.cancelling ? product("speedTestStopping") : product("speedTestStop");
@@ -515,11 +527,11 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
       speedTestBtn.disabled = false;
       speedTestBtn.title = "";
     }
-    if (focusedBtn && speedTestBtn.disabled) source.focus({ preventScroll: true });
+    if (focusedBtn && speedTestBtn.disabled) focusModalFallback();
 
     speedTestPanel.hidden = !st;
     if (!st) {
-      if (focusedInPanel) source.focus({ preventScroll: true });
+      if (focusedInPanel) focusModalFallback();
       return;
     }
 
@@ -630,10 +642,14 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
       const same = focusedKey
         ? speedTestList.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(focusedKey)}"]`)
         : null;
-      if (same && !same.disabled) same.focus({ preventScroll: true });
-      else source.focus({ preventScroll: true });
+      if (same && !same.disabled && same.getClientRects().length > 0) {
+        same.focus({ preventScroll: true });
+        if (document.activeElement !== same) focusModalFallback();
+      } else {
+        focusModalFallback();
+      }
     } else if (focusedKeepAuto && keepAutoBtn.hidden) {
-      source.focus({ preventScroll: true });
+      focusModalFallback();
     }
   };
   refreshSpeedTest();
