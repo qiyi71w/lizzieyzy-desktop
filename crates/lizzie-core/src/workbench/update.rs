@@ -22,7 +22,10 @@ use crate::api::{
     ApiError, SourceFailure, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError, UpdateOfferView,
     UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
 };
-use crate::resources::{DownloadPlan, DownloadProgress, DownloadSourceInfo, DownloadSpec, DownloadSwitchNotice};
+use crate::resources::{
+    DownloadPlan, DownloadProgress, DownloadSourceInfo, DownloadSpec, DownloadSwitchNotice, NetworkEnvironment,
+    RouteObservation, RoutePlanHints,
+};
 use crate::update::{
     AcceptedReleases, CheckOutcome, CheckResult, Discovery, FailureKind, InstallForm, InstalledApp, ManifestCheck, Offer,
     UpdateChannel, UpdateSettings,
@@ -531,6 +534,45 @@ impl Workbench {
             cancel,
         };
         UpdateStep::task(Some(UpdateTask::Download(job)))
+    }
+
+    /// Applies the current route cache and Automatic cooldowns to `job.plan` under the active
+    /// network environment, returning the effective plan, hints, and the epoch/environment pair
+    /// needed to commit [`Self::record_update_download_route`].
+    pub fn prepare_update_download_route(
+        &mut self,
+        job: &UpdateDownloadJob,
+    ) -> (DownloadPlan, RoutePlanHints, u64, NetworkEnvironment) {
+        let now = self.resources.route_clock.now();
+        let (effective, hints) = self.resources.route_memory.prepare_plan(&job.plan, now);
+        let epoch = self.resources.route_memory.epoch();
+        let env = self.resources.route_memory.environment().clone();
+        (effective, hints, epoch, env)
+    }
+
+    /// Commits an update package download's [`RouteObservation`] when `id` is still the active,
+    /// non-invalidated, non-cancelled transfer and the network environment has not changed.
+    pub fn record_update_download_route(
+        &mut self,
+        id: u64,
+        obs: &RouteObservation,
+        started_epoch: u64,
+        started_env: &NetworkEnvironment,
+    ) -> bool {
+        let active = self.update.active_download.as_ref().is_some_and(|a| a.id == id);
+        if !active
+            || self.update.invalidated
+            || matches!(
+                self.update.transfer.phase,
+                UpdateDownloadPhase::Paused | UpdateDownloadPhase::Cancelled
+            )
+        {
+            return false;
+        }
+        let now = self.resources.route_clock.now();
+        self.resources
+            .route_memory
+            .record_download(obs, started_epoch, started_env, now)
     }
 
     /// Download progress of transfer `id`. Returns whether the view changed.

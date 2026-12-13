@@ -25,8 +25,8 @@ use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::Ordering;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -323,11 +323,6 @@ fn manifest_url(url: &str) -> Option<String> {
     Some(url.into())
 }
 
-fn download_fetcher(shared: &State, cancel: Arc<AtomicBool>) -> Result<CancelHttpFetch, r::ResourceError> {
-    let network = shared.workbench.lock().unwrap().resource_network();
-    CancelHttpFetch::for_download(&network, cancel)
-}
-
 fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
     let network = shared.workbench.lock().unwrap().resource_network();
     let (found, client_failure) = discover(&job.check, pubkey(), &network);
@@ -438,9 +433,21 @@ fn remove_stale(dir: &Path) {
 
 fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     remove_stale(&job.dir);
-    let clock = r::MonotonicClock::new();
+    let initial_network = shared.workbench.lock().unwrap().resource_network();
+    let initial_env = crate::network_env::capture(&initial_network);
+    let (effective_plan, hints, started_epoch, started_env, clock, download_network) = {
+        let mut wb = shared.workbench.lock().unwrap();
+        if wb.resource_network() == initial_network {
+            wb.sync_network_environment(initial_env);
+        }
+        let (plan, hints, epoch, env) = wb.prepare_update_download_route(&job);
+        let clock = wb.route_clock();
+        let net = wb.resource_network();
+        (plan, hints, epoch, env, clock, net)
+    };
     let policy = adaptive_policy();
-    let result = download_fetcher(shared, job.cancel.clone())
+    let mut route_obs: Option<r::RouteObservation> = None;
+    let result = CancelHttpFetch::for_download(&download_network, job.cancel.clone())
         .map_err(|e| {
             shared.log.warn(&format!(
                 "update download client setup failed: {}",
@@ -460,6 +467,14 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
                 }
             };
             let on_event = |ev: r::DownloadEvent| match &ev {
+                r::DownloadEvent::CacheReused { source, age_secs, .. } => shared.log.info(&format!(
+                    "update download route cache reused {} (age {}s)",
+                    source.destination, age_secs
+                )),
+                r::DownloadEvent::SourceSkippedCooldown { source, .. } => shared.log.info(&format!(
+                    "update download skipped cooled-down source {}",
+                    source.destination
+                )),
                 r::DownloadEvent::ProbeSucceeded { source, sample, .. } => shared.log.info(&format!(
                     "update download probe ok {} ({} B/s, ttfb {} ms, {} B)",
                     source.destination, sample.bytes_per_sec, sample.ttfb_ms, sample.bytes_read
@@ -493,12 +508,24 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
                     }
                 }
             };
-            prepare_adaptive(&fetch, &clock, &policy, &job, progress, on_event, |path| {
-                if shared.workbench.lock().unwrap().update_download_verifying(job.id) {
-                    publish(app, shared);
-                }
-                verify(app, &job.offer, path)
-            })
+            let (res, obs) = prepare_adaptive_with_route(
+                &fetch,
+                clock.as_ref(),
+                &policy,
+                &job,
+                &effective_plan,
+                &hints,
+                progress,
+                on_event,
+                |path| {
+                    if shared.workbench.lock().unwrap().update_download_verifying(job.id) {
+                        publish(app, shared);
+                    }
+                    verify(app, &job.offer, path)
+                },
+            );
+            route_obs = Some(obs);
+            res
         });
     let result = match result {
         Err(_) if job.cancel.load(Ordering::Acquire) => Err(None),
@@ -507,16 +534,76 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     if let Err(Some(error)) = &result {
         shared.log.warn(&format!("update download failed: {error:?}"));
     }
-    let step = shared
-        .workbench
-        .lock()
-        .unwrap()
-        .complete_update_download(job.id, result);
+    let final_network = shared.workbench.lock().unwrap().resource_network();
+    let final_env = crate::network_env::capture(&final_network);
+    let step = {
+        let mut wb = shared.workbench.lock().unwrap();
+        if wb.resource_network() == final_network {
+            wb.sync_network_environment(final_env);
+        }
+        if let Some(obs) = &route_obs {
+            wb.record_update_download_route(job.id, obs, started_epoch, &started_env);
+        }
+        wb.complete_update_download(job.id, result)
+    };
     run(app, shared, step);
 }
 
 /// Adaptive package download, then independent signature verification: a package whose signature
-/// fails is deleted and refused as [`UpdateError::Integrity`] — never retried as a network error.
+/// fails is deleted and refused as [`UpdateError::Integrity`] — never retried as a network error,
+/// and never cached as a preferred route.
+#[allow(clippy::too_many_arguments)]
+fn prepare_adaptive_with_route(
+    fetch: &(dyn r::Fetch + Sync),
+    clock: &(dyn r::ProbeClock + Sync),
+    policy: &r::AdaptivePolicy,
+    job: &UpdateDownloadJob,
+    plan: &r::DownloadPlan,
+    hints: &r::RoutePlanHints,
+    progress: impl FnMut(r::DownloadProgress),
+    on_event: impl FnMut(r::DownloadEvent),
+    verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
+) -> (Result<PathBuf, DownloadFailure>, r::RouteObservation) {
+    let (res, mut obs) = r::download_adaptive_with_route(
+        fetch,
+        clock,
+        &job.dir,
+        &job.spec,
+        plan,
+        hints,
+        policy,
+        &job.cancel,
+        progress,
+        on_event,
+    );
+    match res {
+        Ok(done) => match verify(&done.path) {
+            Ok(()) => (Ok(done.path), obs),
+            Err(err) => {
+                // Signature verification failed: never cache the source that delivered a bad
+                // package as preferred; evict it and count it as a source failure if Integrity.
+                if let Some(bad_source) = obs.winner.take() {
+                    obs.winner_selected = false;
+                    obs.evicted.push(bad_source.clone());
+                    if err == UpdateError::Integrity {
+                        obs.failed.push(bad_source);
+                    }
+                }
+                (Err(err.into()), obs)
+            }
+        },
+        Err(r::ResourceError::Cancelled | r::ResourceError::Io(_)) => (Err(UpdateError::Generic.into()), obs),
+        Err(e) => (
+            Err(DownloadFailure {
+                error: UpdateError::Sources,
+                last: Some(SourceFailure::of(&e)),
+            }),
+            obs,
+        ),
+    }
+}
+
+#[cfg(test)]
 fn prepare_adaptive(
     fetch: &(dyn r::Fetch + Sync),
     clock: &(dyn r::ProbeClock + Sync),
@@ -526,24 +613,18 @@ fn prepare_adaptive(
     on_event: impl FnMut(r::DownloadEvent),
     verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
 ) -> Result<PathBuf, DownloadFailure> {
-    match r::download_adaptive(
+    prepare_adaptive_with_route(
         fetch,
         clock,
-        &job.dir,
-        &job.spec,
-        &job.plan,
         policy,
-        &job.cancel,
+        job,
+        &job.plan,
+        &r::RoutePlanHints::default(),
         progress,
         on_event,
-    ) {
-        Ok(done) => verify(&done.path).map(|()| done.path).map_err(Into::into),
-        Err(r::ResourceError::Cancelled | r::ResourceError::Io(_)) => Err(UpdateError::Generic.into()),
-        Err(e) => Err(DownloadFailure {
-            error: UpdateError::Sources,
-            last: Some(SourceFailure::of(&e)),
-        }),
-    }
+        verify,
+    )
+    .0
 }
 
 #[cfg(test)]
@@ -1404,6 +1485,45 @@ mod tests {
             [("/tampered/pkg.AppImage".to_string(), None)],
             "signature failure must never fail over as a network error"
         );
+
+        // 3. Tampered update package delivered by an accelerator must NEVER cache that source as
+        //    preferred and MUST record it as failed/evicted, while a verified package DOES cache!
+        let dir3 = tempfile::tempdir().unwrap();
+        let mut job3 = package_job(
+            dir3.path(),
+            vec![server.url("/tampered/pkg.AppImage")],
+            &good,
+            TEST_SIGNATURE,
+        );
+        let alpha_source = r::DownloadSourceInfo {
+            kind: r::DownloadSourceKind::Site { id: "alpha".into() },
+            label: "alpha".into(),
+            destination: server.url("/tampered"),
+        };
+        let alpha_key = r::RouteKey::from_source_info(&alpha_source);
+        job3.plan = r::DownloadPlan {
+            candidates: vec![r::DownloadCandidate {
+                url: server.url("/tampered/pkg.AppImage"),
+                tier: r::CandidateTier::ThirdParty,
+                source: alpha_source.clone(),
+            }],
+            adaptive: true,
+        };
+        let (res3, obs3) = prepare_adaptive_with_route(
+            &fetch,
+            &r::MonotonicClock::new(),
+            &policy,
+            &job3,
+            &job3.plan,
+            &r::RoutePlanHints::default(),
+            |_| {},
+            |_| {},
+            |path| verify(app.handle(), &job3.offer, path),
+        );
+        assert_eq!(res3.unwrap_err(), UpdateError::Integrity.into());
+        assert_eq!(obs3.winner, None, "tampered package must never become cached winner");
+        assert!(obs3.failed.contains(&alpha_key));
+        assert!(obs3.evicted.contains(&alpha_key));
     }
 
     struct NoEngine;

@@ -933,11 +933,18 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds
   without data) or unavailable. While a transfer is making progress, it switches only to a candidate
   at least 50% faster and keeps the progressing connection when no better source is found. Under
-  **GitHub only** (仅 GitHub), GitHub-hosted files use GitHub alone with no mirror or accelerator.
-  With an accelerator chosen, such as **Custom accelerator address** (自定义加速地址), the file is
-  asked for at that `https://` address followed by the whole GitHub address (for example
-  `https://example.com/https://github.com/…`) first, and falls back to GitHub only on stall or
-  failure; no other accelerator is tried.
+  the same network and proxy environment, a recently selected faster source can be reused directly
+  for 24 hours for any file it is allowed to serve, re-selecting if it becomes slow, stalls or
+  fails; a source that hits 3 consecutive real source failures is temporarily cooled down in
+  **Automatic** mode for 24 hours (lifted by a network or proxy change, a successful download, or a
+  successful manual speed test; cancellation, losing probes, and local disk or invalid-proxy errors
+  are not counted, and no background probing runs). Changing the network or proxy clears cached
+  routes and cooldowns and ignores late results from earlier runs. Under **GitHub only** (仅 GitHub),
+  GitHub-hosted files use GitHub alone with no mirror or accelerator, never reusing cached
+  third-party routes. With an accelerator chosen, such as **Custom accelerator address** (自定义加速地址),
+  the file is asked for at that `https://` address followed by the whole GitHub address (for example
+  `https://example.com/https://github.com/…`) first (even if cooled down in **Automatic** mode), and
+  falls back to GitHub only on stall or failure; no other accelerator is tried.
   The custom address is empty by default and is not imported from LizzieYzy Next (Java). It takes
   an address of the form `https://<server>/` (a port and a path may follow the server's name),
   written in plain ASCII characters without spaces, `\`, `?` or `#`; a missing `/` at the end is
