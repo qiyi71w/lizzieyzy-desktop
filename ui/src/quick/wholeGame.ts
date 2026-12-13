@@ -13,6 +13,7 @@ import { groupNote, row } from "../engine/controls";
 import { boardUi, togglePolicy } from "../display/state";
 import { barNotice } from "../chrome/barNotice";
 import { format, product, t } from "../i18n";
+import { clockDuration } from "../duration";
 import "./wholeGame.css";
 import "./analysisSettings";
 import "../editing/commands";
@@ -30,12 +31,6 @@ let estimateGeneration = 0;
 const active = (s: WholeGameState) => ["Preparing", "Baseline", "Deep", "Pausing", "Paused"].includes(s);
 const terminal = (s: WholeGameState) => ["Complete", "Cancelled", "Failed"].includes(s);
 
-export function formatWholeGameDuration(ms: number): string {
-  const seconds = Math.max(0, Math.ceil(ms / 1000));
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const hours = Math.floor(seconds / 3600);
-  return hours > 0 ? `${hours}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}` : `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`;
-}
 function keyText(key: string): string {
   // An engine held for 棋类不符 during the session ends it with its product.* reason.
   if (key.startsWith("product.")) return product(key.slice("product.".length));
@@ -70,7 +65,7 @@ async function updateHint(): Promise<void> {
   if (!valid() || !draft) return;
   const result = await dispatch({ type: "EstimateWholeGameAnalysis", visits: visits() }, null);
   if (generation !== estimateGeneration || !draft) return;
-  if (result.type === "WholeGameEstimate" && result.millis !== null) hint.textContent = format(t("WholeGameAnalysis.visits.estimate"), formatWholeGameDuration(result.millis));
+  if (result.type === "WholeGameEstimate" && result.millis !== null) hint.textContent = format(t("WholeGameAnalysis.visits.estimate"), clockDuration(result.millis));
 }
 function hide(): void { if (win) win.hidden = true; }
 function build(): HTMLElement {
@@ -141,7 +136,7 @@ function render(v?: WholeGameAnalysisView): void {
   progress.value = idle ? 0 : v.percent; percent.textContent = `${progress.value}%`;
   counts.textContent = format(t("WholeGameAnalysis.progress"), idle ? "0" : v.completed.toLocaleString("en-US"), idle ? "0" : v.total.toLocaleString("en-US"), idle ? "0" : v.target_visits.toLocaleString("en-US"));
   mode.textContent = idle || s === "Preparing" || !v.mode_key ? "" : keyText(v.mode_key);
-  remaining.textContent = running ? v.remaining_ms === null ? t("WholeGameAnalysis.remaining.calculating") : format(t("WholeGameAnalysis.remaining"), formatWholeGameDuration(v.remaining_ms)) : "";
+  remaining.textContent = running ? v.remaining_ms === null ? t("WholeGameAnalysis.remaining.calculating") : format(t("WholeGameAnalysis.remaining"), clockDuration(v.remaining_ms)) : "";
 }
 export async function openWholeGameAnalysis(): Promise<void> {
   const view = state.view; if (!view) return;

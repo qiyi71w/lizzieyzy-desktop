@@ -3616,7 +3616,7 @@ export type UpdateOutcome = "UnavailableBuild" | "SigningNotConfigured" | "Unsup
 
 export type UpdateDownloadPhase = "None" | "Downloading" | "Paused" | "Cancelled" | "Failed" | "Ready";
 
-export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Link" | "Interrupted" | "Unrecovered" | "UnrecoveredWorkFolder" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Generic";
+export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Link" | "Interrupted" | "Unrecovered" | "UnrecoveredWorkFolder" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Local" | "Generic";
 
 export type UpdateOfferView = { 
 /**
@@ -3661,6 +3661,10 @@ detail: string | null,
  */
 source_failure: SourceFailure | null, 
 /**
+ * With [`UpdateError::Local`], what kept this computer from writing the package.
+ */
+local_failure: LocalFailure | null, 
+/**
  * Active download source, when downloading.
  */
 source?: DownloadSourceInfo, 
@@ -3678,6 +3682,8 @@ eta_secs?: number,
 switched?: DownloadSwitchNotice, };
 
 export type SourceFailure = { "type": "Unreachable" } | { "type": "TimedOut" } | { "type": "Http", status: number, } | { "type": "Interrupted" } | { "type": "Intercepted" } | { "type": "WrongSize" } | { "type": "Other" };
+
+export type LocalFailure = "Space" | "Permission" | "Other";
 
 export type UpdateView = { 
 /**
@@ -5129,7 +5135,17 @@ detail: string,
  * The engine check refused the engine with its own explanation, which replaces the key's
  * text.
  */
-diagnosis?: StartupDiagnosis, };
+diagnosis?: StartupDiagnosis, 
+/**
+ * A download no address could deliver: why the last one failed. The download can be retried
+ * or the download source changed.
+ */
+sourceFailure?: SourceFailure, 
+/**
+ * A download this computer could not write (disk full, no permission); no address was
+ * blamed for it.
+ */
+localFailure?: LocalFailure, };
 
 export type ResourceSetupView = { 
 /**

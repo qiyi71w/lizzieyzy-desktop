@@ -13,7 +13,8 @@ import { ask, closeBox, openModalLayer } from "../dialogs";
 import { format, product, registerProduct, t } from "../i18n";
 import { messageText } from "../errorText";
 import { openEngineSettings, resourceCommand, resourceView, type EngineSettingsPage } from "../setup/dialog";
-import { javaFormat, resourceText } from "../setup/setupText";
+import { javaFormat } from "../setup/setupText";
+import { outcomeText } from "../setup/outcome";
 import { openRankTable } from "./rankTable";
 import { coachRulesFor, coachRulesNote } from "./rulesText";
 import { humanSlSession, humanSlUi, humanSlUiChanged, levelDetail, levelFox, levelKataGo } from "./state";
@@ -911,8 +912,7 @@ export function openHumanSlDialog(locateMode = false): void {
     } else if (o.status === "cancelled") {
       statusText = t("HumanSlTraining.download.cancelled");
     } else {
-      const reason = resourceText(o.messageKey);
-      statusText = format(t("HumanSlTraining.download.failed"), o.detail ? `${reason} ${o.detail}` : reason);
+      statusText = format(t("HumanSlTraining.download.failed"), outcomeText(o));
     }
     statusError = false;
     pausing = false;

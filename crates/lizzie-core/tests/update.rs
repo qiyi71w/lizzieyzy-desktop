@@ -16,7 +16,10 @@ use lizzie_core::api::{
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
-use lizzie_core::resources::{redirect_allowed, DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult};
+use lizzie_core::resources::{
+    redirect_allowed, DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult, RouteKey,
+    RouteObservation,
+};
 use lizzie_core::settings::{DownloadSettings, DownloadSource, Storage};
 use lizzie_core::update::{
     self as update, AcceptedReleases, CheckOutcome, CheckResult, Discovery, FailureKind, InstallForm, InstalledApp,
@@ -1377,6 +1380,35 @@ fn update_now_downloads_pauses_resumes_and_installs() {
     // A package that no longer verifies is discarded instead.
     assert!(wb.update_install_failed(UpdateError::Integrity, None));
     assert_eq!(view(&mut wb).download.phase, UpdateDownloadPhase::Failed);
+}
+
+/// 暂停 then 继续 before the stopped transfer's worker ends: what that worker saw of its sources
+/// is dropped like any stopped transfer's, while the transfer 继续 starts records its own.
+#[test]
+fn a_transfer_paused_and_resumed_before_it_ended_records_no_source_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    let id = check_id(wb.update(UpdateCommand::Check).unwrap());
+    wb.complete_update_check(id, offer_result("0.2.0"));
+    let offer = offer_id(&mut wb);
+    let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
+    let (_, _, epoch, env) = wb.prepare_update_download_route(&job);
+    let failed = RouteObservation {
+        adaptive: true,
+        winner: None,
+        winner_selected: false,
+        evicted: vec![RouteKey::Github],
+        failed: vec![RouteKey::Github],
+    };
+    wb.update(UpdateCommand::TogglePause).unwrap();
+    assert!(wb.update(UpdateCommand::TogglePause).unwrap().task.is_none(), "继续 waits for the stopped worker");
+    assert!(!wb.record_update_download_route(job.id, &failed, epoch, &env));
+    let now = wb.route_clock().now();
+    assert_eq!(wb.route_memory().failure_count(&RouteKey::Github, now), 0);
+
+    let resumed = download(wb.complete_update_download(job.id, Err(None)));
+    assert!(wb.record_update_download_route(resumed.id, &failed, epoch, &env));
+    assert_eq!(wb.route_memory().failure_count(&RouteKey::Github, now), 1);
 }
 
 #[test]

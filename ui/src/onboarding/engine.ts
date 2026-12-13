@@ -170,8 +170,13 @@ export function engineStep(ctx: GuideContext): Step {
       if (result?.type === "Started") pending = { way: "package", task: result.task };
       redraw();
     };
+    // A download no address delivered: 下载源 can be changed before 下载并继续 starts it again.
+    const changeSource = el("button", "", product("dlChangeSource"));
+    changeSource.type = "button";
+    changeSource.dataset.key = "guide.engine.changeSource";
+    changeSource.onclick = () => void ctx.openDownloadSource();
     const choices = choiceList(element, product("obHow"), "engine", [
-      { key: "download", title: product("obDownload"), sub: "" },
+      { key: "download", title: product("obDownload"), sub: "", controls: chain?.phase === "failed" && chain.sourcesFailed ? [changeSource] : undefined },
       { key: "local", title: product("obLocal"), sub: product("obLocalSub"), controls: [chooseProgram] },
       { key: "package", title: product("obPackage"), sub: product("obPackageSub"), controls: [chooseFile] },
       { key: "later", title: product("obLater"), sub: product("obLaterSub", engineSettingsPath()) },

@@ -23,6 +23,8 @@ export interface GuideContext {
   refresh(): void;
   /** Opens 引擎设置 at `page` above the guide; resolves once it is closed again. */
   openEngineSettings(page?: EngineSettingsPage): Promise<void>;
+  /** Opens 综合设置 at 下载源 above the guide; resolves once it is closed again. */
+  openDownloadSource(): Promise<void>;
 }
 
 /** One page of the guide. */

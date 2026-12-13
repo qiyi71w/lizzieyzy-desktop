@@ -152,6 +152,57 @@ fn download_install_inventory_and_one_shot_outcome() {
     assert!(logs[0].contains("downloaded from https://github.com/"), "{logs:?}");
     assert!(wb.config().engine.engines.is_empty());
 }
+/// Every address answers with an error.
+struct Unavailable;
+impl r::Fetch for Unavailable {
+    fn get(&self, _: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        Err(r::ResourceError::Http(503))
+    }
+}
+/// A failed download tells the interface which way out it has: no address delivered it (retry or
+/// change the download source, with why the last address failed), this computer could not write
+/// it (by cause), or neither (a file that failed its check); a task that downloads nothing is
+/// never blamed on download addresses.
+#[test]
+fn failed_download_says_whether_addresses_or_this_computer_failed() {
+    use lizzie_core::api::{LocalFailure, SourceFailure};
+    let (_d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Unavailable);
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.downloadSourcesFailed"));
+    assert_eq!((outcome.source_failure, outcome.local_failure), (Some(SourceFailure::Http { status: 503 }), None));
+    assert_eq!(outcome.detail, "", "the interface says why in its own language");
+    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(logs.iter().any(|l| l.contains("gave up https://github.com/")), "{logs:?}");
+    assert!(logs.iter().any(|l| l.contains("failed: AutoSetup.downloadSourcesFailed") && l.contains("503")), "{logs:?}");
+
+    for (kind, cause) in [
+        (io::ErrorKind::StorageFull, LocalFailure::Space),
+        (io::ErrorKind::PermissionDenied, LocalFailure::Permission),
+        (io::ErrorKind::ReadOnlyFilesystem, LocalFailure::Permission),
+        (io::ErrorKind::InvalidData, LocalFailure::Other),
+    ] {
+        let job = package_job(&mut wb, &bytes);
+        assert!(wb.complete_resource_task(job.id, Err(r::ResourceError::Io(kind.into()))));
+        let outcome = wb.resource_snapshot().last_outcome.unwrap();
+        assert_eq!(outcome.message_key, "AutoSetup.downloadLocalFailed", "{kind:?}");
+        assert_eq!((outcome.source_failure, outcome.local_failure), (None, Some(cause)), "{kind:?}");
+    }
+
+    let job = package_job(&mut wb, &bytes);
+    let integrity = r::ResourceError::Integrity { expected: "a".into(), actual: "b".into() };
+    assert!(wb.complete_resource_task(job.id, Err(integrity)));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!(outcome.message_key, "AutoSetup.packageChecksumFailed");
+    assert_eq!((outcome.source_failure, outcome.local_failure), (None, None));
+
+    let job = wb.begin_resource_task(ResourceCommand::Inspect { refresh: true }).unwrap();
+    assert!(wb.complete_resource_task(job.id, Err(r::ResourceError::Http(503))));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.message_key.as_str(), outcome.source_failure, outcome.local_failure), ("AutoSetup.failed", None, None));
+}
 /// An engine that does not start: every probe fails as a missing program does.
 struct NoStart;
 impl r::Probe for NoStart {

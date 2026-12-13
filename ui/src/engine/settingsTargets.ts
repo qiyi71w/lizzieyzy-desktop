@@ -28,6 +28,8 @@ const targets = new Map<string, SettingsSection>([
     "config.advanced.ponder", "config.advanced.fast-switch", "config.advanced.cache", "config.advanced.stop-empty",
     "config.advanced.startup-benchmark", "config.proxy.mode", "config.proxy.manual-address",
     "config.engine.always-gtp", "config.engine.check-alive", "config.engine.update-interval", "config.engine.ssh-update-interval",
+    // 下载源, where a failed download's 修改下载源 leads (engine settings, the first-use guide).
+    "config.download.source",
   ].map((id): [string, SettingsSection] => [id, "advanced"]),
 ]);
 

@@ -313,6 +313,16 @@ pub struct ResourceOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub diagnosis: Option<crate::engine::diagnosis::StartupDiagnosis>,
+    /// A download no address could deliver: why the last one failed. The download can be retried
+    /// or the download source changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_failure: Option<super::SourceFailure>,
+    /// A download this computer could not write (disk full, no permission); no address was
+    /// blamed for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_failure: Option<super::LocalFailure>,
 }
 /// A profile the setup confirmation can update.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

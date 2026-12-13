@@ -4,14 +4,17 @@
 // without it, or installed before, is checked with this weight before use. Once checked, the pair
 // is added as a new managed engine, made the default and started (no 确认引擎配置). The chain belongs
 // to the program, not to the guide: closing the guide leaves it running. A failure stops it, is
-// shown on 完成 and in 引擎设置's status line, and is not retried.
+// shown on 完成 and in 引擎设置's status line, and is not retried; a download no address delivered
+// also offers to change the download source before 下载并继续 starts the chain again.
 import { registerViewHandler, run } from "../app";
-import type { Asset, Model, ResourceCommand, ResourceEngineChoice, ResourceResult } from "../contract/generated";
+import type { Asset, DownloadSourceInfo, DownloadSwitchNotice, Model, ResourceCommand, ResourceEngineChoice, ResourceResult } from "../contract/generated";
 import { diagnosisText } from "../engine/diagnosis";
+import { recentSwitch, transferText } from "../downloadProgress";
 import { product } from "../i18n";
 import { currentPackage, guideCommand, packageTarget, resourceView, setupStatus, setupVerified, taskResource } from "../setup/dialog";
+import { outcomeText } from "../setup/outcome";
 import { packageTitle, validationText } from "../setup/packages";
-import { javaFormat, resourceText, size } from "../setup/setupText";
+import { resourceText, size } from "../setup/setupText";
 
 export type DownloadPhase = "package" | "model" | "check" | "apply" | "done" | "failed";
 
@@ -22,9 +25,12 @@ export interface DownloadState {
   modelName: string;
   /** Why it stopped (phase "failed"). */
   reason: string;
-  /** The running task's bytes, while one downloads. */
+  /** It stopped on a download no address delivered: changing the download source may help. */
+  sourcesFailed: boolean;
+  /** The running task's bytes, while one downloads, and what the core measured of its transfer. */
   bytes: number;
   total: number | null;
+  transfer: { task: number; source?: DownloadSourceInfo; bytesPerSec?: number; etaSecs?: number; switched?: DownloadSwitchNotice } | null;
 }
 
 let chain: { asset: Asset; model: Model; task: number | null; state: DownloadState } | null = null;
@@ -44,10 +50,10 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 
-function fail(reason: string): void {
+function fail(reason: string, sourcesFailed = false): void {
   if (!chain) return;
   chain.task = null;
-  chain.state = { ...chain.state, phase: "failed", reason };
+  chain.state = { ...chain.state, phase: "failed", reason, sourcesFailed, transfer: null };
   // 引擎设置 says it too (its status line), as for its own tasks.
   setupStatus(product("obDownloadFailed", reason));
   changed();
@@ -64,7 +70,7 @@ async function resource(op: ResourceCommand): Promise<ResourceResult | string> {
 /** Starts the background task of `phase`; its completion arrives in a later view. */
 async function startTask(phase: DownloadPhase, op: ResourceCommand): Promise<void> {
   if (!chain) return;
-  chain.state = { ...chain.state, phase, bytes: 0, total: null };
+  chain.state = { ...chain.state, phase, bytes: 0, total: null, transfer: null };
   changed();
   const result = await guideCommand(() => resource(op));
   if (!chain) return;
@@ -128,7 +134,8 @@ registerViewHandler((view) => {
   const r = view.resources;
   const task = r?.task;
   if (task?.id === chain.task) {
-    chain.state = { ...chain.state, bytes: Number(task.bytes), total: task.total === null ? null : Number(task.total) };
+    const transfer = task.phase === "downloading" ? { task: task.id, source: task.source, bytesPerSec: task.bytesPerSec, etaSecs: task.etaSecs, switched: task.switched } : null;
+    chain.state = { ...chain.state, bytes: Number(task.bytes), total: task.total === null ? null : Number(task.total), transfer };
     changed();
   }
   const outcome = r?.lastOutcome;
@@ -136,10 +143,7 @@ registerViewHandler((view) => {
   chain.task = null;
   if (outcome.status === "done") void next();
   else if (outcome.status === "cancelled") fail(product("obDownloadStopped"));
-  else {
-    const text = outcome.diagnosis ? diagnosisText(outcome.diagnosis) : resourceText(outcome.messageKey);
-    fail(outcome.diagnosis ? text : text.includes("%s") ? javaFormat(text, outcome.detail) : [text, outcome.detail].filter(Boolean).join("\n"));
-  }
+  else fail(outcomeText(outcome), !!outcome.sourceFailure);
 });
 
 /** The recommended package and weight for this computer, with their total size; null with why
@@ -160,21 +164,25 @@ export function recommendedDownload(): { asset: Asset; model: Model; packageName
 /** Starts the chain for the recommended pair; one that already runs is left as it is. */
 export function startRecommendedDownload(asset: Asset, model: Model, packageName: string, modelName: string): void {
   if (chain && chain.state.phase !== "done" && chain.state.phase !== "failed") return;
-  chain = { asset, model, task: null, state: { phase: "model", packageName, modelName, reason: "", bytes: 0, total: null } };
+  chain = { asset, model, task: null, state: { phase: "model", packageName, modelName, reason: "", sourcesFailed: false, bytes: 0, total: null, transfer: null } };
   const r = resourceView();
   if (r?.modelPresence[model.id]?.path) void next();
   else void startTask("model", { type: "Download", item: { type: "Model", model: model.id } });
 }
 
-/** The footer's line while the chain runs: what downloads or what is done, and its bytes. */
-export function downloadTask(): { text: string; bytes: number; total: number | null } | null {
+/** The footer's line while the chain runs: what downloads or what is done, its bytes, and the
+ *  transfer's speed, time left and source (or, for a moment, the source it switched to). */
+export function downloadTask(): { text: string; bytes: number; total: number | null; rate: string; source: string } | null {
   const s = chain?.state;
   if (!s) return null;
+  const transfer = s.transfer && transferText(s.transfer);
+  const switched = s.transfer && recentSwitch(`resource:${s.transfer.task}`, s.transfer.switched, changed);
+  const rate = [transfer?.speed, transfer?.remaining].filter(Boolean).join(" · "), source = switched || (transfer?.source ?? "");
   switch (s.phase) {
-    case "package": return { text: product("obTaskPackage", s.packageName), bytes: s.bytes, total: s.total };
-    case "model": return { text: product("obTaskModel", s.modelName), bytes: s.bytes, total: s.total };
-    case "check": return { text: product("obTaskCheck"), bytes: 0, total: null };
-    case "apply": return { text: product("obTaskApply"), bytes: 0, total: null };
+    case "package": return { text: product("obTaskPackage", s.packageName), bytes: s.bytes, total: s.total, rate, source };
+    case "model": return { text: product("obTaskModel", s.modelName), bytes: s.bytes, total: s.total, rate, source };
+    case "check": return { text: product("obTaskCheck"), bytes: 0, total: null, rate: "", source: "" };
+    case "apply": return { text: product("obTaskApply"), bytes: 0, total: null, rate: "", source: "" };
     default: return null;
   }
 }

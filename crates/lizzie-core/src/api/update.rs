@@ -98,6 +98,10 @@ pub enum UpdateError {
     /// Deb: the installation stopped part-way and the package is not in an installed state; the
     /// package manager has to finish it or the package be installed again.
     PackageUnfinished,
+    /// This computer could not write the package: its disk is full, the folder is not writable,
+    /// or another local write failed ([`UpdateDownloadView::local_failure`]). No download address
+    /// is to blame, so none is tried after it.
+    Local,
     Generic,
 }
 
@@ -129,6 +133,28 @@ impl SourceFailure {
             E::Interrupted(_) => Self::Interrupted,
             E::Intercepted(_) => Self::Intercepted,
             E::Integrity { .. } => Self::WrongSize,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// A download that this computer could not write ([`UpdateError::Local`] and a resource task's
+/// [`super::ResourceOutcome::local_failure`]): a cause the user fixes here, not by retrying another
+/// address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum LocalFailure {
+    /// No room is left on the disk.
+    Space,
+    /// The folder or file may not be written (also a read-only file system).
+    Permission,
+    Other,
+}
+impl LocalFailure {
+    pub fn of(error: &std::io::Error) -> Self {
+        use std::io::ErrorKind as K;
+        match error.kind() {
+            K::StorageFull | K::QuotaExceeded => Self::Space,
+            K::PermissionDenied | K::ReadOnlyFilesystem => Self::Permission,
             _ => Self::Other,
         }
     }
@@ -178,6 +204,8 @@ pub struct UpdateDownloadView {
     pub detail: Option<String>,
     /// With [`UpdateError::Sources`], why the last address failed.
     pub source_failure: Option<SourceFailure>,
+    /// With [`UpdateError::Local`], what kept this computer from writing the package.
+    pub local_failure: Option<LocalFailure>,
     /// Active download source, when downloading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

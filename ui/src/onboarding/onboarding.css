@@ -351,3 +351,15 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* The download's source, or the switch it just made: one line that gives way (ellipsis), its
+   whole text in the tooltip. */
+.ob-task-source {
+  min-width: 0;
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ob-task-source[hidden] {
+  display: none;
+}

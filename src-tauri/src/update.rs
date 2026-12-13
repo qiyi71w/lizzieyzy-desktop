@@ -12,7 +12,7 @@
 //! program keeps running; it restarts through its normal exit once the new version is installed.
 use crate::resources::{adaptive_policy, CancelHttpFetch, HttpFetch};
 use crate::{publish, State};
-use lizzie_core::api::{ApiError, CommandResult, SourceFailure, UpdateCommand, UpdateError};
+use lizzie_core::api::{ApiError, CommandResult, LocalFailure, SourceFailure, UpdateCommand, UpdateError};
 use lizzie_core::resources as r;
 use lizzie_core::settings::NetworkSettings;
 use lizzie_core::update::deb::{self, Handover, Package};
@@ -592,11 +592,21 @@ fn prepare_adaptive_with_route(
                 (Err(err.into()), obs)
             }
         },
-        Err(r::ResourceError::Cancelled | r::ResourceError::Io(_)) => (Err(UpdateError::Generic.into()), obs),
+        Err(r::ResourceError::Cancelled) => (Err(UpdateError::Generic.into()), obs),
+        // This computer could not write the package: said as such, never blamed on an address.
+        Err(r::ResourceError::Io(e)) => (
+            Err(DownloadFailure {
+                error: UpdateError::Local,
+                last: None,
+                local: Some(LocalFailure::of(&e)),
+            }),
+            obs,
+        ),
         Err(e) => (
             Err(DownloadFailure {
                 error: UpdateError::Sources,
                 last: Some(SourceFailure::of(&e)),
+                local: None,
             }),
             obs,
         ),
@@ -1621,6 +1631,36 @@ mod tests {
             assert_eq!(log.len(), urls.len(), "{log:?}");
             assert!(log.iter().zip(&urls).all(|(line, url)| line.starts_with(&format!("{url}: Some("))), "{log:?}");
         }
+    }
+
+    /// A package this computer cannot write is a local failure by cause, never blamed on an
+    /// address: no address is asked for it, and the download view says what to fix here.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_package_that_cannot_be_written_is_a_local_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = signed_package();
+        let server = Server::start(vec![("/pkg.AppImage", Answer::File(Arc::new(data.clone())))]);
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("updates");
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let job = package_job(&staging.join("2612.20.1"), vec![server.url("/pkg.AppImage")], &data, TEST_SIGNATURE);
+        let failure = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Ok(())).unwrap_err();
+        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            failure,
+            DownloadFailure { error: UpdateError::Local, last: None, local: Some(LocalFailure::Permission) }
+        );
+        assert!(server.requests().is_empty(), "{:?}", server.requests());
+
+        // Under a file where a folder should be: the cause is neither space nor permission.
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"").unwrap();
+        let job = package_job(&blocker.join("2612.20.1"), vec![server.url("/pkg.AppImage")], &data, TEST_SIGNATURE);
+        let failure = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Ok(())).unwrap_err();
+        assert_eq!((failure.error, failure.local), (UpdateError::Local, Some(LocalFailure::Other)));
+        assert!(server.requests().is_empty(), "{:?}", server.requests());
     }
 
     /// The portable update helper's first note, which the next start writes to app.log, names the

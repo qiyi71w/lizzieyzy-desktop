@@ -19,8 +19,8 @@
 
 use super::Workbench;
 use crate::api::{
-    ApiError, SourceFailure, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError, UpdateOfferView,
-    UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
+    ApiError, LocalFailure, SourceFailure, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError,
+    UpdateOfferView, UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
 };
 use crate::resources::{
     DownloadPlan, DownloadProgress, DownloadSourceInfo, DownloadSpec, DownloadSwitchNotice, NetworkEnvironment,
@@ -61,16 +61,17 @@ pub struct UpdateDownloadJob {
     pub cancel: Arc<AtomicBool>,
 }
 
-/// A preparation that failed: why, and with [`UpdateError::Sources`] why the last of the
-/// package's addresses failed.
+/// A preparation that failed: why, with [`UpdateError::Sources`] why the last of the package's
+/// addresses failed, and with [`UpdateError::Local`] what kept this computer from writing it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DownloadFailure {
     pub error: UpdateError,
     pub last: Option<SourceFailure>,
+    pub local: Option<LocalFailure>,
 }
 impl From<UpdateError> for DownloadFailure {
     fn from(error: UpdateError) -> Self {
-        DownloadFailure { error, last: None }
+        DownloadFailure { error, last: None, local: None }
     }
 }
 
@@ -129,6 +130,7 @@ struct Transfer {
     error: Option<UpdateError>,
     detail: Option<String>,
     source_failure: Option<SourceFailure>,
+    local_failure: Option<LocalFailure>,
     source: Option<DownloadSourceInfo>,
     bytes_per_sec: Option<u64>,
     eta_secs: Option<u64>,
@@ -516,6 +518,7 @@ impl Workbench {
         u.transfer.error = None;
         u.transfer.detail = None;
         u.transfer.source_failure = None;
+        u.transfer.local_failure = None;
         u.transfer.bytes_per_sec = None;
         u.transfer.eta_secs = None;
         u.transfer.source = None;
@@ -560,8 +563,10 @@ impl Workbench {
         started_env: &NetworkEnvironment,
     ) -> bool {
         let active = self.update.active_download.as_ref().is_some_and(|a| a.id == id);
+        // 继续 pressed before the paused transfer's worker ended: that worker was stopped too.
         if !active
             || self.update.invalidated
+            || self.update.resume_pending
             || matches!(
                 self.update.transfer.phase,
                 UpdateDownloadPhase::Paused | UpdateDownloadPhase::Cancelled
@@ -646,6 +651,7 @@ impl Workbench {
                 u.transfer.phase = UpdateDownloadPhase::Failed;
                 u.transfer.error = Some(failure.error);
                 u.transfer.source_failure = failure.last;
+                u.transfer.local_failure = failure.local;
             }
             Ok(_) if u.transfer.phase == UpdateDownloadPhase::Cancelled => {}
             Ok(path) => {
@@ -725,6 +731,7 @@ impl Workbench {
         u.transfer.error = None;
         u.transfer.detail = None;
         u.transfer.source_failure = None;
+        u.transfer.local_failure = None;
         let form = u.installed.form;
         UpdateStep::task(Some(UpdateTask::Install(UpdateInstallJob { offer, form, path })))
     }
@@ -749,6 +756,7 @@ impl Workbench {
         u.transfer.error = Some(error);
         u.transfer.detail = detail;
         u.transfer.source_failure = None;
+        u.transfer.local_failure = None;
         if error == UpdateError::Integrity {
             u.prepared = None;
             u.transfer.phase = UpdateDownloadPhase::Failed;
@@ -815,6 +823,7 @@ impl Workbench {
                 error: t.error,
                 detail: t.detail.clone(),
                 source_failure: t.source_failure,
+                local_failure: t.local_failure,
                 source: t.source.clone(),
                 bytes_per_sec: t.bytes_per_sec,
                 eta_secs: t.eta_secs,
