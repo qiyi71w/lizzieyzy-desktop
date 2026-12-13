@@ -1740,31 +1740,41 @@ fn package_consumer_and_stale_wave_and_task_id_isolation() {
         &DownloadProgress::bytes_only(1234, Some(5678))
     ));
 
-    // 4. Late Ok(ProbeSample) arriving after the active transfer already completed is discarded without switching.
-    let late_data = payload(128 * 1024);
+    // 4. Late probe completing only after the active transfer finishes is discarded without switching.
+    let late_data = payload(2_550_000); // 50 * 50_000 (5s slow trigger) + 50_000 final chunk
     let late_clock = Arc::new(FakeClock::new());
-    let probe_ready = Arc::new((Mutex::new(false), Condvar::new()));
-    let probe_ready_c = probe_ready.clone();
+    let probe_release = Arc::new((Mutex::new(false), Condvar::new()));
+    let probe_release_fetch = probe_release.clone();
+    let probe_release_progress = probe_release.clone();
     let d_late = late_data.clone();
     let late_fetch = MockFetch::new(late_clock.clone(), move |url, range, clock, _| {
         if url == GH_PKG {
-            // Slow connect (>3s) triggers third-party probe, then primary immediately delivers the whole file
-            // BEFORE the probe is released, so the probe's Ok(ProbeSample) arrives after transfer completion.
-            clock.advance(Duration::from_millis(3100));
-            let (body, _) = ScriptedBody::scripted(
-                d_late.clone(),
-                vec![BodyStep::Data {
-                    delay: Duration::from_millis(10),
-                    bytes: d_late.len(),
-                }],
-                clock.clone(),
-            );
+            // 50 chunks of 50_000 B every 100ms = 500 KB/s for 5.0s -> deterministically triggers SlowSpeed probe,
+            // then immediately delivers the final 50_000 B chunk to complete before alpha's probe is released.
+            let mut steps = Vec::with_capacity(51);
+            for _ in 0..50 {
+                steps.push(BodyStep::Data {
+                    delay: Duration::from_millis(100),
+                    bytes: 50_000,
+                });
+            }
+            steps.push(BodyStep::Data {
+                delay: Duration::from_millis(10),
+                bytes: 50_000,
+            });
+            let (body, _) = ScriptedBody::scripted(d_late.clone(), steps, clock.clone());
             Ok(slice_response(&d_late, range, Box::new(body)))
         } else {
-            // Fast 206 response that completes immediately (Ok(ProbeSample)) and queues into probe_rx.
-            let (lock, cvar) = &*probe_ready_c;
-            *lock.lock().unwrap() = true;
-            cvar.notify_all();
+            // Hold probe until primary reaches 100% of late_data so the probe always arrives late.
+            let (lock, cvar) = &*probe_release_fetch;
+            let mut released = lock.lock().unwrap();
+            while !*released {
+                let (guard, timeout) = cvar.wait_timeout(released, Duration::from_secs(2)).unwrap();
+                released = guard;
+                if timeout.timed_out() {
+                    break;
+                }
+            }
             let end = range.and_then(|(_, e)| e).map_or(d_late.len() - 1, |e| (e as usize).min(d_late.len() - 1));
             let (body, _) = ScriptedBody::paced(d_late[..=end].to_vec(), 64 * 1024, Duration::from_millis(1), clock.clone());
             Ok(slice_response(&d_late, range, Box::new(body)))
@@ -1800,12 +1810,18 @@ fn package_consumer_and_stale_wave_and_task_id_isolation() {
         &late_plan,
         &fast_policy(),
         &cancel_late,
-        |_| {},
+        |p| {
+            if p.bytes >= late_data.len() as u64 {
+                let (lock, cvar) = &*probe_release_progress;
+                *lock.lock().unwrap() = true;
+                cvar.notify_all();
+            }
+        },
         |ev| late_events.push(ev),
     )
     .unwrap();
     assert_eq!(fs::read(&done_late.path).unwrap(), late_data);
-    // Even if alpha produced an Ok(ProbeSample), once the primary transfer finished it must not switch after completion.
+    // Even if alpha finishes after primary reached 100%, it must not trigger a switch after completion.
     assert!(
         late_events.iter().all(|e| !matches!(e, DownloadEvent::Switched { .. })),
         "late probe sample after primary completion must not trigger a switch: {late_events:?}"
