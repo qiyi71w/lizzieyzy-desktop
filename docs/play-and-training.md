@@ -788,7 +788,7 @@ available again.
 - **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** bar's
   **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program. **Analyze** >
   **Capture tsumego** shows the instructions first: the grid is found on the screen or marked by
-  three clicks (pictured), then the corner squares align it and **Import problem** or Enter
+  three clicks (pictured), then the corner squares align it and **Import problem** (导入题面) or Enter
   takes the stones into **Edit**. **Start** (开始抓取) or Shift+T there, and Shift+T on the
   workbench, start the capture straight away. It is refused before the screen is taken, with the
   same reason as **Tsumego frame**, during a game, an engine match, **AI Coach**, **Whole-game deep
@@ -807,7 +807,7 @@ available again.
     with the magnifier, **Sensitivity** (灵敏度) and right-click a step back. The bar and the step's
     guide float at the top of the screen and move to the other edge while the grid or the pointer
     is under them and that edge is clear; clicks pass through the guide to the picture.
-  - Enter or **Import problem** (导入题面) on any display, Escape or **Cancel** (取消), or closing
+  - Enter or **Import problem** on any display, Escape or **Cancel** (取消), or closing
     any of the windows ends the capture on every display, brings the main window back with the
     focus and leaves the instructions closed. Imported stones become the original problem of a
     **Tsumego analysis** session in **Edit** exactly as for a picture file below, and a running

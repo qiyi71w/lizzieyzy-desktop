@@ -164,14 +164,16 @@ Additions that are not part of the newer release's changes:
   picture file or the clipboard, which Java could not; the grid is found in the picture or marked
   with three clicks, then adjusted with corner handles and a magnifier. See
   [problem pictures](play-and-training.md#tsumego-pictures).
-- **Capture Tsumego** (Shift+T) freezes every display, each in a window of its own, and the
-  problem is marked on whichever display shows it, with the same alignment as a picture file and
-  right-click a step back; Java covered the primary screen only, re-captured it while the pointer
-  moved, and a mistaken click meant starting again. **Hide the main window before capturing**
-  (抓取前隐藏主窗口) chooses whether the main window hides first (by default only with one display),
-  and a hidden window is waited for only until it has gone; Java always minimised it and waited a
-  fixed 600 ms. Escape after Shift+T ends the capture without opening the instructions window
-  again. See [Capture Tsumego](play-and-training.md#life-and-death-problems).
+- **Capture Tsumego** (Shift+T) freezes every display, each in a window of its own (on Wayland,
+  where only the desktop portal may take the screen, one picture of the whole desktop in one
+  window), and the problem is marked on whichever display shows it, with the same alignment as a
+  picture file and right-click a step back; Java covered the primary screen only, re-captured it
+  while the pointer moved, and a mistaken click meant starting again. **Hide the main window
+  before capturing** (抓取前隐藏主窗口) chooses whether the main window hides first (by default only
+  with one display), and a hidden window is waited for only until it has gone (on Wayland, which
+  does not tell, for 0.3 seconds); Java always minimised it and waited a fixed 600 ms. Escape
+  after Shift+T ends the capture without opening the instructions window again. See [Capture
+  Tsumego](play-and-training.md#life-and-death-problems).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;

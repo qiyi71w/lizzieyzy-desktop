@@ -691,22 +691,22 @@ mod tests {
         }
     }
 
-    /// Capture 1 opened on `displays`.
-    fn open_on(displays: &[Display], main_hidden: bool) -> Session {
+    /// A capture opened on `displays`, and its number.
+    fn open_on(displays: &[Display], main_hidden: bool) -> (Session, u64) {
         let mut s = Session::default();
-        assert_eq!(s.begin(), Some(1));
+        let capture = s.begin().expect("no capture runs");
         if main_hidden {
             s.hid_main();
         }
         assert!(s.open(
-            1,
+            capture,
             displays
                 .iter()
                 .enumerate()
-                .map(|(i, d)| overlay(&overlay_label(1, i), Some(*d)))
+                .map(|(i, d)| overlay(&overlay_label(capture, i), Some(*d)))
                 .collect(),
         ));
-        s
+        (s, capture)
     }
 
     #[test]
@@ -723,41 +723,46 @@ mod tests {
 
     #[test]
     fn the_overlay_under_the_pointer_takes_the_focus() {
-        let s = open_on(&[PRIMARY, LEFT], false);
-        assert_eq!(s.overlay_at(Some((-100.0, 900.0))), Some("tsumego-capture-1-1"));
-        assert_eq!(s.overlay_at(Some((100.0, 900.0))), Some("tsumego-capture-1-0"));
+        let (s, c) = open_on(&[PRIMARY, LEFT], false);
+        let (first, second) = (overlay_label(c, 0), overlay_label(c, 1));
+        assert_eq!(s.overlay_at(Some((-100.0, 900.0))), Some(second.as_str()));
+        assert_eq!(s.overlay_at(Some((100.0, 900.0))), Some(first.as_str()));
         // Off every display, or the pointer unknown: the first.
-        assert_eq!(s.overlay_at(Some((-100.0, 10.0))), Some("tsumego-capture-1-0"));
-        assert_eq!(s.overlay_at(None), Some("tsumego-capture-1-0"));
+        assert_eq!(s.overlay_at(Some((-100.0, 10.0))), Some(first.as_str()));
+        assert_eq!(s.overlay_at(None), Some(first.as_str()));
         // A desktop's one overlay has no display.
         let mut desktop = Session::default();
         let capture = desktop.begin().unwrap();
         desktop.open(capture, vec![overlay(&overlay_label(capture, 0), None)]);
-        assert_eq!(desktop.overlay_at(Some((5.0, 5.0))), Some("tsumego-capture-1-0"));
+        assert_eq!(
+            desktop.overlay_at(Some((5.0, 5.0))),
+            Some(overlay_label(capture, 0).as_str())
+        );
     }
 
     #[test]
     fn ending_closes_every_overlay_once_and_shows_a_hidden_main_window() {
         // Finishing, Escape and an overlay's close all end the capture this way.
-        let mut s = open_on(&[PRIMARY, LEFT], true);
+        let (mut s, c) = open_on(&[PRIMARY, LEFT], true);
+        let (first, second) = (overlay_label(c, 0), overlay_label(c, 1));
         assert_eq!(s.begin(), None, "a second capture waits for this one");
-        assert!(s.overlay("tsumego-capture-1-1").is_some());
+        assert!(s.overlay(&second).is_some());
         assert_eq!(
-            s.end_from("tsumego-capture-1-1"),
+            s.end_from(&second),
             Some(Ended {
-                overlays: vec!["tsumego-capture-1-0".into(), "tsumego-capture-1-1".into()],
+                overlays: vec![first.clone(), second.clone()],
                 main_hidden: true
             })
         );
-        assert_eq!(s.end_from("tsumego-capture-1-0"), None, "ended once");
-        assert_eq!(s.end(1), None, "ended once");
-        assert!(s.overlay("tsumego-capture-1-0").is_none());
+        assert_eq!(s.end_from(&first), None, "ended once");
+        assert_eq!(s.end(c), None, "ended once");
+        assert!(s.overlay(&first).is_none());
         // With the main window left in view there is nothing to show again.
-        let mut s = open_on(&[PRIMARY], false);
+        let (mut s, c) = open_on(&[PRIMARY], false);
         assert_eq!(
-            s.end_from("tsumego-capture-1-0"),
+            s.end_from(&overlay_label(c, 0)),
             Some(Ended {
-                overlays: vec!["tsumego-capture-1-0".into()],
+                overlays: vec![overlay_label(c, 0)],
                 main_hidden: false
             })
         );
@@ -772,31 +777,36 @@ mod tests {
                 main_hidden: true
             })
         );
-        assert_eq!(s.begin(), Some(2), "the next capture can start");
+        assert!(s.begin().is_some(), "the next capture can start");
     }
 
     #[test]
     fn what_is_left_of_an_ended_capture_never_acts_on_the_next() {
         // The first overlay of two closes while the second is still being built.
-        let mut s = open_on(&[PRIMARY, LEFT], false);
-        assert!(s.end_from("tsumego-capture-1-0").is_some());
+        let (mut s, earlier) = open_on(&[PRIMARY, LEFT], false);
+        let (first, second) = (overlay_label(earlier, 0), overlay_label(earlier, 1));
+        assert!(s.end_from(&first).is_some());
         // The second, built afterwards, belongs to no capture: it is closed at once.
-        assert!(s.overlay("tsumego-capture-1-1").is_none());
-        assert_eq!(s.end_from("tsumego-capture-1-1"), None);
+        assert!(s.overlay(&second).is_none());
+        assert_eq!(s.end_from(&second), None);
         // The next capture's overlays have labels of their own; a finish, cancel or close from
         // the earlier capture's windows, or the end of its failed start, leaves it running.
         let next = s.begin().unwrap();
-        assert_eq!(next, 2);
+        let current = overlay_label(next, 0);
         assert!(
-            !s.open(1, vec![overlay(&overlay_label(1, 0), Some(PRIMARY))]),
+            current != first && current != second,
+            "each capture labels its own overlays"
+        );
+        assert!(
+            !s.open(earlier, vec![overlay(&first, Some(PRIMARY))]),
             "the earlier start is over"
         );
-        assert!(s.open(next, vec![overlay(&overlay_label(next, 0), Some(PRIMARY))]));
-        assert_eq!(s.end_from("tsumego-capture-1-0"), None);
-        assert_eq!(s.end_from("tsumego-capture-1-1"), None);
-        assert_eq!(s.end(1), None);
-        assert!(s.overlay("tsumego-capture-2-0").is_some(), "still running");
-        assert!(s.end_from("tsumego-capture-2-0").is_some());
+        assert!(s.open(next, vec![overlay(&current, Some(PRIMARY))]));
+        assert_eq!(s.end_from(&first), None);
+        assert_eq!(s.end_from(&second), None);
+        assert_eq!(s.end(earlier), None);
+        assert!(s.overlay(&current).is_some(), "still running");
+        assert!(s.end_from(&current).is_some());
     }
 
     #[test]

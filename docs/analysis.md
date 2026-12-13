@@ -410,8 +410,9 @@ record's saved analysis is unchanged.
   belong to the open record only (**Batch analyze**'s searches of its own records never carry them).
   Stored results of the position give way to the next restricted live result. A
   [**Local study**](play-and-training.md#local-study) (局部研究) confines the search to its own dragged
-  areas and move depth while it runs; the region and the settings above come back unchanged when it
-  ends.
+  areas and move depth while it runs. **Back to game record** (返回原谱) brings the region and the
+  settings above back unchanged; **Keep on main board** (保留到主棋盘) leaves the kept record without
+  a region, the saved depth settings unchanged.
 - <a id="track-point"></a>Move focus (right-click **Evaluate this point** (评估此点) / **Cancel
   evaluation** (取消评估) / **Clear all evaluation points** (清除所有评估选点) on an empty point): on a local
   KataGo whose `kata-analyze` accepts `focus`, each tracked point gets extra search until its
