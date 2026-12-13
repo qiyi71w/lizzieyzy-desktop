@@ -1609,6 +1609,210 @@ fn repro_r06_2_nvidia_manifest_fetch_tolerates_wouldblock() {
 }
 
 #[test]
+fn package_consumer_and_stale_wave_and_task_id_isolation() {
+    use std::io::Write;
+    let mut zip_buf = io::Cursor::new(Vec::new());
+    {
+        let mut zw = zip::ZipWriter::new(&mut zip_buf);
+        for (name, bytes) in [
+            ("katago", b"fixture executable".as_slice()),
+            ("default_gtp.cfg", b"numSearchThreads=4"),
+            ("analysis_example.cfg", b"analysis=1"),
+        ] {
+            zw.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zw.write_all(bytes).unwrap();
+        }
+        zw.finish().unwrap();
+    }
+    let zip_bytes = zip_buf.into_inner();
+    let zip_sha = sha256_hex(&zip_bytes);
+
+    let sites = test_sites();
+    let dir = TempDir::new().unwrap();
+    let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+    let mut wb = Workbench::new(storage, None, Box::new(NoLaunch), vec![dir.path().into()]);
+    wb.set_download_sites(sites.clone());
+
+    // 1. ResourceItem::Package in Auto mode: official fails -> switches to alpha, projects source & switch,
+    //    and rejects stale task-id progress updates without clobbering active task state.
+    let asset_id = "linux-cpu-avx2".to_string();
+    let mut job = wb
+        .begin_resource_task(ResourceCommand::Download {
+            item: ResourceItem::Package {
+                asset: asset_id.clone(),
+                confirmed: true,
+                backend: None,
+            },
+        })
+        .unwrap();
+    let asset_entry = job.catalog.assets.get_mut(&asset_id).unwrap();
+    asset_entry.size_bytes = zip_bytes.len() as u64;
+    asset_entry.sha256 = zip_sha.clone();
+    asset_entry.executable_size_bytes = b"fixture executable".len() as u64;
+    asset_entry.executable_sha256 = sha256_hex(b"fixture executable");
+    let gh_pkg_url = job.catalog.asset_url(&job.catalog.assets[&asset_id]).unwrap();
+
+    let clock = Arc::new(FakeClock::new());
+    let zc = zip_bytes.clone();
+    let gh_c = gh_pkg_url.clone();
+    let fetch = MockFetch::new(clock.clone(), move |url, range, clock, _| {
+        if url == gh_c || url.starts_with("https://beta.test/") {
+            return Err(ResourceError::Http(503));
+        }
+        let start = range.map_or(0, |(s, _)| s) as usize;
+        let end = range.and_then(|(_, e)| e).map_or(zc.len() - 1, |e| (e as usize).min(zc.len() - 1));
+        let slice = zc[start..=end].to_vec();
+        let (body, _) = ScriptedBody::paced(slice, 64 * 1024, Duration::from_millis(5), clock.clone());
+        Ok(slice_response(&zc, range, Box::new(body)))
+    });
+    let mut saw_pkg_switch = false;
+    let run = run_resource_job_adaptive(&job, &fetch, clock.as_ref(), &fast_policy(), &FakeProbe, |phase, p| {
+        // Stale task ID update must be ignored without altering active task state.
+        let stale = DownloadProgress::bytes_only(999_999, Some(999_999));
+        assert!(!wb.resource_download_progress(job.id + 99, phase, &stale));
+        wb.resource_download_progress(job.id, phase, &p);
+        if let Some(t) = wb.resource_snapshot().task {
+            assert_ne!(t.bytes, 999_999, "stale task ID must never overwrite active task");
+            if t.source
+                .as_ref()
+                .is_some_and(|s| s.kind == DownloadSourceKind::Site { id: "alpha".into() })
+                && t.switched.is_some()
+            {
+                saw_pkg_switch = true;
+            }
+        }
+    });
+    assert!(run.result.is_ok(), "package download failed: {:?}", run.result.err());
+    assert!(saw_pkg_switch, "expected ResourceItem::Package to project alpha + switch notice");
+    assert!(wb.complete_resource_task(job.id, run));
+
+    // 2. ResourceItem::Package in GithubOnly mode: contacts GitHub alone (zero third-party requests).
+    let _ = fs::remove_file(
+        wb.resource_store()
+            .downloads_dir()
+            .join(&job.catalog.assets[&asset_id].asset_name),
+    );
+    let expected = wb.config().download.clone();
+    assert_eq!(
+        wb.set_download_source(
+            DownloadSettings {
+                source: DownloadSource::GithubOnly,
+                custom_prefix: "https://custom.test/".into(),
+            },
+            &expected
+        )
+        .unwrap(),
+        ResourceResult::Done
+    );
+    let mut job_gh = wb
+        .begin_resource_task(ResourceCommand::Download {
+            item: ResourceItem::Package {
+                asset: asset_id.clone(),
+                confirmed: true,
+                backend: None,
+            },
+        })
+        .unwrap();
+    let asset_entry = job_gh.catalog.assets.get_mut(&asset_id).unwrap();
+    asset_entry.size_bytes = zip_bytes.len() as u64;
+    asset_entry.sha256 = zip_sha.clone();
+    asset_entry.executable_size_bytes = b"fixture executable".len() as u64;
+    asset_entry.executable_sha256 = sha256_hex(b"fixture executable");
+    let gh_c2 = gh_pkg_url.clone();
+    let clock_gh = Arc::new(FakeClock::new());
+    let fetch_gh = MockFetch::new(clock_gh.clone(), move |url, _range, _clock, _| {
+        assert_eq!(url, gh_c2, "GithubOnly Package must contact GitHub alone");
+        Err(ResourceError::Http(503))
+    });
+    let run_gh = run_resource_job_adaptive(&job_gh, &fetch_gh, clock_gh.as_ref(), &fast_policy(), &FakeProbe, |_, _| {});
+    assert!(matches!(run_gh.result, Err(ResourceError::Http(503))));
+    assert!(
+        fetch_gh
+            .requests()
+            .iter()
+            .all(|(u, _)| !u.contains("alpha.test") && !u.contains("beta.test") && !u.contains("custom.test"))
+    );
+    assert!(wb.complete_resource_task(job_gh.id, run_gh));
+
+    // 3. Stale task ID on update_download_transfer_progress is ignored cleanly.
+    assert!(!wb.update_download_transfer_progress(
+        999_999,
+        &DownloadProgress::bytes_only(1234, Some(5678))
+    ));
+
+    // 4. Late Ok(ProbeSample) arriving after the active transfer already completed is discarded without switching.
+    let late_data = payload(128 * 1024);
+    let late_clock = Arc::new(FakeClock::new());
+    let probe_ready = Arc::new((Mutex::new(false), Condvar::new()));
+    let probe_ready_c = probe_ready.clone();
+    let d_late = late_data.clone();
+    let late_fetch = MockFetch::new(late_clock.clone(), move |url, range, clock, _| {
+        if url == GH_PKG {
+            // Slow connect (>3s) triggers third-party probe, then primary immediately delivers the whole file
+            // BEFORE the probe is released, so the probe's Ok(ProbeSample) arrives after transfer completion.
+            clock.advance(Duration::from_millis(3100));
+            let (body, _) = ScriptedBody::scripted(
+                d_late.clone(),
+                vec![BodyStep::Data {
+                    delay: Duration::from_millis(10),
+                    bytes: d_late.len(),
+                }],
+                clock.clone(),
+            );
+            Ok(slice_response(&d_late, range, Box::new(body)))
+        } else {
+            // Fast 206 response that completes immediately (Ok(ProbeSample)) and queues into probe_rx.
+            let (lock, cvar) = &*probe_ready_c;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+            let end = range.and_then(|(_, e)| e).map_or(d_late.len() - 1, |e| (e as usize).min(d_late.len() - 1));
+            let (body, _) = ScriptedBody::paced(d_late[..=end].to_vec(), 64 * 1024, Duration::from_millis(1), clock.clone());
+            Ok(slice_response(&d_late, range, Box::new(body)))
+        }
+    });
+    let late_dir = TempDir::new().unwrap();
+    let late_plan = DownloadPlan::build(
+        GH_PKG,
+        &[],
+        &DownloadSettings {
+            source: DownloadSource::Auto,
+            custom_prefix: String::new(),
+        },
+        &[DownloadSite {
+            id: "alpha".into(),
+            name: "alpha".into(),
+            prefix: "https://alpha.test/".into(),
+        }],
+    );
+    let late_spec = DownloadSpec {
+        urls: late_plan.urls(),
+        file_name: "late.bin".into(),
+        size: Some(late_data.len() as u64),
+        sha256: Some(sha256_hex(&late_data)),
+    };
+    let cancel_late = AtomicBool::new(false);
+    let mut late_events = Vec::new();
+    let done_late = r::download_adaptive(
+        &late_fetch,
+        late_clock.as_ref(),
+        late_dir.path(),
+        &late_spec,
+        &late_plan,
+        &fast_policy(),
+        &cancel_late,
+        |_| {},
+        |ev| late_events.push(ev),
+    )
+    .unwrap();
+    assert_eq!(fs::read(&done_late.path).unwrap(), late_data);
+    // Even if alpha produced an Ok(ProbeSample), once the primary transfer finished it must not switch after completion.
+    assert!(
+        late_events.iter().all(|e| !matches!(e, DownloadEvent::Switched { .. })),
+        "late probe sample after primary completion must not trigger a switch: {late_events:?}"
+    );
+}
+
+#[test]
 fn repro_r06_3_oversized_chunked_response_capped_and_fails_over() {
     struct CountingOversizedFetch {
         good: Vec<u8>,
