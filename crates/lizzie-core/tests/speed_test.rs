@@ -1,4 +1,4 @@
-//! Core tests for manual download speed test (Ticket 05): bounded Release-file probes,
+//! Core tests for manual download speed test: bounded Release-file probes,
 //! controlled-clock TTFB & throughput math, login/error page & abnormal-range rejection,
 //! mode-limit enforcement, and workbench cancel/retest isolation.
 use lizzie_core::{
@@ -16,7 +16,6 @@ use lizzie_core::{
     workbench::Workbench,
 };
 use std::{
-    collections::BTreeMap,
     io::{self, Read},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -53,15 +52,9 @@ struct PacedBody {
     per_chunk: Duration,
     first_done: bool,
     bytes_read: Arc<AtomicU64>,
-    fail_after: Option<(usize, io::ErrorKind)>,
 }
 impl Read for PacedBody {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if let Some((limit, kind)) = self.fail_after {
-            if self.pos >= limit {
-                return Err(io::Error::new(kind, "injected read error"));
-            }
-        }
         if self.pos >= self.data.len() {
             return Ok(0);
         }
@@ -151,30 +144,19 @@ fn bounded_range_probe_measures_ttfb_and_transfer_speed_not_ping() {
 
     let fetch = MockFetch::new(clock.clone(), move |_url, range, clock| {
         assert_eq!(range, Some((0, Some(MANUAL_PROBE_BYTES - 1))));
-        // Simulate 120 ms for TLS/request/headers, then 30 ms to first payload byte,
-        // and 64 chunks of 16 KiB taking 1_000 ms total transfer after headers.
+        // Simulate 120 ms for TLS/request/headers, then 55 ms to first payload byte
+        // and 63 remaining 16 KiB chunks at 15 ms each (55 + 63 * 15 = 1000 ms total).
         clock.advance(Duration::from_millis(120));
         let body = PacedBody {
             data: gzip_blob(MANUAL_PROBE_BYTES as usize),
             pos: 0,
             chunk_limit: 16 * 1024,
             clock: clock.clone(),
-            first_delay: Duration::from_millis(30),
-            // 63 remaining chunks * ~15.3968 ms? Use exact total: 1000ms = 30ms + 63 * X -> use 64 chunks * 15ms + 40ms first = 985ms.
-            // Better: chunk_limit 64 KiB (16 chunks): first_delay 250ms, 15 * 50ms = 750ms -> total after headers = 1000ms!
-            per_chunk: Duration::from_millis(50),
+            first_delay: Duration::from_millis(55),
+            per_chunk: Duration::from_millis(15),
             first_done: false,
             bytes_read: counter_clone.clone(),
-            fail_after: None,
         };
-        let mut body = body;
-        body.chunk_limit = 64 * 1024;
-        body.first_delay = Duration::from_millis(250);
-        // 16 chunks of 64 KiB = 1 MiB. Wait: probe_url reads in 16 KiB slices!
-        // With 16 KiB slices: 64 reads total -> first_delay 37ms + 63 * 15ms = 982ms; or first_delay 55ms + 63 * 15ms = 1000ms!
-        body.chunk_limit = 16 * 1024;
-        body.first_delay = Duration::from_millis(55);
-        body.per_chunk = Duration::from_millis(15);
         Ok(FetchResponse {
             status: 206,
             total_length: Some(total),
@@ -225,7 +207,6 @@ fn ignored_range_200_stops_reading_at_one_mib() {
                 per_chunk: Duration::from_millis(10),
                 first_done: false,
                 bytes_read: counter_clone.clone(),
-                fail_after: None,
             }),
         })
     });
@@ -567,7 +548,6 @@ fn workbench_speed_test_does_not_save_write_disk_pollute_download_or_let_stale_r
                 per_chunk: Duration::from_millis(5),
                 first_done: false,
                 bytes_read: Arc::new(AtomicU64::new(0)),
-                fail_after: None,
             }),
         })
     });
@@ -595,7 +575,5 @@ fn workbench_speed_test_does_not_save_write_disk_pollute_download_or_let_stale_r
     assert_eq!(job2.network, NetworkSettings::default());
     // Saved download source is still GithubOnly.
     assert_eq!(wb.config().download.source, DownloadSource::GithubOnly);
-    // Silence unused import if any.
-    let _: BTreeMap<String, String> = BTreeMap::new();
     assert_eq!(ProxyMode::Direct, job2.network.proxy_mode);
 }
