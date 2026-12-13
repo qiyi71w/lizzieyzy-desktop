@@ -716,10 +716,13 @@ impl Workbench {
             self.cursor = kept.cursor;
             self.komi = kept.komi;
             self.komi_changed = kept.komi_changed;
-            self.restore_rules_context(kept.rules);
+            let analysis_stale = self.restore_rules_context(kept.rules);
             self.paused = kept.paused;
             self.store = kept.store;
             self.secondary_store = kept.secondary_store;
+            if analysis_stale {
+                self.clear_best_moves();
+            }
             self.made = Some((prev, self.doc.id));
             self.tree_sent_for = None;
             self.sounds.clear();

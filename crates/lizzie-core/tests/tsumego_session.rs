@@ -126,6 +126,7 @@ impl World {
 const KATA_COMMANDS: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\n\
 kata-analyze\nkata-set-rules\nkata-get-rules\nkata-get-param\nkata-set-param\nkata-time_settings\ngenmove\n\
 fixed_handicap\nplace_free_handicap\nstop";
+const LZ_COMMANDS: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nlz-analyze\ngenmove\nstop";
 const KATA_RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
 
 fn info_line(mv: &str, visits: u64, winrate: f64, score_lead: f64) -> String {
@@ -141,6 +142,8 @@ struct Harness {
     clock: Instant,
     /// What the scripted engines answer to `name`.
     engine_name: &'static str,
+    /// The second engine launched answers as Leela Zero (no rules commands).
+    leela_secondary: bool,
 }
 
 impl Harness {
@@ -193,6 +196,7 @@ impl Harness {
             dir,
             clock: Instant::now(),
             engine_name: "KataGo",
+            leela_secondary: false,
         }
     }
 
@@ -230,6 +234,7 @@ impl Harness {
                     _ => (None, line.trim().to_string()),
                 };
                 let name = cmd.split_whitespace().next().unwrap_or("");
+                let leela = self.leela_secondary && self.world.launched().get(1) == Some(&id);
                 match name {
                     "kata-analyze" | "lz-analyze" => {
                         if let Some(gid) = gtp_id {
@@ -239,8 +244,10 @@ impl Harness {
                     _ => {
                         let rules_reply;
                         let body = match name {
+                            "name" if leela => "Leela Zero",
                             "name" => self.engine_name,
                             "version" => "1.16.4",
+                            "list_commands" if leela => LZ_COMMANDS,
                             "list_commands" => KATA_COMMANDS,
                             "kata-set-rules" => {
                                 if let Some(arg) = cmd.strip_prefix("kata-set-rules ") {
@@ -3105,17 +3112,28 @@ fn rules_chosen_in_an_isolated_frame_stay_there_when_the_study_comes_back() {
             CommandResult::RulesApplied { .. }
         ));
         h.serve_gtp(fg);
-        assert_ne!(h.world.rules(fg), study_rules, "{declared:?}");
-        // Back in the study: its rules go to the engine again before it searches, with its
-        // analysis made under them; a record declaring none still declares none.
+        let frame_rules = h.world.rules(fg);
+        assert_ne!(frame_rules, study_rules, "{declared:?}");
         assert_eq!(study_op(&mut h, to(TsumegoMode::LocalStudy)), CommandResult::Done);
-        assert_eq!(h.wb.view(false).analysis.unwrap().visits, 77);
+        let shown = h.wb.view(false).analysis.map(|a| a.visits);
         let mut cmds = h.serve_gtp(fg);
         cmds.extend(h.serve_gtp(fg));
-        assert_eq!(h.world.rules(fg), study_rules, "{declared:?} {cmds:?}");
-        let rules_at = cmds.iter().rposition(|c| c.starts_with("kata-set-rules"));
-        let search_at = cmds.iter().rposition(|c| c.starts_with("kata-analyze"));
-        assert!(rules_at.is_some() && rules_at < search_at, "{declared:?} {cmds:?}");
+        assert!(cmds.iter().any(|c| c.starts_with("kata-analyze")), "{declared:?} {cmds:?}");
+        if declared.is_some() {
+            // Its declared rules go to the engine again before it searches, with its analysis
+            // made under them.
+            assert_eq!(shown, Some(77));
+            assert_eq!(h.world.rules(fg), study_rules, "{cmds:?}");
+            let rules_at = cmds.iter().rposition(|c| c.starts_with("kata-set-rules"));
+            let search_at = cmds.iter().rposition(|c| c.starts_with("kata-analyze"));
+            assert!(rules_at.is_some() && rules_at < search_at, "{cmds:?}");
+        } else {
+            // Declaring none, it keeps the rules chosen, as the engine does, and nothing analysed
+            // under the earlier ones is shown.
+            assert_eq!(shown, None);
+            assert_eq!(h.world.rules(fg), frame_rules, "{cmds:?}");
+            assert!(!h.wb.record_text("test").contains("C3"), "no stale result is saved");
+        }
         assert_eq!(h.wb.document().record.info.rules.as_deref(), declared);
         assert_eq!(h.wb.record_text("test").contains("RU["), declared.is_some());
     }
@@ -3242,4 +3260,59 @@ fn saving_the_framed_record_leaves_the_original_problem_unsaved() {
     save(&mut h);
     assert!(!h.wb.view(false).tsumego.unwrap().problem_dirty);
     assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+}
+
+#[test]
+fn back_to_a_record_without_rules_lets_a_leela_second_engine_analyse_without_a_question() {
+    let mut h = Harness::new();
+    h.leela_secondary = true;
+    h.open_sgf("(;GM[1]SZ[19]KM[7.5]AB[cc][dc][ec]AW[cd][dd][ed];B[pp])");
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.serve_gtp(fg);
+    let before = h.serve_gtp(sec);
+    assert!(before.iter().any(|c| c.starts_with("lz-analyze")), "{before:?}");
+    assert!(h.wb.view(false).rules_prompt.is_none());
+    h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
+    assert_eq!(h.wb.view(false).analysis.map(|a| a.visits), Some(77));
+    let engine_rules = h.world.rules(fg);
+    // A frame of the corner, analysed under other rules; any question about them is answered.
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
+    ));
+    assert!(matches!(
+        study_op(&mut h, TsumegoCommand::StartAnalysis),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    assert!(matches!(
+        h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(),
+        CommandResult::RulesApplied { .. }
+    ));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    if let Some(prompt) = h.wb.view(false).rules_prompt {
+        assert!(h.wb.answer_rules_prompt(prompt.prompt, true));
+    }
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    let chosen = h.world.rules(fg);
+    assert_ne!(chosen, engine_rules);
+    // Back: the record declares no rules, so it keeps the ones chosen, as the engine does; what
+    // was analysed under the earlier ones is dropped, and both engines analyse, unasked.
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    assert_eq!(h.wb.view(false).analysis.map(|a| a.visits), None);
+    let mut fg_cmds = h.serve_gtp(fg);
+    let mut sec_cmds = h.serve_gtp(sec);
+    fg_cmds.extend(h.serve_gtp(fg));
+    sec_cmds.extend(h.serve_gtp(sec));
+    assert!(h.wb.view(false).rules_prompt.is_none(), "{fg_cmds:?} {sec_cmds:?}");
+    assert_eq!(h.world.rules(fg), chosen, "{fg_cmds:?}");
+    assert!(fg_cmds.iter().any(|c| c.starts_with("kata-analyze")), "{fg_cmds:?}");
+    assert!(sec_cmds.iter().any(|c| c.starts_with("lz-analyze")), "{sec_cmds:?}");
+    assert!(!h.wb.record_text("test").contains("RU["));
+    assert!(!h.wb.record_text("test").contains("C3"), "no stale result is saved");
 }

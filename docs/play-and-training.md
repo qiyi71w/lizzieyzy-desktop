@@ -735,6 +735,9 @@ available again.
     options are remembered, `allowBoxOnly` included (default `false`; older settings files without
     it load with `false`).
   - **Back to game record** restores the set-aside record with its cursor, komi and engine results.
+    If the rules were changed during the session, a record that declares its rules sends them to
+    KataGo again. A record that declares none keeps the rules chosen, as the engine does, and drops
+    the engine results made under the earlier rules.
     **Keep on main board** makes the session's record a new unsaved record: the framed position
     with its trial variations in **Analyze**, the original problem alone in **Edit**; the record
     set aside stays reachable with undo. **Export original problem** saves only the original
@@ -756,9 +759,10 @@ available again.
   becomes the start of the study's trial variations. Browsing back stops at that start, and its
   position stays as it is: deleting, moving or recolouring its stones does nothing, while the stones
   of trial moves can be edited as usual. **Back to game record** restores the record set aside, its
-  engine results and the calculation region in use; **Keep on main board** makes the study the
-  record instead, with the record set aside reachable with undo and no calculation region. The
-  calculation region settings are never changed.
+  engine results (rules changed meanwhile are handled as for a tsumego frame) and the calculation
+  region in use; **Keep on main board** makes the study the record instead, with the record set
+  aside reachable with undo and no calculation region. The calculation region settings are never
+  changed.
   - A click on the board plays a trial move as usual. A drag across two or more intersections marks
     an area the engine's search is confined to (`kata-analyze` `allow` for both colours); further
     drags add areas, for example outside ko threats. Alt+drag also marks an area, and so does every

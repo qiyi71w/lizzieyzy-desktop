@@ -23,7 +23,6 @@ use crate::api::{
     TsumegoPreviewView, TsumegoProblemTag, TsumegoSessionView,
 };
 use crate::availability::Feature;
-use crate::engine::rules::KataRules;
 use crate::engine::runtime::InstanceId;
 use crate::formats::sgf_write;
 use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, Point, Stone, ROOT};
@@ -92,9 +91,6 @@ pub(super) struct RulesContext {
     awaits_engine_rules: Option<u64>,
     pending_prompt: Option<(u64, RulesKey)>,
     rules_prompt: Option<RulesPromptView>,
-    /// For a record that declares no rules: the rules the foreground engine had confirmed, which
-    /// its analysis was made with.
-    engine_rules: Option<KataRules>,
 }
 
 /// Pure 原题面 kept strictly separate from 死活围墙 stones and parameters.
@@ -708,9 +704,6 @@ impl Workbench {
 
     /// The rules context, for a record about to be set aside; what waits on it goes with it.
     fn take_rules_context(&mut self) -> RulesContext {
-        let engine_rules = matches!(self.session_rules, SessionRules::Unspecified)
-            .then(|| self.engines.foreground().and_then(|fg| self.engines.confirmed_rules(fg)).cloned())
-            .flatten();
         RulesContext {
             session_rules: self.session_rules.clone(),
             rules_revision: self.rules_revision,
@@ -720,23 +713,19 @@ impl Workbench {
             awaits_engine_rules: self.awaits_engine_rules.take(),
             pending_prompt: self.pending_prompt.take(),
             rules_prompt: self.rules_prompt.take(),
-            engine_rules,
         }
     }
 
     /// Puts back the rules context of a record coming back. Rules chosen since were sent to the
-    /// engines: a fresh revision makes them confirm the record's rules again, or, for a record
-    /// that declares none, the rules the engine had before; what waits on them follows it.
-    fn restore_rules_context(&mut self, rules: RulesContext) {
-        if self.rules_revision != rules.rules_revision {
-            self.session_rules = match (rules.session_rules, rules.engine_rules) {
-                (SessionRules::Unspecified, Some(engine)) => SessionRules::Valid {
-                    raw: None,
-                    json: engine.to_gtp_argument(),
-                    rules: engine,
-                },
-                (declared, _) => declared,
-            };
+    /// engines: a fresh revision makes them confirm the record's rules again, and what waits on
+    /// them follows it. A record that declares no rules keeps the ones chosen (Java leaves the
+    /// engine's rules as they were last set); whether its stored analysis, made under the earlier
+    /// rules, no longer counts is returned for the caller to drop once the record is back.
+    #[must_use]
+    fn restore_rules_context(&mut self, rules: RulesContext) -> bool {
+        let changed = self.rules_revision != rules.rules_revision;
+        self.session_rules = rules.session_rules;
+        if changed {
             let new_rev = self.issue_rules_revision();
             self.rules_revision = new_rev;
             self.rules_override = rules.rules_override.map(|(_, fg, sec)| (new_rev, fg, sec));
@@ -744,7 +733,6 @@ impl Workbench {
             self.new_game_rules = rules.new_game_rules.map(|(doc, _)| (doc, new_rev));
             self.pending_prompt = rules.pending_prompt.map(|(id, (_, fg, sec))| (id, (new_rev, fg, sec)));
         } else {
-            self.session_rules = rules.session_rules;
             self.rules_override = rules.rules_override;
             self.rules_prompted = rules.rules_prompted;
             self.new_game_rules = rules.new_game_rules;
@@ -752,6 +740,7 @@ impl Workbench {
         }
         self.awaits_engine_rules = rules.awaits_engine_rules;
         self.rules_prompt = rules.rules_prompt;
+        changed && matches!(self.session_rules, SessionRules::Unspecified)
     }
 
     fn tsumego_enter(&mut self) -> Result<CommandResult, ApiError> {
@@ -1380,7 +1369,7 @@ impl Workbench {
         self.komi_changed = origin.komi_changed;
         self.start_komi = origin.start_komi;
         self.draw_bias = origin.draw_bias;
-        self.restore_rules_context(origin.rules);
+        let analysis_stale = self.restore_rules_context(origin.rules);
         self.paused = origin.paused;
         self.limit_stop = origin.limit_stop;
         self.limit_search = origin.limit_search;
@@ -1392,6 +1381,9 @@ impl Workbench {
         self.search = origin.search;
         self.store = origin.store;
         self.secondary_store = origin.secondary_store;
+        if analysis_stale {
+            self.clear_best_moves();
+        }
         self.editing = origin.editing;
         self.scoring = origin.scoring;
         self.pk_board = origin.pk_board;
