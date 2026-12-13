@@ -58,14 +58,7 @@ pub(super) struct OriginSnapshot {
     komi_changed: bool,
     start_komi: Option<(InstanceId, f64)>,
     draw_bias: i8,
-    session_rules: SessionRules,
-    rules_revision: u64,
-    rules_override: Option<RulesKey>,
-    rules_prompted: Option<RulesKey>,
-    new_game_rules: Option<(u64, u64)>,
-    awaits_engine_rules: Option<u64>,
-    pending_prompt: Option<(u64, RulesKey)>,
-    rules_prompt: Option<RulesPromptView>,
+    rules: RulesContext,
     paused: bool,
     limit_stop: Option<(u64, NodeId)>,
     limit_search: Option<(u64, Instant)>,
@@ -85,6 +78,19 @@ pub(super) struct OriginSnapshot {
     priority_engine: Option<InstanceId>,
     priority_at: Option<(u64, NodeId)>,
     problem_mark: Option<(u64, NodeId, NodeId)>,
+}
+
+/// The rules the engines analyse with and what waits on them: set aside with a record and put
+/// back with it.
+pub(super) struct RulesContext {
+    session_rules: SessionRules,
+    rules_revision: u64,
+    rules_override: Option<RulesKey>,
+    rules_prompted: Option<RulesKey>,
+    new_game_rules: Option<(u64, u64)>,
+    awaits_engine_rules: Option<u64>,
+    pending_prompt: Option<(u64, RulesKey)>,
+    rules_prompt: Option<RulesPromptView>,
 }
 
 /// Pure 原题面 kept strictly separate from 死活围墙 stones and parameters.
@@ -372,6 +378,16 @@ impl Workbench {
     /// changed since.
     pub(super) fn tsumego_problem_revision(&self) -> Option<(u64, u64)> {
         self.tsumego_session.as_ref().map(|s| (s.id, s.problem.revision))
+    }
+
+    /// [`Self::tsumego_problem_revision`] for an ordinary save of the session's record: none while
+    /// 死活围墙 analyses, whose record holds the wall and the frame's side to play rather than
+    /// 原题面, so saving it leaves 原题面 unsaved.
+    pub(super) fn tsumego_record_problem_revision(&self) -> Option<(u64, u64)> {
+        self.tsumego_session
+            .as_ref()
+            .filter(|s| !(s.mode == TsumegoMode::Frame && s.phase == TsumegoPhase::Analyzing))
+            .map(|s| (s.id, s.problem.revision))
     }
 
     /// Marks 原题面 clean when a save or export captured for `(session_id, revision)` succeeds.
@@ -663,14 +679,7 @@ impl Workbench {
             komi_changed: self.komi_changed,
             start_komi: self.start_komi.take(),
             draw_bias: self.draw_bias,
-            session_rules: self.session_rules.clone(),
-            rules_revision: self.rules_revision,
-            rules_override: self.rules_override,
-            rules_prompted: self.rules_prompted,
-            new_game_rules: self.new_game_rules.take(),
-            awaits_engine_rules: self.awaits_engine_rules.take(),
-            pending_prompt: self.pending_prompt.take(),
-            rules_prompt: self.rules_prompt.take(),
+            rules: self.take_rules_context(),
             paused: self.paused,
             limit_stop: self.limit_stop.take(),
             limit_search: self.limit_search.take(),
@@ -691,6 +700,42 @@ impl Workbench {
             priority_at: self.priority_at.take(),
             problem_mark: self.problem_mark.take(),
         }
+    }
+
+    /// The rules context, for a record about to be set aside; what waits on it goes with it.
+    fn take_rules_context(&mut self) -> RulesContext {
+        RulesContext {
+            session_rules: self.session_rules.clone(),
+            rules_revision: self.rules_revision,
+            rules_override: self.rules_override,
+            rules_prompted: self.rules_prompted,
+            new_game_rules: self.new_game_rules.take(),
+            awaits_engine_rules: self.awaits_engine_rules.take(),
+            pending_prompt: self.pending_prompt.take(),
+            rules_prompt: self.rules_prompt.take(),
+        }
+    }
+
+    /// Puts back the rules context of a record coming back. Rules chosen since were sent to the
+    /// engines: a fresh revision makes them confirm the record's rules again, and what waits on
+    /// them follows it.
+    fn restore_rules_context(&mut self, rules: RulesContext) {
+        self.session_rules = rules.session_rules;
+        if self.rules_revision != rules.rules_revision {
+            let new_rev = self.issue_rules_revision();
+            self.rules_revision = new_rev;
+            self.rules_override = rules.rules_override.map(|(_, fg, sec)| (new_rev, fg, sec));
+            self.rules_prompted = rules.rules_prompted.map(|(_, fg, sec)| (new_rev, fg, sec));
+            self.new_game_rules = rules.new_game_rules.map(|(doc, _)| (doc, new_rev));
+            self.pending_prompt = rules.pending_prompt.map(|(id, (_, fg, sec))| (id, (new_rev, fg, sec)));
+        } else {
+            self.rules_override = rules.rules_override;
+            self.rules_prompted = rules.rules_prompted;
+            self.new_game_rules = rules.new_game_rules;
+            self.pending_prompt = rules.pending_prompt;
+        }
+        self.awaits_engine_rules = rules.awaits_engine_rules;
+        self.rules_prompt = rules.rules_prompt;
     }
 
     fn tsumego_enter(&mut self) -> Result<CommandResult, ApiError> {
@@ -1296,8 +1341,9 @@ impl Workbench {
         };
         // Unsaved 原题面 is dropped only on an answer about this very problem: an answer given for
         // an earlier session or revision asks again instead of discarding newer edits. From
-        // 局部研究, 返回原谱 asks nothing.
-        if session.study.is_none() && session.problem.dirty && discard != Some(session.problem_tag()) {
+        // 局部研究, 返回原谱 asks nothing, but an answer it brings must still be about this problem.
+        let answered = session.study.is_none() || discard.is_some();
+        if answered && session.problem.dirty && discard != Some(session.problem_tag()) {
             return Ok(session.discard_question());
         }
         self.tsumego_restore_origin();
@@ -1311,7 +1357,6 @@ impl Workbench {
         };
         let origin = session.origin;
         let prev_doc_id = self.doc.id;
-        let rules_changed_in_session = self.rules_revision != origin.rules_revision;
 
         self.doc = origin.doc;
         self.cursor = origin.cursor;
@@ -1319,27 +1364,7 @@ impl Workbench {
         self.komi_changed = origin.komi_changed;
         self.start_komi = origin.start_komi;
         self.draw_bias = origin.draw_bias;
-        self.session_rules = origin.session_rules;
-        if rules_changed_in_session {
-            // Rules were edited during the session: issue a fresh revision so engines re-confirm
-            // the original record's rules, and migrate any override/prompt key accordingly.
-            let new_rev = self.issue_rules_revision();
-            self.rules_revision = new_rev;
-            self.rules_override = origin.rules_override.map(|(_, fg, sec)| (new_rev, fg, sec));
-            self.rules_prompted = origin.rules_prompted.map(|(_, fg, sec)| (new_rev, fg, sec));
-            self.new_game_rules = origin.new_game_rules.map(|(doc, _)| (doc, new_rev));
-            self.pending_prompt = origin
-                .pending_prompt
-                .map(|(id, (_, fg, sec))| (id, (new_rev, fg, sec)));
-        } else {
-            self.rules_revision = origin.rules_revision;
-            self.rules_override = origin.rules_override;
-            self.rules_prompted = origin.rules_prompted;
-            self.new_game_rules = origin.new_game_rules;
-            self.pending_prompt = origin.pending_prompt;
-        }
-        self.awaits_engine_rules = origin.awaits_engine_rules;
-        self.rules_prompt = origin.rules_prompt;
+        self.restore_rules_context(origin.rules);
         self.paused = origin.paused;
         self.limit_stop = origin.limit_stop;
         self.limit_search = origin.limit_search;
@@ -1411,8 +1436,11 @@ impl Workbench {
         }
 
         // Push the original pre-session record onto the standard undo stack so UndoEdit can still
-        // recover it.
-        self.editing = Editing::with_undo(origin.doc.record, origin.cursor);
+        // recover it. It is another document's record: the two are parted so that nothing analysed
+        // on one can be taken for a node of the other across undo and redo.
+        let mut set_aside = (*origin.doc.record).clone();
+        set_aside.part_from(Arc::make_mut(&mut self.doc.record));
+        self.editing = Editing::with_undo(Arc::new(set_aside), origin.cursor);
         self.made = Some((prev_doc_id, self.doc.id));
         self.tree_sent_for = None;
         self.sounds.clear();

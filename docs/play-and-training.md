@@ -744,8 +744,9 @@ available again.
     or starting a game, an engine game or **AI Coach**. **Stay in tsumego analysis** (留在死活分析)
     is the default and drops the action; discarding leaves the session and continues the
     action. The answer applies to the problem asked about: if it changed meanwhile (the question
-    was answered in another window), nothing is dropped. A saved problem leaves without a
-    question.
+    was answered in another window), nothing is dropped. A problem saved in **Edit** or with
+    **Export original problem** leaves without a question; saving the framed record in **Analyze**
+    does not save the original problem.
   - Sessions are refused during a game, an engine match, **AI Coach** or **Whole-game deep
     analysis**.
 - <a id="local-study"></a>**Local study** (局部研究; **Analyze** > **Local study**, function search,
@@ -768,7 +769,8 @@ available again.
     the nearest half point within ±149.5, so that the win rate returns to about 50%, and locks it:
     later trial moves keep it, and the bar shows it, for example `Balanced komi 26.5 (was 7.5)`.
     With no lead yet, the engine analyses until the first one arrives (`Calculating…`, with
-    **Cancel** (取消)). **Rebalance** (重新平衡) takes the current lead again, the **Komi** (贴目)
+    **Cancel** (取消)); **Show raw net** (纯网络) turns off then, since the lead comes from the
+    search. **Rebalance** (重新平衡) takes the current lead again, the **Komi** (贴目)
     field sets a komi by hand (a multiple of 0.5 within ±150) and **Restore komi** (还原贴目) goes
     back to the game komi. Without a ready KataGo in the foreground, **Balance komi** is greyed and
     pressing it says why; a typed komi still works. The record keeps the game komi: **Keep on main

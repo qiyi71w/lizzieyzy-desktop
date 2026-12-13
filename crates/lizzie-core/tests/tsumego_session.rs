@@ -3002,3 +3002,188 @@ fn the_second_engines_results_at_a_study_komi_are_not_saved_after_the_layout_and
     assert!(job.text.contains("KM[7.5]") && !job.text.contains("LZ2["), "{}", job.text);
     assert!(!h.wb.record_text("test").contains("LZ2["));
 }
+
+#[test]
+fn a_discard_answered_before_the_problem_went_into_a_study_keeps_the_study() {
+    let mut h = Harness::new();
+    let toggle = |h: &mut Harness, x: u16| {
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone { point: Point { x, y: 2 }, color: Stone::Black },
+        })
+    };
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    toggle(&mut h, 2);
+    // A question open in another window; meanwhile 原题面 changes and goes into 局部研究.
+    let asked = asks(h.dispatch(Command::Edit { op: EditCommand::NewBoard { confirmed: None } }));
+    toggle(&mut h, 3);
+    let to_study = TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard: None };
+    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    let again = asks(h.dispatch(exit_discarding(asked)));
+    assert_ne!(again, asked);
+    let v = h.wb.view(false);
+    let session = v.tsumego.unwrap();
+    assert!(session.study.is_some(), "the stale answer keeps the study");
+    assert_eq!(session.problem_stone_count, 2, "and the newer problem");
+    // The answer about the problem as it is now goes on; 返回原谱 from the study asks nothing.
+    assert_eq!(h.dispatch(exit_discarding(again)), CommandResult::Done);
+    assert!(!h.wb.tsumego_active());
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    toggle(&mut h, 2);
+    study_op(&mut h, TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard: None });
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+}
+
+#[test]
+fn a_study_back_from_a_discarded_picture_keeps_its_board_for_the_next_picture() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[9]KM[7.5])");
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    let to_study = |discard| Command::Tsumego {
+        op: TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard },
+    };
+    assert_eq!(h.dispatch(to_study(None)), CommandResult::Done);
+    // A tall picture takes a 12×12 board; it is discarded for the study again.
+    let mut tall = vec![0u8; 4 * 12];
+    tall[0] = 1;
+    let picture = CapturedProblem { direction: 1, width: 4, height: 12, stones: tall };
+    assert_eq!(capture_discarding(&mut h, picture), CommandResult::Done);
+    assert_eq!(h.wb.document().record.size, BoardSize { width: 12, height: 12 });
+    let tag = asks(h.dispatch(to_study(None)));
+    assert_eq!(h.dispatch(to_study(Some(tag))), CommandResult::Done);
+    let nine = BoardSize { width: 9, height: 9 };
+    assert_eq!(h.wb.document().record.size, nine);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
+    // The next picture goes by the study's board: its lower right corner is 9×9's.
+    let corner = CapturedProblem { direction: 4, width: 2, height: 2, stones: vec![0, 0, 0, 1] };
+    assert_eq!(capture_discarding(&mut h, corner), CommandResult::Done);
+    assert_eq!(h.wb.document().record.size, nine);
+    assert_eq!(h.wb.document().record.position(ROOT).at(Point { x: 8, y: 8 }), Some(Stone::Black));
+}
+
+#[test]
+fn rules_chosen_in_an_isolated_frame_stay_there_when_the_study_comes_back() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    h.serve_gtp(fg);
+    study_op(&mut h, TsumegoCommand::Enter);
+    let region = TsumegoCommand::AddStudyRegion { from: Point { x: 0, y: 0 }, to: Point { x: 5, y: 5 } };
+    study_op(&mut h, region);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
+    let study_rules = h.world.rules(fg);
+    let to = |mode| TsumegoCommand::SwitchMode { mode, discard: None };
+    assert_eq!(study_op(&mut h, to(TsumegoMode::Frame)), CommandResult::Done);
+    assert!(matches!(
+        study_op(&mut h, TsumegoCommand::StartAnalysis),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    h.serve_gtp(fg);
+    assert!(matches!(
+        h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(),
+        CommandResult::RulesApplied { .. }
+    ));
+    h.serve_gtp(fg);
+    assert_ne!(h.world.rules(fg), study_rules);
+    // Back in the study: its rules go to the engine again, with its analysis made under them.
+    assert_eq!(study_op(&mut h, to(TsumegoMode::LocalStudy)), CommandResult::Done);
+    assert_eq!(h.wb.view(false).analysis.unwrap().visits, 77);
+    let mut cmds = h.serve_gtp(fg);
+    cmds.extend(h.serve_gtp(fg));
+    assert_eq!(h.world.rules(fg), study_rules, "{cmds:?}");
+    assert!(cmds.iter().any(|c| c.starts_with("kata-analyze")), "{cmds:?}");
+    assert_eq!(h.wb.document().record.info.rules.as_deref(), Some("chinese"));
+}
+
+#[test]
+fn balance_komi_ends_a_raw_network_display_to_search_for_its_lead() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    h.serve_gtp(fg);
+    assert!(h.wb.toggle_raw_net());
+    h.serve_gtp(fg);
+    study_op(&mut h, TsumegoCommand::Enter);
+    h.serve_gtp(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::BalanceKomi), CommandResult::Done);
+    assert!(h.wb.view(false).raw_net.is_none());
+    let cmds = h.serve_gtp(fg);
+    assert!(cmds.iter().any(|c| c.starts_with("kata-analyze")), "{cmds:?}");
+    h.feed(fg, &info_line("D10", 40, 0.97, 19.0));
+    let v = h.wb.view(false);
+    let study = v.tsumego.unwrap().study.unwrap();
+    assert_eq!((v.komi, study.komi_locked, study.balancing), (26.5, true, false));
+}
+
+#[test]
+fn undo_after_keeping_a_study_brings_back_the_record_without_the_studys_analysis() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.serve_gtp(fg);
+    // One setup stone on the empty record: its root is stamped once, like the study's below.
+    let setup = |enabled| Command::Edit { op: EditCommand::SetSetupMode { enabled, confirmed: None } };
+    assert_eq!(h.dispatch(setup(true)), CommandResult::Done);
+    h.dispatch(Command::Edit {
+        op: EditCommand::SetupStone { point: Point { x: 3, y: 3 }, stone: Some(Stone::Black) },
+    });
+    h.dispatch(setup(false));
+    h.serve_gtp(fg);
+    let origin_stones = h.wb.document().record.position(h.wb.cursor()).stones;
+    let corner = CapturedProblem { direction: 1, width: 3, height: 3, stones: vec![2, 2, 0, 0, 0, 0, 0, 0, 0] };
+    assert_eq!(capture_discarding(&mut h, corner), CommandResult::Done);
+    let to_study = TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard: None };
+    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("Q10", 321, 0.55, 1.5));
+    assert_eq!(study_op(&mut h, TsumegoCommand::KeepOnMainBoard), CommandResult::Done);
+    assert_eq!(h.wb.view(false).analysis.unwrap().visits, 321, "the kept study keeps its analysis");
+    // Undo: the record from before, with nothing the study's engine said about another position.
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::UndoEdit }), CommandResult::Done);
+    assert_eq!(h.wb.document().record.position(h.wb.cursor()).stones, origin_stones);
+    assert!(h.wb.view(false).analysis.is_none_or(|a| a.visits != 321));
+    // A late result of the study's search does not land on it either.
+    h.feed(fg, &info_line("Q10", 500, 0.55, 1.5));
+    assert!(h.wb.view(false).analysis.is_none_or(|a| a.visits != 500));
+}
+
+#[test]
+fn saving_the_framed_record_leaves_the_original_problem_unsaved() {
+    let mut h = Harness::new();
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    let stone = |x, color| TsumegoCommand::ToggleProblemStone { point: Point { x, y: 2 }, color };
+    study_op(&mut h, stone(2, Stone::Black));
+    study_op(&mut h, stone(3, Stone::White));
+    study_op(&mut h, TsumegoCommand::SetProblemToPlay { color: Stone::White });
+    assert!(matches!(
+        study_op(&mut h, TsumegoCommand::StartAnalysis),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    let path = h.dir.path().join("framed.sgf");
+    let save = |h: &mut Harness| {
+        let job = h.wb.begin_save(&path.to_string_lossy(), "test");
+        assert!(h.wb.complete_save(job.ticket, Ok(())));
+    };
+    // The framed record (wall included) is saved: 原题面 is not, and leaving still asks.
+    save(&mut h);
+    assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+    asks(study_op(&mut h, TsumegoCommand::Exit { discard: None }));
+    // Saved in 编题态, the record is 原题面 itself: leaving asks nothing.
+    assert_eq!(study_op(&mut h, TsumegoCommand::SwitchToEditing), CommandResult::Done);
+    save(&mut h);
+    assert!(!h.wb.view(false).tsumego.unwrap().problem_dirty);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+}

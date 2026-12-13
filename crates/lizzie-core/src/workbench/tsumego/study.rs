@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::super::analysis::AnalysisStore;
 use super::super::{Document, Workbench};
-use super::{build_preview, frame_options, refused, TsumegoProblem, TsumegoSession};
+use super::{build_preview, frame_options, refused, session_frame, RulesContext, TsumegoProblem, TsumegoSession};
 use crate::api::{
     ApiError, CommandResult, ErrorKind, RegionCommand, TsumegoBalanceUnavailable, TsumegoMode, TsumegoPhase,
     TsumegoProblemTag, TsumegoStudyRegion, TsumegoStudyView,
@@ -195,10 +195,13 @@ impl LocalStudy {
 /// A 局部研究 the session left for 死活围墙, with everything to put back.
 pub(super) struct KeptStudy {
     study: LocalStudy,
+    /// The session's 原题面 while the study ran: what its size and the next picture go by.
+    problem: TsumegoProblem,
     doc: Document,
     cursor: NodeId,
     komi: f64,
     komi_changed: bool,
+    rules: RulesContext,
     paused: bool,
     store: AnalysisStore,
     secondary_store: AnalysisStore,
@@ -491,7 +494,8 @@ impl Workbench {
             self.lock_study_komi(komi, true);
             return Ok(CommandResult::TsumegoKomiBalanced { komi });
         }
-        // No lead here yet: the engine analyses until the first one arrives.
+        // No lead here yet: the engine analyses until the first one arrives. A raw network
+        // display stands in for that search, so it ends.
         let paused = self.paused;
         let study = self.study_mut().unwrap();
         match &mut study.balancing {
@@ -503,6 +507,7 @@ impl Workbench {
                 })
             }
         }
+        self.engines.stop_raw_net();
         self.resume_study_analysis();
         self.sync_engine();
         Ok(CommandResult::Done)
@@ -660,14 +665,17 @@ impl Workbench {
     /// analysis, for the session to come back to; the caller puts another document in place.
     pub(super) fn tsumego_park_study(&mut self) {
         self.end_balancing();
+        let rules = self.take_rules_context();
         let session = self.tsumego_session.as_mut().expect("active tsumego session");
         let study = session.study.take().expect("active local study");
         session.kept_study = Some(Box::new(KeptStudy {
             study,
+            problem: session.problem.clone(),
             doc: self.doc.clone(),
             cursor: self.cursor,
             komi: self.komi,
             komi_changed: self.komi_changed,
+            rules,
             paused: self.paused,
             store: std::mem::take(&mut self.store),
             secondary_store: std::mem::take(&mut self.secondary_store),
@@ -688,19 +696,22 @@ impl Workbench {
         session.preview = None;
         session.applied = None;
         if let Some(kept) = session.kept_study.take() {
-            // Back to the study as it was left.
+            // Back to the study as it was left, with its 原题面 (whatever replaced it was
+            // discarded) and the frame settings fitted to its board again.
             let kept = *kept;
             session.problem = TsumegoProblem {
                 dirty: false,
                 revision: session.problem.revision + 1,
-                ..session.problem.clone()
+                ..kept.problem
             };
+            session.frame = session_frame(session.frame, session.problem.size);
             session.study = Some(kept.study);
             let prev = self.doc.id;
             self.doc = kept.doc;
             self.cursor = kept.cursor;
             self.komi = kept.komi;
             self.komi_changed = kept.komi_changed;
+            self.restore_rules_context(kept.rules);
             self.paused = kept.paused;
             self.store = kept.store;
             self.secondary_store = kept.secondary_store;

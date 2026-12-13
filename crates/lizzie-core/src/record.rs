@@ -456,6 +456,19 @@ impl GameRecord {
         self.next_stamp = self.next_stamp.max(newer.next_stamp);
     }
 
+    /// Makes `self` and `other`, records of two different documents, safe to swap in one: every
+    /// node of `self` takes a stamp neither has handed out, and each record's ids and stamps
+    /// move past the other's, so nothing made for a node of one can be mistaken for a node of
+    /// the other.
+    pub(crate) fn part_from(&mut self, other: &mut GameRecord) {
+        self.resume_after(other);
+        let live: Vec<NodeId> = self.nodes().map(|(id, _)| id).collect();
+        for id in live {
+            self.restamp(id);
+        }
+        other.resume_after(self);
+    }
+
     pub fn parent(&self, id: NodeId) -> Option<NodeId> {
         self.node(id).parent
     }

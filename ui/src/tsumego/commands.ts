@@ -13,7 +13,7 @@ import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
 import { pastesPictures } from "./calibration/source";
 import { focusTsumegoBar, refreshTsumegoBar, startTsumegoAnalysis, switchTsumegoMode } from "./bar";
-import { captureDiscard, captureRecord, openCaptureFrame, startCapture } from "./dialogs";
+import { captureDiscard, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal } from "./model";
 import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
 
@@ -74,7 +74,10 @@ export function handleTsumegoKey(e: KeyboardEvent): boolean {
   return true;
 }
 
-registerViewHandler((view) => refreshTsumegoBar(view.tsumego));
+registerViewHandler((view) => {
+  refreshTsumegoBar(view.tsumego);
+  closeCaptureFrameIfUnavailable();
+});
 
 // CaptureTsumeGo.processStoneData: the captured stones become 原题面 in 编题态, ready to be checked
 // and corrected before the analysis (a session already running keeps the record it will restore).

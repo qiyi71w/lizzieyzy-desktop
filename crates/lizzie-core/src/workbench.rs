@@ -971,10 +971,15 @@ impl Workbench {
         true
     }
 
+    /// Whether clipboard `text` can be a record (`SGFParser.isSGF`): anything else is ignored by
+    /// 粘贴, before it ends or asks about anything.
+    pub fn is_record_text(text: &str) -> bool {
+        text.find('(').is_some_and(|open| text[open..].contains(')'))
+    }
+
     /// Paste decision for clipboard text (`SGFParser.isSGF`, `currentGameHasPasteRisk`).
     pub fn paste_decision(&self, text: &str, confirmed: bool) -> PasteDecision {
-        let looks_like_sgf = text.find('(').is_some_and(|open| text[open..].contains(')'));
-        if text.is_empty() || !looks_like_sgf {
+        if !Self::is_record_text(text) {
             return PasteDecision::Ignore;
         }
         let rec = &self.doc.record;
@@ -1031,7 +1036,7 @@ impl Workbench {
         self.prepare_save_comments();
         let ticket = self.next_save;
         self.next_save += 1;
-        let tsumego_problem_revision = self.tsumego_problem_revision();
+        let tsumego_problem_revision = self.tsumego_record_problem_revision();
         self.saves.push(PendingSave {
             ticket,
             document: self.doc.id,

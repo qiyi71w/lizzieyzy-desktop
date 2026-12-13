@@ -693,6 +693,13 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
+    // Clipboard text that cannot be a record is ignored by 粘贴 before it ends a 死活分析 session
+    // or asks about its unsaved 原题面: nothing would open.
+    if matches!(command, Command::PasteRecord { .. })
+        && !Workbench::is_record_text(&app.clipboard().read_text().unwrap_or_default())
+    {
+        return Ok(CommandReply { result: CommandResult::Unchanged, replaced: None, other_record: false });
+    }
     let mut record = Workbench::command_record(&command, document);
     let (before_gate, open, gate, exited_session) = {
         let mut wb = shared.workbench.lock().unwrap();

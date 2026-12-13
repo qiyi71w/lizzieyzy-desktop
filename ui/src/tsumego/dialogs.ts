@@ -4,6 +4,7 @@
 // these windows hold only their drafts.
 import { invoke } from "@tauri-apps/api/core";
 import { run, shownRecord, state } from "../app";
+import { gameTypeReason } from "../availability";
 import { errorText } from "../errorText";
 import { closeBox, formPanel, message } from "../dialogs";
 import { parseJavaInt } from "../display/dialogs";
@@ -154,8 +155,14 @@ function closeCaptureFrame(): void {
   frameHide = null;
 }
 
+/** The instructions window goes once the record shown cannot be captured for (a Gomoku record):
+ *  the entries that open it are greyed with the reason. */
+export function closeCaptureFrameIfUnavailable(): void {
+  if (captureWindow && gameTypeReason("menu.captureTsumeGo")) closeCaptureFrame();
+}
+
 /** 抓取前隐藏主窗口 as a capture would take it now, and as it is while the user has not chosen
- *  (one display: on; several: off). */
+ *  (one picture of the screen: on; one per display: off). */
 function hideMainWindow(): Promise<{ hide: boolean; by_default: boolean }> {
   return invoke("tsumego_capture_hide_main");
 }
