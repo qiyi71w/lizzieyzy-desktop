@@ -74,8 +74,9 @@ export type IndependentInput = { board: IndependentBoard; record: number | null 
   | { type: "press"; point: Point | null; button: number; detail: number; alt: boolean; sx: number; sy: number; onNames: boolean }
   | { type: "release"; point: Point | null; button: number }
   /** A region selection's press dragged (selectDragged) or released (`end`, selectReleased): the
-   *  points it covers; `click` is an Alt release where it was pressed (mouseClicked's 清除区域). */
-  | { type: "select"; range: { from: Point; to: Point } | null; end: boolean; click: boolean }
+   *  points it covers, and `point` the intersection under the pointer (局部研究's region runs to
+   *  it); `click` is an Alt release where it was pressed (mouseClicked's 清除区域). */
+  | { type: "select"; range: { from: Point; to: Point } | null; point: Point | null; end: boolean; click: boolean }
   | { type: "wheel"; down: boolean }
   | { type: "key"; kind: "keydown" | "keyup"; init: KeyInit }
   /** The window's close button (btnClose): the same as closing the window. */

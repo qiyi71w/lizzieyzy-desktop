@@ -126,6 +126,7 @@ impl Bench {
             Command::Match { op } => self.wb.engine_match(op).unwrap(),
             Command::HumanSl { op } => self.wb.human_sl(op).unwrap(),
             Command::Edit { op } => self.wb.edit(op).unwrap(),
+            Command::Tsumego { op } => self.wb.tsumego(op).unwrap(),
             Command::ToggleAnalysis => {
                 if self.wb.toggle_analysis().unwrap() { CommandResult::Done } else { CommandResult::Unchanged }
             }
@@ -490,9 +491,9 @@ fn a_game_requested_during_ai_coach_starts_after_its_exit_and_the_late_ai_move_l
     assert_eq!(b.wb.document().record.node(ROOT).children.len(), 1);
 }
 
-/// Human game → 死活题 during the game (refused like every other record edit) → 结束对局 →
-/// 死活题 on the finished game. The frame's komi reaches the engine the game gave back, after
-/// its restore; nothing of the frame happened while the game held the engine.
+/// Human game → 死活分析 during the game (refused like every other record edit) → 结束对局 →
+/// 死活分析 on the finished game. The frame's komi reaches the engine the game gave back, after
+/// its restore; nothing of the session happened while the game held the engine.
 #[test]
 fn tsumego_waits_for_the_game_and_its_komi_reaches_the_restored_engine() {
     let mut b = Bench::new();
@@ -502,20 +503,25 @@ fn tsumego_waits_for_the_game_and_its_komi_reaches_the_restored_engine() {
     b.serve(&|_, _| None);
     b.answer_held("genmove W", "Q16");
     b.serve(&|_, _| None);
-    let frame = Command::Edit { op: EditCommand::FrameTsumego { settings: Default::default() } };
-    let revision = b.wb.document().revision;
-    assert!(matches!(b.run(frame.clone()), CommandResult::Refused { .. }), "a game record is not framed");
-    assert_eq!(b.wb.document().revision, revision);
+    let enter = Command::Tsumego { op: TsumegoCommand::Enter };
+    let (document, revision) = (b.wb.document().id, b.wb.document().revision);
+    assert!(matches!(b.run(enter.clone()), CommandResult::Refused { .. }), "no 死活分析 on a game record");
+    assert_eq!((b.wb.document().id, b.wb.document().revision), (document, revision));
 
     assert_eq!(b.run(Command::Game { op: GameCommand::End }), CommandResult::Done);
     b.serve(&|_, c| (c == "name").then(|| "HOLD".into()));
-    assert!(matches!(b.run(frame.clone()), CommandResult::Refused { .. }), "not before the engine is given back");
+    assert!(matches!(b.run(enter.clone()), CommandResult::Refused { .. }), "not before the engine is given back");
     b.answer_held("name", "KataGo");
     b.serve(&|_, _| None);
     assert_eq!(b.game_phase(), None);
 
-    assert!(matches!(b.run(frame), CommandResult::TsumegoFramed { .. }));
-    let komi = b.wb.document().record.info.komi;
+    assert_eq!(
+        b.run(enter),
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
+    );
+    let applied = b.run(Command::Tsumego { op: TsumegoCommand::StartAnalysis });
+    let CommandResult::TsumegoFrameApplied { komi, .. } = applied else { panic!("{applied:?}") };
+    assert_eq!(b.wb.document().record.info.komi, komi);
     assert!(komi != 7.5, "the frame sets its own komi: {komi}");
     let sent = b.serve(&|_, _| None);
     assert!(

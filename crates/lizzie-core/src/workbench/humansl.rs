@@ -302,6 +302,9 @@ impl Workbench {
         stop_batch: bool,
         engine: Option<String>,
     ) -> Result<CommandResult, ApiError> {
+        if self.setup_mode() {
+            return Ok(refused("EngineManager.setupModeActive"));
+        }
         if self.game_active() || self.match_active() {
             return Ok(refused("LizzieFrame.engineGameStopFirstHint"));
         }
@@ -1605,7 +1608,8 @@ impl Workbench {
             | Command::Batch { .. }
             | Command::Tuning { .. }
             | Command::Game { .. }
-            | Command::Match { .. } => Some(refused("AnalysisSettings.reuseStatus.human_sl_game")),
+            | Command::Match { .. }
+            | Command::Tsumego { .. } => Some(refused("AnalysisSettings.reuseStatus.human_sl_game")),
             _ => None,
         }
     }

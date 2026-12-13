@@ -359,6 +359,7 @@ impl Workbench {
             | Command::Region { .. }
             | Command::Tracking { .. }
             | Command::Batch { .. }
+            | Command::Tsumego { .. }
             | Command::Tuning {
                 op: TuningCommand::StartBenchmark { .. },
             } => Some(refused("LizzieFrame.engineGameStopFirstHint")),

@@ -33,6 +33,7 @@ import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
 import { drawRateChange, ELLIPSIS, gamePanel, lead as leadOf, nameEnds, NAME_LIMIT, previousMove, type GamePanelFacts, type PanelFigure } from "./wording";
 import { drawRateName, drawRateText } from "../analysis/drawRate";
 import { RecentCache } from "./recentCache";
+import type { FrameGhost } from "../tsumego/model";
 
 const COLS = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
 const COLS_WITH_I = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -321,6 +322,8 @@ export interface BoardScene {
   review: "ranks" | "last" | null;
   /** AI 陪练's hint and 看 AI 推荐 marks (main board only; BoardRenderer.coachMarks). */
   coach: CoachMarks | null;
+  /** 死活分析's 围墙预览 over 原题面 in 编题态 (main board only). */
+  frame: FrameGhost | null;
 }
 
 /** What the main board drew, for the acceptance probe. */
@@ -374,6 +377,8 @@ export interface BoardReport {
   forbidden: Point[];
   /** The coach marks drawn: the hint's area and the marked point. */
   coach: CoachMarks | null;
+  /** The 围墙预览 drawn: its translucent stones and the ko threats marked among them. */
+  frame: { ghosts: number; koThreats: number } | null;
 }
 
 export const images: Record<string, HTMLImageElement> = {};
@@ -1407,6 +1412,29 @@ function drawPreviewStones(g: CanvasRenderingContext2D, preview: Preview, px: (p
   }
 }
 
+/** 死活分析's 围墙预览 in 编题态: the stones the frame would add on the points 原题面 leaves empty,
+ *  in the theme's stones at 40 % opacity, so 原题面 (drawn solid) stands out; each ko threat among
+ *  them carries a hollow square in the other colour, as a square mark does. */
+function drawFrameGhost(g: CanvasRenderingContext2D, ghost: FrameGhost, stones: (Stone | null)[], cols: number, px: (p: number) => number, py: (p: number) => number, r: number): BoardReport["frame"] {
+  g.save();
+  g.globalAlpha = 0.4;
+  let ghosts = 0;
+  ghost.stones.forEach((stone, p) => {
+    if (!stone || stones[p]) return;
+    drawStone(g, px(p), py(p), r, stone === "Black", p % cols, i(p / cols), false, false);
+    ghosts++;
+  });
+  g.globalAlpha = 0.85;
+  g.lineWidth = Math.max(1.5, r / 10);
+  for (const k of ghost.koThreats) {
+    const p = k.y * cols + k.x;
+    g.strokeStyle = ghost.stones[p] === "Black" ? "#fff" : "#000";
+    g.strokeRect(px(p) - r * 0.35, py(p) - r * 0.35, r * 0.7, r * 0.7);
+  }
+  g.restore();
+  return { ghosts, koThreats: ghost.koThreats.length };
+}
+
 /** drawFloatCapturedPoint (VariationPreviewGenerator.java:192-215, 287-313): on 棋盘同步工具's float
  *  board a stone the variation captures is covered by the board texture (radius stoneRadius + 1,
  *  the theme board tiled from the board's origin) and, unless it is the hovered point, crossed by
@@ -1997,6 +2025,7 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     forbidden: [],
     review: null,
     coach: null,
+    frame: null,
   };
   // drawWoodenBoard (BoardRenderer.java:3620-3651): a custom board image gets a (0,0,0,50) wash.
   Object.assign(surface, { x: ox, y: oy, size: geo.size, image: look.board, custom: look.customBoard });
@@ -2082,6 +2111,7 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     const highlight = look.highlight && !layers.float;
     for (const p of shadowed) drawStone(g, px(p), py(p), r, stones[p] === "Black", p % cols, i(p / cols), false, highlight);
   }
+  if (s.frame && layers.stones) report.frame = drawFrameGhost(g, s.frame, s.stones, cols, px, py, r);
   // 禁手点: a translucent square of the board's red on each, under the 落子矩形; not while a
   // variation shows other stones.
   if (s.forbidden.length && !preview) drawForbidden(g, s, X, Y, sq, report);

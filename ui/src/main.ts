@@ -38,7 +38,7 @@ import { startNoticesClosed } from "./startNotices";
 import "./quickLinks";
 import { boardUi, candidatesShownFor, onBoardUiChange } from "./display/state";
 import { markTreeTooWide, onTreeTooWideCleared, treeFit } from "./display/variationTree";
-import { onRegionUiChange, regionDrag, selectionClicked, selectionDragged, selectionReleased } from "./analysis/region";
+import { onRegionUiChange, regionDrag } from "./analysis/region";
 import { bindReplayHost, finishReplayBranch, replayLength, replaying, type ReplayTarget } from "./display/replay";
 import { autoplayReport, autoReplayLength, bindAutoplayHost, subAutoplayLength, subWheeled } from "./display/autoplay";
 import { bindClickReview, clickReviewReport, pointerAt, reviewScene } from "./display/clickReview";
@@ -80,7 +80,7 @@ import { ogsKifuReport, startOgsKifu } from "./ogskifu/commands";
 import { handleOnlineKey, onlineReport, startOnline } from "./online/commands";
 import { bindCommentEditor, commentEditing } from "./editing/comment";
 import { contextMenuItems, contextMenuOpen } from "./editing/contextMenu";
-import { bindBoardInput, handleEditKey, pressBoard, releaseBoard } from "./editing/input";
+import { bindBoardInput, dragSelection, endSelection, handleEditKey, pressBoard, releaseBoard } from "./editing/input";
 import { editing } from "./editing/state";
 import { appMenuKey } from "./appMenuKey";
 import { bindCaptureSurface, copyMainBoardPicture, copySubBoardPicture, saveMainBoardPicture, saveSubBoardPicture, saveWinratePicture } from "./recovery/capture";
@@ -89,6 +89,9 @@ import { clockText, handleGameKey } from "./game/commands";
 import { handleMatchKey } from "./match/commands";
 import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
+import { bindTsumegoBar, tsumegoBarReport, tsumegoPreviewShown } from "./tsumego/bar";
+import { calibrationReport } from "./tsumego/calibration/view";
+import { frameGhost } from "./tsumego/model";
 import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
 import { recoveryReport } from "./recovery/panel";
@@ -1329,6 +1332,7 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     review: null,
     // The coach marks go on the main board only (BoardRenderer: boardIndex 0).
     coach: null,
+    frame: null,
   };
 }
 
@@ -1504,7 +1508,8 @@ function render() {
   // Kata形势, policy or heat map for the game; the committed display settings stay as they are.
   const training = humanSlDisplay(v);
   const base = boardScene(v, hoverAllowed(v) ? hoveredCandidate : null, hoveredVariation(v)?.preview ?? null);
-  const scene = reviewScene(base) ?? { ...base, moveRect: moveRect(v, "main"), coach: humanSlGameActive(v) ? humanSlSession(v)!.feedback?.marks ?? null : null };
+  // 死活分析's 编题态 shows the frame it would build over 原题面 (围墙预览).
+  const scene = reviewScene(base) ?? { ...base, moveRect: moveRect(v, "main"), coach: humanSlGameActive(v) ? humanSlSession(v)!.feedback?.marks ?? null : null, frame: frameGhost(v.tsumego, tsumegoPreviewShown()) };
   const reviewSig = JSON.stringify(clickReviewReport());
   // 试下 changes which move numbers show without changing the position (tryPlay at the last move).
   const ui = `${boardUi.showBlack}:${boardUi.showWhite}:${boardUi.policy}:${v.game?.id ?? ""}:${v.game?.play_mode ?? ""}:${training ?? ""}:${v.editing.trying}`;
@@ -1514,7 +1519,8 @@ function render() {
   // The board draws nothing of the stage: only its size and appearance (and the mode) repaint it.
   // The names' win rates and 棋盘坐标 are part of what it shows.
   const namesSig = `${scene.names}:${scene.nameWinrates?.black ?? ""}:${scene.labels.scale}:${scene.labels.bold}`;
-  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}`)) {
+  const frameSig = scene.frame ? JSON.stringify(v.tsumego?.frame) : "";
+  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${frameSig}`)) {
     const g = prepare($("board"), P.board);
     const geo = mainGeom(v, P.board);
     boardReport = paintBoard(g, geo, P.board, scene);
@@ -1693,6 +1699,7 @@ function renderRawBoard(v: WorkbenchView, r: Rect, size: string, docSig: string,
     moveRect: null,
     // The coach marks belong to the main board only.
     coach: null,
+    frame: null,
   };
   if (changed("raw", `${size}:${r.x},${r.y},${r.w}:${docSig}:${analysisRevision}:${displaySig}:${layerSignature("raw", raw.ownership)}:${JSON.stringify(v.score)}:${raw.mark?.x},${raw.mark?.y}:${JSON.stringify(clickReviewReport())}`))
     rawReport = paintBoard(prepare($<HTMLCanvasElement>("board2"), r), mainGeom(v, r), r, raw);
@@ -1804,12 +1811,11 @@ function independentInput(input: IndependentInput): void {
       // The window reports every selection press; only one that started a selection moves it.
       if (!floatSelecting) break;
       if (!input.end) {
-        selectionDragged(input.range);
+        dragSelection(input.range, input.point);
         break;
       }
       floatSelecting = false;
-      selectionReleased(input.range);
-      if (input.click) selectionClicked();
+      endSelection(input.range, input.point, input.click);
       break;
     case "release":
       if (!v.score) releaseBoard(input.point, input.button);
@@ -1850,6 +1856,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
     moveRect: null,
     // The coach marks belong to the main board only (BoardRenderer: boardIndex 0).
     coach: null,
+    frame: null,
   };
   const previewSig = scene.preview ? `${scene.preview.order}:${scene.preview.length}:${scene.preview.pv.length}` : "";
   // The names' win rates are the node's reading, as on the main board (BoardRenderer.drawName);
@@ -2108,6 +2115,11 @@ function uiReport() {
     strength: strengthReport(),
     /** AI 陪练's coach section: its card on the workbench, 实战后复盘's note, the popover. */
     coach: coachReport(),
+    /** 死活分析's bar: its box, notes and controls (tab order, cut labels), or null when hidden. */
+    tsumego: tsumegoBarReport(),
+    /** A problem picture's calibration layer: its step, grid, stones read, magnifier, guide and
+     *  controls, and where the picture lies on the screen; null when none is open. */
+    calibration: calibrationReport(),
     /** AI 解说 (T26): whether its window is open and what it shows, settings dialog included. */
     commentary: commentaryReport(),
     /** 跑谱贡献 (T36): the KataGo分布式训练 window as drawn, or null when it is closed. */
@@ -2274,6 +2286,7 @@ async function boot() {
   bindPointer();
   bindPanels(schedule);
   bindEditLayout(schedule);
+  bindTsumegoBar(schedule);
   bindCommentEditor($("commentText"));
   bindCaptureSurface(() => panels && { panels, width: $("main").clientWidth, height: $("main").clientHeight, background: backgroundUrl }, render);
   await Promise.all([

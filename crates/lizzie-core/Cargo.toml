@@ -26,8 +26,11 @@ md-5 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 flate2 = "1"
 # Image export formats of Java's chooser (PNG, JPG, GIF, BMP) and Java BMP thumbnails; TIFF only
-# to convert a Java theme's picture (Java's ImageIO reads it) to PNG on import.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff"] }
+# to convert a Java theme's picture (Java's ImageIO reads it) to PNG on import. 死活分析 reads
+# imported problem pictures as PNG, JPEG, WebP or BMP; a PNG is first read row by row (with the
+# png crate `image` decodes with) to refuse a damaged one before its frame is allocated.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp"] }
+png = "0.18"
 base64 = "0.22"
 # Local wall-clock times of recovery slots (Java `yyyy-MM-dd HH:mm:ss`).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

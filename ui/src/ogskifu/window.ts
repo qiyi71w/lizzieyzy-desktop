@@ -10,7 +10,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { dispatch, isApiError } from "../contract/client";
+import { isApiError } from "../contract/client";
+import { dispatchLeavingTsumego } from "../tsumego/exitGuard";
+import { tsumegoExitIo } from "../tsumego/confirm";
 import { errorText } from "../errorText";
 import type { Command, KifuAfterGet, KifuPage, Language, OgsKifuCommand, OgsKifuRow, OgsKifuStatus } from "../contract/generated";
 import { language, product, setLanguage, t } from "../i18n";
@@ -196,7 +198,8 @@ export function mountOgsKifu(host: PageHost): OnlinePage {
   async function command(op: OgsKifuCommand): Promise<void> {
     const cmd: Command = { type: "OgsKifu", op };
     try {
-      await dispatch(cmd, null);
+      // Opening a game ends a 死活分析 session; unsaved 原题面 asks first.
+      await dispatchLeavingTsumego(cmd, null, tsumegoExitIo);
     } catch (e) {
       if (isApiError(e)) setText(status, errorText(e));
     }

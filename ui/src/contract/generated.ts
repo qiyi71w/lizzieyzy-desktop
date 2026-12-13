@@ -198,9 +198,13 @@ copy_quick_link_credentials: boolean, replace: boolean, recovery: RecoveryImport
  * engines use from the Java folders into this product first (the preview's
  * `engine_copy_bytes`), with progress in [`JavaImportView::copy`].
  */
-copy_engines: boolean, } | { "type": "CancelJavaImportCopy" } | { "type": "Resource", op: ResourceCommand, } | { "type": "Tuning", op: TuningCommand, } | { "type": "Edit", op: EditCommand, } | { "type": "SetEditSettings", settings: EditSettings, } | { "type": "ClickReview", point: Point, } | { "type": "SetDisplaySettings", settings: DisplaySettings, } | { "type": "TogglePanel", panel: WorkbenchPanel, } | { "type": "SetPanelSettings", settings: PanelSettings, } | { "type": "SetLayoutPanels", panels: LayoutPanels, } | { "type": "SetBigWinrate", style: BigWinrateStyle, on_top: boolean, } | { "type": "SetPanelSizes", sizes: PanelSizes, } | { "type": "NudgeBoardPosition", delta: number, } | { "type": "RestoreDefaultPanelSizes" } | { "type": "SetPanelArrangement", arrangement: PanelArrangement | null, } | { "type": "SetBottomToolbar", mode: BottomToolbar, } | { "type": "ToggleRawNet" } | { "type": "StopRawNet" } | { "type": "SetKataEstimate", mode: KataEstimateMode, } | { "type": "ToggleKataEstimate" } | { "type": "Score", op: ScoreCommand, } | { "type": "SetAutoQuickAnalyze", enabled: boolean, } | { "type": "SetLoadSgfLast", enabled: boolean, } | { "type": "SaveAnalysisEngineSettings", settings: AnalysisEngineSettings, shown_command: string, edited: boolean, } | { "type": "GenerateAnalysisCommand", engine: string | null, } | { "type": "SetQuickModelEnabled", enabled: boolean, } | { "type": "SetProblemList", settings: ProblemListSettings, } | { "type": "JumpToProblemMove", node: number, } | { "type": "StartFlashAnalysis", target: FlashTarget, } | { "type": "CancelFlashAnalysis" } | { "type": "RedoFlashAnalysis" } | { "type": "Region", op: RegionCommand, } | { "type": "SetRegionSettings", settings: RegionSettings, } | { "type": "Tracking", op: TrackingCommand, } | { "type": "SetTrackingSettings", settings: TrackingSettings, } | { "type": "StartAutoAnalysis", settings: AutoAnalysisSettings, } | { "type": "StopAutoAnalysis" } | { "type": "AnswerAutoAnalysisDiff", accept: boolean, } | { "type": "SaveAutoAnalysisSettings", settings: AutoAnalysisSettings, } | { "type": "DismissAutoAnalysisTip", never_again: boolean, } | { "type": "StartWholeGameAnalysis", visits: number, } | { "type": "PauseWholeGameAnalysis" } | { "type": "ResumeWholeGameAnalysis" } | { "type": "StopWholeGameAnalysis" } | { "type": "EstimateWholeGameAnalysis", visits: number, } | { "type": "Hawkeye", op: HawkeyeCommand, } | { "type": "SetHawkeyeSettings", settings: HawkeyeSettings, } | { "type": "ExportTable", rows: Array<Array<string>>, } | { "type": "Batch", op: BatchCommand, } | { "type": "Game", op: GameCommand, } | { "type": "Match", op: MatchCommand, } | { "type": "OpeningLibrary", op: OpeningLibraryCommand, } | { "type": "InspectMatchRules" } | { "type": "HumanSl", op: HumanSlCommand, } | { "type": "SetCaptureSettings", settings: CaptureSettings, } | { "type": "SetTsumegoButtonShown", shown: boolean, } | { "type": "SetTopToolbarSettings", settings: TopToolbarSettings, } | { "type": "SetBottomButtons", settings: BottomButtonSettings, };
+copy_engines: boolean, } | { "type": "CancelJavaImportCopy" } | { "type": "Resource", op: ResourceCommand, } | { "type": "Tuning", op: TuningCommand, } | { "type": "Edit", op: EditCommand, } | { "type": "SetEditSettings", settings: EditSettings, } | { "type": "ClickReview", point: Point, } | { "type": "SetDisplaySettings", settings: DisplaySettings, } | { "type": "TogglePanel", panel: WorkbenchPanel, } | { "type": "SetPanelSettings", settings: PanelSettings, } | { "type": "SetLayoutPanels", panels: LayoutPanels, } | { "type": "SetBigWinrate", style: BigWinrateStyle, on_top: boolean, } | { "type": "SetPanelSizes", sizes: PanelSizes, } | { "type": "NudgeBoardPosition", delta: number, } | { "type": "RestoreDefaultPanelSizes" } | { "type": "SetPanelArrangement", arrangement: PanelArrangement | null, } | { "type": "SetBottomToolbar", mode: BottomToolbar, } | { "type": "ToggleRawNet" } | { "type": "StopRawNet" } | { "type": "SetKataEstimate", mode: KataEstimateMode, } | { "type": "ToggleKataEstimate" } | { "type": "Score", op: ScoreCommand, } | { "type": "SetAutoQuickAnalyze", enabled: boolean, } | { "type": "SetLoadSgfLast", enabled: boolean, } | { "type": "SaveAnalysisEngineSettings", settings: AnalysisEngineSettings, shown_command: string, edited: boolean, } | { "type": "GenerateAnalysisCommand", engine: string | null, } | { "type": "SetQuickModelEnabled", enabled: boolean, } | { "type": "SetProblemList", settings: ProblemListSettings, } | { "type": "JumpToProblemMove", node: number, } | { "type": "StartFlashAnalysis", target: FlashTarget, } | { "type": "CancelFlashAnalysis" } | { "type": "RedoFlashAnalysis" } | { "type": "Region", op: RegionCommand, } | { "type": "SetRegionSettings", settings: RegionSettings, } | { "type": "Tracking", op: TrackingCommand, } | { "type": "SetTrackingSettings", settings: TrackingSettings, } | { "type": "StartAutoAnalysis", settings: AutoAnalysisSettings, } | { "type": "StopAutoAnalysis" } | { "type": "AnswerAutoAnalysisDiff", accept: boolean, } | { "type": "SaveAutoAnalysisSettings", settings: AutoAnalysisSettings, } | { "type": "DismissAutoAnalysisTip", never_again: boolean, } | { "type": "StartWholeGameAnalysis", visits: number, } | { "type": "PauseWholeGameAnalysis" } | { "type": "ResumeWholeGameAnalysis" } | { "type": "StopWholeGameAnalysis" } | { "type": "EstimateWholeGameAnalysis", visits: number, } | { "type": "Hawkeye", op: HawkeyeCommand, } | { "type": "SetHawkeyeSettings", settings: HawkeyeSettings, } | { "type": "ExportTable", rows: Array<Array<string>>, } | { "type": "Batch", op: BatchCommand, } | { "type": "Game", op: GameCommand, } | { "type": "Match", op: MatchCommand, } | { "type": "OpeningLibrary", op: OpeningLibraryCommand, } | { "type": "InspectMatchRules" } | { "type": "HumanSl", op: HumanSlCommand, } | { "type": "Tsumego", op: TsumegoCommand, } | { "type": "SetCaptureSettings", settings: CaptureSettings, } | { "type": "SetCaptureHideMainWindow", hide: boolean | null, } | { "type": "SetTsumegoButtonShown", shown: boolean, } | { "type": "SetTopToolbarSettings", settings: TopToolbarSettings, } | { "type": "SetBottomButtons", settings: BottomButtonSettings, };
 
-export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: CloudReply, } | { "type": "CloudError", failure: CloudFailure, } | { "type": "CloudUrl", url: string, } | { "type": "CloudSwitch", profile: string, after: number, } | { "type": "ParametersRevised", after: number, } | { "type": "RulesApplied", after: number, instance: number, } | { "type": "Strength", report: StrengthReport, context: StrengthContext, phases: StrengthPhases, } | { "type": "StrengthPhases", phases: StrengthPhases, } | { "type": "CommentaryModels", models: Array<string>, } | { "type": "SshPassword", state: SshPasswordState, } | { "type": "ContributionPassword", state: SshPasswordState, } | { "type": "ContributionSavedEngines", candidates: Array<SavedEngineCandidate>, } | { "type": "OpeningLibraryNeedsRule" } | { "type": "OpeningLibraryRejected", problem: OpeningProblem, } | { "type": "ContributionQualification", qualification: ContributionQualification, } | { "type": "StrengthImportFailed", detail: string, } | { "type": "WholeGameEstimate", millis: number | null, } | { "type": "Unchanged" } | { "type": "OpenStarted", ticket: number, } | { "type": "NeedsConfirmation" } | { "type": "NeedsEditConfirmation", target: EditTarget, } | { "type": "NeedsBatchStop" } | { "type": "Exported", path: string, } | { "type": "ExportFailed", path: string, detail: string, } | { "type": "Refused", message_key: string, } | { "type": "SaveStarted", ticket: number, } | { "type": "SearchThreads", ticket: number, } | { "type": "NeedsReplaceConfirmation", document: number, file_name: string, } | { "type": "NeedsOverwriteConfirmation", path: string, } | { "type": "NeedsExportOverwriteConfirmation", kind: ExportKind, path: string, } | { "type": "NeedsImageOverwriteConfirmation", path: string, } | { "type": "FolderChosen", path: string, } | { "type": "FileChosen", path: string, } | { "type": "QuickLinkProgramChosen", program: QuickLinkProgram, } | { "type": "JavaImportPreview", preview: ImportPreviewView, } | { "type": "JavaImportFailed", failure: ImportFailure, } | { "type": "JavaImported", report: ImportReportView, } | { "type": "Resource", result: ResourceResult, } | { "type": "Tuning", result: TuningResult, } | { "type": "AnalysisCommand", command: string, generated_config: string | null, unchecked_config: string | null, } | { "type": "TsumegoFramed", no_room: Array<Stone>, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, };
+export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: CloudReply, } | { "type": "CloudError", failure: CloudFailure, } | { "type": "CloudUrl", url: string, } | { "type": "CloudSwitch", profile: string, after: number, } | { "type": "ParametersRevised", after: number, } | { "type": "RulesApplied", after: number, instance: number, } | { "type": "Strength", report: StrengthReport, context: StrengthContext, phases: StrengthPhases, } | { "type": "StrengthPhases", phases: StrengthPhases, } | { "type": "CommentaryModels", models: Array<string>, } | { "type": "SshPassword", state: SshPasswordState, } | { "type": "ContributionPassword", state: SshPasswordState, } | { "type": "ContributionSavedEngines", candidates: Array<SavedEngineCandidate>, } | { "type": "OpeningLibraryNeedsRule" } | { "type": "OpeningLibraryRejected", problem: OpeningProblem, } | { "type": "ContributionQualification", qualification: ContributionQualification, } | { "type": "StrengthImportFailed", detail: string, } | { "type": "WholeGameEstimate", millis: number | null, } | { "type": "Unchanged" } | { "type": "OpenStarted", ticket: number, } | { "type": "NeedsConfirmation" } | { "type": "NeedsEditConfirmation", target: EditTarget, } | { "type": "NeedsBatchStop" } | { "type": "Exported", path: string, } | { "type": "ExportFailed", path: string, detail: string, } | { "type": "Refused", message_key: string, } | { "type": "SaveStarted", ticket: number, } | { "type": "SearchThreads", ticket: number, } | { "type": "NeedsReplaceConfirmation", document: number, file_name: string, } | { "type": "NeedsOverwriteConfirmation", path: string, } | { "type": "NeedsExportOverwriteConfirmation", kind: ExportKind, path: string, } | { "type": "NeedsImageOverwriteConfirmation", path: string, } | { "type": "FolderChosen", path: string, } | { "type": "FileChosen", path: string, } | { "type": "QuickLinkProgramChosen", program: QuickLinkProgram, } | { "type": "JavaImportPreview", preview: ImportPreviewView, } | { "type": "JavaImportFailed", failure: ImportFailure, } | { "type": "JavaImported", report: ImportReportView, } | { "type": "Resource", result: ResourceResult, } | { "type": "Tuning", result: TuningResult, } | { "type": "AnalysisCommand", command: string, generated_config: string | null, unchecked_config: string | null, } | { "type": "TsumegoNotFramed", reason: TsumegoFrameFailure, } | { "type": "TsumegoEntered", outcome: TsumegoEnterOutcome, } | { "type": "TsumegoFrameApplied", attacker: Stone, komi: number, no_room: Array<Stone>, 
+/**
+ * True when rebuilding the frame in 分析态 reset previously played trial variations.
+ */
+variations_reset: boolean, } | { "type": "TsumegoNeedsDiscardConfirmation", problem: TsumegoProblemTag, } | { "type": "NeedsTsumegoProblemOverwriteConfirmation", path: string, } | { "type": "TsumegoStudyNeedsRegion" } | { "type": "TsumegoStudyRestarted", variations_reset: boolean, } | { "type": "TsumegoKomiBalanced", komi: number, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, };
 
 export type CommandReply = { result: CommandResult, 
 /**
@@ -1118,6 +1122,10 @@ contribution: ContributionView | null,
  */
 contribution_notices: Array<ContributionNotice>, human_sl_continuation: HumanSlContinuation | null, 
 /**
+ * Active 死活分析 reversible session projection (`None` outside 死活分析).
+ */
+tsumego: TsumegoSessionView | null, 
+/**
  * 读秒 countdown voices to play (`sound/<n>.wav`), once each.
  */
 byoyomi_voices: Array<number>, 
@@ -1500,7 +1508,7 @@ export type PaymentOrder = { id: string, amountFen: number, productName: string,
 
 export type PaymentVerification = { settled: boolean, remainingBalanceChanged: boolean, cashCreditFound: boolean, membershipAdvanced: boolean, };
 
-export type EditCommand = { "op": "Play", point: Point, color: Stone | null, } | { "op": "Pass" } | { "op": "Insert", point: Point, color: Stone, } | { "op": "EditStone", point: Point, change: StoneChange, } | { "op": "DeleteMove", confirmed: EditTarget | null, } | { "op": "DeleteMoveNoHint" } | { "op": "DeleteBranch", confirmed: EditTarget | null, } | { "op": "MoveBranch", up: boolean, } | { "op": "SetAsMain" } | { "op": "UndoEdit" } | { "op": "RedoEdit" } | { "op": "ClearEditCache" } | { "op": "ChangeTurn" } | { "op": "PlayBestMove" } | { "op": "PlayVariation", moves: Array<Point | null>, } | { "op": "AddVariationAsBranch", moves: Array<Point | null>, } | { "op": "ContinueLadder" } | { "op": "FindMove", point: Point, any_branch: boolean, } | { "op": "SetComment", node: number, comment: string, } | { "op": "ToggleMark", point: Point, tool: MarkTool, } | { "op": "ClearMarks" } | { "op": "SetGameInfo", black: string, white: string, komi: number | null, } | { "op": "NewBoard", confirmed: EditTarget | null, } | { "op": "ClearBoard" } | { "op": "SetBoardSize", width: number, height: number, } | { "op": "NewRecord", game_type: GameType, gomoku_rule: GomokuRule, size: BoardSize | null, confirmed: EditTarget | null, } | { "op": "SetGameType", game_type: GameType, } | { "op": "ApplyGomokuRules", document: number, rule: GomokuRule, draw_bias: number, } | { "op": "Transform", transform: Transform, } | { "op": "SetSetupMode", enabled: boolean, confirmed: EditTarget | null, } | { "op": "SetupStone", point: Point, stone: Stone | null, } | { "op": "SetupClearAll" } | { "op": "SetupSideToPlay", color: Stone, } | { "op": "ConvertToStartingPosition", confirmed: EditTarget | null, } | { "op": "TryPlay" } | { "op": "FrameTsumego", settings: TsumegoFrameSettings, } | { "op": "LoadCapturedProblem", problem: CapturedProblem, };
+export type EditCommand = { "op": "Play", point: Point, color: Stone | null, } | { "op": "Pass" } | { "op": "Insert", point: Point, color: Stone, } | { "op": "EditStone", point: Point, change: StoneChange, } | { "op": "DeleteMove", confirmed: EditTarget | null, } | { "op": "DeleteMoveNoHint" } | { "op": "DeleteBranch", confirmed: EditTarget | null, } | { "op": "MoveBranch", up: boolean, } | { "op": "SetAsMain" } | { "op": "UndoEdit" } | { "op": "RedoEdit" } | { "op": "ClearEditCache" } | { "op": "ChangeTurn" } | { "op": "PlayBestMove" } | { "op": "PlayVariation", moves: Array<Point | null>, } | { "op": "AddVariationAsBranch", moves: Array<Point | null>, } | { "op": "ContinueLadder" } | { "op": "FindMove", point: Point, any_branch: boolean, } | { "op": "SetComment", node: number, comment: string, } | { "op": "ToggleMark", point: Point, tool: MarkTool, } | { "op": "ClearMarks" } | { "op": "SetGameInfo", black: string, white: string, komi: number | null, } | { "op": "NewBoard", confirmed: EditTarget | null, } | { "op": "ClearBoard" } | { "op": "SetBoardSize", width: number, height: number, } | { "op": "NewRecord", game_type: GameType, gomoku_rule: GomokuRule, size: BoardSize | null, confirmed: EditTarget | null, } | { "op": "SetGameType", game_type: GameType, } | { "op": "ApplyGomokuRules", document: number, rule: GomokuRule, draw_bias: number, } | { "op": "Transform", transform: Transform, } | { "op": "SetSetupMode", enabled: boolean, confirmed: EditTarget | null, } | { "op": "SetupStone", point: Point, stone: Stone | null, } | { "op": "SetupClearAll" } | { "op": "SetupSideToPlay", color: Stone, } | { "op": "ConvertToStartingPosition", confirmed: EditTarget | null, } | { "op": "TryPlay" };
 
 export type EditTarget = { document: number, revision: number, node: number, };
 
@@ -4372,13 +4380,22 @@ capture: CaptureSettings,
 /**
  * 自定义工具栏 > 死活: the 死活 button on the top toolbar (`show-tsume-go-menu`, on).
  */
-showButton: boolean, };
+showButton: boolean, 
+/**
+ * 抓取前隐藏主窗口: `None` until the user chooses, then the choice
+ * ([`TsumegoSettings::hides_main_window`]).
+ */
+hideMainWindow: boolean | null, };
 
 export type TsumegoFrameSettings = { toPlay: TsumegoToPlay, attacker: TsumegoAttacker, koThreat: TsumegoKoThreat, 
 /**
- * 墙面间距; a confirmed value that is not above 0 keeps the previous one.
+ * 墙面间距: empty lines between the problem stones and the enclosing wall (`>= 1`).
  */
-wallDistance: number, };
+wallDistance: number, 
+/**
+ * Restrict KataGo search to the problem interior and placed ko-threat points (`allow`).
+ */
+allowBoxOnly: boolean, };
 
 export type CaptureSettings = { 
 /**
@@ -4386,7 +4403,7 @@ export type CaptureSettings = {
  */
 blackOffset: number, 
 /**
- * 黑最低占比: percent of black pixels that makes a black stone.
+ * 黑最低占比: percent of black pixels around a point that makes a black stone.
  */
 blackPercent: number, 
 /**
@@ -4400,13 +4417,108 @@ whitePercent: number,
 /**
  * 最大灰度偏色: channels of a counted pixel differ by less than this.
  */
-grayOffset: number, };
+grayOffset: number, 
+/**
+ * 识别灵敏度: 0 (a stone must differ strongly from the board) to 100 (slightly).
+ */
+sensitivity: number, };
 
 export type TsumegoToPlay = "Keep" | "Black" | "White";
 
 export type TsumegoAttacker = "Auto" | "Black" | "White";
 
 export type TsumegoKoThreat = "Both" | "Attacker" | "Defender" | "None";
+
+export type TsumegoFrameFailure = { "type": "EmptyBoard" } | { "type": "AllEdgesTouched" } | { "type": "InvalidWallDistance", min: number, max: number, };
+
+export type TsumegoMode = "Frame" | "LocalStudy";
+
+export type TsumegoPhase = "Editing" | "Analyzing";
+
+export type TsumegoAnchor = "TopLeft" | "TopRight" | "BottomLeft" | "BottomRight" | "Center";
+
+export type TsumegoCommand = { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "StartAnalysis" } | { "op": "SwitchToEditing" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
+
+export type TsumegoEnterOutcome = { "kind": "EditingEmpty" } | { "kind": "EditingLocal" } | { "kind": "LocalStudy" } | { "kind": "BoardTooSmall", min: number, max: number, };
+
+export type TsumegoPreviewView = { "status": "Ready", 
+/**
+ * Row-major translucent ghost stones added by the frame (wall, territory, ko threats);
+ * `None` on original problem intersections and empty points.
+ */
+ghost_stones: Array<Stone | null>, 
+/**
+ * Actual attacker colour resolved for this preview.
+ */
+attacker: Stone, 
+/**
+ * Effective side to play after applying `frame.to_play`.
+ */
+to_play: Stone, 
+/**
+ * Computed 围墙贴目 (frame komi).
+ */
+komi: number, 
+/**
+ * Requested ko-threat sides with no legal placement, attacker first.
+ */
+no_room: Array<Stone>, 
+/**
+ * Problem interior intersections strictly inside the enclosing wall.
+ */
+problem_points: Array<Point>, 
+/**
+ * Placed ko-threat intersections.
+ */
+ko_threat_points: Array<Point>, } | { "status": "EmptyBoard" } | { "status": "AllEdgesTouched", attacker: Stone, } | { "status": "InvalidWallDistance", min: number, max: number, };
+
+export type TsumegoAppliedFrameView = { attacker: Stone, to_play: Stone, komi: number, no_room: Array<Stone>, allow_box_only: boolean, problem_points: Array<Point>, ko_threat_points: Array<Point>, };
+
+export type TsumegoSessionView = { mode: TsumegoMode, phase: TsumegoPhase, board_size: BoardSize, problem_to_play: Stone, problem_stone_count: number, problem_dirty: boolean, frame: TsumegoFrameSettings, wall_distance_min: number, wall_distance_max: number, preview: TsumegoPreviewView | null, applied: TsumegoAppliedFrameView | null, has_variations: boolean, origin_komi: number, 
+/**
+ * 局部研究 as it stands (in [`TsumegoMode::LocalStudy`]).
+ */
+study: TsumegoStudyView | null, 
+/**
+ * In 死活围墙: a 局部研究 is kept to come back to (the session left it for 死活围墙).
+ */
+study_kept: boolean, };
+
+export type TsumegoProblemTag = { session: number, revision: number, };
+
+export type TsumegoStudyRegion = { from: Point, to: Point, };
+
+export type TsumegoBalanceUnavailable = "NoEngine" | "NotKataGo";
+
+export type TsumegoStudyView = { 
+/**
+ * The chosen regions in the order they were added (撤回上一块区域 takes the last).
+ */
+regions: Array<TsumegoStudyRegion>, 
+/**
+ * How many moves the regions bind.
+ */
+depth: number, 
+/**
+ * The side to play at the study's start; `origin_to_play` is the record's.
+ */
+to_play: Stone, origin_to_play: Stone, 
+/**
+ * The komi the engine analyses with; the record keeps `origin_komi`.
+ */
+komi: number, 
+/**
+ * A 平衡贴目 (or a typed komi) is locked in place of the game komi.
+ */
+komi_locked: boolean, 
+/**
+ * 平衡贴目 waits for the first lead of the current position.
+ */
+balancing: boolean, 
+/**
+ * Why 平衡贴目 is greyed; `None` while the foreground engine is KataGo.
+ */
+balance_unavailable: TsumegoBalanceUnavailable | null, };
 
 export type CapturedProblem = { 
 /**
@@ -4415,19 +4527,21 @@ export type CapturedProblem = {
  */
 direction: number, width: number, height: number, stones: Array<number>, };
 
-export type CapturePreview = { x_min: number, y_min: number, width: number, height: number, 
+export type CalibrationGrid = { left: number, top: number, cell_width: number, cell_height: number, 
 /**
- * The fitted spacing of the squares.
+ * Lines across (intersections in a row).
  */
-cell_width: number, cell_height: number, 
+columns: number, 
 /**
- * Squares across and down (`cols`, `rows`); the board has one more line each way.
+ * Lines down.
  */
-columns: number, rows: number, 
-/**
- * Row-major over `(columns + 1) * (rows + 1)` intersections: 0 empty, 1 black, 2 white.
- */
-stones: Array<number>, };
+rows: number, };
+
+export type DetectedGrid = { grid: CalibrationGrid, direction: number, };
+
+export type ImageRejection = { "kind": "Empty" } | { "kind": "Unsupported" } | { "kind": "TooLarge", max_mib: number, } | { "kind": "TooManyPixels", width: number, height: number, max_side: number, max_megapixels: number, } | { "kind": "Corrupt" };
+
+export type PictureLoad = { "type": "Loaded", width: number, height: number, detected: DetectedGrid | null, } | { "type": "Rejected", reason: ImageRejection, } | { "type": "Cancelled" };
 
 export type SshSettings = { host: string, 
 /**
@@ -5708,10 +5822,13 @@ export const RULE_SETS: ReadonlyArray<{ readonly id: string; readonly labelKey: 
 export const MATCH_RULE_OPTIONS: ReadonlyArray<{ readonly id: string; readonly rules: string; readonly labelKey: string; readonly komi: number | null }> = [{"id":"CHINESE_2027","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027","rules":"chinese"},{"id":"CHINESE_2027_DRAW_TO_FIRST_PASS","komi":7.0,"labelKey":"RulesQuickMenu.chinese2027DrawToFirstPass","rules":"{\"ko\":\"SIMPLE\",\"scoring\":\"AREA\",\"tax\":\"NONE\",\"suicide\":false,\"hasButton\":true,\"whiteHandicapBonus\":\"N\",\"friendlyPassOk\":true}"},{"id":"CHINESE","komi":7.5,"labelKey":"RulesQuickMenu.chinese","rules":"chinese"},{"id":"CHINESE_ANCIENT","komi":7.5,"labelKey":"LizzieFrame.currentRules.chn-ancient","rules":"stone-scoring"},{"id":"JAPANESE_KOREAN","komi":6.5,"labelKey":"MatchRules.option.japaneseKorean","rules":"japanese"},{"id":"AGA_BGA","komi":null,"labelKey":"MatchRules.option.agaBga","rules":"aga"},{"id":"NEW_ZEALAND","komi":null,"labelKey":"MatchRules.option.newZealand","rules":"new-zealand"},{"id":"TROMP_TAYLOR","komi":7.5,"labelKey":"MatchRules.option.trompTaylor","rules":"tromp-taylor"},{"id":"GOE","komi":7.5,"labelKey":"LizzieFrame.currentRules.goe","rules":"goe"}];
 
 /** 功能可用性表: each feature's function ids and the 棋类 it is unavailable on, with the reason (a product message key). */
-export const FEATURE_AVAILABILITY: ReadonlyArray<{ readonly feature: string; readonly functions: ReadonlyArray<string>; readonly unavailable: Readonly<Partial<Record<GameType, string>>> }> = [{"feature":"AiCoach","functions":["game.ai-coach","menu.newHumanSlGame","humansl.training-mode"],"unavailable":{"Gomoku":"gomokuUnavailableAiCoach"}},{"feature":"AiCommentary","functions":["analysis.commentary"],"unavailable":{"Gomoku":"gomokuUnavailableCommentary"}},{"feature":"OnlineKifu","functions":["toolbar.online-kifu","menu.foxKifu","fox.after-get","menu.tencentKifu","tencent.after-get","menu.ogsKifu","ogs.after-get","menu.yikeLive","menu.yikeLiveWeb","menu.yikeRoom"],"unavailable":{"Gomoku":"gomokuUnavailableOnline"}},{"feature":"FoxAi","functions":["Fox.title"],"unavailable":{"Gomoku":"gomokuUnavailableFoxAi"}},{"feature":"StrengthEstimate","functions":["menu.playerStrengthEstimate","strength.phase-bounds"],"unavailable":{"Gomoku":"gomokuUnavailableStrength"}},{"feature":"Tsumego","functions":["game.tsumego","menu.captureTsumeGo"],"unavailable":{"Gomoku":"gomokuUnavailableTsumego"}},{"feature":"KataEstimate","functions":["menu.kataEstimate","kataEstimate.Close","kataEstimate.Hide","kataEstimate.Main","kataEstimate.Sub","kataEstimate.Both","menu.kataEstimateSaveState","menu.kataEstimateByTransparentSmall","kataEstimate.Transparent","kataEstimate.TransparentNotOnLive","kataEstimate.BigBelow","kataEstimate.BySize","menu.kataEstimateInPureNet","pureEstimate.Small","pureEstimate.Transparent","pureEstimate.TransparentNotOnLive","pureEstimate.BigBelow","pureEstimate.BySize","menu.useMovesOwnership","menu.useKataEstimateShortcut"],"unavailable":{"Gomoku":"gomokuUnavailableEstimate"}},{"feature":"FinalScore","functions":["menu.scoreGame"],"unavailable":{"Gomoku":"gomokuUnavailableScore"}},{"feature":"Hawkeye","functions":["analysis.bad-moves"],"unavailable":{"Gomoku":"gomokuUnavailableHawkeye"}},{"feature":"Contribution","functions":["Menu.contributeMenu","menu.kataGoDistributedTraining","menu.kataGoTrainingSettings","menu.kataGoOfficialWebsite"],"unavailable":{"Gomoku":"gomokuUnavailableContribution"}},{"feature":"Ladder","functions":["menu.continueLadder"],"unavailable":{"Gomoku":"gomokuUnavailableLadder"}}];
+export const FEATURE_AVAILABILITY: ReadonlyArray<{ readonly feature: string; readonly functions: ReadonlyArray<string>; readonly unavailable: Readonly<Partial<Record<GameType, string>>> }> = [{"feature":"AiCoach","functions":["game.ai-coach","menu.newHumanSlGame","humansl.training-mode"],"unavailable":{"Gomoku":"gomokuUnavailableAiCoach"}},{"feature":"AiCommentary","functions":["analysis.commentary"],"unavailable":{"Gomoku":"gomokuUnavailableCommentary"}},{"feature":"OnlineKifu","functions":["toolbar.online-kifu","menu.foxKifu","fox.after-get","menu.tencentKifu","tencent.after-get","menu.ogsKifu","ogs.after-get","menu.yikeLive","menu.yikeLiveWeb","menu.yikeRoom"],"unavailable":{"Gomoku":"gomokuUnavailableOnline"}},{"feature":"FoxAi","functions":["Fox.title"],"unavailable":{"Gomoku":"gomokuUnavailableFoxAi"}},{"feature":"StrengthEstimate","functions":["menu.playerStrengthEstimate","strength.phase-bounds"],"unavailable":{"Gomoku":"gomokuUnavailableStrength"}},{"feature":"Tsumego","functions":["game.tsumego","game.local-study","menu.captureTsumeGo","menu.pasteTsumegoImage","menu.openTsumegoImage"],"unavailable":{"Gomoku":"gomokuUnavailableTsumego"}},{"feature":"KataEstimate","functions":["menu.kataEstimate","kataEstimate.Close","kataEstimate.Hide","kataEstimate.Main","kataEstimate.Sub","kataEstimate.Both","menu.kataEstimateSaveState","menu.kataEstimateByTransparentSmall","kataEstimate.Transparent","kataEstimate.TransparentNotOnLive","kataEstimate.BigBelow","kataEstimate.BySize","menu.kataEstimateInPureNet","pureEstimate.Small","pureEstimate.Transparent","pureEstimate.TransparentNotOnLive","pureEstimate.BigBelow","pureEstimate.BySize","menu.useMovesOwnership","menu.useKataEstimateShortcut"],"unavailable":{"Gomoku":"gomokuUnavailableEstimate"}},{"feature":"FinalScore","functions":["menu.scoreGame"],"unavailable":{"Gomoku":"gomokuUnavailableScore"}},{"feature":"Hawkeye","functions":["analysis.bad-moves"],"unavailable":{"Gomoku":"gomokuUnavailableHawkeye"}},{"feature":"Contribution","functions":["Menu.contributeMenu","menu.kataGoDistributedTraining","menu.kataGoTrainingSettings","menu.kataGoOfficialWebsite"],"unavailable":{"Gomoku":"gomokuUnavailableContribution"}},{"feature":"Ladder","functions":["menu.continueLadder"],"unavailable":{"Gomoku":"gomokuUnavailableLadder"}}];
 
 /** The 智子 weights known by name: the 引擎类别, the one 五子棋规则 (or any) and the square board sizes (inclusive lines, or any) each is for. */
 export const ZHIZI_WEIGHT_SCOPES: ReadonlyArray<{ readonly name: string; readonly category: EngineCategory; readonly rule: GomokuRule | null; readonly lines: readonly [number, number] | null }> = [{"category":"Gomoku","lines":[15,15],"name":"renju","rule":"Renju"},{"category":"Gomoku","lines":[15,15],"name":"freestyle","rule":"Freestyle"},{"category":"Gomoku","lines":[15,15],"name":"standard","rule":"Standard"},{"category":"Gomoku","lines":[16,20],"name":"bigboard","rule":null},{"category":"Caro","lines":[15,20],"name":"caro","rule":null},{"category":"Go","lines":null,"name":"20b","rule":null},{"category":"Go","lines":null,"name":"10b384t","rule":null},{"category":"Go","lines":null,"name":"10b512t","rule":null},{"category":"Go","lines":null,"name":"11b768t","rule":null},{"category":"Go","lines":null,"name":"18bnbt","rule":null},{"category":"Go","lines":null,"name":"28bnbt","rule":null},{"category":"Go","lines":null,"name":"fdx","rule":null},{"category":"Go","lines":null,"name":"40b","rule":null},{"category":"Go","lines":null,"name":"60b","rule":null}];
 
 /** The Gomoku weights the 智子 service starts though its list of models does not name them (measured against the real service). */
 export const ZHIZI_UNLISTED_WEIGHTS: ReadonlyArray<string> = ["renju","freestyle","standard"];
+
+/** 抓取死活题 参数设置: each recognition setting's range (inclusive) and default. */
+export const CAPTURE_SETTING_RANGES: ReadonlyArray<{ readonly field: keyof CaptureSettings; readonly min: number; readonly max: number; readonly default: number }> = [{"default":120,"field":"blackOffset","max":255,"min":0},{"default":25,"field":"blackPercent","max":100,"min":1},{"default":120,"field":"whiteOffset","max":255,"min":0},{"default":15,"field":"whitePercent","max":100,"min":1},{"default":80,"field":"grayOffset","max":255,"min":0},{"default":50,"field":"sensitivity","max":100,"min":0}];

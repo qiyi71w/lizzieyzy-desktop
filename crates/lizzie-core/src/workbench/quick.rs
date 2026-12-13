@@ -242,6 +242,7 @@ impl Workbench {
             && !self.auto_analysis_active()
             && !self.whole_game_active()
             && !self.batch_engaged()
+            && !self.tsumego_active()
     }
 
     fn quick_readiness(&self, borrow: bool) -> Readiness {

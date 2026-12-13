@@ -40,6 +40,7 @@ mod tencent_kifu;
 #[cfg(test)]
 mod test_https;
 mod tsumego_capture;
+mod tsumego_image;
 mod tuning;
 mod update;
 mod web_board;
@@ -53,7 +54,7 @@ use std::time::{Duration, Instant};
 
 use lizzie_core::api::{
     ApiError, BatchCommand, BatchMode, Command, CommandReply, CommandResult, ConsoleLineView, ContributionCommand,
-    ErrorKind, LogsStatus, OpenSource, SshCredentialCommand, WebBoardCommand, WorkbenchView,
+    ErrorKind, LogsStatus, OpenSource, SshCredentialCommand, TsumegoCommand, WebBoardCommand, WorkbenchView,
 };
 use lizzie_core::engine::process::{ProcessLauncher, ProcessWaiter};
 use lizzie_core::formats;
@@ -94,6 +95,9 @@ const HAWKEYE_SUB_WINDOW: &str = "hawkeye-sub";
 const BATCH_WINDOW: &str = "batch-table";
 /// A 超级鹰眼 window was closed by its own close box; the main window toggles it off.
 pub const HAWKEYE_CLOSED_EVENT: &str = "hawkeye-closed";
+/// A record file dropped while 死活分析 runs (payload: its path). The page opens it as 打开棋谱
+/// does, so leaving the session asks first when 原题面 is unsaved.
+const TSUMEGO_DROPPED_EVENT: &str = "tsumego-dropped-record";
 
 pub struct Shared {
     pub workbench: Mutex<Workbench>,
@@ -441,9 +445,16 @@ fn dropped(app: &AppHandle, paths: &[PathBuf]) {
     let Some(shared) = app.try_state::<State>() else { return };
     let shared = shared.inner().clone();
     match paths {
-        // A single dropped file opens like the command line (LizzieFrame.java:4048).
+        // A single dropped file opens like the command line (LizzieFrame.java:4048). During
+        // 死活分析 the page sends the open, which ends the session first (asking when 原题面 is
+        // unsaved); a read started under the session would be refused when it completes.
         [path] => {
-            start_open(app, &shared, path.to_string_lossy().into_owned(), OpenSource::Drop);
+            let path = path.to_string_lossy().into_owned();
+            if shared.workbench.lock().unwrap().tsumego_active() {
+                let _ = app.emit(TSUMEGO_DROPPED_EVENT, path);
+            } else {
+                start_open(app, &shared, path, OpenSource::Drop);
+            }
         }
         [] => {}
         // Several files start 批量分析 (`openOrdinaryBatchAnalysis(files, true)`).
@@ -682,15 +693,35 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
-    let record = Workbench::command_record(&command, document);
-    let (open, gate) = {
+    // 粘贴 reads the clipboard once, before the gates. Text that does not read as a record opens
+    // nothing: it neither ends a 死活分析 session nor asks about its unsaved 原题面 (outside a
+    // session a damaged record still opens to report why it could not be read).
+    let mut pasted = None;
+    if let Command::PasteRecord { .. } = command {
+        let text = app.clipboard().read_text().unwrap_or_default();
+        let read = Workbench::is_record_text(&text).then(|| Workbench::read_clipboard_record(&text));
+        let in_session = shared.workbench.lock().unwrap().tsumego_active();
+        match read {
+            Some(read) if read.is_ok() || !in_session => pasted = Some((text, read)),
+            _ => return Ok(CommandReply { result: CommandResult::Unchanged, replaced: None, other_record: false }),
+        }
+    }
+    let mut record = Workbench::command_record(&command, document);
+    let (before_gate, open, gate, exited_session) = {
         let mut wb = shared.workbench.lock().unwrap();
         // The record the command was sent for decides before anything else.
         if let Some(result) = wb.record_gate(&command, document) {
             return Ok(CommandReply { result, replaced: None, other_record: true });
         }
-        // A running game decides next what conflicting commands do.
-        (wb.document().id, wb.game_gate(&command))
+        // A running game or 死活分析 session decides next what conflicting commands do.
+        let before_gate = wb.document().id;
+        let gate = wb.game_gate(&command);
+        let open = wb.document().id;
+        let exited = gate.is_none() && open != before_gate;
+        if exited && record.is_some() {
+            record = Some(open);
+        }
+        (before_gate, open, gate, exited)
     };
     let result = match gate {
         Some(result) => {
@@ -698,25 +729,56 @@ pub async fn dispatch(
             result
         }
         None => {
-            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner).await;
+            if exited_session {
+                publish(&app, &shared);
+            }
+            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, pasted).await;
             // A command may start an engine without changing the view.
             check_launches(&app, &shared);
             result?
         }
     };
-    Ok(shared.workbench.lock().unwrap().reply(result, record, open))
+    let wb = shared.workbench.lock().unwrap();
+    Ok(dispatch_reply(&wb, result, record, open, before_gate, exited_session))
+}
+
+/// Clipboard text 粘贴 read and what it reads as.
+type Pasted = (
+    String,
+    Result<(lizzie_core::record::RecordFormat, lizzie_core::record::GameRecord), formats::ReadError>,
+);
+
+fn dispatch_reply(
+    wb: &Workbench,
+    result: CommandResult,
+    record: Option<u64>,
+    open: u64,
+    before_gate: u64,
+    exited_session: bool,
+) -> CommandReply {
+    let mut reply = wb.reply(result, record, open);
+    // When a clean 死活分析 auto-exit restored the original record (`before_gate -> open`) and the
+    // follow-up command acted in place on `open` (leaving `wb.made == Some((before_gate, open))`),
+    // report the session-to-origin replacement so subsequent record-bound commands do not carry
+    // the closed session's document id before the async view arrives.
+    if exited_session && reply.replaced.is_none() {
+        reply.replaced = wb.replacement_of(before_gate);
+    }
+    reply
 }
 
 /// `record`: the record the command is held to (`Workbench::command_record`). The arms of the
 /// commands that act on the open record take the workbench through `open_record!`, which asks
 /// again under the lock the command runs in: a record adopted since `dispatch` asked is not the
-/// one the command was sent for.
+/// one the command was sent for. `pasted`: for 粘贴, the clipboard text `dispatch` read and what
+/// it reads as.
 async fn run_command(
     app: AppHandle,
     shared: State,
     command: Command,
     record: Option<u64>,
     chooser_owner: Option<tauri::Window>,
+    pasted: Option<Pasted>,
 ) -> Result<CommandResult, ApiError> {
     match command {
         Command::CloudAccount { op, owner } => cloud_dispatch::account_scoped(app, shared, op, owner).await,
@@ -773,7 +835,7 @@ async fn run_command(
             Ok(CommandResult::OpenStarted { ticket })
         }
         Command::PasteRecord { confirmed } => {
-            let text = app.clipboard().read_text().unwrap_or_default();
+            let (text, result) = pasted.expect("dispatch reads the clipboard for a paste");
             // Decided and registered under one lock: a record adopted in between would be the
             // one the pasted record replaces.
             let begun = open_record!(shared, record).begin_paste(&text, confirmed);
@@ -781,7 +843,6 @@ async fn run_command(
                 Ok(ticket) => ticket,
                 Err(answer) => return Ok(answer),
             };
-            let result = Workbench::read_clipboard_record(&text);
             if let Err(e) = &result {
                 shared
                     .log
@@ -1373,6 +1434,17 @@ async fn run_command(
             publish(&app, &shared);
             Ok(result)
         }
+        Command::Tsumego {
+            op: TsumegoCommand::ExportProblemSgf { suggested_name },
+        } => output::export_tsumego_problem(&app, &shared, suggested_name, record).await,
+        Command::Tsumego {
+            op: TsumegoCommand::ExportProblemSgfTo { path },
+        } => output::start_export_tsumego_problem(&app, &shared, &path, record),
+        Command::Tsumego { op } => {
+            let result = open_record!(shared, record).tsumego(op)?;
+            publish(&app, &shared);
+            Ok(result)
+        }
         Command::ReadBoard { op } => {
             let (result, install) = {
                 let mut wb = shared.workbench.lock().unwrap();
@@ -1733,6 +1805,10 @@ async fn run_command(
         }
         Command::SetCaptureSettings { settings } => {
             let done = shared.workbench.lock().unwrap().set_capture_settings(settings)?;
+            Ok(changed(&app, &shared, done))
+        }
+        Command::SetCaptureHideMainWindow { hide } => {
+            let done = shared.workbench.lock().unwrap().set_capture_hide_main_window(hide)?;
             Ok(changed(&app, &shared, done))
         }
         Command::SetTsumegoButtonShown { shown } => {
@@ -2769,6 +2845,7 @@ fn start(
     let _ = cell.set(shared.clone());
     app.manage(shared.clone());
     app.manage(tsumego_capture::Capture::default());
+    app.manage(tsumego_image::ImportedPicture::default());
     app.manage(fox_kifu::Adapter::default());
     app.manage(tencent_kifu::Adapter::default());
     app.manage(ogs_kifu::Adapter::default());
@@ -2793,7 +2870,8 @@ fn start(
     let restored = placement.map(|p| restored_config(app, config, p));
     #[cfg(target_os = "windows")]
     let config = restored.as_ref().unwrap_or(config);
-    let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app);
+    // 粘贴图片识图 reads the clipboard's image through the page's clipboard API.
+    let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app).enable_clipboard_access();
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let main = main.decorations(false);
     let window = main.build()?;
@@ -2924,9 +3002,9 @@ pub fn run() {
                 }
                 let _ = app.emit_to("main", HAWKEYE_CLOSED_EVENT, ());
             }
-            // 抓取死活题's overlay closed by the window manager: the capture is cancelled.
-            WindowEvent::CloseRequested { .. } if window.label() == tsumego_capture::WINDOW => {
-                tsumego_capture::overlay_closing(window.app_handle());
+            // 抓取死活题's overlay closed by the window manager: its capture is cancelled.
+            WindowEvent::CloseRequested { .. } if window.label().starts_with(tsumego_capture::WINDOW_PREFIX) => {
+                tsumego_capture::overlay_closing(window.app_handle(), window.label());
             }
             // 批量分析进度表's own close box closes only it (AnalysisTable's JFrame does not exit).
             WindowEvent::CloseRequested { .. } if window.label() == BATCH_WINDOW => {}
@@ -3150,11 +3228,19 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         big_winrate::toggle_big_winrate,
         on_top::set_window_on_top,
         tsumego_capture::start_tsumego_capture,
+        tsumego_capture::tsumego_capture_overlay,
         tsumego_capture::tsumego_capture_picture,
         tsumego_capture::tsumego_capture_preview,
-        tsumego_capture::tsumego_capture_spacing,
+        tsumego_capture::tsumego_capture_problem,
         tsumego_capture::tsumego_capture_finish,
-        tsumego_capture::tsumego_capture_cancel
+        tsumego_capture::tsumego_capture_cancel,
+        tsumego_capture::tsumego_capture_hide_main,
+        tsumego_image::tsumego_image_open,
+        tsumego_image::tsumego_image_paste,
+        tsumego_image::tsumego_image_picture,
+        tsumego_image::tsumego_image_preview,
+        tsumego_image::tsumego_image_problem,
+        tsumego_image::tsumego_image_close
     ]
 }
 
@@ -3233,11 +3319,109 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         big_winrate::toggle_big_winrate,
         on_top::set_window_on_top,
         tsumego_capture::start_tsumego_capture,
+        tsumego_capture::tsumego_capture_overlay,
         tsumego_capture::tsumego_capture_picture,
         tsumego_capture::tsumego_capture_preview,
-        tsumego_capture::tsumego_capture_spacing,
+        tsumego_capture::tsumego_capture_problem,
         tsumego_capture::tsumego_capture_finish,
         tsumego_capture::tsumego_capture_cancel,
+        tsumego_capture::tsumego_capture_hide_main,
+        tsumego_image::tsumego_image_open,
+        tsumego_image::tsumego_image_paste,
+        tsumego_image::tsumego_image_picture,
+        tsumego_image::tsumego_image_preview,
+        tsumego_image::tsumego_image_problem,
+        tsumego_image::tsumego_image_close,
         acceptance::acceptance_ui_report
     ]
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::dispatch_reply;
+    use lizzie_core::api::{Command, CommandResult, EditCommand, TsumegoCommand};
+    use lizzie_core::engine::gtp::LaunchSpec;
+    use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
+    use lizzie_core::record::GameType;
+    use lizzie_core::settings::Storage;
+    use lizzie_core::workbench::Workbench;
+
+    struct NoEngines;
+
+    impl Launcher for NoEngines {
+        fn launch(&self, _: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+            Err(std::io::Error::other("no engines"))
+        }
+    }
+
+    #[test]
+    fn dispatch_reply_reports_origin_replacement_after_clean_tsumego_auto_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+        let mut wb = Workbench::new(storage, None, Box::new(NoEngines), Vec::new());
+        let origin_id = wb.document().id;
+
+        assert!(matches!(
+            wb.tsumego(TsumegoCommand::Enter).unwrap(),
+            CommandResult::TsumegoEntered { .. }
+        ));
+        let session_id = wb.document().id;
+        assert_ne!(session_id, origin_id);
+
+        // Clean cross-action command that acts in place on the restored origin record.
+        let command = Command::Edit {
+            op: EditCommand::SetGameType {
+                game_type: GameType::Gomoku,
+            },
+        };
+        let mut record = Workbench::command_record(&command, Some(session_id));
+        let before_gate = wb.document().id;
+        assert_eq!(wb.game_gate(&command), None);
+        let open = wb.document().id;
+        let exited = open != before_gate;
+        assert!(exited);
+        assert_eq!(open, origin_id);
+        if exited && record.is_some() {
+            record = Some(open);
+        }
+        let result = wb.edit(EditCommand::SetGameType {
+            game_type: GameType::Gomoku,
+        }).unwrap();
+        assert_eq!(result, CommandResult::Done);
+
+        let reply = dispatch_reply(&wb, result, record, open, before_gate, exited);
+        assert_eq!(reply.replaced.map(|r| r.document), Some(origin_id));
+        assert!(!reply.other_record);
+
+        // Clean cross-action command that replaces the restored origin with a fresh document.
+        assert_eq!(
+            wb.edit(EditCommand::SetGameType {
+                game_type: GameType::Go,
+            })
+            .unwrap(),
+            CommandResult::Done
+        );
+        assert!(matches!(
+            wb.tsumego(TsumegoCommand::Enter).unwrap(),
+            CommandResult::TsumegoEntered { .. }
+        ));
+        let session_id_2 = wb.document().id;
+        let clear = Command::Edit { op: EditCommand::ClearBoard };
+        let mut record = Workbench::command_record(&clear, Some(session_id_2));
+        let before_gate = wb.document().id;
+        assert_eq!(wb.game_gate(&clear), None);
+        let open = wb.document().id;
+        let exited = open != before_gate;
+        if exited && record.is_some() {
+            record = Some(open);
+        }
+        let result = wb.edit(EditCommand::ClearBoard).unwrap();
+        assert_eq!(result, CommandResult::Done);
+        let new_board_id = wb.document().id;
+        assert_ne!(new_board_id, origin_id);
+
+        let reply = dispatch_reply(&wb, result, record, open, before_gate, exited);
+        assert_eq!(reply.replaced.map(|r| r.document), Some(new_board_id));
+        assert!(!reply.other_record);
+    }
 }

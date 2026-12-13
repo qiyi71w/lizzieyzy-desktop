@@ -66,7 +66,18 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   Java's **Keep on** (继承) / **Auto detect** (自动检测) / **None** (无)), the **Tsumego** (死活)
   toolbar button (`show-tsume-go-menu`) and the **Capture Tsumego** (抓取死活题) thresholds
   (`capture-*`, the gray offset under Java's `capture-gray-percent`) — only values Java itself
-  accepts.
+  accepts. **Sensitivity** (灵敏度), which this client adds to the **Capture Tsumego**
+  **Settings** (参数设置) for every way a problem picture is read, has no Java value and starts at
+  `50` (a settings file without it reads `50`). **Hide the main window before capturing**
+  (抓取前隐藏主窗口), also new, is saved only once switched (in the instructions window at once, in
+  **Settings** by **Confirm** (确定)); until then, and in a settings file without it, it follows the
+  displays: on with one, off with several (on Wayland, where the whole desktop is one picture,
+  on). **Settings** saves its values only when each is a
+  whole number in the range its label gives (`0`–`100` for **Sensitivity**); otherwise it names
+  the first field that is not and stays open, and **Restore defaults** (恢复默认) fills in the
+  defaults, and gives **Hide the main window before capturing** back to the displays, for
+  **Confirm** to save. A value brought over from Java or kept in a settings file outside its
+  range is read as the nearest value in range until it is saved again.
   Java's own themes also come over: every folder of Java's `theme/` (in the Java folder, else the
   Java program folder) that holds a `theme.txt` becomes a theme of this client with the same
   name, together with the board, background and stone images it shows, found as Java finds them

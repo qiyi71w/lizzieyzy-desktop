@@ -1,6 +1,6 @@
-/* 死活题 / 抓取死活题: non-modal windows over the workbench, above it and below modal dialogs
+/* 抓取死活题 and its 参数设置: non-modal windows over the workbench, above it and below modal dialogs
    (#dialog, 30): the dialog's ground, radius and shadow without a scrim, the close box in the
-   title, the footer last (design/dialog.css). 死活题 and 参数设置 are grouped rows. */
+   title, the footer last (design/dialog.css). 参数设置 is grouped rows. */
 .tsumego-window {
   position: fixed;
   z-index: 29;
@@ -9,36 +9,47 @@
   outline: none;
 }
 
-/* 死活题: centred over the window (setLocationRelativeTo). */
-.tsumego-frame {
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-}
-.tsumego-frame > .tsumego-body {
-  width: min(480px, 92vw);
-}
-
-/* 抓取死活题 at (20, 20): each step's text beside its picture; 参数设置, the tip and 开始抓取 below. */
+/* 抓取死活题 at (20, 20): the note on a grid found, each marking step's text beside its picture, the
+   step that finishes, then 抓取前隐藏主窗口; 参数设置, the tip and 开始抓取 below. The steps' text wraps
+   at a reading width, narrower when the window is (the pictures keep their size); the notes span
+   both columns and wrap in the width the steps set. */
 .capture-frame {
   left: 20px;
   top: 20px;
 }
 .capture-grid {
   display: grid;
-  grid-template-columns: max-content max-content;
+  grid-template-columns: minmax(0, max-content) max-content;
   align-items: center;
   gap: 12px 20px;
 }
 .capture-step {
-  white-space: pre-wrap;
+  max-width: 22em;
+}
+.capture-note {
+  grid-column: 1 / -1;
+  width: 0;
+  min-width: 100%;
 }
 .capture-grid img {
   display: block;
   border-radius: var(--ds-radius-s);
 }
+/* The check box with its name, the note under the name; the steps set the window's width and these
+   wrap in it. */
+.capture-hide {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  width: 0;
+  min-width: 100%;
+  margin-top: 16px;
+}
+.capture-hide .engine-hint {
+  padding-left: 19px;
+}
 
-/* 参数设置: five numbers. */
+/* 参数设置: five numbers, 灵敏度 and 抓取前隐藏主窗口. */
 .capture-settings {
   width: min(480px, 92vw);
 }

@@ -20,8 +20,6 @@ use crate::settings::EditSettings;
 pub const SETUP_ROOT_ONLY: &str = "LizzieFrame.setupEditRequiresRootOnly";
 /// `LizzieFrame.setupModeRequiresRootOnly`.
 pub const SETUP_MODE_ROOT_ONLY: &str = "LizzieFrame.setupModeRequiresRootOnly";
-/// `LizzieFrame.setupModeEngineNotReady`: setup mode needs the foreground engine closed.
-pub const SETUP_ENGINE_RUNNING: &str = "LizzieFrame.setupModeEngineNotReady";
 /// `SpinAndMirror.noneSquareError`.
 pub const NOT_SQUARE: &str = "SpinAndMirror.noneSquareError";
 /// 棋类 changes only on a record without moves and setup stones.
@@ -51,6 +49,19 @@ pub(super) struct Editing {
     before: Option<EditState>,
     after: Option<EditState>,
     trial: Option<Trial>,
+}
+
+impl Editing {
+    /// Creates an editing state with a single undo target (`before`), used when 保留到主棋盘
+    /// adopts a 死活分析 record while keeping the pre-session record on the standard undo stack.
+    pub(super) fn with_undo(record: Arc<GameRecord>, cursor: NodeId) -> Self {
+        Self {
+            setup_mode: false,
+            before: Some(EditState { record, cursor }),
+            after: None,
+            trial: None,
+        }
+    }
 }
 
 fn refused(key: &str) -> Result<CommandResult, ApiError> {
@@ -87,6 +98,9 @@ impl Workbench {
     }
 
     fn write_edit(&mut self, edit: DocumentEdit, local: bool) -> Result<Applied, EditError> {
+        if self.tsumego_study_refuses(&edit) {
+            return Ok(Applied::default());
+        }
         let move_played = matches!(
             &edit,
             DocumentEdit::Play { .. }
@@ -540,8 +554,6 @@ impl Workbench {
                 self.convert_to_start();
                 done(true)
             }
-            EditCommand::FrameTsumego { settings } => self.frame_tsumego(settings),
-            EditCommand::LoadCapturedProblem { problem } => self.load_captured_problem(problem),
         }
     }
 
@@ -604,8 +616,12 @@ impl Workbench {
         done(true)
     }
 
-    /// `Board.deleteMove` of `node`: asks while something follows it; the root clears the board.
+    /// `Board.deleteMove` of `node`: asks while something follows it; the root clears the board
+    /// (protected, like a study's start, while 死活分析 owns the position).
     fn delete(&mut self, node: NodeId, confirmed: Option<EditTarget>) -> Result<CommandResult, ApiError> {
+        if self.tsumego_holds(node) {
+            return done(false);
+        }
         if let Some(answer) = self.confirmation(!self.doc.record.node(node).children.is_empty(), confirmed) {
             return Ok(answer);
         }
@@ -660,7 +676,8 @@ impl Workbench {
         self.doc.record = Arc::new(record);
         self.doc.revision += 1;
         let komi = self.doc.record.info.komi;
-        if komi != self.komi {
+        // 局部研究's record keeps the game komi while the engine analyses with the study's.
+        if komi != self.komi && !self.tsumego_studying() {
             self.komi = komi;
             self.reset_analysis();
             self.limit_stop = None;
@@ -751,24 +768,21 @@ impl Workbench {
     }
 
     fn convert_to_start(&mut self) {
+        self.convert_to_start_with(false);
+    }
+
+    fn convert_to_start_with(&mut self, enter_setup: bool) {
         let applied = self.apply_edit(DocumentEdit::ConvertToStartingPosition { node: self.cursor });
-        self.editing.setup_mode = false;
+        self.editing.setup_mode = enter_setup && applied.is_ok() && !self.doc.record.has_children_of_root();
         if applied.is_ok() {
+            self.limit_stop = None;
+            self.secondary_limit_stop = None;
+            self.hold_for_side(ROOT);
             // Board.java:1320: the converted history is set like a read one, its engine-game and
             // KataGo marks taken from the root `DZ` it keeps (`syncBoardKataFlagsWithHistory`).
             self.read_record_marks();
             self.land(ROOT);
         }
-    }
-
-    /// `Board.flattenWithCondition`: the record becomes a new game holding `stones` as its root
-    /// position (setup mode ends, the rules are a new game's) and browsing goes there.
-    pub(super) fn adopt_position(&mut self, stones: Vec<Option<Stone>>, to_play: Stone) -> Result<(), ApiError> {
-        self.edit_op(DocumentEdit::ReplaceWithPosition { stones, to_play })?;
-        self.editing.setup_mode = false;
-        self.begin_new_game_rules();
-        self.land(ROOT);
-        Ok(())
     }
 
     fn set_setup_mode(&mut self, enabled: bool, confirmed: Option<EditTarget>) -> Result<CommandResult, ApiError> {
@@ -782,20 +796,24 @@ impl Workbench {
         if self.editing.setup_mode {
             return done(false);
         }
-        if self.engines.foreground().is_some() {
-            return refused(SETUP_ENGINE_RUNNING);
+        if self.whole_game_active() {
+            return refused(super::flash::WHOLE_GAME_CONFLICT);
         }
         if let Some(answer) = self.confirmation(self.doc.record.has_actions(), confirmed) {
             return Ok(answer);
         }
         if self.doc.record.has_actions() {
-            self.convert_to_start();
+            self.convert_to_start_with(true);
+            if self.editing.setup_mode {
+                return done(true);
+            }
         }
         if self.doc.record.has_children_of_root() {
             return refused(SETUP_MODE_ROOT_ONLY);
         }
         self.cursor = ROOT;
         self.editing.setup_mode = true;
+        self.sync_engine();
         done(true)
     }
 
@@ -803,6 +821,9 @@ impl Workbench {
         match self.apply_edit(edit) {
             Ok(applied) => {
                 if applied.changed {
+                    self.limit_stop = None;
+                    self.secondary_limit_stop = None;
+                    self.hold_for_side(self.cursor);
                     self.sync_engine();
                 }
                 done(applied.changed)

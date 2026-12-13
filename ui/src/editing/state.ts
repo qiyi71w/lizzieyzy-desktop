@@ -48,11 +48,12 @@ export function edit(op: EditCommand, record: number | null = shownRecord()): Pr
 }
 
 /** Asks only when Rust needs a confirmation, then confirms exactly the document, revision and
- *  node it was asked for; an edit in between turns the answer into a no-op. */
+ *  node it was asked for; an edit in between turns the answer into a no-op. The answer is sent
+ *  for the record asked about: another than the one shown when the first request ended a
+ *  死活分析 session and the question is about the record that session gave back. */
 async function editWithPrompt(op: (confirmed: EditTarget | null) => EditCommand, prompt: () => Promise<boolean>): Promise<void> {
-  const record = shownRecord();
-  const r = await edit(op(null), record);
-  if (r?.type === "NeedsEditConfirmation" && (await prompt())) await edit(op(r.target), record);
+  const r = await edit(op(null), shownRecord());
+  if (r?.type === "NeedsEditConfirmation" && (await prompt())) await edit(op(r.target), r.target.document);
 }
 
 /** 删除一手 / 删除分支: Board.deleteMove asks with an OK/Cancel dialog when moves follow. */

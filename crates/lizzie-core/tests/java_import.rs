@@ -4119,12 +4119,13 @@ fn tsumego_choices_capture_thresholds_and_button_import_like_java_reads_them() {
             attacker: TsumegoAttacker::Auto,
             ko_threat: TsumegoKoThreat::None,
             wall_distance: 5,
+            allow_box_only: false,
         }
     );
     assert!(!t.show_button);
     assert_eq!(
         t.capture,
-        CaptureSettings { black_offset: 100, black_percent: 30, white_offset: 90, white_percent: 12, gray_offset: 33 }
+        CaptureSettings { black_offset: 100, black_percent: 30, white_offset: 90, white_percent: 12, gray_offset: 33, sensitivity: 50 }
     );
     assert_eq!(saved_config(&product).tsumego, *t);
     assert_eq!(std::fs::read_to_string(java.join("config.txt")).unwrap(), source);
