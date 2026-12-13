@@ -709,11 +709,12 @@ impl Default for TsumegoSettings {
 }
 
 impl TsumegoSettings {
-    /// Whether 抓取死活题 hides the main window before the screen is captured, with `displays`
-    /// displays: as the user chose, else with one display (the window would cover the problem)
-    /// and not with several (the problem is usually on another display).
-    pub fn hides_main_window(&self, displays: usize) -> bool {
-        self.hide_main_window.unwrap_or(displays <= 1)
+    /// Whether 抓取死活题 hides the main window before the screen is captured, when the capture
+    /// takes `pictures` pictures: as the user chose, else when it takes one (one display, or a
+    /// desktop taken whole, where the window would be in the picture with the problem) and not
+    /// with several (each display has its own picture; the problem is usually on another display).
+    pub fn hides_main_window(&self, pictures: usize) -> bool {
+        self.hide_main_window.unwrap_or(pictures <= 1)
     }
 }
 

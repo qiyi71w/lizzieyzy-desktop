@@ -71,7 +71,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   `50` (a settings file without it reads `50`). **Hide the main window before capturing**
   (抓取前隐藏主窗口), also new, is saved only once switched (in the instructions window at once, in
   **Settings** by **Confirm** (确定)); until then, and in a settings file without it, it follows the
-  displays: on with one, off with several. **Settings** saves its values only when each is a
+  displays: on with one, off with several (on Wayland, where the whole desktop is one picture,
+  on). **Settings** saves its values only when each is a
   whole number in the range its label gives (`0`–`100` for **Sensitivity**); otherwise it names
   the first field that is not and stays open, and **Restore defaults** (恢复默认) fills in the
   defaults, and gives **Hide the main window before capturing** back to the displays, for

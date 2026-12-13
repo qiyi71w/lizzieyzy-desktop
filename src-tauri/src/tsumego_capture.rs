@@ -415,7 +415,7 @@ async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
         .unwrap()
         .config()
         .tsumego
-        .hides_main_window(displays.len());
+        .hides_main_window(pictures(displays.len()));
     if let Some(main) = app.get_webview_window("main").filter(|_| hide) {
         #[cfg(target_os = "linux")]
         tauri::async_runtime::spawn_blocking(screen::permit)
@@ -648,13 +648,23 @@ pub struct HideMainWindow {
     by_default: bool,
 }
 
+/// How many pictures a capture over `displays` displays takes: one of each, or where the desktop
+/// portal takes the screen, one of the whole desktop.
+fn pictures(displays: usize) -> usize {
+    #[cfg(target_os = "linux")]
+    if screen::through_portal() {
+        return 1;
+    }
+    displays
+}
+
 #[tauri::command]
 pub fn tsumego_capture_hide_main(app: AppHandle) -> HideMainWindow {
-    let displays = displays(&app).map_or(1, |(d, _)| d.len());
+    let pictures = pictures(displays(&app).map_or(1, |(d, _)| d.len()));
     let chosen = app.state::<State>().workbench.lock().unwrap().config().tsumego;
     HideMainWindow {
-        hide: chosen.hides_main_window(displays),
-        by_default: TsumegoSettings::default().hides_main_window(displays),
+        hide: chosen.hides_main_window(pictures),
+        by_default: TsumegoSettings::default().hides_main_window(pictures),
     }
 }
 
