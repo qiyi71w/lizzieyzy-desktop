@@ -1035,9 +1035,13 @@ fn analysis_frames_the_entered_position_and_saves_the_chosen_frame_settings() {
     assert_eq!(wb.view(false).komi, expected.komi);
     assert_eq!(wb.config().tsumego.frame, chosen);
 
-    // Reloading from disk preserves `allow_box_only = true`.
+    // A wider wall chosen while analysing is saved too, and reloading from disk keeps every
+    // chosen frame setting (`allow_box_only = true` and the non-default wall distance included).
+    let wider = TsumegoFrameSettings { wall_distance: 2, ..chosen };
+    wb.tsumego(TsumegoCommand::SetFrameSettings { settings: wider }).unwrap();
+    assert_eq!(wb.config().tsumego.frame, wider);
     let reopened = opened(tmp.path(), PROBLEM);
-    assert!(reopened.config().tsumego.frame.allow_box_only);
+    assert_eq!(reopened.config().tsumego.frame, wider);
 }
 
 #[test]

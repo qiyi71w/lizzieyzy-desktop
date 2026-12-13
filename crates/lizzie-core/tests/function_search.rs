@@ -47,6 +47,9 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     assert_eq!(browse.len(), 383);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
+    for id in ["game.local-study", "menu.openTsumegoImage", "menu.pasteTsumegoImage"] {
+        assert!(ids.contains(&id), "{id}");
+    }
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
     for id in ["share.private-history", "share.public-history", "menu.frameLooks"] {
         assert!(!ids.contains(&id), "{id}");

@@ -1436,15 +1436,23 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
 
 // ---------------------------------------------------------------------------- 5. Five refusals & six cross-action triggers
 
-/// Entering 死活分析 and asking whether a picture could come in give the same refusal.
+/// Every way into 死活分析 (the smart entry, 局部研究, a picture's problem) and asking whether a
+/// picture could come in give the same refusal.
 fn refuses_entry(h: &mut Harness, key: &str) {
-    for op in [TsumegoCommand::Enter, TsumegoCommand::CheckImport] {
+    let picture = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 0, 0, 2] };
+    for op in [
+        TsumegoCommand::Enter,
+        TsumegoCommand::EnterLocalStudy,
+        TsumegoCommand::EnterCaptured { problem: picture, discard: None },
+        TsumegoCommand::CheckImport,
+    ] {
         assert_eq!(
             h.dispatch(Command::Tsumego { op: op.clone() }),
             CommandResult::Refused { message_key: key.into() },
             "{op:?}"
         );
     }
+    assert!(!h.wb.tsumego_active());
 }
 
 #[test]
