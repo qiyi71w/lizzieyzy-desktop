@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { releaseTag } from "./release-version.mjs";
-import { MANIFEST, PACKAGE_SIGNATURE, envelope, standIn, testKey, writes } from "./update-test-support.mjs";
+import { MANIFEST, envelope, standIn, testKey, writes } from "./update-test-support.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./r2-release.mjs", import.meta.url));
 const A = "owner/lizzieyzy-desktop";
@@ -65,6 +65,10 @@ function releaseOf(version, { prerelease = false } = {}) {
   return { tag, version, prerelease, files, assets };
 }
 
+/** The package signature of file `name` of `release`, as the Tauri signer makes it. */
+const signatureOf = (release, name, data = release.files[name]) =>
+  KEY.sign(data, `timestamp:1765000000\tfile:${name}\tversion:${release.version}`);
+
 /** The signed manifest of `release` with sequence `sequence`. */
 function manifestOf(release, sequence) {
   return envelope(KEY, {
@@ -72,7 +76,7 @@ function manifestOf(release, sequence) {
     notesUrl: `https://github.com/${A}/releases/tag/${release.tag}`,
     platforms: Object.fromEntries(Object.entries(UPDATES).map(([platform, suffix]) => {
       const name = fileName(release.version, suffix);
-      return [platform, { url: `https://github.com/${A}/releases/download/${release.tag}/${name}`, signature: PACKAGE_SIGNATURE,
+      return [platform, { url: `https://github.com/${A}/releases/download/${release.tag}/${name}`, signature: signatureOf(release, name),
         size: Buffer.byteLength(release.files[name]) }];
     })),
   });
@@ -201,6 +205,9 @@ const releaseKeys = (bucket) => [...bucket.objects.keys()].filter((key) => /^tau
 const keysOf = (release) => Object.keys(release.files).map((name) => `tauri/releases/${release.tag}/${name}`).sort();
 const changes = (requests) => requests.filter(({ method }) => method !== "GET" && method !== "HEAD");
 const lockless = (requests) => changes(requests).filter(({ key }) => key !== LOCK_KEY);
+/** The `gh` writes other than putting the catalog on this repository's `tauri-stable` release. */
+const otherGitHubWrites = (gh) => writes(gh.state().calls).filter(([, command, release, file, , repo]) =>
+  !(command === "upload" && release === "tauri-stable" && path.basename(file) === "lizzieyzy-tauri-catalog.json" && repo === A));
 
 /** Fails unless the mirror carries `release` with sequence `sequence`, byte for byte, the catalog
  *  on the mirror, and the shared objects are as they were. */
@@ -253,7 +260,11 @@ test("a dry run writes nothing; a run mirrors the release, its manifest and cata
   // Neither the test release, the engine package nor any other file of the release is mirrored.
   assert.equal([...bucket.objects.keys()].some((key) => key.includes("2612.21.1") || key.endsWith(".sig")
     || key.endsWith(MANIFEST) && key !== MANIFEST_KEY), false);
-  assert.deepEqual(writes(gh.state().calls), []);
+  assert.deepEqual(otherGitHubWrites(gh), []);
+  // GitHub keeps the catalog's GitHub form, listing the same files of the same decision.
+  const backup = JSON.parse(gh.state().repos[A]["tauri-stable"].assets["lizzieyzy-tauri-catalog.json"]);
+  assert.deepEqual(backup, { ...catalog(bucket), mirror: false,
+    files: catalog(bucket).files.map((file) => ({ ...file, url: file.github })) });
   // Public addresses serve each file with byte ranges, as the website reads them.
   const { url, size } = catalog(bucket).files[0];
   const response = await fetch(url, { headers: { range: "bytes=0-0" } });
@@ -315,7 +326,7 @@ test("over the budget, nothing is uploaded and the catalog points at GitHub; a l
   // The mirrored release stays whole, its manifest in place; GitHub is unchanged.
   assert.deepEqual(releaseKeys(bucket), keysOf(R1));
   assert.equal(text(bucket, MANIFEST_KEY), m1);
-  assert.deepEqual(writes(gh.state().calls), []);
+  assert.deepEqual(otherGitHubWrites(gh), []);
   assertShared(bucket);
 
   assert.equal((await mirror()).status, 0);
@@ -458,4 +469,101 @@ test("the bucket's manifest of the same sequence with other content stops the ru
   assert.equal(run.status, 1);
   assert.match(run.stderr, /carries #1 with other content .* Nothing was written/);
   assert.deepEqual(lockless(run.requests), []);
+});
+
+test("a newer decision published on GitHub while a run uploads keeps that run from switching or deleting", async (t) => {
+  const m1 = manifestOf(R1, 1);
+  const { bucket, mirror, publish } = await setup(t, m1);
+  assert.equal((await mirror()).status, 0);
+  publish(manifestOf(R2, 2));
+  // The withdrawal #3 back to R1 reaches the pointers while #2 is uploaded.
+  const m3 = manifestOf(R1, 3);
+  let published = false;
+  bucket.hook = ({ method, key }) => {
+    if (!published && method === "PUT" && key.startsWith(`tauri/releases/${R2.tag}/`)) {
+      published = true;
+      publish(m3);
+    }
+  };
+  const racing = await mirror();
+  assert.equal(racing.status, 0, racing.stderr);
+  assert.match(racing.stdout, /skip: .*#3, newer than #2/);
+  assert.equal(text(bucket, MANIFEST_KEY), m1);
+  assert.deepEqual(changes(racing.requests).filter(({ method, key }) => method === "DELETE" && key !== LOCK_KEY), []);
+  assert.equal(releaseKeys(bucket).filter((key) => key.includes(R1.tag)).length, keysOf(R1).length);
+
+  bucket.hook = null;
+  assert.equal((await mirror()).status, 0);
+  assertMirrored(bucket, R1, m3);
+});
+
+test("the newest decision a pointer keeps as its previous manifest counts", async (t) => {
+  const m1 = manifestOf(R1, 1);
+  const m2 = manifestOf(R2, 2);
+  const { gh, bucket, mirror } = await setup(t, m1);
+  // A failed replacement left A's pointer with only the decision it kept; B still carries #1.
+  gh.set(A, { ...gh.state().repos[A], "tauri-stable": { ...pointer(m1), assets: { "lizzieyzy-tauri-update.previous.json": m2 } } });
+  const run = await mirror();
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /decision: #2, version 2612\.20\.2/);
+  assertMirrored(bucket, R2, m2);
+});
+
+test("a package that does not match its signature in the manifest is never uploaded", async (t) => {
+  const m1 = manifestOf(R1, 1);
+  const { gh, bucket, mirror, publish } = await setup(t, m1);
+  assert.equal((await mirror()).status, 0);
+  publish(manifestOf(R2, 2));
+  // The release's package and its .sha256 line are replaced; the signed manifest is not.
+  const name = fileName(R2.version, "windows-x64-setup.exe");
+  const other = R2.files[name].replace(/^./, "#");
+  const sums = fileName(R2.version, "windows-x64.sha256");
+  const release = gh.state().repos[A][R2.tag];
+  gh.set(A, { ...gh.state().repos[A], [R2.tag]: { ...release, assets: { ...release.assets, [name]: other,
+    [sums]: release.assets[sums].replace(sha256(R2.files[name]), sha256(other)) } } });
+  const run = await mirror();
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, new RegExp(`${name.replaceAll(".", "\\.")} does not match its signature in the manifest`));
+  assert.equal(bucket.objects.has(`tauri/releases/${R2.tag}/${name}`), false);
+  assert.equal(text(bucket, MANIFEST_KEY), m1);
+  assertOnGitHub(bucket, R2);
+});
+
+test("a run whose lock was taken over stops writing and deleting", async (t) => {
+  const m1 = manifestOf(R1, 1);
+  const { bucket, mirror, publish } = await setup(t, m1);
+  assert.equal((await mirror()).status, 0);
+  const m2 = manifestOf(R2, 2);
+  publish(m2);
+  const successor = "{\"run\":\"workflow run 9\"}\n";
+  bucket.hook = ({ method, key }) => {
+    if (method === "DELETE" && key.startsWith("tauri/releases/") && text(bucket, LOCK_KEY) !== successor) {
+      bucket.objects.set(LOCK_KEY, stored(Buffer.from(successor)));
+    }
+  };
+  const run = await mirror();
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /tauri\/sync\.lock .* another run/);
+  assert.ok(changes(run.requests).filter(({ method, key }) => method === "DELETE" && key.startsWith("tauri/releases/")).length <= 1);
+  assert.equal(text(bucket, LOCK_KEY), successor, "the successor's lock stays");
+});
+
+test("the GitHub copy of the catalog names the current decision, also when the bucket cannot be reached", async (t) => {
+  const m1 = manifestOf(R1, 1);
+  const { gh, bucket, mirror } = await setup(t, m1);
+  bucket.hook = () => ({ status: 503 });
+  const run = await mirror();
+  assert.equal(run.status, 1);
+  const backup = gh.state().repos[A]["tauri-stable"].assets["lizzieyzy-tauri-catalog.json"];
+  assert.ok(backup, "the pointer release carries the catalog");
+  const entries = JSON.parse(backup);
+  assert.equal(entries.sequence, 1);
+  assert.equal(entries.tag, R1.tag);
+  assert.equal(entries.mirror, false);
+  for (const file of entries.files) {
+    assert.equal(file.url, `${bucket.url}/github/${A}/releases/download/${R1.tag}/${file.name}`);
+    assert.equal(file.sha256, sha256(R1.files[file.name]));
+  }
+  // Only the catalog is written on GitHub, and only on this repository's pointer release.
+  assert.deepEqual(writes(gh.state().calls).map((call) => call.slice(0, 3)), [["release", "upload", "tauri-stable"]]);
 });

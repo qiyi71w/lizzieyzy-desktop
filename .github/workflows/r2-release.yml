@@ -5,8 +5,10 @@ name: Website mirror
 # its installers, portable and update packages, .sha256 files, signed manifest and the website's
 # catalog, under tauri/. It mirrors the decision on the tauri-stable pointers, whatever release
 # started the run, so a run after a test release or a repeated run changes nothing, and a run after
-# a failure completes the current release. A failed run leaves GitHub as it is. A manual run (Run
-# workflow), unless the dry run is cleared, only prints what it would change.
+# a failure completes the current release. On GitHub it only puts the catalog's GitHub form on this
+# repository's tauri-stable release, the website's way to GitHub when the bucket cannot be reached;
+# a failed run changes nothing else there. A manual run (Run workflow), unless the dry run is
+# cleared, only prints what it would change.
 #
 # Nothing runs until the repository variable R2_SYNC is `enabled`. The access key is in the
 # environment `website-mirror` (secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY; variables
@@ -43,6 +45,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     environment: website-mirror
+    # Writes lizzieyzy-tauri-catalog.json on the tauri-stable release.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
         with:

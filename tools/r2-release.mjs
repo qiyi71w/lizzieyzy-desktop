@@ -9,34 +9,40 @@
 // The access key is read from R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.
 //
 // The release mirrored is the channel's current decision: the manifest with the highest release
-// sequence on the `tauri-stable` pointers of the repositories the program reads (--sources),
-// verified with the update public key. Whatever started the run, no other release is mirrored, and
-// no test release, engine package or other file. Its files are those of its release in --repo
-// (default $GITHUB_REPOSITORY) that tools/package.mjs names as installers, portable and update
-// packages (both macOS `.app.tar.gz` included) and their `.sha256` files; every package the
-// manifest lists must be among them at its listed size, and every package needs its SHA-256 in a
-// `.sha256` file. Everything is written under `tauri/` in the bucket:
+// sequence on the `tauri-stable` pointers of the repositories the program reads (--sources), the
+// one each keeps as `lizzieyzy-tauri-update.previous.json` included, verified with the update
+// public key. Whatever started the run, no other release is mirrored, and no test release, engine
+// package or other file. Its files are those of its release in --repo (default $GITHUB_REPOSITORY)
+// that tools/package.mjs names as installers, portable and update packages (both macOS
+// `.app.tar.gz` included) and their `.sha256` files; every package the manifest lists must be
+// among them at its listed size, and every package needs its SHA-256 in a `.sha256` file.
+// Everything is written under `tauri/` in the bucket:
 //
 //   tauri/releases/<tag>/<file>                       the files, downloaded from the GitHub release
 //                                                     address (--github-base, default
-//                                                     https://github.com), checked against size and
-//                                                     SHA-256, uploaded with the SHA-256 the store
-//                                                     verifies, then read back
+//                                                     https://github.com), checked against size,
+//                                                     SHA-256 and, for a package the manifest lists,
+//                                                     its signature there; uploaded with the SHA-256
+//                                                     the store verifies, then checked by its size
+//                                                     and SHA-256 in the store
 //   tauri/channels/stable/lizzieyzy-tauri-update.json the signed manifest, byte for byte
 //   tauri/channels/stable/catalog.json                the website's catalog of the files, each with
 //                                                     its mirror address (--public-base) and its
 //                                                     GitHub address
 //   tauri/sync.lock                                   held while a run writes
 //
-// While files of the release are missing, the catalog points at GitHub for this release
-// (`"mirror": false`); only once every file is in the bucket at its size and SHA-256 and served at
-// its public address do the manifest and the catalog switch to the mirror. A run fails before
+// Before the bucket, the catalog's GitHub form (`"mirror": false`) goes to the `tauri-stable`
+// release of --repo as lizzieyzy-tauri-catalog.json, the website's way to GitHub when the bucket
+// cannot be reached. While files of the release are missing, the bucket's catalog points at GitHub
+// for this release too; only once every file is in the bucket at its size and SHA-256 and served
+// at its public address do the manifest and the catalog switch to the mirror. A run fails before
 // uploading when the bucket, with this release added to everything in it, would exceed --budget,
-// and leaves the catalog on GitHub. A run that finds a newer sequence in the bucket, at the start
-// or before switching, writes nothing more (`skip:`). After switching, the files of other
-// releases under tauri/releases/ are deleted; nothing outside tauri/releases/ ever is. A failed run
-// never changes GitHub; running again completes the mirror of the current decision. --dry-run
-// reads GitHub and the bucket and prints what it would do without writing.
+// and leaves the catalog on GitHub. A run that finds a newer sequence in the bucket or on the
+// pointers, at the start or before switching or deleting, writes nothing more (`skip:`), and one
+// whose lock another run took over stops. After switching, the files of other releases under
+// tauri/releases/ are deleted; nothing else is but the run's own lock. A failed run changes
+// nothing on GitHub but that catalog; running again completes the mirror of the current decision.
+// --dry-run reads GitHub and the bucket and prints what it would do without writing.
 
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -45,14 +51,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { objectStore } from "./object-store.mjs";
 import { releaseTag, tagVersion } from "./release-version.mjs";
-import { SOURCES, decisions, describe, examine, latest, readPointer, release, uploaded } from "./update-github.mjs";
-import { MANIFEST_NAME, checkPublishable, isPositiveInteger, publicKey } from "./update-manifest-format.mjs";
+import { SOURCES, decisions, describe, downloadAsset, examine, gh, latest, readPointer, release, uploaded } from "./update-github.mjs";
+import { MANIFEST_NAME, checkPublishable, isPositiveInteger, packageSignatureProblem, publicKey } from "./update-manifest-format.mjs";
 import { inert } from "./update-pointer.mjs";
 
 export const RELEASES = "tauri/releases/";
 export const MANIFEST_KEY = `tauri/channels/stable/${MANIFEST_NAME}`;
 export const CATALOG_KEY = "tauri/channels/stable/catalog.json";
 export const LOCK_KEY = "tauri/sync.lock";
+/** The catalog's GitHub form on the `tauri-stable` release, for when the bucket cannot be reached. */
+export const CATALOG_NAME = "lizzieyzy-tauri-catalog.json";
 /** A lock older than this was left by a run that ended without releasing it (the workflow's runs
  *  end within two hours). */
 const LOCK_LEASE_MS = 3 * 60 * 60 * 1000;
@@ -82,16 +90,18 @@ function catalogOf(bytes) {
 }
 
 /** Downloads `url` into `file`, failing unless it is `size` bytes with SHA-256 `sha256` (any
- *  SHA-256 when null); returns its SHA-256. */
+ *  SHA-256 when null); returns its SHA-256 and BLAKE2b-512 digests. */
 async function download(url, file, size, sha256) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`downloading ${url} failed: HTTP ${response.status}`);
   const hash = createHash("sha256");
+  const blake = createHash("blake2b512");
   const out = fs.openSync(file, "w");
   let length = 0;
   try {
     for await (const chunk of response.body) {
       hash.update(chunk);
+      blake.update(chunk);
       fs.writeSync(out, chunk);
       length += chunk.length;
     }
@@ -103,7 +113,7 @@ async function download(url, file, size, sha256) {
   if (sha256 && digest !== sha256) {
     throw new Error(`${url} has SHA-256 ${digest}, but the release's .sha256 file lists ${sha256}`);
   }
-  return digest;
+  return { sha256: digest, blake2b: blake.digest() };
 }
 
 /** Null when the public address `url` serves `size` bytes with byte ranges, else why not. */
@@ -119,15 +129,22 @@ async function publicProblem(url, size) {
   }
 }
 
+/** The channel's current decision on the `tauri-stable` pointers of `sources`, each pointer's kept
+ *  previous manifest included, read into `dir`, or null; `log` gets what each pointer carries. */
+function currentDecision(sources, key, dir, log = () => {}) {
+  const found = sources.flatMap((source, i) => {
+    const seen = readPointer(source, "tauri-stable", key, path.join(dir, String(i)));
+    log(`found: ${describe(`${source} tauri-stable`, seen?.current ?? null)}`);
+    if (seen?.previous) log(`found: ${describe(seen.previous.where, seen.previous)}`);
+    return [seen?.current, seen?.previous];
+  });
+  return latest(decisions(found, false));
+}
+
 /** The release the mirror carries now, read from GitHub: the channel's current decision, its files
  *  with sizes and SHA-256, and both catalogs. */
 async function readRelease({ repo, sources, key, githubBase, publicBase, work, log }) {
-  const found = sources.map((source, i) => {
-    const item = readPointer(source, "tauri-stable", key, path.join(work, `pointer-${i}`), { withPrevious: false })?.current ?? null;
-    log(`found: ${describe(`${source} tauri-stable`, item)}`);
-    return item;
-  });
-  const decision = latest(decisions(found, false));
+  const decision = currentDecision(sources, key, path.join(work, "pointers"), log);
   if (!decision) throw new Error("no tauri-stable pointer carries a verified release yet: there is nothing to mirror");
   const { manifest } = decision;
   try {
@@ -145,17 +162,18 @@ async function readRelease({ repo, sources, key, githubBase, publicBase, work, l
   const github = (name) => `${githubBase}/${repo}/releases/download/${tag}/${encodeURIComponent(name)}`;
   const files = uploaded(view.assets).map(({ name, size }) => ({ name, size, kind: kindOf(name, manifest.version) }))
     .filter((file) => file.kind).sort((a, b) => (a.name < b.name ? -1 : 1));
-  for (const [platform, { url, size }] of Object.entries(manifest.platforms)) {
+  for (const [platform, { url, size, signature }] of Object.entries(manifest.platforms)) {
     const name = decodeURIComponent(new URL(url).pathname.split("/").pop());
     const file = files.find((item) => item.name === name);
     if (!file) throw new Error(`the manifest's ${platform} package ${name} is not a file of release ${tag} in ${repo}`);
     if (file.size !== size) throw new Error(`${name} on release ${tag} is ${bytesOf(file.size)}, but the manifest lists ${bytesOf(size)}`);
+    file.signature = signature;
   }
   // The `.sha256` files are downloaded now: they give the SHA-256 of the packages.
   const digests = new Map();
   for (const sums of files.filter((file) => file.kind.endsWith(".sha256"))) {
     sums.path = path.join(work, sums.name);
-    sums.sha256 = await download(github(sums.name), sums.path, sums.size, null);
+    sums.sha256 = (await download(github(sums.name), sums.path, sums.size, null)).sha256;
     for (const line of fs.readFileSync(sums.path, "utf8").split("\n").filter((text) => text.trim())) {
       const [, digest, name] = /^([\da-f]{64}) [ *](.+)$/i.exec(line.trimEnd()) ?? [];
       if (!digest) throw new Error(`${sums.name} on release ${tag} has a line that is not '<SHA-256>  <file>'`);
@@ -182,7 +200,8 @@ async function readRelease({ repo, sources, key, githubBase, publicBase, work, l
   return { decision, tag, objects, active: catalog(true), fallback: catalog(false) };
 }
 
-/** Takes the bucket's lock for run `run`; resolves to the function releasing it. */
+/** Takes the bucket's lock for run `run`: `check()` fails once another run has taken it over, and
+ *  `release()` deletes it while it is still this run's. */
 async function takeLock(store, run, log) {
   const body = Buffer.from(`${JSON.stringify({ run, since: new Date().toISOString() })}\n`);
   const headers = { "content-type": "application/json", "cache-control": "no-store" };
@@ -206,10 +225,34 @@ async function takeLock(store, run, log) {
     if (head) log(`lock: took over ${LOCK_KEY}, left by ${holder}`);
   }
   store.ok(`taking ${LOCK_KEY}`, response);
-  return async () => {
-    const now = await store.get(LOCK_KEY);
-    if (now && now.equals(body)) await store.remove(LOCK_KEY);
+  const ours = async () => (await store.get(LOCK_KEY))?.equals(body) ?? false;
+  return {
+    async check() {
+      if (!(await ours())) throw new Error(`${LOCK_KEY} now belongs to another run, which took it over: this run stops here`);
+    },
+    async release() {
+      if (await ours()) await store.remove(LOCK_KEY);
+    },
   };
+}
+
+/** Puts `catalog` (the GitHub form for sequence `sequence`) on the `tauri-stable` release of `repo`
+ *  unless that already lists it or a newer sequence; with `dryRun`, only prints. */
+function keepOnGitHub({ repo, catalog, sequence, tag, dryRun, work, log }) {
+  const pointer = release(repo, "tauri-stable", "assets");
+  if (!pointer) throw new Error(`${repo} has no tauri-stable release to keep ${CATALOG_NAME} on`);
+  const where = `${repo} tauri-stable ${CATALOG_NAME}`;
+  const kept = uploaded(pointer.assets).some((asset) => asset.name === CATALOG_NAME)
+    ? downloadAsset(repo, "tauri-stable", CATALOG_NAME, path.join(work, "github-catalog")).bytes : null;
+  if (kept?.equals(catalog)) return log(`unchanged: ${where} lists #${sequence}`);
+  const listed = catalogOf(kept)?.sequence;
+  if (listed > sequence) return log(`skip: ${where} lists #${listed}, newer than #${sequence}`);
+  log(`github: ${where} -> #${sequence}, ${tag}`);
+  if (dryRun) return undefined;
+  const file = path.join(work, CATALOG_NAME);
+  fs.writeFileSync(file, catalog);
+  gh(["release", "upload", "tauri-stable", file, "--repo", repo, "--clobber"]);
+  return undefined;
 }
 
 /** Mirrors the channel's current release; with `dryRun`, only prints. */
@@ -223,12 +266,22 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     throw new Error(`the update public key ${pubkeyFile} ${error.message}`);
   }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "r2-release-"));
-  let unlock = null;
+  let lock = null;
   try {
     const { decision, tag, objects, active, fallback } = await readRelease({ repo, sources, key, githubBase, publicBase, work, log });
     const sequence = decision.manifest.sequence;
     const nothing = () => log(dryRun ? "dry run: nothing was written" : "done: nothing was written");
-    if (!dryRun) unlock = await takeLock(store, run, log);
+    // GitHub keeps the website's way to this release, whatever happens to the bucket.
+    keepOnGitHub({ repo, catalog: fallback, sequence, tag, dryRun, work, log });
+    if (!dryRun) lock = await takeLock(store, run, log);
+    /** Fails once another run has taken the lock over. */
+    const holding = async () => lock?.check();
+    let checks = 0;
+    /** Why the pointers now carry a newer decision than this run's, or null. */
+    const superseded = () => {
+      const now = currentDecision(sources, key, path.join(work, `pointers-again-${checks++}`));
+      return now && now.manifest.sequence > sequence ? `${now.where} carries #${now.manifest.sequence}` : null;
+    };
 
     /** What the bucket's channel carries: its manifest (examined) and catalog. */
     const channel = async () => {
@@ -299,6 +352,7 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     /** Writes channel object `objectKey` unless a newer decision has reached the channel; reads it
      *  back, and fails unless it holds `bytes`. */
     const write = async (objectKey, bytes, what) => {
+      await holding();
       const before = await channel();
       const reason = newer(before);
       if (reason) return reason;
@@ -348,9 +402,15 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
       }
     }
     for (const object of uploads) {
+      await holding();
       const file = path.join(work, object.name);
       try {
-        if (!fs.existsSync(file)) await download(object.github, file, object.size, object.sha256);
+        if (!fs.existsSync(file)) {
+          const { blake2b } = await download(object.github, file, object.size, object.sha256);
+          const problem = object.signature && packageSignatureProblem(object.signature,
+            { digest: blake2b, read: () => fs.readFileSync(file) }, key, decision.manifest.version);
+          if (problem) throw new Error(`${object.name} ${problem}`);
+        }
         let failure = null;
         try {
           const response = await store.put(object.key, { file, size: object.size, sha256: object.sha256 }, {
@@ -381,6 +441,11 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     }
     if (unreachable.length) throw await failed(`the public address does not serve ${unreachable.join(", ")}`);
 
+    const later = superseded();
+    if (later) {
+      log(`skip: ${later}, newer than #${sequence}; the mirror is left to that decision`);
+      return log("done: the run of the newer decision switches the mirror and deletes old files");
+    }
     for (const [objectKey, bytes] of [[MANIFEST_KEY, decision.bytes], [CATALOG_KEY, active]]) {
       const current = objectKey === MANIFEST_KEY ? now.manifest?.bytes : now.catalogBytes;
       if (current?.equals(bytes)) continue;
@@ -401,8 +466,14 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     if (!now.manifest?.bytes.equals(decision.bytes) || !now.catalogBytes?.equals(active)) {
       throw new Error(`the channel changed while switching to #${sequence}; nothing was deleted: run again`);
     }
+    const overtaken = superseded();
+    if (overtaken) {
+      log(`skip: ${overtaken}, newer than #${sequence}; the old files are left to the run of that decision`);
+      return log(`done: the mirror carries #${sequence}, ${tag}`);
+    }
     const undeleted = [];
     for (const item of (await store.list(RELEASES)).filter(isStale)) {
+      await holding();
       try {
         await store.remove(item.key);
         log(`deleted: ${item.key}`);
@@ -416,7 +487,7 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     return undefined;
   } finally {
     try {
-      await unlock?.();
+      await lock?.release();
     } catch (error) {
       log(`warning: releasing ${LOCK_KEY} failed (${error.message}); the next run takes it over after three hours`);
     }

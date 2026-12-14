@@ -484,16 +484,17 @@ update manifests and packages from GitHub (and accelerators), not from the mirro
 
 After each run of the pointer workflow, `.github/workflows/r2-release.yml` runs
 `tools/r2-release.mjs`. It mirrors the channel's current decision: the manifest with the highest
-release sequence on the `tauri-stable` pointers of both repositories, verified with the update
-public key, whichever release started the run. A test release never reaches the mirror, and
-neither do engine packages or any other file. Of that release's files in this repository it takes
-the installers, the portable zip, every update package (both macOS `.app.tar.gz` included) and the
-`.sha256` files; each package must be listed in a `.sha256` file, and each one the manifest lists
-must be there at its listed size. Everything goes under `tauri/` in the bucket:
+release sequence on the `tauri-stable` pointers of both repositories (the one a pointer keeps as
+`lizzieyzy-tauri-update.previous.json` included), verified with the update public key, whichever
+release started the run. A test release never reaches the mirror, and neither do engine packages
+or any other file. Of that release's files in this repository it takes the installers, the
+portable zip, every update package (both macOS `.app.tar.gz` included) and the `.sha256` files;
+each package must be listed in a `.sha256` file, and each one the manifest lists must be there at
+its listed size. Everything goes under `tauri/` in the bucket:
 
 | Object | Content |
 | --- | --- |
-| `tauri/releases/<tag>/<file>` | The release's files, downloaded from their GitHub address and checked against their size and SHA-256 before uploading. The upload carries the SHA-256, which the store checks, and is read back afterwards. |
+| `tauri/releases/<tag>/<file>` | The release's files, downloaded from their GitHub address and checked against their size and SHA-256 before uploading; an update package must also match its signature in the signed manifest. The upload carries the SHA-256, which the store checks, and the object's size and SHA-256 in the store are checked afterwards. |
 | `tauri/channels/stable/lizzieyzy-tauri-update.json` | The pointer's signed manifest, byte for byte: the mirror never signs anything. |
 | `tauri/channels/stable/catalog.json` | The website's list of the release's files (below). |
 | `tauri/sync.lock` | Held while a run writes. |
@@ -504,6 +505,14 @@ and lists each file with its `name`, `kind` (the part after `<name>_<version>_`,
 `"mirror": true`, `url` is the file's address in the bucket (under `R2_PUBLIC_BASE`); with
 `"mirror": false`, `url` is the GitHub address too. A website reads the catalog, downloads from
 `url`, and falls back to `github` when that fails; both carry the same file of the same release.
+
+GitHub keeps a copy of the catalog in its GitHub form (`"mirror": false`) as
+`lizzieyzy-tauri-catalog.json` on the `tauri-stable` release of this repository, for a website
+that cannot read the bucket at all. Each run puts it there first, before touching the bucket, and
+never over a copy that lists a newer sequence; it is the only thing the workflow writes on GitHub.
+Both forms of the catalog take each file's `sha256` from the release's `.sha256` files, as GitHub
+serves the release; a file goes into the bucket, and the catalog to the mirror, only once it
+matches that and, for an update package, its signature in the signed manifest.
 
 A run changes the mirror in this order, so that the catalog never points at a file that is not
 there:
@@ -521,18 +530,19 @@ there:
 | The run finds | It |
 | --- | --- |
 | The bucket with this release added, before any old file is deleted, over `R2_BUDGET` (counting every object in the bucket) | Uploads nothing, points the catalog at GitHub and fails. |
-| A file at GitHub that does not have its listed size or SHA-256, an upload that fails, or a file the public address does not serve | Stops before switching, with the catalog on GitHub, and fails. |
+| A file at GitHub that does not have its listed size, SHA-256 or signature, an upload that fails, or a file the public address does not serve | Stops before switching, with the catalog on GitHub, and fails. |
 | The manifest or catalog cannot be written | Fails; the catalog stays on GitHub and no old file is deleted. |
-| A newer sequence in the bucket, at the start or just before switching (a later run, or a withdrawal, got there first) | Writes nothing more and succeeds (`skip:`). |
+| A newer sequence in the bucket or on the pointers, at the start, just before switching or just before deleting (a later run, or a withdrawal, got there first) | Writes nothing more and succeeds (`skip:`). |
 | The bucket's manifest with this sequence but other content | Fails without writing. |
-| The lock held by another run | Fails without writing; a lock older than three hours is taken over. |
+| The lock held by another run | Fails without writing; a lock older than three hours is taken over. A run whose lock was taken over stops before its next write or deletion. |
 | Everything already in place | Writes nothing but the lock (`unchanged:`). |
 
-A failed run changes nothing on GitHub. Running the workflow again (*Run workflow*, with *Only
-print what would change* cleared) completes the mirror of the current decision, whatever earlier
-release failed; a withdrawal is mirrored like any newer sequence, its earlier release's files
-uploaded again. Runs of the workflow take turns; LizzieYzy Next (Java)'s publishing does not take
-turns with them, so `R2_BUDGET` must leave room for its next release while both share the bucket.
+A failed run changes nothing on GitHub but that copy of the catalog. Running the workflow again
+(*Run workflow*, with *Only print what would change* cleared) completes the mirror of the current
+decision, whatever earlier release failed; a withdrawal is mirrored like any newer sequence, its
+earlier release's files uploaded again. Runs of the workflow take turns; LizzieYzy Next (Java)'s
+publishing does not take turns with them, so `R2_BUDGET` must leave room for its next release
+while both share the bucket.
 
 The workflow uses the environment `website-mirror`, which should allow only the default branch:
 secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 token with object read and write on
