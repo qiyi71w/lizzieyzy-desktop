@@ -488,5 +488,8 @@ manifest with it, and never reuse the release key for a fixture. Write test mani
 on to its next address. `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES` lists accelerator sites for
 **Download source** in place of the built-in ones, as comma-separated `id=https://<server>/`
 items each named by its id; under **Automatic** these are also the sites update manifests are
-read through when GitHub does not give them in time. The record of accepted releases
-(`update-releases.json`) is per data folder, so a fresh data folder starts with none.
+read through when GitHub does not give them in time. When `LIZZIEYZY_TAURI_UPDATE_BASE` or
+`LIZZIEYZY_TAURI_RESOURCE_BASE` is set without `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES`, built-in
+accelerator sites are omitted so local acceptance runs never contact live public accelerators. The
+record of accepted releases (`update-releases.json`) is per data folder, so a fresh data folder
+starts with none.

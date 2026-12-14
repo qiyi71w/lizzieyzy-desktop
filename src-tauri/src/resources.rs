@@ -559,19 +559,40 @@ fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
 }
 /// An acceptance build's stand-ins for 下载源's built-in accelerators: `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES`
 /// lists `id=prefix` items separated by commas, each named by its id; an item whose prefix the
-/// custom address check refuses is left out. Without the variable the built-in list stays.
+/// custom address check refuses is left out. When it is unset but `LIZZIEYZY_TAURI_RESOURCE_BASE`
+/// or `LIZZIEYZY_TAURI_UPDATE_BASE` isolates requests to local servers, the built-in list is
+/// cleared so local acceptance runs never fall back to live public accelerators. Otherwise the
+/// shipped built-in list stays.
 #[cfg(feature = "acceptance")]
 pub fn test_download_sites() -> Option<Vec<r::DownloadSite>> {
-    let list = std::env::var("LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES").ok()?;
-    Some(
-        list.split(',')
-            .filter_map(|item| {
-                let (id, prefix) = item.trim().split_once('=')?;
-                let prefix = r::github_accelerator(prefix).ok().filter(|p| !p.is_empty())?;
-                Some(r::DownloadSite { id: id.into(), name: id.into(), prefix })
-            })
-            .collect(),
+    let list = std::env::var("LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES").ok();
+    resolve_test_download_sites(
+        list.as_deref(),
+        std::env::var_os("LIZZIEYZY_TAURI_RESOURCE_BASE").is_some(),
+        std::env::var_os("LIZZIEYZY_TAURI_UPDATE_BASE").is_some(),
     )
+}
+#[cfg(feature = "acceptance")]
+fn resolve_test_download_sites(
+    sites_var: Option<&str>,
+    resource_base_set: bool,
+    update_base_set: bool,
+) -> Option<Vec<r::DownloadSite>> {
+    if let Some(list) = sites_var {
+        return Some(
+            list.split(',')
+                .filter_map(|item| {
+                    let (id, prefix) = item.trim().split_once('=')?;
+                    let prefix = r::github_accelerator(prefix).ok().filter(|p| !p.is_empty())?;
+                    Some(r::DownloadSite { id: id.into(), name: id.into(), prefix })
+                })
+                .collect(),
+        );
+    }
+    if resource_base_set || update_base_set {
+        return Some(Vec::new());
+    }
+    None
 }
 /// The error with its causes (a connection failure says why), without the URL: a connection that
 /// could not be made is unreachable or, answered with data that is not TLS, intercepted. A TLS
@@ -2439,5 +2460,27 @@ mod tests {
                 "GithubOnly must never contact cached third-party site: {reqs3:?}"
             );
         }
+    }
+
+    #[cfg(feature = "acceptance")]
+    #[test]
+    fn local_base_overrides_disable_builtin_sites_unless_test_sites_are_explicitly_set() {
+        // No overrides: keeps shipped built-in sites (None -> Workbench keeps builtin_download_sites).
+        assert_eq!(resolve_test_download_sites(None, false, false), None);
+        // Local resource or update base without explicit test sites: clears built-in sites so isolated
+        // acceptance tests never fall back to live public accelerators.
+        assert_eq!(resolve_test_download_sites(None, true, false), Some(Vec::new()));
+        assert_eq!(resolve_test_download_sites(None, false, true), Some(Vec::new()));
+        assert_eq!(resolve_test_download_sites(None, true, true), Some(Vec::new()));
+        // Explicit test sites win even when local bases are set; empty string yields empty list.
+        assert_eq!(resolve_test_download_sites(Some(""), true, true), Some(Vec::new()));
+        assert_eq!(
+            resolve_test_download_sites(Some("gh-proxy=https://127.0.0.1:8443/"), true, true),
+            Some(vec![r::DownloadSite {
+                id: "gh-proxy".into(),
+                name: "gh-proxy".into(),
+                prefix: "https://127.0.0.1:8443/".into(),
+            }])
+        );
     }
 }
