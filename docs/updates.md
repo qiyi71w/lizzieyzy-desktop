@@ -482,7 +482,8 @@ repository variable `R2_SYNC` is `enabled`, the workflow below does nothing, and
 mirrored today. GitHub keeps every release whatever the mirror does; the program itself reads its
 update manifests and packages from GitHub (and accelerators), not from the mirror.
 
-After each run of the pointer workflow, `.github/workflows/r2-release.yml` runs
+After each successful run of the pointer workflow, a dry run included,
+`.github/workflows/r2-release.yml` runs
 `tools/r2-release.mjs`. It mirrors the channel's current decision: the manifest with the highest
 release sequence on the `tauri-stable` pointers of both repositories (the one a pointer keeps as
 `lizzieyzy-tauri-update.previous.json` included), verified with the update public key, whichever
@@ -506,13 +507,16 @@ and lists each file with its `name`, `kind` (the part after `<name>_<version>_`,
 `"mirror": false`, `url` is the GitHub address too. A website reads the catalog, downloads from
 `url`, and falls back to `github` when that fails; both carry the same file of the same release.
 
-GitHub keeps a copy of the catalog in its GitHub form (`"mirror": false`) as
-`lizzieyzy-tauri-catalog.json` on the `tauri-stable` release of this repository, for a website
-that cannot read the bucket at all. Each run puts it there first, before touching the bucket, and
-never over a copy that lists a newer sequence; it is the only thing the workflow writes on GitHub.
-Both forms of the catalog take each file's `sha256` from the release's `.sha256` files, as GitHub
-serves the release; a file goes into the bucket, and the catalog to the mirror, only once it
-matches that and, for an update package, its signature in the signed manifest.
+The catalog takes each file's `sha256` from the release's `.sha256` files, as GitHub serves the
+release; a file goes into the bucket, and the catalog to the mirror, only once it matches that
+and, for an update package, its signature in the signed manifest.
+
+When the bucket cannot be read at all, the catalog included, a website's way to GitHub is the
+pointer the mirror follows:
+`https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-stable/lizzieyzy-tauri-update.json`
+carries the same decision the mirror carries or is about to carry. Its signed payload names the
+release page (`notesUrl`), where every file of the release is, and each update package's GitHub
+`url` with its `size` and signature, which the update public key verifies.
 
 A run changes the mirror in this order, so that the catalog never points at a file that is not
 there:
@@ -523,8 +527,8 @@ there:
    SHA-256 are kept.
 3. Once every file is in the bucket and served at its public address (checked with a one-byte
    range request), the manifest and then the catalog switch to the mirror.
-4. Only then are the files of other releases under `tauri/releases/` deleted. Nothing outside
-   `tauri/releases/` is ever deleted, so LizzieYzy Next (Java)'s releases, catalog and update
+4. Only then are the files of other releases under `tauri/releases/` deleted. Nothing else is
+   ever deleted but the run's own lock, so LizzieYzy Next (Java)'s releases, catalog and update
    manifest, the HumanSL model and any other object in the bucket stay as they are.
 
 | The run finds | It |
@@ -532,12 +536,12 @@ there:
 | The bucket with this release added, before any old file is deleted, over `R2_BUDGET` (counting every object in the bucket) | Uploads nothing, points the catalog at GitHub and fails. |
 | A file at GitHub that does not have its listed size, SHA-256 or signature, an upload that fails, or a file the public address does not serve | Stops before switching, with the catalog on GitHub, and fails. |
 | The manifest or catalog cannot be written | Fails; the catalog stays on GitHub and no old file is deleted. |
-| A newer sequence in the bucket or on the pointers, at the start, just before switching or just before deleting (a later run, or a withdrawal, got there first) | Writes nothing more and succeeds (`skip:`). |
+| A newer sequence in the bucket or on the pointers, at the start, before writing the manifest or the catalog, or before deleting any old file (a later run, or a withdrawal, got there first) | Writes nothing more and succeeds (`skip:`). |
 | The bucket's manifest with this sequence but other content | Fails without writing. |
-| The lock held by another run | Fails without writing; a lock older than three hours is taken over. A run whose lock was taken over stops before its next write or deletion. |
+| The lock held by another run | Fails without writing; a lock not renewed for three hours is taken over. A working run renews its lock before each write, upload and deletion, and stops once another run has taken it over. |
 | Everything already in place | Writes nothing but the lock (`unchanged:`). |
 
-A failed run changes nothing on GitHub but that copy of the catalog. Running the workflow again
+A failed run changes nothing on GitHub. Running the workflow again
 (*Run workflow*, with *Only print what would change* cleared) completes the mirror of the current
 decision, whatever earlier release failed; a withdrawal is mirrored like any newer sequence, its
 earlier release's files uploaded again. Runs of the workflow take turns; LizzieYzy Next (Java)'s

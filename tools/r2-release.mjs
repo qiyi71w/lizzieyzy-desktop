@@ -31,18 +31,18 @@
 //                                                     GitHub address
 //   tauri/sync.lock                                   held while a run writes
 //
-// Before the bucket, the catalog's GitHub form (`"mirror": false`) goes to the `tauri-stable`
-// release of --repo as lizzieyzy-tauri-catalog.json, the website's way to GitHub when the bucket
-// cannot be reached. While files of the release are missing, the bucket's catalog points at GitHub
-// for this release too; only once every file is in the bucket at its size and SHA-256 and served
-// at its public address do the manifest and the catalog switch to the mirror. A run fails before
+// While files of the release are missing, the catalog points at GitHub for this release
+// (`"mirror": false`); only once every file is in the bucket at its size and SHA-256 and served at
+// its public address do the manifest and the catalog switch to the mirror. A run fails before
 // uploading when the bucket, with this release added to everything in it, would exceed --budget,
 // and leaves the catalog on GitHub. A run that finds a newer sequence in the bucket or on the
-// pointers, at the start or before switching or deleting, writes nothing more (`skip:`), and one
-// whose lock another run took over stops. After switching, the files of other releases under
-// tauri/releases/ are deleted; nothing else is but the run's own lock. A failed run changes
-// nothing on GitHub but that catalog; running again completes the mirror of the current decision.
-// --dry-run reads GitHub and the bucket and prints what it would do without writing.
+// pointers, at the start, before writing the manifest or the catalog, or before deleting any old
+// file, writes nothing more (`skip:`). A run
+// renews its lock before each write, upload and deletion, and stops once another run has taken it
+// over. After switching, the files of other releases under tauri/releases/ are deleted; nothing
+// else is but the run's own lock. The run never writes on GitHub; running again completes the
+// mirror of the current decision. --dry-run reads GitHub and the bucket and prints what it would
+// do without writing.
 
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -51,7 +51,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { objectStore } from "./object-store.mjs";
 import { releaseTag, tagVersion } from "./release-version.mjs";
-import { SOURCES, decisions, describe, downloadAsset, examine, gh, latest, readPointer, release, uploaded } from "./update-github.mjs";
+import { SOURCES, decisions, describe, examine, latest, readPointer, release, uploaded } from "./update-github.mjs";
 import { MANIFEST_NAME, checkPublishable, isPositiveInteger, packageSignatureProblem, publicKey } from "./update-manifest-format.mjs";
 import { inert } from "./update-pointer.mjs";
 
@@ -59,10 +59,8 @@ export const RELEASES = "tauri/releases/";
 export const MANIFEST_KEY = `tauri/channels/stable/${MANIFEST_NAME}`;
 export const CATALOG_KEY = "tauri/channels/stable/catalog.json";
 export const LOCK_KEY = "tauri/sync.lock";
-/** The catalog's GitHub form on the `tauri-stable` release, for when the bucket cannot be reached. */
-export const CATALOG_NAME = "lizzieyzy-tauri-catalog.json";
-/** A lock older than this was left by a run that ended without releasing it (the workflow's runs
- *  end within two hours). */
+/** A lock not renewed for this long was left by a run that ended without releasing it: a working
+ *  run renews it before every write, and the workflow's runs end within two hours. */
 const LOCK_LEASE_MS = 3 * 60 * 60 * 1000;
 
 // The files of a release the mirror carries, as tools/package.mjs names them after `<name>_<version>_`.
@@ -200,15 +198,16 @@ async function readRelease({ repo, sources, key, githubBase, publicBase, work, l
   return { decision, tag, objects, active: catalog(true), fallback: catalog(false) };
 }
 
-/** Takes the bucket's lock for run `run`: `check()` fails once another run has taken it over, and
- *  `release()` deletes it while it is still this run's. */
+/** Takes the bucket's lock for run `run`: `check()` renews it, failing once another run has taken
+ *  it over, and `release()` deletes it while it is still this run's. */
 async function takeLock(store, run, log) {
   const body = Buffer.from(`${JSON.stringify({ run, since: new Date().toISOString() })}\n`);
   const headers = { "content-type": "application/json", "cache-control": "no-store" };
+  const refused = (response) => response.status === 412 || response.status === 409;
   let response = await store.put(LOCK_KEY, body, { ...headers, "if-none-match": "*" });
-  if (response.status === 412 || response.status === 409) {
-    // Held: by a running run, or left by one that ended without releasing it (judged by the
-    // object's age, whatever it holds).
+  if (refused(response)) {
+    // Held: by a working run, which renews it, or left by one that ended without releasing it
+    // (judged by the time since it was last written, whatever it holds).
     const head = await store.head(LOCK_KEY);
     let held = null;
     try {
@@ -216,43 +215,33 @@ async function takeLock(store, run, log) {
     } catch {
       // Not a lock this tool wrote: its age still decides.
     }
-    const holder = `${held?.run ?? "an unknown run"} since ${head?.lastModified ?? "an unknown time"}`;
+    const holder = `${held?.run ?? "an unknown run"}, last renewed ${head?.lastModified ?? "at an unknown time"}`;
     if (head && !(Date.now() - Date.parse(head.lastModified) > LOCK_LEASE_MS)) {
       throw new Error(`another run holds ${LOCK_KEY} (${holder}): run again once it has finished. Nothing was written`);
     }
     response = await store.put(LOCK_KEY, body, { ...headers, ...(head ? { "if-match": head.etag } : { "if-none-match": "*" }) });
-    if (response.status === 412 || response.status === 409) throw new Error(`another run took ${LOCK_KEY} first. Nothing was written`);
+    if (refused(response)) throw new Error(`another run took ${LOCK_KEY} first. Nothing was written`);
     if (head) log(`lock: took over ${LOCK_KEY}, left by ${holder}`);
   }
   store.ok(`taking ${LOCK_KEY}`, response);
-  const ours = async () => (await store.get(LOCK_KEY))?.equals(body) ?? false;
+  const tagOf = async (written) => written.headers.etag ?? (await store.head(LOCK_KEY))?.etag;
+  let etag = await tagOf(response);
+  /** Writes the lock again only while it is the one this run last wrote: true when it did. */
+  const renew = async () => {
+    const renewed = await store.put(LOCK_KEY, body, { ...headers, "if-match": etag });
+    if (refused(renewed) || renewed.status === 404) return false;
+    store.ok(`renewing ${LOCK_KEY}`, renewed);
+    etag = await tagOf(renewed);
+    return true;
+  };
   return {
     async check() {
-      if (!(await ours())) throw new Error(`${LOCK_KEY} now belongs to another run, which took it over: this run stops here`);
+      if (!(await renew())) throw new Error(`${LOCK_KEY} now belongs to another run, which took it over: this run stops here`);
     },
     async release() {
-      if (await ours()) await store.remove(LOCK_KEY);
+      if (await renew()) await store.remove(LOCK_KEY);
     },
   };
-}
-
-/** Puts `catalog` (the GitHub form for sequence `sequence`) on the `tauri-stable` release of `repo`
- *  unless that already lists it or a newer sequence; with `dryRun`, only prints. */
-function keepOnGitHub({ repo, catalog, sequence, tag, dryRun, work, log }) {
-  const pointer = release(repo, "tauri-stable", "assets");
-  if (!pointer) throw new Error(`${repo} has no tauri-stable release to keep ${CATALOG_NAME} on`);
-  const where = `${repo} tauri-stable ${CATALOG_NAME}`;
-  const kept = uploaded(pointer.assets).some((asset) => asset.name === CATALOG_NAME)
-    ? downloadAsset(repo, "tauri-stable", CATALOG_NAME, path.join(work, "github-catalog")).bytes : null;
-  if (kept?.equals(catalog)) return log(`unchanged: ${where} lists #${sequence}`);
-  const listed = catalogOf(kept)?.sequence;
-  if (listed > sequence) return log(`skip: ${where} lists #${listed}, newer than #${sequence}`);
-  log(`github: ${where} -> #${sequence}, ${tag}`);
-  if (dryRun) return undefined;
-  const file = path.join(work, CATALOG_NAME);
-  fs.writeFileSync(file, catalog);
-  gh(["release", "upload", "tauri-stable", file, "--repo", repo, "--clobber"]);
-  return undefined;
 }
 
 /** Mirrors the channel's current release; with `dryRun`, only prints. */
@@ -271,10 +260,8 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     const { decision, tag, objects, active, fallback } = await readRelease({ repo, sources, key, githubBase, publicBase, work, log });
     const sequence = decision.manifest.sequence;
     const nothing = () => log(dryRun ? "dry run: nothing was written" : "done: nothing was written");
-    // GitHub keeps the website's way to this release, whatever happens to the bucket.
-    keepOnGitHub({ repo, catalog: fallback, sequence, tag, dryRun, work, log });
     if (!dryRun) lock = await takeLock(store, run, log);
-    /** Fails once another run has taken the lock over. */
+    /** Renews the lock; fails once another run has taken it over. */
     const holding = async () => lock?.check();
     let checks = 0;
     /** Why the pointers now carry a newer decision than this run's, or null. */
@@ -349,12 +336,12 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     }
 
     let wrote = false;
-    /** Writes channel object `objectKey` unless a newer decision has reached the channel; reads it
-     *  back, and fails unless it holds `bytes`. */
+    /** Writes channel object `objectKey` unless a newer decision has reached the channel or the
+     *  pointers; reads it back, and fails unless it holds `bytes`. */
     const write = async (objectKey, bytes, what) => {
       await holding();
       const before = await channel();
-      const reason = newer(before);
+      const reason = newer(before) ?? superseded();
       if (reason) return reason;
       let failure = null;
       try {
@@ -423,9 +410,9 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
         }
         const head = await store.head(object.key).catch(() => null);
         if (head?.size !== object.size || head.sha256 !== object.sha256) {
-          throw failure ?? new Error(`${object.key} reads back as ${head ? bytesOf(head.size) : "missing"}`);
+          throw failure ?? new Error(`${object.key} is in the store as ${head ? `${bytesOf(head.size)} with SHA-256 ${head.sha256 ?? "unknown"}` : "missing"}`);
         }
-        if (failure) log(`note: uploading ${object.key} reported an error, but it reads back as uploaded: ${failure.message}`);
+        if (failure) log(`note: uploading ${object.key} reported an error, but the store has it at its size and SHA-256: ${failure.message}`);
         wrote = true;
         log(`uploaded: ${object.key}`);
       } catch (error) {
@@ -441,11 +428,7 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     }
     if (unreachable.length) throw await failed(`the public address does not serve ${unreachable.join(", ")}`);
 
-    const later = superseded();
-    if (later) {
-      log(`skip: ${later}, newer than #${sequence}; the mirror is left to that decision`);
-      return log("done: the run of the newer decision switches the mirror and deletes old files");
-    }
+    // Each write checks the pointers again first: once they move on, nothing more is switched.
     for (const [objectKey, bytes] of [[MANIFEST_KEY, decision.bytes], [CATALOG_KEY, active]]) {
       const current = objectKey === MANIFEST_KEY ? now.manifest?.bytes : now.catalogBytes;
       if (current?.equals(bytes)) continue;
@@ -461,18 +444,19 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
       }
     }
 
-    // Only the files of this release are referenced now: the others under tauri/releases/ go.
+    // Only the files of this release are referenced now: the others under tauri/releases/ go,
+    // each only while the pointers still carry this decision.
     now = await channel();
     if (!now.manifest?.bytes.equals(decision.bytes) || !now.catalogBytes?.equals(active)) {
       throw new Error(`the channel changed while switching to #${sequence}; nothing was deleted: run again`);
     }
-    const overtaken = superseded();
-    if (overtaken) {
-      log(`skip: ${overtaken}, newer than #${sequence}; the old files are left to the run of that decision`);
-      return log(`done: the mirror carries #${sequence}, ${tag}`);
-    }
     const undeleted = [];
     for (const item of (await store.list(RELEASES)).filter(isStale)) {
+      const overtaken = superseded();
+      if (overtaken) {
+        log(`skip: ${overtaken}, newer than #${sequence}; the old files are left to the run of that decision`);
+        return log(`done: the mirror carries #${sequence}, ${tag}`);
+      }
       await holding();
       try {
         await store.remove(item.key);
