@@ -459,6 +459,20 @@ export function buildUpdateSection(host: HTMLElement): void {
   /** After the rows' first view: an offer in a later one was found while they are open. */
   let shown = false;
   let offerShow: ((v: UpdateView) => void) | null = null;
+  /** Whether the button row lies wholly inside what the window shows of it: the window and every
+   *  enclosing box that clips (the settings page scrolls, the dialog clips). A pixel of slack: a
+   *  scroll lands on whole pixels, so a row just scrolled into sight may end a fraction past. */
+  const buttonsInSight = () => {
+    if (!buttons.isConnected) return true;
+    const row = buttons.getBoundingClientRect();
+    let top = 0, bottom = window.innerHeight;
+    for (let box = buttons.parentElement; box; box = box.parentElement) {
+      if (getComputedStyle(box).overflowY === "visible") continue;
+      const r = box.getBoundingClientRect();
+      top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom);
+    }
+    return row.top >= top - 1 && row.bottom <= bottom + 1;
+  };
   const checkNow = button(t("WindowsUpdate.btnCheck"), "update.check", () => void run({ type: "Update", op: { type: "Check" } }));
   const updateNow = button(t("WindowsUpdate.btnUpdate"), "update.updateNow", () => {
     if (offerId !== null) void run({ type: "Update", op: { type: "Update", offer: offerId } });
@@ -479,6 +493,7 @@ export function buildUpdateSection(host: HTMLElement): void {
   host.append(buttons);
 
   const show = (u: UpdateView) => {
+    const inSight = shown && buttonsInSight();
     const s = u.settings;
     stable.input.checked = s.channel === "Stable";
     beta.input.checked = s.channel === "Beta";
@@ -543,9 +558,10 @@ export function buildUpdateSection(host: HTMLElement): void {
     result.classList.toggle("update-error", tone === "error");
     result.classList.toggle("update-warn", tone === "warning");
     transfer.show(u);
-    // An offer found while the rows are open: its long account must not push the buttons that
-    // act on it out of sight.
-    if (appeared) buttons.scrollIntoView({ block: "nearest" });
+    // An offer found while the rows are open, or the rows growing under buttons in sight (a
+    // download starting adds its status lines, transfer row and progress bar): the buttons that
+    // act on it stay in sight. Buttons scrolled away by hand are left there.
+    if (appeared || (inSight && !buttonsInSight())) buttons.scrollIntoView({ block: "nearest" });
   };
   section = { root: host, show };
   if (state.view) show(state.view.update);

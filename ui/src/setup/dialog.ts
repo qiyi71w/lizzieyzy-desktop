@@ -463,10 +463,11 @@ export type EngineSettingsPage = (typeof NAV)[number]["page"];
 const FREE_PAGES: Partial<Record<EngineSettingsPage, true>> = { engines: true, remote: true };
 
 /** The footer's line for the task running: its bold name (the phase, as the progress titles
- *  read), what it works on in short, how much is done (with the download's speed and time left),
- *  where a download comes from or the source it just switched to, the whole of it for the
- *  tooltip, and the page that shows its 停止. A benchmark's line is its latest output, as before. */
-interface TaskLine { name: string; object: string; amount: string; source: string; fraction: number | null; full: string; page: EngineSettingsPage }
+ *  read), what it works on in short, how much is done (`count`), the download's speed and time
+ *  left (`rate`), where a download comes from or the source it just switched to, the whole of it
+ *  for the tooltip, and the page that shows its 停止. A benchmark's line is its latest output, as
+ *  before. */
+interface TaskLine { name: string; object: string; count: string; rate: string; source: string; fraction: number | null; full: string; page: EngineSettingsPage }
 function taskLine(): TaskLine | null {
   const r = resourceView(), task = r?.task, benchmark = tuning?.task;
   if (task) {
@@ -479,17 +480,18 @@ function taskLine(): TaskLine | null {
     const counting = task.phase === "downloading";
     const fraction = counting && task.total ? Math.min(1, Number(task.bytes) / Number(task.total)) : null;
     const transfer = counting ? transferText(task) : null;
-    const amount = [counting && task.bytes ? size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "") : "", fraction == null ? "" : `${Math.floor(fraction * 100)}%`, transfer?.speed, transfer?.remaining].filter(Boolean).join(" · ");
+    const count = [counting && task.bytes ? size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "") : "", fraction == null ? "" : `${Math.floor(fraction * 100)}%`].filter(Boolean).join(" · ");
+    const rate = [transfer?.speed, transfer?.remaining].filter(Boolean).join(" · ");
     // A switch is told in place of the source for a moment, then the new source shows.
     const source = (counting && recentSwitch(`resource:${task.id}`, task.switched, () => refreshWindow?.())) || (transfer?.source ?? "");
-    const full = [name, task.kind === "download" && object !== task.item ? `${object} (${task.item})` : object, amount, source].filter(Boolean).join(" · ");
-    return { name, object, amount, source, fraction, full, page: taskPage(task) };
+    const full = [name, task.kind === "download" && object !== task.item ? `${object} (${task.item})` : object, count, rate, source].filter(Boolean).join(" · ");
+    return { name, object, count, rate, source, fraction, full, page: taskPage(task) };
   }
   if (benchmark) {
     const name = benchmark.cancelling ? product("setupStopping") : t("AutoSetup.benchmarking"), output = benchmarkOutput();
     const object = output.taskId === benchmark.id ? output.lines.at(-1) ?? "" : "", fraction = Math.min(1, benchmark.permille / 1000);
-    const amount = `${Math.floor(fraction * 100)}%`;
-    return { name, object, amount, source: "", fraction, full: [name, object, amount].filter(Boolean).join(" · "), page: "performance" };
+    const count = `${Math.floor(fraction * 100)}%`;
+    return { name, object, count, rate: "", source: "", fraction, full: [name, object, count].filter(Boolean).join(" · "), page: "performance" };
   }
   return null;
 }
@@ -553,10 +555,11 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   const foot = node("div", "", "setup-footer"); foot.dataset.key = "setup.footer";
   const status = node("span", "", "setup-footer-status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.dataset.key = "setup.status";
   const progress = node("button", "", "setup-progress"); progress.type = "button"; progress.dataset.key = "setup.progress"; progress.hidden = true;
-  const progressName = node("strong"), progressStatus = node("span", "", "setup-progress-status"), progressAmount = node("span", "", "setup-progress-amount");
+  const progressName = node("strong"), progressStatus = node("span", "", "setup-progress-status"), progressCount = node("span", "", "setup-progress-count");
+  const progressRate = node("span", "", "setup-progress-rate"); progressRate.dataset.key = "setup.progress.rate";
   const progressSource = node("span", "", "setup-progress-source"); progressSource.dataset.key = "setup.progress.source";
   const progressText = node("span", "", "setup-progress-text"), bar = node("span", "", "setup-progress-bar"), fill = node("span");
-  progressText.append(progressName, progressStatus, progressAmount, progressSource); bar.append(fill); progress.append(progressText, bar);
+  progressText.append(progressName, progressStatus, progressCount, progressRate, progressSource); bar.append(fill); progress.append(progressText, bar);
   progress.onclick = () => { const line = taskLine(); if (line && line.page !== active) show(line.page); };
   // A download no address delivered: 重试 sends it again from the control that started it (on its
   // page), and 修改下载源 opens 综合设置 at 下载源. Both stand after the status line that says why,
@@ -613,8 +616,10 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     const line = taskLine();
     progress.hidden = !line; if (!line) return;
     progressName.textContent = line.name; progressStatus.textContent = line.object;
-    progressAmount.textContent = line.amount && line.object ? ` · ${line.amount}` : line.amount;
-    progressSource.textContent = line.source && (line.object || line.amount) ? ` · ${line.source}` : line.source;
+    const joined = (text: string, after: boolean) => text && after ? ` · ${text}` : text;
+    progressCount.textContent = joined(line.count, !!line.object);
+    progressRate.textContent = joined(line.rate, !!(line.object || line.count));
+    progressSource.textContent = joined(line.source, !!(line.object || line.count || line.rate));
     progress.classList.toggle("indeterminate", line.fraction == null);
     fill.style.width = line.fraction == null ? "" : `${line.fraction * 100}%`;
     const away = line.page !== active, back = NAV.find((entry) => entry.page === line.page)!.title();

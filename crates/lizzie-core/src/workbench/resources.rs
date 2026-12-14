@@ -17,6 +17,7 @@ use crate::{
     settings::{DownloadSettings, DownloadSource, NetworkSettings, ProxyMode, Storage},
 };
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     io::Read,
     path::{Path, PathBuf},
@@ -232,6 +233,11 @@ pub struct ResourceRun {
     /// Every download address the task tried, with why it was given up (`None`: it delivered),
     /// for the log.
     pub sources: Vec<(String, Option<String>)>,
+    /// The addresses of the download (or NVIDIA manifest read) the task failed in, when it failed
+    /// while downloading: only such a failure is told as the addresses' or this computer's, and
+    /// only a GitHub file's follows the download source. `None` for a failure after the files
+    /// arrived (installing, checking) or in a task that downloads nothing.
+    pub failed_download: Option<Vec<String>>,
     /// Structured sanitized probe and source-switch events for diagnostics logs.
     pub events: Vec<String>,
     /// Pure route observations from adaptive downloads in this job, committed only if the
@@ -244,6 +250,7 @@ impl From<r::ResourceResult<ResourceCompletion>> for ResourceRun {
             result,
             acceleration: None,
             sources: Vec::new(),
+            failed_download: None,
             events: Vec::new(),
             route_observations: Vec::new(),
         }
@@ -871,6 +878,7 @@ impl Workbench {
             result,
             acceleration,
             sources,
+            failed_download,
             events,
             route_observations,
         } = run.into();
@@ -996,8 +1004,9 @@ impl Workbench {
                 ("failed", "AutoSetup.packageConfigBlocked", path.to_string_lossy().into_owned())
             }
             Err(e) => {
-                // A repair downloads packages and the runtime too: its failures read the same.
-                let downloading = matches!(task.operation, ResourceOperation::Download | ResourceOperation::RepairTensorRt);
+                // Only a download's own failure (packages, weights, the NVIDIA runtime, also within a
+                // repair) reads as the addresses' or this computer's: installing what arrived does not.
+                let downloading = failed_download.is_some();
                 match &e {
                     r::ResourceError::Io(io) if downloading => local_failure = Some(crate::api::LocalFailure::of(io)),
                     r::ResourceError::Unreachable(_)
@@ -1054,7 +1063,8 @@ impl Workbench {
             detail: detail.clone(),
             diagnosis,
             source_failure,
-            follows_download_source: source_failure.is_some() && sources.iter().any(|(url, _)| url.contains("https://github.com/")),
+            follows_download_source: source_failure.is_some()
+                && failed_download.iter().flatten().any(|url| url.contains("https://github.com/")),
             local_failure,
         });
         for (url, failure) in &sources {
@@ -1744,6 +1754,7 @@ pub fn run_resource_job_adaptive(
     let mut sources = Vec::new();
     let mut events = Vec::new();
     let mut route_observations = Vec::new();
+    let failed_download = RefCell::new(None);
     let result = run_job(
         job,
         fetch,
@@ -1752,6 +1763,7 @@ pub fn run_resource_job_adaptive(
         probe,
         progress,
         &mut sources,
+        &failed_download,
         &mut events,
         &mut route_observations,
     );
@@ -1763,6 +1775,7 @@ pub fn run_resource_job_adaptive(
         result,
         acceleration,
         sources,
+        failed_download: failed_download.into_inner(),
         events,
         route_observations,
     }
@@ -1819,6 +1832,7 @@ fn run_job(
     probe: &dyn r::Probe,
     mut progress: impl FnMut(&str, r::DownloadProgress),
     sources: &mut Vec<(String, Option<String>)>,
+    failed_download: &RefCell<Option<Vec<String>>>,
     events: &mut Vec<String>,
     route_observations: &mut Vec<r::RouteObservation>,
 ) -> r::ResourceResult<ResourceCompletion> {
@@ -1856,6 +1870,9 @@ fn run_job(
         );
         let _ = route_memory.record_download(&obs, job.route_epoch, &job.network_env, clock.now());
         route_observations.push(obs);
+        if res.is_err() {
+            *failed_download.borrow_mut() = Some(spec.urls.clone());
+        }
         res
     };
     let mut out = ResourceCompletion::default();
@@ -1968,20 +1985,14 @@ fn run_job(
                     human_sl_model = Some(result?.path.to_string_lossy().into_owned());
                 }
                 ResourceItem::NvidiaRuntime { backend, .. } => {
-                    let cuda = fetch_text_bounded(
-                        &manifest_fetch,
-                        clock,
-                        r::CUDA_MANIFEST_URL,
-                        &job.cancel,
-                        policy.stall_timeout,
-                    )?;
-                    let cudnn = fetch_text_bounded(
-                        &manifest_fetch,
-                        clock,
-                        r::CUDNN_MANIFEST_URL,
-                        &job.cancel,
-                        policy.stall_timeout,
-                    )?;
+                    // The manifests are downloads too: a failed read is told as its address's.
+                    let manifest = |url: &str| {
+                        fetch_text_bounded(&manifest_fetch, clock, url, &job.cancel, policy.stall_timeout).inspect_err(|_| {
+                            *failed_download.borrow_mut() = Some(vec![url.to_string()]);
+                        })
+                    };
+                    let cuda = manifest(r::CUDA_MANIFEST_URL)?;
+                    let cudnn = manifest(r::CUDNN_MANIFEST_URL)?;
                     let packages = r::nvidia_runtime_packages(&cuda, &cudnn, backend)?;
                     let mut archives = Vec::new();
                     for p in packages {
