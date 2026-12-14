@@ -658,8 +658,8 @@
 /* The task in progress: one line of Label text over a 4px bar, no taller than a button, so the
    footer keeps its height. It takes the room left beside the status (empty while it runs) from
    nothing up, so it never wraps the status under it; beside a page's own status (a draft's) it
-   takes the larger share, so the speed and time left stay readable. On another page than the
-   task's it is a link back there. */
+   takes two parts of the room the status leaves beyond its own basis to the status's one, so
+   the speed stays readable. On another page than the task's it is a link back there. */
 .setup-footer .setup-progress {
   flex: 2 1 0;
   min-width: 0;
