@@ -473,6 +473,103 @@ sequence with the older version, and a late run for the withdrawn release leaves
 installed program is never downgraded: one already on the withdrawn version stays on it until a
 newer release. The next normal release of the channel must be newer than the withdrawn one.
 
+### The website mirror
+
+So that a first download from the project's website does not depend on reaching GitHub, the
+current release of the **Official** channel can be mirrored to the project's Cloudflare R2 bucket.
+This is off until the project owner approves the bucket, its budget and the access key: until the
+repository variable `R2_SYNC` is `enabled`, the workflow below does nothing, and no release is
+mirrored today. GitHub keeps every release whatever the mirror does; the program itself reads its
+update manifests and packages from GitHub (and accelerators), not from the mirror.
+
+After each successful run of the pointer workflow, a dry run included,
+`.github/workflows/r2-release.yml` runs
+`tools/r2-release.mjs`. It mirrors the channel's current decision: the manifest with the highest
+release sequence on the `tauri-stable` pointers of both repositories (the one a pointer keeps as
+`lizzieyzy-tauri-update.previous.json` included), verified with the update public key, whichever
+release started the run. A test release never reaches the mirror, and neither do engine packages
+or any other file. Of that release's files in this repository it takes the installers, the
+portable zip, every update package (both macOS `.app.tar.gz` included) and the `.sha256` files;
+each package must be listed in a `.sha256` file, and each one the manifest lists must be there at
+its listed size. Everything goes under `tauri/` in the bucket:
+
+| Object | Content |
+| --- | --- |
+| `tauri/releases/<tag>/<file>` | The release's files, downloaded from their GitHub address and checked against their size and SHA-256 before uploading; an update package must also match its signature in the signed manifest. The upload carries the SHA-256, which the store checks, and the object's size and SHA-256 in the store are checked afterwards. |
+| `tauri/channels/stable/lizzieyzy-tauri-update.json` | The pointer's signed manifest, byte for byte: the mirror never signs anything. |
+| `tauri/channels/stable/catalog.json` | The website's list of the release's files (below). |
+| `tauri/sync.lock` | Held while a run writes. |
+
+The catalog names the release (`tag`, `version`, its release `sequence` and the `release` page)
+and lists each file with its `name`, `kind` (the part after `<name>_<version>_`, such as
+`macos-arm64.dmg`), `size`, `sha256`, `url` and `github`, its address on the GitHub release. With
+`"mirror": true`, `url` is the file's address in the bucket (under `R2_PUBLIC_BASE`); with
+`"mirror": false`, `url` is the GitHub address too. A website reads the catalog, downloads from
+`url`, and falls back to `github` when that fails; both carry the same file of the same release.
+
+The catalog takes each file's `sha256` from the release's `.sha256` files, as GitHub serves the
+release; a file goes into the bucket, and the catalog to the mirror, only once it matches that
+and, for an update package, its signature in the signed manifest.
+
+When the bucket cannot be read at all, the catalog included, a website finds the decision on
+GitHub the way the mirror does: it reads `lizzieyzy-tauri-update.json` and
+`lizzieyzy-tauri-update.previous.json` on the `tauri-stable` release of both repositories
+(`https://github.com/<repository>/releases/download/tauri-stable/<file>`), keeps those that verify
+with the update public key and are not test releases, and takes the one with the highest
+sequence. That is the decision the mirror carries or is about to carry. Its signed payload names
+the release page (`notesUrl`), where every file of the release is, and each update package's
+GitHub `url` with its `size` and signature, which the update public key verifies.
+
+A run changes the mirror in this order, so that the catalog never points at a file that is not
+there:
+
+1. While any file of the release is missing from the bucket, the catalog first points at GitHub
+   for this release.
+2. The missing files are uploaded and checked; files already in the bucket at the right size and
+   SHA-256 are kept.
+3. Once every file is in the bucket and served at its public address (checked with a one-byte
+   range request), the manifest and then the catalog switch to the mirror.
+4. Only then are the files of other releases under `tauri/releases/` deleted. Nothing else is
+   ever deleted but the run's own lock, so LizzieYzy Next (Java)'s releases, catalog and update
+   manifest, the HumanSL model and any other object in the bucket stay as they are.
+
+| The run finds | It |
+| --- | --- |
+| The bucket with this release added, before any old file is deleted, over `R2_BUDGET` (counting every object in the bucket) | Uploads nothing, points the catalog at GitHub and fails. |
+| A file at GitHub that does not have its listed size, SHA-256 or signature, an upload that fails, or a file the public address does not serve | Stops before switching, with the catalog on GitHub, and fails. |
+| The manifest or catalog cannot be written | Fails; the catalog stays on GitHub and no old file is deleted. |
+| A newer sequence in the bucket or on the pointers, at the start, before writing the manifest or the catalog, or before deleting any old file (a later run, or a withdrawal, got there first) | Writes nothing more and succeeds (`skip:`). |
+| The bucket's manifest with this sequence but other content | Fails without writing. |
+| The lock held by another run | Fails without writing; a lock not renewed for three hours is taken over. A working run renews its lock before each write, upload and deletion, and stops once another run has taken it over. |
+| Everything already in place | Writes nothing but the lock (`unchanged:`). |
+
+A failed run changes nothing on GitHub. Running the workflow again
+(*Run workflow*, with *Only print what would change* cleared) completes the mirror of the current
+decision, whatever earlier release failed; a withdrawal is mirrored like any newer sequence, its
+earlier release's files uploaded again. Runs of the workflow take turns; LizzieYzy Next (Java)'s
+publishing does not take turns with them, so `R2_BUDGET` must leave room for its next release
+while both share the bucket.
+
+The workflow uses the environment `website-mirror`, which should allow only the default branch:
+secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 token with object read and write on
+that one bucket), variables `R2_ENDPOINT` (the S3 API address,
+`https://<account id>.r2.cloudflarestorage.com`), `R2_BUCKET`, `R2_PUBLIC_BASE` (the bucket's
+public address, such as `https://download.example.com`) and `R2_BUDGET` (bytes). Only the step
+running the tool sees them; pull requests never start the workflow. With the same values, a dry
+run reads GitHub and the bucket and prints what it would upload, switch and delete, without
+writing:
+
+```sh
+R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... node tools/r2-release.mjs \
+  --update-pubkey ~/.lizzieyzy-tauri-update.key.pub --repo qiyi71w/lizzieyzy-desktop \
+  --endpoint https://<account id>.r2.cloudflarestorage.com --bucket <bucket> \
+  --public-base https://download.example.com --budget 9000000000 --dry-run
+```
+
+It uses the GitHub CLI (`gh`) to read the pointers and the release. To try it against a local
+S3-compatible store, pass that store's address as `--endpoint` and the bucket's address there as
+`--public-base`, and `--github-base` for a server standing in for GitHub's release downloads.
+
 ### Trying an update locally
 
 Acceptance builds (`--identity acceptance`) read the update sources from local servers instead of

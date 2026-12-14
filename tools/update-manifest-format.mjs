@@ -90,6 +90,47 @@ export function publicKey(text) {
   return { id: bytes.subarray(2, 10), key };
 }
 
+/** The Minisign signature in `encoded` (base64 of a signature file, as Tauri writes it) read as the
+ *  program's decoder reads it, or null when it is malformed: whether it signs the BLAKE2b-512 digest
+ *  of the message (`prehashed`) or the message itself, its key id, signature, trusted comment and
+ *  global signature. */
+function decodeSignature(encoded) {
+  // Lines as the program's Minisign decoder reads them (Rust `str::lines`, split at "\n" and
+  // "\r\n"): the first is the untrusted comment, whatever it holds; nothing else is trimmed.
+  const text = decodeBase64(encoded);
+  const lines = text && isUtf8(text) ? text.toString("utf8").split(/\r?\n/) : [];
+  const packet = decodeBase64(lines[1]);
+  const global = decodeBase64(lines[3]);
+  const trusted = lines[2]?.startsWith("trusted comment: ") ? lines[2].slice(17) : null;
+  if (packet?.length !== 74 || packet[0] !== 0x45 || (packet[1] !== 0x44 && packet[1] !== 0x64) || global?.length !== 64
+      || trusted === null) {
+    return null;
+  }
+  return { prehashed: packet[1] === 0x44, keyId: packet.subarray(2, 10), signature: packet.subarray(10), trusted, global };
+}
+
+/** Whether `decoded` (from decodeSignature) signs `message` with `key`, its trusted comment included. */
+const verifies = (decoded, message, key) => verify(null, message, key.key, decoded.signature)
+  && verify(null, Buffer.concat([decoded.signature, Buffer.from(decoded.trusted, "utf8")]), key.key, decoded.global);
+
+/** Whether the trusted comment of `decoded` names `version`, once. */
+function signsVersion(decoded, version) {
+  const versions = decoded.trusted.split("\t").filter((field) => field.startsWith("version:"));
+  return versions.length === 1 && versions[0] === `version:${version}`;
+}
+
+/** Null when `signature`, a package signature of a manifest, signs the package with `key` for release
+ *  `version`, as the Tauri signer signs packages; else why not, phrased to follow the file's name.
+ *  `digest` is the package's BLAKE2b-512 digest; `read()` gives its bytes, for a signature of the
+ *  whole file. */
+export function packageSignatureProblem(signature, { digest, read }, key, version) {
+  const decoded = decodeSignature(signature);
+  if (!decoded) return "has a malformed signature in the manifest";
+  if (!decoded.keyId.equals(key.id)) return "is signed with another key than the update key";
+  if (!verifies(decoded, decoded.prehashed ? digest : read(), key)) return "does not match its signature in the manifest";
+  return signsVersion(decoded, version) ? null : `is not signed for version ${version}`;
+}
+
 /** The manifest of the signed envelope `bytes` (a Buffer) once its signature verifies with `key`
  *  (from publicKey) and its trusted comment names the manifest purpose, as the program checks it
  *  (crates/lizzie-core/src/update/manifest.rs): prehashed Minisign only. Throws with the reason,
@@ -106,27 +147,12 @@ export function openManifest(bytes, key) {
   if (!isObject(envelope) || typeof envelope.payload !== "string" || typeof envelope.signature !== "string") {
     throw new Error("is not a signed manifest envelope");
   }
-  // Lines as the program's Minisign decoder reads them (Rust `str::lines`, split at "\n" and
-  // "\r\n"): the first is the untrusted comment, whatever it holds; nothing else is trimmed.
-  const text = decodeBase64(envelope.signature);
-  const lines = text && isUtf8(text) ? text.toString("utf8").split(/\r?\n/) : [];
-  const packet = decodeBase64(lines[1]);
-  const global = decodeBase64(lines[3]);
-  const trusted = lines[2]?.startsWith("trusted comment: ") ? lines[2].slice(17) : null;
-  if (packet?.length !== 74 || packet[0] !== 0x45 || packet[1] !== 0x44 || global?.length !== 64 || trusted === null) {
-    throw new Error("has a malformed signature");
-  }
-  if (!packet.subarray(2, 10).equals(key.id)) throw new Error("is signed with another key");
-  const signature = packet.subarray(10);
+  const decoded = decodeSignature(envelope.signature);
+  if (!decoded?.prehashed) throw new Error("has a malformed signature");
+  if (!decoded.keyId.equals(key.id)) throw new Error("is signed with another key");
   const digest = createHash("blake2b512").update(envelope.payload, "utf8").digest();
-  if (!verify(null, digest, key.key, signature) ||
-      !verify(null, Buffer.concat([signature, Buffer.from(trusted, "utf8")]), key.key, global)) {
-    throw new Error("has a signature that does not verify");
-  }
-  const purposes = trusted.split("\t").filter((field) => field.startsWith("version:"));
-  if (purposes.length !== 1 || purposes[0] !== `version:${MANIFEST_PURPOSE}`) {
-    throw new Error("is signed for another use than an update manifest");
-  }
+  if (!verifies(decoded, digest, key)) throw new Error("has a signature that does not verify");
+  if (!signsVersion(decoded, MANIFEST_PURPOSE)) throw new Error("is signed for another use than an update manifest");
   let manifest;
   try {
     manifest = JSON.parse(envelope.payload);

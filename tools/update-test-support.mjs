@@ -1,9 +1,9 @@
-// Test support for the release tools (tools/update-manifest.test.mjs, tools/update-pointer.test.mjs):
-// a stand-in `gh` holding the releases of several repositories, and a Minisign signer for
-// throwaway keys in the format of the Tauri signer.
+// Test support for the release tools (tools/update-manifest.test.mjs, tools/update-pointer.test.mjs,
+// tools/r2-release.test.mjs): a stand-in `gh` holding the releases of several repositories, and a
+// Minisign signer for throwaway keys in the format of the Tauri signer.
 
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -125,14 +125,30 @@ export function standIn(t, repos, failUploads = [], failDownloads = []) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "state.json");
   fs.writeFileSync(file, JSON.stringify({ repos: mapAssets(repos, encode), calls: [], failUploads, failDownloads }));
+  // Windows keeps PATH under any letter case: every spelling goes.
+  const toolEnv = (env) => ({
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+      !["PATH", "NODE_OPTIONS", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"].includes(name.toUpperCase())
+      && !/^(TAURI_SIGNING_|R2_)/i.test(name))),
+    PATH: BIN, FAKE_GH_STATE: file, ...GH_ENV, ...env,
+  });
   return {
     dir,
     /** `node <script> <args>` with the stand-in for `gh` and `env` added. */
     run(script, args, env = {}) {
-      // Windows keeps PATH under any letter case: every spelling goes.
-      const base = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-        !["PATH", "NODE_OPTIONS", "GITHUB_REPOSITORY"].includes(name.toUpperCase()) && !/^TAURI_SIGNING_/i.test(name)));
-      return spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8", env: { ...base, PATH: BIN, FAKE_GH_STATE: file, ...GH_ENV, ...env } });
+      return spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8", env: toolEnv(env) });
+    },
+    /** As run(), without blocking: resolves to `{ status, stdout, stderr }`, so that servers of this
+     *  process can answer the tool. */
+    start(script, args, env = {}) {
+      return new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [script, ...args], { cwd: dir, env: toolEnv(env) });
+        const out = { stdout: "", stderr: "" };
+        child.stdout.on("data", (chunk) => { out.stdout += chunk; });
+        child.stderr.on("data", (chunk) => { out.stderr += chunk; });
+        child.on("error", reject);
+        child.on("close", (status) => resolve({ status, ...out }));
+      });
     },
     /** The releases now, asset contents as text, and every `gh` call. */
     state() {

@@ -322,4 +322,6 @@ update key, so **Help** (帮助) > **Check for updates** in them says so. A rele
 program can update to is still built as described in
 [docs/updates.md](updates.md#publishing-a-release-maintainers); publishing it starts
 `.github/workflows/update-pointer.yml`, which copies its update manifest to the pointer release
-the program reads (see [the pointer releases](updates.md#the-pointer-releases)).
+the program reads (see [the pointer releases](updates.md#the-pointer-releases)). Once the website
+mirror is enabled, `.github/workflows/r2-release.yml` then mirrors the channel's current release to
+the project's R2 bucket (see [the website mirror](updates.md#the-website-mirror)).
