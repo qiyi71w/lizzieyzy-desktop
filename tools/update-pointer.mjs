@@ -45,7 +45,7 @@ const NOTES = `Pointer release: ${MANIFEST_NAME} here is the update manifest of 
 /** `text` with every line that a GitHub runner would read as a workflow command (`::name::` or
  *  `##[name]`, after any leading space) prefixed by `> `: tags, `gh` errors and manifest text
  *  come from outside and are printed as they are otherwise. */
-function inert(text) {
+export function inert(text) {
   return text.replace(/^(\s*)(::|##\[)/gm, "$1> $2");
 }
 
