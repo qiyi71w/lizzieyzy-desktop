@@ -177,7 +177,8 @@ async function serve(t, gh) {
 }
 
 function stored(data, sha = null) {
-  return { data, sha256: sha, etag: `"${sha256(data).slice(0, 16)}-${Math.random()}"`, date: new Date() };
+  // Derived from the content, as S3 does for a single PUT.
+  return { data, sha256: sha, etag: `"${createHash("md5").update(data).digest("hex")}"`, date: new Date() };
 }
 
 /** The stand-ins with the official pointers on `stable`, and `mirror(options)` running the tool. */
@@ -615,6 +616,62 @@ test("a run keeps its lock fresh while it works, so another run cannot take it o
   assert.equal(run.status, 0, run.stderr);
   assert.ok(ageSeen !== null && ageSeen < 60_000, `the lock was ${ageSeen} ms old while the run worked`);
   assert.equal(bucket.objects.has(LOCK_KEY), false);
+});
+
+test("a run that read the lock before its holder renewed it cannot take it over", async (t) => {
+  const m1 = manifestOf(R1, 1);
+  const { bucket, mirror, publish } = await setup(t, m1);
+  assert.equal((await mirror()).status, 0);
+  const m2 = manifestOf(R2, 2);
+  publish(m2);
+  let puts = 0;
+  let read = null;
+  let tookOver = false;
+  bucket.hook = ({ method, key }) => {
+    if (method !== "PUT" || !key.startsWith(`tauri/releases/${R2.tag}/`)) return;
+    const lock = bucket.objects.get(LOCK_KEY);
+    // Another run finds the lock five hours old and reads its ETag; the holder renews it before
+    // that run's conditional PUT arrives, which must then be refused.
+    if (++puts === 1) {
+      lock.date = new Date(Date.now() - 5 * 60 * 60 * 1000);
+      read = lock.etag;
+    } else if (puts === 2 && lock.etag === read) {
+      tookOver = true;
+      bucket.objects.set(LOCK_KEY, stored(Buffer.from("{\"run\":\"workflow run 9\"}\n")));
+    }
+  };
+  const run = await mirror();
+  assert.equal(tookOver, false, "the other run's ETag still matched after the renewal");
+  assert.equal(run.status, 0, run.stderr);
+  assertMirrored(bucket, R2, m2);
+});
+
+test("a newer decision published while the lock is renewed before a deletion keeps the old files", async (t) => {
+  const m1 = manifestOf(R1, 1);
+  const { bucket, mirror, publish } = await setup(t, m1);
+  assert.equal((await mirror()).status, 0);
+  const m2 = manifestOf(R2, 2);
+  publish(m2);
+  const m3 = manifestOf(R1, 3);
+  let manifestWritten = false;
+  let switched = false;
+  let published = false;
+  bucket.hook = ({ method, key }) => {
+    if (method !== "PUT") return;
+    if (key === MANIFEST_KEY) manifestWritten = true;
+    else if (key === CATALOG_KEY && manifestWritten) switched = true;
+    // The renewal that comes before the first deletion.
+    else if (key === LOCK_KEY && switched && !published) {
+      published = true;
+      publish(m3);
+    }
+  };
+  const racing = await mirror();
+  assert.equal(racing.status, 0, racing.stderr);
+  assert.ok(published);
+  assert.match(racing.stdout, /skip: .*#3, newer than #2; the old files are left to the run of that decision/);
+  assert.deepEqual(changes(racing.requests).filter(({ method, key }) => method === "DELETE" && key !== LOCK_KEY), []);
+  assert.equal(releaseKeys(bucket).filter((key) => key.includes(R1.tag)).length, keysOf(R1).length);
 });
 
 test("a run vouches on GitHub for nothing: a package the manifest's signature rejects is listed nowhere there", async (t) => {

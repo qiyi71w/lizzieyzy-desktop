@@ -511,12 +511,14 @@ The catalog takes each file's `sha256` from the release's `.sha256` files, as Gi
 release; a file goes into the bucket, and the catalog to the mirror, only once it matches that
 and, for an update package, its signature in the signed manifest.
 
-When the bucket cannot be read at all, the catalog included, a website's way to GitHub is the
-pointer the mirror follows:
-`https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-stable/lizzieyzy-tauri-update.json`
-carries the same decision the mirror carries or is about to carry. Its signed payload names the
-release page (`notesUrl`), where every file of the release is, and each update package's GitHub
-`url` with its `size` and signature, which the update public key verifies.
+When the bucket cannot be read at all, the catalog included, a website finds the decision on
+GitHub the way the mirror does: it reads `lizzieyzy-tauri-update.json` and
+`lizzieyzy-tauri-update.previous.json` on the `tauri-stable` release of both repositories
+(`https://github.com/<repository>/releases/download/tauri-stable/<file>`), keeps those that verify
+with the update public key and are not test releases, and takes the one with the highest
+sequence. That is the decision the mirror carries or is about to carry. Its signed payload names
+the release page (`notesUrl`), where every file of the release is, and each update package's
+GitHub `url` with its `size` and signature, which the update public key verifies.
 
 A run changes the mirror in this order, so that the catalog never points at a file that is not
 there:

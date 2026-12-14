@@ -199,12 +199,16 @@ async function readRelease({ repo, sources, key, githubBase, publicBase, work, l
 }
 
 /** Takes the bucket's lock for run `run`: `check()` renews it, failing once another run has taken
- *  it over, and `release()` deletes it while it is still this run's. */
+ *  it over, and `release()` deletes it while it is still this run's. Every write of the lock has
+ *  other content, so its ETag changes even where the store derives ETags from the content: a run
+ *  that read the lock before it was renewed cannot take it over with what it read. */
 async function takeLock(store, run, log) {
-  const body = Buffer.from(`${JSON.stringify({ run, since: new Date().toISOString() })}\n`);
+  const since = new Date().toISOString();
+  let writes = 0;
+  const body = () => Buffer.from(`${JSON.stringify({ run, since, renewed: new Date().toISOString(), write: ++writes })}\n`);
   const headers = { "content-type": "application/json", "cache-control": "no-store" };
   const refused = (response) => response.status === 412 || response.status === 409;
-  let response = await store.put(LOCK_KEY, body, { ...headers, "if-none-match": "*" });
+  let response = await store.put(LOCK_KEY, body(), { ...headers, "if-none-match": "*" });
   if (refused(response)) {
     // Held: by a working run, which renews it, or left by one that ended without releasing it
     // (judged by the time since it was last written, whatever it holds).
@@ -219,19 +223,23 @@ async function takeLock(store, run, log) {
     if (head && !(Date.now() - Date.parse(head.lastModified) > LOCK_LEASE_MS)) {
       throw new Error(`another run holds ${LOCK_KEY} (${holder}): run again once it has finished. Nothing was written`);
     }
-    response = await store.put(LOCK_KEY, body, { ...headers, ...(head ? { "if-match": head.etag } : { "if-none-match": "*" }) });
+    response = await store.put(LOCK_KEY, body(), { ...headers, ...(head ? { "if-match": head.etag } : { "if-none-match": "*" }) });
     if (refused(response)) throw new Error(`another run took ${LOCK_KEY} first. Nothing was written`);
     if (head) log(`lock: took over ${LOCK_KEY}, left by ${holder}`);
   }
   store.ok(`taking ${LOCK_KEY}`, response);
-  const tagOf = async (written) => written.headers.etag ?? (await store.head(LOCK_KEY))?.etag;
-  let etag = await tagOf(response);
+  /** The ETag of the lock as this run wrote it, from the store's answer to that write. */
+  const tagOf = (written) => {
+    if (!written.headers.etag) throw new Error(`the store gave no ETag for ${LOCK_KEY}`);
+    return written.headers.etag;
+  };
+  let etag = tagOf(response);
   /** Writes the lock again only while it is the one this run last wrote: true when it did. */
   const renew = async () => {
-    const renewed = await store.put(LOCK_KEY, body, { ...headers, "if-match": etag });
+    const renewed = await store.put(LOCK_KEY, body(), { ...headers, "if-match": etag });
     if (refused(renewed) || renewed.status === 404) return false;
     store.ok(`renewing ${LOCK_KEY}`, renewed);
-    etag = await tagOf(renewed);
+    etag = tagOf(renewed);
     return true;
   };
   return {
@@ -452,12 +460,13 @@ export async function mirrorRelease({ repo, sources = SOURCES, pubkeyFile, store
     }
     const undeleted = [];
     for (const item of (await store.list(RELEASES)).filter(isStale)) {
+      // Renewing the lock awaits the store: the pointers are read after it, just before deleting.
+      await holding();
       const overtaken = superseded();
       if (overtaken) {
         log(`skip: ${overtaken}, newer than #${sequence}; the old files are left to the run of that decision`);
         return log(`done: the mirror carries #${sequence}, ${tag}`);
       }
-      await holding();
       try {
         await store.remove(item.key);
         log(`deleted: ${item.key}`);
