@@ -1921,6 +1921,14 @@ fn run_attempt(
                         return Ok(AttemptOutcome::Fatal(ResourceError::Cancelled));
                     }
 
+                    // Every byte is in: a probe result arriving now must not move the download to
+                    // another source, which would only ask it for nothing past the end. The read
+                    // below still sees the end of the response (or extra bytes, which fail it).
+                    if total.is_some_and(|t| bytes >= t) {
+                        cancel_wave(&mut active_wave, probe_gen);
+                        slow_probe_done = true;
+                    }
+
                     let now = clock.now();
                     let stalled = tracker.no_data_elapsed(now) >= policy.no_data_switch_timeout;
                     let current_bps = tracker.comparison_speed(now);
