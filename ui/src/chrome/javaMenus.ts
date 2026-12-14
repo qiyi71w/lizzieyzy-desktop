@@ -6,7 +6,7 @@
 // - the engine menu holds everything about engines: after Java's engine list, restart and close,
 //   设置's 引擎规则 / 引擎参数, 显示 > 面板's Gtp控制台, 设置's 引擎设置 (Java's 引擎(Alt+X), renamed),
 //   and the 跑谱贡献 menu as its last submenu (shown as 设置 > 显示跑谱贡献菜单 says). Java's
-//   引擎一键设置 and 远程算力 items are left out: the toolbar's 一键设置, the bottom bar's 远程算力 and
+//   引擎一键设置 and 远程算力 items are left out: the toolbar's 引擎设置, the bottom bar's 远程算力 and
 //   function search open those pages of the 引擎设置 window;
 // - 窗口 (this product's menu, after 显示) holds 显示's 面板, 工具栏, 布局模式 (renamed 布局, see
 //   below), 浮动棋盘模式, 主棋盘/界面位置, 黑白胜率大字 and 重置界面位置, and 主界面设置's 放大小棋盘,
@@ -35,7 +35,7 @@
 // 顶部工具栏 > 自定义内容's 激进度 / 广度 (ToolbarParameterToggles) and 候选点上限
 // (SuggestionLimitField), and 同步 > Web 旁观 > 强制结束试下, follow wimi321/lizzieyzy-next
 // 6a5c8d1524f8bdfd9163162a38dcf64c23402a1b (Menu.java:4095-4098, 4506-4541); 顶部工具栏 >
-// 自定义内容's AI 陪练, AI 解说, 贴目, 在线棋谱, 棋力评估 and 一键设置 and 底部工具栏 > 自定义内容's
+// 自定义内容's AI 陪练, AI 解说, 贴目, 在线棋谱, 棋力评估 and 引擎设置 and 底部工具栏 > 自定义内容's
 // 远程算力 and 更新官方权重 are this product's own items, each titled by its control's text;
 // 同步 > 棋盘同步工具(简易版) (Menu.readBoardJava) follows wimi321/lizzieyzy-next
 // f718484e95d803247ea9a15b14e36de83595fa66 (Menu.java:4119-4128, before 棋盘同步工具), with this
@@ -994,7 +994,7 @@ export const JAVA_MENUS: TopMenu[] = [
          },
          {
           "t": "check",
-          "key": "Menu.autoSetupButton",
+          "key": "Menu.engineSettingsButton",
           "id": "menu.showAutoSetupButton"
          },
          {

@@ -14,7 +14,7 @@
 //! items 激进度, 广度 and 候选点上限 (`menu.showPDAInMenu`, `menu.showWRNInMenu`,
 //! `menu.showSuggestionLimit`) are added the same way, titled by the newer Java resource text with
 //! this product's aliases and descriptions, and so are this product's own 自定义内容 items for the
-//! controls Java gave no switch: 顶部工具栏's AI 陪练, AI 解说, 贴目, 在线棋谱, 棋力评估 and 一键设置
+//! controls Java gave no switch: 顶部工具栏's AI 陪练, AI 解说, 贴目, 在线棋谱, 棋力评估 and 引擎设置
 //! (`menu.showAiCoachButton`, `menu.showCommentaryButton`, `menu.showKomi`,
 //! `menu.showOnlineKifuButton`, `menu.showStrengthButton`, `menu.showAutoSetupButton`) and
 //! 底部工具栏's 远程算力 and 更新官方权重 (`menu.customToolbar.remoteCompute`,

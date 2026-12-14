@@ -121,9 +121,6 @@ takes a capital letter (`Engine settings`). The Id column is the term's id in th
 | `stone-sound` | `落子声` | `落子聲` | `stone sounds` | `着手音` | `착수 소리` | `เสียงวางหมาก` |
 | `layout` | `布局` | `佈局` | `layout` | `レイアウト` | `레이아웃` | `เค้าโครง` |
 
-A toolbar button may keep a shorter name than the full term: the top toolbar's **Setup** (一键设置)
-button opens KataGo auto setup.
-
 ### Score lead labels
 
 The title bar's analysis tooltip, the line under the win-rate bar and the win-rate summaries

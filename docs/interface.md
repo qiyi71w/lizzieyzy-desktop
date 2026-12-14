@@ -27,7 +27,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Java's **Engine** (引擎)), and last the **Contribute** (跑谱贡献) submenu, shown while
   **Settings** (设置) > **Show contribute menu** (显示跑谱贡献菜单) is ticked. Java's **KataGo auto
   setup** (引擎一键设置) and **Remote Compute** (远程算力) items are not in it: the toolbar's
-  **Setup** (一键设置), the bottom bar's **Remote Compute** and function search open those pages
+  **Engine settings**, the bottom bar's **Remote Compute** and function search open those pages
   of the **Engine settings** window, and function search shows them under **Engine
   settings**. **Window** (窗口), after **View** (显示), holds **Panel** (面板), **Toolbar** (工具栏),
   **Layouts** (布局), **Independent board mode** (浮动棋盘模式), **Large sub board** (放大小棋盘),
@@ -582,7 +582,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   state while shown, and **Tsumego** (死活) has its own item. This product adds items, on by
   default and not part of the import, for the row's controls Java gave no switch: **AI Coach**,
   **AI Commentary**, **Komi** (the field alone), and **Online kifu**,
-  **Strength** (棋力评估) and **Setup**, which also need **Basic buttons(Separated only)** on;
+  **Strength** (棋力评估) and **Engine settings**, which also need **Basic buttons(Separated only)** on;
   a capsule whose controls are all hidden takes no room. **Combine/separate toolbar buttons**
   puts a ▲ button first in the row that switches it to **Combined in menu** (the same setting as
   the menu). **Auto wrap (Separated only)** (自动换行(仅独立显示时)), on by default, lets the row

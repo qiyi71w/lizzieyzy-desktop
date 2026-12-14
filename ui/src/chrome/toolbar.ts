@@ -1099,8 +1099,7 @@ export function topToolbarReport(): { oneRow: boolean; overflowed: string[]; ope
  *  the upper row; the game controls, AI 陪练 / AI 解说, the engine parameters and the text
  *  buttons in the lower one. 自动换行 off keeps one row (LizzieFrame.java:14503-14507). */
 export function buildToolbar(host: HTMLElement): void {
-  const setup = pill(t("Menu.autoSetupButton"), "", "engine.setup");
-  setup.title = t("Menu.autoSetup");
+  const setup = pill(t("Menu.engineSettingsButton"), "", "engine.setup");
   const basic = shownGroup("showBasicButtons");
   const rules = shownGroup("showRules");
   const parameters = shownGroup("showParameters");
