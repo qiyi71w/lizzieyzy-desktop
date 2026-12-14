@@ -38,10 +38,11 @@ impl ProjectMirror {
         self.releases.then(|| format!("{}tauri/channels/stable/{MANIFEST_NAME}", self.root))
     }
 
-    /// The mirror's copy of a package of the 正式 release `version` whose address is `url`: the
-    /// file of that name in the release's folder (`tauri/releases/<tag>/<file>`), where `<tag>`
-    /// is the release tag `tauri-next-YYYY-MM-DD.N` of `version`. Only a release version has
-    /// one, and only a package on a GitHub release is mirrored.
+    /// The mirror's copy of a package of release `version` whose address is `url`: the file of
+    /// that name in the release's folder (`tauri/releases/<tag>/<file>`), where `<tag>` is the
+    /// release tag `tauri-next-YYYY-MM-DD.N` of `version`. Only a dated version has one, and only a
+    /// package on a GitHub release is mirrored. The mirror carries 正式 releases alone: a test
+    /// release has dated versions too, so the caller asks only for a release's packages.
     pub fn release_package(&self, version: &semver::Version, url: &str) -> Option<String> {
         if !self.releases {
             return None;

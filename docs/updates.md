@@ -230,10 +230,13 @@ published for: a test release on `tauri-stable` is passed over, and so is a rele
 manifest that is malformed, unsigned, signed with another key or on the wrong channel is skipped.
 
 Under **Automatic**, once [the website mirror](#the-website-mirror) is approved, the program also
-reads its copy of the `tauri-stable` manifest, for **Official** and for **Test**'s release channel
-alike; the mirror carries no `tauri-beta` manifest. It is the same signed file as on the pointers
-and counts as an official source, judged like the others: an older copy there does not hide a newer
-manifest on GitHub. **GitHub only**, a chosen accelerator and a custom address never read it.
+reads its copy of the `tauri-stable` manifest, whether the update channel is **Official** or
+**Test** (a **Test** check takes it as its release-channel manifest); the mirror carries no
+`tauri-beta` manifest. It is the same signed file as on the pointers and counts as an official
+source, judged like the others: a newer manifest that GitHub gives wins over an older copy there.
+Like any official address, a usable copy there within 5 seconds also means no accelerator is asked
+for that channel, so while GitHub cannot be reached directly the mirror's copy is the newest that
+check sees. **GitHub only**, a chosen accelerator and a custom address never read it.
 
 Each channel numbers its releases with a release sequence, and every repository and mirror of a
 channel carries the same signed manifest for a given number (see
@@ -496,8 +499,8 @@ source** (and never under another choice), the mirror's
 an **Official** release has a second official address, its file in `tauri/releases/<tag>/`, where
 `<tag>` is the release tag of the manifest's version. The program probes both addresses, downloads
 from the faster, and turns to accelerator sites only when both are slow or fail. A test release's
-packages always come from GitHub. Whatever address it came from, a package is checked against its
-signature. Separately, the HumanSL model that LizzieYzy Next (Java) keeps in the bucket
+packages never come from the website mirror. Whatever address it came from, a package is checked
+against its signature. Separately, the HumanSL model that LizzieYzy Next (Java) keeps in the bucket
 (`models/humansl/b18c384nbt-humanv0.bin.gz`) can be approved as a second address of that model,
 whatever **Download source** says (see [Play and training](play-and-training.md)).
 
@@ -604,7 +607,8 @@ manifest with it, and never reuse the release key for a fixture. Write test mani
 on to its next address. `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES` lists accelerator sites for
 **Download source** in place of the built-in ones, as comma-separated `id=https://<server>/`
 items each named by its id; under **Automatic** these are also the sites update manifests are
-read through when GitHub does not give them in time. When `LIZZIEYZY_TAURI_UPDATE_BASE` or
+read through when no official address (GitHub, or a website mirror stand-in described below) gives
+them in time. When `LIZZIEYZY_TAURI_UPDATE_BASE` or
 `LIZZIEYZY_TAURI_RESOURCE_BASE` is set without `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES`, built-in
 accelerator sites are omitted so local acceptance runs never contact live public accelerators. The
 record of accepted releases (`update-releases.json`) is per data folder, so a fresh data folder
