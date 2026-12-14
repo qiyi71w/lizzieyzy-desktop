@@ -143,10 +143,15 @@ pub struct DownloadSite {
     pub prefix: String,
 }
 
-/// The accelerators built into this version: a site is listed only once it has passed
-/// admission (terms of use, HTTPS, Range, whole-file SHA-256 and a measured gain). None has yet.
+/// The accelerators built into this version: each site is listed only after admission checks
+/// (terms of use, HTTPS, Range resume and whole-file SHA-256). Its `id` stays with this one
+/// service whatever the order of the list.
 pub fn builtin_download_sites() -> Vec<DownloadSite> {
-    Vec::new()
+    vec![DownloadSite {
+        id: "gh-proxy".into(),
+        name: "GH-Proxy".into(),
+        prefix: "https://gh-proxy.org/".into(),
+    }]
 }
 
 /// A custom accelerator address as entered: the prefix to save (empty for none, otherwise the
