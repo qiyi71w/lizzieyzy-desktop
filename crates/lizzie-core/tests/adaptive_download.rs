@@ -73,6 +73,9 @@ fn fast_policy() -> AdaptivePolicy {
 enum BodyStep {
     Data { delay: Duration, bytes: usize },
     Silent { delay: Duration },
+    /// Like `Silent`, but also takes `pause` of real time, so a probe result sent meanwhile is
+    /// read while the source is still quiet.
+    Quiet { delay: Duration, pause: Duration },
     WaitGate(Arc<(Mutex<bool>, Condvar)>),
 }
 
@@ -84,6 +87,7 @@ struct ScriptedBody {
     bytes_read: Arc<AtomicU64>,
     default_chunk: usize,
     default_delay: Duration,
+    default_pause: Duration,
 }
 impl ScriptedBody {
     fn paced(data: Vec<u8>, chunk: usize, delay: Duration, clock: Arc<FakeClock>) -> (Self, Arc<AtomicU64>) {
@@ -97,6 +101,7 @@ impl ScriptedBody {
                 bytes_read: counter.clone(),
                 default_chunk: chunk,
                 default_delay: delay,
+                default_pause: Duration::ZERO,
             },
             counter,
         )
@@ -112,14 +117,23 @@ impl ScriptedBody {
                 bytes_read: counter.clone(),
                 default_chunk: 64 * 1024,
                 default_delay: Duration::from_millis(10),
+                default_pause: Duration::ZERO,
             },
             counter,
         )
     }
+    /// After the scripted steps, the rest comes slowly in clock time and takes real time too, so
+    /// a probe result sent meanwhile is read before the transfer can end.
+    fn then_trickle(mut self, chunk: usize, delay: Duration, pause: Duration) -> Self {
+        self.default_chunk = chunk;
+        self.default_delay = delay;
+        self.default_pause = pause;
+        self
+    }
 }
 impl Read for ScriptedBody {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        while let Some(step) = self.steps.pop_front() {
+        if let Some(step) = self.steps.pop_front() {
             match step {
                 BodyStep::WaitGate(gate) => {
                     let (lock, cvar) = &*gate;
@@ -131,6 +145,11 @@ impl Read for ScriptedBody {
                 }
                 BodyStep::Silent { delay } => {
                     self.clock.advance(delay);
+                    return Err(io::Error::new(io::ErrorKind::WouldBlock, "simulated stall"));
+                }
+                BodyStep::Quiet { delay, pause } => {
+                    self.clock.advance(delay);
+                    std::thread::sleep(pause);
                     return Err(io::Error::new(io::ErrorKind::WouldBlock, "simulated stall"));
                 }
                 BodyStep::Data { delay, bytes } => {
@@ -155,6 +174,9 @@ impl Read for ScriptedBody {
         }
         if self.pos >= self.data.len() {
             return Ok(0);
+        }
+        if !self.default_pause.is_zero() {
+            std::thread::sleep(self.default_pause);
         }
         self.clock.advance(self.default_delay);
         let n = buf.len().min(self.default_chunk).min(self.data.len() - self.pos);
@@ -601,8 +623,9 @@ fn no_data_five_second_stall_switches_without_speed_margin_and_auto_probe_stops_
                 BodyStep::Silent { delay: Duration::from_millis(600) },
                 BodyStep::WaitGate(probe_done_c.clone()),
             ];
-            for _ in 0..10 {
-                steps.push(BodyStep::Silent { delay: Duration::from_millis(100) });
+            // The probe's result is read while GitHub stays quiet (well inside the probe's 10s).
+            for _ in 0..900 {
+                steps.push(BodyStep::Quiet { delay: Duration::from_millis(10), pause: Duration::from_millis(1) });
             }
             let (body, _) = ScriptedBody::scripted(d_c.clone(), steps, clock.clone());
             Ok(slice_response(&d_c, range, Box::new(body)))
@@ -701,19 +724,39 @@ fn multi_official_parallel_probes_prefer_fast_official_without_touching_third_pa
     assert_eq!(plan.candidates.iter().filter(|c| c.tier == CandidateTier::Official).count(), 2);
     assert_eq!(plan.candidates.iter().filter(|c| c.tier == CandidateTier::ThirdParty).count(), 2);
 
-    // Case A: GitHub is 1.5 MB/s, R2 is 4 MB/s (both fast) -> picks R2, ZERO third-party requests!
+    // Case A: R2 is fast (16 KiB probe reads every 2 ms), GitHub slower -> picks R2, ZERO
+    // third-party requests! Both probe at once on one clock, so GitHub's reads would count in R2's
+    // time: GitHub holds its probe until R2's is over and then reads in real time, so R2's sample
+    // is taken before GitHub moves the clock much.
     let dir = TempDir::new().unwrap();
     let clock = Arc::new(FakeClock::new());
     let d_c = data.clone();
     let r2_c = r2.clone();
+    let r2_probed = Arc::new((Mutex::new(false), Condvar::new()));
+    struct OpensOnDrop(ScriptedBody, Arc<(Mutex<bool>, Condvar)>);
+    impl Read for OpensOnDrop {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buf)
+        }
+    }
+    impl Drop for OpensOnDrop {
+        fn drop(&mut self) {
+            *self.1 .0.lock().unwrap() = true;
+            self.1 .1.notify_all();
+        }
+    }
     let fetch = MockFetch::new(clock.clone(), move |url, range, clock, _| {
         assert!(url == GH_PKG || url == r2_c, "fast official must never probe third-party: {url}");
         let start = range.map_or(0, |(s, _)| s) as usize;
         let end = range.and_then(|(_, e)| e).map_or(d_c.len() - 1, |e| (e as usize).min(d_c.len() - 1));
         let slice = d_c[start..=end].to_vec();
-        // Use wall-free distinct speeds via per-chunk delay.
-        let delay = if url == r2_c { Duration::from_millis(10) } else { Duration::from_millis(40) };
-        let (body, _) = ScriptedBody::paced(slice, 64 * 1024, delay, clock.clone());
+        if url == r2_c {
+            let (body, _) = ScriptedBody::paced(slice, 64 * 1024, Duration::from_millis(2), clock.clone());
+            return Ok(slice_response(&d_c, range, Box::new(OpensOnDrop(body, r2_probed.clone()))));
+        }
+        let (body, _) = ScriptedBody::paced(slice, 64 * 1024, Duration::from_millis(40), clock.clone());
+        let mut body = body.then_trickle(64 * 1024, Duration::from_millis(40), Duration::from_millis(20));
+        body.steps.push_back(BodyStep::WaitGate(r2_probed.clone()));
         Ok(slice_response(&d_c, range, Box::new(body)))
     });
     let mut final_source = None;
@@ -806,19 +849,25 @@ fn transfer_finishing_before_slow_probe_cancels_probe_and_prevents_ping_pong() {
     let clock = Arc::new(FakeClock::new());
     let probe_cancelled = Arc::new(AtomicBool::new(false));
     let probe_cancelled_c = probe_cancelled.clone();
+    let probe_started = Arc::new((Mutex::new(false), Condvar::new()));
+    let probe_started_c = probe_started.clone();
     let d_c = data.clone();
 
     let fetch = MockFetch::new(clock.clone(), move |url, range, clock, req_cancel| {
         if url == GH_PKG {
-            // 5s slow (2.5 MB), triggers probe, then immediately finishes remaining 500 KB before probe returns!
+            // 5s slow (2.5 MB) triggers the probe; once the probe has asked the site, the
+            // remaining 500 KB arrive at once and the file is done before the probe returns.
             let mut steps = Vec::new();
             for _ in 0..5 {
                 steps.push(BodyStep::Data { delay: Duration::from_secs(1), bytes: 500_000 });
             }
+            steps.push(BodyStep::WaitGate(probe_started_c.clone()));
             steps.push(BodyStep::Data { delay: Duration::from_millis(5), bytes: 500_000 });
             let (body, _) = ScriptedBody::scripted(d_c.clone(), steps, clock.clone());
             Ok(slice_response(&d_c, range, Box::new(body)))
         } else {
+            *probe_started_c.0.lock().unwrap() = true;
+            probe_started_c.1.notify_all();
             // Slow probe waits until cancelled by coordinator finishing the file!
             for _ in 0..500 {
                 if req_cancel.load(Ordering::Acquire) {
@@ -1282,13 +1331,14 @@ fn no_better_source_keeps_progressing_transfer_and_prevents_ping_pong() {
                 for _ in 0..5 {
                     steps.push(BodyStep::Data { delay: Duration::from_secs(1), bytes: 500_000 });
                 }
+                // Held until alpha's probe is over, then trickling at 100 KB/s, so the probe's
+                // result is in before GitHub could finish the file.
                 steps.push(BodyStep::WaitGate(probe_done_c.clone()));
-                steps.push(BodyStep::Data { delay: Duration::from_secs(1), bytes: 500_000 });
-                steps.push(BodyStep::Data { delay: Duration::from_secs(1), bytes: 500_000 });
                 let (body, _) = ScriptedBody::scripted(d_c.clone(), steps, clock.clone());
+                let body = body.then_trickle(1024, Duration::from_millis(10), Duration::from_millis(1));
                 Ok(slice_response(&d_c, range, Box::new(body)))
             } else {
-                // Last-resort fallback resumes cleanly from 2_500_000!
+                // Last-resort fallback resumes cleanly from where GitHub stopped.
                 let slice = d_c[start..].to_vec();
                 let (body, _) = ScriptedBody::paced(slice, 100_000, Duration::from_millis(10), clock.clone());
                 Ok(slice_response(&d_c, range, Box::new(body)))

@@ -73,6 +73,34 @@ fn fast_policy() -> AdaptivePolicy {
 enum BodyStep {
     Data { delay: Duration, bytes: usize },
     Silent { delay: Duration, yield_ms: u64 },
+    /// Holds the read, in real time and without moving the clock, until another body sets the
+    /// flag. A body that must not race a probe running beside it waits here for that probe.
+    WaitFor(Arc<AtomicBool>),
+}
+
+/// Waits for `flag` in real time; a probe that never comes fails the test instead of hanging it.
+fn wait_for(flag: &AtomicBool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !flag.load(Ordering::Acquire) {
+        assert!(std::time::Instant::now() < deadline, "the awaited probe never finished");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// A response body that sets `done` once the reader drops it (a probe is done with its sample).
+struct DropSignal<R> {
+    inner: R,
+    done: Arc<AtomicBool>,
+}
+impl<R: Read> Read for DropSignal<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.inner.read(buf)
+    }
+}
+impl<R> Drop for DropSignal<R> {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Release);
+    }
 }
 
 struct ScriptedBody {
@@ -82,17 +110,11 @@ struct ScriptedBody {
     clock: Arc<FakeClock>,
     default_chunk: usize,
     default_delay: Duration,
+    default_pause: Duration,
 }
 impl ScriptedBody {
     fn fast(data: Vec<u8>, clock: Arc<FakeClock>) -> Self {
-        Self {
-            data,
-            pos: 0,
-            steps: VecDeque::new(),
-            clock,
-            default_chunk: 64 * 1024,
-            default_delay: Duration::from_millis(5),
-        }
+        Self::paced(data, 64 * 1024, Duration::from_millis(5), clock)
     }
     fn paced(data: Vec<u8>, chunk: usize, delay: Duration, clock: Arc<FakeClock>) -> Self {
         Self {
@@ -102,23 +124,28 @@ impl ScriptedBody {
             clock,
             default_chunk: chunk,
             default_delay: delay,
+            default_pause: Duration::ZERO,
         }
     }
     fn scripted(data: Vec<u8>, steps: Vec<BodyStep>, clock: Arc<FakeClock>) -> Self {
-        Self {
-            data,
-            pos: 0,
-            steps: steps.into(),
-            clock,
-            default_chunk: 64 * 1024,
-            default_delay: Duration::from_millis(5),
-        }
+        let mut body = Self::fast(data, clock);
+        body.steps = steps.into();
+        body
+    }
+    /// After the scripted steps, the rest comes slowly in clock time and takes real time too, so
+    /// a probe result sent meanwhile is read before the transfer can end.
+    fn then_trickle(mut self, chunk: usize, delay: Duration, pause: Duration) -> Self {
+        self.default_chunk = chunk;
+        self.default_delay = delay;
+        self.default_pause = pause;
+        self
     }
 }
 impl Read for ScriptedBody {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while let Some(step) = self.steps.pop_front() {
             match step {
+                BodyStep::WaitFor(flag) => wait_for(&flag),
                 BodyStep::Silent { delay, yield_ms } => {
                     self.clock.advance(delay);
                     if yield_ms > 0 {
@@ -146,6 +173,9 @@ impl Read for ScriptedBody {
         }
         if self.pos >= self.data.len() {
             return Ok(0);
+        }
+        if !self.default_pause.is_zero() {
+            std::thread::sleep(self.default_pause);
         }
         self.clock.advance(self.default_delay);
         let n = buf.len().min(self.default_chunk).min(self.data.len() - self.pos);
@@ -412,19 +442,33 @@ fn cached_best_source_reused_before_24h_expires_at_24h_and_reselects_when_slow()
     let (eff4, hints4) = mem.prepare_plan(&plan4, clock.now());
     assert_eq!(hints4.start_index, Some(1), "should start from cached alpha");
     let d4_c = data4.clone();
+    let github_probe_done = Arc::new(AtomicBool::new(false));
+    let probe_done_c = github_probe_done.clone();
     let fetch4 = MockFetch::new(clock.clone(), move |url, range, clock, _| {
         if url.starts_with("https://alpha.test/") {
-            // 200 KB/s sustained for > 5 seconds -> triggers slow-speed probe of GitHub.
-            let steps: Vec<BodyStep> = (0..12)
+            // 200 KB/s for 5 seconds triggers the slow-speed probe of GitHub. Alpha then holds
+            // still (the clock is shared, so its reads would count in GitHub's probe time) until
+            // the probe has its sample, and trickles at 100 KB/s while the result comes in.
+            let mut steps: Vec<BodyStep> = (0..5)
                 .map(|_| BodyStep::Data {
                     delay: Duration::from_secs(1),
                     bytes: 200_000,
                 })
                 .collect();
-            return Ok(slice_response(&d4_c, range, Box::new(ScriptedBody::scripted(slice_bytes(&d4_c, range), steps, clock.clone()))));
+            steps.push(BodyStep::WaitFor(probe_done_c.clone()));
+            let body = ScriptedBody::scripted(slice_bytes(&d4_c, range), steps, clock.clone()).then_trickle(
+                1024,
+                Duration::from_millis(10),
+                Duration::from_millis(1),
+            );
+            return Ok(slice_response(&d4_c, range, Box::new(body)));
         }
         // GitHub answers probe & transfer very fast (> 5 MB/s).
         let body = ScriptedBody::paced(slice_bytes(&d4_c, range), 256 * 1024, Duration::from_millis(20), clock.clone());
+        let body = DropSignal {
+            inner: body,
+            done: probe_done_c.clone(),
+        };
         Ok(slice_response(&d4_c, range, Box::new(body)))
     });
     let dir4 = TempDir::new().unwrap();
@@ -916,19 +960,24 @@ fn success_breaks_streak_and_cancel_losing_probe_local_io_and_invalid_proxy_neve
 
     // 1. Losing probe (alpha succeeds probe at only +20% faster than slow GitHub -> loses probe):
     //    must NOT increment alpha's failure count!
-    let data = payload(2_500_000, 30);
+    let data = payload(3_000_000, 30);
     let plan = DownloadPlan::build(GH_1, &[], &auto_settings(), &one_site);
     let (eff, hints) = mem.prepare_plan(&plan, clock.now());
     let d_c = data.clone();
+    let alpha_probe_done = Arc::new(AtomicBool::new(false));
+    let probe_done_c = alpha_probe_done.clone();
     let fetch_lose = MockFetch::new(clock.clone(), move |url, range, clock, _| {
         if url == GH_1 {
-            // 500 KB/s sustained for 5s -> triggers alpha probe.
-            let steps: Vec<BodyStep> = (0..5)
+            // 500 KB/s sustained for 5s -> triggers alpha probe while 500 KB are still to come.
+            // GitHub holds them until the probe has its sample, so the transfer cannot finish
+            // (and cancel the probe) before alpha is measured.
+            let mut steps: Vec<BodyStep> = (0..5)
                 .map(|_| BodyStep::Data {
                     delay: Duration::from_secs(1),
                     bytes: 500_000,
                 })
                 .collect();
+            steps.push(BodyStep::WaitFor(probe_done_c.clone()));
             return Ok(slice_response(&d_c, range, Box::new(ScriptedBody::scripted(d_c.clone(), steps, clock.clone()))));
         }
         // alpha answers 256 KiB probe in ~436 ms -> ~600 KB/s (+20%, < +50% margin -> loses!).
@@ -938,7 +987,11 @@ fn success_breaks_streak_and_cancel_losing_probe_local_io_and_invalid_proxy_neve
             delay: Duration::from_millis(440),
             bytes: len,
         }];
-        Ok(slice_response(&d_c, range, Box::new(ScriptedBody::scripted(slice, steps, clock.clone()))))
+        let body = DropSignal {
+            inner: ScriptedBody::scripted(slice, steps, clock.clone()),
+            done: probe_done_c.clone(),
+        };
+        Ok(slice_response(&d_c, range, Box::new(body)))
     });
     let dir = TempDir::new().unwrap();
     let (res, obs) = r::download_adaptive_with_route(
