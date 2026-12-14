@@ -695,8 +695,11 @@
 }
 /* What gives way (ellipsis) when the line does not fit: the object first, then a download's
    source (or the switch it just made), then how much is done, and the speed and time left only
-   last (their tiny shrink factor holds them until the others are gone); the name stays whole and
-   the tooltip has the whole line. */
+   last; the name stays whole and the tooltip has the whole line. Shrinking is shared out by
+   factor times width, and WebKit draws the ellipsis at any overflow: the others' factors are so
+   much larger that the rate's share stays below a layout unit until they are gone, and its own
+   factor of 1 then lets it take the whole rest (a factor below 1 would leave part of the overflow
+   to be cut off by the line without an ellipsis). */
 .setup-progress-text {
   display: flex;
   min-width: 0;
@@ -720,16 +723,16 @@
   white-space: pre;
 }
 .setup-progress-status {
-  flex: 0 64 auto;
+  flex: 0 100000000 auto;
 }
 .setup-progress-source {
-  flex: 0 16 auto;
+  flex: 0 10000000 auto;
 }
 .setup-progress-count {
-  flex: 0 4 auto;
+  flex: 0 1000000 auto;
 }
 .setup-progress-rate {
-  flex: 0 0.01 auto;
+  flex: 0 1 auto;
 }
 /* The Java import copy's amount (javaImportCopy.ts) stays whole. */
 .setup-progress-amount {
