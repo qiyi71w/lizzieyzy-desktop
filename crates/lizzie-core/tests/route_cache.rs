@@ -1151,6 +1151,7 @@ fn workbench_reuses_route_clears_on_proxy_lifts_cooldown_via_manual_speed_test_a
         channel: UpdateChannel::Stable,
         route: r::DownloadRoute::Official,
         fallback: vec!["https://alpha.test/".into()],
+        mirror: None,
         accepted: AcceptedReleases::default(),
     };
     let manifest_reqs = Arc::new(Mutex::new(Vec::<String>::new()));

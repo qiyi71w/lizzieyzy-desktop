@@ -2280,6 +2280,78 @@ fn humansl_download_uses_resource_busy_and_cancellation_contract() {
     assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "cancelled");
     assert!(wb.config().human_sl.model_path.is_none());
 }
+/// Serves HumanSL at its KataGo address and on the website mirror stand-in, each with the bytes
+/// given (`None`: not found), and keeps every address asked for.
+struct HumanSlHomes {
+    katago: Option<Vec<u8>>,
+    mirror: Option<Vec<u8>>,
+    asked: Mutex<Vec<String>>,
+}
+impl r::Fetch for HumanSlHomes {
+    fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        self.asked.lock().unwrap().push(url.into());
+        let bytes = if url.starts_with("https://r2.test/") {
+            &self.mirror
+        } else if url.starts_with("https://media.katagotraining.org/") {
+            &self.katago
+        } else {
+            panic!("HumanSL asked for at {url}");
+        };
+        match bytes {
+            Some(bytes) => Fetch(bytes.clone()).get(url, start),
+            None => Err(r::ResourceError::Http(404)),
+        }
+    }
+}
+/// HumanSL comes from its KataGo address alone until the website mirror's copy is approved; from
+/// then on the copy is a second official address whatever 下载源 says (HumanSL is not on GitHub,
+/// so no accelerator is put before it): it delivers the model when KataGo cannot, and a copy that
+/// is not the model gives way to KataGo, each checked against the same size and SHA-256. Other
+/// weights never go to the mirror.
+#[test]
+fn humansl_takes_the_website_mirror_copy_once_approved_and_keeps_its_katago_address() {
+    let (_dir, mut wb) = fixture();
+    let bytes = b"fixture HumanSL model".to_vec();
+    let mirrored = "https://r2.test/models/humansl/b18c384nbt-humanv0.bin.gz";
+    let download = |wb: &mut Workbench, katago: Option<&[u8]>, mirror: Option<&[u8]>| {
+        let mut job = wb.begin_resource_task(ResourceCommand::Download { item: ResourceItem::HumanSlModel }).unwrap();
+        let model = job.catalog.models.get_mut("humansl-b18c384nbt-v0").unwrap();
+        model.size_bytes = bytes.len() as u64;
+        model.sha256 = digest(&bytes);
+        let file = job.store.human_sl_models_dir().join(&model.file_name);
+        let _ = std::fs::remove_file(&file);
+        let fetch = HumanSlHomes { katago: katago.map(<[u8]>::to_vec), mirror: mirror.map(<[u8]>::to_vec), asked: Mutex::default() };
+        run(wb, &job, &fetch);
+        assert_eq!(std::fs::read(&file).unwrap(), bytes, "{:?}", wb.resource_snapshot().last_outcome);
+        assert_eq!(wb.config().human_sl.model_path.as_deref().map(Path::new), Some(file.as_path()));
+        fetch.asked.into_inner().unwrap()
+    };
+    let asked = download(&mut wb, Some(&bytes), Some(&bytes));
+    assert!(asked.iter().all(|url| !url.starts_with("https://r2.test/")), "not approved: {asked:?}");
+
+    wb.set_project_mirror(r::ProjectMirror { root: "https://r2.test/".into(), releases: false, human_sl: true });
+    let bad = vec![b'x'; bytes.len()];
+    for (source, prefix) in [
+        (DownloadSource::Auto, ""),
+        (DownloadSource::GithubOnly, ""),
+        (DownloadSource::Custom, "https://acc.test/"),
+    ] {
+        choose(&mut wb, source.clone(), prefix);
+        let asked = download(&mut wb, None, Some(&bytes));
+        assert!(asked.iter().any(|url| url == mirrored), "{source:?}: {asked:?}");
+        let asked = download(&mut wb, Some(&bytes), Some(&bad));
+        assert!(asked.iter().any(|url| url == mirrored), "{source:?}: {asked:?}");
+    }
+
+    choose(&mut wb, DownloadSource::Auto, "");
+    wb.set_project_mirror(r::ProjectMirror { root: "https://r2.test/".into(), releases: true, human_sl: true });
+    let weight = archive();
+    let job = model_job(&mut wb, &weight);
+    let fetch = ByAddress(weight, Mutex::default());
+    run(&mut wb, &job, &fetch);
+    let asked = fetch.1.into_inner().unwrap();
+    assert!(!asked.is_empty() && asked.iter().all(|(url, _)| !url.starts_with("https://r2.test/")), "{asked:?}");
+}
 
 #[test]
 fn humansl_settings_normalize_and_corrupt_fields_do_not_drop_the_config() {

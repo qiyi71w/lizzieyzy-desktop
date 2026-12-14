@@ -2712,6 +2712,10 @@ fn start(
     if let Some(sites) = resources::test_download_sites() {
         workbench.set_download_sites(sites);
     }
+    #[cfg(feature = "acceptance")]
+    if let Some(mirror) = resources::test_project_mirror() {
+        workbench.set_project_mirror(mirror);
+    }
     // A Windows engine run from WSL names its files as Windows does.
     #[cfg(not(windows))]
     workbench.set_windows_path_converter(Box::new(lizzie_core::engine::analysis_command::wslpath));

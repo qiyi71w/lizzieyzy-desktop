@@ -76,6 +76,10 @@ pub const MANIFEST_SOURCES: &[ManifestSource] = &[
     },
 ];
 
+/// How the log names the project's website mirror ([`crate::resources::ProjectMirror`]), which
+/// carries the 正式 channel's manifest when it is approved.
+pub const MIRROR_SOURCE: &str = "website mirror";
+
 /// Java `UpdateManifestClient.MAX_ENVELOPE_BYTES`.
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
@@ -296,9 +300,10 @@ pub struct Offer {
 /// One manifest address a check tried, for the log.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ManifestRead {
-    /// [`ManifestSource::name`].
+    /// [`ManifestSource::name`], or [`MIRROR_SOURCE`].
     pub source: &'static str,
-    /// [`STABLE_POINTER`] or [`BETA_POINTER`].
+    /// [`STABLE_POINTER`] or [`BETA_POINTER`]: the channel's pointer, whose manifest the website
+    /// mirror copies too.
     pub pointer: &'static str,
     /// The address read: the manifest's own, or its accelerated address.
     pub url: String,
@@ -326,7 +331,8 @@ pub struct CheckResult {
     /// 测试 channel: no source gave a usable [`BETA_POINTER`] manifest.
     pub beta_failure: Option<FailureKind>,
     /// The official reads in [`MANIFEST_SOURCES`] order (a manifest's accelerated address before
-    /// its own), then the third-party ones; empty when the check read nothing.
+    /// its own), then the website mirror's, then the third-party ones; empty when the check read
+    /// nothing.
     pub reads: Vec<ManifestRead>,
 }
 
@@ -381,6 +387,10 @@ pub struct ManifestCheck {
     /// address): a channel's manifests are also read through each of them when no official
     /// address gave a usable one in time. Empty for the other 下载源 choices.
     pub fallback: Vec<String>,
+    /// 自动 with the website mirror's releases approved: its copy of the 正式 manifest
+    /// ([`crate::resources::ProjectMirror::stable_manifest`]), another official address of that
+    /// channel. `None` otherwise.
+    pub mirror: Option<String>,
     /// The releases accepted when the check started. A manifest older than its channel's is not
     /// usable, so an accelerator's older copy gives way to the manifest's own address.
     pub accepted: AcceptedReleases,
@@ -520,14 +530,14 @@ impl Discovery {
 
 /// Java `UpdateDiscovery.discover`: one check of `check.channel`, run off the state lock.
 ///
-/// 正式 reads every source's [`STABLE_POINTER`] manifest; 测试 also every source's
-/// [`BETA_POINTER`] manifest. All of them are read at once, each from its `check.route`
-/// candidates: through a chosen accelerator first and at the manifest's own address only when that
-/// gives no usable manifest; otherwise at its own address, and under 自动 also through each of
-/// `check.fallback` for a channel no official address gave a usable manifest within
-/// `official_wait` (or at all). A usable manifest is signed with `pubkey`, for that channel, and
-/// not older than the one the channel accepted. The check waits for every read it started, however
-/// early another one answers.
+/// 正式 reads every source's [`STABLE_POINTER`] manifest, and `check.mirror` when there is one; 测试
+/// also every source's [`BETA_POINTER`] manifest. All of them are read at once, each from its
+/// `check.route` candidates: through a chosen accelerator first and at the manifest's own address
+/// only when that gives no usable manifest; otherwise at its own address, and under 自动 also
+/// through each of `check.fallback` for a channel no official address (the mirror's included) gave
+/// a usable manifest within `official_wait` (or at all). A usable manifest is signed with `pubkey`,
+/// for that channel, and not older than the one the channel accepted. The check waits for every
+/// read it started, however early another one answers.
 pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fetch: &(dyn Fetch + Sync)) -> Discovery {
     let installed = &check.installed;
     if installed.form == InstallForm::Unpackaged {
@@ -548,19 +558,29 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
     let mut chains = Vec::new();
     for source in MANIFEST_SOURCES {
         for &test in tests {
-            let candidates = check.route.candidates(source.pointer(test).1, &[]);
+            let own = source.pointer(test).1;
+            let candidates = check.route.candidates(own, &[]);
+            let chain = |urls| Chain { name: source.name, test, own: own.into(), urls };
             if matches!(check.route, DownloadRoute::Accelerated(_)) {
-                chains.push(Chain { source, test, urls: candidates });
+                chains.push(chain(candidates));
             } else {
-                chains.extend(candidates.into_iter().map(|url| Chain { source, test, urls: vec![url] }));
+                chains.extend(candidates.into_iter().map(|url| chain(vec![url])));
             }
         }
+    }
+    if let Some(url) = &check.mirror {
+        chains.push(Chain { name: MIRROR_SOURCE, test: false, own: url.clone(), urls: vec![url.clone()] });
     }
     let official = chains.len();
     for source in MANIFEST_SOURCES {
         for &test in tests {
             let own = source.pointer(test).1;
-            chains.extend(check.fallback.iter().map(|prefix| Chain { source, test, urls: vec![format!("{prefix}{own}")] }));
+            chains.extend(check.fallback.iter().map(|prefix| Chain {
+                name: source.name,
+                test,
+                own: own.into(),
+                urls: vec![format!("{prefix}{own}")],
+            }));
         }
     }
     let done = read_all(&chains, official, official_wait, fetch, &manifest_key, floor);
@@ -568,7 +588,7 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
     let mut failure = [None; 2];
     let mut reads = Vec::new();
     for (chain, attempts) in chains.iter().zip(done) {
-        let (pointer, own) = chain.source.pointer(chain.test);
+        let pointer = if chain.test { BETA_POINTER } else { STABLE_POINTER };
         let c = chain.test as usize;
         for Attempt { url, result } in attempts {
             let result = match result {
@@ -581,7 +601,7 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
                     } else {
                         Ok((release.version.clone(), release.sequence))
                     };
-                    found[c].push(Found { release, official: url == own });
+                    found[c].push(Found { release, official: url == chain.own });
                     used
                 }
                 Err((kind, why)) => {
@@ -591,7 +611,7 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
                     Err(why)
                 }
             };
-            reads.push(ManifestRead { source: chain.source.name, pointer, url, result });
+            reads.push(ManifestRead { source: chain.name, pointer, url, result });
         }
     }
     Discovery { answer: None, version: installed.version.clone(), key, beta, found, failure, reads }
@@ -599,8 +619,11 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
 
 /// The addresses of one manifest a check reads, in turn until one gives a usable manifest.
 struct Chain {
-    source: &'static ManifestSource,
+    /// [`ManifestRead::source`].
+    name: &'static str,
     test: bool,
+    /// The manifest's own address: a read there is an official one.
+    own: String,
     urls: Vec<String>,
 }
 
@@ -757,15 +780,15 @@ mod tests {
 
     #[test]
     fn queued_timely_official_result_prevents_third_party_fallback_after_deadline() {
-        let source = &MANIFEST_SOURCES[0];
+        let chain = |test, url: &str| Chain { name: MANIFEST_SOURCES[0].name, test, own: String::new(), urls: vec![url.into()] };
         let chains = vec![
             // Official: stable repo A fails first, stable repo B succeeds, beta stalls past deadline.
-            Chain { source, test: false, urls: vec!["https://official/stable-fail".into()] },
-            Chain { source, test: false, urls: vec!["https://official/stable-ok".into()] },
-            Chain { source, test: true, urls: vec!["https://official/beta-slow".into()] },
+            chain(false, "https://official/stable-fail"),
+            chain(false, "https://official/stable-ok"),
+            chain(true, "https://official/beta-slow"),
             // Third-party fallbacks: one per channel.
-            Chain { source, test: false, urls: vec!["https://acc.test/stable".into()] },
-            Chain { source, test: true, urls: vec!["https://acc.test/beta".into()] },
+            chain(false, "https://acc.test/stable"),
+            chain(true, "https://acc.test/beta"),
         ];
         let stable_done = (Mutex::new(0usize), Condvar::new());
         let release_beta = (Mutex::new(false), Condvar::new());

@@ -1242,6 +1242,7 @@ mod tests {
             channel,
             route: r::DownloadRoute::default(),
             fallback: Vec::new(),
+            mirror: None,
             accepted: u::AcceptedReleases::default(),
         }
     }

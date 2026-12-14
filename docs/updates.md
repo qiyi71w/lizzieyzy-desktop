@@ -117,7 +117,7 @@ changed in Check for updates; …` and shows the saved choice.
 
 | Choice | Addresses tried |
 | --- | --- |
-| **Automatic** (自动), the default | Starts from the file's official addresses (GitHub, and any official mirror in the manifest; when more than one official source exists, they are probed in parallel first), or directly from a recently selected faster source cached within the last 24 hours under the same network and proxy environment when it is still permitted and able to serve the target file. Only when official sources are slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds without data) or fail does it probe built-in accelerator sites (reading at most 256 KiB per candidate, never counted in download progress) and switch when a candidate is at least 50% faster (or without a speed margin on stall or failure). A source with 3 consecutive real source failures is cooled down in **Automatic** mode for 24 hours (lifted by a network or proxy change, a successful manual speed test, or a successful download; cancellation, losing probes, and local disk or invalid-proxy errors are not counted). Route caching never runs background probes and never replaces signed update manifest checks (see [where updates come from](#where-updates-come-from)). This version ships one admitted built-in site: **GH-Proxy** (`https://gh-proxy.org/`). |
+| **Automatic** (自动), the default | Starts from the file's official addresses (GitHub, any official mirror in the manifest and, for a package of an **Official** release, [the website mirror](#the-website-mirror) once it is approved; when more than one official source exists, they are probed in parallel first), or directly from a recently selected faster source cached within the last 24 hours under the same network and proxy environment when it is still permitted and able to serve the target file. Only when official sources are slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds without data) or fail does it probe built-in accelerator sites (reading at most 256 KiB per candidate, never counted in download progress) and switch when a candidate is at least 50% faster (or without a speed margin on stall or failure). A source with 3 consecutive real source failures is cooled down in **Automatic** mode for 24 hours (lifted by a network or proxy change, a successful manual speed test, or a successful download; cancellation, losing probes, and local disk or invalid-proxy errors are not counted). Route caching never runs background probes and never replaces signed update manifest checks (see [where updates come from](#where-updates-come-from)). This version ships one admitted built-in site: **GH-Proxy** (`https://gh-proxy.org/`). |
 | **GitHub only** (仅 GitHub) | For a file on GitHub, its GitHub address alone: no mirror, accelerator or custom address. |
 | An accelerator site (currently **GH-Proxy**) | A file's GitHub address through the chosen site first, then GitHub directly. No mirror and no other site. Built-in sites are maintained with each release (never fetched from a remote list) and identified by a stable ID (`gh-proxy` for **GH-Proxy** at `https://gh-proxy.org/`). **GH-Proxy** was admitted after checking its public terms of service, HTTPS delivery, `Range` resume, zero cross-origin redirect and full-file SHA-256 integrity on a catalog GitHub Release archive (direct mainland-China speed gain was not locally measured; users can verify or override it with **Download speed test** (下载源测速) or **GitHub only**). |
 | **Custom accelerator address** (自定义加速地址) | The same through the address entered in **Config > Advanced**: the `https://<server>/` address followed by the whole GitHub address (see [Engines](engines.md) for its form). |
@@ -229,6 +229,15 @@ published for: a test release on `tauri-stable` is passed over, and so is a rele
 `tauri-beta`. A repository that cannot be reached, has no pointer release yet, or returns a
 manifest that is malformed, unsigned, signed with another key or on the wrong channel is skipped.
 
+Under **Automatic**, once [the website mirror](#the-website-mirror) is approved, the program also
+reads its copy of the `tauri-stable` manifest, whether the update channel is **Official** or
+**Test** (a **Test** check takes it as its release-channel manifest); the mirror carries no
+`tauri-beta` manifest. It is the same signed file as on the pointers and counts as an official
+source, judged like the others: a newer manifest that GitHub gives wins over an older copy there.
+Like any official address, a usable copy there within 5 seconds also means no accelerator is asked
+for that channel, so while GitHub cannot be reached directly the mirror's copy is the newest that
+check sees. **GitHub only**, a chosen accelerator and a custom address never read it.
+
 Each channel numbers its releases with a release sequence, and every repository and mirror of a
 channel carries the same signed manifest for a given number (see
 [the release manifest](#the-release-manifest)). Of a channel's manifests, the one with the highest
@@ -256,7 +265,7 @@ one of these:
 | --- | --- |
 | `An update is available.` | A current manifest names a newer version with a package for this installation. |
 | `A newer release exists, but no matching installable update is available.` | A current manifest names a newer version, but none has a package for this installation. |
-| `There is no newer version on the official channel.` (**Test**: `No verified official or test release is newer than the installed version.`) | No newer version, and GitHub gave every current manifest. |
+| `There is no newer version on the official channel.` (**Test**: `No verified official or test release is newer than the installed version.`) | No newer version, and GitHub (or the website mirror) gave every current manifest. |
 | `No newer version was found, but this time the update information came only through a third-party accelerator, …` | No newer version, but a current manifest came only through an accelerator: its signature shows who published it, not that nothing newer exists. **GitHub only** confirms it. |
 | `No newer version was found, but the update sources returned only release information older than what this program has already accepted, …` | Every signed manifest was older than the accepted one. |
 | `The update sources gave two different update manifests for the same release. …` | Two signed manifests of one channel have the same sequence but different contents, or one differs from the manifest accepted with that sequence. The check uses neither, whichever source or speed, and accepts nothing. |
@@ -276,10 +285,11 @@ With an accelerator chosen in **Download source**, each manifest is read at its 
 address first, and at GitHub only when that gives no usable manifest: one that cannot be read,
 fails verification, was published for the other channel than its pointer's, or is older than the
 accepted one. No other accelerator is asked. **GitHub only** reads the manifests at GitHub
-directly. **Automatic** reads them at GitHub, and also through each built-in accelerator site
-(currently **GH-Proxy** at `https://gh-proxy.org/`) for a channel that GitHub did not give a usable
-manifest within 5 seconds (or at all). The program's log has one `update check:` line per
-manifest address read, with its version and release sequence or why it was not used, then the
+directly. **Automatic** reads them at GitHub (and the website mirror's, once approved), and also
+through each built-in accelerator site (currently **GH-Proxy** at `https://gh-proxy.org/`) for a
+channel that no official address gave a usable manifest within 5 seconds (or at all). The
+program's log has one `update check:` line per manifest address read (`website mirror` for the
+mirror's), with its version and release sequence or why it was not used, then the
 result of the check and any release sequence it accepted. When the saved manual proxy cannot be
 used to make any connection, the check fails with that reason, and each manifest address the check
 would have read has its line saying `not read: no connection can be made through the saved proxy
@@ -479,8 +489,20 @@ So that a first download from the project's website does not depend on reaching 
 current release of the **Official** channel can be mirrored to the project's Cloudflare R2 bucket.
 This is off until the project owner approves the bucket, its budget and the access key: until the
 repository variable `R2_SYNC` is `enabled`, the workflow below does nothing, and no release is
-mirrored today. GitHub keeps every release whatever the mirror does; the program itself reads its
-update manifests and packages from GitHub (and accelerators), not from the mirror.
+mirrored today. GitHub keeps every release whatever the mirror does.
+
+The program reads the mirror only once the project owner has approved it for this program, in a
+later version: this version sends it no request. Approved, under **Automatic** in **Download
+source** (and never under another choice), the mirror's
+`tauri/channels/stable/lizzieyzy-tauri-update.json` is one more official source of the
+**Official** manifest (see [where updates come from](#where-updates-come-from)), and a package of
+an **Official** release has a second official address, its file in `tauri/releases/<tag>/`, where
+`<tag>` is the release tag of the manifest's version. The program probes both addresses, downloads
+from the faster, and turns to accelerator sites only when both are slow or fail. A test release's
+packages never come from the website mirror. Whatever address it came from, a package is checked
+against its signature. Separately, the HumanSL model that LizzieYzy Next (Java) keeps in the bucket
+(`models/humansl/b18c384nbt-humanv0.bin.gz`) can be approved as a second address of that model,
+whatever **Download source** says (see [Play and training](play-and-training.md)).
 
 After each successful run of the pointer workflow, a dry run included,
 `.github/workflows/r2-release.yml` runs
@@ -585,8 +607,15 @@ manifest with it, and never reuse the release key for a fixture. Write test mani
 on to its next address. `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES` lists accelerator sites for
 **Download source** in place of the built-in ones, as comma-separated `id=https://<server>/`
 items each named by its id; under **Automatic** these are also the sites update manifests are
-read through when GitHub does not give them in time. When `LIZZIEYZY_TAURI_UPDATE_BASE` or
+read through when no official address (GitHub, or a website mirror stand-in described below) gives
+them in time. When `LIZZIEYZY_TAURI_UPDATE_BASE` or
 `LIZZIEYZY_TAURI_RESOURCE_BASE` is set without `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES`, built-in
 accelerator sites are omitted so local acceptance runs never contact live public accelerators. The
 record of accepted releases (`update-releases.json`) is per data folder, so a fresh data folder
 starts with none.
+
+`LIZZIEYZY_TAURI_TEST_R2_BASE` puts a local server in place of the website mirror, serving its
+objects at the same paths, and `LIZZIEYZY_TAURI_TEST_R2` lists the parts of it the build may read,
+`releases` (the **Official** manifest and packages) and `humansl`, separated by commas. Without
+`LIZZIEYZY_TAURI_TEST_R2_BASE`, an acceptance build that has `LIZZIEYZY_TAURI_TEST_R2`,
+`LIZZIEYZY_TAURI_UPDATE_BASE` or `LIZZIEYZY_TAURI_RESOURCE_BASE` set reads nothing from the mirror.

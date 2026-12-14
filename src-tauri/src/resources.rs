@@ -594,6 +594,30 @@ fn resolve_test_download_sites(
     }
     None
 }
+/// An acceptance build's stand-in for the website mirror: `LIZZIEYZY_TAURI_TEST_R2_BASE` is the
+/// local server put in place of its root (an address the custom accelerator check accepts; the
+/// paths under it stay the same), and `LIZZIEYZY_TAURI_TEST_R2` lists the parts approved there,
+/// `releases` and `humansl`, separated by commas. Without a usable base no part of the mirror is
+/// read when `LIZZIEYZY_TAURI_TEST_R2`, `LIZZIEYZY_TAURI_RESOURCE_BASE` or
+/// `LIZZIEYZY_TAURI_UPDATE_BASE` is set, so an acceptance run on local servers never reaches the
+/// real one. With none of them the shipped mirror stays.
+#[cfg(feature = "acceptance")]
+pub fn test_project_mirror() -> Option<r::ProjectMirror> {
+    let isolated = ["LIZZIEYZY_TAURI_RESOURCE_BASE", "LIZZIEYZY_TAURI_UPDATE_BASE", "LIZZIEYZY_TAURI_TEST_R2"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    let base = std::env::var("LIZZIEYZY_TAURI_TEST_R2_BASE").ok();
+    let parts = std::env::var("LIZZIEYZY_TAURI_TEST_R2").unwrap_or_default();
+    let closed = || r::ProjectMirror { releases: false, human_sl: false, ..r::ProjectMirror::builtin() };
+    let Some(base) = base else {
+        return isolated.then(closed);
+    };
+    let Some(root) = r::github_accelerator(&base).ok().filter(|root| !root.is_empty()) else {
+        return Some(closed());
+    };
+    let approved = |part: &str| parts.split(',').any(|item| item.trim() == part);
+    Some(r::ProjectMirror { root, releases: approved("releases"), human_sl: approved("humansl") })
+}
 /// The error with its causes (a connection failure says why), without the URL: a connection that
 /// could not be made is unreachable or, answered with data that is not TLS, intercepted. A TLS
 /// failure of an answering server (such as its certificate) and a timeout are neither: another
