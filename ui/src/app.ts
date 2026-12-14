@@ -1,7 +1,7 @@
 // UI controller: holds the latest projection from Rust and sends commands. Commands are sent one
 // at a time in the order the user issued them (like Swing's event queue), so a quick Down/Up pair
 // can never be applied in the opposite order.
-import { dispatch, lastReplaced, nativeDialog } from "./contract/client";
+import { lastReplaced, nativeDialog } from "./contract/client";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
 import { product, registerProduct, t } from "./i18n";
@@ -13,6 +13,8 @@ import "./ogskifu/text";
 import { isUnavailableRefusal } from "./availability/table";
 import "./availability/text";
 import { followStoneSounds, playStoneSound } from "./sound/stoneSounds";
+import { dispatchLeavingTsumego } from "./tsumego/exitGuard";
+import { tsumegoExitIo } from "./tsumego/confirm";
 
 /** A file open whose file is not there (the core's FILE_NOT_FOUND); `{0}` is the full path. Java
  *  says failedToOpenFile for this as for any failure. */
@@ -186,7 +188,8 @@ export function anotherRecordShown(record: number | null): Promise<void> {
 export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<CommandResult | null> {
   const next = queue.then(async () => {
     try {
-      const result = await dispatch(command, record);
+      // An action that would end a 死活分析 session with unsaved 原题面 asks first.
+      const result = await dispatchLeavingTsumego(command, record, tsumegoExitIo);
       if (result.type === "Refused" && !presented?.(result.message_key)) {
         const messages: Record<string, string> = {
           "SetKataRules.notKataGoHint": t("SetKataRules.notKataGoHint"),
@@ -198,8 +201,13 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "product.quickLinkFailed": product("quickLinkFailed"),
           "LizzieFrame.setupEditRequiresRootOnly": t("LizzieFrame.setupEditRequiresRootOnly"),
           "LizzieFrame.setupModeRequiresRootOnly": t("LizzieFrame.setupModeRequiresRootOnly"),
-          "LizzieFrame.setupModeEngineNotReady": t("LizzieFrame.setupModeEngineNotReady"),
+          "EngineManager.setupModeActive": t("EngineManager.setupModeActive"),
           "SpinAndMirror.noneSquareError": t("SpinAndMirror.noneSquareError"),
+          // What 死活分析 refuses while it runs (返回原谱 or 保留到主棋盘 first).
+          "product.tsumegoActionUnavailable": product("tsumegoActionUnavailable"),
+          // 局部研究's 平衡贴目 without an engine that gives a score lead.
+          "product.tsumegoBalanceNoEngine": product("tsumegoBalanceNoEngine"),
+          "product.tsumegoBalanceNotKataGo": product("tsumegoBalanceNotKataGo"),
           // 人机对弈 refusals (the game's gate and the 新对局 dialogs).
           "LizzieFrame.waitEngineLoadingHint": t("LizzieFrame.waitEngineLoadingHint"),
           "LizzieFrame.openFileFailed.inGame": t("LizzieFrame.openFileFailed.inGame"),
@@ -269,13 +277,18 @@ export function navigate(nav: Navigation): void {
   run({ type: "Navigate", nav });
 }
 
-/** "从剪贴板粘贴棋谱": confirm before replacing a record that has content (LizzieFrame.pasteSgf). */
+/** "从剪贴板粘贴棋谱": confirm before replacing a record that has content (LizzieFrame.pasteSgf).
+ *  The answer goes to the record the question was about: the one shown, or the record a
+ *  死活分析 session the paste ended gave back. A record opened meanwhile is left alone. */
 export async function pasteRecord(): Promise<void> {
   const record = shownRecord();
+  const before = lastReplaced();
   const r = await run({ type: "PasteRecord", confirmed: false }, record);
   if (r?.type !== "NeedsConfirmation") return;
+  const replaced = lastReplaced();
+  const asked = replaced !== before && replaced ? replaced.document : record;
   if (await confirm(t("LizzieFrame.pasteSgfReplaceTitle"), t("LizzieFrame.pasteSgfReplaceMessage"))) {
-    await run({ type: "PasteRecord", confirmed: true }, record);
+    await run({ type: "PasteRecord", confirmed: true }, asked);
   }
 }
 
@@ -289,10 +302,14 @@ export function saveFileName(): string {
  *  "_yyyyMMddHHmmss". */
 function suggestedSaveName(): string {
   const name = saveFileName();
+  return name === "" ? saveStamp() : `${name}_${saveStamp()}`;
+}
+
+/** The time a chooser's default file name ends with: "yyyyMMddHHmmss". */
+export function saveStamp(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
-  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-  return name === "" ? stamp : `${name}_${stamp}`;
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
 /** The prompts a save of `record` may need before it starts. */

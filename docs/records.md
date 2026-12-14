@@ -206,14 +206,20 @@ Opening, browsing, saving, exporting and editing game records.
     enter the record or mark it unsaved, and they go when the layer closes. Only the pen is kept
     (saved on closing, used the next time, imported from LizzieYzy Next (Java)).
   - **Starting position setup** (起始局面设置) (Edit menu): setup mode is available on a record
-    without moves (otherwise it asks to turn the current position into the starting position)
-    while no foreground engine runs, and no engine starts while it is on. Clicks place black or
-    white setup stones or erase them (right click the other colour); **Black to play** (黑先) /
-    **White to play** (白先) set the side to play (`PL`). Setup stones take no move number, so the
-    bottom bar's move-number **Go to** (跳转) jump lands on the node that shows the number asked
-    for, also past setup snapshots within the record (Java counted nodes and landed a move short
-    there). **Set current board as starting position** (将当前盘面设为起始局面) converts the
-    current position.
+    without moves (otherwise it asks to turn the current position into the starting position),
+    including while the foreground engine (and the secondary engine in **Double engine mode**) is
+    running. Entering setup mode pauses analysis without shutting down the running engines or
+    reloading weights; editing setup stones or the side to play discards any earlier in-flight
+    analysis output; leaving setup mode syncs the edited position to the running engines and
+    restores their previous pause state. Starting or switching an engine, or restarting the
+    foreground engine, stays unavailable while setup mode is on, and setup mode stays unavailable
+    during a game against the AI, an engine game, an **AI Coach** (AI 陪练) game, or
+    **Whole-game deep analysis** (整盘精析). Clicks place black or white setup stones or erase them
+    (right click the other colour); **Black to play** (黑先) / **White to play** (白先) set the
+    side to play (`PL`). Setup stones take no move number, so the bottom bar's move-number **Go to** (跳转) jump lands
+    on the node that shows the number asked for, also past setup snapshots within the record (Java
+    counted nodes and landed a move short there). **Set current board as starting position**
+    (将当前盘面设为起始局面) converts the current position.
   - **Edit game info** (编辑棋局信息) (`I`: names, komi; a komi that is not a number keeps the
     dialog open with the field marked and **Invalid number!** (无效的数字) under it until the field
     is edited; on a Gomoku record the dialog has only the two names),
@@ -265,7 +271,7 @@ Opening, browsing, saving, exporting and editing game records.
     Gomoku record opened from a file keeps whatever size it has). The toolbar's **New empty board**,
     **Clear board** and `Ctrl+Home` keep the open record's game type, rule and size. A Gomoku
     record's rule can change in the **Gomoku rule** (五子棋规则) panel (**Rules** (规则),
-    `Shift+D`), except while **Whole-game deep analysis** (整盘精析) runs or is paused; its moves
+    `Shift+D`), except while **Whole-game deep analysis** runs or is paused; its moves
     stay as they are, and the analysis made under the old rule (the secondary engine's included,
     whatever the layout) is dropped. **OK** in the panel changes nothing when another record was
     opened while the panel was up. Undo and redo that bring back a record of another rule or game
@@ -277,9 +283,10 @@ Opening, browsing, saving, exporting and editing game records.
     [rules panel](analysis.md#rules-panel)) and a ready KataGo in front, every new Go board sets
     the engine back to those startup rules and reads them back, the same way they are applied
     when the engine starts: **Clear board**, **New empty board**, **File > New board**, **Set
-    board size**, a framed or captured life-and-death problem, a board cleared by board
-    synchronization, a game against the AI or an **AI Coach** (AI 陪练) game started on a new
-    board, and an empty board that takes the board size or game type of a newly chosen engine.
+    board size**, a board cleared by board synchronization, a game against the AI or an
+    **AI Coach** game started on a new board, and an empty board that takes the board size or
+    game type of a newly chosen engine. A **Tsumego analysis** (死活分析) session is not a new
+    board: it keeps the rules of the record it was started from.
     Rules the engine already confirmed are not sent again. When the engine does not confirm
     them, the usual question about rules the engine cannot use appears (see
     [Analysis](analysis.md#rules-panel)). In a new game where the engine moves first, the rules

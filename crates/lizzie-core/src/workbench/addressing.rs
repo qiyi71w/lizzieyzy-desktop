@@ -8,7 +8,7 @@
 use super::Workbench;
 use crate::api::{
     Command, CommandReply, CommandResult, CommentaryCommand, GameCommand, HumanSlCommand, MatchCommand,
-    RecordReplaced, RecoveryCommand, StrengthCommand,
+    RecordReplaced, RecoveryCommand, StrengthCommand, TsumegoCommand,
 };
 
 /// Whether `command` acts on the open record: it changes the record, its browsing position or
@@ -83,6 +83,35 @@ fn addresses_record(command: &Command) -> bool {
             | HumanSlCommand::Abort
             | HumanSlCommand::AbortThen { .. }
             | HumanSlCommand::ReviewFrom { .. } => false,
+        },
+        C::Tsumego { op } => match op {
+            // Asking whether a picture could come in changes nothing.
+            TsumegoCommand::Exit { .. } | TsumegoCommand::CheckImport => false,
+            TsumegoCommand::Enter
+            | TsumegoCommand::EnterLocalStudy
+            | TsumegoCommand::EnterCaptured { .. }
+            | TsumegoCommand::ToggleProblemStone { .. }
+            | TsumegoCommand::SetProblemStone { .. }
+            | TsumegoCommand::ClearProblem
+            | TsumegoCommand::SetProblemToPlay { .. }
+            | TsumegoCommand::AlignProblem { .. }
+            | TsumegoCommand::NudgeProblem { .. }
+            | TsumegoCommand::SetFrameSettings { .. }
+            | TsumegoCommand::StartAnalysis
+            | TsumegoCommand::SwitchToEditing
+            | TsumegoCommand::KeepOnMainBoard
+            | TsumegoCommand::ExportProblemSgf { .. }
+            | TsumegoCommand::ExportProblemSgfTo { .. }
+            | TsumegoCommand::SwitchMode { .. }
+            | TsumegoCommand::AddStudyRegion { .. }
+            | TsumegoCommand::UndoStudyRegion
+            | TsumegoCommand::ClearStudyRegions
+            | TsumegoCommand::SetStudyDepth { .. }
+            | TsumegoCommand::FlipStudyToPlay
+            | TsumegoCommand::BalanceKomi
+            | TsumegoCommand::CancelBalanceKomi
+            | TsumegoCommand::SetStudyKomi { .. }
+            | TsumegoCommand::ResetStudyKomi => true,
         },
         // 存档与读档 writes the open record into a slot; what names its slot, the panel's
         // settings and the automatic saves (the record open at their moment) are of no record.
@@ -244,6 +273,8 @@ fn addresses_record(command: &Command) -> bool {
         | C::OpeningLibrary { .. }
         | C::InspectMatchRules
         | C::SetCaptureSettings { .. }
+        | C::SetCaptureSensitivity { .. }
+        | C::SetCaptureHideMainWindow { .. }
         | C::SetTsumegoButtonShown { .. }
         | C::SetTopToolbarSettings { .. }
         | C::SetBottomButtons { .. } => false,

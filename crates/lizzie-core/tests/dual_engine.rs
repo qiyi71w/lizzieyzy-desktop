@@ -280,6 +280,127 @@ fn no_secondary_engine_is_chosen_during_setup_mode() {
 }
 
 #[test]
+fn setup_mode_pauses_both_engines_drops_stale_output_and_restores_pause_state() {
+    use lizzie_core::api::{CommandResult, EditCommand};
+    use lizzie_core::record::Point;
+
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, a, b) = dual(dir.path(), &world);
+    out(&mut wb, a, &info("Q16", 60));
+    out(&mut wb, b, &info("D4", 45));
+    let before = wb.view(false);
+    assert!(before.engine.analysing);
+    assert!(before.engine.secondary.as_ref().unwrap().analysing);
+    assert_eq!(before.analysis.as_ref().unwrap().visits, 60);
+    assert_eq!(before.secondary.as_ref().unwrap().analysis.as_ref().unwrap().visits, 45);
+
+    // Entering setup mode pauses both foreground and secondary engines without closing them.
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    let entered = wb.view(false);
+    assert!(wb.setup_mode());
+    assert_eq!(world.launches(), 2);
+    assert!(!world.terminated(a) && !world.terminated(b));
+    assert!(!entered.engine.analysing);
+    assert!(!entered.engine.secondary.as_ref().unwrap().analysing);
+
+    // Edit setup stones and side to play before `stop` is answered: stale output from BOTH
+    // engines must be dropped.
+    let d4 = Point { x: 3, y: 15 };
+    let q16 = Point { x: 15, y: 3 };
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: d4, stone: Some(Stone::Black) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: q16, stone: Some(Stone::White) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetupSideToPlay { color: Stone::White }).unwrap(),
+        CommandResult::Done
+    );
+    out(&mut wb, a, &info("Q16", 150));
+    out(&mut wb, b, &info("D4", 130));
+    let during = wb.view(false);
+    assert!(during.analysis.is_none(), "foreground stale output dropped");
+    assert!(during.secondary.as_ref().unwrap().analysis.is_none(), "secondary stale output dropped");
+
+    let sent_a = answer_all(&mut wb, &world, a);
+    let sent_b = answer_all(&mut wb, &world, b);
+    assert_eq!(sent_a, ["stop"], "{sent_a:?}");
+    assert_eq!(sent_b, ["stop"], "{sent_b:?}");
+
+    // Switching either foreground or secondary engine during setup mode is still refused.
+    wb.switch_secondary_engine(2).unwrap();
+    assert_eq!(wb.view(false).engine_notice, Some(EngineNotice::SetupModeActive));
+    wb.switch_engine(2).unwrap();
+    assert_eq!(wb.view(false).engine_notice, Some(EngineNotice::SetupModeActive));
+    assert_eq!(world.launches(), 2);
+
+    // Exiting setup mode syncs the edited root position to BOTH engines and resumes analysis.
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    let after_a = answer_all(&mut wb, &world, a);
+    let after_b = answer_all(&mut wb, &world, b);
+    for (label, sent) in [("primary", &after_a), ("secondary", &after_b)] {
+        assert!(sent.iter().any(|c| c == "clear_board"), "{label}: {sent:?}");
+        assert!(
+            sent.iter().any(|c| c.contains("B D4") && c.contains("W Q16"))
+                || (sent.iter().any(|c| c == "play B D4") && sent.iter().any(|c| c == "play W Q16")),
+            "{label}: {sent:?}"
+        );
+        assert!(sent.iter().any(|c| c.starts_with("kata-analyze W ")), "{label}: {sent:?}");
+    }
+    assert_eq!(world.launches(), 2);
+    assert!(!world.terminated(a) && !world.terminated(b));
+
+    out(&mut wb, a, &info("D16", 70));
+    out(&mut wb, b, &info("Q4", 80));
+    let resumed = wb.view(false);
+    assert!(resumed.engine.analysing);
+    assert!(resumed.engine.secondary.as_ref().unwrap().analysing);
+    assert_eq!(resumed.analysis.as_ref().unwrap().visits, 70);
+    assert_eq!(resumed.secondary.as_ref().unwrap().analysis.as_ref().unwrap().visits, 80);
+
+    // Entering and exiting setup mode while manually paused syncs the edited position to both
+    // engines and keeps both paused.
+    wb.toggle_analysis().unwrap();
+    answer_all(&mut wb, &world, a);
+    answer_all(&mut wb, &world, b);
+    assert!(wb.view(false).engine.paused);
+
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetupStone { point: Point { x: 15, y: 15 }, stone: Some(Stone::Black) }).unwrap(),
+        CommandResult::Done
+    );
+    assert_eq!(
+        wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap(),
+        CommandResult::Done
+    );
+    let paused_a = answer_all(&mut wb, &world, a);
+    let paused_b = answer_all(&mut wb, &world, b);
+    for (label, sent) in [("primary", &paused_a), ("secondary", &paused_b)] {
+        assert!(sent.iter().any(|c| c == "clear_board"), "{label}: {sent:?}");
+        assert!(sent.iter().any(|c| c.contains("B Q4")), "{label}: {sent:?}");
+        assert_eq!(analyses(sent), 0, "{label} must stay paused: {sent:?}");
+    }
+    let stayed_paused = wb.view(false);
+    assert!(stayed_paused.engine.paused);
+    assert!(!stayed_paused.engine.analysing);
+    assert!(!stayed_paused.engine.secondary.as_ref().unwrap().analysing);
+}
+
+#[test]
 fn quick_navigation_keeps_late_lines_on_their_own_node_for_each_engine() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();

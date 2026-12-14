@@ -348,7 +348,7 @@ impl AnalysisStore {
         }
     }
 
-    fn is_stale(&self, node: NodeId) -> bool {
+    pub(in crate::workbench) fn is_stale(&self, node: NodeId) -> bool {
         self.stale.contains(&node)
     }
 
@@ -826,7 +826,7 @@ impl Workbench {
     }
 
     /// A session rules revision no session rules had before.
-    fn issue_rules_revision(&mut self) -> u64 {
+    pub(super) fn issue_rules_revision(&mut self) -> u64 {
         self.rules_issued += 1;
         self.rules_issued
     }
@@ -1008,8 +1008,9 @@ impl Workbench {
     /// the browsing position; the secondary engine analyses only in 双引擎模式 and only while the
     /// foreground engine may (the user's pause and a foreground limit stop it too, as Java
     /// mirrors the primary engine's commands), and stops alone at its own limit. While
-    /// 综合设置 holds analysis, or a 搜索线程数 restore runs, neither engine analyses, in every
-    /// mode. A waiting analysis engine warm-up decides again on the changed state.
+    /// 综合设置 holds analysis, a 搜索线程数 restore runs, or 起始局面设置模式 is active,
+    /// neither engine analyses, in every mode. A waiting analysis engine warm-up decides again on
+    /// the changed state.
     pub(super) fn sync_engine(&mut self) {
         self.sync_engine_wishes();
         self.settle_new_game_rules();
@@ -1052,6 +1053,15 @@ impl Workbench {
         }
         if self.side_hold.is_some_and(|l| l != here) {
             self.side_hold = None;
+        }
+        // 起始局面设置模式 and 死活分析 编题态 pause both engines' desired analysis without closing
+        // them or sending intermediate board rebuilds on each stone click; leaving resumes/syncs
+        // cleanly.
+        if self.setup_mode() || self.tsumego_editing() {
+            self.sync_search(false);
+            self.engines.want_secondary(None, false);
+            self.engines.want(None, false);
+            return;
         }
         // 批量分析 analyses its own record with the foreground engine (the user's pause stops it,
         // as Java's ponder toggle does); the secondary engine stays idle meanwhile. The open
@@ -1281,7 +1291,7 @@ impl Workbench {
             height: profile.height,
         };
         let other_game = profile.category.is_some_and(|c| c.category != EngineCategory::of_record(&self.doc.record));
-        let resized = self.game_is_empty() && size != self.doc.record.size && !other_game;
+        let resized = !self.tsumego_active() && self.game_is_empty() && size != self.doc.record.size && !other_game;
         if resized {
             self.reopen_empty_board(size, false);
         }
@@ -1303,7 +1313,9 @@ impl Workbench {
                         false,
                         format!("engine start [{}] {}", profile.name, sanitize(&profile.command)),
                     );
-                    self.start_komi = Some((i, target_komi));
+                    if !self.tsumego_active() {
+                        self.start_komi = Some((i, target_komi));
+                    }
                     i
                 }
                 Err(f) => {
@@ -1321,16 +1333,19 @@ impl Workbench {
         self.engines.sync_pda_side(instance, self.config.engine.kata_params.pda_side);
         let arrived = self.engines.last_foreground_profile() != Some(profile.id.as_str());
         self.engines.set_foreground(Some(instance), keep);
-        // An empty record follows the engine's 引擎类别 once it is ready, at once when it is.
-        self.follow_engine = Some((instance, self.doc.id, true));
-        if self.engines.phase(instance) == Some(Phase::Ready) {
-            self.follow_engine_ready(instance);
-        }
-        if reused.is_some()
-            && self.doc.record.game_type() == GameType::Go
-            && profile.category.is_none_or(|c| c.category.is_go())
-        {
-            self.apply_komi(target_komi);
+        // An empty record follows the engine's 引擎类别 once it is ready, at once when it is
+        // (never mutating a 死活分析 session's board size, game type or komi).
+        if !self.tsumego_active() {
+            self.follow_engine = Some((instance, self.doc.id, true));
+            if self.engines.phase(instance) == Some(Phase::Ready) {
+                self.follow_engine_ready(instance);
+            }
+            if reused.is_some()
+                && self.doc.record.game_type() == GameType::Go
+                && profile.category.is_none_or(|c| c.category.is_go())
+            {
+                self.apply_komi(target_komi);
+            }
         }
         // The board made for this engine is a new game under its rules, now that it is in front:
         // a running engine's as for any new game, a starting engine's once it is ready.
@@ -1358,6 +1373,10 @@ impl Workbench {
     pub fn restart_engine(&mut self) -> Result<bool, ApiError> {
         if self.fox_owns_board() || self.fox_holds_engine() { return Err(ApiError::new(ErrorKind::Unavailable, "Fox.conflict")); }
         if let Some(key) = self.foreground_lifecycle_held() { return Err(ApiError::new(ErrorKind::Unavailable, key)); }
+        if self.setup_mode() {
+            self.engine_notice = Some(EngineNotice::SetupModeActive);
+            return Ok(true);
+        }
         let fg = self.engines.foreground();
         let id = match fg {
             Some(fg) => self.engines.profile_of(fg).map(|p| p.id.clone()),
@@ -1565,6 +1584,9 @@ impl Workbench {
             }
             return Ok(false);
         }
+        if self.setup_mode() || self.tsumego_editing() {
+            return Ok(false);
+        }
         // A position 分析 黑 / 白 holds resumes like a limit stop (`togglePonder` with
         // `underPonder` ponders).
         let running = !self.paused && self.limit_stop.is_none() && self.side_hold.is_none();
@@ -1597,6 +1619,9 @@ impl Workbench {
     /// Java enables pondering when H is turned on; switching H off resumes the same analysis
     /// path as an ordinary resume, including limits and session-rules handling.
     pub fn toggle_raw_net(&mut self) -> bool {
+        if self.setup_mode() || self.tsumego_editing() {
+            return false;
+        }
         if !self.engines.toggle_raw_net(self.double_engine()) {
             return false;
         }
@@ -1609,6 +1634,9 @@ impl Workbench {
     }
 
     pub fn stop_raw_net(&mut self) -> bool {
+        if self.setup_mode() || self.tsumego_editing() {
+            return false;
+        }
         if !self.engines.stop_raw_net() { return false; }
         self.paused = false;
         self.limit_stop = None;
@@ -1670,7 +1698,7 @@ impl Workbench {
 
     /// Java's `clearBestMovesAfter(start)` for a changed analysis context (komi, manual rules):
     /// the secondary engine's results only go in 双引擎模式; otherwise they are kept and saved.
-    fn clear_best_moves(&mut self) {
+    pub(super) fn clear_best_moves(&mut self) {
         self.store.reset(self.doc.id);
         if self.double_engine() {
             self.secondary_store.reset(self.doc.id);
@@ -1985,6 +2013,11 @@ impl Workbench {
     /// Every komi change of the game: the document records it and the stored analysis of the
     /// game is discarded (`clearBestMovesAfter(start)`).
     pub(super) fn apply_komi(&mut self, komi: f64) -> bool {
+        // 局部研究 analyses with a komi of its own and the record keeps the game komi, whichever
+        // entry sets it.
+        if self.tsumego_studying() {
+            return self.tsumego_take_study_komi(komi);
+        }
         let recorded = matches!(self.edit_document(DocumentEdit::SetKomi { komi }), Ok(true));
         if !recorded && komi == self.komi {
             return false;
@@ -2509,11 +2542,11 @@ impl Workbench {
                     }
                     // An empty record follows the engine first: the engine's komi then applies to
                     // the record it now is (Go only; a Gomoku record has no komi).
-                    if self.follow_engine_ready(instance) {
+                    if !self.tsumego_active() && self.follow_engine_ready(instance) {
                         self.sync_engine();
                     }
                     if let Some((_, komi)) = self.start_komi.take_if(|(i, _)| *i == instance) {
-                        if self.game_is_empty() && self.doc.record.game_type() == GameType::Go {
+                        if !self.tsumego_active() && self.game_is_empty() && self.doc.record.game_type() == GameType::Go {
                             self.apply_komi(komi);
                         }
                     }
@@ -2629,6 +2662,12 @@ impl Workbench {
                     let tracked_points = if secondary { Vec::new() } else { self.attended_points(node) };
                     let pda = self.engine_pda(instance);
                     let wrn = self.engine_wrn(instance, &result);
+                    // The foreground engine's lead for the shown position (局部研究's 平衡贴目
+                    // may wait for it).
+                    let lead = match (secondary, result.score_lead) {
+                        (false, Some(lead)) if node == self.cursor && result.visits > 0 => Some((lead, result.to_play)),
+                        _ => None,
+                    };
                     let rec = &self.doc.record;
                     let cache = self.config.engine.analysis.enable_lizzie_cache;
                     let store = if secondary {
@@ -2649,6 +2688,8 @@ impl Workbench {
                     }
                     let running = node == self.cursor
                         && !self.paused
+                        && !self.setup_mode()
+                        && !self.tsumego_editing()
                         && self.limit_stop.is_none()
                         && !self.engines.raw_net_active();
                     if running && !secondary {
@@ -2663,6 +2704,9 @@ impl Workbench {
                     if let Some(result) = matched { self.match_analysis(&result, elapsed); }
                     if owned && !secondary {
                         self.estimate_fetched((doc, node), instance);
+                    }
+                    if let Some((lead, to_play)) = lead {
+                        self.tsumego_lead_arrived(node, lead, to_play);
                     }
                 }
                 _ => {}

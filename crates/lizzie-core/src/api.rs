@@ -22,6 +22,7 @@ mod online;
 mod recovery;
 mod resources;
 mod tencent_kifu;
+mod tsumego;
 mod tuning;
 mod update;
 mod web_board;
@@ -47,6 +48,7 @@ pub use online::*;
 pub use recovery::*;
 pub use resources::*;
 pub use tencent_kifu::*;
+pub use tsumego::*;
 pub use tuning::*;
 pub use update::*;
 pub use web_board::*;
@@ -773,9 +775,21 @@ pub enum Command {
     /// shows; `Unchanged` when it shows no 本局规则. Only reads the frozen record.
     InspectMatchRules,
     HumanSl { op: HumanSlCommand },
+    /// 死活分析 reversible session commands.
+    Tsumego { op: TsumegoCommand },
     /// 抓取死活题 参数设置 确定 (`CaptureTsumeGoSettings.saveSettings`).
     SetCaptureSettings {
         settings: crate::settings::CaptureSettings,
+    },
+    /// 识别灵敏度 tuned in the calibration, kept for the next picture: only 灵敏度 is checked and
+    /// changed, so a 参数设置 value kept from before the ranges does not hold it back.
+    SetCaptureSensitivity {
+        sensitivity: i32,
+    },
+    /// 抓取前隐藏主窗口 switched in 抓取死活题 or its 参数设置; `None` goes back to following the
+    /// displays (恢复默认).
+    SetCaptureHideMainWindow {
+        hide: Option<bool>,
     },
     /// 自定义工具栏 > 死活 (`show-tsume-go-menu`).
     SetTsumegoButtonShown {
@@ -1248,15 +1262,53 @@ pub enum CommandResult {
         generated_config: Option<String>,
         unchecked_config: Option<String>,
     },
-    /// 死活题 framed the position; each colour in `no_room` is one "没有布置 [x方] 劫材的空间"
-    /// message, in order.
-    TsumegoFramed { no_room: Vec<Stone> },
+    /// 死活题 could not frame the position and left the record unchanged.
+    TsumegoNotFramed { reason: TsumegoFrameFailure },
+    /// Structured outcome of entering 死活分析 ([`TsumegoCommand::Enter`]).
+    TsumegoEntered { outcome: TsumegoEnterOutcome },
+    /// 死活分析 applied a frame from pure 原题面 (`StartAnalysis` or `SetFrameSettings` in 分析态).
+    TsumegoFrameApplied {
+        attacker: Stone,
+        komi: f64,
+        no_room: Vec<Stone>,
+        /// True when rebuilding the frame in 分析态 reset previously played trial variations.
+        variations_reset: bool,
+    },
+    /// Leaving 死活分析 (via `Exit` or a cross-action trigger) requires user confirmation because
+    /// 原题面 has unsaved edits or comes from an unsaved capture. An agreed discard sends
+    /// `TsumegoCommand::Exit` with this `problem`. `mode` is the session's mode when asked:
+    /// 仅导出原题面, the way to keep 原题面, is on 死活围墙's bar only.
+    TsumegoNeedsDiscardConfirmation { problem: TsumegoProblemTag, mode: TsumegoMode },
+    /// Choosing a file for 仅导出原题面 SGF appended `.sgf` and that file already exists; ask,
+    /// then send `TsumegoCommand::ExportProblemSgfTo` with this path.
+    NeedsTsumegoProblemOverwriteConfirmation { path: String },
+    /// 局部研究 → 死活围墙 without a chosen region on a position no frame fits as a whole: a
+    /// local region has to be chosen first.
+    TsumegoStudyNeedsRegion,
+    /// 切换先手 started 局部研究 again from its start position; `variations_reset` when trial
+    /// moves went with it.
+    TsumegoStudyRestarted { variations_reset: bool },
+    /// 平衡贴目 locked `komi` (the lead it was computed from was already there or just arrived).
+    TsumegoKomiBalanced { komi: f64 },
     /// Answer to [`Command::ClickReview`]; `None` when no move on the current line, the current
     /// node included, was played at the point.
     ClickReview { review: Option<ClickReviewView> },
     /// Answer to [`Command::InspectMatchRules`]: the 本局规则详情 text, as the saved record's
     /// 本局规则 block has it.
     MatchRulesDetails { text: String },
+}
+
+/// Structured reason why a 死活围墙 could not be built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type")]
+pub enum TsumegoFrameFailure {
+    /// The board contains no stones.
+    EmptyBoard,
+    /// Stones plus the required wall gap reach all four board edges.
+    AllEdgesTouched,
+    /// `wall_distance` is outside the legal range `[min, max]` for the board size (`max < min`
+    /// means the board is too small to build any wall).
+    InvalidWallDistance { min: i32, max: i32 },
 }
 
 /// What one command sent by the page is answered with.
@@ -1997,6 +2049,8 @@ pub struct WorkbenchView {
     /// 跑谱贡献 messages, once each, in order.
     pub contribution_notices: Vec<ContributionNotice>,
     pub human_sl_continuation: Option<HumanSlContinuation>,
+    /// Active 死活分析 reversible session projection (`None` outside 死活分析).
+    pub tsumego: Option<TsumegoSessionView>,
     /// 读秒 countdown voices to play (`sound/<n>.wav`), once each.
     pub byoyomi_voices: Vec<u8>,
     /// The session rules could not be applied to an engine taking part; ask whether to analyse

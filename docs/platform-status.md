@@ -68,6 +68,28 @@ compatibility evidence, not a new performance pass or proof for other driver/Web
   settings back when its window closed. The current deb is the package `lizzieyzy-next`; going
   from an installed `lizzieyzy-next2` to it has not been tried.
 
+**Capture tsumego** (抓取死活题) and the tsumego pictures have been verified with the acceptance
+identity; the captured problem was a picture of 10 × 8 lines with 6 black and 4 white stones:
+
+- Windows 11 x64 with two displays (100% and 150% scale, the second offset upwards), portable zip:
+  each display got its own frozen picture; the problem on the second display was found and read
+  correctly and Enter imported it into **Edit** (编题). With **Hide the main window before
+  capturing** (抓取前隐藏主窗口) off, the default with two displays, the main window stayed; with it
+  on, the main window was left out of the pictures and Escape brought it back. **Open tsumego
+  picture** (打开图片) through the system's file dialog and Ctrl+V of a copied picture in **Edit**
+  each read and imported their problem.
+- macOS 27 on an Apple Silicon Mac with one Retina display (scale 2), app from the dmg, after
+  screen recording was allowed: the main window was hidden by default and left out of the picture,
+  the problem was found on the double-scale picture and read correctly, and Return imported it;
+  with the option off the main window stayed. Several displays are not verified on macOS.
+- Ubuntu 24.04.5, GNOME 46, Wayland session, AppImage started through a desktop entry, with one
+  display and with two (a virtual machine's two outputs side by side): the first capture showed
+  GNOME's screenshot question while the main window was still shown. **Deny** ended the capture
+  with the main window kept; **Allow** let the main window hide (the default on Wayland whatever
+  the number of displays) and the whole-desktop picture open in one full-screen window, where the
+  problem, also when it was on the second display, was found and read correctly, and Enter
+  imported it.
+
 On Windows only the **Board synchronization tool** (棋盘同步工具) is offered, as before. On Windows
 11 x64, on an isolated desktop, the acceptance-identity portable zip, built before the rename to
 LizzieYzy Next, showed no

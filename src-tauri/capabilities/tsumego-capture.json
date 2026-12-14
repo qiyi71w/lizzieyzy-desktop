@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tsumego-capture",
+  "description": "抓取死活题's overlays (one per display): calibrate the problem on their screen picture; acceptance builds ask them for their report",
+  "windows": ["tsumego-capture-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

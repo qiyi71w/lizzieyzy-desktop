@@ -92,6 +92,66 @@ pub fn start_export(
     queue_write(app, shared, job)
 }
 
+/// 仅导出原题面 SGF: save chooser (last folder, `*.sgf`, `suggested_name`), then serial write of
+/// the pure 原题面 without wall stones or trial variations.
+pub async fn export_tsumego_problem(
+    app: &AppHandle,
+    shared: &State,
+    suggested_name: String,
+    record: Option<u64>,
+) -> Result<CommandResult, ApiError> {
+    let last_folder = {
+        let Some(wb) = shared.open_record(record) else {
+            return Ok(CommandResult::Unchanged);
+        };
+        if !wb.tsumego_active() {
+            return Ok(CommandResult::Unchanged);
+        }
+        wb.persisted().last_folder.clone()
+    };
+    let start_dir = chooser_start(app, last_folder);
+    let dialog = app.dialog().clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut builder = dialog
+            .file()
+            .add_filter("*.sgf", &["sgf", "SGF"])
+            .set_file_name(suggested_name);
+        if let Some(dir) = start_dir {
+            builder = builder.set_directory(dir);
+        }
+        builder.blocking_save_file()
+    })
+    .await
+    .map_err(unavailable)?;
+    let Some(selected) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(CommandResult::Unchanged);
+    };
+    let selected = selected.to_string_lossy().into_owned();
+    let target = formats::save_target(&selected);
+    if target != selected && Path::new(&target).exists() {
+        return Ok(CommandResult::NeedsTsumegoProblemOverwriteConfirmation { path: target });
+    }
+    start_export_tsumego_problem(app, shared, &target, record)
+}
+
+/// Captures a pure 原题面 SGF export and hands it to the serial writer.
+pub fn start_export_tsumego_problem(
+    app: &AppHandle,
+    shared: &State,
+    path: &str,
+    record: Option<u64>,
+) -> Result<CommandResult, ApiError> {
+    let Some(mut wb) = shared.open_record(record) else {
+        return Ok(CommandResult::Unchanged);
+    };
+    if !wb.tsumego_active() {
+        return Ok(CommandResult::Unchanged);
+    }
+    let job = wb.begin_export_tsumego_problem(path, &application(app))?;
+    drop(wb);
+    Ok(queue_write(app, shared, job))
+}
+
 /// 复制棋谱到剪贴板.
 pub fn copy_record(app: &AppHandle, shared: &State, record: Option<u64>) -> Result<CommandResult, ApiError> {
     let Some(wb) = shared.open_record(record) else {

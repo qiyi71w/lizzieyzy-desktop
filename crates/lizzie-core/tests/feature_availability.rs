@@ -5,7 +5,7 @@
 use lizzie_core::api::{
     Command, CommandResult, CommentaryCommand, ContributionCommand, EditCommand, FoxCommand, FoxKifuCommand,
     HawkeyeCommand, HumanSlCommand, KataEstimateMode, OgsKifuCommand, OnlineCommand, OpenSource, ScoreCommand,
-    StrengthCommand, TencentKifuCommand,
+    StrengthCommand, TencentKifuCommand, TsumegoCommand,
 };
 use lizzie_core::availability::{unavailable, Feature, TABLE};
 use lizzie_core::engine::gtp::LaunchSpec;
@@ -152,23 +152,36 @@ fn listed_commands() -> Vec<(Command, &'static str)> {
             "gomokuUnavailableStrength",
         ),
         (
-            C::Edit {
-                op: EditCommand::FrameTsumego {
+            C::Tsumego {
+                op: TsumegoCommand::SetFrameSettings {
                     settings: TsumegoFrameSettings::default(),
                 },
             },
             tsumego,
         ),
         (
-            C::Edit {
-                op: EditCommand::LoadCapturedProblem {
+            C::Tsumego {
+                op: TsumegoCommand::EnterCaptured {
                     problem: CapturedProblem {
                         direction: 1,
                         width: 2,
                         height: 2,
                         stones: vec![1, 2, 0, 0],
                     },
+                    discard: None,
                 },
+            },
+            tsumego,
+        ),
+        (
+            C::Tsumego {
+                op: TsumegoCommand::Enter,
+            },
+            tsumego,
+        ),
+        (
+            C::Tsumego {
+                op: TsumegoCommand::EnterLocalStudy,
             },
             tsumego,
         ),

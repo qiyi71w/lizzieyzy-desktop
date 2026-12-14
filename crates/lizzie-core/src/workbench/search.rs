@@ -49,6 +49,9 @@ struct Region {
     interrupted: bool,
     /// The depth the right-click menu sent its request with (1), until the next request.
     first_until: Option<u32>,
+    /// Session-scoped move-depth override (e.g. 死活分析 box-only search or 局部研究 depth) that
+    /// does not modify the user's global `config.region` defaults.
+    override_until: Option<u32>,
 }
 
 /// What tracked points are bound to (`TrackingAnalysisController.Context`).
@@ -242,7 +245,10 @@ impl Workbench {
         let region = self.search.region.as_ref().map(|r| SearchRegion {
             allow: r.allow,
             points: r.points.clone(),
-            until_move: r.first_until.unwrap_or_else(|| self.config.region.until_move(r.allow)),
+            until_move: r
+                .first_until
+                .or(r.override_until)
+                .unwrap_or_else(|| self.config.region.until_move(r.allow)),
         });
 
         let context = self.tracking_context();
@@ -305,6 +311,7 @@ impl Workbench {
             anchor: key,
             interrupted: false,
             first_until,
+            override_until: None,
         };
         let points_of = |wb: &Self, allow: bool| -> Vec<Point> {
             wb.search
@@ -415,6 +422,37 @@ impl Workbench {
         Ok(true)
     }
 
+    /// Applies a kept `allow` search region owned by the active 死活分析 session without touching
+    /// the user's persisted `config.region` defaults.
+    pub(super) fn set_session_allow_region(&mut self, points: Vec<Point>, until_move: Option<u32>) {
+        if points.is_empty() {
+            self.clear_session_region();
+            return;
+        }
+        let key = self.position_key();
+        self.search.keep_selection = true;
+        self.search.keep_forcing = false;
+        self.search.region = Some(Region {
+            allow: true,
+            points,
+            anchor: key,
+            interrupted: false,
+            first_until: None,
+            override_until: until_move,
+        });
+        self.store.invalidate_all();
+    }
+
+    /// Clears the active session's search region (used inside 死活分析 without affecting the
+    /// pre-session snapshot).
+    pub(super) fn clear_session_region(&mut self) {
+        if self.search.region.take().is_some() {
+            self.store.invalidate_all();
+        }
+        self.search.keep_selection = false;
+        self.search.keep_forcing = false;
+    }
+
     // -------------------------------------------------------------------- 选点重点研究
 
     fn tracking_context(&self) -> Option<TrackContext> {
@@ -443,6 +481,7 @@ impl Workbench {
             && !self.double_engine()
             && !self.engines.raw_net_active()
             && !self.setup_mode()
+            && !self.tsumego_editing()
     }
 
     /// The user's pause, a time or visit limit's stop, or 分析 黑／白 for the side to move keeps

@@ -16,7 +16,7 @@
     "online-kifu",
     "suggestions",
     "suggestions-sub",
-    "tsumego-capture"
+    "tsumego-capture-*"
   ],
   "webviews": ["yike-bar"],
   "permissions": ["core:webview:allow-internal-toggle-devtools"]

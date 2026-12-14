@@ -486,3 +486,31 @@ fn starting_automatic_analysis_ends_the_engine_game_marks() {
     // startAutoAnaNow's clearBoardStat (BottomToolbar.java:4028).
     assert_eq!(wb.inspect().pk_board, None);
 }
+
+#[test]
+fn setup_mode_refuses_auto_analysis_and_preserves_manual_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, world, id) = setup(dir.path(), "(;SZ[19])");
+    // Manually pause before entering setup mode.
+    wb.toggle_analysis().unwrap();
+    serve(&mut wb, &world, id);
+    assert!(wb.view(false).engine.paused);
+
+    assert_eq!(
+        wb.edit(lizzie_core::api::EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap(),
+        lizzie_core::api::CommandResult::Done
+    );
+    assert!(wb.view(false).editing.setup_mode);
+
+    assert_eq!(wb.start_auto_analysis(settings()).unwrap(), Err("AutoAnalyze.conflict"));
+    let view = wb.view(false);
+    assert!(!view.auto_analysis.active);
+    assert!(!view.auto_analysis.starting);
+    assert!(view.engine.paused, "refused auto-analysis must not clear manual pause");
+
+    assert_eq!(
+        wb.edit(lizzie_core::api::EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap(),
+        lizzie_core::api::CommandResult::Done
+    );
+    assert!(wb.view(false).engine.paused, "manual pause survives exiting setup mode");
+}

@@ -8,6 +8,7 @@
 use crate::api::{
     Command, CommentaryCommand, ContributionCommand, EditCommand, FoxCommand, FoxKifuCommand, HawkeyeCommand,
     HumanSlCommand, KataEstimateMode, OgsKifuCommand, OnlineCommand, ScoreCommand, StrengthCommand, TencentKifuCommand,
+    TsumegoCommand,
 };
 use crate::record::GameType;
 
@@ -90,7 +91,13 @@ pub const TABLE: &[FeatureRow] = &[
     },
     FeatureRow {
         feature: Feature::Tsumego,
-        functions: &["game.tsumego", "menu.captureTsumeGo"],
+        functions: &[
+            "game.tsumego",
+            "game.local-study",
+            "menu.captureTsumeGo",
+            "menu.pasteTsumegoImage",
+            "menu.openTsumegoImage",
+        ],
         unavailable: &[(GOMOKU, "gomokuUnavailableTsumego")],
     },
     FeatureRow {
@@ -281,6 +288,35 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | ContributionCommand::OpenLink { .. } => None,
         },
         C::Edit { op } => edit_feature(op),
+        C::Tsumego { op } => match op {
+            TsumegoCommand::Exit { .. } => None,
+            TsumegoCommand::Enter
+            | TsumegoCommand::EnterLocalStudy
+            | TsumegoCommand::EnterCaptured { .. }
+            | TsumegoCommand::CheckImport
+            | TsumegoCommand::ToggleProblemStone { .. }
+            | TsumegoCommand::SetProblemStone { .. }
+            | TsumegoCommand::ClearProblem
+            | TsumegoCommand::SetProblemToPlay { .. }
+            | TsumegoCommand::AlignProblem { .. }
+            | TsumegoCommand::NudgeProblem { .. }
+            | TsumegoCommand::SetFrameSettings { .. }
+            | TsumegoCommand::StartAnalysis
+            | TsumegoCommand::SwitchToEditing
+            | TsumegoCommand::KeepOnMainBoard
+            | TsumegoCommand::ExportProblemSgf { .. }
+            | TsumegoCommand::ExportProblemSgfTo { .. }
+            | TsumegoCommand::SwitchMode { .. }
+            | TsumegoCommand::AddStudyRegion { .. }
+            | TsumegoCommand::UndoStudyRegion
+            | TsumegoCommand::ClearStudyRegions
+            | TsumegoCommand::SetStudyDepth { .. }
+            | TsumegoCommand::FlipStudyToPlay
+            | TsumegoCommand::BalanceKomi
+            | TsumegoCommand::CancelBalanceKomi
+            | TsumegoCommand::SetStudyKomi { .. }
+            | TsumegoCommand::ResetStudyKomi => Some(Feature::Tsumego),
+        },
         C::CloudAccount { .. }
         | C::CloudActivate { .. }
         | C::CloudLocal
@@ -425,6 +461,8 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::OpeningLibrary { .. }
         | C::InspectMatchRules
         | C::SetCaptureSettings { .. }
+        | C::SetCaptureSensitivity { .. }
+        | C::SetCaptureHideMainWindow { .. }
         | C::SetTsumegoButtonShown { .. }
         | C::SetTopToolbarSettings { .. }
         | C::SetBottomButtons { .. } => None,
@@ -436,7 +474,6 @@ fn edit_feature(op: &EditCommand) -> Option<Feature> {
     use EditCommand as E;
     match op {
         E::ContinueLadder => Some(Feature::Ladder),
-        E::FrameTsumego { .. } | E::LoadCapturedProblem { .. } => Some(Feature::Tsumego),
         E::Play { .. }
         | E::Pass
         | E::Insert { .. }

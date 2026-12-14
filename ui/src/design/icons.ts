@@ -39,6 +39,8 @@ const ICONS = {
   flash: '<path d="M9.25 1.75 3.75 9H8l-1.25 5.25L12.25 7H8z"/>',
   "chevron-up": '<path d="M4 10 8 6l4 4"/>',
   "chevron-down": '<path d="m4 6 4 4 4-4"/>',
+  "chevron-left": '<path d="M10 4 6 8l4 4"/>',
+  "chevron-right": '<path d="m6 4 4 4-4 4"/>',
   play: '<path d="M5 3.25v9.5L12.75 8z"/>',
   pause: '<path d="M5.5 3.5v9M10.5 3.5v9"/>',
   "region-allow":

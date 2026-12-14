@@ -59,7 +59,8 @@ LOCALES = {
 # the other program; it says this app. The random opening's win-rate condition read 不低于最高值 in
 # Chinese; the core measures from the engine's first choice, as the other languages say. The VIP
 # hint sent the user to advanced settings, which this product's Zhizi page does not have; it names
-# 连接方式 as RemoteCompute.connectionMode reads in each language.
+# 连接方式 as RemoteCompute.connectionMode reads in each language. 抓取死活题 参数设置's black and
+# white share labels said 0-100 in Chinese; the values are checked from 1, as the other languages say.
 #
 # The English groups make the English interface say what each control does, the same way in every
 # place (docs/localization.md):
@@ -93,7 +94,8 @@ LOCALES = {
 # - Mistranslations: words that mean something else, mostly in Thai: เครื่องยนต์ (a motor) and กลไก
 #   for engine, การเข้าชม (page views) for visits, ผู้สมัคร and 후보자 (an election candidate),
 #   ลาออก, 辞任 and 사임 (leaving a job) for resign, คณะกรรมการ (a committee) for board,
-#   ผิวดำ/ผิวขาว (skin colour), โอกาสในการขาย (a sales lead), เย้ (a cheer) for Yike; 广度 read as a
+#   ผิวดำ/ผิวขาว (skin colour), คนดำ (black people) for the black stones' share, โอกาสในการขาย (a sales
+#   lead), เย้ (a cheer) for Yike; the Korean capture shares' 최대 (maximum) for a minimum; 广度 read as a
 #   warning (警告, 경고, ระบุ); the Korean 参数 button's 변수 (a variable), which reads 매개변수 as
 #   대국 매개변수 does, with the PDA and WRN tips that name the button and the check item that
 #   shows it (Menu.showParamMenu);
@@ -162,6 +164,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         # 不再提示 (see above).
         "LizzieFrame.noNoticeAgain": "不再提示 (可在[菜单-设置]中再次打开)",
         # Wrong statements (see above).
+        "CaptureTsumeGoSettings.lblBlackPercent": "黑最低占比(1-100):",
+        "CaptureTsumeGoSettings.lblWhitePercent": "白最低占比(1-100):",
         "RemoteCompute.error.vipHint": "当前账号可能未开通 VIP 包月，或暂时没有可用的 VIP 算力节点。请在“连接方式”中切换到“按量 1x”，或检查智子账号套餐。",
         "RemoteCompute.payment.providerNotice": "算力服务与支付由智子提供，本软件不保存支付信息。",
         "SetAnaGameRandomStart.lblWinrate.text": "胜率不低于首选",
@@ -241,6 +245,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         # 不再提示 (see above).
         "LizzieFrame.noNoticeAgain": "不再提示 (可在[選單-設定]中再次開啟)",
         # Wrong statements (see above).
+        "CaptureTsumeGoSettings.lblBlackPercent": "黑最低佔比(1-100):",
+        "CaptureTsumeGoSettings.lblWhitePercent": "白最低佔比(1-100):",
         "RemoteCompute.payment.providerNotice": "算力服務與支付由智子提供，本軟體不儲存支付資訊。",
         "SetAnaGameRandomStart.lblWinrate.text": "勝率不低於首選",
         # Engine entries (see above).
@@ -920,6 +926,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         # Mistranslations (see above).
         "AnalysisFrame.column1": "순번",
         "AnalysisTable.column1": "순번",
+        "CaptureTsumeGoSettings.lblBlackPercent": "검정색 최소 비율(1-100):",
+        "CaptureTsumeGoSettings.lblWhitePercent": "흰색 최소 비율(1-100):",
         "ConfigDialog2.modern.analysis.suggestionLimit": "후보 수 상한",
         "EngineGameInfo.timeVisitsTips": "팁: 후보 수를 받는 데 지연과 간격이 있기 때문에 실제로 시간은 더 짧고 방문 수는 더 많아질 수 있습니다.",
         "LizzieFrame.aboutAnalyzeGenmoveInfo": "Genmove 모드에서는 genmove 명령을 사용하고 엔진이 자체적으로 이동을 재생합니다.\r\n분석 모드에서는 lz-analyze/kata-analyze 명령을 사용하여 후보 수를 움직이게 하고 Lizzie가 가장 좋은 움직임을 보일 것입니다.\r\nGenmove 모드에서는 엔진 구성에 의해서만 플레이 조건을 변경할 수 있으며, 분석 모드에서는 Lizzie이 총 방문 수/첫 번째 이동 방문 수/시간과 같은 플레이 조건을 제어할 수 있습니다.",
@@ -1308,6 +1316,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "BoardRenderer.whiteScore": "คะแนนนำขาว",
         "BottomToolbar.yikeLive": "Yike ไลฟ์",
         "Byoyomi.newGame.saveTime": "เวลาหลัก(นาที)",
+        "CaptureTsumeGoSettings.lblBlackPercent": "เปอร์เซ็นต์ต่ำสุดสีดำ (1-100):",
         "ConfigDialog2.modern.advanced.fastSwitch": "เปิดใช้งานการสลับเอนจินอย่างรวดเร็ว",
         "ConfigDialog2.modern.advanced.fastSwitchSub": "ลดความล่าช้าเมื่อสลับระหว่างเอนจินที่กำหนดค่าไว้",
         "ConfigDialog2.modern.analysis.subtitle": "ควบคุมกราฟอัตราชนะ การเคลื่อนไหวของตาเดินแนะนำ และข้อมูลการวิเคราะห์ที่แสดง",

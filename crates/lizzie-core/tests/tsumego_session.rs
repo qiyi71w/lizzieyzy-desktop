@@ -1,0 +1,3442 @@
+//! Integration tests for the reversible 死活分析 (tsumego analysis) session core:
+//! 1. Atomic snapshot isolation & restoration across primary/secondary engines, branches, comments,
+//!    marks, metadata, cursor, komi, komi_changed, rules, pause state, search region and caches.
+//! 2. 编题态 editing commands, declarative engine pause, live preview projection without
+//!    contaminating 原题面, and smart entry routing.
+//! 3. 分析态 derivation from pure 原题面, repeated frame updates without accumulating prior wall
+//!    stones, `allow_box_only` (default off, covers problem + ko threats when on), and 编题态 round-trips.
+//! 4. 保留到主棋盘 (分析态 & 编题态 + undo/unsaved), 另存为 SGF, and 仅导出原题面 SGF.
+//! 5. Five mutual-exclusion refusals and six cross-action exit-then-continue triggers (with dirty
+//!    原题面 confirmation abort vs confirm-then-continue).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use lizzie_core::api::*;
+use lizzie_core::browse::Navigation;
+use lizzie_core::engine::gtp::{self, LaunchSpec};
+use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
+use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::formats::{self, sgf};
+use lizzie_core::layout::{Format, LayoutId};
+use lizzie_core::record::{BoardSize, GameRecord, GameType, MarkKind, NodeId, Point, RecordFormat, Stone, StoneChange, ROOT};
+use lizzie_core::settings::{
+    self, Config, GameSettings, HumanSlTrainingSettings, MatchSettings, Storage, TsumegoFrameSettings,
+};
+use lizzie_core::tsumego::capture::CapturedProblem;
+use lizzie_core::tsumego::{build_frame, FrameOptions, TsumegoAttacker, TsumegoKoThreat, TsumegoToPlay};
+use lizzie_core::workbench::{OpenOrigin, Workbench};
+
+// ---------------------------------------------------------------------------- scripted GTP world
+
+#[derive(Default)]
+struct Process {
+    id: InstanceId,
+    sent: Vec<String>,
+    dead: bool,
+    rules: String,
+}
+
+#[derive(Clone, Default)]
+struct World(Arc<Mutex<Vec<Process>>>);
+
+struct Io(World, InstanceId);
+
+impl EngineIo for Io {
+    fn send(&mut self, line: &str) -> std::io::Result<()> {
+        self.0
+             .0
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|p| p.id == self.1)
+            .unwrap()
+            .sent
+            .push(line.into());
+        Ok(())
+    }
+
+    fn terminate(self: Box<Self>) {
+        self.0
+             .0
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|p| p.id == self.1)
+            .unwrap()
+            .dead = true;
+    }
+}
+
+impl Launcher for World {
+    fn launch(&self, id: InstanceId, _spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+        self.0.lock().unwrap().push(Process {
+            id,
+            rules: KATA_RULES.into(),
+            ..Process::default()
+        });
+        Ok(Box::new(Io(self.clone(), id)))
+    }
+}
+
+impl World {
+    fn set_rules(&self, id: InstanceId, rules: String) {
+        self.0
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|p| p.id == id)
+            .unwrap()
+            .rules = rules;
+    }
+
+    fn rules(&self, id: InstanceId) -> String {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap()
+            .rules
+            .clone()
+    }
+    fn take(&self, id: InstanceId) -> Vec<String> {
+        std::mem::take(
+            &mut self
+                .0
+                .lock()
+                .unwrap()
+                .iter_mut()
+                .find(|p| p.id == id)
+                .unwrap()
+                .sent,
+        )
+    }
+
+    fn launched(&self) -> Vec<InstanceId> {
+        self.0.lock().unwrap().iter().map(|p| p.id).collect()
+    }
+
+    fn dead(&self, id: InstanceId) -> bool {
+        self.0.lock().unwrap().iter().find(|p| p.id == id).unwrap().dead
+    }
+}
+
+const KATA_COMMANDS: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\n\
+kata-analyze\nkata-set-rules\nkata-get-rules\nkata-get-param\nkata-set-param\nkata-time_settings\ngenmove\n\
+fixed_handicap\nplace_free_handicap\nstop";
+const LZ_COMMANDS: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nlz-analyze\ngenmove\nstop";
+const KATA_RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
+
+fn info_line(mv: &str, visits: u64, winrate: f64, score_lead: f64) -> String {
+    format!(
+        "info move {mv} visits {visits} winrate {winrate} scoreMean {score_lead} scoreLead {score_lead} prior 0.2 order 0 pv {mv} D4 rootInfo visits {visits}"
+    )
+}
+
+struct Harness {
+    wb: Workbench,
+    world: World,
+    dir: tempfile::TempDir,
+    clock: Instant,
+    /// What the scripted engines answer to `name`.
+    engine_name: &'static str,
+    /// The second engine launched answers as Leela Zero (no rules commands).
+    leela_secondary: bool,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+        let mut config = Config::default();
+        let analysis = dir.path().join("katago");
+        std::fs::write(&analysis, b"stand-in").unwrap();
+        config.analysis_engine.command = format!(
+            "\"{}\" analysis -config /fake/analysis.cfg -model /fake/main.bin.gz",
+            analysis.display()
+        );
+        config.analysis_engine.command_customized = true;
+        let human = dir.path().join("human.bin.gz");
+        std::fs::File::create(&human).unwrap().set_len(1024 * 1024 + 1).unwrap();
+        config.human_sl.model_path = Some(human.to_string_lossy().into_owned());
+        settings::save_json(&storage.config_file, &config).unwrap();
+
+        let world = World::default();
+        let mut wb = Workbench::new(storage, None, Box::new(world.clone()), vec![]);
+        wb.set_auto_quick_analyze(false).unwrap();
+        wb.set_edit_settings(lizzie_core::settings::EditSettings {
+            show_new_board_hint: false,
+            ..wb.config().edit.clone()
+        })
+        .unwrap();
+        let kata = format!("/opt/katago gtp -config {}", dir.path().join("gtp.cfg").display());
+        wb.save_engine_settings(
+            vec![
+                EngineProfile {
+                    id: "kata-1".into(),
+                    name: "KataPrimary".into(),
+                    command: kata.clone(),
+                    ..EngineProfile::default()
+                },
+                EngineProfile {
+                    id: "kata-2".into(),
+                    name: "KataSecondary".into(),
+                    command: kata,
+                    ..EngineProfile::default()
+                },
+            ],
+            EngineStartup::Default,
+        )
+        .unwrap();
+        Harness {
+            wb,
+            world,
+            dir,
+            clock: Instant::now(),
+            engine_name: "KataGo",
+            leela_secondary: false,
+        }
+    }
+
+    fn start_primary(&mut self) -> InstanceId {
+        self.wb.start_engines();
+        let id = self.world.launched()[0];
+        self.serve_gtp(id);
+        id
+    }
+
+    fn enable_double_engine(&mut self) -> InstanceId {
+        self.wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
+        self.wb.switch_secondary_engine(1).unwrap();
+        let id = *self.world.launched().last().unwrap();
+        self.serve_gtp(id);
+        id
+    }
+
+    /// Answers all queued GTP commands for `id` (matching `tests/engine.rs`) and returns the
+    /// command strings without their GTP numeric ids.
+    fn serve_gtp(&mut self, id: InstanceId) -> Vec<String> {
+        let mut seen = Vec::new();
+        loop {
+            let lines = self.world.take(id);
+            if lines.is_empty() {
+                return seen;
+            }
+            for line in lines {
+                // Reading a new command closes any open analysis stream with a blank line.
+                self.feed(id, "");
+                let (gtp_id, cmd) = match line.split_once(' ') {
+                    Some((tok, rest)) if !tok.is_empty() && tok.chars().all(|c| c.is_ascii_digit()) => {
+                        (Some(tok.to_string()), rest.trim().to_string())
+                    }
+                    _ => (None, line.trim().to_string()),
+                };
+                let name = cmd.split_whitespace().next().unwrap_or("");
+                let leela = self.leela_secondary && self.world.launched().get(1) == Some(&id);
+                match name {
+                    "kata-analyze" | "lz-analyze" => {
+                        if let Some(gid) = gtp_id {
+                            self.feed(id, &format!("={gid}"));
+                        }
+                    }
+                    _ => {
+                        let rules_reply;
+                        let body = match name {
+                            "name" if leela => "Leela Zero",
+                            "name" => self.engine_name,
+                            "version" => "1.16.4",
+                            "list_commands" if leela => LZ_COMMANDS,
+                            "list_commands" => KATA_COMMANDS,
+                            "kata-set-rules" => {
+                                if let Some(arg) = cmd.strip_prefix("kata-set-rules ") {
+                                    self.world.set_rules(id, arg.trim().to_string());
+                                }
+                                ""
+                            }
+                            "kata-get-rules" => {
+                                rules_reply = self.world.rules(id);
+                                &rules_reply
+                            }
+                            "genmove" => "D4",
+                            _ => "",
+                        };
+                        match gtp_id {
+                            Some(gid) => self.feed(id, &format!("={gid} {body}")),
+                            None => self.feed(id, &format!("= {body}")),
+                        }
+                        self.feed(id, "");
+                    }
+                }
+                seen.push(cmd);
+            }
+        }
+    }
+
+    fn feed(&mut self, id: InstanceId, line: &str) {
+        self.clock += Duration::from_millis(5);
+        self.wb
+            .engine_input_at(id, EngineInput::Stdout(line.to_string()), self.clock);
+    }
+
+    fn open_sgf(&mut self, sgf_text: &str) {
+        let path = self.dir.path().join("record.sgf");
+        std::fs::write(&path, sgf_text).unwrap();
+        let ticket = self.wb.begin_open(OpenOrigin::File {
+            path: path.to_string_lossy().into_owned(),
+            source: OpenSource::Chooser,
+        });
+        let parsed = formats::parse(RecordFormat::Sgf, sgf_text).map(|r| (RecordFormat::Sgf, r));
+        assert!(self.wb.complete_open(ticket, parsed));
+    }
+
+    /// Runs a command through `game_gate` then the workbench handler, mirroring `src-tauri/src/lib.rs`.
+    fn dispatch(&mut self, command: Command) -> CommandResult {
+        if let Some(gated) = self.wb.game_gate(&command) {
+            return gated;
+        }
+        match command {
+            Command::Tsumego { op } => self.wb.tsumego(op).unwrap(),
+            Command::Edit { op } => self.wb.edit(op).unwrap(),
+            Command::Game { op } => self.wb.game(op).unwrap(),
+            Command::Match { op } => self.wb.engine_match(op).unwrap(),
+            Command::HumanSl { op } => self.wb.human_sl(op).unwrap(),
+            Command::Region { op } => {
+                if self.wb.region(op).unwrap() {
+                    CommandResult::Done
+                } else {
+                    CommandResult::Unchanged
+                }
+            }
+            Command::OpenRecord { path, source } => {
+                let ticket = self.wb.begin_open(OpenOrigin::File { path: path.clone(), source });
+                let text = std::fs::read_to_string(&path).unwrap();
+                let parsed = formats::parse(RecordFormat::Sgf, &text).map(|r| (RecordFormat::Sgf, r));
+                self.wb.complete_open(ticket, parsed);
+                CommandResult::OpenStarted { ticket }
+            }
+            Command::ChooseAndOpenRecord => CommandResult::OpenStarted { ticket: 999 },
+            Command::PasteRecord { confirmed } => match self.wb.begin_paste("(;GM[1]SZ[19];B[dd])", confirmed) {
+                Ok(ticket) => {
+                    let parsed = Workbench::read_clipboard_record("(;GM[1]SZ[19];B[dd])");
+                    self.wb.complete_open(ticket, parsed);
+                    CommandResult::OpenStarted { ticket }
+                }
+                Err(res) => res,
+            },
+            Command::StartWholeGameAnalysis { visits } => match self.wb.start_whole_game_analysis(visits).unwrap() {
+                Ok(true) => CommandResult::Done,
+                Ok(false) => CommandResult::Unchanged,
+                Err(message_key) => CommandResult::Refused { message_key },
+            },
+            Command::StartAutoAnalysis { settings } => match self.wb.start_auto_analysis(settings).unwrap() {
+                Ok(true) => CommandResult::Done,
+                Ok(false) => CommandResult::Unchanged,
+                Err(message_key) => CommandResult::Refused {
+                    message_key: message_key.into(),
+                },
+            },
+            Command::SetKomi { komi } => {
+                if self.wb.set_komi(komi).unwrap() {
+                    CommandResult::Done
+                } else {
+                    CommandResult::Unchanged
+                }
+            }
+            other => panic!("unhandled test command: {other:?}"),
+        }
+    }
+}
+
+fn node_stamps(rec: &GameRecord) -> HashMap<NodeId, u64> {
+    rec.nodes().map(|(id, n)| (id, n.stamp)).collect()
+}
+
+fn frame_settings(wall_distance: i32, allow_box_only: bool) -> TsumegoFrameSettings {
+    TsumegoFrameSettings {
+        to_play: TsumegoToPlay::Keep,
+        attacker: TsumegoAttacker::Auto,
+        ko_threat: TsumegoKoThreat::Both,
+        wall_distance,
+        allow_box_only,
+    }
+}
+
+// ---------------------------------------------------------------------------- 1. Atomic restoration
+
+const RICH_RECORD: &str = "(;GM[1]SZ[19]KM[5.5]RU[japanese]PB[Alpha]PW[Beta]RE[B+2.5]DT[2026-12-11]C[root note]\
+    AB[cc][dc][ec][cd][ed][ce]AW[dd][de]\
+    ;B[ee]C[branch junction]TR[dd]LB[ee:A]\
+    (;W[df]C[main line];B[ef])\
+    (;W[fd]C[side variation];B[fe]))";
+
+/// The discard question's problem; panics on any other answer.
+fn asks(result: CommandResult) -> TsumegoProblemTag {
+    match result {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => problem,
+        other => panic!("expected the discard question, got {other:?}"),
+    }
+}
+
+/// 返回原谱 answered "discard" for `problem`, the problem a question was about.
+fn exit_discarding(problem: TsumegoProblemTag) -> Command {
+    Command::Tsumego {
+        op: TsumegoCommand::Exit { discard: Some(problem) },
+    }
+}
+
+/// 返回原谱 as the page sends it when the user agrees to drop unsaved 原题面: it asks, then answers
+/// for the problem asked about. A session with nothing unsaved ends at the first step.
+fn back_discarding(h: &mut Harness) -> CommandResult {
+    match h.dispatch(Command::Tsumego {
+        op: TsumegoCommand::Exit { discard: None },
+    }) {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => h.dispatch(exit_discarding(problem)),
+        other => other,
+    }
+}
+
+#[test]
+fn exit_atomically_restores_record_stamps_komi_rules_pause_region_and_dual_caches() {
+    for start_paused in [false, true] {
+        let mut h = Harness::new();
+        h.open_sgf(RICH_RECORD);
+        let fg = h.start_primary();
+        let sec = h.enable_double_engine();
+
+        // After enabling double engine, serve both engines so both confirm `RU[japanese]`.
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+
+        // Navigate to the branch junction (move 1, has comments, marks and 2 child branches).
+        assert!(h.wb.navigate(Navigation::Forward(1)));
+        let origin_cursor = h.wb.cursor();
+        assert_ne!(origin_cursor, ROOT);
+
+        // Apply manual komi (sets komi_changed = true) and a kept allow search region.
+        assert!(h.wb.set_komi(8.5).unwrap());
+        let region_from = Point { x: 2, y: 2 };
+        let region_to = Point { x: 4, y: 4 };
+        assert!(h
+            .wb
+            .region(RegionCommand::Select {
+                allow: true,
+                from: region_from,
+                to: region_to,
+            })
+            .unwrap());
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+
+        // Populate both primary and secondary engine analysis caches on the origin position.
+        h.feed(fg, &info_line("D14", 120, 0.63, 4.2));
+        h.feed(sec, &info_line("F16", 85, 0.58, 2.7));
+
+        // Also cache analysis on a side-variation node to verify multi-node cache preservation.
+        let side_branch = h.wb.document().record.node(origin_cursor).children[1];
+        assert!(h.wb.goto_node(side_branch).unwrap());
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+        h.feed(fg, &info_line("G15", 77, 0.44, -1.5));
+        h.feed(sec, &info_line("H15", 66, 0.46, -1.1));
+        assert!(h.wb.goto_node(origin_cursor).unwrap());
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+
+        if start_paused {
+            assert!(h.wb.toggle_analysis().unwrap());
+            h.serve_gtp(fg);
+            h.serve_gtp(sec);
+        }
+
+        // Snapshot everything before entering 死活分析.
+        let before_view = h.wb.view(true);
+        let before_doc_id = h.wb.document().id;
+        let before_rev = h.wb.document().revision;
+        let before_path = h.wb.document().path.clone();
+        let before_stamps = node_stamps(&h.wb.document().record);
+        let before_rules = before_view.engine.session_rules.clone();
+        let before_region = before_view.region.clone();
+        let before_primary_visits = before_view.analysis.as_ref().unwrap().visits;
+        let before_secondary_visits = before_view
+            .secondary
+            .as_ref()
+            .unwrap()
+            .analysis
+            .as_ref()
+            .unwrap()
+            .visits;
+        assert_eq!(before_primary_visits, 120);
+        assert_eq!(before_secondary_visits, 85);
+        assert_eq!(before_view.engine.paused, start_paused);
+        assert!(!before_region.points.is_empty());
+
+        // Enter 死活分析 → edit problem → start analysis → play trial moves → change komi/rules →
+        // produce live engine outputs on the session document.
+        let entered = h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter });
+        assert_eq!(
+            entered,
+            CommandResult::TsumegoEntered {
+                outcome: TsumegoEnterOutcome::EditingLocal
+            }
+        );
+        assert!(h.wb.tsumego_active());
+        assert_ne!(h.wb.document().id, before_doc_id);
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone {
+                    point: Point { x: 1, y: 1 },
+                    color: Stone::Black,
+                }
+            }),
+            CommandResult::Done
+        );
+        let applied = h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::StartAnalysis,
+        });
+        assert!(matches!(applied, CommandResult::TsumegoFrameApplied { .. }));
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+        // Feed live analysis on the session doc (different doc id!).
+        h.feed(fg, &info_line("C15", 999, 0.91, 20.0));
+        h.feed(sec, &info_line("C15", 888, 0.89, 18.0));
+        // Change rules inside 分析态 to verify `rules_changed_in_session` restoration on Exit.
+        assert!(matches!(
+            h.wb.set_kata_rules("chinese", 7.5, None, false).unwrap(),
+            CommandResult::RulesApplied { .. }
+        ));
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+        // Play a trial move inside 分析态 and flush its GTP commands before testing Exit.
+        assert_eq!(
+            h.dispatch(Command::Edit {
+                op: EditCommand::Play {
+                    point: Point { x: 1, y: 2 },
+                    color: None,
+                }
+            }),
+            CommandResult::Done
+        );
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+        // Dirty problem requires confirmation before Exit.
+        let problem = asks(h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::Exit { discard: None },
+        }));
+        assert!(h.wb.tsumego_active());
+
+        // Confirmed Exit restores everything atomically.
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
+        assert!(!h.wb.tsumego_active());
+
+        // Late engine output from the closed session must not corrupt restored caches.
+        h.feed(fg, &info_line("A19", 5000, 0.01, -99.0));
+        h.feed(sec, &info_line("A19", 5000, 0.01, -99.0));
+
+        let mut fg_cmds = h.serve_gtp(fg);
+        let sec_cmds = h.serve_gtp(sec);
+        // Once both engines confirm the restored Japanese rules, the foreground engine resumes.
+        fg_cmds.extend(h.serve_gtp(fg));
+        let after_view = h.wb.view(true);
+
+        assert!(
+            fg_cmds.iter().any(|c| c.starts_with("kata-set-rules ")),
+            "foreground engine must re-apply original record rules after in-session rule change: {fg_cmds:?}"
+        );
+        assert!(
+            sec_cmds.iter().any(|c| c.starts_with("kata-set-rules ")),
+            "secondary engine must re-apply original record rules after in-session rule change: {sec_cmds:?}"
+        );
+
+        assert_eq!(h.wb.document().id, before_doc_id);
+        assert_eq!(h.wb.document().revision, before_rev);
+        assert_eq!(h.wb.document().path, before_path);
+        assert_eq!(h.wb.cursor(), origin_cursor);
+        assert_eq!(node_stamps(&h.wb.document().record), before_stamps);
+        assert_eq!(after_view.document.info.black, "Alpha");
+        assert_eq!(after_view.document.info.white, "Beta");
+        assert_eq!(after_view.document.info.result, "B+2.5");
+        assert_eq!(after_view.position.comment, "branch junction");
+        assert_eq!(after_view.position.marks.len(), 2);
+        assert!(after_view
+            .position
+            .marks
+            .iter()
+            .any(|m| m.mark == MarkKind::Triangle));
+        assert_eq!(h.wb.document().record.node(origin_cursor).children.len(), 2);
+        assert_eq!(after_view.komi, 8.5);
+        assert_eq!(after_view.engine.session_rules, before_rules);
+        assert_eq!(after_view.engine.paused, start_paused);
+        assert_eq!(after_view.region, before_region);
+        assert_eq!(after_view.analysis.as_ref().unwrap().visits, 120);
+        assert_eq!(
+            after_view.secondary.as_ref().unwrap().analysis.as_ref().unwrap().visits,
+            85
+        );
+
+        // Engine processes stayed alive throughout (no restarts/weight reloads).
+        assert!(!h.world.dead(fg));
+        assert!(!h.world.dead(sec));
+        assert_eq!(h.world.launched().len(), 2);
+
+        if !start_paused {
+            assert!(
+                fg_cmds.iter().any(|c| c.starts_with("kata-analyze ") && c.contains(" allow b ")),
+                "restored unpaused session must resume with original search region: {fg_cmds:?}"
+            );
+        } else {
+            assert!(
+                !fg_cmds.iter().any(|c| c.starts_with("kata-analyze ")),
+                "restored paused session must stay paused: {fg_cmds:?}"
+            );
+        }
+
+        // Verify side variation's primary & secondary caches are intact too.
+        assert!(h.wb.goto_node(side_branch).unwrap());
+        let side_view = h.wb.view(false);
+        assert_eq!(side_view.analysis.as_ref().unwrap().visits, 77);
+        assert_eq!(
+            side_view.secondary.as_ref().unwrap().analysis.as_ref().unwrap().visits,
+            66
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------- 2. 编题态 editing, pause & preview
+
+#[test]
+fn editing_phase_supports_all_commands_keeps_engines_paused_and_updates_pure_preview() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    h.feed(fg, &info_line("Q16", 50, 0.5, 0.0));
+    h.feed(sec, &info_line("Q16", 40, 0.5, 0.0));
+
+    // Smart entry on empty board → 编题态 (EditingEmpty), both engines paused without terminating.
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingEmpty
+        }
+    );
+    let fg_enter = h.serve_gtp(fg);
+    let sec_enter = h.serve_gtp(sec);
+    assert!(fg_enter.iter().any(|c| c == "stop"), "{fg_enter:?}");
+    assert!(sec_enter.iter().any(|c| c == "stop"), "{sec_enter:?}");
+    assert!(!h.world.dead(fg));
+    assert!(!h.world.dead(sec));
+
+    let v0 = h.wb.view(false);
+    let ts0 = v0.tsumego.as_ref().unwrap();
+    assert_eq!(ts0.phase, TsumegoPhase::Editing);
+    assert!(!ts0.problem_dirty);
+    assert_eq!(ts0.preview, Some(TsumegoPreviewView::EmptyBoard));
+    assert!(!v0.engine.analysing);
+
+    // 1. Place black on empty, overwrite with white, place another black, delete same-color white.
+    let p1 = Point { x: 2, y: 2 };
+    let p2 = Point { x: 3, y: 2 };
+    let p3 = Point { x: 2, y: 3 };
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone { point: p1, color: Stone::Black }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(h.wb.document().record.position(ROOT).at(p1), Some(Stone::Black));
+    // Opposite color overwrites.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone { point: p1, color: Stone::White }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(h.wb.document().record.position(ROOT).at(p1), Some(Stone::White));
+    // Same color deletes.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone { point: p1, color: Stone::White }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(h.wb.document().record.position(ROOT).at(p1), None);
+
+    // Build an asymmetric 3-stone L-shape to verify alignment & nudging.
+    for (pt, color) in [(p1, Stone::Black), (p2, Stone::Black), (p3, Stone::White)] {
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone { point: pt, color }
+            }),
+            CommandResult::Done
+        );
+    }
+
+    // Live preview must be Ready and must NEVER contaminate the pure problem stones.
+    let v1 = h.wb.view(false);
+    let ts1 = v1.tsumego.as_ref().unwrap();
+    assert!(ts1.problem_dirty);
+    assert_eq!(ts1.problem_stone_count, 3);
+    assert_eq!(
+        v1.position.stones.iter().filter(|s| s.is_some()).count(),
+        3,
+        "displayed board in 编题态 must contain only pure 原题面 stones"
+    );
+    match ts1.preview.as_ref().unwrap() {
+        TsumegoPreviewView::Ready {
+            ghost_stones,
+            attacker: _,
+            to_play,
+            komi,
+            problem_points,
+            ..
+        } => {
+            assert_eq!(*to_play, Stone::Black);
+            assert!(komi.is_finite());
+            assert!(!problem_points.is_empty());
+            assert!(ghost_stones.iter().any(Option::is_some));
+            // Ghost stones never overwrite problem intersections.
+            let size = v1.document.size;
+            for pt in [p1, p2, p3] {
+                assert_eq!(ghost_stones[size.index(pt)], None);
+            }
+        }
+        other => panic!("expected Ready preview, got {other:?}"),
+    }
+
+    // Set side to play.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SetProblemToPlay { color: Stone::White }
+        }),
+        CommandResult::Done
+    );
+    let v_side = h.wb.view(false);
+    assert_eq!(v_side.tsumego.as_ref().unwrap().problem_to_play, Stone::White);
+    assert_eq!(v_side.position.to_play, Stone::White);
+
+    // All 5 anchor alignments preserve relative geometry & exact stone count.
+    let expected_origins = [
+        (TsumegoAnchor::TopLeft, (0u16, 0u16)),
+        (TsumegoAnchor::TopRight, (17, 0)),
+        (TsumegoAnchor::BottomLeft, (0, 17)),
+        (TsumegoAnchor::BottomRight, (17, 17)),
+        (TsumegoAnchor::Center, (8, 8)),
+    ];
+    for (anchor, (ox, oy)) in expected_origins {
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::AlignProblem { anchor }
+            }),
+            CommandResult::Done,
+            "anchor {anchor:?}"
+        );
+        let pos = h.wb.document().record.position(ROOT);
+        assert_eq!(pos.stones.iter().filter(|s| s.is_some()).count(), 3);
+        assert_eq!(pos.at(Point { x: ox, y: oy }), Some(Stone::Black));
+        assert_eq!(pos.at(Point { x: ox + 1, y: oy }), Some(Stone::Black));
+        assert_eq!(pos.at(Point { x: ox, y: oy + 1 }), Some(Stone::White));
+    }
+
+    // Single-step nudge works in bounds and refuses out-of-bounds without truncating stones.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::AlignProblem {
+                anchor: TsumegoAnchor::TopLeft
+            }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::NudgeProblem { dx: -1, dy: 0 }
+        }),
+        CommandResult::Unchanged,
+        "nudging past left edge must refuse without dropping stones"
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::NudgeProblem { dx: 1, dy: 2 }
+        }),
+        CommandResult::Done
+    );
+    let nudged = h.wb.document().record.position(ROOT);
+    assert_eq!(nudged.at(Point { x: 1, y: 2 }), Some(Stone::Black));
+    assert_eq!(nudged.at(Point { x: 2, y: 2 }), Some(Stone::Black));
+    assert_eq!(nudged.at(Point { x: 1, y: 3 }), Some(Stone::White));
+
+    // Invalid wall distance in 编题态 returns structured failure without overwriting saved config.
+    let saved_before = h.wb.config().tsumego.frame;
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SetFrameSettings {
+                settings: frame_settings(0, false)
+            }
+        }),
+        CommandResult::TsumegoNotFramed {
+            reason: TsumegoFrameFailure::InvalidWallDistance { min: 1, max: 16 }
+        }
+    );
+    assert_eq!(h.wb.config().tsumego.frame, saved_before);
+    assert_eq!(
+        h.wb.view(false).tsumego.unwrap().preview,
+        Some(TsumegoPreviewView::InvalidWallDistance { min: 1, max: 16 })
+    );
+
+    // ClearProblem empties 原题面 and updates preview to EmptyBoard.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SetFrameSettings {
+                settings: frame_settings(2, false)
+            }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ClearProblem
+        }),
+        CommandResult::Done
+    );
+    let cleared = h.wb.view(false);
+    assert_eq!(cleared.tsumego.as_ref().unwrap().problem_stone_count, 0);
+    assert_eq!(
+        cleared.tsumego.as_ref().unwrap().preview,
+        Some(TsumegoPreviewView::EmptyBoard)
+    );
+
+    // Neither engine analysed a single time during all 编题态 edits.
+    let fg_during = h.serve_gtp(fg);
+    let sec_during = h.serve_gtp(sec);
+    assert!(!fg_during.iter().any(|c| c.starts_with("kata-analyze")), "{fg_during:?}");
+    assert!(!sec_during.iter().any(|c| c.starts_with("kata-analyze")), "{sec_during:?}");
+}
+
+#[test]
+fn smart_entry_routes_all_edges_to_local_study_and_captured_preserves_outer_snapshot() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]AB[aj][sj][ja]AW[js];B[dd])");
+    let before_doc = h.wb.document().id;
+    let res = h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter });
+    assert_eq!(
+        res,
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::LocalStudy
+        },
+        "a full-board position touching all four edges goes to 局部研究"
+    );
+    assert_eq!(h.wb.view(false).tsumego.unwrap().mode, TsumegoMode::LocalStudy);
+    assert_ne!(h.wb.document().id, before_doc);
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::Exit { discard: None }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(h.wb.document().id, before_doc);
+
+    // Tall captured problem (4×12 on a 9×9 board) expands to 12×12 without truncating bottom rows
+    // and preserves outer snapshot on a second capture inside the session.
+    h.open_sgf("(;GM[1]SZ[9]PB[OrigB]PW[OrigW];B[ee])");
+    let orig_doc_id = h.wb.document().id;
+    let mut tall_stones = vec![0u8; 4 * 12];
+    tall_stones[0] = 1; // top-left
+    tall_stones[11 * 4 + 3] = 2; // bottom-right (row 11)
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::EnterCaptured {
+                problem: CapturedProblem {
+                    direction: 1,
+                    width: 4,
+                    height: 12,
+                    stones: tall_stones,
+                },
+                discard: None,
+            },
+        }),
+        CommandResult::Done
+    );
+    assert!(h.wb.tsumego_active());
+    assert_eq!(
+        h.wb.document().record.size,
+        BoardSize { width: 12, height: 12 }
+    );
+    assert_eq!(
+        h.wb.document().record.position(ROOT).at(Point { x: 3, y: 11 }),
+        Some(Stone::White),
+        "bottom stone of tall capture must not be truncated"
+    );
+    assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+
+    // Capturing again inside the session replaces 原题面, once its unsaved edits may go, while
+    // preserving the original outer record.
+    assert_eq!(
+        capture_discarding(&mut h, CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] }),
+        CommandResult::Done
+    );
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
+    assert_eq!(h.wb.document().id, orig_doc_id);
+    assert_eq!(h.wb.document().record.info.black, "OrigB");
+    assert_eq!(h.wb.document().record.size, BoardSize { width: 9, height: 9 });
+}
+
+#[test]
+fn pictures_imported_one_after_another_in_a_session_keep_the_outermost_record() {
+    let mut h = Harness::new();
+    h.open_sgf(RICH_RECORD);
+    let fg = h.start_primary();
+    h.serve_gtp(fg);
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("D14", 120, 0.63, 4.2));
+    let origin_cursor = h.wb.cursor();
+    let doc = h.wb.document().id;
+    let revision = h.wb.document().revision;
+    let stamps = node_stamps(&h.wb.document().record);
+    let check = || Command::Tsumego { op: TsumegoCommand::CheckImport };
+    let picture = |direction: u8, width: u16, height: u16, stones: Vec<u8>| CapturedProblem { direction, width, height, stones };
+
+    assert_eq!(h.dispatch(check()), CommandResult::Done, "nothing stops a picture coming in");
+    assert_eq!((h.wb.document().id, h.wb.tsumego_active()), (doc, false), "asking changes nothing");
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    // A first picture replaces the record's position as 原题面, then its analysis runs.
+    assert_eq!(capture_discarding(&mut h, picture(1, 3, 3, vec![1, 1, 2, 0, 2, 1, 2, 2, 0])), CommandResult::Done);
+    let s = h.wb.view(false).tsumego.unwrap();
+    assert_eq!((s.mode, s.phase, s.problem_dirty, s.problem_stone_count), (TsumegoMode::Frame, TsumegoPhase::Editing, true, 7));
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::StartAnalysis }),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    h.serve_gtp(fg);
+    // A second, tall picture while analysing: back in 编题态 with it in the lower right corner.
+    assert!(matches!(h.dispatch(check()), CommandResult::TsumegoNeedsDiscardConfirmation { .. }), "inside a session unsaved 原题面 is asked about");
+    let mut tall = vec![0u8; 4 * 12];
+    tall[0] = 2;
+    tall[11 * 4 + 3] = 1;
+    assert_eq!(capture_discarding(&mut h, picture(4, 4, 12, tall)), CommandResult::Done);
+    let s = h.wb.view(false).tsumego.unwrap();
+    assert_eq!((s.phase, s.problem_dirty, s.problem_stone_count), (TsumegoPhase::Editing, true, 2));
+    let position = h.wb.document().record.position(ROOT);
+    assert_eq!(position.at(Point { x: 18, y: 18 }), Some(Stone::Black), "the last row of the tall picture");
+    assert_eq!(position.at(Point { x: 15, y: 7 }), Some(Stone::White));
+    // A third picture, then back to the record: the record from before the session, whole.
+    assert_eq!(capture_discarding(&mut h, picture(2, 2, 2, vec![0, 1, 2, 0])), CommandResult::Done);
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
+    h.serve_gtp(fg);
+    assert_eq!(h.wb.document().id, doc);
+    assert_eq!(h.wb.document().revision, revision);
+    assert_eq!(h.wb.cursor(), origin_cursor);
+    assert_eq!(node_stamps(&h.wb.document().record), stamps);
+    let view = h.wb.view(false);
+    assert_eq!(view.position.comment, "branch junction");
+    assert_eq!(h.wb.document().record.node(origin_cursor).children.len(), 2);
+    assert_eq!(view.analysis.as_ref().unwrap().visits, 120);
+}
+
+#[test]
+fn a_picture_replaces_unsaved_edits_only_on_an_answer_about_that_revision() {
+    let mut h = Harness::new();
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    let edit = |h: &mut Harness, x: u16| {
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone { point: Point { x, y: 0 }, color: Stone::Black },
+        })
+    };
+    edit(&mut h, 0);
+    let problem = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![0, 2, 2, 0] };
+    let picture = |discard| Command::Tsumego {
+        op: TsumegoCommand::EnterCaptured { problem: problem.clone(), discard },
+    };
+    let asked = |r: CommandResult| match r {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => problem,
+        other => panic!("not asked: {other:?}"),
+    };
+    let black_at_origin = |h: &Harness| h.wb.document().record.position(ROOT).at(Point { x: 0, y: 0 }) == Some(Stone::Black);
+    // Asked before the import (CheckImport) and agreed to; then 原题面 is edited again while the
+    // picture is calibrated: the answer was about the earlier problem, so it is asked about anew.
+    let agreed = asked(h.dispatch(Command::Tsumego { op: TsumegoCommand::CheckImport }));
+    edit(&mut h, 1);
+    let again = asked(h.dispatch(picture(Some(agreed))));
+    assert_ne!(again, agreed);
+    assert!(black_at_origin(&h), "the edited problem stays");
+    assert!(asked(h.dispatch(picture(None))) == again, "no answer: nothing changes");
+    assert!(black_at_origin(&h));
+    // An answer about the problem as it is now lets the picture in.
+    assert_eq!(h.dispatch(picture(Some(again))), CommandResult::Done);
+    assert!(!black_at_origin(&h));
+    assert_eq!(h.wb.document().record.position(ROOT).at(Point { x: 1, y: 0 }), Some(Stone::White));
+}
+
+/// Enters `problem` into the session, agreeing to drop unsaved 原题面 when asked.
+fn capture_discarding(h: &mut Harness, problem: CapturedProblem) -> CommandResult {
+    let enter = |discard| Command::Tsumego {
+        op: TsumegoCommand::EnterCaptured { problem: problem.clone(), discard },
+    };
+    match h.dispatch(enter(None)) {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => h.dispatch(enter(Some(problem))),
+        other => other,
+    }
+}
+
+// ---------------------------------------------------------------------------- 3. 分析态 derivation, allow_box_only & round-trip
+
+#[test]
+fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_trips_to_editing() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+
+    // Start from an empty 19×19 board, enter 编题态, place a corner problem.
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingEmpty
+        }
+    );
+    h.serve_gtp(fg);
+
+    let problem_stones = [
+        (Point { x: 2, y: 0 }, Stone::Black),
+        (Point { x: 2, y: 1 }, Stone::Black),
+        (Point { x: 2, y: 2 }, Stone::Black),
+        (Point { x: 1, y: 2 }, Stone::Black),
+        (Point { x: 0, y: 2 }, Stone::Black),
+        (Point { x: 0, y: 0 }, Stone::White),
+        (Point { x: 1, y: 0 }, Stone::White),
+        (Point { x: 1, y: 1 }, Stone::White),
+    ];
+    for (point, color) in problem_stones {
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone { point, color }
+            }),
+            CommandResult::Done
+        );
+    }
+
+    // Default `allow_box_only` is false.
+    let v_edit = h.wb.view(false);
+    assert!(!v_edit.tsumego.as_ref().unwrap().frame.allow_box_only);
+    let pure_stones = v_edit.position.stones.clone();
+
+    // Start analysis with `allow_box_only = false`.
+    let started = h.dispatch(Command::Tsumego {
+        op: TsumegoCommand::StartAnalysis,
+    });
+    let expected_1 = build_frame(
+        BoardSize::STANDARD,
+        &pure_stones,
+        true,
+        &FrameOptions {
+            to_play: TsumegoToPlay::Keep,
+            attacker: TsumegoAttacker::Auto,
+            ko_threat: TsumegoKoThreat::Both,
+            wall_distance: 1,
+        },
+    )
+    .into_frame()
+    .unwrap();
+    assert_eq!(
+        started,
+        CommandResult::TsumegoFrameApplied {
+            attacker: expected_1.attacker,
+            komi: expected_1.komi,
+            no_room: expected_1.no_room.clone(),
+            variations_reset: false,
+        }
+    );
+    assert_eq!(h.wb.document().record.position(ROOT).stones, expected_1.stones);
+    assert_eq!(h.wb.view(false).komi, expected_1.komi);
+
+    let cmds_no_box = h.serve_gtp(fg);
+    let analyze_no_box = cmds_no_box
+        .iter()
+        .rev()
+        .find(|c| c.starts_with("kata-analyze "))
+        .expect("engine must resume analysing in 分析态");
+    assert!(
+        !analyze_no_box.contains(" allow "),
+        "allow_box_only=false must not send allow restriction: {analyze_no_box}"
+    );
+
+    // Play trial moves and create a variation branch in 分析态.
+    assert_eq!(
+        h.dispatch(Command::Edit {
+            op: EditCommand::Play {
+                point: Point { x: 0, y: 1 },
+                color: None,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert!(h.wb.view(false).tsumego.unwrap().has_variations);
+
+    // Toggle `allow_box_only = true`: keeps existing trial variation intact and sends `allow`
+    // covering BOTH problem_points and placed ko_threat_points without altering global config.region.
+    let global_region_before = h.wb.config().region;
+    let toggled_box = h.dispatch(Command::Tsumego {
+        op: TsumegoCommand::SetFrameSettings {
+            settings: frame_settings(1, true),
+        },
+    });
+    assert_eq!(
+        toggled_box,
+        CommandResult::TsumegoFrameApplied {
+            attacker: expected_1.attacker,
+            komi: expected_1.komi,
+            no_room: expected_1.no_room.clone(),
+            variations_reset: false,
+        }
+    );
+    assert!(
+        h.wb.view(false).tsumego.unwrap().has_variations,
+        "toggling only allow_box_only must not discard trial variations"
+    );
+    let cmds_with_box = h.serve_gtp(fg);
+    let analyze_box = cmds_with_box
+        .iter()
+        .rev()
+        .find(|c| c.starts_with("kata-analyze "))
+        .expect("engine must re-send kata-analyze with allow");
+    assert!(analyze_box.contains(" allow b "), "{analyze_box}");
+    assert!(analyze_box.contains(" allow w "), "{analyze_box}");
+    // Verify every problem point and every placed ko-threat point is in the allow list.
+    assert!(!expected_1.ko_threat_points.is_empty());
+    let expected_vertices: HashSet<String> = expected_1
+        .allow_points()
+        .into_iter()
+        .map(|p| gtp::vertex(BoardSize::STANDARD, p))
+        .collect();
+    let allow_b_arg = analyze_box
+        .split(" allow b ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let sent_vertices: HashSet<String> = allow_b_arg.split(',').map(String::from).collect();
+    assert_eq!(sent_vertices, expected_vertices);
+    assert_eq!(h.wb.config().region, global_region_before);
+
+    // Change wall_distance 1 → 3 → 2 and attacker Black → White repeatedly:
+    // each rebuild derives strictly from pure 原题面 (never accumulating prior walls) and signals
+    // `variations_reset: true` when trial variations existed.
+    let s3 = TsumegoFrameSettings {
+        to_play: TsumegoToPlay::White,
+        attacker: TsumegoAttacker::White,
+        ko_threat: TsumegoKoThreat::None,
+        wall_distance: 3,
+        allow_box_only: true,
+    };
+    let expected_3 = build_frame(
+        BoardSize::STANDARD,
+        &pure_stones,
+        true,
+        &FrameOptions {
+            to_play: s3.to_play,
+            attacker: s3.attacker,
+            ko_threat: s3.ko_threat,
+            wall_distance: s3.wall_distance,
+        },
+    )
+    .into_frame()
+    .unwrap();
+    let res_3 = h.dispatch(Command::Tsumego {
+        op: TsumegoCommand::SetFrameSettings { settings: s3 },
+    });
+    assert_eq!(
+        res_3,
+        CommandResult::TsumegoFrameApplied {
+            attacker: expected_3.attacker,
+            komi: expected_3.komi,
+            no_room: expected_3.no_room.clone(),
+            variations_reset: true,
+        }
+    );
+    assert_eq!(h.wb.document().record.position(ROOT).stones, expected_3.stones);
+    assert!(!h.wb.view(false).tsumego.unwrap().has_variations);
+
+    let s2 = TsumegoFrameSettings {
+        to_play: TsumegoToPlay::Black,
+        attacker: TsumegoAttacker::Black,
+        ko_threat: TsumegoKoThreat::Attacker,
+        wall_distance: 2,
+        allow_box_only: false,
+    };
+    let expected_2 = build_frame(
+        BoardSize::STANDARD,
+        &pure_stones,
+        true,
+        &FrameOptions {
+            to_play: s2.to_play,
+            attacker: s2.attacker,
+            ko_threat: s2.ko_threat,
+            wall_distance: s2.wall_distance,
+        },
+    )
+    .into_frame()
+    .unwrap();
+    let res_2 = h.dispatch(Command::Tsumego {
+        op: TsumegoCommand::SetFrameSettings { settings: s2 },
+    });
+    assert_eq!(
+        res_2,
+        CommandResult::TsumegoFrameApplied {
+            attacker: expected_2.attacker,
+            komi: expected_2.komi,
+            no_room: expected_2.no_room.clone(),
+            variations_reset: false,
+        }
+    );
+    assert_eq!(
+        h.wb.document().record.position(ROOT).stones,
+        expected_2.stones,
+        "repeated frame changes must match pure build_frame with zero accumulated old wall stones"
+    );
+
+    // Invalid wall distance in 分析态 is rejected without disturbing current framed board.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SetFrameSettings {
+                settings: frame_settings(0, false)
+            }
+        }),
+        CommandResult::TsumegoNotFramed {
+            reason: TsumegoFrameFailure::InvalidWallDistance { min: 1, max: 16 }
+        }
+    );
+    assert_eq!(h.wb.document().record.position(ROOT).stones, expected_2.stones);
+
+    // Switch back to 编题态: engine pauses, board returns to pure 原题面, edit a stone and re-analyse.
+    h.serve_gtp(fg);
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SwitchToEditing
+        }),
+        CommandResult::Done
+    );
+    let stop_cmds = h.serve_gtp(fg);
+    assert!(stop_cmds.iter().any(|c| c == "stop"), "{stop_cmds:?}");
+    assert_eq!(h.wb.document().record.position(ROOT).stones, pure_stones);
+
+    // Add one extra stone in 编题态 and re-enter 分析态.
+    let extra = Point { x: 3, y: 1 };
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: extra,
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    let updated_pure = h.wb.document().record.position(ROOT).stones;
+    let expected_updated = build_frame(
+        BoardSize::STANDARD,
+        &updated_pure,
+        true,
+        &FrameOptions {
+            to_play: s2.to_play,
+            attacker: s2.attacker,
+            ko_threat: s2.ko_threat,
+            wall_distance: s2.wall_distance,
+        },
+    )
+    .into_frame()
+    .unwrap();
+    assert!(matches!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::StartAnalysis
+        }),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    assert_eq!(h.wb.document().record.position(ROOT).stones, expected_updated.stones);
+    let resumed_cmds = h.serve_gtp(fg);
+    assert!(
+        resumed_cmds.iter().any(|c| c.starts_with("kata-analyze ")),
+        "re-entering 分析态 after editing must resume engine analysis: {resumed_cmds:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------- 4. Keep on main board & SGF export
+
+#[test]
+fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() {
+    // Part A: 编题态 KeepOnMainBoard + SGF exports.
+    {
+        let mut h = Harness::new();
+        h.open_sgf("(;GM[1]SZ[19]KM[6.5]PB[OrigB]PW[OrigW];B[dd];W[pp])");
+        assert!(h.wb.navigate(Navigation::Last));
+        let fg = h.start_primary();
+        // Pause before entering to check pause restoration when keeping from 编题态.
+        assert!(h.wb.toggle_analysis().unwrap());
+        h.serve_gtp(fg);
+
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+            CommandResult::TsumegoEntered {
+                outcome: TsumegoEnterOutcome::EditingLocal
+            }
+        );
+        // Edit in 编题态.
+        let added = Point { x: 4, y: 4 };
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone {
+                    point: added,
+                    color: Stone::Black,
+                }
+            }),
+            CommandResult::Done
+        );
+        let pure_stones = h.wb.document().record.position(ROOT).stones;
+
+        // Save-as in 编题态 writes pure 原题面 SGF; ExportProblemSgf writes identical pure 原题面.
+        let edit_save_sgf = h.wb.record_text("LizzieYzy Next");
+        let edit_problem_sgf = h.wb.tsumego_problem_sgf("LizzieYzy Next").unwrap();
+        let parsed_save = sgf::read(&edit_save_sgf).unwrap();
+        let parsed_prob = sgf::read(&edit_problem_sgf).unwrap();
+        assert_eq!(parsed_save.position(ROOT).stones, pure_stones);
+        assert_eq!(parsed_prob.position(ROOT).stones, pure_stones);
+        assert!(!parsed_save.has_children_of_root());
+        assert!(!parsed_prob.has_children_of_root());
+
+        // KeepOnMainBoard in 编题态 adopts pure 原题面, marks unsaved, pushes original onto undo stack.
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::KeepOnMainBoard
+            }),
+            CommandResult::Done
+        );
+        assert!(!h.wb.tsumego_active());
+        let kept_view = h.wb.view(true);
+        assert!(kept_view.document.unsaved);
+        assert!(kept_view.document.path.is_none());
+        assert!(kept_view.editing.can_undo);
+        assert!(kept_view.engine.paused, "pre-session pause state preserved");
+        assert_eq!(kept_view.position.stones, pure_stones);
+        assert_eq!(kept_view.komi, 6.5);
+
+        // Standard UndoEdit recovers the original pre-session record.
+        assert_eq!(
+            h.dispatch(Command::Edit {
+                op: EditCommand::UndoEdit
+            }),
+            CommandResult::Done
+        );
+        let undone_view = h.wb.view(true);
+        assert_eq!(undone_view.document.info.black, "OrigB");
+        assert_eq!(undone_view.komi, 6.5);
+        assert!(h.wb.document().record.has_children_of_root());
+    }
+
+    // Part B: 分析态 KeepOnMainBoard + Save-as vs ExportProblemSgf + dirty clearing on export.
+    {
+        let mut h = Harness::new();
+        h.open_sgf("(;GM[1]SZ[19]KM[6.5]PB[OrigB]PW[OrigW]AB[cc][dc][cd]AW[dd];B[ee])");
+        let _fg = h.start_primary();
+
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+            CommandResult::TsumegoEntered {
+                outcome: TsumegoEnterOutcome::EditingLocal
+            }
+        );
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone {
+                    point: Point { x: 4, y: 2 },
+                    color: Stone::Black,
+                }
+            }),
+            CommandResult::Done
+        );
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::SetProblemToPlay { color: Stone::White }
+            }),
+            CommandResult::Done
+        );
+        let pure_stones = h.wb.document().record.position(ROOT).stones;
+        assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+
+        assert!(matches!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::StartAnalysis
+            }),
+            CommandResult::TsumegoFrameApplied { .. }
+        ));
+        let framed_stones = h.wb.document().record.position(ROOT).stones;
+        assert_ne!(framed_stones, pure_stones);
+        let frame_komi = h.wb.view(false).komi;
+
+        // Play a trial move in 分析态.
+        assert_eq!(
+            h.dispatch(Command::Edit {
+                op: EditCommand::Play {
+                    point: Point { x: 1, y: 1 },
+                    color: None,
+                }
+            }),
+            CommandResult::Done
+        );
+        assert!(h.wb.document().record.has_children_of_root());
+
+        // 另存为 SGF in 分析态 contains the framed stones, frame komi AND trial variation.
+        let full_sgf = h.wb.record_text("LizzieYzy Next");
+        let parsed_full = sgf::read(&full_sgf).unwrap();
+        assert_eq!(parsed_full.position(ROOT).stones, framed_stones);
+        assert_eq!(parsed_full.info.komi, frame_komi);
+        assert!(parsed_full.has_children_of_root());
+
+        // 仅导出原题面 SGF in 分析态 exports ONLY the pure 原题面 without wall stones or trial moves.
+        let export_path = h.dir.path().join("pure_problem.sgf");
+        let job = h
+            .wb
+            .begin_export_tsumego_problem(&export_path.to_string_lossy(), "LizzieYzy Next")
+            .unwrap();
+        let parsed_pure = sgf::read(&job.text).unwrap();
+        assert_eq!(parsed_pure.position(ROOT).stones, pure_stones);
+        assert_eq!(parsed_pure.node(ROOT).to_play, Stone::White);
+        assert!(!parsed_pure.has_children_of_root());
+        // Completing the export clears `problem_dirty` without setting `doc.path`.
+        assert!(h.wb.complete_save(job.ticket, Ok(())));
+        assert!(!h.wb.view(false).tsumego.unwrap().problem_dirty);
+        assert!(h.wb.document().path.is_none());
+
+        // KeepOnMainBoard in 分析态 adopts framed record + trial variations + frame komi, unsaved,
+        // with original record on the undo stack.
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::KeepOnMainBoard
+            }),
+            CommandResult::Done
+        );
+        assert!(!h.wb.tsumego_active());
+        let kept = h.wb.view(true);
+        assert!(kept.document.unsaved);
+        assert!(kept.document.path.is_none());
+        assert!(kept.editing.can_undo);
+        assert_eq!(kept.komi, frame_komi);
+        assert_eq!(h.wb.document().record.position(ROOT).stones, framed_stones);
+        assert!(h.wb.document().record.has_children_of_root());
+
+        // UndoEdit restores the pre-session original record.
+        assert_eq!(
+            h.dispatch(Command::Edit {
+                op: EditCommand::UndoEdit
+            }),
+            CommandResult::Done
+        );
+        assert_eq!(h.wb.document().record.info.black, "OrigB");
+        assert_eq!(h.wb.view(false).komi, 6.5);
+    }
+}
+
+// ---------------------------------------------------------------------------- 5. Five refusals & six cross-action triggers
+
+/// Every way into 死活分析 (the smart entry, 局部研究, a picture's problem) and asking whether a
+/// picture could come in give the same refusal.
+fn refuses_entry(h: &mut Harness, key: &str) {
+    let picture = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 0, 0, 2] };
+    for op in [
+        TsumegoCommand::Enter,
+        TsumegoCommand::EnterLocalStudy,
+        TsumegoCommand::EnterCaptured { problem: picture, discard: None },
+        TsumegoCommand::CheckImport,
+    ] {
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: op.clone() }),
+            CommandResult::Refused { message_key: key.into() },
+            "{op:?}"
+        );
+    }
+    assert!(!h.wb.tsumego_active());
+}
+
+#[test]
+fn five_mutual_exclusion_guards_refuse_entering_tsumego() {
+    // 1. Gomoku record (via 功能可用性表).
+    {
+        let mut h = Harness::new();
+        assert_eq!(
+            h.dispatch(Command::Edit {
+                op: EditCommand::SetGameType {
+                    game_type: GameType::Gomoku
+                }
+            }),
+            CommandResult::Done
+        );
+        refuses_entry(&mut h, "product.gomokuUnavailableTsumego");
+        assert_eq!(
+            h.wb.tsumego(TsumegoCommand::Enter).unwrap(),
+            CommandResult::Refused {
+                message_key: "product.gomokuUnavailableTsumego".into()
+            }
+        );
+    }
+
+    // 2. Active human-AI game.
+    {
+        let mut h = Harness::new();
+        let fg = h.start_primary();
+        assert_eq!(
+            h.dispatch(Command::Game {
+                op: GameCommand::Start {
+                    kind: GameKind::Genmove,
+                    settings: GameSettings::default(),
+                    autoplay: None,
+                    engine: Some("kata-1".into()),
+                }
+            }),
+            CommandResult::Done
+        );
+        h.serve_gtp(fg);
+        assert!(h.wb.view(false).game.is_some());
+        refuses_entry(&mut h, "AnalysisSettings.reuseStatus.play_mode");
+    }
+
+    // 3. Active engine match.
+    {
+        let mut h = Harness::new();
+        let _fg = h.start_primary();
+        let res = h.dispatch(Command::Match {
+            op: MatchCommand::Start {
+                settings: MatchSettings::default(),
+                session: MatchSessionSettings {
+                    kind: GameKind::Genmove,
+                    ..MatchSessionSettings::default()
+                },
+                first_engine: "kata-1".into(),
+                second_engine: "kata-2".into(),
+            },
+        });
+        assert_eq!(res, CommandResult::Done);
+        assert!(h.wb.view(false).engine_match.is_some());
+        refuses_entry(&mut h, "LizzieFrame.engineGameStopFirstHint");
+    }
+
+    // 4. Active AI coach (HumanSL).
+    {
+        let mut h = Harness::new();
+        let _fg = h.start_primary();
+        let res = h.dispatch(Command::HumanSl {
+            op: HumanSlCommand::Start {
+                settings: HumanSlTrainingSettings::default(),
+                from_current: false,
+                advanced_visible: false,
+                stop_batch: false,
+                engine: Some("kata-1".into()),
+            },
+        });
+        assert_eq!(res, CommandResult::Done);
+        assert!(h.wb.human_sl_active());
+        refuses_entry(&mut h, "AnalysisSettings.reuseStatus.human_sl_game");
+    }
+
+    // 5. Active whole-game analysis (整盘精析).
+    {
+        let mut h = Harness::new();
+        h.open_sgf("(;GM[1]SZ[19];B[dd];W[pp])");
+        let _fg = h.start_primary();
+        let res = h.dispatch(Command::StartWholeGameAnalysis { visits: 500 });
+        assert_eq!(res, CommandResult::Done);
+        assert_ne!(h.wb.view(false).whole_game.state, WholeGameState::Idle);
+        refuses_entry(&mut h, "WholeGameAnalysis.conflict.analysis");
+    }
+}
+
+#[test]
+fn six_cross_action_triggers_guard_dirty_problem_and_auto_exit_clean_session() {
+    let make_clean_session = |h: &mut Harness| {
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+            CommandResult::TsumegoEntered {
+                outcome: TsumegoEnterOutcome::EditingEmpty
+            }
+        );
+        assert!(h.wb.tsumego_active());
+        assert!(!h.wb.view(false).tsumego.unwrap().problem_dirty);
+    };
+    let make_dirty_session = |h: &mut Harness| {
+        make_clean_session(h);
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone {
+                    point: Point { x: 2, y: 2 },
+                    color: Stone::Black,
+                }
+            }),
+            CommandResult::Done
+        );
+        assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+    };
+
+    // 1. Open new record (dirty → blocked & aborted; clean → auto-exit & open).
+    {
+        let mut h = Harness::new();
+        let other = h.dir.path().join("other.sgf");
+        std::fs::write(&other, "(;GM[1]SZ[19]PB[Opened]PW[Game];B[pd])").unwrap();
+        let other_path = other.to_string_lossy().into_owned();
+        let open_cmd = Command::OpenRecord {
+            path: other_path.clone(),
+            source: OpenSource::Chooser,
+        };
+
+        make_dirty_session(&mut h);
+        let session_doc = h.wb.document().id;
+        let problem = asks(h.dispatch(open_cmd.clone()));
+        assert!(h.wb.tsumego_active(), "cancelling confirmation keeps session active");
+        assert_eq!(h.wb.document().id, session_doc, "target open aborted");
+
+        // Confirm discard, then retry target open.
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
+        assert!(matches!(h.dispatch(open_cmd.clone()), CommandResult::OpenStarted { .. }));
+        assert_eq!(h.wb.document().record.info.black, "Opened");
+
+        // Clean session auto-exits and proceeds in one step.
+        h.open_sgf("(;GM[1]SZ[19])");
+        make_clean_session(&mut h);
+        assert!(matches!(h.dispatch(open_cmd), CommandResult::OpenStarted { .. }));
+        assert!(!h.wb.tsumego_active());
+        assert_eq!(h.wb.document().record.info.black, "Opened");
+    }
+
+    // 2. New board (dirty → blocked; clean → auto-exit & new board).
+    {
+        let mut h = Harness::new();
+        let cmd = Command::Edit {
+            op: EditCommand::NewBoard { confirmed: None },
+        };
+        make_dirty_session(&mut h);
+        let session_doc = h.wb.document().id;
+        let problem = asks(h.dispatch(cmd.clone()));
+        assert!(h.wb.tsumego_active());
+        assert_eq!(h.wb.document().id, session_doc);
+
+        // Clean session auto-exits and creates a new board.
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
+        make_clean_session(&mut h);
+        let pre_id = h.wb.document().id;
+        assert_eq!(h.dispatch(cmd), CommandResult::Done);
+        assert!(!h.wb.tsumego_active());
+        assert_ne!(h.wb.document().id, pre_id);
+    }
+
+    // 3. Switch game type Go <-> Gomoku (dirty → blocked; clean → auto-exit & switch).
+    {
+        let mut h = Harness::new();
+        let cmd = Command::Edit {
+            op: EditCommand::SetGameType {
+                game_type: GameType::Gomoku,
+            },
+        };
+        make_dirty_session(&mut h);
+        let problem = asks(h.dispatch(cmd.clone()));
+        assert!(h.wb.tsumego_active());
+        assert_eq!(h.wb.document().record.game_type(), GameType::Go);
+
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
+        make_clean_session(&mut h);
+        assert_eq!(h.dispatch(cmd), CommandResult::Done);
+        assert!(!h.wb.tsumego_active());
+        assert_eq!(h.wb.document().record.game_type(), GameType::Gomoku);
+    }
+
+    // 4. Start human-AI game (dirty → blocked; clean → auto-exit & start).
+    {
+        let mut h = Harness::new();
+        let _fg = h.start_primary();
+        let cmd = Command::Game {
+            op: GameCommand::Start {
+                kind: GameKind::Genmove,
+                settings: GameSettings::default(),
+                autoplay: None,
+                engine: Some("kata-1".into()),
+            },
+        };
+        make_dirty_session(&mut h);
+        let problem = asks(h.dispatch(cmd.clone()));
+        assert!(h.wb.tsumego_active());
+        assert!(h.wb.view(false).game.is_none());
+
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
+        make_clean_session(&mut h);
+        assert_eq!(h.dispatch(cmd), CommandResult::Done);
+        assert!(!h.wb.tsumego_active());
+        assert!(h.wb.view(false).game.is_some());
+    }
+
+    // 5. Start engine match (dirty → blocked; clean → auto-exit & start).
+    {
+        let mut h = Harness::new();
+        let _fg = h.start_primary();
+        let cmd = Command::Match {
+            op: MatchCommand::Start {
+                settings: MatchSettings::default(),
+                session: MatchSessionSettings {
+                    kind: GameKind::Genmove,
+                    ..MatchSessionSettings::default()
+                },
+                first_engine: "kata-1".into(),
+                second_engine: "kata-2".into(),
+            },
+        };
+        make_dirty_session(&mut h);
+        let problem = asks(h.dispatch(cmd.clone()));
+        assert!(h.wb.tsumego_active());
+        assert!(h.wb.view(false).engine_match.is_none());
+
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
+        make_clean_session(&mut h);
+        assert_eq!(h.dispatch(cmd), CommandResult::Done);
+        assert!(!h.wb.tsumego_active());
+        assert!(h.wb.view(false).engine_match.is_some());
+    }
+
+    // 6. Start AI coach / HumanSL (dirty → blocked; clean → auto-exit & start).
+    {
+        let mut h = Harness::new();
+        let _fg = h.start_primary();
+        let cmd = Command::HumanSl {
+            op: HumanSlCommand::Start {
+                settings: HumanSlTrainingSettings::default(),
+                from_current: false,
+                advanced_visible: false,
+                stop_batch: false,
+                engine: Some("kata-1".into()),
+            },
+        };
+        make_dirty_session(&mut h);
+        let problem = asks(h.dispatch(cmd.clone()));
+        assert!(h.wb.tsumego_active());
+        assert!(!h.wb.human_sl_active());
+
+        assert_eq!(h.dispatch(exit_discarding(problem)), CommandResult::Done);
+        make_clean_session(&mut h);
+        assert_eq!(h.dispatch(cmd), CommandResult::Done);
+        assert!(!h.wb.tsumego_active());
+        assert!(h.wb.human_sl_active());
+    }
+}
+
+// ---------------------------------------------------------------------------- Review blocker regressions (REV-01..REV-04)
+
+#[test]
+fn rev01_complete_open_and_online_kifu_triggers_respect_tsumego_session_guard() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]PB[Origin]PW[Game]AB[cc][dc]AW[dd])");
+
+    // 1. In-flight read started before entering 死活分析 must not overwrite the session document.
+    let pending_ticket = h.wb.begin_open(OpenOrigin::File {
+        path: "/tmp/late.sgf".into(),
+        source: OpenSource::Chooser,
+    });
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    let session_doc_id = h.wb.document().id;
+    let parsed = formats::parse(RecordFormat::Sgf, "(;GM[1]SZ[9]PB[Late]PW[Record];B[ee])")
+        .map(|r| (RecordFormat::Sgf, r));
+    assert!(h.wb.complete_open(pending_ticket, parsed));
+    assert!(h.wb.tsumego_active());
+    assert_eq!(h.wb.document().id, session_doc_id);
+    assert_eq!(h.wb.document().record.size, BoardSize::STANDARD);
+
+    // 2. Dirty problem guards Fox/Tencent/OGS/Online open commands.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 1, y: 1 },
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    let online_kifu_cmds = [
+        Command::FoxKifu {
+            op: FoxKifuCommand::OpenGame { chessid: "g1".into() },
+        },
+        Command::TencentKifu {
+            op: TencentKifuCommand::OpenGame { chessid: "g2".into() },
+        },
+        Command::OgsKifu {
+            op: OgsKifuCommand::OpenGame { id: 42 },
+        },
+        Command::Online {
+            op: OnlineCommand::Open {
+                url: "https://example.com/a.sgf".into(),
+                refresh_seconds: 10,
+            },
+        },
+        Command::Online {
+            op: OnlineCommand::FollowLive {
+                url: "https://yike.example/live/1".into(),
+            },
+        },
+        Command::Online {
+            op: OnlineCommand::BrowserLoad {
+                url: "https://yike.example/room/1".into(),
+            },
+        },
+    ];
+    for cmd in &online_kifu_cmds {
+        assert!(
+            matches!(h.wb.game_gate(cmd), Some(CommandResult::TsumegoNeedsDiscardConfirmation { .. })),
+            "dirty session must guard {cmd:?}"
+        );
+        assert!(h.wb.tsumego_active());
+    }
+
+    // 3. Clean session auto-exits when any online/kifu open trigger fires.
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
+    for cmd in &online_kifu_cmds {
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+            CommandResult::TsumegoEntered {
+                outcome: TsumegoEnterOutcome::EditingLocal
+            }
+        );
+        assert!(h.wb.tsumego_active());
+        assert_eq!(h.wb.game_gate(cmd), None, "clean session must auto-exit for {cmd:?}");
+        assert!(!h.wb.tsumego_active(), "session must be closed before {cmd:?} runs");
+    }
+}
+
+#[test]
+fn rev02_root_delete_in_analyzing_phase_preserves_frame_while_trial_moves_remain_deletable() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]AB[cc][dc][cd]AW[dd])");
+    let _fg = h.start_primary();
+
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    assert!(matches!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::StartAnalysis
+        }),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    let framed_stones = h.wb.document().record.position(ROOT).stones;
+    let frame_komi = h.wb.view(false).komi;
+    let applied_before = h.wb.view(false).tsumego.unwrap().applied;
+
+    // At ROOT with no children: DeleteMove, DeleteMoveNoHint and DeleteBranch must be no-ops.
+    for op in [
+        EditCommand::DeleteMove { confirmed: None },
+        EditCommand::DeleteMoveNoHint,
+        EditCommand::DeleteBranch { confirmed: None },
+    ] {
+        assert_eq!(
+            h.dispatch(Command::Edit { op: op.clone() }),
+            CommandResult::Unchanged,
+            "root {op:?} must not wipe framed position"
+        );
+        assert!(h.wb.tsumego_active());
+        assert_eq!(h.wb.document().record.position(ROOT).stones, framed_stones);
+        assert_eq!(h.wb.view(false).komi, frame_komi);
+        assert_eq!(h.wb.view(false).tsumego.unwrap().applied, applied_before);
+    }
+
+    // Play two trial moves, navigate back to ROOT, verify ROOT deletes are still blocked.
+    assert_eq!(
+        h.dispatch(Command::Edit {
+            op: EditCommand::Play {
+                point: Point { x: 1, y: 1 },
+                color: None,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(
+        h.dispatch(Command::Edit {
+            op: EditCommand::Play {
+                point: Point { x: 1, y: 2 },
+                color: None,
+            }
+        }),
+        CommandResult::Done
+    );
+    let trial_depth_2 = h.wb.cursor();
+    assert_ne!(trial_depth_2, ROOT);
+
+    // Deleting a trial move at depth >= 1 still works normally.
+    assert_eq!(
+        h.dispatch(Command::Edit {
+            op: EditCommand::DeleteMoveNoHint
+        }),
+        CommandResult::Done
+    );
+    assert_ne!(h.wb.cursor(), trial_depth_2);
+    assert_ne!(h.wb.cursor(), ROOT);
+
+    // Back at ROOT with a remaining trial child: root delete still refuses to clear the frame.
+    assert!(h.wb.navigate(Navigation::First));
+    assert_eq!(h.wb.cursor(), ROOT);
+    assert_eq!(
+        h.dispatch(Command::Edit {
+            op: EditCommand::DeleteMoveNoHint
+        }),
+        CommandResult::Unchanged
+    );
+    assert_eq!(h.wb.document().record.position(ROOT).stones, framed_stones);
+    assert_eq!(h.wb.view(false).komi, frame_komi);
+}
+
+#[test]
+fn rev03_switching_engines_during_editing_empty_does_not_resize_switch_game_type_or_overwrite_komi() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    use lizzie_core::engine::profile::EngineKomi;
+
+    let mut h = Harness::new();
+    let kata = format!("/opt/katago gtp -config {}", h.dir.path().join("gtp.cfg").display());
+    h.wb.save_engine_settings(
+        vec![
+            EngineProfile {
+                id: "go-19".into(),
+                name: "Go19".into(),
+                command: kata.clone(),
+                width: 19,
+                height: 19,
+                komi: EngineKomi::Fixed(7.5),
+                ..EngineProfile::default()
+            },
+            EngineProfile {
+                id: "go-9".into(),
+                name: "Go9".into(),
+                command: kata.clone(),
+                width: 9,
+                height: 9,
+                komi: EngineKomi::Fixed(5.5),
+                ..EngineProfile::default()
+            },
+            EngineProfile {
+                id: "gomoku".into(),
+                name: "Gomoku".into(),
+                command: kata,
+                width: 15,
+                height: 15,
+                category: Some(CategoryChoice {
+                    category: EngineCategory::Gomoku,
+                    source: CategorySource::User,
+                }),
+                ..EngineProfile::default()
+            },
+        ],
+        EngineStartup::Default,
+    )
+    .unwrap();
+    let fg = h.start_primary();
+    assert!(h.wb.set_komi(6.5).unwrap());
+    h.serve_gtp(fg);
+
+    // Enter 死活分析 on empty 19×19 board (`EditingEmpty`).
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingEmpty
+        }
+    );
+    h.serve_gtp(fg);
+
+    // Switch to a 9×9 Go engine with different default komi: session board size, game type & komi stay intact.
+    h.wb.switch_engine(1).unwrap();
+    let go9 = *h.world.launched().last().unwrap();
+    h.serve_gtp(go9);
+    assert_eq!(h.wb.document().record.size, BoardSize::STANDARD);
+    assert_eq!(h.wb.document().record.game_type(), GameType::Go);
+    assert_eq!(h.wb.view(false).komi, 6.5);
+
+    // Switch to a Gomoku engine (now becomes ready): session stays Go 19×19 and editing still works.
+    h.wb.switch_engine(2).unwrap();
+    let gomoku = *h.world.launched().last().unwrap();
+    h.serve_gtp(gomoku);
+    assert_eq!(h.wb.document().record.size, BoardSize::STANDARD);
+    assert_eq!(h.wb.document().record.game_type(), GameType::Go);
+
+    // Switch back to Go 19×19 and verify stone editing succeeds with no size mismatch error.
+    h.wb.switch_engine(0).unwrap();
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 15, y: 15 },
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(h.wb.document().record.size, BoardSize::STANDARD);
+    assert_eq!(
+        h.wb.document().record.position(ROOT).at(Point { x: 15, y: 15 }),
+        Some(Stone::Black)
+    );
+}
+
+#[test]
+fn rev04_quick_analysis_scoring_and_auto_analysis_are_isolated_from_tsumego_session() {
+    // 1. Default auto_quick_analyze_on_load = true must not block 死活分析 or start on its trial tree.
+    {
+        let mut h = Harness::new();
+        h.wb.set_auto_quick_analyze(true).unwrap();
+        let fg = h.start_primary();
+        h.open_sgf("(;GM[1]SZ[19]AB[cc][dc][cd]AW[dd];B[ee];W[fe])");
+        h.serve_gtp(fg);
+        assert!(h.wb.navigate(Navigation::Last));
+        h.serve_gtp(fg);
+
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+            CommandResult::TsumegoEntered {
+                outcome: TsumegoEnterOutcome::EditingLocal
+            }
+        );
+        h.serve_gtp(fg);
+
+        assert!(matches!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::StartAnalysis
+            }),
+            CommandResult::TsumegoFrameApplied { .. }
+        ));
+        let cmds = h.serve_gtp(fg);
+        assert!(
+            cmds.iter().any(|c| c.starts_with("kata-analyze ")),
+            "auto quick analysis from pre-session record must not block 分析态: {cmds:?}"
+        );
+
+        // Play trial moves & navigate inside 分析态, advance clock past quick debounce (700 ms).
+        assert_eq!(
+            h.dispatch(Command::Edit {
+                op: EditCommand::Play {
+                    point: Point { x: 1, y: 1 },
+                    color: None,
+                }
+            }),
+            CommandResult::Done
+        );
+        assert!(h.wb.navigate(Navigation::Back(1)));
+        h.clock += Duration::from_secs(2);
+        h.wb.engine_tick(h.clock);
+        assert!(
+            !h.wb.view(false).quick.running,
+            "quick analysis must not start on 死活分析 trial variations"
+        );
+    }
+
+    // 2. Active Scoring overlay is stashed on entry and restored on Exit.
+    {
+        let mut h = Harness::new();
+        h.open_sgf("(;GM[1]SZ[19]AB[cc][dc][cd]AW[dd])");
+        let fg = h.start_primary();
+        assert!(h.wb.score(ScoreCommand::Toggle).unwrap());
+        h.serve_gtp(fg);
+        assert!(h.wb.view(false).score.is_some());
+
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+            CommandResult::TsumegoEntered {
+                outcome: TsumegoEnterOutcome::EditingLocal
+            }
+        );
+        assert!(
+            h.wb.view(false).score.is_none(),
+            "scoring overlay must be hidden during 死活分析"
+        );
+
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::Exit { discard: None }
+            }),
+            CommandResult::Done
+        );
+        assert!(
+            h.wb.view(false).score.is_some(),
+            "scoring overlay restored on 返回原谱"
+        );
+    }
+
+    // 3. Running automatic analysis refuses entering 死活分析.
+    {
+        let mut h = Harness::new();
+        h.open_sgf("(;GM[1]SZ[19];B[dd];W[pp])");
+        let fg = h.start_primary();
+        let mut auto_settings = h.wb.config().auto_analysis.clone();
+        auto_settings.black = true;
+        auto_settings.white = true;
+        auto_settings.visits_enabled = true;
+        auto_settings.visits = 50;
+        assert_eq!(
+            h.dispatch(Command::StartAutoAnalysis {
+                settings: auto_settings
+            }),
+            CommandResult::Done
+        );
+        h.serve_gtp(fg);
+        assert_eq!(
+            h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+            CommandResult::Refused {
+                message_key: "AutoAnalyze.conflict".into()
+            }
+        );
+    }
+}
+
+#[test]
+fn export_problem_sgf_clears_dirty_across_phase_switches_and_isolates_sessions() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]KM[6.5]AB[cc][dc][cd]AW[dd])");
+
+    // 1. Export started in 编题态 completes after StartAnalysis swapped the working doc id.
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 4, y: 2 },
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+
+    let export_path = h.dir.path().join("export_editing_to_analyzing.sgf");
+    let job_edit = h
+        .wb
+        .begin_export_tsumego_problem(&export_path.to_string_lossy(), "LizzieYzy Next")
+        .unwrap();
+    let doc_before = h.wb.document().id;
+    assert!(matches!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::StartAnalysis
+        }),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    assert_ne!(h.wb.document().id, doc_before);
+    assert!(h.wb.complete_save(job_edit.ticket, Ok(())));
+    assert!(
+        !h.wb.view(false).tsumego.unwrap().problem_dirty,
+        "completing problem export after StartAnalysis must still clear problem_dirty"
+    );
+
+    // 2. Export started in 分析态 completes after SwitchToEditing swapped the working doc id.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SwitchToEditing
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 5, y: 2 },
+                color: Stone::White,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert!(matches!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::StartAnalysis
+        }),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+    let job_ana = h
+        .wb
+        .begin_export_tsumego_problem(&export_path.to_string_lossy(), "LizzieYzy Next")
+        .unwrap();
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SwitchToEditing
+        }),
+        CommandResult::Done
+    );
+    assert!(h.wb.complete_save(job_ana.ticket, Ok(())));
+    assert!(
+        !h.wb.view(false).tsumego.unwrap().problem_dirty,
+        "completing problem export after SwitchToEditing must still clear problem_dirty"
+    );
+
+    // 3. A stale export from a previous session must NOT clear problem_dirty in a newer session
+    //    even if both sessions reached the same problem revision number.
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::Exit { discard: None }
+        }),
+        CommandResult::Done
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 4, y: 2 },
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    let stale_job = h
+        .wb
+        .begin_export_tsumego_problem(&export_path.to_string_lossy(), "LizzieYzy Next")
+        .unwrap();
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
+    assert_eq!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    assert_eq!(
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone {
+                point: Point { x: 4, y: 2 },
+                color: Stone::Black,
+            }
+        }),
+        CommandResult::Done
+    );
+    assert!(h.wb.complete_save(stale_job.ticket, Ok(())));
+    assert!(
+        h.wb.view(false).tsumego.unwrap().problem_dirty,
+        "stale export from a closed session must not clear a new session's dirty mark"
+    );
+}
+
+#[test]
+fn a_discard_answered_for_an_earlier_problem_keeps_the_newer_one() {
+    let mut h = Harness::new();
+    let toggle = |h: &mut Harness, x: u16| {
+        assert_eq!(
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone {
+                    point: Point { x, y: 2 },
+                    color: Stone::Black,
+                }
+            }),
+            CommandResult::Done
+        );
+    };
+    let new_board = Command::Edit {
+        op: EditCommand::NewBoard { confirmed: None },
+    };
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    toggle(&mut h, 2);
+    let asked = asks(h.dispatch(new_board.clone()));
+
+    // 原题面 changes before the answer arrives (the question was open in another window).
+    toggle(&mut h, 3);
+    let again = asks(h.dispatch(exit_discarding(asked)));
+    assert_ne!(again, asked, "the question names the problem as it now stands");
+    assert!(h.wb.tsumego_active(), "a stale answer keeps the session");
+    assert_eq!(h.wb.view(false).tsumego.unwrap().problem_stone_count, 2, "and the newer edit");
+
+    // A later session's problem is not the one asked about either, even at the same revision.
+    assert_eq!(h.dispatch(exit_discarding(again)), CommandResult::Done);
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    toggle(&mut h, 2);
+    toggle(&mut h, 3);
+    let current = asks(h.dispatch(new_board.clone()));
+    assert_eq!(current.revision, again.revision);
+    assert!(matches!(
+        h.dispatch(exit_discarding(again)),
+        CommandResult::TsumegoNeedsDiscardConfirmation { .. }
+    ));
+    assert!(h.wb.tsumego_active());
+
+    // The answer about the current problem drops it and the action can go on.
+    assert_eq!(h.dispatch(exit_discarding(current)), CommandResult::Done);
+    assert!(!h.wb.tsumego_active());
+    assert!(!matches!(h.dispatch(new_board), CommandResult::TsumegoNeedsDiscardConfirmation { .. }));
+}
+
+// ---------------------------------------------------------------------------- 6. 局部研究 & 平衡贴目
+
+/// A real game position whose stones reach all four edges (no 死活围墙 fits the whole board): the
+/// position after `W[pd]` has two continuations, Black to play.
+const FULL_BOARD: &str = "(;GM[1]SZ[19]KM[7.5]RU[chinese]PB[Real]PW[Game]AB[aj][ja][cc][dc]AW[sj][js][pp][qp]\
+    ;B[dp]C[first];W[pd](;B[cf]C[actual])(;B[qf]C[side]))";
+
+fn study_op(h: &mut Harness, op: TsumegoCommand) -> CommandResult {
+    h.dispatch(Command::Tsumego { op })
+}
+
+fn study_view(h: &mut Harness) -> TsumegoStudyView {
+    h.wb.view(false).tsumego.and_then(|s| s.study).expect("局部研究")
+}
+
+/// The last `kata-analyze` among `cmds`.
+fn last_analyze(cmds: &[String]) -> String {
+    cmds.iter()
+        .rev()
+        .find(|c| c.starts_with("kata-analyze "))
+        .unwrap_or_else(|| panic!("no kata-analyze in {cmds:?}"))
+        .clone()
+}
+
+/// The `allow` vertices and move depth `analyze` sends for Black, which White's must equal.
+fn allow_of(analyze: &str) -> Option<(Vec<String>, u32)> {
+    let tokens: Vec<&str> = analyze.split_whitespace().collect();
+    let side = |color: &str| {
+        let at = tokens.windows(2).position(|w| w == ["allow", color])?;
+        let list: Vec<String> = tokens[at + 2].split(',').map(String::from).collect();
+        Some((list, tokens[at + 3].parse::<u32>().unwrap()))
+    };
+    let black = side("b");
+    assert_eq!(black, side("w"), "both colours are bound alike: {analyze}");
+    black
+}
+
+fn vertex(x: u16, y: u16) -> String {
+    gtp::vertex(BoardSize { width: 19, height: 19 }, Point { x, y })
+}
+
+fn play(h: &mut Harness, x: u16, y: u16) {
+    assert_eq!(
+        h.dispatch(Command::Edit {
+            op: EditCommand::Play {
+                point: Point { x, y },
+                color: None,
+            }
+        }),
+        CommandResult::Done
+    );
+}
+
+#[test]
+fn local_study_accumulates_regions_and_sends_each_depth_without_touching_the_region_defaults() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    // The record's own kept 强制计算区域 before the session.
+    assert!(h
+        .wb
+        .region(RegionCommand::Select {
+            allow: true,
+            from: Point { x: 15, y: 15 },
+            to: Point { x: 16, y: 16 },
+        })
+        .unwrap());
+    h.serve_gtp(fg);
+    let before_region = h.wb.view(false).region;
+    let defaults = h.wb.config().region;
+    let origin_position = h.wb.document().record.position(h.wb.cursor());
+
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::Enter),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::LocalStudy
+        }
+    );
+    let v = h.wb.view(false);
+    let session = v.tsumego.as_ref().unwrap();
+    assert_eq!((session.mode, session.phase), (TsumegoMode::LocalStudy, TsumegoPhase::Analyzing));
+    let study = session.study.as_ref().unwrap();
+    assert!(study.regions.is_empty());
+    assert_eq!(study.depth, defaults.until_move(true));
+    assert!(v.region.points.is_empty(), "the record's region stays with the record");
+    // The study is the shown position, reached by replaying the record's last move (so a ko it
+    // took stays a ko), with what followed it in the record as its tree.
+    let rec = &h.wb.document().record;
+    let start = h.wb.cursor();
+    assert_eq!(rec.parent(start), Some(ROOT));
+    assert_eq!(rec.position(start).stones, origin_position.stones);
+    assert_eq!(rec.node(start).to_play, Stone::Black);
+    let next: Vec<&str> = rec.node(start).children.iter().map(|&c| rec.node(c).comment.as_str()).collect();
+    assert_eq!(next, ["actual", "side"]);
+    assert_eq!(allow_of(&last_analyze(&h.serve_gtp(fg))), None, "no region yet: the whole board");
+
+    // The fight (corners given backwards), then a ko-threat area through Alt+drag's command.
+    assert_eq!(
+        study_op(
+            &mut h,
+            TsumegoCommand::AddStudyRegion {
+                from: Point { x: 4, y: 3 },
+                to: Point { x: 2, y: 2 },
+            }
+        ),
+        CommandResult::Done
+    );
+    let (points, depth) = allow_of(&last_analyze(&h.serve_gtp(fg))).unwrap();
+    assert_eq!((points.len(), depth), (6, defaults.until_move(true)));
+    assert_eq!(
+        h.dispatch(Command::Region {
+            op: RegionCommand::Select {
+                allow: true,
+                from: Point { x: 14, y: 2 },
+                to: Point { x: 15, y: 2 },
+            }
+        }),
+        CommandResult::Done
+    );
+    let (points, _) = allow_of(&last_analyze(&h.serve_gtp(fg))).unwrap();
+    assert_eq!(points.len(), 8);
+    assert!(points.contains(&vertex(2, 2)) && points.contains(&vertex(15, 2)), "{points:?}");
+    assert_eq!(
+        study_view(&mut h).regions,
+        [
+            TsumegoStudyRegion {
+                from: Point { x: 2, y: 2 },
+                to: Point { x: 4, y: 3 }
+            },
+            TsumegoStudyRegion {
+                from: Point { x: 14, y: 2 },
+                to: Point { x: 15, y: 2 }
+            },
+        ]
+    );
+    // Avoided regions have no place in a study.
+    assert_eq!(
+        h.dispatch(Command::Region {
+            op: RegionCommand::AvoidPoint {
+                point: Point { x: 9, y: 9 }
+            }
+        }),
+        CommandResult::Unchanged
+    );
+
+    // Each depth preset and a custom one reach the engine as the regions' move depth.
+    for depth in [1, 4, 8, 999, 13] {
+        assert_eq!(study_op(&mut h, TsumegoCommand::SetStudyDepth { depth }), CommandResult::Done);
+        assert_eq!(allow_of(&last_analyze(&h.serve_gtp(fg))).unwrap().1, depth);
+        assert_eq!(study_view(&mut h).depth, depth);
+    }
+    for depth in [0, 1000] {
+        assert!(h.wb.tsumego(TsumegoCommand::SetStudyDepth { depth }).is_err(), "{depth}");
+    }
+
+    // 撤回上一块区域 takes the ko-threat area back; 清除区域 takes the rest.
+    assert_eq!(study_op(&mut h, TsumegoCommand::UndoStudyRegion), CommandResult::Done);
+    assert_eq!(allow_of(&last_analyze(&h.serve_gtp(fg))).unwrap(), (points[..6].to_vec(), 13));
+    assert_eq!(h.dispatch(Command::Region { op: RegionCommand::Clear }), CommandResult::Done);
+    assert_eq!(allow_of(&last_analyze(&h.serve_gtp(fg))), None);
+    assert_eq!(study_op(&mut h, TsumegoCommand::UndoStudyRegion), CommandResult::Unchanged);
+    assert_eq!(study_op(&mut h, TsumegoCommand::ClearStudyRegions), CommandResult::Unchanged);
+    assert_eq!(h.wb.config().region, defaults, "the study never changes the region defaults");
+
+    // A region again, then back to the record: its own region and depth are as they were.
+    study_op(
+        &mut h,
+        TsumegoCommand::AddStudyRegion {
+            from: Point { x: 2, y: 2 },
+            to: Point { x: 3, y: 3 },
+        },
+    );
+    h.serve_gtp(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    assert_eq!(h.wb.view(false).region, before_region);
+    assert_eq!(h.wb.config().region, defaults);
+    let (points, depth) = allow_of(&last_analyze(&h.serve_gtp(fg))).unwrap();
+    assert_eq!((points.len(), depth), (4, defaults.until_move(true)));
+    assert!(points.contains(&vertex(16, 16)));
+}
+
+#[test]
+fn balanced_komi_waits_for_the_first_lead_locks_rounds_rebalances_and_never_reaches_the_record() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    h.serve_gtp(fg);
+    assert!(matches!(
+        study_op(&mut h, TsumegoCommand::Enter),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    h.serve_gtp(fg);
+    let komi = |h: &mut Harness| {
+        let v = h.wb.view(false);
+        let s = v.tsumego.unwrap().study.unwrap();
+        (v.komi, s.komi_locked, s.balancing)
+    };
+    assert_eq!(komi(&mut h), (7.5, false, false));
+    assert_eq!(study_view(&mut h).balance_unavailable, None);
+
+    // No lead here yet: 平衡贴目 analyses until the first one arrives, even when paused.
+    assert!(h.wb.toggle_analysis().unwrap());
+    h.serve_gtp(fg);
+    assert!(h.wb.view(false).engine.paused);
+    assert_eq!(study_op(&mut h, TsumegoCommand::BalanceKomi), CommandResult::Done);
+    assert!(!h.wb.view(false).engine.paused);
+    assert_eq!(komi(&mut h), (7.5, false, true));
+    // 取消: nothing changes and the pause comes back.
+    assert_eq!(study_op(&mut h, TsumegoCommand::CancelBalanceKomi), CommandResult::Done);
+    assert!(h.wb.view(false).engine.paused);
+    assert_eq!(komi(&mut h), (7.5, false, false));
+    // Again; Black to play leads by 19: the komi becomes 26.5 and the pause comes back.
+    assert_eq!(study_op(&mut h, TsumegoCommand::BalanceKomi), CommandResult::Done);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("D10", 40, 0.97, 19.0));
+    assert_eq!(komi(&mut h), (26.5, true, false));
+    assert!(h.wb.view(false).engine.paused);
+    assert_eq!(h.wb.document().record.info.komi, 7.5, "the record keeps the game komi");
+    assert!(h.wb.toggle_analysis().unwrap());
+    let cmds = h.serve_gtp(fg);
+    assert!(cmds.iter().any(|c| c == "komi 26.5"), "{cmds:?}");
+
+    // Consecutive trial moves keep the locked komi whatever their leads; no komi is sent again.
+    for (point, lead) in [((10, 10), 3.0), ((10, 12), -6.5), ((12, 12), 11.0)] {
+        play(&mut h, point.0, point.1);
+        let cmds = h.serve_gtp(fg);
+        assert!(!cmds.iter().any(|c| c.starts_with("komi ")), "{cmds:?}");
+        h.feed(fg, &info_line("D10", 50, 0.7, lead));
+        assert_eq!(komi(&mut h), (26.5, true, false), "{point:?}");
+    }
+    h.wb.navigate(Navigation::Back(2));
+    h.serve_gtp(fg);
+    // 重新平衡 at once from the lead here: White to play leads by 3.
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::BalanceKomi),
+        CommandResult::TsumegoKomiBalanced { komi: 23.5 }
+    );
+    // Rounded to the nearest half point (never a whole one), within the legal range.
+    for (lead, balanced) in [(3.2, 20.5), (-3.6, 24.5), (-400.0, 149.5)] {
+        h.serve_gtp(fg);
+        h.feed(fg, &info_line("D10", 60, 0.6, lead));
+        assert_eq!(
+            study_op(&mut h, TsumegoCommand::BalanceKomi),
+            CommandResult::TsumegoKomiBalanced { komi: balanced },
+            "{lead}"
+        );
+    }
+
+    // A typed komi locks the same way; the komi field sets it too; the record keeps 7.5.
+    assert_eq!(study_op(&mut h, TsumegoCommand::SetStudyKomi { komi: 10.0 }), CommandResult::Done);
+    assert_eq!(komi(&mut h), (10.0, true, false));
+    assert_eq!(h.dispatch(Command::SetKomi { komi: 12.5 }), CommandResult::Done);
+    assert_eq!(komi(&mut h), (12.5, true, false));
+    assert!(h.wb.tsumego(TsumegoCommand::SetStudyKomi { komi: 151.0 }).is_err());
+    assert_eq!(h.wb.document().record.info.komi, 7.5);
+    // 关闭: the game komi again.
+    assert_eq!(study_op(&mut h, TsumegoCommand::ResetStudyKomi), CommandResult::Done);
+    assert_eq!(komi(&mut h), (7.5, false, false));
+    assert_eq!(study_op(&mut h, TsumegoCommand::ResetStudyKomi), CommandResult::Unchanged);
+
+    study_op(&mut h, TsumegoCommand::SetStudyKomi { komi: 30.5 });
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    assert_eq!(h.wb.view(false).komi, 7.5);
+    assert_eq!(h.wb.document().record.info.komi, 7.5);
+}
+
+#[test]
+fn balanced_komi_is_greyed_with_its_reason_without_a_kata_go_and_a_typed_komi_still_works() {
+    let mut h = Harness::new();
+    h.engine_name = "Leela Zero";
+    h.open_sgf(FULL_BOARD);
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::EnterLocalStudy),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::LocalStudy
+        }
+    );
+    assert_eq!(
+        study_view(&mut h).balance_unavailable,
+        Some(TsumegoBalanceUnavailable::NoEngine)
+    );
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+
+    let fg = h.start_primary();
+    h.serve_gtp(fg);
+    study_op(&mut h, TsumegoCommand::EnterLocalStudy);
+    h.serve_gtp(fg);
+    assert_eq!(
+        study_view(&mut h).balance_unavailable,
+        Some(TsumegoBalanceUnavailable::NotKataGo)
+    );
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::BalanceKomi),
+        CommandResult::Refused {
+            message_key: "product.tsumegoBalanceNotKataGo".into()
+        }
+    );
+    assert!(!study_view(&mut h).balancing);
+    assert_eq!(study_op(&mut h, TsumegoCommand::SetStudyKomi { komi: 20.5 }), CommandResult::Done);
+    assert_eq!(h.wb.view(false).komi, 20.5);
+    assert!(study_view(&mut h).komi_locked);
+}
+
+#[test]
+fn flipped_side_mode_switches_and_the_nested_frame_come_back_whole_and_the_record_without_a_question() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("Q10", 321, 0.55, 1.5));
+    let origin_doc = h.wb.document().id;
+    let origin_cursor = h.wb.cursor();
+    let origin_stamps = node_stamps(&h.wb.document().record);
+    assert_eq!(h.wb.view(false).analysis.unwrap().visits, 321);
+
+    study_op(&mut h, TsumegoCommand::Enter);
+    h.serve_gtp(fg);
+    // 切换先手: the study starts again with White to play, without the record's continuation.
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::FlipStudyToPlay),
+        CommandResult::TsumegoStudyRestarted { variations_reset: true }
+    );
+    // The study's start (where 切换先手 puts the cursor): its side to play and continuations.
+    let root = |h: &Harness| {
+        let (rec, at) = (&h.wb.document().record, h.wb.cursor());
+        (rec.node(at).to_play, rec.node(at).children.len())
+    };
+    assert_eq!(root(&h), (Stone::White, 0));
+    let s = study_view(&mut h);
+    assert_eq!((s.to_play, s.origin_to_play), (Stone::White, Stone::Black));
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::FlipStudyToPlay),
+        CommandResult::TsumegoStudyRestarted { variations_reset: false }
+    );
+    assert_eq!(root(&h), (Stone::Black, 2), "the record's side to play brings its continuation back");
+    study_op(&mut h, TsumegoCommand::FlipStudyToPlay);
+    assert_eq!(root(&h), (Stone::White, 0));
+
+    // On this full board 死活围墙 needs a chosen region.
+    let to_frame = Command::Tsumego {
+        op: TsumegoCommand::SwitchMode {
+            mode: TsumegoMode::Frame,
+            discard: None,
+        },
+    };
+    assert_eq!(h.dispatch(to_frame.clone()), CommandResult::TsumegoStudyNeedsRegion);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().mode, TsumegoMode::LocalStudy);
+
+    // Region, depth, typed komi and a trial move with its analysis; then 隔离为纯净死活题.
+    let region = TsumegoStudyRegion {
+        from: Point { x: 0, y: 0 },
+        to: Point { x: 5, y: 5 },
+    };
+    study_op(
+        &mut h,
+        TsumegoCommand::AddStudyRegion {
+            from: region.from,
+            to: region.to,
+        },
+    );
+    study_op(&mut h, TsumegoCommand::SetStudyDepth { depth: 4 });
+    study_op(&mut h, TsumegoCommand::SetStudyKomi { komi: 20.5 });
+    play(&mut h, 10, 10);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
+    let study_doc = h.wb.document().id;
+    let study_cursor = h.wb.cursor();
+    assert_eq!(h.dispatch(to_frame), CommandResult::Done);
+    let v = h.wb.view(false);
+    let session = v.tsumego.as_ref().unwrap();
+    assert_eq!((session.mode, session.phase), (TsumegoMode::Frame, TsumegoPhase::Editing));
+    assert!(session.study_kept && session.study.is_none());
+    // Only the stones inside the region (Black's C3 and D3), Black to play after White's move.
+    assert_eq!(session.problem_stone_count, 2);
+    assert_eq!(session.problem_to_play, Stone::Black);
+    assert!(!session.problem_dirty);
+    assert!(matches!(session.preview, Some(TsumegoPreviewView::Ready { .. })));
+    assert_eq!(v.komi, 7.5);
+    let cmds = h.serve_gtp(fg);
+    assert!(!cmds.iter().any(|c| c.starts_with("kata-analyze")), "编题态 pauses: {cmds:?}");
+
+    // An edited 原题面 asks before the study comes back.
+    study_op(
+        &mut h,
+        TsumegoCommand::ToggleProblemStone {
+            point: Point { x: 4, y: 4 },
+            color: Stone::White,
+        },
+    );
+    let problem = asks(study_op(
+        &mut h,
+        TsumegoCommand::SwitchMode {
+            mode: TsumegoMode::LocalStudy,
+            discard: None,
+        },
+    ));
+    assert_eq!(h.wb.view(false).tsumego.unwrap().mode, TsumegoMode::Frame);
+    assert_eq!(
+        study_op(
+            &mut h,
+            TsumegoCommand::SwitchMode {
+                mode: TsumegoMode::LocalStudy,
+                discard: Some(problem),
+            }
+        ),
+        CommandResult::Done
+    );
+    let v = h.wb.view(false);
+    let s = v.tsumego.as_ref().unwrap().study.as_ref().unwrap();
+    assert_eq!(s.regions, [region]);
+    assert_eq!((s.depth, s.komi, s.komi_locked, s.to_play), (4, 20.5, true, Stone::White));
+    assert_eq!((h.wb.document().id, h.wb.cursor()), (study_doc, study_cursor));
+    assert_eq!(v.analysis.as_ref().unwrap().visits, 77, "the study's analysis comes back with it");
+    assert_eq!(allow_of(&last_analyze(&h.serve_gtp(fg))).unwrap().1, 4);
+
+    // 返回原谱: no question, and the record is as it was.
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    assert!(!h.wb.tsumego_active());
+    assert_eq!((h.wb.document().id, h.wb.cursor()), (origin_doc, origin_cursor));
+    assert_eq!(node_stamps(&h.wb.document().record), origin_stamps);
+    let v = h.wb.view(false);
+    assert_eq!(v.komi, 7.5);
+    assert_eq!(v.analysis.unwrap().visits, 321);
+}
+
+#[test]
+fn keeping_or_saving_a_study_writes_the_game_komi_and_never_the_balanced_one() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    let origin_stones = h.wb.document().record.position(h.wb.cursor()).stones;
+    study_op(&mut h, TsumegoCommand::Enter);
+    h.serve_gtp(fg);
+    study_op(&mut h, TsumegoCommand::SetStudyKomi { komi: 30.5 });
+    play(&mut h, 10, 10);
+
+    // 另存为 SGF in the study: the start position, its continuations and the game komi.
+    let path = h.dir.path().join("study.sgf");
+    let job = h.wb.begin_save(&path.to_string_lossy(), "test");
+    assert!(job.text.contains("KM[7.5]") && !job.text.contains("30.5"), "{}", job.text);
+    assert!(job.text.contains("B[kk]") && job.text.contains("C[actual]"), "{}", job.text);
+    let saved = sgf::read(&job.text).unwrap();
+    let first = saved.node(ROOT).children[0];
+    assert_eq!(saved.position(first).stones, origin_stones);
+    assert!(h.wb.complete_save(job.ticket, Ok(())));
+
+    // 保留到主棋盘: the study becomes the record, with the game komi.
+    assert_eq!(study_op(&mut h, TsumegoCommand::KeepOnMainBoard), CommandResult::Done);
+    assert!(!h.wb.tsumego_active());
+    assert_eq!(h.wb.view(false).komi, 7.5);
+    let rec = &h.wb.document().record;
+    assert_eq!(rec.info.komi, 7.5);
+    let start = rec.node(ROOT).children[0];
+    assert_eq!(rec.position(start).stones, origin_stones);
+    assert_eq!(rec.node(start).children.len(), 3, "the record's two continuations and the trial move");
+    let job = h.wb.begin_save(&path.to_string_lossy(), "test");
+    assert!(job.text.contains("KM[7.5]") && !job.text.contains("30.5"), "{}", job.text);
+}
+
+#[test]
+fn leaving_the_frame_for_a_study_studies_the_record_position_or_the_problem_set_up_in_the_session() {
+    let mut h = Harness::new();
+    // Begun on a local shape of the record: the study is of the record's position.
+    h.open_sgf("(;GM[1]SZ[19]KM[6.5];B[dd];W[pp];B[dp])");
+    assert!(h.wb.navigate(Navigation::Forward(3)));
+    let origin_stones = h.wb.document().record.position(h.wb.cursor()).stones;
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::Enter),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingLocal
+        }
+    );
+    study_op(
+        &mut h,
+        TsumegoCommand::ToggleProblemStone {
+            point: Point { x: 9, y: 9 },
+            color: Stone::Black,
+        },
+    );
+    let to_study = TsumegoCommand::SwitchMode {
+        mode: TsumegoMode::LocalStudy,
+        discard: None,
+    };
+    let problem = asks(study_op(&mut h, to_study.clone()));
+    assert_eq!(
+        study_op(
+            &mut h,
+            TsumegoCommand::SwitchMode {
+                mode: TsumegoMode::LocalStudy,
+                discard: Some(problem),
+            }
+        ),
+        CommandResult::Done
+    );
+    assert_eq!(h.wb.document().record.position(h.wb.cursor()).stones, origin_stones);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+
+    // Begun on an empty board: the problem set up is studied and stays the session's, unsaved.
+    h.open_sgf("(;GM[1]SZ[19]KM[6.5])");
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::Enter),
+        CommandResult::TsumegoEntered {
+            outcome: TsumegoEnterOutcome::EditingEmpty
+        }
+    );
+    for (x, color) in [(3, Stone::Black), (4, Stone::White)] {
+        study_op(
+            &mut h,
+            TsumegoCommand::ToggleProblemStone {
+                point: Point { x, y: 3 },
+                color,
+            },
+        );
+    }
+    assert_eq!(study_op(&mut h, to_study.clone()), CommandResult::Done);
+    let rec = &h.wb.document().record;
+    assert_eq!(rec.position(ROOT).at(Point { x: 3, y: 3 }), Some(Stone::Black));
+    assert_eq!(rec.position(ROOT).at(Point { x: 4, y: 3 }), Some(Stone::White));
+    // A frame fits this position as a whole, so 死活围墙 takes it without a region.
+    assert_eq!(
+        study_op(
+            &mut h,
+            TsumegoCommand::SwitchMode {
+                mode: TsumegoMode::Frame,
+                discard: None,
+            }
+        ),
+        CommandResult::Done
+    );
+    let v = h.wb.view(false).tsumego.unwrap();
+    assert_eq!((v.mode, v.problem_stone_count, v.problem_dirty), (TsumegoMode::Frame, 2, true));
+    // From 死活围墙 the unsaved problem asks first.
+    let problem = asks(study_op(&mut h, TsumegoCommand::Exit { discard: None }));
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::Exit { discard: Some(problem) }),
+        CommandResult::Done
+    );
+
+    // From 局部研究 of an unsaved problem set up in the session, 返回原谱 asks nothing.
+    h.open_sgf("(;GM[1]SZ[19]KM[6.5])");
+    study_op(&mut h, TsumegoCommand::Enter);
+    study_op(
+        &mut h,
+        TsumegoCommand::ToggleProblemStone {
+            point: Point { x: 3, y: 3 },
+            color: Stone::Black,
+        },
+    );
+    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    assert!(!h.wb.tsumego_active());
+}
+
+#[test]
+fn a_discard_question_names_the_mode_it_is_asked_in_and_refusals_name_the_session() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]KM[6.5])");
+    study_op(&mut h, TsumegoCommand::Enter);
+    study_op(
+        &mut h,
+        TsumegoCommand::ToggleProblemStone {
+            point: Point { x: 3, y: 3 },
+            color: Stone::Black,
+        },
+    );
+    let gomoku = Command::Edit {
+        op: EditCommand::SetGameType {
+            game_type: GameType::Gomoku,
+        },
+    };
+    let question = |h: &mut Harness, command: Command| match h.dispatch(command) {
+        CommandResult::TsumegoNeedsDiscardConfirmation { mode, .. } => mode,
+        other => panic!("expected the discard question, got {other:?}"),
+    };
+    // In 死活围墙, where 仅导出原题面 is on the bar.
+    assert_eq!(question(&mut h, gomoku.clone()), TsumegoMode::Frame);
+    // In 局部研究 of the unsaved problem, where it is not: before another action and before a
+    // picture replaces the problem.
+    let to_study = TsumegoCommand::SwitchMode {
+        mode: TsumegoMode::LocalStudy,
+        discard: None,
+    };
+    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    assert_eq!(question(&mut h, gomoku), TsumegoMode::LocalStudy);
+    assert_eq!(question(&mut h, Command::Tsumego { op: TsumegoCommand::CheckImport }), TsumegoMode::LocalStudy);
+
+    // What the session refuses says 死活分析 is on, not 摆子模式.
+    let session = CommandResult::Refused {
+        message_key: "product.tsumegoActionUnavailable".into(),
+    };
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::TryPlay }), session);
+    assert_eq!(h.dispatch(Command::StartWholeGameAnalysis { visits: 500 }), session);
+    assert_eq!(
+        h.wb.start_whole_game_analysis(500).unwrap(),
+        Err("product.tsumegoActionUnavailable".to_string())
+    );
+    assert!(h.wb.tsumego_active());
+}
+
+#[test]
+fn a_study_begun_right_after_a_ko_capture_keeps_the_ko_for_the_board_and_the_engine() {
+    let mut h = Harness::new();
+    // Black's last move takes the ko at (1,1) from (2,1).
+    h.open_sgf("(;GM[1]SZ[19]KM[7.5]AB[ba][ab][bc]AW[ca][bb][db][cc];B[cb])");
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Last));
+    h.serve_gtp(fg);
+    assert!(matches!(
+        study_op(&mut h, TsumegoCommand::EnterLocalStudy),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    let cmds = h.serve_gtp(fg);
+    let capture = format!("play B {}", vertex(2, 1));
+    assert!(cmds.iter().any(|c| c.eq_ignore_ascii_case(&capture)), "the engine replays the capture: {cmds:?}");
+    let v = h.wb.view(false);
+    assert_eq!((v.position.stones[19 + 1], v.position.to_play), (None, Stone::White));
+    // White's immediate recapture is the ko; elsewhere White plays as usual.
+    let retake = h.wb.edit(EditCommand::Play {
+        point: Point { x: 1, y: 1 },
+        color: None,
+    });
+    assert!(!matches!(retake, Ok(CommandResult::Done)), "{retake:?}");
+    // The replayed capture is not part of the study: browsing back stops at its start.
+    let start = h.wb.cursor();
+    let start_stones = h.wb.view(false).position.stones;
+    h.wb.navigate(Navigation::Back(1));
+    h.wb.navigate(Navigation::First);
+    assert_eq!((h.wb.cursor(), h.wb.view(false).position.stones), (start, start_stones.clone()));
+    play(&mut h, 10, 10);
+    h.wb.navigate(Navigation::Back(5));
+    assert_eq!(h.wb.cursor(), start);
+    // Nor can the start be deleted or rewritten from under the study: not the replayed capture,
+    // not a stone of the position before it, from the start or from a trial move.
+    let stone_edit = |point: Point, change: StoneChange| Command::Edit {
+        op: EditCommand::EditStone { point, change },
+    };
+    let start_edits = || {
+        [
+            Command::Edit { op: EditCommand::DeleteMoveNoHint },
+            Command::Edit { op: EditCommand::DeleteMove { confirmed: None } },
+            stone_edit(Point { x: 2, y: 1 }, StoneChange::Delete),
+            stone_edit(Point { x: 2, y: 1 }, StoneChange::Switch),
+            stone_edit(Point { x: 1, y: 0 }, StoneChange::MoveTo { point: Point { x: 9, y: 9 } }),
+        ]
+    };
+    for command in start_edits() {
+        assert_eq!(h.dispatch(command.clone()), CommandResult::Unchanged, "{command:?}");
+    }
+    assert_eq!((h.wb.cursor(), h.wb.view(false).position.stones), (start, start_stones.clone()));
+    h.wb.navigate(Navigation::Forward(1));
+    let trial = h.wb.cursor();
+    for command in start_edits().into_iter().skip(2) {
+        assert_eq!(h.dispatch(command.clone()), CommandResult::Unchanged, "{command:?}");
+    }
+    h.wb.navigate(Navigation::First);
+    assert_eq!((h.wb.cursor(), h.wb.view(false).position.stones), (start, start_stones));
+    // The trial's own stone stays editable.
+    assert!(h.wb.goto_node(trial).unwrap());
+    assert_eq!(h.dispatch(stone_edit(Point { x: 10, y: 10 }, StoneChange::Delete)), CommandResult::Done);
+    assert_eq!(h.wb.cursor(), start);
+    // Switching the first trial stone's colour leaves White to play at the start, the ko intact.
+    play(&mut h, 10, 10);
+    assert_eq!(h.dispatch(stone_edit(Point { x: 10, y: 10 }, StoneChange::Switch)), CommandResult::Done);
+    h.wb.navigate(Navigation::First);
+    let v = h.wb.view(false);
+    assert_eq!((h.wb.cursor(), v.position.to_play), (start, Stone::White));
+    let retake = h.wb.edit(EditCommand::Play {
+        point: Point { x: 1, y: 1 },
+        color: None,
+    });
+    assert!(!matches!(retake, Ok(CommandResult::Done)), "{retake:?}");
+}
+
+#[test]
+fn a_balance_locks_even_the_game_komi_and_drops_a_wait_outlived_by_its_position_or_results() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    study_op(&mut h, TsumegoCommand::Enter);
+    h.serve_gtp(fg);
+    // An even position balances to the game komi itself: still a locked baseline.
+    h.feed(fg, &info_line("D10", 40, 0.5, 0.2));
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::BalanceKomi),
+        CommandResult::TsumegoKomiBalanced { komi: 7.5 }
+    );
+    let s = study_view(&mut h);
+    assert!(s.komi_locked && s.komi == 7.5, "{s:?}");
+    assert_eq!(study_op(&mut h, TsumegoCommand::ResetStudyKomi), CommandResult::Done);
+    assert!(!study_view(&mut h).komi_locked);
+
+    // A result the regions made stale is no lead for the restricted search: the balance waits.
+    h.feed(fg, &info_line("D10", 80, 0.9, 19.0));
+    study_op(
+        &mut h,
+        TsumegoCommand::AddStudyRegion {
+            from: Point { x: 2, y: 2 },
+            to: Point { x: 6, y: 6 },
+        },
+    );
+    h.serve_gtp(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::BalanceKomi), CommandResult::Done);
+    assert!(study_view(&mut h).balancing);
+    // The position changes before the lead arrives: the wait ends and nothing is locked.
+    play(&mut h, 10, 10);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("D10", 50, 0.7, 3.0));
+    let s = study_view(&mut h);
+    assert!(!s.balancing && !s.komi_locked && s.komi == 7.5, "{s:?}");
+}
+
+#[test]
+fn every_komi_entry_in_a_study_sets_its_komi_and_saves_no_results_made_for_it() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    study_op(&mut h, TsumegoCommand::Enter);
+    h.serve_gtp(fg);
+    // 编辑棋局信息's komi is the study's komi; the record keeps the game komi.
+    assert_eq!(
+        h.dispatch(Command::Edit {
+            op: EditCommand::SetGameInfo {
+                black: "Real".into(),
+                white: "Game".into(),
+                komi: Some(12.5),
+            }
+        }),
+        CommandResult::Done
+    );
+    let v = h.wb.view(false);
+    assert_eq!((v.komi, v.tsumego.unwrap().study.unwrap().komi_locked), (12.5, true));
+    assert_eq!(h.wb.document().record.info.komi, 7.5);
+
+    // Results made with that komi are not saved as the game komi's.
+    play(&mut h, 10, 10);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("D10", 70, 0.6, 2.0));
+    let path = h.dir.path().join("study.sgf");
+    let job = h.wb.begin_save(&path.to_string_lossy(), "test");
+    assert!(job.text.contains("KM[7.5]") && !job.text.contains("LZ["), "{}", job.text);
+    assert!(h.wb.complete_save(job.ticket, Ok(())));
+    // With the game komi again, the study's results are saved as usual.
+    study_op(&mut h, TsumegoCommand::ResetStudyKomi);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("D10", 70, 0.6, 2.0));
+    let job = h.wb.begin_save(&path.to_string_lossy(), "test");
+    assert!(job.text.contains("LZ["), "{}", job.text);
+    assert!(h.wb.complete_save(job.ticket, Ok(())));
+
+    // Kept on the main board, the record and the engine agree on the game komi.
+    study_op(&mut h, TsumegoCommand::SetStudyKomi { komi: 20.5 });
+    assert_eq!(study_op(&mut h, TsumegoCommand::KeepOnMainBoard), CommandResult::Done);
+    assert_eq!((h.wb.view(false).komi, h.wb.document().record.info.komi), (7.5, 7.5));
+}
+
+#[test]
+fn the_second_engines_results_at_a_study_komi_are_not_saved_after_the_layout_and_komi_change_back() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    study_op(&mut h, TsumegoCommand::Enter);
+    study_op(&mut h, TsumegoCommand::SetStudyKomi { komi: 12.5 });
+    play(&mut h, 10, 10);
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    h.feed(sec, &info_line("D10", 70, 0.6, 2.0));
+    assert_eq!(h.wb.view(false).secondary.unwrap().analysis.unwrap().visits, 70);
+    // Out of 双引擎模式 the second engine's results stay (and are saved); made at 12.5, they must
+    // not be saved under the game komi once it is back.
+    h.wb.apply_layout(LayoutId::BuiltIn(Format::Default)).unwrap();
+    study_op(&mut h, TsumegoCommand::ResetStudyKomi);
+    let job = h.wb.begin_save(&h.dir.path().join("study.sgf").to_string_lossy(), "test");
+    assert!(job.text.contains("KM[7.5]") && !job.text.contains("LZ2["), "{}", job.text);
+    assert!(!h.wb.record_text("test").contains("LZ2["));
+}
+
+#[test]
+fn a_discard_answered_before_the_problem_went_into_a_study_keeps_the_study() {
+    let mut h = Harness::new();
+    let toggle = |h: &mut Harness, x: u16| {
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::ToggleProblemStone { point: Point { x, y: 2 }, color: Stone::Black },
+        })
+    };
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    toggle(&mut h, 2);
+    // A question open in another window; meanwhile 原题面 changes and goes into 局部研究.
+    let asked = asks(h.dispatch(Command::Edit { op: EditCommand::NewBoard { confirmed: None } }));
+    toggle(&mut h, 3);
+    let to_study = TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard: None };
+    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    let again = asks(h.dispatch(exit_discarding(asked)));
+    assert_ne!(again, asked);
+    let v = h.wb.view(false);
+    let session = v.tsumego.unwrap();
+    assert!(session.study.is_some(), "the stale answer keeps the study");
+    assert_eq!(session.problem_stone_count, 2, "and the newer problem");
+    // The answer about the problem as it is now goes on; 返回原谱 from the study asks nothing.
+    assert_eq!(h.dispatch(exit_discarding(again)), CommandResult::Done);
+    assert!(!h.wb.tsumego_active());
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    toggle(&mut h, 2);
+    study_op(&mut h, TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard: None });
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+}
+
+#[test]
+fn a_study_back_from_a_discarded_picture_keeps_its_board_for_the_next_picture() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[9]KM[7.5])");
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    let to_study = |discard| Command::Tsumego {
+        op: TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard },
+    };
+    assert_eq!(h.dispatch(to_study(None)), CommandResult::Done);
+    // A tall picture takes a 12×12 board; it is discarded for the study again.
+    let mut tall = vec![0u8; 4 * 12];
+    tall[0] = 1;
+    let picture = CapturedProblem { direction: 1, width: 4, height: 12, stones: tall };
+    assert_eq!(capture_discarding(&mut h, picture), CommandResult::Done);
+    assert_eq!(h.wb.document().record.size, BoardSize { width: 12, height: 12 });
+    let tag = asks(h.dispatch(to_study(None)));
+    assert_eq!(h.dispatch(to_study(Some(tag))), CommandResult::Done);
+    let nine = BoardSize { width: 9, height: 9 };
+    assert_eq!(h.wb.document().record.size, nine);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
+    // The next picture goes by the study's board: its lower right corner is 9×9's.
+    let corner = CapturedProblem { direction: 4, width: 2, height: 2, stones: vec![0, 0, 0, 1] };
+    assert_eq!(capture_discarding(&mut h, corner), CommandResult::Done);
+    assert_eq!(h.wb.document().record.size, nine);
+    assert_eq!(h.wb.document().record.position(ROOT).at(Point { x: 8, y: 8 }), Some(Stone::Black));
+}
+
+#[test]
+fn rules_chosen_in_an_isolated_frame_stay_there_when_the_study_comes_back() {
+    // A record declaring its rules, and one declaring none (studied with the engine's rules).
+    let records = [(FULL_BOARD.to_string(), Some("chinese")), (FULL_BOARD.replace("RU[chinese]", ""), None)];
+    for (sgf, declared) in records {
+        let mut h = Harness::new();
+        h.open_sgf(&sgf);
+        let fg = h.start_primary();
+        assert!(h.wb.navigate(Navigation::Forward(2)));
+        h.serve_gtp(fg);
+        study_op(&mut h, TsumegoCommand::Enter);
+        let region = TsumegoCommand::AddStudyRegion { from: Point { x: 0, y: 0 }, to: Point { x: 5, y: 5 } };
+        study_op(&mut h, region);
+        h.serve_gtp(fg);
+        h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
+        let study_rules = h.world.rules(fg);
+        let to = |mode| TsumegoCommand::SwitchMode { mode, discard: None };
+        assert_eq!(study_op(&mut h, to(TsumegoMode::Frame)), CommandResult::Done);
+        assert!(matches!(
+            study_op(&mut h, TsumegoCommand::StartAnalysis),
+            CommandResult::TsumegoFrameApplied { .. }
+        ));
+        h.serve_gtp(fg);
+        assert!(matches!(
+            h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(),
+            CommandResult::RulesApplied { .. }
+        ));
+        h.serve_gtp(fg);
+        let frame_rules = h.world.rules(fg);
+        assert_ne!(frame_rules, study_rules, "{declared:?}");
+        assert_eq!(study_op(&mut h, to(TsumegoMode::LocalStudy)), CommandResult::Done);
+        let shown = h.wb.view(false).analysis.map(|a| a.visits);
+        let mut cmds = h.serve_gtp(fg);
+        cmds.extend(h.serve_gtp(fg));
+        assert!(cmds.iter().any(|c| c.starts_with("kata-analyze")), "{declared:?} {cmds:?}");
+        if declared.is_some() {
+            // Its declared rules go to the engine again before it searches, with its analysis
+            // made under them.
+            assert_eq!(shown, Some(77));
+            assert_eq!(h.world.rules(fg), study_rules, "{cmds:?}");
+            let rules_at = cmds.iter().position(|c| c.starts_with("kata-set-rules"));
+            let search_at = cmds.iter().position(|c| c.starts_with("kata-analyze"));
+            assert!(rules_at.is_some() && rules_at < search_at, "{cmds:?}");
+        } else {
+            // Declaring none, it keeps the rules chosen, as the engine does, and nothing analysed
+            // under the earlier ones is shown.
+            assert_eq!(shown, None);
+            assert_eq!(h.world.rules(fg), frame_rules, "{cmds:?}");
+            assert!(!h.wb.record_text("test").contains("C3"), "no stale result is saved");
+        }
+        assert_eq!(h.wb.document().record.info.rules.as_deref(), declared);
+        assert_eq!(h.wb.record_text("test").contains("RU["), declared.is_some());
+    }
+}
+
+#[test]
+fn a_study_of_the_record_back_from_a_picture_takes_the_records_board() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[9]KM[7.5]AB[cc][dc]AW[cd];B[ee])");
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    let origin = h.wb.document().id;
+    // A frame of the record's position, then a tall picture replaces it.
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
+    ));
+    let mut tall = vec![0u8; 4 * 12];
+    tall[0] = 1;
+    assert_eq!(
+        capture_discarding(&mut h, CapturedProblem { direction: 1, width: 4, height: 12, stones: tall.clone() }),
+        CommandResult::Done
+    );
+    let to_study = |discard| Command::Tsumego {
+        op: TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard },
+    };
+    // The picture is dropped for a study of the record's position, on the record's board.
+    let tag = asks(h.dispatch(to_study(None)));
+    assert_eq!(h.dispatch(to_study(Some(tag))), CommandResult::Done);
+    let nine = BoardSize { width: 9, height: 9 };
+    assert_eq!(h.wb.document().record.size, nine);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
+    // A second picture, dropped too, back to the kept study: still the record's board.
+    let picture = CapturedProblem { direction: 1, width: 4, height: 12, stones: tall };
+    assert_eq!(capture_discarding(&mut h, picture), CommandResult::Done);
+    let tag = asks(h.dispatch(to_study(None)));
+    assert_eq!(h.dispatch(to_study(Some(tag))), CommandResult::Done);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
+    let corner = CapturedProblem { direction: 4, width: 2, height: 2, stones: vec![0, 0, 0, 1] };
+    assert_eq!(capture_discarding(&mut h, corner), CommandResult::Done);
+    assert_eq!(h.wb.document().record.size, nine);
+    assert_eq!(h.wb.document().record.position(ROOT).at(Point { x: 8, y: 8 }), Some(Stone::Black));
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
+    assert_eq!(h.wb.document().id, origin);
+}
+
+#[test]
+fn balance_komi_ends_a_raw_network_display_to_search_for_its_lead() {
+    let mut h = Harness::new();
+    h.open_sgf(FULL_BOARD);
+    let fg = h.start_primary();
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    h.serve_gtp(fg);
+    assert!(h.wb.toggle_raw_net());
+    h.serve_gtp(fg);
+    study_op(&mut h, TsumegoCommand::Enter);
+    h.serve_gtp(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::BalanceKomi), CommandResult::Done);
+    assert!(h.wb.view(false).raw_net.is_none());
+    let cmds = h.serve_gtp(fg);
+    assert!(cmds.iter().any(|c| c.starts_with("kata-analyze")), "{cmds:?}");
+    h.feed(fg, &info_line("D10", 40, 0.97, 19.0));
+    let v = h.wb.view(false);
+    let study = v.tsumego.unwrap().study.unwrap();
+    assert_eq!((v.komi, study.komi_locked, study.balancing), (26.5, true, false));
+}
+
+#[test]
+fn undo_after_keeping_a_study_brings_back_the_record_without_the_studys_analysis() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.serve_gtp(fg);
+    // One setup stone on the empty record: its root is stamped once, like the study's below.
+    let setup = |enabled| Command::Edit { op: EditCommand::SetSetupMode { enabled, confirmed: None } };
+    assert_eq!(h.dispatch(setup(true)), CommandResult::Done);
+    h.dispatch(Command::Edit {
+        op: EditCommand::SetupStone { point: Point { x: 3, y: 3 }, stone: Some(Stone::Black) },
+    });
+    h.dispatch(setup(false));
+    h.serve_gtp(fg);
+    let origin_stones = h.wb.document().record.position(h.wb.cursor()).stones;
+    let corner = CapturedProblem { direction: 1, width: 3, height: 3, stones: vec![2, 2, 0, 0, 0, 0, 0, 0, 0] };
+    assert_eq!(capture_discarding(&mut h, corner), CommandResult::Done);
+    let to_study = TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy, discard: None };
+    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("Q10", 321, 0.55, 1.5));
+    assert_eq!(study_op(&mut h, TsumegoCommand::KeepOnMainBoard), CommandResult::Done);
+    assert_eq!(h.wb.view(false).analysis.unwrap().visits, 321, "the kept study keeps its analysis");
+    // Undo: the record from before, with nothing the study's engine said about another position.
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::UndoEdit }), CommandResult::Done);
+    assert_eq!(h.wb.document().record.position(h.wb.cursor()).stones, origin_stones);
+    assert!(h.wb.view(false).analysis.is_none_or(|a| a.visits != 321));
+    // A late result of the study's search does not land on it either.
+    h.feed(fg, &info_line("Q10", 500, 0.55, 1.5));
+    assert!(h.wb.view(false).analysis.is_none_or(|a| a.visits != 500));
+}
+
+#[test]
+fn saving_the_framed_record_leaves_the_original_problem_unsaved() {
+    let mut h = Harness::new();
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { .. }
+    ));
+    let stone = |x, color| TsumegoCommand::ToggleProblemStone { point: Point { x, y: 2 }, color };
+    study_op(&mut h, stone(2, Stone::Black));
+    study_op(&mut h, stone(3, Stone::White));
+    study_op(&mut h, TsumegoCommand::SetProblemToPlay { color: Stone::White });
+    assert!(matches!(
+        study_op(&mut h, TsumegoCommand::StartAnalysis),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    let path = h.dir.path().join("framed.sgf");
+    let save = |h: &mut Harness| {
+        let job = h.wb.begin_save(&path.to_string_lossy(), "test");
+        assert!(h.wb.complete_save(job.ticket, Ok(())));
+    };
+    // The framed record (wall included) is saved: 原题面 is not, and leaving still asks.
+    save(&mut h);
+    assert!(h.wb.view(false).tsumego.unwrap().problem_dirty);
+    asks(study_op(&mut h, TsumegoCommand::Exit { discard: None }));
+    // Saved in 编题态, the record is 原题面 itself: leaving asks nothing.
+    assert_eq!(study_op(&mut h, TsumegoCommand::SwitchToEditing), CommandResult::Done);
+    save(&mut h);
+    assert!(!h.wb.view(false).tsumego.unwrap().problem_dirty);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+}
+
+#[test]
+fn back_to_a_record_without_rules_lets_a_leela_second_engine_analyse_without_a_question() {
+    let mut h = Harness::new();
+    h.leela_secondary = true;
+    h.open_sgf("(;GM[1]SZ[19]KM[7.5]AB[cc][dc][ec]AW[cd][dd][ed];B[pp])");
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.serve_gtp(fg);
+    let before = h.serve_gtp(sec);
+    assert!(before.iter().any(|c| c.starts_with("lz-analyze")), "{before:?}");
+    assert!(h.wb.view(false).rules_prompt.is_none());
+    h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
+    assert_eq!(h.wb.view(false).analysis.map(|a| a.visits), Some(77));
+    let engine_rules = h.world.rules(fg);
+    // A frame of the corner, analysed under other rules; any question about them is answered.
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
+    ));
+    assert!(matches!(
+        study_op(&mut h, TsumegoCommand::StartAnalysis),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    assert!(matches!(
+        h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(),
+        CommandResult::RulesApplied { .. }
+    ));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    if let Some(prompt) = h.wb.view(false).rules_prompt {
+        assert!(h.wb.answer_rules_prompt(prompt.prompt, true));
+    }
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    let chosen = h.world.rules(fg);
+    assert_ne!(chosen, engine_rules);
+    // Back: the record declares no rules, so it keeps the ones chosen, as the engine does; what
+    // was analysed under the earlier ones is dropped, and both engines analyse, unasked.
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    assert_eq!(h.wb.view(false).analysis.map(|a| a.visits), None);
+    let mut fg_cmds = h.serve_gtp(fg);
+    let mut sec_cmds = h.serve_gtp(sec);
+    fg_cmds.extend(h.serve_gtp(fg));
+    sec_cmds.extend(h.serve_gtp(sec));
+    assert!(h.wb.view(false).rules_prompt.is_none(), "{fg_cmds:?} {sec_cmds:?}");
+    assert_eq!(h.world.rules(fg), chosen, "{fg_cmds:?}");
+    assert!(fg_cmds.iter().any(|c| c.starts_with("kata-analyze")), "{fg_cmds:?}");
+    assert!(sec_cmds.iter().any(|c| c.starts_with("lz-analyze")), "{sec_cmds:?}");
+    assert!(!h.wb.record_text("test").contains("RU["));
+    assert!(!h.wb.record_text("test").contains("C3"), "no stale result is saved");
+}
+
+/// Enters a frame of the corner, analyses it and changes KataGo's rules there, answering any
+/// question about them.
+fn frame_with_other_rules(h: &mut Harness, engines: &[InstanceId]) {
+    let fg = engines[0];
+    let before = h.world.rules(fg);
+    assert!(matches!(
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
+    ));
+    assert!(matches!(
+        study_op(h, TsumegoCommand::StartAnalysis),
+        CommandResult::TsumegoFrameApplied { .. }
+    ));
+    engines.iter().for_each(|&id| drop(h.serve_gtp(id)));
+    assert!(matches!(
+        h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(),
+        CommandResult::RulesApplied { .. }
+    ));
+    engines.iter().for_each(|&id| drop(h.serve_gtp(id)));
+    if let Some(prompt) = h.wb.view(false).rules_prompt {
+        assert!(h.wb.answer_rules_prompt(prompt.prompt, true));
+    }
+    engines.iter().for_each(|&id| drop(h.serve_gtp(id)));
+    assert_ne!(h.world.rules(fg), before);
+}
+
+#[test]
+fn back_to_a_record_analysed_with_the_engines_rules_drops_what_they_made_before_the_change() {
+    // The record declares rules a Leela second engine cannot use; the user goes on with the
+    // engines' rules.
+    let mut h = Harness::new();
+    h.leela_secondary = true;
+    h.open_sgf("(;GM[1]SZ[19]KM[7.5]RU[chinese]AB[cc][dc][ec]AW[cd][dd][ed];B[pp])");
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    let prompt = h.wb.view(false).rules_prompt.expect("Leela cannot use the record's rules");
+    assert!(h.wb.answer_rules_prompt(prompt.prompt, true));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
+    assert_eq!(h.wb.view(false).analysis.map(|a| a.visits), Some(77));
+    frame_with_other_rules(&mut h, &[fg, sec]);
+    let chosen = h.world.rules(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    // Still with the engines' rules, now the ones chosen: nothing made under the earlier ones.
+    assert_eq!(h.wb.view(false).analysis.map(|a| a.visits), None);
+    let mut fg_cmds = h.serve_gtp(fg);
+    fg_cmds.extend(h.serve_gtp(fg));
+    h.serve_gtp(sec);
+    assert!(h.wb.view(false).rules_prompt.is_none(), "{fg_cmds:?}");
+    assert_eq!(h.world.rules(fg), chosen, "{fg_cmds:?}");
+    assert!(fg_cmds.iter().any(|c| c.starts_with("kata-analyze")), "{fg_cmds:?}");
+    assert!(!h.wb.record_text("test").contains("C3"), "no stale result is saved");
+}
+
+#[test]
+fn back_to_a_record_without_rules_out_of_double_engine_mode_drops_the_second_engines_results() {
+    let mut h = Harness::new();
+    h.open_sgf("(;GM[1]SZ[19]KM[7.5]AB[cc][dc][ec]AW[cd][dd][ed];B[pp])");
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    h.feed(sec, &info_line("D10", 70, 0.6, 2.0));
+    assert_eq!(h.wb.view(false).secondary.unwrap().analysis.unwrap().visits, 70);
+    frame_with_other_rules(&mut h, &[fg, sec]);
+    // Out of 双引擎模式 the second engine's results are kept and saved, so they must go too.
+    h.wb.apply_layout(LayoutId::BuiltIn(Format::Default)).unwrap();
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit { discard: None }), CommandResult::Done);
+    assert!(!h.wb.record_text("test").contains("LZ2["), "{}", h.wb.record_text("test"));
+    h.wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
+    assert!(h.wb.view(false).secondary.and_then(|s| s.analysis).is_none());
+}

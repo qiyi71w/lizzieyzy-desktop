@@ -119,6 +119,62 @@ Additions that are not part of the newer release's changes:
   setup's own preview and confirmation keep. A failure with a reason of its own shows that
   reason alone, the technical detail going to the log. See
   [engine resources](engines.md#engine-resources-and-performance).
+- **Starting position setup** (起始局面设置) can be entered while the foreground engine (and the
+  secondary engine in **Double engine mode** (双引擎模式)) is running: analysis pauses without
+  closing the running engines or reloading weights, setup edits invalidate stale in-flight
+  analysis output, and leaving setup mode syncs the edited position and restores the prior pause
+  state. LizzieYzy Next (Java) refuses entering setup mode while a foreground engine runs (Java
+  `LizzieFrame.toggleSetupMode`). Starting or switching an engine, or restarting the foreground
+  engine, during setup mode, the root-only and conversion checks, and mutual exclusion with games,
+  engine games, **AI Coach** and **Whole-game deep analysis** (整盘精析) remain as before. See
+  [Editing](records.md#editing) and [ADR 0013](adr/0013-tsumego-session-and-local-study.md).
+- **Tsumego frame** (死活题) uses a modern, symmetric frame algorithm instead of reproducing Java's
+  `Tsumego` defects: **Auto detect** (自动检测) determines the outer surrounding attacker from
+  open-side contour and enclosure geometry rather than stone count (Java's per-colour bounding boxes
+  always tied and fell back to whichever side had more stones); empty boards, positions reaching
+  all four edges, and invalid **Wall Distance** (墙面间距) values (`< 1`, non-integers, or above
+  `max(width, height) - 3`) leave the record unchanged with an explicit explanation instead of
+  framing an empty board, silently ignoring the request, or falling back to an older saved value;
+  all four wall directions and non-square boards share one canonical orientation (fixing Java's
+  reversed defender stones on right-side frames and height-for-width miscalculations on top/bottom
+  non-square frames); **Add Ko Threat** (添加劫材) scans all four corners in both orientations plus
+  safe edge slots without touching the problem or outer wall safety distance and never reports
+  missing room for a placed threat; and frame komi is balanced to a half-integer from the exact
+  outside area difference (kept within ±150). See
+  [Tsumego frame](play-and-training.md#tsumego-frame).
+- **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) session with a bar under the
+  workbench instead of Java's centred **Tsumego frame** dialog over the board, whose **Confirm**
+  replaced the open record. The problem is edited on the board (left click Black, right click
+  White) with a translucent preview of the frame, Enter analyses it, and **Back to game record**
+  (返回原谱) restores the record set aside with its engine results; leaving with an unsaved
+  original problem asks first. Shift+E on stones that reach all four edges starts a **Local study**
+  (局部研究) of the real position instead of doing nothing: the engine's search is confined to
+  dragged areas, with a move depth and a locked **Balance komi** (平衡贴目) that the record never
+  keeps. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session for
+  checking instead of opening the frame dialog. See
+  [Tsumego frame](play-and-training.md#tsumego-frame) and
+  [Local study](play-and-training.md#local-study).
+- **Capture Tsumego** reads stones against the board's own colour measured in the marked grid,
+  with a **Sensitivity** (灵敏度) setting, instead of Java's fixed thresholds over a square box:
+  dark boards and themes, paper scans, numbered or marked stones and JPEG noise read correctly,
+  and a problem taller than it is wide keeps its bottom rows. **Settings** (参数设置) checks each
+  value against the range its label gives and stays open on a wrong one (Java saved nothing and
+  closed), and offers **Restore defaults** (恢复默认). **Open tsumego picture** (打开图片) and
+  **Paste tsumego picture** (粘贴图片识图), with Ctrl+V / Cmd+V in **Edit** (编题), read a problem from a
+  picture file or the clipboard, which Java could not; the grid is found in the picture or marked
+  with three clicks, then adjusted with corner handles and a magnifier. See
+  [problem pictures](play-and-training.md#tsumego-pictures).
+- **Capture Tsumego** (Shift+T) freezes every display, each in a window of its own (on Wayland,
+  where only the desktop portal may take the screen, one picture of the whole desktop in one
+  window), and the problem is marked on whichever display shows it, with the same alignment as a
+  picture file and right-click a step back; Java covered the primary screen only, re-captured it
+  while the pointer moved, and a mistaken click meant starting again. **Hide the main window
+  before capturing** (抓取前隐藏主窗口) chooses whether the main window hides first (by default only
+  with one display, and always on Wayland, where the desktop is one picture), and a hidden window
+  is waited for only until it has gone, two seconds at most (on Wayland, which does not tell, 0.3
+  seconds); Java always minimised it and waited a fixed 600 ms. Escape
+  after Shift+T ends the capture without opening the instructions window again. See [Capture
+  Tsumego](play-and-training.md#life-and-death-problems).
 
 Text that Java showed in Chinese whatever the interface language follows the interface language
 here: the Yike follow statuses in the Yike web window's title, including the sync-stopped status;
@@ -246,6 +302,12 @@ also differs from Java's.
   words for it. English `Switch to On-demand 1x in advanced settings, or check the Zhizi plan.`
   reads `Switch Connection mode to On-demand 1x, or check the Zhizi plan.`; simplified Chinese
   `请在高级设置中切换到“按量 1x”` reads `请在“连接方式”中切换到“按量 1x”`.
+- The **Capture Tsumego** **Settings** (参数设置) labels for the black and white shares
+  (`CaptureTsumeGoSettings.lblBlackPercent`, `lblWhitePercent`) in simplified and traditional
+  Chinese gave `(0-100)`, while the values are checked from 1; they read `(1-100)`, as the
+  English, Japanese, Korean and Thai labels already do. The Korean labels called both minimum
+  shares a maximum (`최대 비율`) and read `최소 비율`; the Thai black label said the share of black
+  people (`ของคนดำ`) and reads `เปอร์เซ็นต์ต่ำสุดสีดำ`, as the white one does.
 - The **Contribute** (跑谱贡献) settings' simultaneous-games tip is two strings that the window
   joins on systems other than Windows (`ContributeSettings.gamesTip` and `gamesTip2`), and the
   English and Thai sentences ran together. English

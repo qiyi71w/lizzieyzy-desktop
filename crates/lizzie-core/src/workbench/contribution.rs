@@ -1540,6 +1540,8 @@ impl Workbench {
             revision: 0,
             path: path.to_string_lossy().into_owned(),
             export: None,
+            tsumego_problem_export: false,
+            tsumego_problem_revision: None,
         });
         self.contribution
             .saves
@@ -1734,6 +1736,7 @@ impl Workbench {
             | Command::Game { .. }
             | Command::Match { .. }
             | Command::HumanSl { .. }
+            | Command::Tsumego { .. }
             | Command::SwitchEngine { .. }
             | Command::RetryEngine { .. }
             | Command::RestartEngine
