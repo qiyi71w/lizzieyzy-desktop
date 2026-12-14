@@ -89,6 +89,9 @@ pub(super) struct ResourceFlow {
     remote_load: Option<u64>,
     /// The accelerators 下载源 offers ([`r::builtin_download_sites`], or an acceptance build's).
     sites: Vec<r::DownloadSite>,
+    /// The project's website mirror and the parts of it approved ([`r::ProjectMirror::builtin`],
+    /// or an acceptance build's).
+    mirror: r::ProjectMirror,
     /// Independent manual download speed test run (高级选项), never sharing `active` download state.
     speed_test_active: Option<ActiveSpeedTest>,
     /// Short-lived preferred download route cache and per-source Automatic cooldown tracker.
@@ -140,6 +143,7 @@ impl ResourceFlow {
             official_sent: None,
             remote_load: None,
             sites: r::builtin_download_sites(),
+            mirror: r::ProjectMirror::builtin(),
             speed_test_active: None,
             route_memory: r::RouteMemory::new(r::NetworkEnvironment::from_settings(network)),
             route_clock: Arc::new(r::MonotonicClock::new()),
@@ -192,6 +196,8 @@ pub struct ResourceJob {
     pub download: DownloadSettings,
     /// Captured admitted accelerator sites when the task started.
     pub download_sites: Vec<r::DownloadSite>,
+    /// The website mirror as it was when the task started: HumanSL's second official address.
+    pub mirror: r::ProjectMirror,
     /// Snapshot of route cache & cooldowns when the task started.
     pub route_memory: r::RouteMemory,
     /// Environment epoch when the task started (prevents stale backfill after network/proxy changes).
@@ -354,6 +360,14 @@ impl Workbench {
     pub fn set_download_sites(&mut self, sites: Vec<r::DownloadSite>) {
         self.resources.sites = sites;
         self.resources.revision += 1;
+    }
+    pub(super) fn project_mirror(&self) -> &r::ProjectMirror {
+        &self.resources.mirror
+    }
+    /// The website mirror in place of [`r::ProjectMirror::builtin`] (an acceptance build's local
+    /// stand-in, with the parts it approves). Each root ends in `/`.
+    pub fn set_project_mirror(&mut self, mirror: r::ProjectMirror) {
+        self.resources.mirror = mirror;
     }
     /// 下载源 as 网络设置 or 检查更新 saves it. `expected` is the setting the sender showed: when it
     /// is no longer the saved one (the other place saved since) nothing is saved, with
@@ -759,6 +773,7 @@ impl Workbench {
             route: self.download_route(),
             download: self.config.download.clone(),
             download_sites: self.resources.sites.clone(),
+            mirror: self.resources.mirror.clone(),
             route_memory: self.resources.route_memory.clone(),
             route_epoch,
             network_env,
@@ -1931,9 +1946,12 @@ fn run_job(
                 ResourceItem::HumanSlModel => {
                     let m = job.catalog.model(HUMAN_SL_MODEL)?;
                     let directory = job.store.human_sl_models_dir();
+                    // HumanSL is not on GitHub: no accelerator, and whatever 下载源 says, its KataGo
+                    // address and, once approved, the website mirror's copy of the same file.
+                    let mirrors: Vec<String> = job.mirror.human_sl_model(&m.file_name).into_iter().collect();
                     let plan = r::DownloadPlan::build(
                         &job.catalog.model_url(m),
-                        &[],
+                        &mirrors,
                         &job.download,
                         &job.download_sites,
                     );

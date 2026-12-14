@@ -1168,6 +1168,7 @@ fn all_consumers_select_sources_and_enforce_mode_limits_and_project_progress() {
             channel: UpdateChannel::Stable,
             route: r::DownloadRoute::Official,
             fallback: Vec::new(),
+            mirror: None,
             accepted: AcceptedReleases::default(),
         },
         &pubkey_b64,

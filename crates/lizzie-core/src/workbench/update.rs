@@ -23,8 +23,8 @@ use crate::api::{
     UpdateOfferView, UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
 };
 use crate::resources::{
-    DownloadPlan, DownloadProgress, DownloadSourceInfo, DownloadSpec, DownloadSwitchNotice, NetworkEnvironment,
-    RouteObservation, RoutePlanHints,
+    DownloadPlan, DownloadProgress, DownloadRoute, DownloadSourceInfo, DownloadSpec, DownloadSwitchNotice,
+    NetworkEnvironment, RouteObservation, RoutePlanHints,
 };
 use crate::update::{
     AcceptedReleases, CheckOutcome, CheckResult, Discovery, FailureKind, InstallForm, InstalledApp, ManifestCheck, Offer,
@@ -52,8 +52,9 @@ pub struct UpdateDownloadJob {
     /// The update staging folder of this release; other releases' folders beside it are stale.
     pub dir: PathBuf,
     /// The package's addresses ordered by 下载源 when this transfer started: the manifest's
-    /// address and its `mirrors` along [`crate::resources::DownloadRoute`]; its size, and no digest
-    /// (the signature stands for it).
+    /// address and its `mirrors` (with the website mirror's copy of a 正式 package once approved)
+    /// along [`crate::resources::DownloadRoute`]; its size, and no digest (the signature stands
+    /// for it).
     pub spec: DownloadSpec,
     /// Structured adaptive candidate plan captured when this transfer started.
     pub plan: DownloadPlan,
@@ -373,6 +374,9 @@ impl Workbench {
         }
         let route = self.download_route();
         let fallback = self.manifest_fallback();
+        // The website mirror is an official address of 正式 under 自动 alone: 仅 GitHub, a chosen
+        // accelerator and a custom address read the GitHub pointers only.
+        let mirror = (route == DownloadRoute::Official).then(|| self.project_mirror().stable_manifest()).flatten();
         let accepted = self.accepted_releases();
         let id = self.update.next_id();
         let u = &mut self.update;
@@ -392,7 +396,7 @@ impl Workbench {
         };
         u.active_check = Some(id);
         u.checking = true;
-        let check = ManifestCheck { installed: u.installed.clone(), channel, route, fallback, accepted };
+        let check = ManifestCheck { installed: u.installed.clone(), channel, route, fallback, mirror, accepted };
         UpdateStep::task(Some(UpdateTask::Check(UpdateCheckJob { id, check })))
     }
 
@@ -503,12 +507,19 @@ impl Workbench {
     fn launch_update_download(&mut self) -> UpdateStep {
         let download_settings = self.config.download.clone();
         let download_sites = self.download_sites();
+        let mirror = self.project_mirror().clone();
         let id = self.update.next_id();
         let u = &mut self.update;
         let Some(offer) = u.offer().cloned() else {
             return UpdateStep::default();
         };
-        let plan = DownloadPlan::build(&offer.asset.url, &offer.asset.mirrors, &download_settings, &download_sites);
+        // A 正式 release's package is also on the website mirror once that is approved; the plan
+        // keeps such an address under 自动 alone.
+        let mut mirrors = offer.asset.mirrors.clone();
+        if !offer.release.prerelease {
+            mirrors.extend(mirror.release_package(&offer.release.version, &offer.asset.url));
+        }
+        let plan = DownloadPlan::build(&offer.asset.url, &mirrors, &download_settings, &download_sites);
         let cancel = Arc::new(AtomicBool::new(false));
         u.active_download = Some(ActiveDownload {
             id,

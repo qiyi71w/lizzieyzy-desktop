@@ -18,7 +18,8 @@ use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::resources::{
     builtin_download_sites, github_accelerator, redirect_allowed, speed_test_candidates, Catalog, DownloadPlan,
-    DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult, RouteKey, RouteObservation,
+    DownloadRoute, DownloadSite, Fetch, FetchResponse, ProjectMirror, ResourceError, ResourceResult, RouteKey,
+    RouteObservation,
 };
 use lizzie_core::settings::{DownloadSettings, DownloadSource, Storage};
 use lizzie_core::update::{
@@ -172,7 +173,7 @@ const WAIT: Duration = Duration::from_secs(5);
 /// A check of `app` on `channel` along `route`, nothing accepted before and no third-party
 /// accelerator to fall back on.
 fn check(app: &InstalledApp, channel: UpdateChannel, route: DownloadRoute) -> ManifestCheck {
-    ManifestCheck { installed: app.clone(), channel, route, fallback: Vec::new(), accepted: AcceptedReleases::default() }
+    ManifestCheck { installed: app.clone(), channel, route, fallback: Vec::new(), mirror: None, accepted: AcceptedReleases::default() }
 }
 
 /// `check` read through `fetch`, and judged against the releases it accepted when it started.
@@ -1975,4 +1976,177 @@ fn admitted_builtin_site_integrates_with_auto_explicit_speed_test_and_signed_upd
     assert_eq!(job.check.route, DownloadRoute::Github);
     assert!(job.check.fallback.is_empty());
     wb.complete_update_check(job.id, Discovery::failed(FailureKind::Fetch, Vec::new()));
+}
+
+// ------------------------------------------------------------------ the website mirror
+
+const MIRROR_ROOT: &str = "https://r2.test/";
+const MIRROR_MANIFEST: &str = "https://r2.test/tauri/channels/stable/lizzieyzy-tauri-update.json";
+
+/// The website mirror with its releases approved, at a local stand-in.
+fn approved_mirror() -> ProjectMirror {
+    ProjectMirror { root: MIRROR_ROOT.into(), releases: true, human_sl: false }
+}
+
+/// The mirror's copy of the 正式 manifest is one more official source of that channel: the
+/// highest release sequence decides whichever source gave it, so an older copy there never hides
+/// GitHub's newer release; a timely copy keeps the accelerators away and can confirm the latest
+/// version; and a 测试 check reads it for its 正式 channel only.
+#[test]
+fn the_website_mirror_is_one_more_official_source_of_the_stable_channel() {
+    let app = installed(InstallForm::AppImage);
+    let acc = |url: &str| format!("https://acc.test/gh/{url}");
+    let auto = |channel| ManifestCheck {
+        fallback: vec!["https://acc.test/gh/".into()],
+        mirror: Some(MIRROR_MANIFEST.into()),
+        ..check(&app, channel, DownloadRoute::Official)
+    };
+    let read = |check: &ManifestCheck, fetch: &Recorded| {
+        update::discover(check, pubkey(), Duration::from_secs(1), fetch).settle(&check.accepted).0
+    };
+    // Older at the mirror, newer on GitHub; then the other way round.
+    for (mirror, github) in [(("0.2.0", 42), ("0.3.0", 43)), (("0.3.0", 43), ("0.2.0", 42))] {
+        let site = Site::default()
+            .with(MIRROR_MANIFEST, manifest_at(mirror.0, false, mirror.1))
+            .with(b().stable, manifest_at(github.0, false, github.1));
+        let result = read(&auto(STABLE), &Recorded::new(&site));
+        let CheckOutcome::Offer(offer) = &result.outcome else { panic!("{result:?}") };
+        assert_eq!((offer.release.version.to_string(), offer.release.sequence), ("0.3.0".into(), 43));
+        let mirror_read = result.reads.iter().find(|r| r.url == MIRROR_MANIFEST).expect("the mirror is read");
+        assert_eq!((mirror_read.source, mirror_read.pointer), (update::MIRROR_SOURCE, STABLE_POINTER));
+    }
+    // GitHub cannot be reached: the mirror answers in time, so no accelerator is asked, and its
+    // current manifest says this is the latest version.
+    let site = Site::default()
+        .with(MIRROR_MANIFEST, manifest("0.1.0", false))
+        .with(&acc(a().stable), manifest("0.2.0", false));
+    let fetch = Recorded::new(&site);
+    assert_eq!(read(&auto(STABLE), &fetch).outcome, CheckOutcome::NoUpdate);
+    let asked = fetch.asked();
+    assert!(asked.iter().all(|url| !url.starts_with("https://acc.test/")), "{asked:?}");
+    // 测试 reads the mirror once, for 正式; a test release served there is refused.
+    let site = Site::default()
+        .with(MIRROR_MANIFEST, manifest_at("0.3.0-beta.1", true, 7))
+        .with(a().stable, manifest_at("0.2.0", false, 42))
+        .with(a().beta, manifest_at("0.2.0-beta.1", true, 6));
+    let fetch = Recorded::new(&site);
+    let result = read(&auto(BETA), &fetch);
+    assert_eq!(offered_version(&result).as_deref(), Some("0.2.0"));
+    let asked = fetch.asked();
+    assert_eq!(asked.iter().filter(|url| url.starts_with(MIRROR_ROOT)).collect::<Vec<_>>(), [MIRROR_MANIFEST], "{asked:?}");
+    let mirror_read = result.reads.iter().find(|r| r.url == MIRROR_MANIFEST).unwrap();
+    assert!(mirror_read.result.as_ref().is_err_and(|why| why.contains("a test release")), "{mirror_read:?}");
+}
+
+/// Only 自动 reads the mirror, and only once its releases are approved: until then, and under 仅
+/// GitHub, a chosen site or a custom address, a check names no mirror address, for 正式 or 测试.
+#[test]
+fn a_check_reads_the_website_mirror_under_automatic_once_approved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    let mirror_of = |wb: &mut Workbench| {
+        let step = wb.update(UpdateCommand::Check).unwrap();
+        let Some(UpdateTask::Check(job)) = step.task else { panic!("expected a check") };
+        wb.complete_update_check(job.id, Discovery::failed(FailureKind::Fetch, Vec::new()));
+        job.check.mirror
+    };
+    assert_eq!(mirror_of(&mut wb), None, "not approved in this version");
+    wb.set_project_mirror(ProjectMirror { human_sl: true, releases: false, ..approved_mirror() });
+    assert_eq!(mirror_of(&mut wb), None, "HumanSL's approval is not the releases'");
+    wb.set_project_mirror(approved_mirror());
+    assert_eq!(mirror_of(&mut wb).as_deref(), Some(MIRROR_MANIFEST));
+    wb.update(UpdateCommand::Settings { settings: UpdateSettings { channel: BETA, ..UpdateSettings::default() } }).unwrap();
+    assert_eq!(mirror_of(&mut wb).as_deref(), Some(MIRROR_MANIFEST), "测试 reads the 正式 copy too");
+    wb.set_download_sites(vec![DownloadSite { id: "fast".into(), name: "Fast".into(), prefix: "https://fast.test/gh/".into() }]);
+    for (source, prefix) in [
+        (DownloadSource::GithubOnly, ""),
+        (DownloadSource::Site { id: "fast".into() }, ""),
+        (DownloadSource::Custom, "https://acc.test/"),
+    ] {
+        assert_eq!(choose(&mut wb, source.clone(), prefix), Saved::Done);
+        assert_eq!(mirror_of(&mut wb), None, "{source:?}");
+    }
+}
+
+/// A signed 正式 manifest whose package for this installation is on its GitHub release.
+fn dated_release(version: &str, prerelease: bool, sequence: u64) -> (String, String) {
+    let tag = format!("tauri-{}", lizzie_core::version::display_version(&semver::Version::parse(version).unwrap()));
+    let github = format!("https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/{tag}/LizzieYzy.Next_{version}_amd64.AppImage");
+    let manifest = json!({
+        "version": version,
+        "prerelease": prerelease,
+        "sequence": sequence,
+        "platforms": {"linux-x86_64-appimage": {"url": github, "signature": TEST_PACKAGE_SIGNATURE.as_str(), "size": 1234}},
+    });
+    (github, signed(&manifest))
+}
+
+/// Under 自动 an approved mirror adds its copy of a 正式 package (same release tag and file name)
+/// as a second official address; 仅 GitHub, a chosen site and a custom address never reach it, and
+/// a test release's package or an unapproved mirror adds nothing.
+#[test]
+fn a_stable_package_also_comes_from_the_website_mirror_under_automatic() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    wb.set_download_sites(Vec::new());
+    let (github, signed) = dated_release("2612.20.1", false, 42);
+    let r2 = "https://r2.test/tauri/releases/tauri-next-2026-12-20.1/LizzieYzy.Next_2612.20.1_amd64.AppImage";
+    let site = Site::default().with(a().stable, signed);
+    let urls_of = |wb: &mut Workbench| {
+        let step = wb.update(UpdateCommand::Check).unwrap();
+        answer(wb, step, &site);
+        let offer = offer_id(wb);
+        let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
+        wb.update(UpdateCommand::Cancel).unwrap();
+        wb.complete_update_download(job.id, Err(None));
+        job.spec.urls
+    };
+    assert_eq!(urls_of(&mut wb), [github.as_str()], "not approved in this version");
+    wb.set_project_mirror(approved_mirror());
+    assert_eq!(urls_of(&mut wb), [github.as_str(), r2]);
+    wb.set_download_sites(vec![DownloadSite { id: "fast".into(), name: "Fast".into(), prefix: "https://fast.test/gh/".into() }]);
+    for (source, prefix, expected) in [
+        (DownloadSource::GithubOnly, "", vec![github.clone()]),
+        (DownloadSource::Site { id: "fast".into() }, "", vec![format!("https://fast.test/gh/{github}"), github.clone()]),
+        (DownloadSource::Custom, "https://acc.test/", vec![format!("https://acc.test/{github}"), github.clone()]),
+    ] {
+        assert_eq!(choose(&mut wb, source.clone(), prefix), Saved::Done);
+        assert_eq!(urls_of(&mut wb), expected, "{source:?}");
+    }
+
+    // A test release's package stays on GitHub (and the accelerators).
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), Some(UpdateSettings { channel: BETA, ..UpdateSettings::default() }));
+    wb.set_download_sites(Vec::new());
+    wb.set_project_mirror(approved_mirror());
+    let (github, signed) = dated_release("2612.21.1", true, 5);
+    let site = Site::default().with(a().beta, signed);
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    answer(&mut wb, step, &site);
+    let offer = offer_id(&mut wb);
+    assert_eq!(download(wb.update(UpdateCommand::Update { offer }).unwrap()).spec.urls, [github]);
+}
+
+/// The mirror keeps a release's files under its release tag, so only a package of a dated release
+/// on a GitHub release has a copy there.
+#[test]
+fn only_a_dated_release_package_on_github_has_a_website_mirror_copy() {
+    let mirror = approved_mirror();
+    let version = |v: &str| semver::Version::parse(v).unwrap();
+    let on_github = "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next-2026-12-20.1/LizzieYzy%20Next_2612.20.1_x64-setup.exe";
+    assert_eq!(
+        mirror.release_package(&version("2612.20.1"), on_github).as_deref(),
+        Some("https://r2.test/tauri/releases/tauri-next-2026-12-20.1/LizzieYzy%20Next_2612.20.1_x64-setup.exe")
+    );
+    for (v, url) in [
+        ("0.2.0", on_github),
+        ("2612.20.1-beta.1", on_github),
+        ("2612.20.1", "https://example.test/LizzieYzy.Next_2612.20.1_x64-setup.exe"),
+        ("2612.20.1", "https://github.com/qiyi71w/lizzieyzy-desktop/archive/tauri-next-2026-12-20.1.zip"),
+    ] {
+        assert_eq!(mirror.release_package(&version(v), url), None, "{v} {url}");
+    }
+    assert_eq!(ProjectMirror::builtin().release_package(&version("2612.20.1"), on_github), None);
+    assert_eq!(ProjectMirror::builtin().stable_manifest(), None);
+    assert_eq!(ProjectMirror::builtin().human_sl_model("b18c384nbt-humanv0.bin.gz"), None);
 }
