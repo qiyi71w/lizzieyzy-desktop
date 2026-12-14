@@ -352,7 +352,7 @@ fn own_toolbar_items_lead_to_custom_items() {
         ("menu.showKomi", "Menu.topToolBar", "GameInfoDialog.komi"),
         ("menu.showOnlineKifuButton", "Menu.topToolBar", "OnlineKifu.title"),
         ("menu.showStrengthButton", "Menu.topToolBar", "Menu.playerStrengthEstimateButton"),
-        ("menu.showAutoSetupButton", "Menu.topToolBar", "Menu.autoSetupButton"),
+        ("menu.showAutoSetupButton", "Menu.topToolBar", "Menu.engineSettingsButton"),
         ("menu.customToolbar.remoteCompute", "Menu.bottomToolBar", "Menu.remoteCompute"),
         ("menu.customToolbar.downloadWeight", "Menu.bottomToolBar", "BottomToolbar.downloadWeight"),
     ] {
@@ -366,8 +366,21 @@ fn own_toolbar_items_lead_to_custom_items() {
         }
     }
     // The windows and actions those controls open keep the first place for their own names.
-    for (query, language, id) in [("远程算力", Language::ZhCn, "engine.remote"), ("AI 陪练", Language::ZhCn, "game.ai-coach")] {
+    for (query, language, id) in [
+        ("远程算力", Language::ZhCn, "engine.remote"),
+        ("AI 陪练", Language::ZhCn, "game.ai-coach"),
+        ("引擎设置", Language::ZhCn, "engine.configuration"),
+        ("引擎設定", Language::ZhTw, "engine.configuration"),
+        ("Engine settings", Language::EnUs, "engine.configuration"),
+        ("エンジン設定", Language::JaJp, "engine.configuration"),
+        ("엔진 설정", Language::KoKr, "engine.configuration"),
+        ("การตั้งค่าเอนจิน", Language::ThTh, "engine.configuration"),
+    ] {
         assert_eq!(function_search::search(query, language)[0].id, id, "{query}");
+    }
+    // The old button name still finds the toolbar switch.
+    for (query, language) in [("一键设置按钮", Language::ZhCn), ("Setup button", Language::EnUs)] {
+        assert!(function_search::search(query, language).iter().any(|m| m.id == "menu.showAutoSetupButton"), "{query}");
     }
 }
 

@@ -848,7 +848,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - Engine resources (the **Engine settings** window, non-modal, with the pages **Overview** (总览),
   **Engine list** | **Engine packages**, **Weights** (权重管理), **NVIDIA GPU speed**,
   **Performance optimization** (性能优化) | **Remote Compute**: the toolbar
-  **Setup** (一键设置) button and the **AI is not ready - click to repair** (AI 未就绪 · 点击修复)
+  **Engine settings** button and the **AI is not ready - click to repair** (AI 未就绪 · 点击修复)
   banner shown while no engine has a command open it at **Overview**, the engine menu's **Engine
   settings** (`Alt+X`) at **Engine list**, the bottom bar **Update weights** (更新官方权重) button at
   the weights page and its **Remote Compute** button at **Remote Compute**; function search
