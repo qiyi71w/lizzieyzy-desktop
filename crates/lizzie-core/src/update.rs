@@ -629,14 +629,30 @@ fn read_all(
     key: &ManifestKey,
     floor: [u64; 2],
 ) -> Vec<Vec<Attempt>> {
+    read_all_with(chains, official, official_wait, floor, |chain, ch_floor| read_chain(fetch, key, chain, ch_floor), || {})
+}
+
+fn read_all_with<F, P>(
+    chains: &[Chain],
+    official: usize,
+    official_wait: Duration,
+    floor: [u64; 2],
+    read_one: F,
+    mut before_check: P,
+) -> Vec<Vec<Attempt>>
+where
+    F: Fn(&Chain, u64) -> Vec<Attempt> + Sync,
+    P: FnMut(),
+{
     let mut done: Vec<Vec<Attempt>> = chains.iter().map(|_| Vec::new()).collect();
     let deadline = Instant::now() + official_wait;
     std::thread::scope(|scope| {
         let (tx, rx) = mpsc::channel();
         let start = |i: usize| {
             let (tx, chain) = (tx.clone(), &chains[i]);
+            let read_one = &read_one;
             scope.spawn(move || {
-                let _ = tx.send((i, read_chain(fetch, key, chain, floor[chain.test as usize])));
+                let _ = tx.send((i, read_one(chain, floor[chain.test as usize])));
             });
         };
         (0..official).for_each(start);
@@ -649,6 +665,16 @@ fn read_all(
         let mut waiting: [Vec<usize>; 2] = Default::default();
         (official..chains.len()).for_each(|i| waiting[chains[i].test as usize].push(i));
         loop {
+            before_check();
+            while let Ok((i, attempts)) = rx.try_recv() {
+                running -= 1;
+                if i < official {
+                    let c = chains[i].test as usize;
+                    left[c] -= 1;
+                    answered[c] |= attempts.iter().any(|a| a.usable(floor[c]));
+                }
+                done[i] = attempts;
+            }
             let expired = Instant::now() >= deadline;
             for c in 0..2 {
                 if answered[c] {
@@ -710,4 +736,102 @@ fn read_chain(fetch: &dyn Fetch, key: &ManifestKey, chain: &Chain, floor: u64) -
 /// Whether `release` goes before `other` of the releases a check may offer.
 fn preferred(release: &Release, other: &Release) -> bool {
     release.version > other.version || (release.version == other.version && other.prerelease && !release.prerelease)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Condvar, Mutex};
+
+    fn dummy_release(prerelease: bool, sequence: u64) -> Release {
+        Release {
+            version: semver::Version::new(1, 0, 0),
+            prerelease,
+            sequence,
+            notes_url: None,
+            platforms: BTreeMap::new(),
+            digest: format!("digest-{sequence}"),
+        }
+    }
+
+    #[test]
+    fn queued_timely_official_result_prevents_third_party_fallback_after_deadline() {
+        let source = &MANIFEST_SOURCES[0];
+        let chains = vec![
+            // Official: stable repo A fails first, stable repo B succeeds, beta stalls past deadline.
+            Chain { source, test: false, urls: vec!["https://official/stable-fail".into()] },
+            Chain { source, test: false, urls: vec!["https://official/stable-ok".into()] },
+            Chain { source, test: true, urls: vec!["https://official/beta-slow".into()] },
+            // Third-party fallbacks: one per channel.
+            Chain { source, test: false, urls: vec!["https://acc.test/stable".into()] },
+            Chain { source, test: true, urls: vec!["https://acc.test/beta".into()] },
+        ];
+        let stable_done = (Mutex::new(0usize), Condvar::new());
+        let release_beta = (Mutex::new(false), Condvar::new());
+        let stable_fallback_calls = AtomicUsize::new(0);
+        let beta_fallback_calls = AtomicUsize::new(0);
+        let paused_once = AtomicBool::new(false);
+
+        let done = read_all_with(
+            &chains,
+            3,
+            Duration::from_millis(10),
+            [1, 1],
+            |chain, _| {
+                let url = &chain.urls[0];
+                match url.as_str() {
+                    "https://official/stable-fail" => {
+                        let (lock, cv) = &stable_done;
+                        *lock.lock().unwrap() += 1;
+                        cv.notify_all();
+                        vec![Attempt { url: url.clone(), result: Err((FailureKind::Fetch, "fail".into())) }]
+                    }
+                    "https://official/stable-ok" => {
+                        let (lock, cv) = &stable_done;
+                        *lock.lock().unwrap() += 1;
+                        cv.notify_all();
+                        vec![Attempt { url: url.clone(), result: Ok(dummy_release(false, 2)) }]
+                    }
+                    "https://official/beta-slow" => {
+                        let (lock, cv) = &release_beta;
+                        let mut go = lock.lock().unwrap();
+                        while !*go {
+                            go = cv.wait(go).unwrap();
+                        }
+                        vec![Attempt { url: url.clone(), result: Err((FailureKind::Fetch, "slow fail".into())) }]
+                    }
+                    "https://acc.test/stable" => {
+                        stable_fallback_calls.fetch_add(1, Ordering::SeqCst);
+                        vec![Attempt { url: url.clone(), result: Ok(dummy_release(false, 2)) }]
+                    }
+                    "https://acc.test/beta" => {
+                        beta_fallback_calls.fetch_add(1, Ordering::SeqCst);
+                        let (lock, cv) = &release_beta;
+                        *lock.lock().unwrap() = true;
+                        cv.notify_all();
+                        vec![Attempt { url: url.clone(), result: Ok(dummy_release(true, 2)) }]
+                    }
+                    other => panic!("unexpected url {other}"),
+                }
+            },
+            || {
+                if !paused_once.swap(true, Ordering::SeqCst) {
+                    let (lock, cv) = &stable_done;
+                    let mut count = lock.lock().unwrap();
+                    while *count < 2 {
+                        count = cv.wait(count).unwrap();
+                    }
+                    // Let both official sends land in rx AND cross the 10 ms deadline before
+                    // the coordinator evaluates `expired`.
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+            },
+        );
+
+        assert_eq!(stable_fallback_calls.load(Ordering::SeqCst), 0, "timely queued stable official result must suppress third-party fallback");
+        assert_eq!(beta_fallback_calls.load(Ordering::SeqCst), 1, "timed-out beta channel must still fall back to third-party");
+        assert!(done[3].is_empty());
+        assert_eq!(done[4].len(), 1);
+    }
 }

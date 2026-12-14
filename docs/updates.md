@@ -117,9 +117,9 @@ changed in Check for updates; …` and shows the saved choice.
 
 | Choice | Addresses tried |
 | --- | --- |
-| **Automatic** (自动), the default | Starts from the file's official addresses (GitHub, and any official mirror in the manifest; when more than one official source exists, they are probed in parallel first), or directly from a recently selected faster source cached within the last 24 hours under the same network and proxy environment when it is still permitted and able to serve the target file. Only when official sources are slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds without data) or fail does it probe built-in accelerator sites (reading at most 256 KiB per candidate, never counted in download progress) and switch when a candidate is at least 50% faster (or without a speed margin on stall or failure). A source with 3 consecutive real source failures is cooled down in **Automatic** mode for 24 hours (lifted by a network or proxy change, a successful manual speed test, or a successful download; cancellation, losing probes, and local disk or invalid-proxy errors are not counted). Route caching never runs background probes and never replaces signed update manifest checks (see [where updates come from](#where-updates-come-from)). This version offers no built-in site yet. |
+| **Automatic** (自动), the default | Starts from the file's official addresses (GitHub, and any official mirror in the manifest; when more than one official source exists, they are probed in parallel first), or directly from a recently selected faster source cached within the last 24 hours under the same network and proxy environment when it is still permitted and able to serve the target file. Only when official sources are slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds without data) or fail does it probe built-in accelerator sites (reading at most 256 KiB per candidate, never counted in download progress) and switch when a candidate is at least 50% faster (or without a speed margin on stall or failure). A source with 3 consecutive real source failures is cooled down in **Automatic** mode for 24 hours (lifted by a network or proxy change, a successful manual speed test, or a successful download; cancellation, losing probes, and local disk or invalid-proxy errors are not counted). Route caching never runs background probes and never replaces signed update manifest checks (see [where updates come from](#where-updates-come-from)). This version ships one admitted built-in site: **GH-Proxy** (`https://gh-proxy.org/`). |
 | **GitHub only** (仅 GitHub) | For a file on GitHub, its GitHub address alone: no mirror, accelerator or custom address. |
-| An accelerator site | A file's GitHub address through the site first, then GitHub directly. No mirror and no other site. This version offers no site yet: one is added only after its terms, HTTPS, resumed downloads and whole-file digests have been checked. |
+| An accelerator site (currently **GH-Proxy**) | A file's GitHub address through the chosen site first, then GitHub directly. No mirror and no other site. Built-in sites are maintained with each release (never fetched from a remote list) and identified by a stable ID (`gh-proxy` for **GH-Proxy** at `https://gh-proxy.org/`). **GH-Proxy** was admitted after checking its public terms of service, HTTPS delivery, `Range` resume, zero cross-origin redirect and full-file SHA-256 integrity on a catalog GitHub Release archive (direct mainland-China speed gain was not locally measured; users can verify or override it with **Download speed test** (下载源测速) or **GitHub only**). |
 | **Custom accelerator address** (自定义加速地址) | The same through the address entered in **Config > Advanced**: the `https://<server>/` address followed by the whole GitHub address (see [Engines](engines.md) for its form). |
 
 Whatever the choice, files that are not on GitHub (katagotraining.org weights, the NVIDIA
@@ -134,7 +134,7 @@ longer offers, or a custom address with a user name or password that an earlier 
 is not used and nothing is sent to it or to another accelerator in its place: downloads come from
 GitHub alone, and both places say so until another choice is made or the address is corrected.
 
-**Config > Advanced** also includes **Download speed test** (下载源测速) in the same group. Before
+**Config > Advanced** also includes **Download speed test** in the same group. Before
 starting, it lists the destinations that the current choice permits: **GitHub only** contacts
 `github.com` alone (no third-party site); **Automatic** tests GitHub and any accelerator sites
 built into the version; a chosen site or **Custom accelerator address** tests that site and GitHub
@@ -276,9 +276,9 @@ With an accelerator chosen in **Download source**, each manifest is read at its 
 address first, and at GitHub only when that gives no usable manifest: one that cannot be read,
 fails verification, was published for the other channel than its pointer's, or is older than the
 accepted one. No other accelerator is asked. **GitHub only** reads the manifests at GitHub
-directly. **Automatic** reads them at GitHub, and also through each built-in accelerator site for
-a channel that GitHub did not give a usable manifest within 5 seconds (or at all); this version
-offers no site, so it reads GitHub alone. The program's log has one `update check:` line per
+directly. **Automatic** reads them at GitHub, and also through each built-in accelerator site
+(currently **GH-Proxy** at `https://gh-proxy.org/`) for a channel that GitHub did not give a usable
+manifest within 5 seconds (or at all). The program's log has one `update check:` line per
 manifest address read, with its version and release sequence or why it was not used, then the
 result of the check and any release sequence it accepted. When the saved manual proxy cannot be
 used to make any connection, the check fails with that reason, and each manifest address the check
@@ -488,5 +488,8 @@ manifest with it, and never reuse the release key for a fixture. Write test mani
 on to its next address. `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES` lists accelerator sites for
 **Download source** in place of the built-in ones, as comma-separated `id=https://<server>/`
 items each named by its id; under **Automatic** these are also the sites update manifests are
-read through when GitHub does not give them in time. The record of accepted releases
-(`update-releases.json`) is per data folder, so a fresh data folder starts with none.
+read through when GitHub does not give them in time. When `LIZZIEYZY_TAURI_UPDATE_BASE` or
+`LIZZIEYZY_TAURI_RESOURCE_BASE` is set without `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES`, built-in
+accelerator sites are omitted so local acceptance runs never contact live public accelerators. The
+record of accepted releases (`update-releases.json`) is per data folder, so a fresh data folder
+starts with none.

@@ -17,8 +17,8 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::resources::{
-    redirect_allowed, DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult, RouteKey,
-    RouteObservation,
+    builtin_download_sites, github_accelerator, redirect_allowed, speed_test_candidates, Catalog, DownloadPlan,
+    DownloadRoute, DownloadSite, Fetch, FetchResponse, ResourceError, ResourceResult, RouteKey, RouteObservation,
 };
 use lizzie_core::settings::{DownloadSettings, DownloadSource, Storage};
 use lizzie_core::update::{
@@ -1547,9 +1547,10 @@ fn the_download_source_decides_the_package_addresses() {
     let id = check_id(wb.update(UpdateCommand::Check).unwrap());
     wb.complete_update_check(id, mirrored_offer("0.2.0"));
     let github = "https://github.com/qiyi71w/lizzieyzy-desktop/releases/download/tauri-next/app-0.2.0.AppImage";
+    let builtin_gh_proxy = format!("https://gh-proxy.org/{github}");
     let offer = offer_id(&mut wb);
     let job = download(wb.update(UpdateCommand::Update { offer }).unwrap());
-    assert_eq!(job.spec.urls, [github, "https://mirror.test/app.AppImage"]);
+    assert_eq!(job.spec.urls, [github, "https://mirror.test/app.AppImage", builtin_gh_proxy.as_str()]);
     assert_eq!((job.spec.size, job.spec.sha256.as_deref()), (Some(1234), None));
     let mut last = job.id;
     let mut retry_with = |wb: &mut Workbench, source: DownloadSource, prefix: &str| {
@@ -1887,4 +1888,91 @@ fn a_java_import_that_turns_the_automatic_options_off_withdraws_this_runs_work()
     let v = view(&mut wb);
     assert!(!v.settings.auto_check && !v.settings.auto_download && !v.auto_check_active);
     assert_eq!((v.download.phase, v.remind, v.result.is_none()), (UpdateDownloadPhase::None, 0, true));
+}
+
+/// Built-in accelerator admission contract: only admitted GH-Proxy (`gh-proxy` / `https://gh-proxy.org/`)
+/// is shipped, redirect boundaries hold, explicit selection falls back only to GitHub, Auto and
+/// manual speed test obey mode limits, update manifests through the site cannot bypass signature
+/// verification, and an empty site list still works with official sources and a custom prefix.
+#[test]
+fn admitted_builtin_site_integrates_with_auto_explicit_speed_test_and_signed_updates() {
+    let sites = builtin_download_sites();
+    assert_eq!(sites.len(), 1);
+    let gh_proxy = &sites[0];
+    assert_eq!((gh_proxy.id.as_str(), gh_proxy.name.as_str(), gh_proxy.prefix.as_str()), ("gh-proxy", "GH-Proxy", "https://gh-proxy.org/"));
+    assert_eq!(github_accelerator(&gh_proxy.prefix).as_deref(), Ok("https://gh-proxy.org/"));
+
+    // T6 redirect boundaries for the admitted prefix.
+    let asset = "https://github.com/lightvector/KataGo/releases/download/v1.17.1/b10c384h6nbttflrs.bin.gz";
+    let accelerated = format!("{}{asset}", gh_proxy.prefix);
+    assert!(redirect_allowed(&accelerated, "https://gh-proxy.org/edge/file"));
+    assert!(redirect_allowed(&accelerated, "https://release-assets.githubusercontent.com/asset"));
+    assert!(redirect_allowed(&accelerated, "https://github.com/lightvector/KataGo/releases/download/v1.17.1/b10c384h6nbttflrs.bin.gz"));
+    assert!(!redirect_allowed(&accelerated, "http://gh-proxy.org/edge/file"), "must refuse HTTP downgrade");
+    assert!(!redirect_allowed(&accelerated, "https://cdn.jsdelivr.net/gh/x/y"), "must refuse third-party CDN");
+    assert!(!redirect_allowed(&accelerated, "https://ghproxy.net/file"), "must refuse unchosen accelerator");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = started(dir.path(), None);
+    assert_eq!(wb.resource_snapshot().download_sites, sites);
+
+    // Manual speed test candidates enforce mode limits against the admitted built-in site.
+    let catalog = Catalog::embedded().unwrap();
+    let probe_target = catalog.speed_test_target().unwrap();
+    let auto_cands = speed_test_candidates(&DownloadSettings::default(), &sites, &probe_target).unwrap();
+    assert_eq!(auto_cands.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), vec!["GitHub", "GH-Proxy"]);
+    let gh_only = DownloadSettings { source: DownloadSource::GithubOnly, custom_prefix: "https://acc.test/".into() };
+    let gh_only_cands = speed_test_candidates(&gh_only, &sites, &probe_target).unwrap();
+    assert_eq!(gh_only_cands.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), vec!["GitHub"]);
+    let explicit_site = DownloadSettings {
+        source: DownloadSource::Site { id: "gh-proxy".into() },
+        custom_prefix: "https://acc.test/".into(),
+    };
+    let site_cands = speed_test_candidates(&explicit_site, &sites, &probe_target).unwrap();
+    assert_eq!(site_cands.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), vec!["GH-Proxy", "GitHub"]);
+
+    // Download plans: explicit GH-Proxy falls back ONLY to GitHub (ignores custom prefix & other mirrors).
+    let urls = |plan: DownloadPlan| plan.candidates.into_iter().map(|c| c.url).collect::<Vec<_>>();
+    let plan = DownloadPlan::build(asset, &["https://mirror.test/file".into()], &explicit_site, &sites);
+    assert_eq!(urls(plan), vec![accelerated.as_str(), asset]);
+    let gh_plan = DownloadPlan::build(asset, &["https://mirror.test/file".into()], &gh_only, &sites);
+    assert_eq!(urls(gh_plan), vec![asset]);
+
+    // Signed update checks through GH-Proxy cannot bypass signature verification.
+    assert_eq!(choose(&mut wb, DownloadSource::Site { id: "gh-proxy".into() }, "https://acc.test/"), Saved::Done);
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    let UpdateTask::Check(job) = step.task.unwrap() else { panic!("expected check") };
+    assert_eq!(job.check.route, DownloadRoute::Accelerated("https://gh-proxy.org/".into()));
+    assert!(job.check.fallback.is_empty(), "explicit site must not add auto fallbacks");
+    let forged = json!({"payload": payload_at("9.9.9", false, 999).to_string(), "signature": "bm90LWEtc2ln"}).to_string();
+    let acc_a = format!("https://gh-proxy.org/{}", a().stable);
+    let acc_b = format!("https://gh-proxy.org/{}", b().stable);
+    let site_mock = Site::default()
+        .with(&acc_a, forged.clone())
+        .with(&acc_b, forged)
+        .with(a().stable, manifest_at("1.0.1", false, 10));
+    let found = update::discover(&job.check, pubkey(), WAIT, &site_mock);
+    let read_urls: Vec<String> = found.reads.iter().map(|r| r.url.clone()).collect();
+    wb.complete_update_check(job.id, found);
+    assert_eq!(offered(&view(&mut wb)).as_deref(), Some("1.0.1"), "forged manifest from GH-Proxy must be rejected and fall back to GitHub");
+    assert!(read_urls.iter().any(|u| u == &acc_a), "explicit site must request GH-Proxy first");
+    assert!(read_urls.iter().all(|u| !u.contains("acc.test")), "explicit site must never contact custom prefix");
+
+    // Empty built-in list fallback: official (Auto / GithubOnly) and Custom still work cleanly.
+    wb.set_download_sites(Vec::new());
+    let empty_auto = DownloadPlan::build(asset, &[], &DownloadSettings::default(), &[]);
+    assert_eq!(urls(empty_auto), vec![asset]);
+    let empty_custom = DownloadSettings { source: DownloadSource::Custom, custom_prefix: "https://acc.test/".into() };
+    let empty_custom_plan = DownloadPlan::build(asset, &[], &empty_custom, &[]);
+    assert_eq!(urls(empty_custom_plan), vec![format!("https://acc.test/{asset}"), asset.to_string()]);
+    assert_eq!(
+        speed_test_candidates(&DownloadSettings::default(), &[], &probe_target).unwrap().iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+        vec!["GitHub"]
+    );
+    // Saved Site("gh-proxy") when list is empty sends nothing to gh-proxy.org and falls back to GitHub only.
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    let UpdateTask::Check(job) = step.task.unwrap() else { panic!("expected check") };
+    assert_eq!(job.check.route, DownloadRoute::Github);
+    assert!(job.check.fallback.is_empty());
+    wb.complete_update_check(job.id, Discovery::failed(FailureKind::Fetch, Vec::new()));
 }

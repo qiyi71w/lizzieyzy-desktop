@@ -945,7 +945,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   are not counted, and no background probing runs). Changing the network or proxy clears cached
   routes and cooldowns and ignores late results from earlier runs. Under **GitHub only** (仅 GitHub),
   GitHub-hosted files use GitHub alone with no mirror or accelerator, never reusing cached
-  third-party routes. With an accelerator chosen, such as **Custom accelerator address** (自定义加速地址),
+  third-party routes. With an accelerator chosen, such as the built-in **GH-Proxy** (`https://gh-proxy.org/`)
+  or **Custom accelerator address** (自定义加速地址),
   the file is asked for at that `https://` address followed by the whole GitHub address (for example
   `https://example.com/https://github.com/…`) first (even if cooled down in **Automatic** mode), and
   falls back to GitHub only on stall or failure; no other accelerator is tried.

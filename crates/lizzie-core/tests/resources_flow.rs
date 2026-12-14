@@ -276,7 +276,7 @@ fn intercepted_download_is_tried_again_and_then_explained() {
 
     let (_d, mut wb) = fixture();
     let job = package_job(&mut wb, &bytes);
-    run(&mut wb, &job, &Intercepting(bytes, 3.into()));
+    run(&mut wb, &job, &Intercepting(bytes, u32::MAX.into()));
     let view = wb.resource_snapshot();
     assert!(view.inventory.packages.is_empty());
     let outcome = view.last_outcome.unwrap();
