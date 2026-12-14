@@ -8,13 +8,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { registerViewHandler, run, state } from "./app";
 import { formatBytes } from "./bytes";
 import { COMMANDS } from "./commands";
-import type { UpdateDownloadView, UpdateError, UpdateOfferView, UpdateResultView, UpdateSettings, UpdateView } from "./contract/generated";
+import type { DownloadSettings, UpdateDownloadView, UpdateError, UpdateOfferView, UpdateResultView, UpdateSettings, UpdateView } from "./contract/generated";
 import { lastAddressText, linkStopText } from "./updateText";
 import { closeBox, message } from "./dialogs";
 import { errorText } from "./errorText";
 import { product, registerProduct, t } from "./i18n";
 import { footer, groupTitle, row, switchRow } from "./engine/controls";
+import { customUsable, fillSources, notInForce, refusalText, sourceOf, sourceValue } from "./engine/downloadSource";
 import { openSettingsAt, registerSettingTargets } from "./engine/settingsTargets";
+import { recentSwitch, transferText } from "./downloadProgress";
+import { highlight } from "./search/highlight";
+import { resourceView } from "./setup/dialog";
+import { localFailureText } from "./setup/setupText";
 import "./update.css";
 
 registerProduct({
@@ -149,27 +154,62 @@ registerProduct({
 registerProduct({
   ZhCn: {
     updateSectionSub: "更新选项改动后立即保存，不受“{0}”“{1}”影响。",
-    updateSourceSub: "程序更新和引擎包先从哪里下载。从所选来源下载失败、且另一处也提供该文件时，改用另一处。检查更新始终读取所有来源。",
   },
   ZhTw: {
     updateSectionSub: "更新選項變更後立即儲存，不受「{0}」「{1}」影響。",
-    updateSourceSub: "程式更新和引擎套件先從哪裡下載。從所選來源下載失敗、且另一處也提供該檔案時，改用另一處。檢查更新一律讀取所有來源。",
   },
   EnUs: {
     updateSectionSub: "Update options are saved as soon as you change them; {0} and {1} do not affect them.",
-    updateSourceSub: "Where program updates and engine packages are downloaded from first. If that download fails and the other source has the file too, the other source is used. Checking for updates always reads every source.",
   },
   JaJp: {
     updateSectionSub: "更新の設定は変更した時点で保存され、「{0}」「{1}」の影響を受けません。",
-    updateSourceSub: "プログラムの更新とエンジンパッケージを最初にどこからダウンロードするかを選びます。選んだ取得元からのダウンロードに失敗し、もう一方にも同じファイルがある場合は、もう一方を使います。更新の確認では常にすべての取得元を読み込みます。",
   },
   KoKr: {
     updateSectionSub: "업데이트 옵션은 바꾸는 즉시 저장되며 '{0}', '{1}'과 관계없습니다.",
-    updateSourceSub: "프로그램 업데이트와 엔진 패키지를 먼저 어디에서 다운로드할지 정합니다. 선택한 소스에서 다운로드하지 못했고 다른 쪽에도 같은 파일이 있으면 다른 쪽을 사용합니다. 업데이트 확인은 항상 모든 소스를 읽습니다.",
   },
   ThTh: {
     updateSectionSub: "ตัวเลือกการอัปเดตจะบันทึกทันทีที่เปลี่ยน ไม่ขึ้นกับปุ่ม “{0}” และ “{1}”",
-    updateSourceSub: "เลือกว่าจะดาวน์โหลดอัปเดตโปรแกรมและแพ็กเกจเอนจินจากที่ใดก่อน หากดาวน์โหลดจากแหล่งที่เลือกไม่สำเร็จและอีกแห่งมีไฟล์เดียวกัน จะใช้อีกแห่งหนึ่ง การตรวจสอบการอัปเดตจะอ่านทุกแหล่งเสมอ",
+  },
+});
+
+// What a check that compared signed update manifests could not settle: whether this is the latest
+// version, two manifests of one release that differ, and its own record of accepted releases.
+registerProduct({
+  ZhCn: {
+    updateUnconfirmedThirdParty: "未发现新版本，但这次的更新信息只来自第三方加速站，无法确认已是最新版本。如需确认，请把下载源改为“{0}”后再检查。",
+    updateUnconfirmedOutdated: "未发现新版本，但更新来源只返回了比本程序已接受的更旧的发布信息，无法确认已是最新版本。请稍后再检查。",
+    updateConflict: "更新来源对同一次发布给出了两份不同的更新清单，已停止本次检查，两份都没有使用。请稍后再检查。",
+    updateRecordFailed: "无法读取或保存本机的更新记录，本次检查的结果没有使用。请确认程序数据文件夹可以写入后重试。",
+  },
+  ZhTw: {
+    updateUnconfirmedThirdParty: "未發現新版本，但這次的更新資訊只來自第三方加速站，無法確認已是最新版本。如需確認，請將下載來源改為「{0}」後再檢查。",
+    updateUnconfirmedOutdated: "未發現新版本，但更新來源只傳回了比本程式已接受的更舊的發布資訊，無法確認已是最新版本。請稍後再檢查。",
+    updateConflict: "更新來源對同一次發布提供了兩份不同的更新清單，已停止本次檢查，兩份都沒有使用。請稍後再檢查。",
+    updateRecordFailed: "無法讀取或儲存本機的更新紀錄，本次檢查的結果沒有使用。請確認程式資料資料夾可以寫入後重試。",
+  },
+  EnUs: {
+    updateUnconfirmedThirdParty: "No newer version was found, but this time the update information came only through a third-party accelerator, so this may not be the latest version. To confirm, set the download source to {0} and check again.",
+    updateUnconfirmedOutdated: "No newer version was found, but the update sources returned only release information older than what this program has already accepted, so this may not be the latest version. Check again later.",
+    updateConflict: "The update sources gave two different update manifests for the same release. The check stopped and used neither. Check again later.",
+    updateRecordFailed: "This program could not read or save its record of update releases, so the result of this check was not used. Make sure the program's data folder can be written to, then retry.",
+  },
+  JaJp: {
+    updateUnconfirmedThirdParty: "新しいバージョンは見つかりませんでしたが、今回の更新情報はサードパーティの高速化サイトからのみ取得したため、最新版かどうか確認できません。確認するには、ダウンロード元を「{0}」に変更してからもう一度確認してください。",
+    updateUnconfirmedOutdated: "新しいバージョンは見つかりませんでしたが、更新元から返されたのは本プログラムが受け入れ済みのものより古いリリース情報だけだったため、最新版かどうか確認できません。しばらくしてからもう一度確認してください。",
+    updateConflict: "更新元が同じリリースについて異なる 2 つの更新マニフェストを返しました。確認を中止し、どちらも使用していません。しばらくしてからもう一度確認してください。",
+    updateRecordFailed: "本プログラムの更新記録を読み込めないか保存できなかったため、今回の確認結果は使用していません。プログラムのデータフォルダーに書き込めることを確認してから再試行してください。",
+  },
+  KoKr: {
+    updateUnconfirmedThirdParty: "새 버전을 찾지 못했지만, 이번 업데이트 정보는 서드파티 가속 사이트에서만 받아 최신 버전인지 확인할 수 없습니다. 확인하려면 다운로드 소스를 '{0}'(으)로 바꾼 뒤 다시 확인하세요.",
+    updateUnconfirmedOutdated: "새 버전을 찾지 못했지만, 업데이트 소스가 이 프로그램이 이미 받아들인 것보다 오래된 릴리스 정보만 반환해 최신 버전인지 확인할 수 없습니다. 잠시 후 다시 확인하세요.",
+    updateConflict: "업데이트 소스가 같은 릴리스에 대해 서로 다른 업데이트 매니페스트 두 개를 반환했습니다. 확인을 중단했으며 어느 쪽도 사용하지 않았습니다. 잠시 후 다시 확인하세요.",
+    updateRecordFailed: "이 프로그램의 업데이트 기록을 읽거나 저장하지 못해 이번 확인 결과를 사용하지 않았습니다. 프로그램 데이터 폴더에 쓸 수 있는지 확인한 뒤 다시 시도하세요.",
+  },
+  ThTh: {
+    updateUnconfirmedThirdParty: "ไม่พบเวอร์ชันใหม่ แต่ครั้งนี้ข้อมูลอัปเดตมาจากเว็บไซต์เร่งความเร็วของบุคคลที่สามเท่านั้น จึงยืนยันไม่ได้ว่าเป็นเวอร์ชันล่าสุด หากต้องการยืนยัน ให้เปลี่ยนแหล่งดาวน์โหลดเป็น “{0}” แล้วตรวจสอบอีกครั้ง",
+    updateUnconfirmedOutdated: "ไม่พบเวอร์ชันใหม่ แต่แหล่งอัปเดตส่งกลับมาเฉพาะข้อมูลรุ่นที่เก่ากว่าที่โปรแกรมนี้ยอมรับไว้แล้ว จึงยืนยันไม่ได้ว่าเป็นเวอร์ชันล่าสุด โปรดตรวจสอบอีกครั้งในภายหลัง",
+    updateConflict: "แหล่งอัปเดตส่งไฟล์รายการอัปเดตสองฉบับที่ไม่ตรงกันสำหรับรุ่นเดียวกัน จึงหยุดการตรวจสอบและไม่ได้ใช้ทั้งสองฉบับ โปรดตรวจสอบอีกครั้งในภายหลัง",
+    updateRecordFailed: "โปรแกรมนี้อ่านหรือบันทึกประวัติการอัปเดตไม่ได้ จึงไม่ได้ใช้ผลการตรวจสอบครั้งนี้ โปรดตรวจสอบว่าเขียนไฟล์ลงในโฟลเดอร์ข้อมูลของโปรแกรมได้ แล้วลองอีกครั้ง",
   },
 });
 
@@ -191,9 +231,10 @@ function button(text: string, key: string, onClick: () => void): HTMLButtonEleme
 const downloading = (d: UpdateDownloadView) => d.phase === "Downloading" || d.phase === "Paused";
 
 /** UpdateText.userFacingError, with why the last download address failed or what the system
- *  itself said. */
+ *  itself said; a package this computer could not write says what to fix here. */
 function downloadErrorText(d: UpdateDownloadView): string | null {
   if (d.error === null) return null;
+  if (d.error === "Local") return localFailureText(d.local_failure ?? "Other");
   const extra = d.error === "Sources" && d.source_failure ? lastAddressText(d.source_failure) : d.detail;
   return [failureText(d.error), extra].filter(Boolean).join("\n");
 }
@@ -244,13 +285,41 @@ function downloadStatus(u: UpdateView): string {
   return error ? `${text}\n${error}` : text;
 }
 
-/** UpdateCheckFeedback.warning: one 测试-channel candidate could not be verified. */
+/** The line under the status while the package downloads: its speed and time left, each once
+ *  the core measured it, then its source (or, for a moment, the switch of source just made). One
+ *  line whose end gives way (ellipsis, the whole in its tooltip), so a long source never hides the
+ *  measures; it stays while the download runs, empty when nothing is measured, so the window does
+ *  not change height as the line changes. */
+function transferRow(key: string): { row: HTMLElement; show: (u: UpdateView) => void } {
+  const row = el("div", "update-transfer");
+  row.dataset.key = key;
+  const show = (u: UpdateView) => {
+    const d = u.download;
+    row.hidden = u.installing || d.phase !== "Downloading";
+    const switched = recentSwitch("update", d.switched, repaintUpdate);
+    const transfer = transferText({ source: d.source, bytesPerSec: d.bytes_per_sec, etaSecs: d.eta_secs });
+    const line = row.hidden || !d.started || d.verifying ? "" : [transfer.speed, transfer.remaining, switched ?? transfer.source].filter(Boolean).join(" · ");
+    row.textContent = line;
+    row.title = line;
+  };
+  return { row, show };
+}
+
+/** Both places that show the transfer, drawn again (a switch's note is over). */
+function repaintUpdate(): void {
+  const u = state.view?.update;
+  if (!u) return;
+  if (section?.root.isConnected) section.show(u);
+  offerWindow?.show(u);
+}
+
+/** UpdateCheckFeedback.warning: one 测试-channel candidate gave no usable manifest. */
 function warning(r: UpdateResultView): string {
   if (r.stable_candidate_failed === r.beta_candidate_failed) return "";
   return r.stable_candidate_failed ? t("WindowsUpdate.partialCheck.stable") : t("WindowsUpdate.partialCheck.beta");
 }
 
-/** UpdateCheckFeedback.message. */
+/** UpdateCheckFeedback.message, and what comparing signed manifests could not settle. */
 function feedback(r: UpdateResultView): string {
   const beta = r.channel === "Beta";
   switch (r.outcome) {
@@ -258,10 +327,14 @@ function feedback(r: UpdateResultView): string {
     case "SigningNotConfigured": return product("updateSigningNotConfigured");
     case "UnsupportedForm": return product("updateUnsupportedForm");
     case "NoUpdate": return beta ? t("WindowsUpdate.noUpdate.beta") : t("WindowsUpdate.noUpdate.stable");
+    case "Unconfirmed":
+      return r.unconfirmed === "Outdated" ? product("updateUnconfirmedOutdated") : product("updateUnconfirmedThirdParty", product("downloadSourceGithubOnly"));
     case "NoPackage": return t("WindowsUpdate.noPackage");
     case "Failed":
       if (r.failure === "Fetch") return beta ? t("WindowsUpdate.fetchFailed.beta") : t("WindowsUpdate.fetchFailed.stable");
+      if (r.failure === "Record") return product("updateRecordFailed");
       return t("WindowsUpdate.checkFailed");
+    case "Conflict": return product("updateConflict");
     case "Offer": return t("WindowsUpdate.available");
   }
 }
@@ -314,6 +387,17 @@ async function saveSettings(change: Partial<UpdateSettings>): Promise<void> {
   if (result === null && state.view) section?.show(state.view.update);
 }
 
+/** 下载源, saved at once: the same setting as 高级's (downloadSource.ts), sent from the one shown.
+ *  A refusal says why and the select returns to the saved setting. */
+async function saveDownloadSource(value: string, saved: DownloadSettings): Promise<void> {
+  const op = { type: "SetDownloadSource" as const, settings: { ...saved, source: sourceOf(value) }, expected: saved };
+  const result = await run({ type: "Resource", op });
+  if (result?.type === "Resource" && result.result.type === "Refused") {
+    await message(t("Message.title"), refusalText(result.result.message_key, t("ConfigDialog2.modern.nav.advanced")), "warning");
+  }
+  if (state.view) section?.show(state.view.update);
+}
+
 function radio(name: string, text: string, key: string, onPick: () => void): { label: HTMLLabelElement; input: HTMLInputElement } {
   const input = el("input");
   input.type = "radio";
@@ -334,19 +418,24 @@ export function buildUpdateSection(host: HTMLElement): void {
 
   const stable = radio("update-channel", t("WindowsUpdate.channel.stable"), "update.channel.stable", () => saveSettings({ channel: "Stable" }));
   const beta = radio("update-channel", t("WindowsUpdate.channel.beta"), "update.channel.beta", () => saveSettings({ channel: "Beta" }));
-  const official = radio("update-source", t("WindowsUpdate.source.official"), "update.source.official", () => saveSettings({ source: "Official" }));
-  const github = radio("update-source", t("WindowsUpdate.source.github"), "update.source.github", () => saveSettings({ source: "Github" }));
-  // Each pair of choices is one segmented control; 更新源 says what it orders.
-  const pairs = [
-    [t("WindowsUpdate.page.channel"), "", stable, beta],
-    [t("WindowsUpdate.page.source"), product("updateSourceSub"), official, github],
-  ] as const;
-  for (const [title, sub, ...choices] of pairs) {
-    const seg = el("span", "ds-seg");
-    seg.setAttribute("role", "radiogroup");
-    seg.append(...choices.map((choice) => choice.label));
-    row(host, title, sub, seg);
-  }
+  const channel = el("span", "ds-seg");
+  channel.setAttribute("role", "radiogroup");
+  channel.append(stable.label, beta.label);
+  row(host, t("WindowsUpdate.page.channel"), "", channel);
+  // 下载源: the same setting as 高级's, where its custom accelerator address is entered, so 自定义
+  // is offered here once that address is one downloads can use.
+  const advancedPage = t("ConfigDialog2.modern.nav.advanced");
+  const source = el("select");
+  source.dataset.key = "update.downloadSource";
+  let savedSource: DownloadSettings | null = null;
+  source.onchange = () => { if (savedSource) void saveDownloadSource(source.value, savedSource); };
+  const sourceSub = [product("downloadSourceSub"), product("downloadSourceWhere", advancedPage), product("downloadSourceTiming")].join("\n");
+  const sourceRow = row(host, product("downloadSource"), sourceSub, source);
+  sourceRow.dataset.settingTarget = "update.download-source";
+  // Why the saved setting downloads from GitHub alone, when it does.
+  const sourceNote = el("span", "update-source-note");
+  sourceNote.setAttribute("role", "status");
+  sourceRow.append(sourceNote);
 
   // The switch rows; their names change while a saved option waits for the next start.
   const check = (key: string, onChange: (on: boolean) => void) => {
@@ -363,12 +452,27 @@ export function buildUpdateSection(host: HTMLElement): void {
   result.dataset.key = "update.result";
   result.setAttribute("aria-live", "polite");
   const details = el("div", "update-details");
-  host.append(result, details);
+  const transfer = transferRow("update.transfer");
+  host.append(result, transfer.row, details);
 
   let offerId: number | null = null;
   /** After the rows' first view: an offer in a later one was found while they are open. */
   let shown = false;
   let offerShow: ((v: UpdateView) => void) | null = null;
+  /** Whether the button row lies wholly inside what the window shows of it: the window and every
+   *  enclosing box that clips (the settings page scrolls, the dialog clips). A pixel of slack: a
+   *  scroll lands on whole pixels, so a row just scrolled into sight may end a fraction past. */
+  const buttonsInSight = () => {
+    if (!buttons.isConnected) return true;
+    const row = buttons.getBoundingClientRect();
+    let top = 0, bottom = window.innerHeight;
+    for (let box = buttons.parentElement; box; box = box.parentElement) {
+      if (getComputedStyle(box).overflowY === "visible") continue;
+      const r = box.getBoundingClientRect();
+      top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom);
+    }
+    return row.top >= top - 1 && row.bottom <= bottom + 1;
+  };
   const checkNow = button(t("WindowsUpdate.btnCheck"), "update.check", () => void run({ type: "Update", op: { type: "Check" } }));
   const updateNow = button(t("WindowsUpdate.btnUpdate"), "update.updateNow", () => {
     if (offerId !== null) void run({ type: "Update", op: { type: "Update", offer: offerId } });
@@ -377,22 +481,30 @@ export function buildUpdateSection(host: HTMLElement): void {
   const pause = button("", "update.offerPause", () => void run({ type: "Update", op: { type: "TogglePause" } }));
   const cancel = button(t("WindowsUpdate.btnCancel"), "update.offerCancel", () => void run({ type: "Update", op: { type: "Cancel" } }));
   const release = button(t("WindowsUpdate.btnRelease"), "update.release", () => void openRelease());
+  // No address delivered the package: 下载源 is the row above, shown and focused.
+  const changeSource = button(product("dlChangeSource"), "update.changeSource", () => {
+    highlight(sourceRow);
+    sourceRow.scrollIntoView({ block: "center", inline: "nearest" });
+    source.focus({ preventScroll: true });
+  });
   const buttons = el("div", "engine-actions update-actions");
   buttons.dataset.settingTarget = "menu.checkUpdate";
-  buttons.append(checkNow, updateNow, retry, pause, cancel, release);
+  buttons.append(checkNow, updateNow, retry, changeSource, pause, cancel, release);
   host.append(buttons);
 
   const show = (u: UpdateView) => {
+    const inSight = shown && buttonsInSight();
     const s = u.settings;
     stable.input.checked = s.channel === "Stable";
     beta.input.checked = s.channel === "Beta";
-    // 测试 always reads GitHub (refreshSourceState).
-    const isStable = s.channel === "Stable";
-    official.input.disabled = github.input.disabled = !isStable;
-    official.label.classList.toggle("disabled", !isStable);
-    github.label.classList.toggle("disabled", !isStable);
-    official.input.checked = isStable && s.source === "Official";
-    github.input.checked = !isStable || s.source === "Github";
+    const r = resourceView();
+    if (r && (JSON.stringify(r.download) !== JSON.stringify(savedSource) || source.value !== sourceValue(r.download.source))) {
+      savedSource = r.download;
+      fillSources(source, r.download, r.downloadSites, customUsable(r.download));
+      sourceNote.textContent = notInForce(r.download, r.downloadSites, advancedPage) ?? "";
+    }
+    source.disabled = !r;
+    sourceNote.hidden = !sourceNote.textContent;
     autoCheck.input.checked = s.autoCheck;
     autoDownload.input.checked = s.autoDownload;
     autoDownload.input.disabled = !s.autoCheck;
@@ -421,6 +533,9 @@ export function buildUpdateSection(host: HTMLElement): void {
     updateNow.disabled = u.busy;
     retry.hidden = !offer || (d.phase !== "Cancelled" && d.phase !== "Failed");
     retry.disabled = u.busy;
+    // A stopped transfer continues; a failed one starts again.
+    retry.textContent = d.phase === "Failed" ? product("dlRetry") : t("WindowsUpdate.btnResume");
+    changeSource.hidden = !offer || d.error !== "Sources";
     pause.hidden = cancel.hidden = !downloading(d);
     pause.textContent = d.phase === "Paused" ? t("WindowsUpdate.btnResume") : t("WindowsUpdate.btnPause");
     release.hidden = !offer;
@@ -436,21 +551,24 @@ export function buildUpdateSection(host: HTMLElement): void {
     } else {
       const extra = warning(u.result);
       result.textContent = extra ? `${feedback(u.result)}\n${extra}` : feedback(u.result);
-      tone = u.result.outcome === "Failed" ? "error" : extra ? "warning" : null;
+      const outcome = u.result.outcome;
+      tone = outcome === "Failed" || outcome === "Conflict" ? "error" : extra || outcome === "Unconfirmed" ? "warning" : null;
     }
     result.hidden = !result.textContent;
     result.classList.toggle("update-error", tone === "error");
     result.classList.toggle("update-warn", tone === "warning");
-    // An offer found while the rows are open: its long account must not push the buttons that
-    // act on it out of sight.
-    if (appeared) buttons.scrollIntoView({ block: "nearest" });
+    transfer.show(u);
+    // An offer found while the rows are open, or the rows growing under buttons in sight (a
+    // download starting adds its status lines, transfer row and progress bar): the buttons that
+    // act on it stay in sight. Buttons scrolled away by hand are left there.
+    if (appeared || (inSight && !buttonsInSight())) buttons.scrollIntoView({ block: "nearest" });
   };
   section = { root: host, show };
   if (state.view) show(state.view.update);
   shown = true;
 }
 
-registerSettingTargets("about", ["menu.checkUpdate"]);
+registerSettingTargets("about", ["menu.checkUpdate", "update.download-source"]);
 
 // ------------------------------------------------------------------ 发现新版本
 
@@ -529,16 +647,19 @@ function openOffer(focus: boolean): void {
   status.dataset.key = "update.status";
   status.setAttribute("aria-label", t("WindowsUpdate.accessibility.status"));
   status.setAttribute("aria-live", "polite");
-  body.append(details.heading, current, extra, details.summary, details.bar, status);
+  const transfer = transferRow("update.transfer");
+  body.append(details.heading, current, extra, details.summary, details.bar, status, transfer.row);
 
   // 查看 Release and the download's 取消 / 暂停 do not end the window; 稍后 closes it.
   const release = button(t("WindowsUpdate.btnRelease"), "update.release", () => void openRelease());
   const closeButton = button(t("WindowsUpdate.btnLater"), "update.offerClose", () => close());
   const cancel = button(t("WindowsUpdate.btnCancel"), "update.offerCancel", () => void run({ type: "Update", op: { type: "Cancel" } }));
   const pause = button("", "update.offerPause", () => void run({ type: "Update", op: { type: "TogglePause" } }));
+  // No address delivered the package: 综合设置 at 检查更新's 下载源; 立即更新 then tries again.
+  const changeSource = button(product("dlChangeSource"), "update.changeSource", () => void openSettingsAt("update.download-source"));
   const update = button(t("WindowsUpdate.btnUpdate"), "update.updateNow", () => void run({ type: "Update", op: { type: "Update", offer: offer.id } }));
   update.classList.add("primary");
-  footer(body, { start: [release, cancel, pause], primary: update, cancel: closeButton });
+  footer(body, { start: [release, cancel, pause, changeSource], primary: update, cancel: closeButton });
   box.append(body);
 
   const show = (v: UpdateView) => {
@@ -555,9 +676,11 @@ function openOffer(focus: boolean): void {
     update.disabled = v.busy;
     cancel.disabled = pause.disabled = !downloading(d);
     pause.textContent = d.phase === "Paused" ? t("WindowsUpdate.btnResume") : t("WindowsUpdate.btnPause");
+    changeSource.hidden = d.error !== "Sources";
     const text = downloadStatus(v);
     if (text) status.textContent = text;
     status.classList.toggle("update-error", d.phase === "Failed" || d.error !== null);
+    transfer.show(v);
   };
   offerWindow = { id: offer.id, close, show };
   show(u);

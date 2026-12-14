@@ -8,7 +8,8 @@ import { registerViewHandler, run, state } from "../app";
 import { COMMANDS } from "../commands";
 import type { ImportTarget, Onboarding, OnboardingStep } from "../contract/generated";
 import { icon } from "../design/icons";
-import { closeBox, openModalLayer, options } from "../dialogs";
+import { closeBox, dialogOpen, openModalLayer, options } from "../dialogs";
+import { openSettingsAt } from "../engine/settingsTargets";
 import { product, t } from "../i18n";
 import { openEngineSettings as openEngineWindow } from "../setup/dialog";
 import { analysisStep } from "./analysis";
@@ -113,6 +114,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     },
     refresh: () => drawFoot(),
     openEngineSettings: (page) => aboveEngineSettings(page),
+    openDownloadSource: () => aboveDownloadSource(),
   };
   const page = (id: OnboardingStep): Step => {
     let p = pages.get(id);
@@ -177,7 +179,14 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   const taskText = el("span", "ob-task-name");
   const taskBar = el("progress");
   const taskBytes = el("span", "ob-task-bytes");
-  task.append(taskText, taskBar, taskBytes);
+  taskBytes.dataset.key = "guide.task.bytes";
+  // The speed and the time left, which may wrap between their words in a narrow window, and the
+  // transfer's source, or for a moment the source it switched to, which gives way (ellipsis).
+  const taskRate = el("span", "ob-task-rate");
+  taskRate.dataset.key = "guide.task.rate";
+  const taskSource = el("span", "ob-task-source");
+  taskSource.dataset.key = "guide.task.source";
+  task.append(taskText, taskBar, taskBytes, taskRate, taskSource);
   const back = el("button", "", product("obBack"));
   back.type = "button";
   back.dataset.key = "guide.back";
@@ -198,7 +207,12 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     taskText.textContent = now.text;
     taskText.title = now.text;
     taskBytes.textContent = now.total || now.bytes ? byteProgress(now.bytes, now.total) : "";
+    taskRate.textContent = now.rate;
+    taskRate.hidden = !now.rate;
     if (now.total) { taskBar.max = now.total; taskBar.value = now.bytes; } else taskBar.removeAttribute("value");
+    taskSource.textContent = now.source;
+    taskSource.title = now.source;
+    taskSource.hidden = !now.source;
   }
   function drawFoot() {
     const ids = shown();
@@ -287,23 +301,17 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     end_();
   }
 
-  // 引擎设置 above the guide: the guide steps out of the modal layer (so the window takes input),
-  // its scrim staying over the workbench and itself inert, and comes back once the window is
-  // closed.
+  // Another window above the guide (引擎设置, or 综合设置 at 下载源): the guide steps out of the
+  // modal layer (so that window takes input), its scrim staying over the workbench and itself
+  // inert, and comes back once `shown` (which opens the window and resolves once it is closed
+  // again) is over.
   let closeLayer = () => {};
-  async function aboveEngineSettings(pageName?: Parameters<typeof openEngineWindow>[0]) {
+  async function above(shown: () => Promise<void>) {
     closeLayer();
     overlay.classList.add("ob-under");
     overlay.inert = true;
     document.body.append(overlay);
-    await openEngineWindow(pageName);
-    const engineWindow = document.querySelector('[data-key="auto-setup"]');
-    if (engineWindow) {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      const watch = new MutationObserver(() => { if (!engineWindow.isConnected) { watch.disconnect(); resolve(); } });
-      watch.observe(document.body, { childList: true });
-      await promise;
-    }
+    await shown();
     overlay.classList.remove("ob-under");
     overlay.inert = false;
     if (!open) { overlay.remove(); return; }
@@ -312,6 +320,25 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     drawFoot();
     frame.focus();
   }
+  const aboveEngineSettings = (pageName?: Parameters<typeof openEngineWindow>[0]) => above(async () => {
+    await openEngineWindow(pageName);
+    const engineWindow = document.querySelector('[data-key="auto-setup"]');
+    if (engineWindow) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const watch = new MutationObserver(() => { if (!engineWindow.isConnected) { watch.disconnect(); resolve(); } });
+      watch.observe(document.body, { childList: true });
+      await promise;
+    }
+  });
+  // A download no address delivered: 综合设置 (a modal dialog) at 下载源, until it is closed.
+  const aboveDownloadSource = () => above(async () => {
+    await openSettingsAt("config.download.source");
+    if (!dialogOpen()) return;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const watch = new MutationObserver(() => { if (!dialogOpen()) { watch.disconnect(); resolve(); } });
+    watch.observe(document.getElementById("dialog")!, { childList: true, subtree: true });
+    await promise;
+  });
 
   const unsubscribeView = registerViewHandler((v) => {
     for (const p of pages.values()) p.update?.(v);
@@ -372,7 +399,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       primary: { text: primary.textContent, disabled: primary.disabled },
       back: !back.hidden,
       skip: skip.hidden ? null : skip.textContent,
-      task: task.hidden ? null : { text: taskText.textContent, bytes: taskBytes.textContent },
+      task: task.hidden ? null : { text: taskText.textContent, bytes: taskBytes.textContent, rate: taskRate.textContent, source: taskSource.textContent },
       box: frame.getBoundingClientRect().toJSON(),
       footerTop: foot.getBoundingClientRect().top,
       // What the guide cuts short: an element whose content is wider than its box, or an option

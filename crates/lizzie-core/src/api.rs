@@ -2325,8 +2325,7 @@ pub enum ImportTarget {
     BottomToolbar,
     /// 快速启动: `ui.show-quick-links`, `leelaz.program-name-list`, `program-command-list`.
     QuickLinks,
-    /// 检查更新: `ui.auto-check-update`, `ui.auto-download-update`, `ui.update-channel`,
-    /// `ui.update-source`.
+    /// 检查更新: `ui.auto-check-update`, `ui.auto-download-update`, `ui.update-channel`.
     Update,
     /// 加载棋谱后快速刷新胜率曲线: `ui.auto-quick-analyze-on-load`.
     AutoQuickAnalysis,

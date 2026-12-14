@@ -3620,11 +3620,11 @@ export type UpdateCommand = { "type": "Settings", settings: UpdateSettings, } | 
 
 export type UpdateOrigin = "Automatic" | "Manual";
 
-export type UpdateOutcome = "UnavailableBuild" | "SigningNotConfigured" | "UnsupportedForm" | "NoUpdate" | "NoPackage" | "Offer" | "Failed";
+export type UpdateOutcome = "UnavailableBuild" | "SigningNotConfigured" | "UnsupportedForm" | "NoUpdate" | "Unconfirmed" | "NoPackage" | "Offer" | "Failed" | "Conflict";
 
 export type UpdateDownloadPhase = "None" | "Downloading" | "Paused" | "Cancelled" | "Failed" | "Ready";
 
-export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Link" | "Interrupted" | "Unrecovered" | "UnrecoveredWorkFolder" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Generic";
+export type UpdateError = "Integrity" | "Sources" | "Install" | "Permission" | "InUse" | "Link" | "Interrupted" | "Unrecovered" | "UnrecoveredWorkFolder" | "AuthorizationDismissed" | "Unauthorized" | "PackageManager" | "PackageUnfinished" | "Local" | "Generic";
 
 export type UpdateOfferView = { 
 /**
@@ -3638,11 +3638,15 @@ notes_url: string | null, };
 
 export type UpdateResultView = { outcome: UpdateOutcome, failure: FailureKind | null, 
 /**
+ * With [`UpdateOutcome::Unconfirmed`]: why the check cannot say this is the latest version.
+ */
+unconfirmed: Unconfirmed | null, 
+/**
  * The channel the check used.
  */
 channel: UpdateChannel, 
 /**
- * 测试 channel: one candidate could not be verified (`UpdateCheckFeedback.warning`).
+ * 测试 channel: one channel gave no usable manifest (`UpdateCheckFeedback.warning`).
  */
 stable_candidate_failed: boolean, beta_candidate_failed: boolean, offer: UpdateOfferView | null, };
 
@@ -3663,9 +3667,31 @@ detail: string | null,
 /**
  * With [`UpdateError::Sources`], why the last address failed.
  */
-source_failure: SourceFailure | null, };
+source_failure: SourceFailure | null, 
+/**
+ * With [`UpdateError::Local`], what kept this computer from writing the package.
+ */
+local_failure: LocalFailure | null, 
+/**
+ * Active download source, when downloading.
+ */
+source?: DownloadSourceInfo, 
+/**
+ * Recent download throughput in bytes/sec (`None` when insufficient data).
+ */
+bytes_per_sec?: number, 
+/**
+ * Estimated remaining time in seconds (`None` when total or speed is unknown).
+ */
+eta_secs?: number, 
+/**
+ * Latest source switch notice during this download.
+ */
+switched?: DownloadSwitchNotice, };
 
-export type SourceFailure = { "type": "Unreachable" } | { "type": "TimedOut" } | { "type": "Http", status: number, } | { "type": "Interrupted" } | { "type": "Intercepted" } | { "type": "WrongSize" } | { "type": "Other" };
+export type SourceFailure = { "type": "Unreachable" } | { "type": "TimedOut" } | { "type": "Http", status: number, } | { "type": "Interrupted" } | { "type": "Intercepted" } | { "type": "Tls" } | { "type": "RedirectRefused" } | { "type": "InvalidRange" } | { "type": "UnexpectedContent" } | { "type": "Other" };
+
+export type LocalFailure = "Space" | "Permission" | "Other";
 
 export type UpdateView = { 
 /**
@@ -3709,15 +3735,15 @@ autoCheck: boolean,
 /**
  * 自动下载更新: only with 启动时自动检查更新 (`UpdatePreferences.autoDownload`).
  */
-autoDownload: boolean, channel: UpdateChannel, source: UpdateSource, };
+autoDownload: boolean, channel: UpdateChannel, };
 
 export type UpdateChannel = "Stable" | "Beta";
 
-export type UpdateSource = "Official" | "Github";
-
 export type InstallForm = "Nsis" | "App" | "AppImage" | "PortableZip" | "Deb" | "Other" | "Unpackaged";
 
-export type FailureKind = "Fetch" | "InvalidCandidate" | "Unexpected";
+export type FailureKind = "Fetch" | "InvalidCandidate" | "Unexpected" | "Outdated" | "Record";
+
+export type Unconfirmed = "ThirdPartyOnly" | "Outdated";
 
 export type Preferences = { rankMode: string, rankNum: number, styleIndex: number, densityIndex: number, paceIndex: number, variationIndex: number, };
 
@@ -4969,6 +4995,92 @@ proxyPort: number, };
 
 export type ProxyMode = "Direct" | "System" | "Manual";
 
+export type DownloadSource = { "type": "Auto" } | { "type": "GithubOnly" } | { "type": "Site", id: string, } | { "type": "Custom" };
+
+export type DownloadSettings = { source: DownloadSource, 
+/**
+ * The one custom accelerator address: an `https://` prefix put before a whole GitHub address
+ * ([`crate::resources::github_accelerator`]), empty for none. One saved before that format
+ * refused it is kept as it was, for the settings to show until it is corrected.
+ */
+customPrefix: string, };
+
+export type DownloadSite = { 
+/**
+ * Saved in the settings; never given to another service.
+ */
+id: string, 
+/**
+ * How the settings name it.
+ */
+name: string, 
+/**
+ * Put before a whole GitHub address, ending in `/` ([`github_accelerator`]).
+ */
+prefix: string, };
+
+export type DownloadSourceKind = { "kind": "github" } | { "kind": "officialMirror" } | { "kind": "site", id: string, } | { "kind": "custom" } | { "kind": "official" };
+
+export type DownloadSourceInfo = { kind: DownloadSourceKind, 
+/**
+ * Display name ("GitHub", site name, or safe host); empty for Custom (UI localizes).
+ */
+label: string, 
+/**
+ * Safe host or origin without credentials, query or fragment.
+ */
+destination: string, };
+
+export type DownloadSwitchReason = "selected" | "slowConnect" | "slowSpeed" | "stalled" | "failed";
+
+export type DownloadSwitchNotice = { from: DownloadSourceInfo | null, to: DownloadSourceInfo, reason: DownloadSwitchReason, 
+/**
+ * Monotonic switch sequence within the task.
+ */
+seq: number, };
+
+export type SpeedTestTarget = { "type": "Github" } | { "type": "Site", id: string, } | { "type": "Custom" };
+
+export type SpeedTestEntryStatus = "Pending" | "Running" | "Done" | "Failed" | "Cancelled";
+
+export type SpeedTestFailure = { "kind": "http", status: number, } | { "kind": "unreachable" } | { "kind": "timedOut" } | { "kind": "interrupted" } | { "kind": "intercepted" } | { "kind": "tls" } | { "kind": "redirectRefused" } | { "kind": "unexpectedContent" } | { "kind": "invalidRange" } | { "kind": "invalidProxy" } | { "kind": "other" };
+
+export type SpeedTestEntry = { target: SpeedTestTarget, 
+/**
+ * Display name: "GitHub", the site's name, or empty for Custom (localized by the UI).
+ */
+label: string, 
+/**
+ * Safe destination shown to the user before and after testing (never contains credentials).
+ */
+destination: string, status: SpeedTestEntryStatus, 
+/**
+ * Time from request start to first body byte in milliseconds.
+ */
+ttfbMs: number | null, 
+/**
+ * Measured transfer speed in bytes per second.
+ */
+bytesPerSec: number | null, 
+/**
+ * Bytes actually read for this probe (at most `max_bytes`).
+ */
+bytesRead: number, failure: SpeedTestFailure | null, };
+
+export type SpeedTestView = { 
+/**
+ * Workbench-assigned run identity; stale updates from earlier runs are ignored.
+ */
+run: number, running: boolean, cancelling: boolean, 
+/**
+ * The catalog Release file name probed.
+ */
+sampleFile: string, 
+/**
+ * Maximum bytes read per source (`MANUAL_PROBE_BYTES`).
+ */
+maxBytes: number, entries: Array<SpeedTestEntry>, };
+
 export type ResourceItem = { "type": "Package", 
 /**
  * Catalog asset identifier.
@@ -5091,7 +5203,23 @@ phase: string,
 /**
  * Whether cancellation may be requested.
  */
-cancellable: boolean, };
+cancellable: boolean, 
+/**
+ * Active download source, when downloading.
+ */
+source?: DownloadSourceInfo, 
+/**
+ * Recent download throughput in bytes/sec (`None` when insufficient data).
+ */
+bytesPerSec?: number, 
+/**
+ * Estimated remaining time in seconds (`None` when total or speed is unknown).
+ */
+etaSecs?: number, 
+/**
+ * Latest source switch notice during this download.
+ */
+switched?: DownloadSwitchNotice, };
 
 export type ResourceOperation = "Inspect" | "Download" | "Verify" | "ChooseLocalEngine" | "RepairTensorRt" | "CleanNvidiaCache" | "ImportWeight" | "ImportPackage" | "ImportHumanSlModel" | "RepairAnalysisConfig";
 
@@ -5121,7 +5249,21 @@ detail: string,
  * The engine check refused the engine with its own explanation, which replaces the key's
  * text.
  */
-diagnosis?: StartupDiagnosis, };
+diagnosis?: StartupDiagnosis, 
+/**
+ * A download no address could deliver: why the last one failed. The download can be retried.
+ */
+sourceFailure?: SourceFailure, 
+/**
+ * The addresses tried were the download source's (a file on GitHub), so changing it may
+ * help; a file with addresses of its own (katagotraining.org, NVIDIA) does not follow it.
+ */
+followsDownloadSource: boolean, 
+/**
+ * A download this computer could not write (disk full, no permission); no address was
+ * blamed for it.
+ */
+localFailure?: LocalFailure, };
 
 export type ResourceSetupView = { 
 /**
@@ -5374,7 +5516,7 @@ confirmed: boolean, } | { "type": "EnableTensorRt" } | { "type": "SwitchBackToCu
 /**
  * Direct/System/Manual configuration.
  */
-settings: NetworkSettings, } | { "type": "SetGithubAccelerator", prefix: string, };
+settings: NetworkSettings, } | { "type": "SetDownloadSource", settings: DownloadSettings, expected: DownloadSettings, } | { "type": "StartDownloadSpeedTest", settings: DownloadSettings, } | { "type": "CancelDownloadSpeedTest", run: number, };
 
 export type ResourceResult = { "type": "Done" } | { "type": "Started", 
 /**
@@ -5508,9 +5650,17 @@ startupNeedsRepair: boolean,
  */
 network: NetworkSettings, 
 /**
- * The saved GitHub download accelerator (empty for none).
+ * The saved 下载源 and custom accelerator address.
  */
-githubAccelerator: string, 
+download: DownloadSettings, 
+/**
+ * The accelerators 下载源 offers, in the order shown.
+ */
+downloadSites: Array<DownloadSite>, 
+/**
+ * Current or last manual download speed test (高级选项); separate from resource downloads.
+ */
+speedTest?: SpeedTestView, 
 /**
  * Saved profiles a setup may update, in list order.
  */

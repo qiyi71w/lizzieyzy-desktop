@@ -73,9 +73,10 @@ pub use importing::{EngineCopyJob, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IM
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
 pub use resources::{
-    fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceCompletion, ResourceJob, ResourceRun,
+    fetch_remote_weights, prepare_resource_setup, run_resource_job, run_resource_job_adaptive, ResourceCompletion,
+    ResourceJob, ResourceRun, SpeedTestJob,
 };
-pub use update::{DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask};
+pub use update::{DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateNote, UpdateStep, UpdateTask};
 
 use crate::api::{
     ApiError, DocumentView, EngineFailureView, EngineNotice, ErrorKind, ExportKind, LastAction, LogsStatus,
@@ -474,7 +475,6 @@ impl Workbench {
         launcher: Box<dyn Launcher>,
         engine_roots: Vec<PathBuf>,
     ) -> Workbench {
-        let resources = resources::ResourceFlow::new(&storage);
         // The start-up rotation of a crashed session's periodic save happens here, before any
         // resume (see `recovery`).
         let recovery = crate::recovery::Store::open(&storage.save_dir);
@@ -486,6 +486,7 @@ impl Workbench {
             settings::SettingsFile::LeftAsItIs(cause) => Some(cause),
         };
         let mut config = loaded.config;
+        let resources = resources::ResourceFlow::new(&storage, &config.network);
         if first_use {
             config.onboarding = settings::Onboarding::InProgress { step: settings::OnboardingStep::Welcome, import: None };
         }

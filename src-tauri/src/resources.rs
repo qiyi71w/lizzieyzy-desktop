@@ -4,7 +4,9 @@ use lizzie_core::{
     api::{ApiError, CommandResult, ErrorKind, ResourceCommand, ResourceEngineChoice, ResourceResult},
     resources as r,
     settings::{NetworkSettings, ProxyMode},
-    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, ResourceRun},
+    workbench::{
+        fetch_remote_weights, prepare_resource_setup, run_resource_job_adaptive, ResourceJob, ResourceRun, SpeedTestJob,
+    },
 };
 use std::{
     io::{self, Read},
@@ -80,9 +82,55 @@ pub fn with_proxy(
     }
 }
 
-/// Redirecting HTTP client with one captured proxy setting for the whole task. A request that
-/// gets no answer, or a read of its body that gets no data, fails after [`r::STALL_TIMEOUT`], so a
-/// download gives that address up for the next one. In an acceptance build,
+/// Java `NetworkProxy` for an async client: mirrors [`with_proxy`] so speed tests honour the exact
+/// same proxy rules and never fall back to direct when manual proxy is invalid.
+fn with_proxy_async(
+    b: reqwest::ClientBuilder,
+    settings: &NetworkSettings,
+) -> Result<reqwest::ClientBuilder, String> {
+    match settings.proxy_mode {
+        ProxyMode::Direct => Ok(b.no_proxy()),
+        ProxyMode::System => Ok(b),
+        ProxyMode::Manual => {
+            let host = settings.proxy_host.trim();
+            if host.is_empty() || settings.proxy_port == 0 {
+                return Err("Invalid manual proxy".into());
+            }
+            let host = if host.contains(':') && !host.starts_with('[') {
+                format!("[{host}]")
+            } else {
+                host.into()
+            };
+            let proxy = format!("http://{host}:{}", settings.proxy_port);
+            let text = |e: reqwest::Error| e.without_url().to_string();
+            Ok(b
+                .no_proxy()
+                .proxy(reqwest::Proxy::http(&proxy).map_err(text)?)
+                .proxy(reqwest::Proxy::https(&proxy).map_err(text)?))
+        }
+    }
+}
+
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let allowed = attempt
+            .previous()
+            .first()
+            .is_none_or(|first| r::redirect_allowed(first.as_str(), attempt.url().as_str()));
+        if attempt.previous().len() > 10 {
+            attempt.error("Too many redirects")
+        } else if allowed {
+            attempt.follow()
+        } else {
+            attempt.error("Redirect to another site refused")
+        }
+    })
+}
+
+/// HTTP client with one captured proxy setting for the whole task. It follows up to ten
+/// redirects, those of an accelerator only where [`r::redirect_allowed`] lets them lead. A request
+/// that gets no answer, or a read of its body that gets no data, fails after [`r::STALL_TIMEOUT`],
+/// so a download gives that address up for the next one. In an acceptance build,
 /// `LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS` shortens that wait, and the certificate in the PEM file
 /// `LIZZIEYZY_TAURI_TEST_CA` is trusted too (local HTTPS servers).
 pub struct HttpFetch {
@@ -101,15 +149,390 @@ impl HttpFetch {
             .user_agent(concat!("LizzieYzy-Next/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
             .timeout(stall)
-            .redirect(reqwest::redirect::Policy::limited(10));
+            .redirect(redirect_policy());
         for root in roots {
             b = b.add_root_certificate(root);
         }
-        let b = with_proxy(b, settings).map_err(r::ResourceError::Invalid)?;
+        let b = with_proxy(b, settings).map_err(r::ResourceError::InvalidProxy)?;
         Ok(Self {
             client: b.build().map_err(http_error)?,
         })
     }
+    fn fetch_range(&self, url: &str, range: Option<(u64, Option<u64>)>) -> r::ResourceResult<r::FetchResponse> {
+        let url = download_url(url);
+        let mut request = self.client.get(url);
+        if let Some((start, end)) = range {
+            let header = match end {
+                Some(last) => format!("bytes={start}-{last}"),
+                None => format!("bytes={start}-"),
+            };
+            request = request.header(reqwest::header::RANGE, header);
+        }
+        let result = request.send().map_err(http_error)?;
+        let status = result.status().as_u16();
+        let content_type = header_content_type(result.headers());
+        let mut total = result.content_length();
+        let mut content_range = None;
+        if status == 206 {
+            let expected_start = range.map_or(0, |(s, _)| s);
+            let cr = parse_content_range(result.headers(), total, expected_start)?;
+            total = Some(cr.total);
+            content_range = Some(cr);
+        }
+        Ok(r::FetchResponse {
+            status,
+            total_length: total,
+            content_type,
+            content_range,
+            body: Box::new(result),
+        })
+    }
+}
+
+/// Async-backed HTTP fetch that aborts an in-flight request or body read within milliseconds when
+/// either the task's `cancel` token or a per-request cancel token is set, closing the underlying
+/// socket immediately. Supports concurrent primary downloads and background speed probes through
+/// a shared multi-threaded Tokio runtime.
+pub struct CancelHttpFetch {
+    client: reqwest::Client,
+    cancel: Arc<AtomicBool>,
+    rt: Arc<tokio::runtime::Runtime>,
+    /// When `Some`, `CancelBody::read` yields `WouldBlock` after waiting this long for a chunk so
+    /// [`r::download_adaptive`] can track slow/no-data windows without a total-request timeout
+    /// cutting off large legitimate downloads.
+    chunk_poll: Option<Duration>,
+    /// Upper bound on waiting for HTTP response headers (`request.send()`) when no global
+    /// total-request `.timeout(...)` is set on the client.
+    header_timeout: Option<Duration>,
+}
+impl CancelHttpFetch {
+    pub fn new(settings: &NetworkSettings, cancel: Arc<AtomicBool>) -> r::ResourceResult<Self> {
+        Self::build(settings, probe_timeout(), test_roots()?, cancel)
+    }
+    /// Client for adaptive downloads: no total-request timeout (so large files on slow links are
+    /// not cut off at 30 s), with 200 ms read-poll ticks for 5 s no-data switching and instant
+    /// cancellation of both transfers and probes.
+    pub fn for_download(settings: &NetworkSettings, cancel: Arc<AtomicBool>) -> r::ResourceResult<Self> {
+        Self::build_adaptive(settings, test_roots()?, cancel)
+    }
+    pub(crate) fn build(
+        settings: &NetworkSettings,
+        timeout: Duration,
+        roots: Vec<reqwest::Certificate>,
+        cancel: Arc<AtomicBool>,
+    ) -> r::ResourceResult<Self> {
+        Self::build_inner(
+            settings,
+            timeout.min(Duration::from_secs(10)),
+            Some(timeout),
+            None,
+            None,
+            roots,
+            cancel,
+        )
+    }
+    pub(crate) fn build_adaptive(
+        settings: &NetworkSettings,
+        roots: Vec<reqwest::Certificate>,
+        cancel: Arc<AtomicBool>,
+    ) -> r::ResourceResult<Self> {
+        Self::build_inner(
+            settings,
+            Duration::from_secs(15),
+            None,
+            Some(Duration::from_millis(200)),
+            Some(stall_timeout()),
+            roots,
+            cancel,
+        )
+    }
+    fn build_inner(
+        settings: &NetworkSettings,
+        connect_timeout: Duration,
+        total_timeout: Option<Duration>,
+        chunk_poll: Option<Duration>,
+        header_timeout: Option<Duration>,
+        roots: Vec<reqwest::Certificate>,
+        cancel: Arc<AtomicBool>,
+    ) -> r::ResourceResult<Self> {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|e| r::ResourceError::Invalid(e.to_string()))?;
+        let mut b = reqwest::Client::builder()
+            .user_agent(concat!("LizzieYzy-Next/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(connect_timeout)
+            .redirect(redirect_policy());
+        if let Some(timeout) = total_timeout {
+            b = b.timeout(timeout);
+        }
+        for root in roots {
+            b = b.add_root_certificate(root);
+        }
+        let b = with_proxy_async(b, settings).map_err(r::ResourceError::InvalidProxy)?;
+        let client = {
+            let _guard = rt.enter();
+            b.build().map_err(http_error)?
+        };
+        Ok(Self {
+            client,
+            cancel,
+            rt: Arc::new(rt),
+            chunk_poll,
+            header_timeout,
+        })
+    }
+    fn fetch_range_cancellable(
+        &self,
+        url: &str,
+        range: Option<(u64, Option<u64>)>,
+        req_cancel: Option<Arc<AtomicBool>>,
+    ) -> r::ResourceResult<r::FetchResponse> {
+        if is_either_cancelled(&self.cancel, req_cancel.as_deref()) {
+            return Err(r::ResourceError::Cancelled);
+        }
+        let url = download_url(url);
+        let mut request = self.client.get(url);
+        if let Some((start, end)) = range {
+            let header = match end {
+                Some(last) => format!("bytes={start}-{last}"),
+                None => format!("bytes={start}-"),
+            };
+            request = request.header(reqwest::header::RANGE, header);
+        }
+        let result = self.rt.block_on(async {
+            let send_fut = async {
+                match self.header_timeout {
+                    Some(limit) => match tokio::time::timeout(limit, request.send()).await {
+                        Ok(res) => res.map_err(http_error),
+                        Err(_) => Err(r::ResourceError::TimedOut(
+                            "Timed out waiting for response headers".into(),
+                        )),
+                    },
+                    None => request.send().await.map_err(http_error),
+                }
+            };
+            tokio::select! {
+                biased;
+                _ = wait_either_cancelled(&self.cancel, req_cancel.as_deref()) => Err(r::ResourceError::Cancelled),
+                res = send_fut => res,
+            }
+        })?;
+        let status = result.status().as_u16();
+        let content_type = header_content_type(result.headers());
+        let mut total = result.content_length();
+        let mut content_range = None;
+        if status == 206 {
+            let expected_start = range.map_or(0, |(s, _)| s);
+            let cr = parse_content_range(result.headers(), total, expected_start)?;
+            total = Some(cr.total);
+            content_range = Some(cr);
+        }
+        Ok(r::FetchResponse {
+            status,
+            total_length: total,
+            content_type,
+            content_range,
+            body: Box::new(CancelBody {
+                resp: Some(result),
+                buf: bytes::Bytes::new(),
+                pos: 0,
+                cancel: self.cancel.clone(),
+                req_cancel,
+                chunk_poll: self.chunk_poll,
+                rt: self.rt.clone(),
+            }),
+        })
+    }
+}
+impl r::Fetch for CancelHttpFetch {
+    fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        self.fetch_range_cancellable(url, start.map(|s| (s, None)), None)
+    }
+    fn get_range(&self, url: &str, start: u64, end_inclusive: u64) -> r::ResourceResult<r::FetchResponse> {
+        self.fetch_range_cancellable(url, Some((start, Some(end_inclusive))), None)
+    }
+    fn get_cancellable(
+        &self,
+        url: &str,
+        range: Option<(u64, Option<u64>)>,
+        cancel: &Arc<AtomicBool>,
+    ) -> r::ResourceResult<r::FetchResponse> {
+        self.fetch_range_cancellable(url, range, Some(cancel.clone()))
+    }
+}
+
+fn is_either_cancelled(a: &AtomicBool, b: Option<&AtomicBool>) -> bool {
+    a.load(Ordering::Acquire) || b.is_some_and(|c| c.load(Ordering::Acquire))
+}
+
+async fn wait_either_cancelled(a: &AtomicBool, b: Option<&AtomicBool>) {
+    while !is_either_cancelled(a, b) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+struct CancelBody {
+    resp: Option<reqwest::Response>,
+    buf: bytes::Bytes,
+    pos: usize,
+    cancel: Arc<AtomicBool>,
+    req_cancel: Option<Arc<AtomicBool>>,
+    chunk_poll: Option<Duration>,
+    rt: Arc<tokio::runtime::Runtime>,
+}
+impl Read for CancelBody {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if is_either_cancelled(&self.cancel, self.req_cancel.as_deref()) {
+                let _guard = self.rt.enter();
+                self.resp = None;
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"));
+            }
+            if self.pos < self.buf.len() {
+                let avail = &self.buf[self.pos..];
+                let n = out.len().min(avail.len());
+                out[..n].copy_from_slice(&avail[..n]);
+                self.pos += n;
+                return Ok(n);
+            }
+            let Some(resp) = self.resp.as_mut() else {
+                return Ok(0);
+            };
+            let cancel = &self.cancel;
+            let req_cancel = self.req_cancel.as_deref();
+            let poll = self.chunk_poll;
+            let next = self.rt.block_on(async {
+                if let Some(tick) = poll {
+                    tokio::select! {
+                        biased;
+                        _ = wait_either_cancelled(cancel, req_cancel) => Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled")),
+                        _ = tokio::time::sleep(tick) => Err(io::Error::new(io::ErrorKind::WouldBlock, "No data in poll interval")),
+                        chunk = resp.chunk() => match chunk {
+                            Ok(Some(bytes)) => Ok(Some(bytes)),
+                            Ok(None) => Ok(None),
+                            Err(e) => {
+                                let kind = if e.is_timeout() { io::ErrorKind::TimedOut } else { io::ErrorKind::Other };
+                                Err(io::Error::new(kind, e.without_url().to_string()))
+                            }
+                        }
+                    }
+                } else {
+                    tokio::select! {
+                        biased;
+                        _ = wait_either_cancelled(cancel, req_cancel) => Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled")),
+                        chunk = resp.chunk() => match chunk {
+                            Ok(Some(bytes)) => Ok(Some(bytes)),
+                            Ok(None) => Ok(None),
+                            Err(e) => {
+                                let kind = if e.is_timeout() { io::ErrorKind::TimedOut } else { io::ErrorKind::Other };
+                                Err(io::Error::new(kind, e.without_url().to_string()))
+                            }
+                        }
+                    }
+                }
+            });
+            match next {
+                Ok(Some(bytes)) if bytes.is_empty() => continue,
+                Ok(Some(bytes)) => {
+                    self.buf = bytes;
+                    self.pos = 0;
+                }
+                Ok(None) => {
+                    let _guard = self.rt.enter();
+                    self.resp = None;
+                    return Ok(0);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    return Err(e);
+                }
+                Err(e) => {
+                    let _guard = self.rt.enter();
+                    self.resp = None;
+                    return Err(e);
+                }
+            }
+        }
+    }
+}
+impl Drop for CancelBody {
+    fn drop(&mut self) {
+        let _guard = self.rt.enter();
+        self.resp = None;
+    }
+}
+
+#[cfg(feature = "acceptance")]
+fn probe_timeout() -> Duration {
+    std::env::var("LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS")
+        .ok()
+        .and_then(|ms| ms.trim().parse().ok())
+        .map_or(r::PROBE_TIMEOUT, Duration::from_millis)
+}
+#[cfg(not(feature = "acceptance"))]
+fn probe_timeout() -> Duration {
+    r::PROBE_TIMEOUT
+}
+
+fn header_content_type(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_string)
+}
+
+fn parse_content_range(
+    headers: &reqwest::header::HeaderMap,
+    body_len: Option<u64>,
+    expected_start: u64,
+) -> r::ResourceResult<r::ContentRange> {
+    let range = headers
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.strip_prefix("bytes "))
+        .and_then(|s| s.split_once('/'));
+    let (span, length) = range.ok_or_else(|| r::ResourceError::InvalidRange("Missing Content-Range".into()))?;
+    let (first, last) = span
+        .split_once('-')
+        .ok_or_else(|| r::ResourceError::InvalidRange("Invalid Content-Range".into()))?;
+    let first = first
+        .parse::<u64>()
+        .map_err(|_| r::ResourceError::InvalidRange("Invalid range start".into()))?;
+    let last = last
+        .parse::<u64>()
+        .map_err(|_| r::ResourceError::InvalidRange("Invalid range end".into()))?;
+    let length = length
+        .parse::<u64>()
+        .map_err(|_| r::ResourceError::InvalidRange("Invalid range total".into()))?;
+    if first != expected_start
+        || last < first
+        || last >= length
+        || body_len.is_some_and(|n| n != last - first + 1)
+    {
+        return Err(r::ResourceError::InvalidRange("Mismatched Content-Range".into()));
+    }
+    Ok(r::ContentRange {
+        start: first,
+        end: last,
+        total: length,
+    })
+}
+#[cfg(feature = "acceptance")]
+pub fn adaptive_policy() -> r::AdaptivePolicy {
+    std::env::var("LIZZIEYZY_TAURI_DOWNLOAD_STALL_MS")
+        .ok()
+        .and_then(|ms| ms.trim().parse().ok())
+        .map_or_else(r::AdaptivePolicy::default, |ms| {
+            r::AdaptivePolicy::with_stall_timeout(Duration::from_millis(ms))
+        })
+}
+#[cfg(not(feature = "acceptance"))]
+pub fn adaptive_policy() -> r::AdaptivePolicy {
+    r::AdaptivePolicy::default()
 }
 #[cfg(feature = "acceptance")]
 fn stall_timeout() -> Duration {
@@ -134,6 +557,67 @@ fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
 fn test_roots() -> r::ResourceResult<Vec<reqwest::Certificate>> {
     Ok(Vec::new())
 }
+/// An acceptance build's stand-ins for 下载源's built-in accelerators: `LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES`
+/// lists `id=prefix` items separated by commas, each named by its id; an item whose prefix the
+/// custom address check refuses is left out. When it is unset but `LIZZIEYZY_TAURI_RESOURCE_BASE`
+/// or `LIZZIEYZY_TAURI_UPDATE_BASE` isolates requests to local servers, the built-in list is
+/// cleared so local acceptance runs never fall back to live public accelerators. Otherwise the
+/// shipped built-in list stays.
+#[cfg(feature = "acceptance")]
+pub fn test_download_sites() -> Option<Vec<r::DownloadSite>> {
+    let list = std::env::var("LIZZIEYZY_TAURI_TEST_DOWNLOAD_SITES").ok();
+    resolve_test_download_sites(
+        list.as_deref(),
+        std::env::var_os("LIZZIEYZY_TAURI_RESOURCE_BASE").is_some(),
+        std::env::var_os("LIZZIEYZY_TAURI_UPDATE_BASE").is_some(),
+    )
+}
+#[cfg(feature = "acceptance")]
+fn resolve_test_download_sites(
+    sites_var: Option<&str>,
+    resource_base_set: bool,
+    update_base_set: bool,
+) -> Option<Vec<r::DownloadSite>> {
+    if let Some(list) = sites_var {
+        return Some(
+            list.split(',')
+                .filter_map(|item| {
+                    let (id, prefix) = item.trim().split_once('=')?;
+                    let prefix = r::github_accelerator(prefix).ok().filter(|p| !p.is_empty())?;
+                    Some(r::DownloadSite { id: id.into(), name: id.into(), prefix })
+                })
+                .collect(),
+        );
+    }
+    if resource_base_set || update_base_set {
+        return Some(Vec::new());
+    }
+    None
+}
+/// An acceptance build's stand-in for the website mirror: `LIZZIEYZY_TAURI_TEST_R2_BASE` is the
+/// local server put in place of its root (an address the custom accelerator check accepts; the
+/// paths under it stay the same), and `LIZZIEYZY_TAURI_TEST_R2` lists the parts approved there,
+/// `releases` and `humansl`, separated by commas. Without a usable base no part of the mirror is
+/// read when `LIZZIEYZY_TAURI_TEST_R2`, `LIZZIEYZY_TAURI_RESOURCE_BASE` or
+/// `LIZZIEYZY_TAURI_UPDATE_BASE` is set, so an acceptance run on local servers never reaches the
+/// real one. With none of them the shipped mirror stays.
+#[cfg(feature = "acceptance")]
+pub fn test_project_mirror() -> Option<r::ProjectMirror> {
+    let isolated = ["LIZZIEYZY_TAURI_RESOURCE_BASE", "LIZZIEYZY_TAURI_UPDATE_BASE", "LIZZIEYZY_TAURI_TEST_R2"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    let base = std::env::var("LIZZIEYZY_TAURI_TEST_R2_BASE").ok();
+    let parts = std::env::var("LIZZIEYZY_TAURI_TEST_R2").unwrap_or_default();
+    let closed = || r::ProjectMirror { releases: false, human_sl: false, ..r::ProjectMirror::builtin() };
+    let Some(base) = base else {
+        return isolated.then(closed);
+    };
+    let Some(root) = r::github_accelerator(&base).ok().filter(|root| !root.is_empty()) else {
+        return Some(closed());
+    };
+    let approved = |part: &str| parts.split(',').any(|item| item.trim() == part);
+    Some(r::ProjectMirror { root, releases: approved("releases"), human_sl: approved("humansl") })
+}
 /// The error with its causes (a connection failure says why), without the URL: a connection that
 /// could not be made is unreachable or, answered with data that is not TLS, intercepted. A TLS
 /// failure of an answering server (such as its certificate) and a timeout are neither: another
@@ -153,6 +637,10 @@ fn http_error(e: reqwest::Error) -> r::ResourceError {
         Some(rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType)) => {
             r::ResourceError::Intercepted(text)
         }
+        Some(_) => r::ResourceError::Tls(text),
+        None if e.is_redirect() && text.contains("Redirect to another site refused") => {
+            r::ResourceError::RedirectRefused(text)
+        }
         None if e.is_timeout() => r::ResourceError::TimedOut(text),
         None if e.is_connect() => r::ResourceError::Unreachable(text),
         _ => r::ResourceError::Invalid(text),
@@ -171,48 +659,10 @@ fn rustls_error<'a>(cause: &'a (dyn std::error::Error + 'static)) -> Option<&'a 
 }
 impl r::Fetch for HttpFetch {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-        let url = download_url(url);
-        let mut request = self.client.get(url);
-        if let Some(offset) = start {
-            request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
-        }
-        let result = request.send().map_err(http_error)?;
-        let status = result.status().as_u16();
-        let mut total = result.content_length();
-        if status == 206 {
-            let range = result
-                .headers()
-                .get(reqwest::header::CONTENT_RANGE)
-                .and_then(|h| h.to_str().ok())
-                .and_then(|s| s.strip_prefix("bytes "))
-                .and_then(|s| s.split_once('/'));
-            let (span, length) = range.ok_or_else(|| r::ResourceError::Invalid("Missing Content-Range".into()))?;
-            let (first, last) = span
-                .split_once('-')
-                .ok_or_else(|| r::ResourceError::Invalid("Invalid Content-Range".into()))?;
-            let first = first
-                .parse::<u64>()
-                .map_err(|_| r::ResourceError::Invalid("Invalid range start".into()))?;
-            let last = last
-                .parse::<u64>()
-                .map_err(|_| r::ResourceError::Invalid("Invalid range end".into()))?;
-            let length = length
-                .parse::<u64>()
-                .map_err(|_| r::ResourceError::Invalid("Invalid range total".into()))?;
-            if first != start.unwrap_or(0)
-                || last < first
-                || last >= length
-                || total.is_some_and(|n| n != last - first + 1)
-            {
-                return Err(r::ResourceError::Invalid("Mismatched Content-Range".into()));
-            }
-            total = Some(length);
-        }
-        Ok(r::FetchResponse {
-            status,
-            total_length: total,
-            body: Box::new(result),
-        })
+        self.fetch_range(url, start.map(|s| (s, None)))
+    }
+    fn get_range(&self, url: &str, start: u64, end_inclusive: u64) -> r::ResourceResult<r::FetchResponse> {
+        self.fetch_range(url, Some((start, Some(end_inclusive))))
     }
 }
 #[cfg(feature = "acceptance")]
@@ -425,6 +875,70 @@ async fn complete_local_choice(
     }
     Ok(Some(c))
 }
+fn launch_speed_test(app: AppHandle, shared: State, job: SpeedTestJob) {
+    register(&job.cancel);
+    thread::spawn(move || {
+        let fetch = match CancelHttpFetch::new(&job.network, job.cancel.clone()) {
+            Ok(fetch) => fetch,
+            Err(e) => {
+                shared.log.warn(&format!(
+                    "download speed test: client setup failed: {}",
+                    lizzie_core::sanitize::sanitize(&e.to_string())
+                ));
+                let failure = match e {
+                    r::ResourceError::InvalidProxy(_) => r::SpeedTestFailure::InvalidProxy,
+                    _ => r::SpeedTestFailure::Other,
+                };
+                if shared
+                    .workbench
+                    .lock()
+                    .unwrap()
+                    .complete_download_speed_test(job.id, Some(failure))
+                {
+                    crate::publish(&app, &shared);
+                }
+                return;
+            }
+        };
+        let clock = shared.workbench.lock().unwrap().route_clock();
+        r::run_speed_test(
+            &job.candidates,
+            &job.target,
+            job.max_bytes,
+            &fetch,
+            clock.as_ref(),
+            &job.cancel,
+            |index, entry, detail| {
+                if entry.status == r::SpeedTestEntryStatus::Done {
+                    let current_network = shared.workbench.lock().unwrap().resource_network();
+                    let env = crate::network_env::capture(&current_network);
+                    let mut wb = shared.workbench.lock().unwrap();
+                    if wb.resource_network() == current_network {
+                        wb.sync_network_environment(env);
+                    }
+                }
+                let changed = shared
+                    .workbench
+                    .lock()
+                    .unwrap()
+                    .update_download_speed_test(job.id, index, entry, detail.as_deref());
+                if changed {
+                    crate::publish(&app, &shared);
+                }
+            },
+        );
+        if shared
+            .workbench
+            .lock()
+            .unwrap()
+            .complete_download_speed_test(job.id, None)
+        {
+            crate::publish(&app, &shared);
+        }
+    });
+}
+
+#[cfg_attr(not(feature = "acceptance"), allow(unused_mut))]
 fn launch(app: AppHandle, shared: State, mut job: ResourceJob, network: NetworkSettings) {
     #[cfg(feature = "acceptance")]
     if let Ok(path) = std::env::var("LIZZIEYZY_TAURI_RESOURCE_CATALOG") {
@@ -441,14 +955,17 @@ fn launch(app: AppHandle, shared: State, mut job: ResourceJob, network: NetworkS
             cancel: job.cancel.clone(),
         };
         let mut last = Instant::now() - Duration::from_secs(1);
-        let mut run = match HttpFetch::new(&network) {
-            Ok(fetch) => run_resource_job(&job, &fetch, &probe, |phase, bytes, total| {
-                if last.elapsed() >= Duration::from_millis(120) || total == Some(bytes) {
+        let clock = job.route_clock.clone();
+        let policy = adaptive_policy();
+        let mut run = match CancelHttpFetch::for_download(&network, job.cancel.clone()) {
+            Ok(fetch) => run_resource_job_adaptive(&job, &fetch, clock.as_ref(), &policy, &probe, |phase, p| {
+                let terminal_or_switched = p.total == Some(p.bytes) || p.switched.is_some();
+                if last.elapsed() >= Duration::from_millis(120) || terminal_or_switched || phase != "downloading" {
                     let changed = shared
                         .workbench
                         .lock()
                         .unwrap()
-                        .resource_progress(job.id, phase, bytes, total);
+                        .resource_download_progress(job.id, phase, &p);
                     if changed {
                         crate::publish(&app, &shared);
                     }
@@ -460,7 +977,15 @@ fn launch(app: AppHandle, shared: State, mut job: ResourceJob, network: NetworkS
         if job.cancel.load(Ordering::Acquire) && run.result.is_err() {
             run.result = Err(r::ResourceError::Cancelled);
         }
-        let changed = shared.workbench.lock().unwrap().complete_resource_task(job.id, run);
+        let current_network = shared.workbench.lock().unwrap().resource_network();
+        let current_env = crate::network_env::capture(&current_network);
+        let changed = {
+            let mut wb = shared.workbench.lock().unwrap();
+            if wb.resource_network() == current_network {
+                wb.sync_network_environment(current_env);
+            }
+            wb.complete_resource_task(job.id, run)
+        };
         if changed {
             crate::publish(&app, &shared);
         }
@@ -527,8 +1052,33 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
-        ResourceCommand::SetGithubAccelerator { prefix } => {
-            let result = shared.workbench.lock().unwrap().set_github_accelerator(&prefix)?;
+        ResourceCommand::SetDownloadSource { settings, expected } => {
+            let result = shared.workbench.lock().unwrap().set_download_source(settings, &expected)?;
+            crate::publish(&app, &shared);
+            return Ok(response(result));
+        }
+        ResourceCommand::StartDownloadSpeedTest { settings } => {
+            let network = shared.workbench.lock().unwrap().resource_network();
+            let env = crate::network_env::capture(&network);
+            let started = {
+                let mut wb = shared.workbench.lock().unwrap();
+                if wb.resource_network() == network {
+                    wb.sync_network_environment(env);
+                }
+                wb.start_download_speed_test(settings)
+            };
+            match started {
+                Err(result) => return Ok(response(result)),
+                Ok(job) => {
+                    let task = job.id;
+                    crate::publish(&app, &shared);
+                    launch_speed_test(app, shared, job);
+                    return Ok(response(ResourceResult::Started { task }));
+                }
+            }
+        }
+        ResourceCommand::CancelDownloadSpeedTest { run } => {
+            let result = shared.workbench.lock().unwrap().cancel_download_speed_test(run);
             crate::publish(&app, &shared);
             return Ok(response(result));
         }
@@ -678,8 +1228,13 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
         }
         _ => {}
     }
+    let current_network = shared.workbench.lock().unwrap().resource_network();
+    let current_env = crate::network_env::capture(&current_network);
     let started = {
         let mut wb = shared.workbench.lock().unwrap();
+        if wb.resource_network() == current_network {
+            wb.sync_network_environment(current_env);
+        }
         let network = wb.resource_network();
         wb.begin_resource_task(op).map(|job| (job, network))
     };
@@ -819,6 +1374,40 @@ mod tests {
             }
         }
 
+        /// An accelerator's redirect to another site gives its address up before anything reaches
+        /// that site, and the GitHub address delivers the file; a redirect within the
+        /// accelerator's own site is followed.
+        #[test]
+        fn an_accelerator_redirects_only_within_its_own_site() {
+            let data = package();
+            let file = "https://github.com/o/r/releases/download/v1/katago.zip";
+            let elsewhere = Server::start(vec![("/katago.zip", Answer::File(data.clone()))]);
+            let github = Server::start(vec![("/katago.zip", Answer::File(data.clone()))]);
+            let accelerator = Server::start(vec![
+                (&format!("/away/{file}"), Answer::Redirect(elsewhere.url("/katago.zip"))),
+                (&format!("/home/{file}"), Answer::Redirect("/cache/katago.zip".into())),
+                ("/cache/katago.zip", Answer::File(data.clone())),
+            ]);
+
+            let away = accelerator.url(&format!("/away/{file}"));
+            let dir = tempfile::tempdir().unwrap();
+            let (result, sources) = run(dir.path(), &spec(vec![away.clone(), github.url("/katago.zip")], &data), &AtomicBool::new(false));
+            assert_eq!(std::fs::read(result.unwrap().path).unwrap(), *data);
+            assert_eq!(sources.len(), 2, "{sources:?}");
+            assert_eq!(sources[0].0, away);
+            assert!(sources[0].1.as_deref().is_some_and(|why| why.contains("Redirect to another site refused")), "{sources:?}");
+            assert_eq!(sources[1], (github.url("/katago.zip"), None));
+            assert!(elsewhere.requests().is_empty(), "{:?}", elsewhere.requests());
+
+            let home = accelerator.url(&format!("/home/{file}"));
+            let dir = tempfile::tempdir().unwrap();
+            let (result, sources) = run(dir.path(), &spec(vec![home.clone(), github.url("/katago.zip")], &data), &AtomicBool::new(false));
+            assert_eq!(std::fs::read(result.unwrap().path).unwrap(), *data);
+            assert_eq!(sources, [(home, None)]);
+            assert!(accelerator.requests().iter().any(|(path, _)| path == "/cache/katago.zip"));
+            assert_eq!(github.requests(), [("/katago.zip".to_string(), None)]);
+        }
+
         /// Every address failing fails the download with the last address's reason.
         #[test]
         fn when_every_address_fails_the_last_ones_reason_is_reported() {
@@ -951,5 +1540,971 @@ mod tests {
             assert!(!dir.path().join("katago.zip.part").exists());
             assert!(!dir.path().join("katago.zip").exists());
         }
+    }
+
+    mod speed_test_https {
+        use super::super::*;
+        use crate::test_https::{authority, Answer, Server};
+        use std::net::TcpListener;
+
+        fn gzip_file(len: usize) -> Arc<Vec<u8>> {
+            let mut data = vec![0x42u8; len];
+            data[0] = 0x1f;
+            data[1] = 0x8b;
+            Arc::new(data)
+        }
+
+        fn target_for(url: String, size: u64) -> r::ProbeTarget {
+            r::ProbeTarget {
+                url,
+                file_name: "b10c384h6nbttflrs.bin.gz".into(),
+                expected_size: Some(size),
+                expected_magic: Some(&[0x1f, 0x8b]),
+            }
+        }
+
+        fn fetch_with(settings: &NetworkSettings, timeout: Duration, roots: Vec<reqwest::Certificate>, cancel: Arc<AtomicBool>) -> CancelHttpFetch {
+            CancelHttpFetch::build(settings, timeout, roots, cancel).unwrap()
+        }
+
+        #[test]
+        fn bounded_range_and_ignored_range_200_both_stop_at_one_mib() {
+            let data = gzip_file(3 * 1024 * 1024);
+            let server = Server::start(vec![
+                ("/release.bin.gz", Answer::File(data.clone())),
+                (
+                    "/ignore-range.bin.gz",
+                    Answer::Raw200 {
+                        content_type: "application/octet-stream".into(),
+                        body: data.clone(),
+                    },
+                ),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = fetch_with(&NetworkSettings::default(), Duration::from_secs(5), vec![authority()], cancel.clone());
+            let clock = r::MonotonicClock::new();
+
+            // 1. Standard 206 Partial Content bounded to 1 MiB.
+            let t1 = target_for(server.url("/release.bin.gz"), data.len() as u64);
+            let s1 = r::probe_url(&fetch, &clock, &t1.url, &t1, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap();
+            assert_eq!(s1.bytes_read, r::MANUAL_PROBE_BYTES);
+            assert!(s1.bytes_per_sec > 0);
+            assert_eq!(server.requests()[0], ("/release.bin.gz".to_string(), Some(0)));
+
+            // 2. Server ignores Range and answers 200 OK with 3 MiB: probe stops at 1 MiB.
+            let t2 = target_for(server.url("/ignore-range.bin.gz"), data.len() as u64);
+            let s2 = r::probe_url(&fetch, &clock, &t2.url, &t2, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap();
+            assert_eq!(s2.bytes_read, r::MANUAL_PROBE_BYTES);
+            assert!(s2.bytes_per_sec > 0);
+        }
+
+        #[test]
+        fn rejects_html_login_fake_binary_bad_range_http_error_and_untrusted_tls() {
+            let data = gzip_file(2 * 1024 * 1024);
+            let html = Arc::new(b"<!DOCTYPE html><html><body>Login</body></html>".to_vec());
+            let mut fake_bin = b"<!DOCTYPE html><html><body>Login</body></html>".to_vec();
+            fake_bin.resize(data.len(), b' ');
+            let server = Server::start(vec![
+                ("/login", Answer::Raw200 { content_type: "text/html; charset=utf-8".into(), body: html }),
+                ("/fake-bin", Answer::Raw200 { content_type: "application/octet-stream".into(), body: Arc::new(fake_bin) }),
+                ("/bad-range", Answer::Bad206 { content_range: Some(format!("bytes 0-511/{}", data.len())), body: Arc::new(data[..512].to_vec()) }),
+                ("/no-range", Answer::Bad206 { content_range: None, body: Arc::new(data[..1024].to_vec()) }),
+                ("/err502", Answer::Status(502)),
+                ("/good", Answer::File(data.clone())),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = fetch_with(&NetworkSettings::default(), Duration::from_secs(5), vec![authority()], cancel.clone());
+            let clock = r::MonotonicClock::new();
+
+            let check_err = |path: &str| {
+                let t = target_for(server.url(path), data.len() as u64);
+                r::probe_url(&fetch, &clock, &t.url, &t, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap_err()
+            };
+            assert!(matches!(check_err("/login"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::UnexpectedContent, .. }));
+            assert!(matches!(check_err("/fake-bin"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::UnexpectedContent, .. }));
+            assert!(matches!(check_err("/bad-range"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::InvalidRange, .. }));
+            assert!(matches!(check_err("/no-range"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::InvalidRange, .. }));
+            assert!(matches!(check_err("/err502"), r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::Http { status: 502 }, .. }));
+
+            // Untrusted certificate (without test CA) fails with Tls.
+            let untrusted = fetch_with(&NetworkSettings::default(), Duration::from_secs(5), Vec::new(), cancel.clone());
+            let t = target_for(server.url("/good"), data.len() as u64);
+            assert!(matches!(
+                r::probe_url(&untrusted, &clock, &t.url, &t, 0, r::MANUAL_PROBE_BYTES, &cancel),
+                Err(r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::Tls, .. })
+            ));
+        }
+
+        #[test]
+        fn accelerator_redirect_refused_and_manual_proxy_not_bypassed() {
+            let data = gzip_file(2 * 1024 * 1024);
+            let file = "https://github.com/lightvector/KataGo/releases/download/v1.17.1/b10c384h6nbttflrs.bin.gz";
+            let elsewhere = Server::start(vec![("/file.bin.gz", Answer::File(data.clone()))]);
+            let accel = Server::start(vec![
+                (&format!("/away/{file}"), Answer::Redirect(elsewhere.url("/file.bin.gz"))),
+                (&format!("/home/{file}"), Answer::Redirect("/cached.bin.gz".into())),
+                ("/cached.bin.gz", Answer::File(data.clone())),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = fetch_with(&NetworkSettings::default(), Duration::from_secs(5), vec![authority()], cancel.clone());
+            let clock = r::MonotonicClock::new();
+
+            // Redirect to another third-party host is refused before contacting it.
+            let t_away = target_for(accel.url(&format!("/away/{file}")), data.len() as u64);
+            assert!(matches!(
+                r::probe_url(&fetch, &clock, &t_away.url, &t_away, 0, r::MANUAL_PROBE_BYTES, &cancel),
+                Err(r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::RedirectRefused, .. })
+            ));
+            assert!(elsewhere.requests().is_empty(), "third-party redirect target must receive zero requests");
+
+            // Redirect within the same accelerator origin is followed and measured.
+            let t_home = target_for(accel.url(&format!("/home/{file}")), data.len() as u64);
+            let sample = r::probe_url(&fetch, &clock, &t_home.url, &t_home, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap();
+            assert_eq!(sample.bytes_read, r::MANUAL_PROBE_BYTES);
+
+            // Unreachable manual proxy fails without sending a direct request to the target server.
+            let closed_port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            let bad_proxy = NetworkSettings {
+                proxy_mode: ProxyMode::Manual,
+                proxy_host: "127.0.0.1".into(),
+                proxy_port: closed_port,
+            };
+            let proxy_fetch = fetch_with(&bad_proxy, Duration::from_secs(5), vec![authority()], cancel.clone());
+            let before = elsewhere.requests().len();
+            let t_direct = target_for(elsewhere.url("/file.bin.gz"), data.len() as u64);
+            assert!(matches!(
+                r::probe_url(&proxy_fetch, &clock, &t_direct.url, &t_direct, 0, r::MANUAL_PROBE_BYTES, &cancel),
+                Err(r::ProbeOutcomeError::Failed { failure: r::SpeedTestFailure::Unreachable, .. })
+            ));
+            assert_eq!(elsewhere.requests().len(), before, "unreachable manual proxy must never fall back to direct");
+        }
+
+        #[test]
+        fn cancel_aborts_silent_server_immediately() {
+            let server = Server::start(vec![("/silent", Answer::Silent)]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = fetch_with(&NetworkSettings::default(), Duration::from_secs(10), vec![authority()], cancel.clone());
+            let cancel_soon = cancel.clone();
+            let stopper = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(80));
+                cancel_soon.store(true, Ordering::Release);
+            });
+            let started = Instant::now();
+            let t = target_for(server.url("/silent"), 2 * 1024 * 1024);
+            let err = r::probe_url(&fetch, &r::MonotonicClock::new(), &t.url, &t, 0, r::MANUAL_PROBE_BYTES, &cancel).unwrap_err();
+            stopper.join().unwrap();
+            assert_eq!(err, r::ProbeOutcomeError::Cancelled);
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "cancel should abort silent probe quickly, took {:?}",
+                started.elapsed()
+            );
+        }
+    }
+
+    mod adaptive_https {
+        use super::super::*;
+        use crate::test_https::{authority, Answer, Server};
+        use lizzie_core::settings::{DownloadSettings, DownloadSource};
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        fn package() -> Arc<Vec<u8>> {
+            Arc::new((0..300_000u32).map(|i| ((i * 13 + 7) % 251) as u8).collect())
+        }
+
+        fn spec_for(urls: Vec<String>, data: &[u8]) -> r::DownloadSpec {
+            r::DownloadSpec {
+                urls,
+                file_name: "katago.zip".into(),
+                size: Some(data.len() as u64),
+                sha256: Some(format!("{:x}", Sha256::digest(data))),
+            }
+        }
+
+        fn short_policy() -> r::AdaptivePolicy {
+            r::AdaptivePolicy {
+                connect_slow_threshold: Duration::from_millis(300),
+                no_data_switch_timeout: Duration::from_millis(500),
+                stall_timeout: Duration::from_millis(1200),
+                probe_timeout: Duration::from_millis(800),
+                connect_retries: 0,
+                retry_delay: Duration::ZERO,
+                ..r::AdaptivePolicy::default()
+            }
+        }
+
+        fn client(settings: &NetworkSettings, roots: Vec<reqwest::Certificate>, cancel: Arc<AtomicBool>) -> CancelHttpFetch {
+            CancelHttpFetch::build_adaptive(settings, roots, cancel).unwrap()
+        }
+
+        #[test]
+        fn real_https_resume_ignored_range_200_bad_206_error_pages_404_tls_and_disconnect() {
+            let data = package();
+            let html = Arc::new(b"<!DOCTYPE html><html><body>Error 500</body></html>".to_vec());
+            let mut fake_bin_html = b"<!DOCTYPE html><html><body>Login</body></html>".to_vec();
+            fake_bin_html.resize(data.len(), b' ');
+            let server = Server::start(vec![
+                ("/drop", Answer::DropAfter(data.clone(), 100_000)),
+                ("/ignore-range", Answer::Raw200 { content_type: "application/octet-stream".into(), body: data.clone() }),
+                ("/bad-206", Answer::Bad206 { content_range: Some(format!("bytes 0-1023/{}", data.len())), body: Arc::new(data[..1024].to_vec()) }),
+                ("/html-err", Answer::Raw200 { content_type: "text/html; charset=utf-8".into(), body: html }),
+                ("/fake-bin-html", Answer::Raw200 { content_type: "application/octet-stream".into(), body: Arc::new(fake_bin_html) }),
+                ("/missing", Answer::Status(404)),
+                ("/good", Answer::File(data.clone())),
+            ]);
+
+            // 1. Mid-stream disconnect -> Bad206 -> HTML error -> fake-binary HTML -> 404 -> good resumes at 100_000!
+            let dir = tempfile::tempdir().unwrap();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = client(&NetworkSettings::default(), vec![authority()], cancel.clone());
+            let urls = vec![
+                server.url("/drop"),
+                server.url("/bad-206"),
+                server.url("/html-err"),
+                server.url("/fake-bin-html"),
+                server.url("/missing"),
+                server.url("/good"),
+            ];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let done = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(std::fs::read(&done.path).unwrap(), *data);
+            assert!(
+                server.requests().iter().any(|(p, r)| p == "/good" && *r == Some(100_000)),
+                "good must resume from 100_000 after error pages/404/bad-206 left .part intact: {:?}",
+                server.requests()
+            );
+
+            // 2. Ignored Range (200 OK) when .part already exists restarts cleanly from 0 with no duplicate bytes!
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("katago.zip.part"), &data[..80_000]).unwrap();
+            let urls = vec![server.url("/ignore-range")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let done = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(std::fs::read(&done.path).unwrap(), *data);
+
+            // 3. Untrusted TLS certificate fails with Tls (preserving existing old target file), and
+            // when a plain local HTTP fallback follows, resumes/delivers cleanly over HTTP too.
+            let dir = tempfile::tempdir().unwrap();
+            let old_target = dir.path().join("katago.zip");
+            std::fs::write(&old_target, b"previous valid version").unwrap();
+            let untrusted = client(&NetworkSettings::default(), Vec::new(), cancel.clone());
+            let urls = vec![server.url("/good")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let err = r::download_adaptive(
+                &untrusted,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap_err();
+            assert!(matches!(err, r::ResourceError::Tls(_)), "{err:?}");
+            assert_eq!(std::fs::read(&old_target).unwrap(), b"previous valid version");
+
+            // Plain HTTP local server Range resume check.
+            let http_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let http_port = http_listener.local_addr().unwrap().port();
+            let http_data = data.clone();
+            let http_seen = Arc::new(Mutex::new(None::<u64>));
+            let http_seen_c = http_seen.clone();
+            let http_srv = thread::spawn(move || {
+                let (mut stream, _) = http_listener.accept().unwrap();
+                let mut req = Vec::new();
+                let mut b = [0u8; 1];
+                while !req.ends_with(b"\r\n\r\n") && stream.read(&mut b).unwrap_or(0) == 1 {
+                    req.push(b[0]);
+                }
+                let head = String::from_utf8_lossy(&req);
+                let start = head
+                    .lines()
+                    .find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        k.eq_ignore_ascii_case("range")
+                            .then(|| v.trim().strip_prefix("bytes=")?.split_once('-')?.0.parse::<u64>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(0);
+                *http_seen_c.lock().unwrap() = Some(start);
+                let body = &http_data[start as usize..];
+                let total = http_data.len();
+                let hdr = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{}/{total}\r\nConnection: close\r\n\r\n",
+                    body.len(),
+                    total - 1
+                );
+                let _ = stream.write_all(hdr.as_bytes());
+                let _ = stream.write_all(body);
+                let _ = stream.flush();
+            });
+            let dir_http = tempfile::tempdir().unwrap();
+            std::fs::write(dir_http.path().join("katago.zip.part"), &data[..50_000]).unwrap();
+            let urls = vec![server.url("/good"), format!("http://127.0.0.1:{http_port}/katago.zip")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let done = r::download_adaptive(
+                &untrusted,
+                &r::MonotonicClock::new(),
+                dir_http.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            http_srv.join().unwrap();
+            assert_eq!(std::fs::read(&done.path).unwrap(), *data);
+            assert_eq!(*http_seen.lock().unwrap(), Some(50_000));
+        }
+
+        #[test]
+        fn mixed_source_integrity_retries_current_once_then_falls_back_and_keeps_old_target() {
+            let data = package();
+            let wrong_prefix: Arc<Vec<u8>> = Arc::new(data.iter().map(|b| b ^ 0x55).collect());
+            let mut corrupt = data.to_vec();
+            corrupt[220_000] ^= 0xff;
+            let server = Server::start(vec![
+                ("/bad-prefix", Answer::DropAfter(wrong_prefix, 100_000)),
+                ("/good", Answer::File(data.clone())),
+                ("/corrupt", Answer::File(Arc::new(corrupt))),
+                ("/fallback-good", Answer::File(data.clone())),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = client(&NetworkSettings::default(), vec![authority()], cancel.clone());
+
+            // 1. Mixed source: bad-prefix drops at 100k -> good resumes at 100k -> integrity fails -> good retries ONCE from 0 -> succeeds!
+            let dir = tempfile::tempdir().unwrap();
+            let before = server.requests().len();
+            let urls = vec![server.url("/bad-prefix"), server.url("/good")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let done = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(std::fs::read(&done.path).unwrap(), *data);
+            assert_eq!(
+                server.requests()[before..],
+                [
+                    ("/bad-prefix".to_string(), None),
+                    ("/good".to_string(), Some(100_000)),
+                    ("/good".to_string(), None),
+                ]
+            );
+
+            // 2. Mixed source where second is ALSO corrupt -> retries second once from 0 -> moves to third!
+            let dir = tempfile::tempdir().unwrap();
+            let before = server.requests().len();
+            let urls = vec![server.url("/bad-prefix"), server.url("/corrupt"), server.url("/fallback-good")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let done = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(std::fs::read(&done.path).unwrap(), *data);
+            assert_eq!(
+                server.requests()[before..],
+                [
+                    ("/bad-prefix".to_string(), None),
+                    ("/corrupt".to_string(), Some(100_000)),
+                    ("/corrupt".to_string(), None),
+                    ("/fallback-good".to_string(), None),
+                ]
+            );
+
+            // 3. Exhausted with corruption keeps existing old target untouched!
+            let dir = tempfile::tempdir().unwrap();
+            let old = dir.path().join("katago.zip");
+            std::fs::write(&old, b"old intact file").unwrap();
+            let urls = vec![server.url("/bad-prefix"), server.url("/corrupt")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let err = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap_err();
+            assert!(matches!(err, r::ResourceError::Integrity { .. }), "{err:?}");
+            assert_eq!(std::fs::read(&old).unwrap(), b"old intact file");
+            assert!(!dir.path().join("katago.zip.part").exists());
+        }
+
+        #[test]
+        fn pause_cancel_stops_transfer_and_probe_and_local_write_or_proxy_errors_do_not_fail_over() {
+            let data = package();
+            let server = Server::start(vec![
+                ("/stall", Answer::StallAfter(data.clone(), 90_000)),
+                ("/silent", Answer::Silent),
+                ("/good", Answer::File(data.clone())),
+            ]);
+
+            // 1. Pause/Cancel stops BOTH stalled transfer and silent background probe promptly, retains .part, and resume continues from .part!
+            let dir = tempfile::tempdir().unwrap();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = client(&NetworkSettings::default(), vec![authority()], cancel.clone());
+            let urls = vec![server.url("/stall"), server.url("/silent")];
+            let plan = r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: urls[0].clone(),
+                        tier: r::CandidateTier::Official,
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                    },
+                    r::DownloadCandidate {
+                        url: urls[1].clone(),
+                        tier: r::CandidateTier::ThirdParty,
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "silent".into() },
+                            label: "Silent".into(),
+                            destination: "silent.test".into(),
+                        },
+                    },
+                ],
+                adaptive: true,
+            };
+            let cancel_soon = cancel.clone();
+            let stopper = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(650));
+                cancel_soon.store(true, Ordering::Release);
+            });
+            let started = Instant::now();
+            let err = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap_err();
+            stopper.join().unwrap();
+            assert!(matches!(err, r::ResourceError::Cancelled), "{err:?}");
+            assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
+            assert_eq!(std::fs::metadata(dir.path().join("katago.zip.part")).unwrap().len(), 90_000);
+
+            // Resume continues from retained 90_000 bytes!
+            let cancel2 = Arc::new(AtomicBool::new(false));
+            let fetch2 = client(&NetworkSettings::default(), vec![authority()], cancel2.clone());
+            let before = server.requests().len();
+            let urls2 = vec![server.url("/good")];
+            let plan2 = r::DownloadPlan::from_urls(&urls2, false);
+            let done = r::download_adaptive(
+                &fetch2,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls2, &data),
+                &plan2,
+                &short_policy(),
+                &cancel2,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(std::fs::read(&done.path).unwrap(), *data);
+            assert_eq!(server.requests()[before..], [("/good".to_string(), Some(90_000))]);
+
+            // 2. Local filesystem write error (directory blocking `.part`) aborts immediately with Io, NEVER tries second candidate!
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(dir.path().join("katago.zip.part")).unwrap();
+            let before = server.requests().len();
+            let urls = vec![server.url("/good"), server.url("/stall")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let err = r::download_adaptive(
+                &fetch2,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel2,
+                |_| {},
+                |_| {},
+            )
+            .unwrap_err();
+            assert!(matches!(err, r::ResourceError::Io(_)), "{err:?}");
+            assert_eq!(
+                server.requests()[before..],
+                [("/good".to_string(), None)],
+                "local Io error must not fail over to next candidate"
+            );
+
+            // 3. Invalid manual proxy (including malformed host characters — follow-up R05-5) produces InvalidProxy!
+            for bad_proxy in [
+                NetworkSettings {
+                    proxy_mode: ProxyMode::Manual,
+                    proxy_host: String::new(),
+                    proxy_port: 8080,
+                },
+                NetworkSettings {
+                    proxy_mode: ProxyMode::Manual,
+                    proxy_host: "bad host with spaces".into(),
+                    proxy_port: 8080,
+                },
+            ] {
+                let err = CancelHttpFetch::build_adaptive(&bad_proxy, vec![authority()], cancel2.clone())
+                    .err()
+                    .expect("invalid manual proxy must fail client build");
+                assert!(matches!(err, r::ResourceError::InvalidProxy(_)), "{err:?}");
+            }
+        }
+
+        #[test]
+        fn t6_adaptive_redirect_refused_and_manual_proxy_not_bypassed() {
+            let data = package();
+            let gh_file = "https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago.zip";
+            let elsewhere = Server::start(vec![("/evil.zip", Answer::File(data.clone()))]);
+            let accel = Server::start(vec![
+                (&format!("/away/{gh_file}"), Answer::Redirect(elsewhere.url("/evil.zip"))),
+            ]);
+            let good_fallback = Server::start(vec![("/katago.zip", Answer::File(data.clone()))]);
+
+            let dir = tempfile::tempdir().unwrap();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = client(&NetworkSettings::default(), vec![authority()], cancel.clone());
+            let urls = vec![accel.url(&format!("/away/{gh_file}")), good_fallback.url("/katago.zip")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            let done = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(std::fs::read(&done.path).unwrap(), *data);
+            assert!(elsewhere.requests().is_empty(), "disallowed redirect target must get zero requests");
+
+            // Unreachable manual proxy fails without sending a direct request!
+            let closed_port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            let unreachable_proxy = NetworkSettings {
+                proxy_mode: ProxyMode::Manual,
+                proxy_host: "127.0.0.1".into(),
+                proxy_port: closed_port,
+            };
+            let proxy_fetch = client(&unreachable_proxy, vec![authority()], cancel.clone());
+            let before = good_fallback.requests().len();
+            let dir = tempfile::tempdir().unwrap();
+            let urls = vec![good_fallback.url("/katago.zip")];
+            let plan = r::DownloadPlan::build(
+                &urls[0],
+                &[],
+                &DownloadSettings { source: DownloadSource::Auto, custom_prefix: String::new() },
+                &[],
+            );
+            let err = r::download_adaptive(
+                &proxy_fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &short_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap_err();
+            assert!(matches!(err, r::ResourceError::Unreachable(_)), "{err:?}");
+            assert_eq!(good_fallback.requests().len(), before, "unreachable manual proxy must never fall back to direct");
+        }
+
+        #[test]
+        fn repro_r06_1_silent_probe_header_times_out_within_probe_timeout() {
+            let data = package();
+            let server = Server::start(vec![
+                ("/silent", Answer::Silent),
+                ("/good", Answer::File(data.clone())),
+                ("/stalled", Answer::StallAfter(data.clone(), 64 * 1024)),
+                ("/fail", Answer::Status(502)),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = client(&NetworkSettings::default(), vec![authority()], cancel.clone());
+            let policy = short_policy(); // probe_timeout = 400ms
+
+            // (a) Multi-official parallel_probe with [Silent, Good] must finish quickly via Good, not hang!
+            let dir_a = tempfile::tempdir().unwrap();
+            let urls_a = vec![server.url("/silent"), server.url("/good")];
+            let plan_a = r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: urls_a[0].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                        tier: r::CandidateTier::Official,
+                    },
+                    r::DownloadCandidate {
+                        url: urls_a[1].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::OfficialMirror,
+                            label: "R2".into(),
+                            destination: "r2.test".into(),
+                        },
+                        tier: r::CandidateTier::Official,
+                    },
+                ],
+                adaptive: true,
+            };
+            let t0 = Instant::now();
+            let done_a = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir_a.path(),
+                &spec_for(urls_a, &data),
+                &plan_a,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .expect("parallel_probe must time out Silent candidate and download from Good");
+            assert_eq!(std::fs::read(&done_a.path).unwrap(), *data);
+            assert!(
+                t0.elapsed() < Duration::from_secs(3),
+                "parallel_probe hung on Silent candidate: {:?}",
+                t0.elapsed()
+            );
+
+            // (b) Background ProbeWave during stalled primary with [Good, Silent] third-party sites
+            //     must time out Silent and switch to Good quickly!
+            let dir_b = tempfile::tempdir().unwrap();
+            let urls_b = vec![server.url("/stalled"), server.url("/good"), server.url("/silent")];
+            let plan_b = r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: urls_b[0].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                        tier: r::CandidateTier::Official,
+                    },
+                    r::DownloadCandidate {
+                        url: urls_b[1].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "alpha".into() },
+                            label: "alpha".into(),
+                            destination: "alpha.test".into(),
+                        },
+                        tier: r::CandidateTier::ThirdParty,
+                    },
+                    r::DownloadCandidate {
+                        url: urls_b[2].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "beta".into() },
+                            label: "beta".into(),
+                            destination: "beta.test".into(),
+                        },
+                        tier: r::CandidateTier::ThirdParty,
+                    },
+                ],
+                adaptive: true,
+            };
+            let t1 = Instant::now();
+            let done_b = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir_b.path(),
+                &spec_for(urls_b, &data),
+                &plan_b,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .expect("background ProbeWave must time out Silent sibling and switch to Good");
+            assert_eq!(std::fs::read(&done_b.path).unwrap(), *data);
+            assert!(
+                t1.elapsed() < Duration::from_secs(3),
+                "background ProbeWave hung on Silent sibling: {:?}",
+                t1.elapsed()
+            );
+
+            // (c) [Failed, Silent] terminates boundedly within probe_timeout instead of hanging!
+            let dir_c = tempfile::tempdir().unwrap();
+            let urls_c = vec![server.url("/fail"), server.url("/silent")];
+            let plan_c = r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: urls_c[0].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                        tier: r::CandidateTier::Official,
+                    },
+                    r::DownloadCandidate {
+                        url: urls_c[1].clone(),
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "beta".into() },
+                            label: "beta".into(),
+                            destination: "beta.test".into(),
+                        },
+                        tier: r::CandidateTier::ThirdParty,
+                    },
+                ],
+                adaptive: true,
+            };
+            let t2 = Instant::now();
+            let err_c = r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir_c.path(),
+                &spec_for(urls_c, &data),
+                &plan_c,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap_err();
+            assert!(
+                t2.elapsed() < Duration::from_secs(3),
+                "exhausted [Failed, Silent] hung instead of timing out boundedly: {:?} ({err_c:?})",
+                t2.elapsed()
+            );
+
+            // (d) Direct Fetch::get (used by fetch_text / NVIDIA manifests) against a Silent server
+            //     enforces header_timeout and returns TimedOut instead of hanging indefinitely.
+            let header_bounded = CancelHttpFetch::build_inner(
+                &NetworkSettings::default(),
+                Duration::from_secs(5),
+                None,
+                Some(Duration::from_millis(50)),
+                Some(Duration::from_millis(300)),
+                vec![authority()],
+                cancel.clone(),
+            )
+            .unwrap();
+            let t3 = Instant::now();
+            let err_d = r::Fetch::get(&header_bounded, &server.url("/silent"), None)
+                .err()
+                .expect("silent header must time out");
+            assert!(matches!(err_d, r::ResourceError::TimedOut(_)), "{err_d:?}");
+            assert!(
+                t3.elapsed() < Duration::from_secs(2),
+                "direct get hung on Silent headers: {:?}",
+                t3.elapsed()
+            );
+        }
+
+        #[test]
+        fn route_cache_reuses_fast_third_party_over_https_and_github_only_never_touches_cached_site() {
+            use r::ProbeClock;
+            let data = Arc::new((0..300_000u32).map(|i| ((i * 19 + 5) % 251) as u8).collect::<Vec<u8>>());
+            let server = Server::start(vec![
+                ("/gh/file1.zip", Answer::StallAfter(data.clone(), 16_384)),
+                ("/gh/file2.zip", Answer::File(data.clone())),
+                ("/gh/file3.zip", Answer::File(data.clone())),
+                ("/alpha/file1.zip", Answer::File(data.clone())),
+                ("/alpha/file2.zip", Answer::File(data.clone())),
+                ("/alpha/file3.zip", Answer::File(data.clone())),
+            ]);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = CancelHttpFetch::build_adaptive(&NetworkSettings::default(), vec![authority()], cancel.clone()).unwrap();
+            let clock = r::MonotonicClock::new();
+            let policy = r::AdaptivePolicy {
+                no_data_switch_timeout: Duration::from_millis(350),
+                stall_timeout: Duration::from_millis(1200),
+                connect_retries: 0,
+                retry_delay: Duration::ZERO,
+                ..r::AdaptivePolicy::default()
+            };
+
+            let make_auto_plan = |name: &str| r::DownloadPlan {
+                candidates: vec![
+                    r::DownloadCandidate {
+                        url: server.url(&format!("/gh/{name}")),
+                        tier: r::CandidateTier::Official,
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Github,
+                            label: "GitHub".into(),
+                            destination: "github.com".into(),
+                        },
+                    },
+                    r::DownloadCandidate {
+                        url: server.url(&format!("/alpha/{name}")),
+                        tier: r::CandidateTier::ThirdParty,
+                        source: r::DownloadSourceInfo {
+                            kind: r::DownloadSourceKind::Site { id: "alpha".into() },
+                            label: "alpha".into(),
+                            destination: server.url("/alpha"),
+                        },
+                    },
+                ],
+                adaptive: true,
+            };
+
+            let mut mem = r::RouteMemory::new(r::NetworkEnvironment::default());
+            let epoch = mem.epoch();
+            let env = mem.environment().clone();
+
+            // 1. Download 1: /gh/file1.zip stalls -> probes & switches to /alpha/file1.zip -> alpha cached.
+            let plan1 = make_auto_plan("file1.zip");
+            let (eff1, hints1) = mem.prepare_plan(&plan1, clock.now());
+            let dir1 = tempfile::tempdir().unwrap();
+            let (res1, obs1) = r::download_adaptive_with_route(
+                &fetch,
+                &clock,
+                dir1.path(),
+                &spec_for(eff1.urls(), &data),
+                &eff1,
+                &hints1,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            );
+            assert!(res1.is_ok(), "{res1:?}");
+            assert!(mem.record_download(&obs1, epoch, &env, clock.now()));
+
+            // 2. Download 2 (Auto): reuses cached alpha directly -> ZERO server requests to /gh/file2.zip!
+            let before2 = server.requests().len();
+            let plan2 = make_auto_plan("file2.zip");
+            let (eff2, hints2) = mem.prepare_plan(&plan2, clock.now());
+            assert_eq!(hints2.start_index, Some(1));
+            let dir2 = tempfile::tempdir().unwrap();
+            let (res2, obs2) = r::download_adaptive_with_route(
+                &fetch,
+                &clock,
+                dir2.path(),
+                &spec_for(eff2.urls(), &data),
+                &eff2,
+                &hints2,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            );
+            assert!(res2.is_ok(), "{res2:?}");
+            assert!(mem.record_download(&obs2, epoch, &env, clock.now()));
+            let reqs2 = &server.requests()[before2..];
+            assert!(
+                reqs2.iter().all(|(p, _)| p == "/alpha/file2.zip"),
+                "Auto reuse must contact cached alpha alone without hitting GitHub: {reqs2:?}"
+            );
+
+            // 3. Download 3 (GithubOnly): server proves ZERO requests to /alpha/file3.zip!
+            let before3 = server.requests().len();
+            let gh_only_plan = r::DownloadPlan {
+                candidates: vec![r::DownloadCandidate {
+                    url: server.url("/gh/file3.zip"),
+                    tier: r::CandidateTier::Official,
+                    source: r::DownloadSourceInfo {
+                        kind: r::DownloadSourceKind::Github,
+                        label: "GitHub".into(),
+                        destination: "github.com".into(),
+                    },
+                }],
+                adaptive: false,
+            };
+            let (eff3, hints3) = mem.prepare_plan(&gh_only_plan, clock.now());
+            assert_eq!(hints3.start_index, None);
+            let dir3 = tempfile::tempdir().unwrap();
+            let (res3, _) = r::download_adaptive_with_route(
+                &fetch,
+                &clock,
+                dir3.path(),
+                &spec_for(eff3.urls(), &data),
+                &eff3,
+                &hints3,
+                &policy,
+                &cancel,
+                |_| {},
+                |_| {},
+            );
+            assert!(res3.is_ok(), "{res3:?}");
+            let reqs3 = &server.requests()[before3..];
+            assert_eq!(
+                reqs3,
+                [("/gh/file3.zip".to_string(), None)],
+                "GithubOnly must never contact cached third-party site: {reqs3:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "acceptance")]
+    #[test]
+    fn local_base_overrides_disable_builtin_sites_unless_test_sites_are_explicitly_set() {
+        // No overrides: keeps shipped built-in sites (None -> Workbench keeps builtin_download_sites).
+        assert_eq!(resolve_test_download_sites(None, false, false), None);
+        // Local resource or update base without explicit test sites: clears built-in sites so isolated
+        // acceptance tests never fall back to live public accelerators.
+        assert_eq!(resolve_test_download_sites(None, true, false), Some(Vec::new()));
+        assert_eq!(resolve_test_download_sites(None, false, true), Some(Vec::new()));
+        assert_eq!(resolve_test_download_sites(None, true, true), Some(Vec::new()));
+        // Explicit test sites win even when local bases are set; empty string yields empty list.
+        assert_eq!(resolve_test_download_sites(Some(""), true, true), Some(Vec::new()));
+        assert_eq!(
+            resolve_test_download_sites(Some("gh-proxy=https://127.0.0.1:8443/"), true, true),
+            Some(vec![r::DownloadSite {
+                id: "gh-proxy".into(),
+                name: "gh-proxy".into(),
+                prefix: "https://127.0.0.1:8443/".into(),
+            }])
+        );
     }
 }

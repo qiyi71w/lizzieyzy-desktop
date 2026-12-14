@@ -7,8 +7,8 @@ use lizzie_core::{
         runtime::{EngineInput, EngineIo, InstanceId, Launcher},
     },
     resources as r,
-    settings::{NetworkSettings, ProxyMode, Storage},
-    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, Workbench},
+    settings::{DownloadSettings, DownloadSource, NetworkSettings, ProxyMode, Storage},
+    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, ResourceRun, Workbench},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -65,9 +65,17 @@ impl r::Fetch for Fetch {
         Ok(r::FetchResponse {
             status: if offset == 0 { 200 } else { 206 },
             total_length: Some(self.0.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(Cursor::new(self.0[offset..].to_vec())),
         })
     }
+}
+/// Saves 下载源 as 网络设置 does, sent from the setting saved now.
+fn choose(wb: &mut Workbench, source: DownloadSource, custom_prefix: &str) {
+    let expected = wb.config().download.clone();
+    let next = DownloadSettings { source, custom_prefix: custom_prefix.into() };
+    assert_eq!(wb.set_download_source(next, &expected).unwrap(), ResourceResult::Done);
 }
 fn fixture() -> (tempfile::TempDir, Workbench) {
     let d = tempfile::tempdir().unwrap();
@@ -115,7 +123,7 @@ fn package_job_for(wb: &mut Workbench, asset: &str, bytes: &[u8]) -> ResourceJob
     a.executable_size_bytes = b"fixture executable".len() as u64;
     job
 }
-fn run(wb: &mut Workbench, job: &ResourceJob, fetch: &dyn r::Fetch) {
+fn run(wb: &mut Workbench, job: &ResourceJob, fetch: &(dyn r::Fetch + Sync)) {
     let result = run_resource_job(job, fetch, &Probe, |phase, b, t| {
         wb.resource_progress(job.id, phase, b, t);
     });
@@ -143,6 +151,86 @@ fn download_install_inventory_and_one_shot_outcome() {
     assert_eq!(logs.len(), 2, "{logs:?}");
     assert!(logs[0].contains("downloaded from https://github.com/"), "{logs:?}");
     assert!(wb.config().engine.engines.is_empty());
+}
+/// Every address answers with an error.
+struct Unavailable;
+impl r::Fetch for Unavailable {
+    fn get(&self, _: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        Err(r::ResourceError::Http(503))
+    }
+}
+/// A task that failed while downloading from `url`: the classification the shell's runner reports.
+fn failed_downloading(err: r::ResourceError, url: &str) -> ResourceRun {
+    ResourceRun { failed_download: Some(vec![url.into()]), ..ResourceRun::from(Err(err)) }
+}
+/// A failed download tells the interface which way out it has: no address delivered it (retry, and
+/// change the download source for a GitHub file, with why the last address failed), this computer
+/// could not write it (by cause), or neither (a file that failed its check). A task that downloads
+/// nothing, or that failed after its files arrived (installing them), is never blamed on download
+/// addresses or on writing a download.
+#[test]
+fn failed_download_says_whether_addresses_or_this_computer_failed() {
+    use lizzie_core::api::{LocalFailure, SourceFailure};
+    const GITHUB_FILE: &str = "https://github.com/lightvector/KataGo/releases/download/v1/pkg.zip";
+    let (_d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Unavailable);
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.downloadSourcesFailed"));
+    assert_eq!((outcome.source_failure, outcome.local_failure), (Some(SourceFailure::Http { status: 503 }), None));
+    assert_eq!(outcome.detail, "", "the interface says why in its own language");
+    assert!(outcome.follows_download_source, "a package on GitHub follows the download source");
+    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    assert!(logs.iter().any(|l| l.contains("gave up https://github.com/")), "{logs:?}");
+    assert!(logs.iter().any(|l| l.contains("failed: AutoSetup.downloadSourcesFailed") && l.contains("503")), "{logs:?}");
+
+    // Each reason the interface has words for reaches it without the core's English.
+    let job = package_job(&mut wb, &bytes);
+    assert!(wb.complete_resource_task(job.id, failed_downloading(r::ResourceError::Tls("certificate expired".into()), GITHUB_FILE)));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.message_key.as_str(), outcome.source_failure), ("AutoSetup.downloadSourcesFailed", Some(SourceFailure::Tls)));
+    assert_eq!(outcome.detail, "");
+
+    // A file only its own site serves (the NVIDIA runtime, a training-site weight): retry, but the
+    // download source would not change where it comes from.
+    let job = package_job(&mut wb, &bytes);
+    let direct = failed_downloading(r::ResourceError::Http(503), "https://developer.download.nvidia.com/compute/cuda/redist/x.zip");
+    assert!(wb.complete_resource_task(job.id, direct));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!(outcome.message_key, "AutoSetup.downloadSourcesFailed");
+    assert!(!outcome.follows_download_source, "a file not on GitHub does not follow the download source");
+
+    for (kind, cause) in [
+        (io::ErrorKind::StorageFull, LocalFailure::Space),
+        (io::ErrorKind::PermissionDenied, LocalFailure::Permission),
+        (io::ErrorKind::ReadOnlyFilesystem, LocalFailure::Permission),
+        (io::ErrorKind::InvalidData, LocalFailure::Other),
+    ] {
+        let job = package_job(&mut wb, &bytes);
+        assert!(wb.complete_resource_task(job.id, failed_downloading(r::ResourceError::Io(kind.into()), GITHUB_FILE)));
+        let outcome = wb.resource_snapshot().last_outcome.unwrap();
+        assert_eq!(outcome.message_key, "AutoSetup.downloadLocalFailed", "{kind:?}");
+        assert_eq!((outcome.source_failure, outcome.local_failure), (None, Some(cause)), "{kind:?}");
+    }
+
+    // Installing what arrived could not write: not told as a download this computer could not write.
+    let job = package_job(&mut wb, &bytes);
+    assert!(wb.complete_resource_task(job.id, Err(r::ResourceError::Io(io::ErrorKind::StorageFull.into()))));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.message_key.as_str(), outcome.source_failure, outcome.local_failure), ("AutoSetup.failed", None, None));
+
+    let job = package_job(&mut wb, &bytes);
+    let integrity = r::ResourceError::Integrity { expected: "a".into(), actual: "b".into() };
+    assert!(wb.complete_resource_task(job.id, failed_downloading(integrity, GITHUB_FILE)));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!(outcome.message_key, "AutoSetup.packageChecksumFailed");
+    assert_eq!((outcome.source_failure, outcome.local_failure), (None, None));
+
+    let job = wb.begin_resource_task(ResourceCommand::Inspect { refresh: true }).unwrap();
+    assert!(wb.complete_resource_task(job.id, Err(r::ResourceError::Http(503))));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.message_key.as_str(), outcome.source_failure, outcome.local_failure), ("AutoSetup.failed", None, None));
 }
 /// An engine that does not start: every probe fails as a missing program does.
 struct NoStart;
@@ -177,11 +265,18 @@ fn installed_package_that_does_not_start_is_reported_installed_and_failed() {
 }
 /// Answers the first `.1` requests as an HTTPS filter that intercepts the connection does, then
 /// serves the package.
-struct Intercepting(Vec<u8>, std::cell::Cell<u32>);
+struct Intercepting(Vec<u8>, std::sync::atomic::AtomicU32);
 impl r::Fetch for Intercepting {
     fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-        if self.1.get() > 0 {
-            self.1.set(self.1.get() - 1);
+        if self
+            .1
+            .fetch_update(
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+                |n| n.checked_sub(1),
+            )
+            .is_ok()
+        {
             return Err(r::ResourceError::Intercepted(
                 "client error (Connect): received corrupt message of type InvalidContentType".into(),
             ));
@@ -202,7 +297,7 @@ fn intercepted_download_is_tried_again_and_then_explained() {
 
     let (_d, mut wb) = fixture();
     let job = package_job(&mut wb, &bytes);
-    run(&mut wb, &job, &Intercepting(bytes, 3.into()));
+    run(&mut wb, &job, &Intercepting(bytes, u32::MAX.into()));
     let view = wb.resource_snapshot();
     assert!(view.inventory.packages.is_empty());
     let outcome = view.last_outcome.unwrap();
@@ -221,13 +316,13 @@ impl r::Fetch for ByAddress {
         Fetch(bytes).get(url, start)
     }
 }
-/// With a GitHub download accelerator, an engine package is asked for through it first; bytes
-/// from there that are not the package (its SHA-256 differs) are discarded and the GitHub
-/// address delivers the package, which is installed. Each address is logged.
+/// Through a chosen accelerator, an engine package is asked for through it first; bytes from
+/// there that are not the package (its SHA-256 differs) are discarded and the GitHub address
+/// delivers the package, which is installed. Each address is logged.
 #[test]
 fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
     let (_d, mut wb) = fixture();
-    assert_eq!(wb.set_github_accelerator("https://acc.test/").unwrap(), ResourceResult::Done);
+    choose(&mut wb, DownloadSource::Custom, "https://acc.test/");
     let bytes = archive();
     let job = package_job(&mut wb, &bytes);
     let github = job.catalog.asset_url(&job.catalog.assets["linux-cpu"]).unwrap();
@@ -243,7 +338,7 @@ fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
     assert!(!logs[1].0 && logs[1].1.contains(&format!("downloaded from {github}")), "{logs:?}");
 }
 /// An accelerator saved with a user name or password (taken before the format refused it) is not
-/// put before an engine package's address, and the settings file keeps it as it is.
+/// put before an engine package's address, nor is any other, and the settings file keeps it as it is.
 #[test]
 fn an_engine_package_does_not_go_through_a_saved_accelerator_with_credentials() {
     let d = tempfile::tempdir().unwrap();
@@ -287,32 +382,46 @@ fn a_folder_at_the_config_location_fails_the_package_install_naming_it() {
     assert!(gtp.join("mine").is_dir());
     assert!(wb.config().engine.engines.is_empty());
 }
-/// Weights and the NVIDIA runtime keep their one address: the accelerator is not put before
-/// them, whether they are on GitHub, katagotraining or NVIDIA's server.
+/// The catalog's weights on GitHub (the two b10 networks) go through a chosen accelerator and then
+/// GitHub, checked against the catalog's size and SHA-256 whichever address delivers; on 仅 GitHub
+/// they come from GitHub alone. Weights on katagotraining and the NVIDIA runtime keep their one
+/// address whatever 下载源 says.
 #[test]
-fn weights_and_the_nvidia_runtime_do_not_go_through_the_accelerator() {
+fn github_weights_follow_the_download_source_and_other_downloads_keep_their_address() {
     let catalog = r::Catalog::embedded().unwrap();
-    for model in ["b10-lightweight", catalog.default_model_id.as_str()] {
-        let (_d, mut wb) = fixture();
-        wb.set_github_accelerator("https://acc.test/").unwrap();
-        let bytes = b"fixture weight".to_vec();
-        let mut job = wb
-            .begin_resource_task(ResourceCommand::Download {
-                item: ResourceItem::Model { model: model.into() },
-            })
-            .unwrap();
-        let m = job.catalog.models.get_mut(model).unwrap();
-        m.size_bytes = bytes.len() as u64;
-        m.sha256 = digest(&bytes);
-        let url = job.catalog.model_url(&job.catalog.models[model]);
-        let fetch = ByAddress(bytes, Mutex::default());
-        run(&mut wb, &job, &fetch);
-        assert_eq!(*fetch.1.lock().unwrap(), [(url, None)], "{model}");
-        assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "done", "{model}");
+    let b10 = ["b10-lightweight", "b10-balanced"];
+    for model in b10 {
+        assert!(catalog.model_url(&catalog.models[model]).starts_with("https://github.com/"), "{model}");
+    }
+    for (source, prefix) in [(DownloadSource::Custom, "https://acc.test/"), (DownloadSource::GithubOnly, "")] {
+        for model in b10.into_iter().chain([catalog.default_model_id.as_str()]) {
+            let (_d, mut wb) = fixture();
+            choose(&mut wb, source.clone(), prefix);
+            let bytes = b"fixture weight".to_vec();
+            let mut job = wb
+                .begin_resource_task(ResourceCommand::Download {
+                    item: ResourceItem::Model { model: model.into() },
+                })
+                .unwrap();
+            let m = job.catalog.models.get_mut(model).unwrap();
+            m.size_bytes = bytes.len() as u64;
+            m.sha256 = digest(&bytes);
+            let url = job.catalog.model_url(&job.catalog.models[model]);
+            let fetch = ByAddress(bytes, Mutex::default());
+            run(&mut wb, &job, &fetch);
+            let expected = if b10.contains(&model) && !prefix.is_empty() {
+                // The accelerator's bytes are not the weight's: given up, then GitHub delivers.
+                vec![(format!("{prefix}{url}"), None), (url, None)]
+            } else {
+                vec![(url, None)]
+            };
+            assert_eq!(*fetch.1.lock().unwrap(), expected, "{model} {source:?}");
+            assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "done", "{model} {source:?}");
+        }
     }
 
     let (_d, mut wb) = fixture();
-    wb.set_github_accelerator("https://acc.test/").unwrap();
+    choose(&mut wb, DownloadSource::Custom, "https://acc.test/");
     let source = NvidiaSource::new(b"not the NVIDIA archive".to_vec(), |_, _| {});
     install_nvidia_runtime(&mut wb, &source);
     let asked = source.asked.lock().unwrap().clone();
@@ -593,6 +702,8 @@ impl r::Fetch for CancelFetch {
         Ok(r::FetchResponse {
             status: 200,
             total_length: Some(self.bytes.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(CancelRead {
                 bytes: Cursor::new(self.bytes.clone()),
                 cancel: self.cancel.clone(),
@@ -1294,6 +1405,8 @@ impl r::Fetch for Katago {
         Ok(r::FetchResponse {
             status: 200,
             total_length: Some(body.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(Cursor::new(body.clone().into_bytes())),
         })
     }
@@ -1877,6 +1990,8 @@ impl r::Fetch for NvidiaSource {
         Ok(r::FetchResponse {
             status: if offset == 0 { 200 } else { 206 },
             total_length: Some(body.len() as u64),
+            content_type: None,
+            content_range: None,
             body: Box::new(Cursor::new(body[offset..].to_vec())),
         })
     }
@@ -2185,6 +2300,78 @@ fn humansl_download_uses_resource_busy_and_cancellation_contract() {
     run(&mut wb, &job, &CancelFetch { bytes, cancel: job.cancel.clone() });
     assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "cancelled");
     assert!(wb.config().human_sl.model_path.is_none());
+}
+/// Serves HumanSL at its KataGo address and on the website mirror stand-in, each with the bytes
+/// given (`None`: not found), and keeps every address asked for.
+struct HumanSlHomes {
+    katago: Option<Vec<u8>>,
+    mirror: Option<Vec<u8>>,
+    asked: Mutex<Vec<String>>,
+}
+impl r::Fetch for HumanSlHomes {
+    fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+        self.asked.lock().unwrap().push(url.into());
+        let bytes = if url.starts_with("https://r2.test/") {
+            &self.mirror
+        } else if url.starts_with("https://media.katagotraining.org/") {
+            &self.katago
+        } else {
+            panic!("HumanSL asked for at {url}");
+        };
+        match bytes {
+            Some(bytes) => Fetch(bytes.clone()).get(url, start),
+            None => Err(r::ResourceError::Http(404)),
+        }
+    }
+}
+/// HumanSL comes from its KataGo address alone until the website mirror's copy is approved; from
+/// then on the copy is a second official address whatever 下载源 says (HumanSL is not on GitHub,
+/// so no accelerator is put before it): it delivers the model when KataGo cannot, and a copy that
+/// is not the model gives way to KataGo, each checked against the same size and SHA-256. Other
+/// weights never go to the mirror.
+#[test]
+fn humansl_takes_the_website_mirror_copy_once_approved_and_keeps_its_katago_address() {
+    let (_dir, mut wb) = fixture();
+    let bytes = b"fixture HumanSL model".to_vec();
+    let mirrored = "https://r2.test/models/humansl/b18c384nbt-humanv0.bin.gz";
+    let download = |wb: &mut Workbench, katago: Option<&[u8]>, mirror: Option<&[u8]>| {
+        let mut job = wb.begin_resource_task(ResourceCommand::Download { item: ResourceItem::HumanSlModel }).unwrap();
+        let model = job.catalog.models.get_mut("humansl-b18c384nbt-v0").unwrap();
+        model.size_bytes = bytes.len() as u64;
+        model.sha256 = digest(&bytes);
+        let file = job.store.human_sl_models_dir().join(&model.file_name);
+        let _ = std::fs::remove_file(&file);
+        let fetch = HumanSlHomes { katago: katago.map(<[u8]>::to_vec), mirror: mirror.map(<[u8]>::to_vec), asked: Mutex::default() };
+        run(wb, &job, &fetch);
+        assert_eq!(std::fs::read(&file).unwrap(), bytes, "{:?}", wb.resource_snapshot().last_outcome);
+        assert_eq!(wb.config().human_sl.model_path.as_deref().map(Path::new), Some(file.as_path()));
+        fetch.asked.into_inner().unwrap()
+    };
+    let asked = download(&mut wb, Some(&bytes), Some(&bytes));
+    assert!(asked.iter().all(|url| !url.starts_with("https://r2.test/")), "not approved: {asked:?}");
+
+    wb.set_project_mirror(r::ProjectMirror { root: "https://r2.test/".into(), releases: false, human_sl: true });
+    let bad = vec![b'x'; bytes.len()];
+    for (source, prefix) in [
+        (DownloadSource::Auto, ""),
+        (DownloadSource::GithubOnly, ""),
+        (DownloadSource::Custom, "https://acc.test/"),
+    ] {
+        choose(&mut wb, source.clone(), prefix);
+        let asked = download(&mut wb, None, Some(&bytes));
+        assert!(asked.iter().any(|url| url == mirrored), "{source:?}: {asked:?}");
+        let asked = download(&mut wb, Some(&bytes), Some(&bad));
+        assert!(asked.iter().any(|url| url == mirrored), "{source:?}: {asked:?}");
+    }
+
+    choose(&mut wb, DownloadSource::Auto, "");
+    wb.set_project_mirror(r::ProjectMirror { root: "https://r2.test/".into(), releases: true, human_sl: true });
+    let weight = archive();
+    let job = model_job(&mut wb, &weight);
+    let fetch = ByAddress(weight, Mutex::default());
+    run(&mut wb, &job, &fetch);
+    let asked = fetch.1.into_inner().unwrap();
+    assert!(!asked.is_empty() && asked.iter().all(|(url, _)| !url.starts_with("https://r2.test/")), "{asked:?}");
 }
 
 #[test]

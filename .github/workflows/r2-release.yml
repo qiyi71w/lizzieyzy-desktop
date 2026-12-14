@@ -1,0 +1,74 @@
+name: Website mirror
+
+# After the pointer workflow has run, tools/r2-release.mjs mirrors the current release of the
+# official channel to the project's R2 bucket for the website (docs/updates.md#the-website-mirror):
+# its installers, portable and update packages, .sha256 files, signed manifest and the website's
+# catalog, under tauri/. It mirrors the decision on the tauri-stable pointers, whatever release
+# started the run, so a run after a test release or a repeated run changes nothing, and a run after
+# a failure completes the current release. It never writes on GitHub. A manual run (Run workflow),
+# unless the dry run is cleared, only prints what it would change.
+#
+# Nothing runs until the repository variable R2_SYNC is `enabled`. The access key is in the
+# environment `website-mirror` (secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY; variables
+# R2_ENDPOINT, R2_BUCKET, R2_PUBLIC_BASE and R2_BUDGET), which only the default branch may use;
+# only the step that runs the tool gets the key. Pull requests never start this workflow.
+on:
+  workflow_run:
+    workflows: [Update pointer]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print what would change
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One run at a time, and a running one is never cancelled; a newer run waiting replaces an older
+# waiting one, which is harmless: every run mirrors the current decision. The tool also holds a
+# lock in the bucket while it writes.
+concurrency:
+  group: website-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Mirror the current release
+    if: >-
+      vars.R2_SYNC == 'enabled' && (github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success'
+      && contains(fromJSON('["release", "workflow_dispatch"]'), github.event.workflow_run.event)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: website-mirror
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Mirror the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE }}
+          R2_BUDGET: ${{ vars.R2_BUDGET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          if [[ -z "$UPDATE_PUBLIC_KEY" ]]; then
+            echo "::error::set the repository variable UPDATE_PUBLIC_KEY to the update public key (the content of the .key.pub file)"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/update.key.pub"
+          printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$key"
+          args=(--update-pubkey "$key" --repo "$GITHUB_REPOSITORY" --endpoint "$R2_ENDPOINT" --bucket "$R2_BUCKET"
+            --public-base "$R2_PUBLIC_BASE" --budget "$R2_BUDGET")
+          if [[ "$DRY_RUN" == true ]]; then
+            args+=(--dry-run)
+          fi
+          node tools/r2-release.mjs "${args[@]}"

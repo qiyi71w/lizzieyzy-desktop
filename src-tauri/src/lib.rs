@@ -20,6 +20,7 @@ mod independent;
 mod kifu_web;
 mod logging;
 mod matches;
+mod network_env;
 mod ogs_kifu;
 mod on_top;
 mod online;
@@ -2787,6 +2788,14 @@ fn start(
     let mut workbench = Workbench::new(storage, locale.as_deref(), Box::new(launcher), engine_roots());
     workbench.set_diagnostics(diagnostics);
     workbench.set_host_system(host_system());
+    #[cfg(feature = "acceptance")]
+    if let Some(sites) = resources::test_download_sites() {
+        workbench.set_download_sites(sites);
+    }
+    #[cfg(feature = "acceptance")]
+    if let Some(mirror) = resources::test_project_mirror() {
+        workbench.set_project_mirror(mirror);
+    }
     // A Windows engine run from WSL names its files as Windows does.
     #[cfg(not(windows))]
     workbench.set_windows_path_converter(Box::new(lizzie_core::engine::analysis_command::wslpath));

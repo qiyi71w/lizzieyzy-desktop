@@ -10,16 +10,16 @@
 //! started as the helper ([`helper`]) replaces the files and reopens it. Ubuntu deb: the system
 //! package manager installs the package after the system's own authorization prompt, while the
 //! program keeps running; it restarts through its normal exit once the new version is installed.
-use crate::resources::HttpFetch;
+use crate::resources::{adaptive_policy, CancelHttpFetch, HttpFetch};
 use crate::{publish, State};
-use lizzie_core::api::{ApiError, CommandResult, SourceFailure, UpdateCommand, UpdateError};
+use lizzie_core::api::{ApiError, CommandResult, LocalFailure, SourceFailure, UpdateCommand, UpdateError};
 use lizzie_core::resources as r;
 use lizzie_core::settings::NetworkSettings;
 use lizzie_core::update::deb::{self, Handover, Package};
 use lizzie_core::update::portable::{self, PortableFailure, Recovery};
 use lizzie_core::update::{self as u, InstallForm, InstalledApp, Offer};
 use lizzie_core::workbench::{
-    DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateStep, UpdateTask,
+    DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateNote, UpdateStep, UpdateTask,
 };
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -259,6 +259,12 @@ pub fn dispatch(app: &AppHandle, shared: &State, op: UpdateCommand) -> Result<Co
 }
 
 fn run(app: &AppHandle, shared: &State, step: UpdateStep) {
+    for note in &step.notes {
+        match note {
+            UpdateNote::Info(line) => shared.log.info(line),
+            UpdateNote::Warning(line) => shared.log.warn(line),
+        }
+    }
     if step.changed {
         publish(app, shared);
     }
@@ -317,18 +323,13 @@ fn manifest_url(url: &str) -> Option<String> {
     Some(url.into())
 }
 
-fn fetcher(shared: &State) -> Result<UpdateFetch, String> {
-    let network = shared.workbench.lock().unwrap().resource_network();
-    HttpFetch::new(&network).map(UpdateFetch).map_err(|e| e.to_string())
-}
-
 fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
     let network = shared.workbench.lock().unwrap().resource_network();
-    let (result, client_failure) = discover(&job.installed, job.channel, &job.route, &network);
+    let (found, client_failure) = discover(&job.check, pubkey(), &network);
     if let Some(e) = client_failure {
         shared.log.warn(&format!("update check: {e}"));
     }
-    for read in &result.reads {
+    for read in &found.reads {
         let line = format!("update check: {read}");
         if read.result.is_ok() {
             shared.log.info(&line);
@@ -336,8 +337,7 @@ fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
             shared.log.warn(&line);
         }
     }
-    shared.log.info(&format!("update check: {}", describe(&result.outcome)));
-    let step = shared.workbench.lock().unwrap().complete_update_check(job.id, result);
+    let step = shared.workbench.lock().unwrap().complete_update_check(job.id, found);
     run(app, shared, step);
 }
 
@@ -346,12 +346,7 @@ fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
 /// when the saved proxy cannot make a client. Such a client failure is the check's `Fetch`
 /// failure, returned with its message; no request was sent, and each manifest address the check
 /// would have read is noted as not read because of the proxy.
-fn discover(
-    installed: &InstalledApp,
-    channel: u::UpdateChannel,
-    route: &r::DownloadRoute,
-    network: &NetworkSettings,
-) -> (u::CheckResult, Option<String>) {
+fn discover(check: &u::ManifestCheck, pubkey: &str, network: &NetworkSettings) -> (u::Discovery, Option<String>) {
     struct Lazy<'a> {
         network: &'a NetworkSettings,
         client: OnceLock<Result<UpdateFetch, String>>,
@@ -371,10 +366,10 @@ fn discover(
         network,
         client: OnceLock::new(),
     };
-    let result = u::discover(installed, channel, route, &fetch);
+    let found = u::discover(check, pubkey, u::OFFICIAL_WAIT, &fetch);
     match fetch.client.into_inner() {
         Some(Err(e)) => {
-            let reads = result
+            let reads = found
                 .reads
                 .into_iter()
                 .map(|read| u::ManifestRead {
@@ -382,22 +377,9 @@ fn discover(
                     ..read
                 })
                 .collect();
-            let result = u::CheckResult {
-                outcome: u::CheckOutcome::Failed(u::FailureKind::Fetch),
-                stable_failure: None,
-                beta_failure: None,
-                reads,
-            };
-            (result, Some(e))
+            (u::Discovery::failed(u::FailureKind::Fetch, reads), Some(e))
         }
-        _ => (result, None),
-    }
-}
-
-fn describe(outcome: &u::CheckOutcome) -> String {
-    match outcome {
-        u::CheckOutcome::Offer(o) => format!("offer {} ({})", o.release.version, o.key),
-        other => format!("{other:?}"),
+        _ => (found, None),
     }
 }
 
@@ -413,7 +395,11 @@ fn tauri_update<R: tauri::Runtime>(app: &AppHandle<R>, offer: &Offer) -> Result<
         .and_then(|b| b.build())
         .map_err(|e| e.to_string())?;
     updater
-        .restore_update(offer.release.raw.clone())
+        .restore_update(serde_json::json!({
+            "version": offer.release.version.to_string(),
+            "url": offer.asset.url,
+            "signature": offer.asset.signature,
+        }))
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "the release is not newer than this program".to_string())
 }
@@ -447,28 +433,100 @@ fn remove_stale(dir: &Path) {
 
 fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     remove_stale(&job.dir);
-    let result = fetcher(shared).map_err(|_| UpdateError::Sources.into()).and_then(|fetch| {
-        let progress = |p: r::DownloadProgress| {
-            if shared
-                .workbench
-                .lock()
-                .unwrap()
-                .update_download_progress(job.id, p.bytes, p.total)
-            {
-                publish(app, shared);
-            }
-        };
-        let source = |url: &str, failure: Option<&r::ResourceError>| match failure {
-            None => shared.log.info(&format!("update download from {url}")),
-            Some(e) => shared.log.warn(&format!("update download gave up {url}: {e}")),
-        };
-        prepare(&fetch, &job, progress, source, |path| {
-            if shared.workbench.lock().unwrap().update_download_verifying(job.id) {
-                publish(app, shared);
-            }
-            verify(app, &job.offer, path)
+    let initial_network = shared.workbench.lock().unwrap().resource_network();
+    let initial_env = crate::network_env::capture(&initial_network);
+    let (effective_plan, hints, started_epoch, started_env, clock, download_network) = {
+        let mut wb = shared.workbench.lock().unwrap();
+        if wb.resource_network() == initial_network {
+            wb.sync_network_environment(initial_env);
+        }
+        let (plan, hints, epoch, env) = wb.prepare_update_download_route(&job);
+        let clock = wb.route_clock();
+        let net = wb.resource_network();
+        (plan, hints, epoch, env, clock, net)
+    };
+    let policy = adaptive_policy();
+    let mut route_obs: Option<r::RouteObservation> = None;
+    let result = CancelHttpFetch::for_download(&download_network, job.cancel.clone())
+        .map_err(|e| {
+            shared.log.warn(&format!(
+                "update download client setup failed: {}",
+                lizzie_core::sanitize::sanitize(&e.to_string())
+            ));
+            UpdateError::Sources.into()
         })
-    });
+        .and_then(|fetch| {
+            let progress = |p: r::DownloadProgress| {
+                if shared
+                    .workbench
+                    .lock()
+                    .unwrap()
+                    .update_download_transfer_progress(job.id, &p)
+                {
+                    publish(app, shared);
+                }
+            };
+            let on_event = |ev: r::DownloadEvent| match &ev {
+                r::DownloadEvent::CacheReused { source, age_secs, .. } => shared.log.info(&format!(
+                    "update download route cache reused {} (age {}s)",
+                    source.destination, age_secs
+                )),
+                r::DownloadEvent::SourceSkippedCooldown { source, .. } => shared.log.info(&format!(
+                    "update download skipped cooled-down source {}",
+                    source.destination
+                )),
+                r::DownloadEvent::ProbeSucceeded { source, sample, .. } => shared.log.info(&format!(
+                    "update download probe ok {} ({} B/s, ttfb {} ms, {} B)",
+                    source.destination, sample.bytes_per_sec, sample.ttfb_ms, sample.bytes_read
+                )),
+                r::DownloadEvent::ProbeFailed {
+                    source,
+                    failure,
+                    detail,
+                    ..
+                } => shared.log.warn(&format!(
+                    "update download probe failed {} ({failure:?}: {})",
+                    source.destination,
+                    lizzie_core::sanitize::sanitize(detail)
+                )),
+                r::DownloadEvent::Switched {
+                    notice,
+                    from_bps,
+                    to_bps,
+                } => {
+                    let from = notice.from.as_ref().map_or("initial", |s| s.destination.as_str());
+                    shared.log.info(&format!(
+                        "update download switch #{} {} -> {} (reason={:?}, from_bps={:?}, to_bps={:?})",
+                        notice.seq, from, notice.to.destination, notice.reason, from_bps, to_bps
+                    ));
+                }
+                r::DownloadEvent::SourceAttemptEnded { url, error, .. } => {
+                    let safe = r::safe_log_url(url);
+                    match error {
+                        None => shared.log.info(&format!("update download from {safe}")),
+                        Some(why) => shared.log.warn(&format!("update download gave up {safe}: {why}")),
+                    }
+                }
+            };
+            let (res, obs) = prepare_adaptive_with_route(
+                &fetch,
+                clock.as_ref(),
+                &policy,
+                &job,
+                &effective_plan,
+                &hints,
+                progress,
+                on_event,
+                |path| {
+                    if shared.workbench.lock().unwrap().update_download_verifying(job.id) {
+                        publish(app, shared);
+                    }
+                    verify(app, &job.offer, path)
+                },
+            );
+            route_obs = Some(obs);
+            res
+        });
     let result = match result {
         Err(_) if job.cancel.load(Ordering::Acquire) => Err(None),
         other => other.map_err(Some),
@@ -476,35 +534,134 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     if let Err(Some(error)) = &result {
         shared.log.warn(&format!("update download failed: {error:?}"));
     }
-    let step = shared
-        .workbench
-        .lock()
-        .unwrap()
-        .complete_update_download(job.id, result);
+    let final_network = shared.workbench.lock().unwrap().resource_network();
+    let final_env = crate::network_env::capture(&final_network);
+    let step = {
+        let mut wb = shared.workbench.lock().unwrap();
+        if wb.resource_network() == final_network {
+            wb.sync_network_environment(final_env);
+        }
+        if let Some(obs) = &route_obs {
+            wb.record_update_download_route(job.id, obs, started_epoch, &started_env);
+        }
+        wb.complete_update_download(job.id, result)
+    };
     run(app, shared, step);
 }
 
-/// Java `ResumableDownloader.download`, then the package's signature: the package from the
-/// first of its addresses that delivers one of its size (each address with its connection
-/// retries, the next one continuing the partial file), then `verify`. A package whose signature
-/// fails is rejected as it is: no other address is tried for it. When no address delivers, the
-/// failure is [`UpdateError::Sources`] with the last one's reason.
-fn prepare(
-    fetch: &dyn r::Fetch,
+/// Adaptive package download, then independent signature verification: a package whose signature
+/// fails is deleted and refused as [`UpdateError::Integrity`] — never retried as a network error,
+/// and never cached as a preferred route. A package of the wrong size from the last address is
+/// refused the same way: the file was bad, not the network.
+#[allow(clippy::too_many_arguments)]
+fn prepare_adaptive_with_route(
+    fetch: &(dyn r::Fetch + Sync),
+    clock: &(dyn r::ProbeClock + Sync),
+    policy: &r::AdaptivePolicy,
+    job: &UpdateDownloadJob,
+    plan: &r::DownloadPlan,
+    hints: &r::RoutePlanHints,
+    progress: impl FnMut(r::DownloadProgress),
+    on_event: impl FnMut(r::DownloadEvent),
+    verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
+) -> (Result<PathBuf, DownloadFailure>, r::RouteObservation) {
+    let (res, mut obs) = r::download_adaptive_with_route(
+        fetch,
+        clock,
+        &job.dir,
+        &job.spec,
+        plan,
+        hints,
+        policy,
+        &job.cancel,
+        progress,
+        on_event,
+    );
+    match res {
+        Ok(done) => match verify(&done.path) {
+            Ok(()) => (Ok(done.path), obs),
+            Err(err) => {
+                // Signature verification failed: never cache the source that delivered a bad
+                // package as preferred; evict it and count it as a source failure if Integrity.
+                if let Some(bad_source) = obs.winner.take() {
+                    obs.winner_selected = false;
+                    obs.evicted.push(bad_source.clone());
+                    if err == UpdateError::Integrity {
+                        obs.failed.push(bad_source);
+                    }
+                }
+                (Err(err.into()), obs)
+            }
+        },
+        Err(r::ResourceError::Cancelled) => (Err(UpdateError::Generic.into()), obs),
+        Err(r::ResourceError::Integrity { .. }) => (Err(UpdateError::Integrity.into()), obs),
+        // This computer could not write the package: said as such, never blamed on an address.
+        Err(r::ResourceError::Io(e)) => (
+            Err(DownloadFailure {
+                error: UpdateError::Local,
+                last: None,
+                local: Some(LocalFailure::of(&e)),
+            }),
+            obs,
+        ),
+        Err(e) => (
+            Err(DownloadFailure {
+                error: UpdateError::Sources,
+                last: Some(SourceFailure::of(&e)),
+                local: None,
+            }),
+            obs,
+        ),
+    }
+}
+
+#[cfg(test)]
+fn prepare_adaptive(
+    fetch: &(dyn r::Fetch + Sync),
+    clock: &(dyn r::ProbeClock + Sync),
+    policy: &r::AdaptivePolicy,
     job: &UpdateDownloadJob,
     progress: impl FnMut(r::DownloadProgress),
-    source: impl FnMut(&str, Option<&r::ResourceError>),
+    on_event: impl FnMut(r::DownloadEvent),
     verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
 ) -> Result<PathBuf, DownloadFailure> {
-    let fetch = r::RetryingFetch::new(fetch, &job.cancel);
-    match r::download(&fetch, &job.dir, &job.spec, &job.cancel, progress, source) {
-        Ok(done) => verify(&done.path).map(|()| done.path).map_err(Into::into),
-        Err(r::ResourceError::Cancelled | r::ResourceError::Io(_)) => Err(UpdateError::Generic.into()),
-        Err(e) => Err(DownloadFailure {
-            error: UpdateError::Sources,
-            last: Some(SourceFailure::of(&e)),
-        }),
-    }
+    prepare_adaptive_with_route(
+        fetch,
+        clock,
+        policy,
+        job,
+        &job.plan,
+        &r::RoutePlanHints::default(),
+        progress,
+        on_event,
+        verify,
+    )
+    .0
+}
+
+#[cfg(test)]
+fn prepare(
+    fetch: &(dyn r::Fetch + Sync),
+    job: &UpdateDownloadJob,
+    progress: impl FnMut(r::DownloadProgress),
+    mut source: impl FnMut(&str, Option<&str>),
+    verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
+) -> Result<PathBuf, DownloadFailure> {
+    let clock = r::MonotonicClock::new();
+    let policy = r::AdaptivePolicy::default();
+    prepare_adaptive(
+        fetch,
+        &clock,
+        &policy,
+        job,
+        progress,
+        |ev| {
+            if let r::DownloadEvent::SourceAttemptEnded { url, error, .. } = ev {
+                source(&url, error.as_deref());
+            }
+        },
+        verify,
+    )
 }
 
 /// 查看 Release: the offered release's page (`notesUrl`), else the project's releases. No
@@ -1078,12 +1235,23 @@ mod tests {
             signing_configured,
         }
     }
+    /// A check of `installed` on `channel` under 自动, nothing accepted before.
+    fn check_of(installed: InstalledApp, channel: UpdateChannel) -> u::ManifestCheck {
+        u::ManifestCheck {
+            installed,
+            channel,
+            route: r::DownloadRoute::default(),
+            fallback: Vec::new(),
+            mirror: None,
+            accepted: u::AcceptedReleases::default(),
+        }
+    }
 
     #[test]
     fn a_build_without_the_update_key_says_so_whatever_the_proxy() {
         for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
-            let route = r::DownloadRoute::default();
-            let (result, client_failure) = discover(&appimage(false), channel, &route, &invalid_proxy("bad host"));
+            let (found, client_failure) = discover(&check_of(appimage(false), channel), "", &invalid_proxy("bad host"));
+            let result = found.settle(&u::AcceptedReleases::default()).0;
             assert!(
                 matches!(result.outcome, u::CheckOutcome::SigningNotConfigured),
                 "{channel:?}: {:?}",
@@ -1097,8 +1265,8 @@ mod tests {
     fn a_proxy_that_makes_no_client_fails_the_check_and_notes_each_manifest_not_read() {
         // An empty host is refused before any request could be made.
         for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
-            let route = r::DownloadRoute::default();
-            let (result, client_failure) = discover(&appimage(true), channel, &route, &invalid_proxy(""));
+            let (found, client_failure) = discover(&check_of(appimage(true), channel), TEST_PUBKEY, &invalid_proxy(""));
+            let result = found.settle(&u::AcceptedReleases::default()).0;
             assert!(
                 matches!(result.outcome, u::CheckOutcome::Failed(u::FailureKind::Fetch)),
                 "{:?}",
@@ -1131,25 +1299,35 @@ mod tests {
 
     /// A transfer of the package `data` from `urls`, announced with its size and `signature`.
     fn package_job(dir: &Path, urls: Vec<String>, data: &[u8], signature: &str) -> UpdateDownloadJob {
-        let manifest = serde_json::json!({
-            "version": "2612.20.1",
-            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "signature": signature, "size": data.len()}},
-        });
-        let release = u::parse_release(&manifest.to_string()).unwrap();
-        let key = "linux-x86_64-appimage".to_string();
-        let asset = release.platforms[&key].clone();
+        let offer = test_offer("2612.20.1", &urls, signature, data.len() as u64);
+        let plan = r::DownloadPlan::from_urls(&urls, false);
         UpdateDownloadJob {
             id: 1,
             dir: dir.into(),
             spec: r::DownloadSpec {
                 urls,
-                file_name: asset.file_name(),
-                size: Some(asset.size),
+                file_name: offer.asset.file_name(),
+                size: Some(offer.asset.size),
                 sha256: None,
             },
-            offer: Offer { release, key, asset },
+            plan,
+            offer,
             cancel: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    fn test_offer(version: &str, urls: &[String], signature: &str, size: u64) -> Offer {
+        let key = "linux-x86_64-appimage".to_string();
+        let asset = u::ReleaseAsset { url: urls[0].clone(), mirrors: urls[1..].to_vec(), signature: signature.into(), size };
+        let release = u::Release {
+            version: version.parse().unwrap(),
+            prerelease: false,
+            sequence: 1,
+            notes_url: None,
+            platforms: [(key.clone(), asset.clone())].into(),
+            digest: String::new(),
+        };
+        Offer { release, key, asset }
     }
     fn client() -> HttpFetch {
         HttpFetch::build(&NetworkSettings::default(), Duration::from_millis(400), vec![authority()]).unwrap()
@@ -1182,6 +1360,15 @@ mod tests {
             server.requests(),
             [("/a/pkg.AppImage".to_string(), None), ("/b/pkg.AppImage".to_string(), None)]
         );
+
+        // Every address sends it short: the package is refused as a bad file, not a network one.
+        let short = Arc::new(data[..150_000].to_vec());
+        let server = Server::start(vec![("/a/pkg.AppImage", Answer::File(short.clone())), ("/b/pkg.AppImage", Answer::File(short))]);
+        let urls = vec![server.url("/a/pkg.AppImage"), server.url("/b/pkg.AppImage")];
+        let dir = tempfile::tempdir().unwrap();
+        let job = package_job(dir.path(), urls, &data, "c2ln");
+        let result = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Ok(()));
+        assert_eq!(result, Err(UpdateError::Integrity.into()));
     }
 
     /// A throwaway update key (`tauri signer generate`, its secret key not kept) and its
@@ -1248,23 +1435,123 @@ mod tests {
         assert_eq!(requests, [("/a/pkg.AppImage".to_string(), None)]);
     }
 
+    #[test]
+    fn adaptive_update_switches_from_stalled_source_and_never_retries_signature_error() {
+        let app = updater_app();
+        let good = Arc::new(signed_package());
+        let mut tampered = signed_package();
+        tampered[10_000] ^= 0xff;
+        let tampered = Arc::new(tampered);
+
+        // 1. Stalled source A -> switches to source B with exact Range resume -> passes signature check!
+        let server = Server::start(vec![
+            ("/stall/pkg.AppImage", Answer::StallAfter(good.clone(), 20_000)),
+            ("/good/pkg.AppImage", Answer::File(good.clone())),
+            ("/tampered/pkg.AppImage", Answer::File(tampered.clone())),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let urls = vec![server.url("/stall/pkg.AppImage"), server.url("/good/pkg.AppImage")];
+        let job = package_job(dir.path(), urls, &good, TEST_SIGNATURE);
+        let cancel = job.cancel.clone();
+        let fetch = CancelHttpFetch::build_adaptive(&NetworkSettings::default(), vec![authority()], cancel).unwrap();
+        let policy = r::AdaptivePolicy {
+            no_data_switch_timeout: Duration::from_millis(400),
+            stall_timeout: Duration::from_millis(1200),
+            connect_retries: 0,
+            retry_delay: Duration::ZERO,
+            ..r::AdaptivePolicy::default()
+        };
+        let mut switches = Vec::new();
+        let prepared = prepare_adaptive(
+            &fetch,
+            &r::MonotonicClock::new(),
+            &policy,
+            &job,
+            |_| {},
+            |ev| {
+                if let r::DownloadEvent::Switched { notice, .. } = ev {
+                    switches.push(notice);
+                }
+            },
+            |path| verify(app.handle(), &job.offer, path),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&prepared).unwrap(), *good);
+        assert_eq!(switches.len(), 1);
+        assert_eq!(switches[0].reason, r::DownloadSwitchReason::Stalled);
+        assert!(
+            server.requests().iter().any(|(p, r)| p == "/good/pkg.AppImage" && *r == Some(20_000)),
+            "expected Range resume at 20_000 on /good: {:?}",
+            server.requests()
+        );
+
+        // 2. Signature failure on tampered package is NOT retried against /good!
+        let dir2 = tempfile::tempdir().unwrap();
+        let before = server.requests().len();
+        let urls2 = vec![server.url("/tampered/pkg.AppImage"), server.url("/good/pkg.AppImage")];
+        let job2 = package_job(dir2.path(), urls2, &good, TEST_SIGNATURE);
+        let err = prepare_adaptive(
+            &fetch,
+            &r::MonotonicClock::new(),
+            &policy,
+            &job2,
+            |_| {},
+            |_| {},
+            |path| verify(app.handle(), &job2.offer, path),
+        )
+        .unwrap_err();
+        assert_eq!(err, UpdateError::Integrity.into());
+        assert!(!job2.dir.join(&job2.spec.file_name).exists(), "tampered package must be deleted");
+        assert_eq!(
+            server.requests()[before..],
+            [("/tampered/pkg.AppImage".to_string(), None)],
+            "signature failure must never fail over as a network error"
+        );
+
+        // 3. Tampered update package delivered by an accelerator must NEVER cache that source as
+        //    preferred and MUST record it as failed/evicted, while a verified package DOES cache!
+        let dir3 = tempfile::tempdir().unwrap();
+        let mut job3 = package_job(
+            dir3.path(),
+            vec![server.url("/tampered/pkg.AppImage")],
+            &good,
+            TEST_SIGNATURE,
+        );
+        let alpha_source = r::DownloadSourceInfo {
+            kind: r::DownloadSourceKind::Site { id: "alpha".into() },
+            label: "alpha".into(),
+            destination: server.url("/tampered"),
+        };
+        let alpha_key = r::RouteKey::from_source_info(&alpha_source);
+        job3.plan = r::DownloadPlan {
+            candidates: vec![r::DownloadCandidate {
+                url: server.url("/tampered/pkg.AppImage"),
+                tier: r::CandidateTier::ThirdParty,
+                source: alpha_source.clone(),
+            }],
+            adaptive: true,
+        };
+        let (res3, obs3) = prepare_adaptive_with_route(
+            &fetch,
+            &r::MonotonicClock::new(),
+            &policy,
+            &job3,
+            &job3.plan,
+            &r::RoutePlanHints::default(),
+            |_| {},
+            |_| {},
+            |path| verify(app.handle(), &job3.offer, path),
+        );
+        assert_eq!(res3.unwrap_err(), UpdateError::Integrity.into());
+        assert_eq!(obs3.winner, None, "tampered package must never become cached winner");
+        assert!(obs3.failed.contains(&alpha_key));
+        assert!(obs3.evicted.contains(&alpha_key));
+    }
+
     struct NoEngine;
     impl Launcher for NoEngine {
         fn launch(&self, _: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
             Err(std::io::Error::other("not started"))
-        }
-    }
-    /// The first source's stable manifest is `body`; every other address is a 404.
-    struct Manifest(String);
-    impl r::Fetch for Manifest {
-        fn get(&self, url: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
-            let ok = url == u::MANIFEST_SOURCES[0].stable;
-            let body = if ok { self.0.clone() } else { String::new() };
-            Ok(r::FetchResponse {
-                status: if ok { 200 } else { 404 },
-                total_length: Some(body.len() as u64),
-                body: Box::new(std::io::Cursor::new(body.into_bytes())),
-            })
         }
     }
 
@@ -1281,16 +1568,11 @@ mod tests {
         );
         let installed = appimage(true);
         wb.set_update_installation(installed.clone(), dir.path().join("cache/updates"));
-        let manifest = serde_json::json!({
-            "version": "9.0.0",
-            "platforms": {"linux-x86_64-appimage": {"url": urls[0], "mirrors": urls[1..], "signature": "c2ln", "size": 50_000}},
-        });
         let Some(UpdateTask::Check(check)) = wb.update(UpdateCommand::Check).unwrap().task else {
             panic!("no check")
         };
-        let route = r::DownloadRoute::default();
-        let result = u::discover(&installed, UpdateChannel::Stable, &route, &Manifest(manifest.to_string()));
-        wb.complete_update_check(check.id, result);
+        let found = read_offer(&check.check, urls);
+        wb.complete_update_check(check.id, found);
         let offer = wb.view(false).update.result.and_then(|r| r.offer).expect("an offer").id;
         let Some(UpdateTask::Download(job)) = wb.update(UpdateCommand::Update { offer }).unwrap().task else {
             panic!("no download")
@@ -1300,6 +1582,42 @@ mod tests {
         let result = prepare(&client(), &job, |_| {}, |url, e| log.push(format!("{url}: {e:?}")), |_| Ok(()));
         wb.complete_update_download(job.id, result.map_err(Some));
         (wb.view(false).update.download, log)
+    }
+
+    /// What `check` read: the first source's 正式 manifest, signed with a throwaway key, offering
+    /// 9.0.0 with its package at `urls` (the manifest's address, then its mirrors).
+    fn read_offer(check: &u::ManifestCheck, urls: &[String]) -> u::Discovery {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        struct One(String);
+        impl r::Fetch for One {
+            fn get(&self, url: &str, _: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+                if url != u::MANIFEST_SOURCES[0].stable {
+                    return Err(r::ResourceError::Invalid(format!("{url} unreachable")));
+                }
+                let body = self.0.clone().into_bytes();
+                Ok(r::FetchResponse {
+                    status: 200,
+                    total_length: Some(body.len() as u64),
+                    content_type: None,
+                    content_range: None,
+                    body: Box::new(std::io::Cursor::new(body)),
+                })
+            }
+        }
+        let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let package = serde_json::json!({"url": urls[0], "mirrors": &urls[1..], "signature": TEST_SIGNATURE, "size": 50_000});
+        let payload = serde_json::json!({
+            "version": "9.0.0",
+            "prerelease": false,
+            "sequence": 1,
+            "platforms": {"linux-x86_64-appimage": package},
+        })
+        .to_string();
+        let comment = "timestamp:1\tfile:manifest\tversion:lizzieyzy-update-manifest-v1";
+        let signature = minisign::sign(Some(&key.pk), &key.sk, payload.as_bytes(), Some(comment), None).unwrap();
+        let manifest = serde_json::json!({"payload": payload, "signature": STANDARD.encode(signature.into_string())});
+        let pubkey = STANDARD.encode(key.pk.to_box().unwrap().into_string());
+        u::discover(check, &pubkey, Duration::ZERO, &One(manifest.to_string()))
     }
 
     /// When no address delivers the package, the failure keeps the last address's reason (a
@@ -1325,6 +1643,36 @@ mod tests {
             assert_eq!(log.len(), urls.len(), "{log:?}");
             assert!(log.iter().zip(&urls).all(|(line, url)| line.starts_with(&format!("{url}: Some("))), "{log:?}");
         }
+    }
+
+    /// A package this computer cannot write is a local failure by cause, never blamed on an
+    /// address: no address is asked for it, and the download view says what to fix here.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_package_that_cannot_be_written_is_a_local_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = signed_package();
+        let server = Server::start(vec![("/pkg.AppImage", Answer::File(Arc::new(data.clone())))]);
+        let dir = tempfile::tempdir().unwrap();
+        let staging = dir.path().join("updates");
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let job = package_job(&staging.join("2612.20.1"), vec![server.url("/pkg.AppImage")], &data, TEST_SIGNATURE);
+        let failure = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Ok(())).unwrap_err();
+        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            failure,
+            DownloadFailure { error: UpdateError::Local, last: None, local: Some(LocalFailure::Permission) }
+        );
+        assert!(server.requests().is_empty(), "{:?}", server.requests());
+
+        // Under a file where a folder should be: the cause is neither space nor permission.
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"").unwrap();
+        let job = package_job(&blocker.join("2612.20.1"), vec![server.url("/pkg.AppImage")], &data, TEST_SIGNATURE);
+        let failure = prepare(&client(), &job, |_| {}, |_, _| {}, |_| Ok(())).unwrap_err();
+        assert_eq!((failure.error, failure.local), (UpdateError::Local, Some(LocalFailure::Other)));
+        assert!(server.requests().is_empty(), "{:?}", server.requests());
     }
 
     /// The portable update helper's first note, which the next start writes to app.log, names the

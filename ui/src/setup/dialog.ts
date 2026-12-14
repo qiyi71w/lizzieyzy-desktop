@@ -4,7 +4,8 @@ import { registerViewHandler, run, state } from "../app";
 import type { Asset, ExperimentalBackend, InstalledPackage, OfficialWeightView, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, ResourceTaskView, SetupTargetView, TuningView } from "../contract/generated";
 import { ask, closeBox, message } from "../dialogs";
 import { footer } from "../engine/controls";
-import { diagnosisText } from "../engine/diagnosis";
+import { openSettingsAt } from "../engine/settingsTargets";
+import { recentSwitch, transferText } from "../downloadProgress";
 import { product, registerProduct, t } from "../i18n";
 import { tuningText } from "../engine/tuningText";
 import { messageText } from "../errorText";
@@ -16,6 +17,7 @@ import { modelName } from "./weightText";
 import { accelerationCard } from "./acceleration";
 import { benchmarkOutput, onTuningChange, performanceCard } from "./performance";
 import { action, failureTitle, javaFormat, node, resourceText, row, selectField, size } from "./setupText";
+import { outcomeText } from "./outcome";
 import "./setup.css";
 import { remoteComputeCard } from "../cloud/center";
 import { engineListCard } from "../engine/catalog";
@@ -34,7 +36,7 @@ type StopWord = "download" | "check" | "import" | "repair" | "clean";
  *  for a check the package it checks, and where on that page its 停止 is (`spot`). A task started
  *  elsewhere has none; the resource it works on places it instead. Kept until the task's outcome,
  *  whether the window stays open or not. */
-interface TaskOrigin { key: string; page: EngineSettingsPage; stop: StopWord; resource?: string; spot?: TaskSpot }
+interface TaskOrigin { key: string; page: EngineSettingsPage; stop: StopWord; resource?: string; spot?: TaskSpot; op?: ResourceCommand }
 /** Where on its page a task's 停止 is beyond the page itself: 权重管理's tab and official row; an
  *  engine package's row shown for the device it works on (`backend`), with 详情 held open when it
  *  was started there. Given with the command, so it is known before the task's first view. The
@@ -56,6 +58,10 @@ let lastEnded = 0;
 /** The first-use guide's tasks. A failure of one keeps Java's 一键设置失败 as its window's title:
  *  the guide is that flow, whichever task it runs. */
 const guideTasks = new Set<number>();
+/** A download no address delivered: whether changing the download source may help (a file on
+ *  GitHub), and, for one this window started, the command 重试 sends again from the same control.
+ *  Kept until the next task. */
+let recovery: { origin?: TaskOrigin; changeSource: boolean } | null = null;
 /** A guide command on its way, with the last task known when it was sent: a task numbered after
  *  it that ends meanwhile is that command's. */
 let guideAfter: number | null = null;
@@ -84,10 +90,11 @@ export function resourceView(): ResourcesView | null { return resources ?? state
 /** 权重管理's official table; a view carries it only when it changed, so the last one stays. */
 const noRows: OfficialWeightView[] = [];
 export function officialWeightRows(): OfficialWeightView[] { return officialWeights ?? state.view?.official_weights ?? noRows; }
-/** The resources as a page draws them: a task's byte counts left out. A page redrawn on every
- *  progress step would drop presses on it (its 停止 among them) while a download runs. */
+/** The resources as a page draws them: a task's byte counts and transfer measurements left out.
+ *  A page redrawn on every progress step would drop presses on it (its 停止 among them) while a
+ *  download runs. */
 export function resourceShape(r: ResourcesView): string {
-  return JSON.stringify({ ...r, task: r.task && { ...r.task, bytes: 0, total: 0 } });
+  return JSON.stringify({ ...r, task: r.task && { ...r.task, bytes: 0, total: 0, bytesPerSec: null, etaSecs: null, source: null, switched: null } });
 }
 export function setupBusy(): boolean { return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting; }
 export function setupStatus(text: string): void { footerStatus = text; refreshWindow?.(); }
@@ -110,17 +117,24 @@ registerViewHandler((view) => {
   if (view.resources) resources = view.resources;
   if (view.official_weights) officialWeights = view.official_weights;
   if (view.tuning) tuning = view.tuning;
-  if (view.resources?.task) lastTask = Math.max(lastTask, view.resources.task.id);
+  // A check (the one opening this window starts among them) keeps a failed download's 重试 and
+  // 修改下载源: it downloads nothing that they would replace.
+  if (view.resources?.task) { lastTask = Math.max(lastTask, view.resources.task.id); if (view.resources.task.kind !== "inspect") recovery = null; }
   const outcome = view.resources?.lastOutcome;
   if (outcome) {
     const guide = guideTasks.delete(outcome.task) || (guideAfter !== null && outcome.task > guideAfter);
+    // Also a task that ended before the answer that started it.
+    const origin = origins.get(outcome.task) ?? (starting && outcome.task > starting.after ? starting : undefined);
     origins.delete(outcome.task); taskResources.delete(outcome.task); lastEnded = Math.max(lastEnded, outcome.task);
     const id = `resource:${outcome.task}:${outcome.status}`;
     if (!seenOutcomes.has(id)) {
       seenOutcomes.add(id);
-      // A packaged engine the check refused reads as that explanation, as in the failure window.
-      const text = outcome.diagnosis ? diagnosisText(outcome.diagnosis) : resourceText(outcome.messageKey);
-      footerStatus = outcome.diagnosis ? text : text.includes("%s") ? javaFormat(text, outcome.detail) : `${text}${outcome.detail ? `\n${outcome.detail}` : ""}`;
+      // A finished check leaves a failed download's message and actions where they were.
+      const keep = recovery && outcome.operation === "Inspect" && outcome.status === "done";
+      if (!keep) {
+        footerStatus = outcomeText(outcome);
+        recovery = outcome.sourceFailure ? { origin: origin?.op ? origin : undefined, changeSource: outcome.followsDownloadSource } : null;
+      }
       if (outcome.status === "failed") void message(guide ? t("AutoSetup.failed") : failureTitle(outcome.operation), footerStatus, "error");
     }
   }
@@ -177,7 +191,7 @@ async function cancelTask(): Promise<void> {
  *  its 停止 there, at `spot` on its page. */
 export async function resourceCommand(op: ResourceCommand, from?: string, spot?: TaskSpot): Promise<ResourceResult | null> {
   if (!from || !shownPage) return send(op);
-  const origin: TaskOrigin = { key: from, page: shownPage, stop: stopWord(op), resource: op.type === "Verify" ? op.target.assetId : undefined, spot };
+  const origin: TaskOrigin = { key: from, page: shownPage, stop: stopWord(op), resource: op.type === "Verify" ? op.target.assetId : undefined, spot, op };
   starting = { ...origin, after: lastTask };
   try {
     const result = await send(op);
@@ -449,9 +463,11 @@ export type EngineSettingsPage = (typeof NAV)[number]["page"];
 const FREE_PAGES: Partial<Record<EngineSettingsPage, true>> = { engines: true, remote: true };
 
 /** The footer's line for the task running: its bold name (the phase, as the progress titles
- *  read), what it works on in short, how much is done, the share, the whole of it for the
- *  tooltip, and the page that shows its 停止. A benchmark's line is its latest output, as before. */
-interface TaskLine { name: string; object: string; amount: string; fraction: number | null; full: string; page: EngineSettingsPage }
+ *  read), what it works on in short, how much is done (`count`), the download's speed and time
+ *  left (`rate`), where a download comes from or the source it just switched to, the whole of it
+ *  for the tooltip, and the page that shows its 停止. A benchmark's line is its latest output, as
+ *  before. */
+interface TaskLine { name: string; object: string; count: string; rate: string; source: string; fraction: number | null; full: string; page: EngineSettingsPage }
 function taskLine(): TaskLine | null {
   const r = resourceView(), task = r?.task, benchmark = tuning?.task;
   if (task) {
@@ -463,15 +479,19 @@ function taskLine(): TaskLine | null {
       : task.kind === "repair" || task.kind === "clean" ? "TensorRT" : "";
     const counting = task.phase === "downloading";
     const fraction = counting && task.total ? Math.min(1, Number(task.bytes) / Number(task.total)) : null;
-    const amount = [counting && task.bytes ? size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "") : "", fraction == null ? "" : `${Math.floor(fraction * 100)}%`].filter(Boolean).join(" · ");
-    const full = [name, task.kind === "download" && object !== task.item ? `${object} (${task.item})` : object, amount].filter(Boolean).join(" · ");
-    return { name, object, amount, fraction, full, page: taskPage(task) };
+    const transfer = counting ? transferText(task) : null;
+    const count = [counting && task.bytes ? size(task.bytes) + (task.total ? ` / ${size(task.total)}` : "") : "", fraction == null ? "" : `${Math.floor(fraction * 100)}%`].filter(Boolean).join(" · ");
+    const rate = [transfer?.speed, transfer?.remaining].filter(Boolean).join(" · ");
+    // A switch is told in place of the source for a moment, then the new source shows.
+    const source = (counting && recentSwitch(`resource:${task.id}`, task.switched, () => refreshWindow?.())) || (transfer?.source ?? "");
+    const full = [name, task.kind === "download" && object !== task.item ? `${object} (${task.item})` : object, count, rate, source].filter(Boolean).join(" · ");
+    return { name, object, count, rate, source, fraction, full, page: taskPage(task) };
   }
   if (benchmark) {
     const name = benchmark.cancelling ? product("setupStopping") : t("AutoSetup.benchmarking"), output = benchmarkOutput();
     const object = output.taskId === benchmark.id ? output.lines.at(-1) ?? "" : "", fraction = Math.min(1, benchmark.permille / 1000);
-    const amount = `${Math.floor(fraction * 100)}%`;
-    return { name, object, amount, fraction, full: [name, object, amount].filter(Boolean).join(" · "), page: "performance" };
+    const count = `${Math.floor(fraction * 100)}%`;
+    return { name, object, count, rate: "", source: "", fraction, full: [name, object, count].filter(Boolean).join(" · "), page: "performance" };
   }
   return null;
 }
@@ -535,10 +555,22 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   const foot = node("div", "", "setup-footer"); foot.dataset.key = "setup.footer";
   const status = node("span", "", "setup-footer-status"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.dataset.key = "setup.status";
   const progress = node("button", "", "setup-progress"); progress.type = "button"; progress.dataset.key = "setup.progress"; progress.hidden = true;
-  const progressName = node("strong"), progressStatus = node("span", "", "setup-progress-status"), progressAmount = node("span", "", "setup-progress-amount");
+  const progressName = node("strong"), progressStatus = node("span", "", "setup-progress-status"), progressCount = node("span", "", "setup-progress-count");
+  const progressRate = node("span", "", "setup-progress-rate"); progressRate.dataset.key = "setup.progress.rate";
+  const progressSource = node("span", "", "setup-progress-source"); progressSource.dataset.key = "setup.progress.source";
   const progressText = node("span", "", "setup-progress-text"), bar = node("span", "", "setup-progress-bar"), fill = node("span");
-  progressText.append(progressName, progressStatus, progressAmount); bar.append(fill); progress.append(progressText, bar);
+  progressText.append(progressName, progressStatus, progressCount, progressRate, progressSource); bar.append(fill); progress.append(progressText, bar);
   progress.onclick = () => { const line = taskLine(); if (line && line.page !== active) show(line.page); };
+  // A download no address delivered: 重试 sends it again from the control that started it (on its
+  // page), and 修改下载源 opens 综合设置 at 下载源. Both stand after the status line that says why,
+  // until the next task.
+  const retry = action("setup.download.retry", product("dlRetry"), () => {
+    const origin = recovery?.origin; if (!origin?.op) return;
+    recovery = null;
+    show(origin.page);
+    void resourceCommand(origin.op, origin.key, origin.spot);
+  });
+  const changeSource = action("setup.download.changeSource", product("dlChangeSource"), () => openSettingsAt("config.download.source"));
   // The benchmark's line comes from the output 性能优化 gathers, whichever view handler runs
   // first: it is drawn again once that output has taken the view in.
   const unsubscribeOutput = onTuningChange(() => paintProgress());
@@ -562,7 +594,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   let footRow: HTMLElement | null = null;
   function placeFooter(item: SetupCard) {
     footRow?.remove();
-    footRow = footer(foot, { start: [progress, status], primary: item.footer?.primary, others: item.footer?.others, cancel: closeButton });
+    footRow = footer(foot, { start: [progress, status, retry, changeSource], primary: item.footer?.primary, others: item.footer?.others, cancel: closeButton });
   }
   frame.append(heading, layout, foot);
   function update() {
@@ -576,13 +608,18 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     // The window's last outcome gives way to the task running; a page's own status (引擎列表's
     // unsaved changes) stays beside it.
     status.textContent = cards.get(active)?.footer?.status() || (progress.hidden ? footerStatus : "");
+    retry.hidden = !recovery?.origin || busy;
+    changeSource.hidden = !recovery?.changeSource || busy;
     placeTask();
   }
   function paintProgress() {
     const line = taskLine();
     progress.hidden = !line; if (!line) return;
     progressName.textContent = line.name; progressStatus.textContent = line.object;
-    progressAmount.textContent = line.amount && line.object ? ` · ${line.amount}` : line.amount;
+    const joined = (text: string, after: boolean) => text && after ? ` · ${text}` : text;
+    progressCount.textContent = joined(line.count, !!line.object);
+    progressRate.textContent = joined(line.rate, !!(line.object || line.count));
+    progressSource.textContent = joined(line.source, !!(line.object || line.count || line.rate));
     progress.classList.toggle("indeterminate", line.fraction == null);
     fill.style.width = line.fraction == null ? "" : `${line.fraction * 100}%`;
     const away = line.page !== active, back = NAV.find((entry) => entry.page === line.page)!.title();

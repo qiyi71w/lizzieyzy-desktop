@@ -529,6 +529,10 @@ available again.
   the **AI Coach** dialog): the official `b18c384nbt-humanv0.bin.gz` (99,066,230 bytes) is
   downloaded from katagotraining.org on demand and accepted only with the catalog's size and
   SHA-256; a file with the official name but another digest is reported as missing and never used.
+  Once the project owner approves it (not in this version), the same file in the project's website
+  mirror ([Updates](updates.md#the-website-mirror)) is a second address of the model whatever
+  **Download source** (下载源) says: the faster of the two is used, and a copy that does not match the
+  size and SHA-256 gives way to katagotraining.org. No accelerator is put before either address.
   **Import HumanSL model** (导入 HumanSL 模型) copies another `.bin.gz` / `.txt.gz` HumanSL model
   (larger than 1 MB) into `human-sl-models/` of the resource directory. The model is not an analysis
   weight and is not offered as one. Its block on **Weights** has no switch (a HumanSL feature loads

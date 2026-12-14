@@ -27,6 +27,8 @@ with the file you downloaded before opening it:
 
 The packages are not signed with a paid code-signing certificate, so the system cannot tell you
 who published them; download them only from the project's GitHub Releases and check the hash.
+The project's website may later offer the current release from its own mirror once that is
+approved (see [Updates](updates.md#the-website-mirror)); it does not yet.
 
 ## Windows
 

@@ -907,8 +907,12 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   computer** (这台电脑) on **Overview**, or **Choose existing KataGo**. Meanwhile the other buttons
   that would start a task or change a resource are unavailable (their tooltip says why), read-only
   ones still work, and the window's navigation is held. The window's footer shows the task's name,
-  its object, done / total and percentage over a thin bar, without a stop button; on another page
-  it is a button back to the task's page, the one way past the held navigation, and back on
+  its object, done / total and percentage over a thin bar, without a stop button; for a download
+  it also shows the source it comes from (`Source: GitHub`), its recent speed and the time left
+  (speed and time left only once they can be measured: not while connecting, paused or checking,
+  nor the time left when the size is unknown). When the download changes source, that place says
+  why for a few seconds (`GitHub was too slow; switched to …`). On another page the footer
+  is a button back to the task's page, the one way past the held navigation, and back on
   **Weight management** it shows the tab (and the official row) the task belongs to; a cleanup reads
   **Cleaning** (正在清理) there. The performance page's benchmark stops with its own **Stop
   benchmark** (停止优化) (unavailable, with **Stopping** in its tooltip, while it stops).
@@ -923,39 +927,60 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   runtime's archives) whose connection cannot be made (refused, or a name that does not resolve)
   or whose HTTPS connection is answered with data that is not TLS is made again after half a
   second, at most twice, a file resuming from its partial file.
-  An engine package can come from more than one address. With a **GitHub download accelerator**
-  (GitHub 下载加速地址) set in **Config** > **Advanced**, next to **Network proxy**
-  (网络代理), the package is asked for at that `https://` address followed by the whole GitHub
-  address (for example `https://example.com/https://github.com/…`) first, and at GitHub itself
-  only when that fails (as below).
-  The setting is empty by default and is not imported from LizzieYzy Next (Java). It takes an
-  address of the form `https://<server>/` (a port and a path may follow the server's name), written
-  in plain ASCII characters without spaces, `\`, `?` or `#`; a missing `/` at the end is added. It
-  takes no user name or password: an address such as `https://user:password@<server>/` is refused
-  too. Anything else is refused when the settings are saved: the field turns red with the reason
-  under it (`Enter an address in the form https://<server>/, without a user name or password, or
-  leave the field empty.`), the dialog stays open and the saved value stays. An address with a user
-  name or password that an earlier version saved is not used: engine package and update downloads
-  go to their own addresses, **Config** > **Advanced** shows the field as invalid when it opens, and
-  the program does not rewrite the saved value on its own. Program updates read
-  their manifests through the accelerator too: one that still serves
-  an older copy delays updates until it refreshes, and clearing the field reads GitHub directly
-  (see [Updates](updates.md#where-updates-come-from)). **Update source** (更新源) on **Check for
-  updates** (检查更新) decides whether GitHub addresses come before or after addresses elsewhere;
-  the catalog's engine packages have only
-  GitHub addresses for now. A download moves on to the next address when the current one cannot
-  be reached, gives no answer or sends no data for 30 seconds, answers with an HTTP error, or
-  delivers a file whose size or SHA-256 is not the package's (that file is discarded). The next
-  address continues from the part that has arrived, or starts over when it does not resume or
-  after a wrong file. When an address resumes a part that another address delivered during the
-  same download and the file then fails the size or SHA-256 check, that address downloads the
-  file once more from the start, and only then is the next address tried. Only when every address
-  fails does the download fail, with the last address's reason; the log has a line for every
-  address tried, with why it was given up.
-  Stopping a download stops it at the address under way, keeps the partial file and tries no
-  other address; the log names that address (`gave up <address>: Cancelled`). Weights
-  (katagotraining.org's and the two b10 networks on GitHub) and the NVIDIA
-  runtime keep their one address and never go through the accelerator. A download that still
+  An engine package (including first-use guide downloads) and the two b10 weights on GitHub (including
+  the quick-analysis lightweight model) share the same adaptive download path, governed by
+  **Download source** (下载源) in **Config** > **Advanced**, next to **Network proxy** (网络代理),
+  and in **Check for updates** (检查更新) (see [Updates](updates.md#where-downloads-come-from)).
+  Under **Automatic** (自动), a single official address starts directly; when multiple official
+  addresses exist they are probed in parallel first, and built-in accelerator sites are probed
+  (at most 256 KiB per candidate, never counted in download progress) only when official sources are
+  slow (connecting over 3 seconds, or sustained below 1 MB/s for 5 seconds), stalled (5 seconds
+  without data) or unavailable. While a transfer is making progress, it switches only to a candidate
+  at least 50% faster and keeps the progressing connection when no better source is found. Under
+  the same network and proxy environment, a recently selected faster source can be reused directly
+  for 24 hours for any file it is allowed to serve, re-selecting if it becomes slow, stalls or
+  fails; a source that hits 3 consecutive real source failures is temporarily cooled down in
+  **Automatic** mode for 24 hours (lifted by a network or proxy change, a successful download, or a
+  successful manual speed test; cancellation, losing probes, and local disk or invalid-proxy errors
+  are not counted, and no background probing runs). Changing the network or proxy clears cached
+  routes and cooldowns and ignores late results from earlier runs. Under **GitHub only** (仅 GitHub),
+  GitHub-hosted files use GitHub alone with no mirror or accelerator, never reusing cached
+  third-party routes. With an accelerator chosen, such as the built-in **GH-Proxy** (`https://gh-proxy.org/`)
+  or **Custom accelerator address** (自定义加速地址),
+  the file is asked for at that `https://` address followed by the whole GitHub address (for example
+  `https://example.com/https://github.com/…`) first (even if cooled down in **Automatic** mode), and
+  falls back to GitHub only on stall or failure; no other accelerator is tried.
+  The custom address is empty by default and is not imported from LizzieYzy Next (Java). It takes
+  an address of the form `https://<server>/` (a port and a path may follow the server's name),
+  written in plain ASCII characters without spaces, `\`, `?` or `#`; a missing `/` at the end is
+  added. It takes no user name or password: an address such as `https://user:password@<server>/`
+  is refused too. Anything else is refused when the settings are applied: the field turns red with
+  the reason under it (`Enter an address in the form https://<server>/, without a user name or
+  password.`), the dialog stays open and the saved value stays. An address with a user name or
+  password that an earlier version saved is not used: engine package and update downloads go to
+  GitHub alone, **Config** > **Advanced** shows the field as invalid when it opens, and the
+  program does not rewrite the saved value on its own. Program updates read their manifests
+  through the accelerator too: one that still serves an older copy delays updates until it
+  refreshes (see [Updates](updates.md#where-updates-come-from)). A download moves on to another
+  permitted address without requiring a speed margin when the current one cannot be reached, sends
+  no data for 5 seconds, disconnects, fails TLS, redirects outside allowed hosts, answers with an
+  HTTP error or HTML/JSON error page, or delivers a file whose size or SHA-256 does not match (that
+  partial file is discarded). Only one source writes the partial file at a time; the next address
+  continues from the part that has arrived on a matching `206 Partial Content`, or restarts cleanly
+  from byte 0 when `Range` is ignored, without concatenating duplicate bytes or letting error pages
+  overwrite a valid partial file. When an address resumes a part that another address delivered
+  during the same download and the file then fails the size or SHA-256 check, the bad partial file
+  is discarded and that address downloads the file once more from byte 0 before remaining addresses
+  are tried. Local write errors and invalid manual proxy settings end the download immediately
+  without trying another address, and an existing valid file is never replaced before verification
+  succeeds. Only when every allowed address fails does the download fail, with the last address's
+  reason; the log records probes, switches and every address tried, without credentials.
+  Stopping a download stops both the active transfer and any in-flight probes immediately, keeps the
+  partial file for resume and tries no other address; the log names that address (`gave up
+  <address>: Cancelled`). The two b10 networks on GitHub follow **Download source** like the
+  packages and are checked against the catalog's size and SHA-256 whichever address delivers them;
+  katagotraining.org's weights and the NVIDIA runtime keep their one address and never go through an
+  accelerator. A download that still
   cannot reach its server says why (the network error). One whose HTTPS connection was
   intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
   blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the
@@ -996,6 +1021,19 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   integrity check and the like), the window shows that one line in the interface language and
   the technical detail goes to the log (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
   only a general failure adds a second line with the detail, its sensitive parts removed.
+  A download that no allowed address delivered says so, with why the last address failed, and
+  offers, for a download started in this window, **Retry** (重试). When the file comes from
+  GitHub, the message and the footer also offer **Change download source** (修改下载源), which
+  opens **Config > Advanced** at **Download source**; **Retry** then starts it again with the
+  source then saved. A file with addresses of its own, such as a weight from the KataGo training
+  site, does not follow the download source and is not offered it. Closing **Engine settings**
+  and opening it again keeps the failure and its buttons until another task starts (the check
+  that opening it runs does not clear them). A download this computer could not write says
+  whether the disk is full, the folder may not be written or another local error stopped it,
+  without blaming an address and without either button; a file that fails its size or SHA-256
+  check keeps its integrity message and is not offered as a network retry. The downloads inside
+  **Repair TensorRT** are told the same way; a failure while installing files that have already
+  arrived is a general failure, not a download's.
   The copy keeps the file's name and extension, a name already taken gets `-1`, `-2`, … before
   the extension, and the weight is listed under **Custom weights** (自定义权重), where **Use this
   weight** writes its path into an engine entry's command line. An existing KataGo

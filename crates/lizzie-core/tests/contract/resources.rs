@@ -3,13 +3,14 @@
 use lizzie_core::api::*;
 use lizzie_core::resources::{
     AppleFacts, Asset, AssetOrigin, CapabilityStatus, Catalog, ComputeCapability, CudaCompatibility, CudaProbeResult,
-    EngineValidation, ExperimentalBackend, InstalledPackage, InstalledWeight, MachineFacts, ManagedProfile,
+    DownloadSite, DownloadSourceInfo, DownloadSourceKind, DownloadSwitchNotice, DownloadSwitchReason, EngineValidation,
+    ExperimentalBackend, InstalledPackage, InstalledWeight, MachineFacts, ManagedProfile,
     MissingDependency, Model, ModelCard, NvidiaGpu, NvidiaQueryStatus, PackageOption, Recommendation,
     RecommendationReason, RemoteWeight, ResourceInventory, ResourceReceipt, ResourceSource, RuntimePackage,
-    RuntimeRequirement, SetupScope, SetupTargetKind, SupportTier, UncheckedRequirement, ValidationStatus,
-    WeightCompatibility,
+    RuntimeRequirement, SetupScope, SetupTargetKind, SpeedTestEntry, SpeedTestEntryStatus, SpeedTestFailure,
+    SpeedTestTarget, SpeedTestView, SupportTier, UncheckedRequirement, ValidationStatus, WeightCompatibility,
 };
-use lizzie_core::settings::{NetworkSettings, ProxyMode};
+use lizzie_core::settings::{DownloadSettings, DownloadSource, NetworkSettings, ProxyMode};
 use ts_rs::Config;
 
 pub fn decls(cfg: &Config) -> Vec<String> {
@@ -19,7 +20,9 @@ pub fn decls(cfg: &Config) -> Vec<String> {
         RuntimePackage, ExperimentalBackend, ResourceSource, ResourceReceipt, InstalledPackage,
         InstalledWeight, ResourceInventory, WeightCompatibility, RemoteWeight,
         ValidationStatus, EngineValidation, CudaProbeResult,
-        NetworkSettings, ProxyMode,
+        NetworkSettings, ProxyMode, DownloadSource, DownloadSettings, DownloadSite,
+        DownloadSourceKind, DownloadSourceInfo, DownloadSwitchReason, DownloadSwitchNotice,
+        SpeedTestTarget, SpeedTestEntryStatus, SpeedTestFailure, SpeedTestEntry, SpeedTestView,
         ResourceItem, LocalEngineChoice, ResourceEngineChoice, SetupScope, ResourcePlanView, ResourceTaskView,
         ResourceOperation, ResourceOutcome, ResourceSetupView, EngineStatusView, SetupTargetKind, SetupTargetView, ResourceAccelerationView, ResourceRepairView,
         WeightPresence, OfficialWeightView,

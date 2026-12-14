@@ -178,6 +178,8 @@ impl r::Fetch for Http {
         Ok(r::FetchResponse {
             status: response.status().as_u16(),
             total_length: None,
+            content_type: None,
+            content_range: None,
             body: Box::new(response.take(PACKAGE_SIZE_LIMIT + 1)),
         })
     }
@@ -205,6 +207,8 @@ impl r::Fetch for Recorded {
         Ok(r::FetchResponse {
             status: 200,
             total_length: None,
+            content_type: None,
+            content_range: None,
             body: Box::new(File::open(path)?),
         })
     }

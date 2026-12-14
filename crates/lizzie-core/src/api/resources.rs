@@ -1,5 +1,8 @@
 //! Confirmed engine-resource operations. Detection never downloads or changes a profile.
-use crate::{resources::*, settings::NetworkSettings};
+use crate::{
+    resources::*,
+    settings::{DownloadSettings, NetworkSettings},
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -165,11 +168,26 @@ pub enum ResourceCommand {
         /// Direct/System/Manual configuration.
         settings: NetworkSettings,
     },
-    /// Save the GitHub download accelerator: an `https://` address put before whole
-    /// `https://github.com/` addresses, or empty for none. Anything else is refused with
-    /// `Network.githubAcceleratorInvalid` and the saved value stays.
-    SetGithubAccelerator {
-        prefix: String,
+    /// Save 下载源, which 网络设置 and 检查更新 share. `expected` is the setting the sender showed:
+    /// when the other place saved another since, nothing is saved and the refusal is
+    /// `Network.downloadSourceChanged`. A custom address in another format is refused with
+    /// `Network.githubAcceleratorInvalid` (one already saved, sent back unchanged, stays), as is
+    /// 自定义 without an address; a site this version does not offer with
+    /// `Network.downloadSiteUnavailable`. A refusal saves nothing.
+    SetDownloadSource {
+        settings: DownloadSettings,
+        expected: DownloadSettings,
+    },
+    /// Manually probe each source permitted by `settings`, reading at most 1 MiB of an actual
+    /// catalog Release file per source. Does not save `settings`, write download targets or touch
+    /// download task progress. Starting a new run cancels any earlier run; stale results from an
+    /// earlier run are discarded.
+    StartDownloadSpeedTest {
+        settings: DownloadSettings,
+    },
+    /// Stop the running manual download speed test when `run` matches it.
+    CancelDownloadSpeedTest {
+        run: u64,
     },
 }
 /// Preview requiring a separate ApplySetup confirmation.
@@ -243,6 +261,22 @@ pub struct ResourceTaskView {
     pub phase: String,
     /// Whether cancellation may be requested.
     pub cancellable: bool,
+    /// Active download source, when downloading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<DownloadSourceInfo>,
+    /// Recent download throughput in bytes/sec (`None` when insufficient data).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bytes_per_sec: Option<u64>,
+    /// Estimated remaining time in seconds (`None` when total or speed is unknown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub eta_secs: Option<u64>,
+    /// Latest source switch notice during this download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub switched: Option<DownloadSwitchNotice>,
 }
 /// What a resource task does, as the user asked for it (the task commands of
 /// [`ResourceCommand`], under the same names). A failure is titled by it.
@@ -279,6 +313,18 @@ pub struct ResourceOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub diagnosis: Option<crate::engine::diagnosis::StartupDiagnosis>,
+    /// A download no address could deliver: why the last one failed. The download can be retried.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_failure: Option<super::SourceFailure>,
+    /// The addresses tried were the download source's (a file on GitHub), so changing it may
+    /// help; a file with addresses of its own (katagotraining.org, NVIDIA) does not follow it.
+    pub follows_download_source: bool,
+    /// A download this computer could not write (disk full, no permission); no address was
+    /// blamed for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_failure: Option<super::LocalFailure>,
 }
 /// A profile the setup confirmation can update.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -454,8 +500,14 @@ pub struct ResourcesView {
     pub startup_needs_repair: bool,
     /// Persisted network configuration.
     pub network: NetworkSettings,
-    /// The saved GitHub download accelerator (empty for none).
-    pub github_accelerator: String,
+    /// The saved 下载源 and custom accelerator address.
+    pub download: DownloadSettings,
+    /// The accelerators 下载源 offers, in the order shown.
+    pub download_sites: Vec<DownloadSite>,
+    /// Current or last manual download speed test (高级选项); separate from resource downloads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub speed_test: Option<SpeedTestView>,
     /// Saved profiles a setup may update, in list order.
     pub setup_targets: Vec<SetupTargetView>,
 }

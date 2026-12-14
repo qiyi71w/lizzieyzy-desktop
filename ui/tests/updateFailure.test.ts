@@ -18,7 +18,10 @@ const FAILURES: SourceFailure[] = [
   { type: "Http", status: 503 },
   { type: "Interrupted" },
   { type: "Intercepted" },
-  { type: "WrongSize" },
+  { type: "Tls" },
+  { type: "RedirectRefused" },
+  { type: "InvalidRange" },
+  { type: "UnexpectedContent" },
 ];
 
 test("each reason the last address failed has its own sentence in every language", () => {

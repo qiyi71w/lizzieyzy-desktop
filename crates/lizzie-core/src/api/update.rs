@@ -1,4 +1,5 @@
-use crate::update::{FailureKind, InstallForm, UpdateChannel, UpdateSettings};
+use crate::resources::{DownloadSourceInfo, DownloadSwitchNotice};
+use crate::update::{FailureKind, InstallForm, Unconfirmed, UpdateChannel, UpdateSettings};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -6,9 +7,10 @@ use ts_rs::TS;
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(tag = "type")]
 pub enum UpdateCommand {
-    /// The page's 更新通道, 更新源 and the two automatic options, saved at once.
+    /// The page's 更新通道 and the two automatic options, saved at once (下载源 is saved with
+    /// [`crate::api::ResourceCommand::SetDownloadSource`]).
     Settings { settings: UpdateSettings },
-    /// 检查更新: a manual check with the saved channel and source.
+    /// 检查更新: a manual check with the saved channel and 下载源.
     Check,
     /// 立即更新 on the offer `offer`: prepares its package if needed, then installs it.
     Update { offer: u64 },
@@ -27,16 +29,21 @@ pub enum UpdateOrigin {
     Manual,
 }
 
-/// Java `UpdateCheckResult.Reason`.
+/// Java `UpdateCheckResult.Reason`, with the outcomes of comparing signed manifests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum UpdateOutcome {
     UnavailableBuild,
     SigningNotConfigured,
     UnsupportedForm,
     NoUpdate,
+    /// No newer release was found, but this may not be the latest one
+    /// ([`UpdateResultView::unconfirmed`] says why).
+    Unconfirmed,
     NoPackage,
     Offer,
     Failed,
+    /// Two signed manifests of one channel and release sequence differ: nothing was used.
+    Conflict,
 }
 
 /// Java `UpdateCheckCoordinator.DownloadPhase`.
@@ -91,6 +98,10 @@ pub enum UpdateError {
     /// Deb: the installation stopped part-way and the package is not in an installed state; the
     /// package manager has to finish it or the package be installed again.
     PackageUnfinished,
+    /// This computer could not write the package: its disk is full, the folder is not writable,
+    /// or another local write failed ([`UpdateDownloadView::local_failure`]). No download address
+    /// is to blame, so none is tried after it.
+    Local,
     Generic,
 }
 
@@ -108,8 +119,14 @@ pub enum SourceFailure {
     Interrupted,
     /// The HTTPS connection was answered with data that is not TLS.
     Intercepted,
-    /// The file that arrived was not the size the manifest gives.
-    WrongSize,
+    /// The TLS handshake or the certificate check failed.
+    Tls,
+    /// The address redirected to a site downloads may not be sent to.
+    RedirectRefused,
+    /// A resumed transfer's answer did not match the part asked for.
+    InvalidRange,
+    /// The address answered with something that is not the file (an error page).
+    UnexpectedContent,
     Other,
 }
 impl SourceFailure {
@@ -121,7 +138,32 @@ impl SourceFailure {
             E::Http(status) => Self::Http { status: *status },
             E::Interrupted(_) => Self::Interrupted,
             E::Intercepted(_) => Self::Intercepted,
-            E::Integrity { .. } => Self::WrongSize,
+            E::Tls(_) => Self::Tls,
+            E::RedirectRefused(_) => Self::RedirectRefused,
+            E::InvalidRange(_) => Self::InvalidRange,
+            E::UnexpectedContent(_) => Self::UnexpectedContent,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// A download that this computer could not write ([`UpdateError::Local`] and a resource task's
+/// [`super::ResourceOutcome::local_failure`]): a cause the user fixes here, not by retrying another
+/// address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum LocalFailure {
+    /// No room is left on the disk.
+    Space,
+    /// The folder or file may not be written (also a read-only file system).
+    Permission,
+    Other,
+}
+impl LocalFailure {
+    pub fn of(error: &std::io::Error) -> Self {
+        use std::io::ErrorKind as K;
+        match error.kind() {
+            K::StorageFull | K::QuotaExceeded => Self::Space,
+            K::PermissionDenied | K::ReadOnlyFilesystem => Self::Permission,
             _ => Self::Other,
         }
     }
@@ -144,9 +186,11 @@ pub struct UpdateOfferView {
 pub struct UpdateResultView {
     pub outcome: UpdateOutcome,
     pub failure: Option<FailureKind>,
+    /// With [`UpdateOutcome::Unconfirmed`]: why the check cannot say this is the latest version.
+    pub unconfirmed: Option<Unconfirmed>,
     /// The channel the check used.
     pub channel: UpdateChannel,
-    /// 测试 channel: one candidate could not be verified (`UpdateCheckFeedback.warning`).
+    /// 测试 channel: one channel gave no usable manifest (`UpdateCheckFeedback.warning`).
     pub stable_candidate_failed: bool,
     pub beta_candidate_failed: bool,
     pub offer: Option<UpdateOfferView>,
@@ -169,6 +213,24 @@ pub struct UpdateDownloadView {
     pub detail: Option<String>,
     /// With [`UpdateError::Sources`], why the last address failed.
     pub source_failure: Option<SourceFailure>,
+    /// With [`UpdateError::Local`], what kept this computer from writing the package.
+    pub local_failure: Option<LocalFailure>,
+    /// Active download source, when downloading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<DownloadSourceInfo>,
+    /// Recent download throughput in bytes/sec (`None` when insufficient data).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bytes_per_sec: Option<u64>,
+    /// Estimated remaining time in seconds (`None` when total or speed is unknown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub eta_secs: Option<u64>,
+    /// Latest source switch notice during this download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub switched: Option<DownloadSwitchNotice>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]

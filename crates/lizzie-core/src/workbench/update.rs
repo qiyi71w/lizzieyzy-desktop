@@ -7,32 +7,40 @@
 //! 立即更新 is the one confirmation that prepares (if needed) and installs it. The automatic
 //! options are taken from the settings once at start (`captureStartupPolicy`): turning one on
 //! applies from the next start, turning it off (or changing the channel) withdraws this run's
-//! automatic work at once. 更新源 only orders a package's download addresses: changing it keeps
-//! the check result and its offer, a transfer under way keeps the order it started with, and the
-//! next transfer (继续, 重试, 立即更新) takes the new order.
+//! automatic work at once. 下载源 ([`crate::settings::DownloadSource`]) only decides where
+//! manifests and packages are read: changing it keeps the check result and its offer, a check or
+//! transfer under way keeps the 下载源 it started with, and the next one (检查更新, 继续, 重试,
+//! 立即更新) takes the new one.
+//!
+//! A finished check is judged against the record of accepted releases
+//! ([`crate::update::AcceptedReleases`], in the local data root) as it is then, and the record is
+//! saved before the result is shown: a result whose record cannot be read or saved is a failed
+//! check, so a release a newer manifest withdrew is never offered again from an older one.
 
 use super::Workbench;
 use crate::api::{
-    ApiError, SourceFailure, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError, UpdateOfferView,
-    UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
+    ApiError, LocalFailure, SourceFailure, UpdateCommand, UpdateDownloadPhase, UpdateDownloadView, UpdateError,
+    UpdateOfferView, UpdateOrigin, UpdateOutcome, UpdateResultView, UpdateView,
 };
-use crate::resources::{DownloadRoute, DownloadSpec};
-use crate::update::{CheckOutcome, CheckResult, InstallForm, InstalledApp, Offer, UpdateChannel, UpdateSettings};
+use crate::resources::{
+    DownloadPlan, DownloadProgress, DownloadRoute, DownloadSourceInfo, DownloadSpec, DownloadSwitchNotice,
+    NetworkEnvironment, RouteObservation, RoutePlanHints,
+};
+use crate::update::{
+    AcceptedReleases, CheckOutcome, CheckResult, Discovery, FailureKind, InstallForm, InstalledApp, ManifestCheck, Offer,
+    UpdateChannel, UpdateSettings,
+};
 use crate::version::{display_version, record_application};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-/// A check to run off-lock with [`crate::update::discover`]; hand the result to
+/// A check to run off-lock with [`crate::update::discover`]; hand what it read to
 /// [`Workbench::complete_update_check`].
 #[derive(Clone, Debug)]
 pub struct UpdateCheckJob {
     pub id: u64,
-    pub installed: InstalledApp,
-    /// 更新检查选择快照: the channel when the check started.
-    pub channel: UpdateChannel,
-    /// The GitHub download accelerator when the check started.
-    pub route: DownloadRoute,
+    pub check: ManifestCheck,
 }
 
 /// A package to prepare: download into `dir` (keeping a partial file for later) from the
@@ -43,24 +51,28 @@ pub struct UpdateDownloadJob {
     pub id: u64,
     /// The update staging folder of this release; other releases' folders beside it are stale.
     pub dir: PathBuf,
-    /// The package's addresses ordered by the settings when this transfer started: the
-    /// manifest's address and its `mirrors` along [`DownloadRoute`]; its size, and no digest
-    /// (the signature stands for it).
+    /// The package's addresses ordered by 下载源 when this transfer started: the manifest's
+    /// address and its `mirrors` (with the website mirror's copy of a 正式 package once approved)
+    /// along [`crate::resources::DownloadRoute`]; its size, and no digest (the signature stands
+    /// for it).
     pub spec: DownloadSpec,
+    /// Structured adaptive candidate plan captured when this transfer started.
+    pub plan: DownloadPlan,
     pub offer: Offer,
     pub cancel: Arc<AtomicBool>,
 }
 
-/// A preparation that failed: why, and with [`UpdateError::Sources`] why the last of the
-/// package's addresses failed.
+/// A preparation that failed: why, with [`UpdateError::Sources`] why the last of the package's
+/// addresses failed, and with [`UpdateError::Local`] what kept this computer from writing it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DownloadFailure {
     pub error: UpdateError,
     pub last: Option<SourceFailure>,
+    pub local: Option<LocalFailure>,
 }
 impl From<UpdateError> for DownloadFailure {
     fn from(error: UpdateError) -> Self {
-        DownloadFailure { error, last: None }
+        DownloadFailure { error, last: None, local: None }
     }
 }
 
@@ -79,22 +91,27 @@ pub enum UpdateTask {
     Install(UpdateInstallJob),
 }
 
-/// What an update operation did: whether the view changed, and the work to start.
+/// A line for the program's log about an update operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpdateNote {
+    Info(String),
+    Warning(String),
+}
+
+/// What an update operation did: whether the view changed, the work to start and what to log.
 #[derive(Clone, Debug, Default)]
 pub struct UpdateStep {
     pub changed: bool,
     pub task: Option<UpdateTask>,
+    pub notes: Vec<UpdateNote>,
 }
 
 impl UpdateStep {
     fn changed() -> Self {
-        UpdateStep {
-            changed: true,
-            task: None,
-        }
+        UpdateStep { changed: true, ..UpdateStep::default() }
     }
     fn task(task: Option<UpdateTask>) -> Self {
-        UpdateStep { changed: true, task }
+        UpdateStep { changed: true, task, ..UpdateStep::default() }
     }
 }
 
@@ -114,6 +131,11 @@ struct Transfer {
     error: Option<UpdateError>,
     detail: Option<String>,
     source_failure: Option<SourceFailure>,
+    local_failure: Option<LocalFailure>,
+    source: Option<DownloadSourceInfo>,
+    bytes_per_sec: Option<u64>,
+    eta_secs: Option<u64>,
+    switched: Option<DownloadSwitchNotice>,
 }
 
 pub(super) struct UpdateFlow {
@@ -296,13 +318,10 @@ impl Workbench {
     }
 
     /// Java `UpdatePreferences.persistAutoCheck` / `persistAutoDownload` and
-    /// `CheckUpdateDialog.persistSelection`: 更新源 is kept while 测试 is chosen.
+    /// `CheckUpdateDialog.persistSelection`.
     fn set_update_settings(&mut self, settings: UpdateSettings) -> Result<UpdateStep, ApiError> {
         let old = self.config.update;
-        let mut next = settings.normalized();
-        if next.channel == UpdateChannel::Beta {
-            next.source = old.source;
-        }
+        let next = settings.normalized();
         if next == old {
             return Ok(UpdateStep::default());
         }
@@ -313,8 +332,7 @@ impl Workbench {
 
     /// The saved update settings changed from `old` (the page, or a Java import): turning an
     /// automatic option off, or changing the channel, withdraws this run's automatic work at once.
-    /// Turning one on waits for the next start. 更新源 alone withdraws nothing: no check depends on
-    /// it, and only transfers started later take its order.
+    /// Turning one on waits for the next start.
     pub(super) fn update_settings_replaced(&mut self, old: UpdateSettings) {
         let next = self.config.update;
         if (old.auto_check && !next.auto_check) || old.channel != next.channel {
@@ -355,27 +373,45 @@ impl Workbench {
             return UpdateStep::default();
         }
         let route = self.download_route();
+        let fallback = self.manifest_fallback();
+        // The website mirror is an official address of 正式 under 自动 alone: 仅 GitHub, a chosen
+        // accelerator and a custom address read the GitHub pointers only.
+        let mirror = (route == DownloadRoute::Official).then(|| self.project_mirror().stable_manifest()).flatten();
+        let accepted = self.accepted_releases();
         let id = self.update.next_id();
         let u = &mut self.update;
-        u.active_check = Some(id);
         u.invalidated = false;
         u.prepared = None;
         u.manual_download = false;
         u.clear();
-        u.checking = true;
         u.origin = Some(origin);
         u.channel = Some(channel);
-        UpdateStep::task(Some(UpdateTask::Check(UpdateCheckJob {
-            id,
-            installed: u.installed.clone(),
-            channel,
-            route,
-        })))
+        let accepted = match accepted {
+            Ok(accepted) => accepted,
+            Err(note) => {
+                u.result = Some(CheckResult::of(CheckOutcome::Failed(FailureKind::Record)));
+                u.result_id = id;
+                return UpdateStep { changed: true, notes: vec![note], ..UpdateStep::default() };
+            }
+        };
+        u.active_check = Some(id);
+        u.checking = true;
+        let check = ManifestCheck { installed: u.installed.clone(), channel, route, fallback, mirror, accepted };
+        UpdateStep::task(Some(UpdateTask::Check(UpdateCheckJob { id, check })))
     }
 
-    /// The finished check `id` (Java `complete`): an offer from 启动时自动检查更新 is prepared
-    /// when 自动下载更新 is on, else shown once; a manual check's offer is shown.
-    pub fn complete_update_check(&mut self, id: u64, result: CheckResult) -> UpdateStep {
+    /// The record of accepted releases, or the log line saying why it cannot be read.
+    fn accepted_releases(&self) -> Result<AcceptedReleases, UpdateNote> {
+        let path = self.storage.update_releases_file();
+        AcceptedReleases::load(&path).map_err(|e| {
+            UpdateNote::Warning(format!("update check: the record of accepted releases {} cannot be read: {e}", path.display()))
+        })
+    }
+
+    /// The finished check `id` (Java `complete`), judged against the record of accepted releases
+    /// as it is now: an offer from 启动时自动检查更新 is prepared when 自动下载更新 is on, else
+    /// shown once; a manual check's offer is shown.
+    pub fn complete_update_check(&mut self, id: u64, found: Discovery) -> UpdateStep {
         let u = &mut self.update;
         if u.active_check != Some(id) {
             return UpdateStep::default();
@@ -386,20 +422,60 @@ impl Workbench {
             u.clear();
             return UpdateStep::changed();
         }
+        let (result, notes) = self.settle_update_check(found);
+        let u = &mut self.update;
         u.result = Some(result);
         u.result_id = id;
-        if u.offer().is_none() {
-            return UpdateStep::changed();
-        }
-        if u.origin == Some(UpdateOrigin::Automatic) {
-            if u.automatic_download {
-                return self.start_update_download(false);
-            }
-            u.remind();
+        let mut step = if u.offer().is_none() {
+            UpdateStep::changed()
+        } else if u.origin == Some(UpdateOrigin::Automatic) && u.automatic_download {
+            self.start_update_download(false)
         } else {
-            u.show_offer += 1;
+            if u.origin == Some(UpdateOrigin::Automatic) {
+                u.remind();
+            } else {
+                u.show_offer += 1;
+            }
+            UpdateStep::changed()
+        };
+        step.notes = notes;
+        step
+    }
+
+    /// What `found` comes to against the record of accepted releases now. A check that accepts a
+    /// newer release saves the record first, holding its lock from reading to saving; when the
+    /// record cannot be locked, read or saved, the check fails and nothing it found is used.
+    fn settle_update_check(&self, found: Discovery) -> (CheckResult, Vec<UpdateNote>) {
+        let failed = || CheckResult::of(CheckOutcome::Failed(FailureKind::Record));
+        let path = self.storage.update_releases_file();
+        let _lock = match AcceptedReleases::lock(&path) {
+            Ok(lock) => lock,
+            Err(e) => {
+                let note = format!("update check: the record of accepted releases {} cannot be locked: {e}", path.display());
+                return (failed(), vec![UpdateNote::Warning(note)]);
+            }
+        };
+        let accepted = match self.accepted_releases() {
+            Ok(accepted) => accepted,
+            Err(note) => return (failed(), vec![note]),
+        };
+        let (result, next) = found.settle(&accepted);
+        let mut notes = vec![UpdateNote::Info(format!("update check: {}", result.outcome))];
+        if next != accepted {
+            if let Err(e) = next.save(&path) {
+                notes.push(UpdateNote::Warning(format!(
+                    "update check: the record of accepted releases {} cannot be saved, so the result is not used: {e}",
+                    path.display()
+                )));
+                return (failed(), notes);
+            }
+            for (channel, before, after) in [("stable", &accepted.stable, &next.stable), ("beta", &accepted.beta, &next.beta)] {
+                if let Some(after) = after.as_ref().filter(|_| before != after) {
+                    notes.push(UpdateNote::Info(format!("update check: accepted {channel} release #{}", after.sequence)));
+                }
+            }
         }
-        UpdateStep::changed()
+        (result, notes)
     }
 
     /// Java `startDownload(expected, completeWhenReady)`: `install` is 立即更新's authority to
@@ -429,12 +505,21 @@ impl Workbench {
     /// A transfer for the current offer, continuing a partial file left by an earlier one, from
     /// the package's addresses in the order the settings give now.
     fn launch_update_download(&mut self) -> UpdateStep {
-        let route = self.download_route();
+        let download_settings = self.config.download.clone();
+        let download_sites = self.download_sites();
+        let mirror = self.project_mirror().clone();
         let id = self.update.next_id();
         let u = &mut self.update;
         let Some(offer) = u.offer().cloned() else {
             return UpdateStep::default();
         };
+        // A 正式 release's package is also on the website mirror once that is approved; the plan
+        // keeps such an address under 自动 alone.
+        let mut mirrors = offer.asset.mirrors.clone();
+        if !offer.release.prerelease {
+            mirrors.extend(mirror.release_package(&offer.release.version, &offer.asset.url));
+        }
+        let plan = DownloadPlan::build(&offer.asset.url, &mirrors, &download_settings, &download_sites);
         let cancel = Arc::new(AtomicBool::new(false));
         u.active_download = Some(ActiveDownload {
             id,
@@ -444,23 +529,75 @@ impl Workbench {
         u.transfer.error = None;
         u.transfer.detail = None;
         u.transfer.source_failure = None;
+        u.transfer.local_failure = None;
+        u.transfer.bytes_per_sec = None;
+        u.transfer.eta_secs = None;
+        u.transfer.source = None;
+        u.transfer.switched = None;
         let job = UpdateDownloadJob {
             id,
             dir: u.staging.join(offer.release.version.to_string()),
             spec: DownloadSpec {
-                urls: route.candidates(&offer.asset.url, &offer.asset.mirrors),
+                urls: plan.urls(),
                 file_name: offer.asset.file_name(),
                 size: Some(offer.asset.size),
                 sha256: None,
             },
+            plan,
             offer,
             cancel,
         };
         UpdateStep::task(Some(UpdateTask::Download(job)))
     }
 
+    /// Applies the current route cache and Automatic cooldowns to `job.plan` under the active
+    /// network environment, returning the effective plan, hints, and the epoch/environment pair
+    /// needed to commit [`Self::record_update_download_route`].
+    pub fn prepare_update_download_route(
+        &mut self,
+        job: &UpdateDownloadJob,
+    ) -> (DownloadPlan, RoutePlanHints, u64, NetworkEnvironment) {
+        let now = self.resources.route_clock.now();
+        let (effective, hints) = self.resources.route_memory.prepare_plan(&job.plan, now);
+        let epoch = self.resources.route_memory.epoch();
+        let env = self.resources.route_memory.environment().clone();
+        (effective, hints, epoch, env)
+    }
+
+    /// Commits an update package download's [`RouteObservation`] when `id` is still the active,
+    /// non-invalidated, non-cancelled transfer and the network environment has not changed.
+    pub fn record_update_download_route(
+        &mut self,
+        id: u64,
+        obs: &RouteObservation,
+        started_epoch: u64,
+        started_env: &NetworkEnvironment,
+    ) -> bool {
+        let active = self.update.active_download.as_ref().is_some_and(|a| a.id == id);
+        // 继续 pressed before the paused transfer's worker ended: that worker was stopped too.
+        if !active
+            || self.update.invalidated
+            || self.update.resume_pending
+            || matches!(
+                self.update.transfer.phase,
+                UpdateDownloadPhase::Paused | UpdateDownloadPhase::Cancelled
+            )
+        {
+            return false;
+        }
+        let now = self.resources.route_clock.now();
+        self.resources
+            .route_memory
+            .record_download(obs, started_epoch, started_env, now)
+    }
+
     /// Download progress of transfer `id`. Returns whether the view changed.
     pub fn update_download_progress(&mut self, id: u64, bytes: u64, total: Option<u64>) -> bool {
+        self.update_download_transfer_progress(id, &DownloadProgress::bytes_only(bytes, total))
+    }
+
+    /// Rich transfer progress of update download `id`. Returns whether the view changed.
+    pub fn update_download_transfer_progress(&mut self, id: u64, p: &DownloadProgress) -> bool {
         let u = &mut self.update;
         if u.active_download.as_ref().is_none_or(|a| a.id != id) || u.transfer.phase != UpdateDownloadPhase::Downloading
         {
@@ -468,9 +605,17 @@ impl Workbench {
         }
         let t = &mut u.transfer;
         t.started = true;
-        t.bytes = bytes;
-        t.total = total.unwrap_or(t.total);
+        t.bytes = p.bytes;
+        t.total = p.total.unwrap_or(t.total);
         t.verifying = false;
+        if p.source.is_some() {
+            t.source = p.source.clone();
+        }
+        t.bytes_per_sec = p.bytes_per_sec;
+        t.eta_secs = p.eta_secs;
+        if p.switched.is_some() {
+            t.switched = p.switched.clone();
+        }
         true
     }
 
@@ -482,6 +627,8 @@ impl Workbench {
         }
         u.transfer.verifying = true;
         u.transfer.bytes = u.transfer.total.max(u.transfer.bytes);
+        u.transfer.bytes_per_sec = None;
+        u.transfer.eta_secs = None;
         true
     }
 
@@ -493,6 +640,8 @@ impl Workbench {
         }
         u.active_download = None;
         u.transfer.verifying = false;
+        u.transfer.bytes_per_sec = None;
+        u.transfer.eta_secs = None;
         if u.invalidated {
             u.clear();
             return UpdateStep::changed();
@@ -513,6 +662,7 @@ impl Workbench {
                 u.transfer.phase = UpdateDownloadPhase::Failed;
                 u.transfer.error = Some(failure.error);
                 u.transfer.source_failure = failure.last;
+                u.transfer.local_failure = failure.local;
             }
             Ok(_) if u.transfer.phase == UpdateDownloadPhase::Cancelled => {}
             Ok(path) => {
@@ -539,6 +689,8 @@ impl Workbench {
                 }
                 u.resume_pending = false;
                 u.transfer.phase = UpdateDownloadPhase::Paused;
+                u.transfer.bytes_per_sec = None;
+                u.transfer.eta_secs = None;
                 UpdateStep::changed()
             }
             UpdateDownloadPhase::Paused => {
@@ -565,24 +717,42 @@ impl Workbench {
         u.resume_pending = false;
         u.prepared = None;
         u.transfer.phase = UpdateDownloadPhase::Cancelled;
+        u.transfer.bytes_per_sec = None;
+        u.transfer.eta_secs = None;
         UpdateStep::changed()
     }
 
-    /// Java `applyPrepared`.
+    /// Java `applyPrepared`. A package whose release is no longer the one accepted for its channel
+    /// (another window's check accepted a later manifest, which may withdraw it) is not handed
+    /// over: the program checks again, and that result replaces the offer.
     fn install_prepared_update(&mut self) -> UpdateStep {
-        let u = &mut self.update;
+        let u = &self.update;
         let (Some(path), Some(offer)) = (u.prepared.clone(), u.offer().cloned()) else {
             return UpdateStep::default();
         };
         if u.transfer.phase != UpdateDownloadPhase::Ready || u.invalidated || u.busy() {
             return UpdateStep::default();
         }
+        if !self.still_accepted(&offer) {
+            let channel = self.config.update.channel;
+            return self.start_update_check(UpdateOrigin::Manual, channel);
+        }
+        let u = &mut self.update;
         u.installing = true;
         u.transfer.error = None;
         u.transfer.detail = None;
         u.transfer.source_failure = None;
+        u.transfer.local_failure = None;
         let form = u.installed.form;
         UpdateStep::task(Some(UpdateTask::Install(UpdateInstallJob { offer, form, path })))
+    }
+
+    /// Whether `offer`'s release is the one the record of accepted releases holds for its channel.
+    fn still_accepted(&self, offer: &Offer) -> bool {
+        let release = &offer.release;
+        let channel = if release.prerelease { UpdateChannel::Beta } else { UpdateChannel::Stable };
+        self.accepted_releases()
+            .is_ok_and(|a| a.get(channel).is_some_and(|r| r.sequence == release.sequence && r.sha256 == release.digest))
     }
 
     /// The handover failed and the installed program is unchanged. A package that no longer
@@ -597,6 +767,7 @@ impl Workbench {
         u.transfer.error = Some(error);
         u.transfer.detail = detail;
         u.transfer.source_failure = None;
+        u.transfer.local_failure = None;
         if error == UpdateError::Integrity {
             u.prepared = None;
             u.transfer.phase = UpdateDownloadPhase::Failed;
@@ -617,13 +788,19 @@ impl Workbench {
                 CheckOutcome::SigningNotConfigured => (UpdateOutcome::SigningNotConfigured, None),
                 CheckOutcome::UnsupportedForm => (UpdateOutcome::UnsupportedForm, None),
                 CheckOutcome::NoUpdate => (UpdateOutcome::NoUpdate, None),
+                CheckOutcome::Unconfirmed(_) => (UpdateOutcome::Unconfirmed, None),
                 CheckOutcome::NoPackage => (UpdateOutcome::NoPackage, None),
                 CheckOutcome::Offer(_) => (UpdateOutcome::Offer, None),
                 CheckOutcome::Failed(kind) => (UpdateOutcome::Failed, Some(*kind)),
+                CheckOutcome::Conflict => (UpdateOutcome::Conflict, None),
             };
             UpdateResultView {
                 outcome,
                 failure,
+                unconfirmed: match r.outcome {
+                    CheckOutcome::Unconfirmed(why) => Some(why),
+                    _ => None,
+                },
                 channel: u.channel.unwrap_or_default(),
                 stable_candidate_failed: r.stable_failure.is_some(),
                 beta_candidate_failed: r.beta_failure.is_some(),
@@ -657,6 +834,11 @@ impl Workbench {
                 error: t.error,
                 detail: t.detail.clone(),
                 source_failure: t.source_failure,
+                local_failure: t.local_failure,
+                source: t.source.clone(),
+                bytes_per_sec: t.bytes_per_sec,
+                eta_secs: t.eta_secs,
+                switched: t.switched.clone(),
             },
             remind: u.show_offer,
             installing: u.installing,

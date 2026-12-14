@@ -261,8 +261,9 @@ unsigned and the macOS app is ad-hoc signed and not notarized. See
 Updates from within the program need packages signed with the project's update key:
 `--update-pubkey` builds the public key in, and with the Tauri CLI's private key variables set
 the script signs the NSIS installer, the portable zip, a macOS `.app.tar.gz`, the AppImage and the
-deb and writes a `.update.json` per platform; `tools/update-manifest.mjs` combines them into the
-release's `lizzieyzy-tauri-update.json`. See [docs/updates.md](updates.md).
+deb and writes a `.update.json` per platform. On a trusted machine, `tools/update-manifest.mjs`
+signs the combined `lizzieyzy-tauri-update.json` for one channel, giving it that channel's next
+release sequence. See [Updates](updates.md#the-release-manifest).
 
 ### Release version
 
@@ -321,4 +322,6 @@ update key, so **Help** (帮助) > **Check for updates** in them says so. A rele
 program can update to is still built as described in
 [docs/updates.md](updates.md#publishing-a-release-maintainers); publishing it starts
 `.github/workflows/update-pointer.yml`, which copies its update manifest to the pointer release
-the program reads (see [the pointer releases](updates.md#the-pointer-releases)).
+the program reads (see [the pointer releases](updates.md#the-pointer-releases)). Once the website
+mirror is enabled, `.github/workflows/r2-release.yml` then mirrors the channel's current release to
+the project's R2 bucket (see [the website mirror](updates.md#the-website-mirror)).
