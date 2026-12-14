@@ -1031,7 +1031,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   that opening it runs does not clear them). A download this computer could not write says
   whether the disk is full, the folder may not be written or another local error stopped it,
   without blaming an address and without either button; a file that fails its size or SHA-256
-  check keeps its integrity message and is not offered as a network retry.
+  check keeps its integrity message and is not offered as a network retry. The downloads inside
+  **Repair TensorRT** are told the same way; a failure while installing files that have already
+  arrived is a general failure, not a download's.
   The copy keeps the file's name and extension, a name already taken gets `-1`, `-2`, … before
   the extension, and the weight is listed under **Custom weights** (自定义权重), where **Use this
   weight** writes its path into an engine entry's command line. An existing KataGo

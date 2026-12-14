@@ -1905,6 +1905,7 @@ fn repro_r06_3_oversized_chunked_response_capped_and_fails_over() {
     };
     let plan = DownloadPlan::from_urls(&urls, false);
     let cancel = AtomicBool::new(false);
+    let mut shown: Vec<DownloadProgress> = Vec::new();
 
     let done = r::download_adaptive(
         &fetch,
@@ -1914,7 +1915,7 @@ fn repro_r06_3_oversized_chunked_response_capped_and_fails_over() {
         &plan,
         &fast_policy(),
         &cancel,
-        |_| {},
+        |p| shown.push(p),
         |_| {},
     )
     .expect("oversized chunked source must fail over to good source");
@@ -1925,6 +1926,9 @@ fn repro_r06_3_oversized_chunked_response_capped_and_fails_over() {
         read_from_bad <= 100_000 + 64 * 1024,
         "oversized chunked source must be cut off near spec.size (100_000), read {read_from_bad} bytes"
     );
+    // The bad source's bytes were thrown away, so the switch shows none kept.
+    let switch = shown.iter().find(|p| p.switched.is_some()).expect("the switch is shown");
+    assert_eq!(switch.bytes, 0, "discarded bytes are not shown as kept: {shown:?}");
 }
 
 /// While a source sends nothing the download keeps showing the bytes that came, its speed and

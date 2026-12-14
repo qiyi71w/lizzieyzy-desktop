@@ -881,8 +881,8 @@ pub fn download_adaptive_with_route(
     }
 
     let mut written_here = false;
-    // The bytes and total the transfer last showed, kept for the switch's own report.
-    let mut shown: (u64, Option<u64>) = (0, spec.size);
+    // The total the transfer last showed, kept for a switch's own report.
+    let mut total = spec.size;
     let mut probe_gen: u64 = 0;
 
     // Step 2: Bounded transfer loop (at most one active transfer + single writer at any time).
@@ -904,7 +904,7 @@ pub fn download_adaptive_with_route(
                 on_event(ev);
             };
             let mut report = |p: DownloadProgress| {
-                shown = (p.bytes, p.total);
+                total = p.total;
                 progress(p);
             };
             run_attempt(
@@ -988,7 +988,7 @@ pub fn download_adaptive_with_route(
                 });
                 current_switch = Some(notice);
                 current_idx = to;
-                progress(switched_progress(shown, &plan.candidates[current_idx].source, current_switch.as_ref()));
+                progress(switched_progress((kept_bytes(&part), total), &plan.candidates[current_idx].source, current_switch.as_ref()));
             }
             AttemptOutcome::Failed(err) => {
                 // A stop that came with the failure: the source is not blamed for it.
@@ -1055,20 +1055,26 @@ pub fn download_adaptive_with_route(
                 });
                 current_switch = Some(notice);
                 current_idx = next_idx;
-                progress(switched_progress(shown, &plan.candidates[current_idx].source, current_switch.as_ref()));
+                progress(switched_progress((kept_bytes(&part), total), &plan.candidates[current_idx].source, current_switch.as_ref()));
             }
         }
     }
 }
 
-/// A switch told at once, before the new source sends anything: the bytes kept so far, the new
-/// source and why, and no speed or time left until that source is measured.
+/// A switch told at once, before the new source sends anything: the bytes the partial file still
+/// holds (none once a failure discarded it), the new source and why, and no speed or time left
+/// until that source is measured.
 fn switched_progress(
     (bytes, total): (u64, Option<u64>),
     source: &DownloadSourceInfo,
     switched: Option<&DownloadSwitchNotice>,
 ) -> DownloadProgress {
     DownloadProgress { bytes, total, source: Some(source.clone()), bytes_per_sec: None, eta_secs: None, switched: switched.cloned() }
+}
+
+/// The bytes the partial download file holds; none when there is none.
+fn kept_bytes(part: &Path) -> u64 {
+    fs::metadata(part).ok().filter(|m| m.is_file()).map_or(0, |m| m.len())
 }
 
 fn observe_probe_failure(

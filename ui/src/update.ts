@@ -459,6 +459,8 @@ export function buildUpdateSection(host: HTMLElement): void {
   /** After the rows' first view: an offer in a later one was found while they are open. */
   let shown = false;
   let offerShow: ((v: UpdateView) => void) | null = null;
+  /** The download was running (or paused) at the last view. */
+  let wasDownloading = false;
   const checkNow = button(t("WindowsUpdate.btnCheck"), "update.check", () => void run({ type: "Update", op: { type: "Check" } }));
   const updateNow = button(t("WindowsUpdate.btnUpdate"), "update.updateNow", () => {
     if (offerId !== null) void run({ type: "Update", op: { type: "Update", offer: offerId } });
@@ -543,9 +545,11 @@ export function buildUpdateSection(host: HTMLElement): void {
     result.classList.toggle("update-error", tone === "error");
     result.classList.toggle("update-warn", tone === "warning");
     transfer.show(u);
-    // An offer found while the rows are open: its long account must not push the buttons that
-    // act on it out of sight.
-    if (appeared) buttons.scrollIntoView({ block: "nearest" });
+    // An offer found while the rows are open, or its download starting (the status grows, the
+    // transfer row and the progress bar appear): the buttons that act on it stay in sight.
+    const started = downloading(d) && !wasDownloading;
+    wasDownloading = downloading(d);
+    if ((appeared || started) && shown) buttons.scrollIntoView({ block: "nearest" });
   };
   section = { root: host, show };
   if (state.view) show(state.view.update);

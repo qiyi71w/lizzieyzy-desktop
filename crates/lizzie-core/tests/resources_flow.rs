@@ -8,7 +8,7 @@ use lizzie_core::{
     },
     resources as r,
     settings::{DownloadSettings, DownloadSource, NetworkSettings, ProxyMode, Storage},
-    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, Workbench},
+    workbench::{fetch_remote_weights, prepare_resource_setup, run_resource_job, ResourceJob, ResourceRun, Workbench},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -159,13 +159,19 @@ impl r::Fetch for Unavailable {
         Err(r::ResourceError::Http(503))
     }
 }
-/// A failed download tells the interface which way out it has: no address delivered it (retry or
-/// change the download source, with why the last address failed), this computer could not write
-/// it (by cause), or neither (a file that failed its check); a task that downloads nothing is
-/// never blamed on download addresses.
+/// A task that failed while downloading from `url`: the classification the shell's runner reports.
+fn failed_downloading(err: r::ResourceError, url: &str) -> ResourceRun {
+    ResourceRun { failed_download: Some(vec![url.into()]), ..ResourceRun::from(Err(err)) }
+}
+/// A failed download tells the interface which way out it has: no address delivered it (retry, and
+/// change the download source for a GitHub file, with why the last address failed), this computer
+/// could not write it (by cause), or neither (a file that failed its check). A task that downloads
+/// nothing, or that failed after its files arrived (installing them), is never blamed on download
+/// addresses or on writing a download.
 #[test]
 fn failed_download_says_whether_addresses_or_this_computer_failed() {
     use lizzie_core::api::{LocalFailure, SourceFailure};
+    const GITHUB_FILE: &str = "https://github.com/lightvector/KataGo/releases/download/v1/pkg.zip";
     let (_d, mut wb) = fixture();
     let bytes = archive();
     let job = package_job(&mut wb, &bytes);
@@ -181,10 +187,19 @@ fn failed_download_says_whether_addresses_or_this_computer_failed() {
 
     // Each reason the interface has words for reaches it without the core's English.
     let job = package_job(&mut wb, &bytes);
-    assert!(wb.complete_resource_task(job.id, Err(r::ResourceError::Tls("certificate expired".into()))));
+    assert!(wb.complete_resource_task(job.id, failed_downloading(r::ResourceError::Tls("certificate expired".into()), GITHUB_FILE)));
     let outcome = wb.resource_snapshot().last_outcome.unwrap();
     assert_eq!((outcome.message_key.as_str(), outcome.source_failure), ("AutoSetup.downloadSourcesFailed", Some(SourceFailure::Tls)));
     assert_eq!(outcome.detail, "");
+
+    // A file only its own site serves (the NVIDIA runtime, a training-site weight): retry, but the
+    // download source would not change where it comes from.
+    let job = package_job(&mut wb, &bytes);
+    let direct = failed_downloading(r::ResourceError::Http(503), "https://developer.download.nvidia.com/compute/cuda/redist/x.zip");
+    assert!(wb.complete_resource_task(job.id, direct));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!(outcome.message_key, "AutoSetup.downloadSourcesFailed");
+    assert!(!outcome.follows_download_source, "a file not on GitHub does not follow the download source");
 
     for (kind, cause) in [
         (io::ErrorKind::StorageFull, LocalFailure::Space),
@@ -193,15 +208,21 @@ fn failed_download_says_whether_addresses_or_this_computer_failed() {
         (io::ErrorKind::InvalidData, LocalFailure::Other),
     ] {
         let job = package_job(&mut wb, &bytes);
-        assert!(wb.complete_resource_task(job.id, Err(r::ResourceError::Io(kind.into()))));
+        assert!(wb.complete_resource_task(job.id, failed_downloading(r::ResourceError::Io(kind.into()), GITHUB_FILE)));
         let outcome = wb.resource_snapshot().last_outcome.unwrap();
         assert_eq!(outcome.message_key, "AutoSetup.downloadLocalFailed", "{kind:?}");
         assert_eq!((outcome.source_failure, outcome.local_failure), (None, Some(cause)), "{kind:?}");
     }
 
+    // Installing what arrived could not write: not told as a download this computer could not write.
+    let job = package_job(&mut wb, &bytes);
+    assert!(wb.complete_resource_task(job.id, Err(r::ResourceError::Io(io::ErrorKind::StorageFull.into()))));
+    let outcome = wb.resource_snapshot().last_outcome.unwrap();
+    assert_eq!((outcome.message_key.as_str(), outcome.source_failure, outcome.local_failure), ("AutoSetup.failed", None, None));
+
     let job = package_job(&mut wb, &bytes);
     let integrity = r::ResourceError::Integrity { expected: "a".into(), actual: "b".into() };
-    assert!(wb.complete_resource_task(job.id, Err(integrity)));
+    assert!(wb.complete_resource_task(job.id, failed_downloading(integrity, GITHUB_FILE)));
     let outcome = wb.resource_snapshot().last_outcome.unwrap();
     assert_eq!(outcome.message_key, "AutoSetup.packageChecksumFailed");
     assert_eq!((outcome.source_failure, outcome.local_failure), (None, None));
