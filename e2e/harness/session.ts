@@ -64,6 +64,8 @@ export class Session {
   readonly deadline: number;
   #options: SessionOptions;
   #display: Display | null = null;
+  /** The display being started, so that a cleanup during the start still stops it. */
+  #displayStart: Promise<Display> | null = null;
   #x: XDisplay | null = null;
   #app: ChildProcess | null = null;
   #appExit: string | null = null;
@@ -105,7 +107,8 @@ export class Session {
     const runtime = join(this.dir, "runtime");
     mkdirSync(runtime, { mode: 0o700 });
 
-    this.#display = await startDisplay(this.dir);
+    this.#displayStart = startDisplay(this.dir, this.deadline);
+    this.#display = await this.#displayStart;
     this.#x = new XDisplay(this.#display.name);
     await this.#x.prime();
 
@@ -128,6 +131,8 @@ export class Session {
       WEBKIT_DISABLE_COMPOSITING_MODE: "1",
       LIZZIEYZY_TAURI_ACCEPTANCE_PORT: String(port),
     });
+    // A scenario that ran out of time while starting has been cleaned up: start nothing more.
+    if (this.#closed) throw new Error("the scenario has ended");
     const app = spawn(runnerEnv("E2E_BINARY"), [], {
       cwd: this.dir,
       env,
@@ -144,6 +149,10 @@ export class Session {
     }, 60_000);
     this.#main = main.id;
     this.#channel = await Channel.open(port, Math.min(this.deadline, Date.now() + 30_000));
+    if (this.#closed) {
+      this.#channel.close();
+      throw new Error("the scenario has ended");
+    }
     this.#input = new XdotoolInput(this.#x, app.pid!, () => this.#mainWindow(), () => this.ui(), (what, probe, ms) => this.until(what, probe, ms));
     await this.waitFor("the first view reaches the page", (o) => o.ui.view !== null);
     await this.#x.activate(main.id);
@@ -242,38 +251,55 @@ export class Session {
     return this.until(what, async () => probe(await this.observe()), timeoutMs);
   }
 
-  /** Stops everything the scenario started. A failed scenario first keeps its evidence: each
-   *  application window's screenshot, the last core view and page report, the channel transcript.
-   *  Returns the processes left alive. */
-  async close(failed: boolean): Promise<string[]> {
+  /** Stops everything the scenario started. A failed scenario first keeps its evidence, by
+   *  `evidenceUntil`: each application window's screenshot, the last core view and page report,
+   *  the channel transcript. Cleanup runs even when keeping the evidence fails. Returns the
+   *  processes left alive. */
+  async close(failed: boolean, evidenceUntil: number): Promise<string[]> {
     this.#closed = true;
-    if (failed) await this.#keepEvidence();
+    try {
+      if (failed) await this.#keepEvidence(evidenceUntil);
+    } catch (e) {
+      writeFileSync(join(this.dir, "evidence-error.txt"), `${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
+    }
     this.#channel?.close();
-    const residual = await stopOwned([this.#app, this.#display?.wm, this.#display?.xvfb].filter((p): p is ChildProcess => !!p));
-    this.#display?.release();
-    return residual;
+    // A display still starting finishes by the scenario's deadline; it is stopped like the others.
+    const display = this.#display ?? (await this.#displayStart?.catch(() => null)) ?? null;
+    try {
+      return await stopOwned([this.#app, display?.wm, display?.xvfb].filter((p): p is ChildProcess => !!p));
+    } finally {
+      display?.release();
+    }
   }
 
-  async #keepEvidence(): Promise<void> {
+  async #keepEvidence(until: number): Promise<void> {
+    const left = () => until - Date.now();
     const keep = (file: string, value: unknown) => writeFileSync(join(this.dir, file), `${JSON.stringify(value, null, 2)}\n`);
+    if (this.#x && this.#display && this.#app?.pid && !this.#appExit) {
+      const shoot = promisify(execFile);
+      const env = { ...process.env, DISPLAY: this.#display.name };
+      const listed = Promise.withResolvers<XWindow[]>();
+      const timer = setTimeout(() => listed.resolve([]), Math.max(0, left()));
+      this.#x.windowsOf(this.#app.pid).then(listed.resolve, () => listed.resolve([]));
+      const windows = await listed.promise;
+      clearTimeout(timer);
+      for (const [i, w] of windows.entries()) {
+        if (left() <= 0) break;
+        await shoot("import", ["-window", w.id, join(this.dir, `screenshot-${i + 1}.png`)], { env, timeout: left() }).catch(
+          (e: Error) => writeFileSync(join(this.dir, `screenshot-${i + 1}.error.txt`), `${e.message}\n`),
+        );
+      }
+    }
     if (this.#channel && !this.#appExit) {
-      // The state at the failure, read afresh; the last observation stays when that fails.
-      const view = await this.#channel.view().catch(() => null);
+      // The state at the failure, read afresh within what is left of the evidence time; the last
+      // observation stays when that fails.
+      const view = left() > 0 ? await this.#channel.view(left()).catch(() => null) : null;
       if (view) this.#last.view = view;
-      const ui = await this.#channel.ui().catch(() => null);
+      const ui = left() > 0 ? await this.#channel.ui(left()).catch(() => null) : null;
       if (ui) this.#last.ui = ui;
     }
     if (this.#last.view) keep("last-view.json", this.#last.view);
     if (this.#last.ui) keep("last-ui.json", this.#last.ui);
     if (this.#channel) writeFileSync(join(this.dir, "channel.jsonl"), this.#channel.transcript.map((e) => JSON.stringify(e)).join("\n") + "\n");
-    if (this.#x && this.#app?.pid && !this.#appExit) {
-      const shoot = promisify(execFile);
-      const windows = await this.#x.windowsOf(this.#app.pid).catch(() => []);
-      for (const [i, w] of windows.entries()) {
-        await shoot("import", ["-window", w.id, join(this.dir, `screenshot-${i + 1}.png`)], { env: { ...process.env, DISPLAY: this.#display!.name }, timeout: 10_000 }).catch(
-          (e: Error) => writeFileSync(join(this.dir, `screenshot-${i + 1}.error.txt`), `${e.message}\n`),
-        );
-      }
-    }
   }
 }

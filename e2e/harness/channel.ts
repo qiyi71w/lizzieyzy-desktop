@@ -32,6 +32,9 @@ export class Channel {
   #buffer = "";
   #waiting: ((line: string | Error) => void) | null = null;
   #queue: Promise<unknown> = Promise.resolve();
+  /** Set once a sent request went unanswered: a late reply would answer the next request, so
+   *  the connection is dropped and later requests fail at once. */
+  #broken: Error | null = null;
   #started = Date.now();
 
   private constructor(socket: Socket) {
@@ -70,24 +73,40 @@ export class Channel {
     this.transcript.push({ atMs: Date.now() - this.#started, direction, line: line.slice(0, TRANSCRIPT_LINE), length: line.length });
   }
 
-  /** One request and its reply line, parsed; requests go one at a time. */
-  request(body: object): Promise<Record<string, unknown>> {
-    const next = this.#queue.then(async () => {
-      const line = JSON.stringify(body);
-      const { promise, resolve } = Promise.withResolvers<string | Error>();
-      this.#waiting = resolve;
-      const timer = setTimeout(() => resolve(new Error(`no reply within ${REQUEST_TIMEOUT_MS} ms to ${line.slice(0, 200)}`)), REQUEST_TIMEOUT_MS);
+  /** One request and its reply line, parsed; requests go one at a time. `timeoutMs` counts from
+   *  the call, the wait for earlier requests included. */
+  request(body: object, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Record<string, unknown>> {
+    const line = JSON.stringify(body);
+    const done = Promise.withResolvers<string | Error>();
+    let sent = false;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      done.resolve(new Error(`no reply within ${timeoutMs} ms to ${line.slice(0, 200)}`));
+    }, timeoutMs);
+    const turn = this.#queue.then(async () => {
+      if (timedOut) return;
+      if (this.#broken) return done.resolve(this.#broken);
+      this.#waiting = done.resolve;
+      sent = true;
       this.#keep("sent", line);
       this.#socket.write(`${line}\n`);
-      const reply = await promise;
+      await done.promise;
+    });
+    this.#queue = turn.catch(() => {});
+    return done.promise.then((reply) => {
       clearTimeout(timer);
-      this.#waiting = null;
-      if (reply instanceof Error) throw reply;
+      if (this.#waiting === done.resolve) this.#waiting = null;
+      if (reply instanceof Error) {
+        if (timedOut && sent) {
+          this.#broken = reply;
+          this.#socket.destroy();
+        }
+        throw reply;
+      }
       this.#keep("received", reply);
       return JSON.parse(reply) as Record<string, unknown>;
     });
-    this.#queue = next.catch(() => {});
-    return next;
   }
 
   /** Setup only: runs `command` as the page would, without going through the page. */
@@ -97,14 +116,14 @@ export class Channel {
     return reply.result;
   }
 
-  async view(): Promise<WorkbenchView> {
-    const reply = await this.request({ query: "view" });
+  async view(timeoutMs?: number): Promise<WorkbenchView> {
+    const reply = await this.request({ query: "view" }, timeoutMs);
     if (!reply.view) throw new Error(`no core view: ${JSON.stringify(reply).slice(0, 300)}`);
     return reply.view as WorkbenchView;
   }
 
-  async ui(): Promise<UiReport> {
-    const reply = await this.request({ query: "ui" });
+  async ui(timeoutMs?: number): Promise<UiReport> {
+    const reply = await this.request({ query: "ui" }, timeoutMs);
     if (!reply.ui) throw new Error(`no page report: ${JSON.stringify(reply).slice(0, 300)}`);
     return reply.ui as UiReport;
   }

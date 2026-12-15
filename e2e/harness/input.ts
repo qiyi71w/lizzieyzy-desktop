@@ -10,7 +10,10 @@ import type { Target, UiReport } from "./report.ts";
 
 const run = promisify(execFile);
 const LAND_MS = 100;
-const CHOOSER_SETTLE_MS = 400;
+/** How long a Return in the file chooser gets to close it before the chooser counts as still
+ *  open, and how many Returns it gets. */
+const CHOOSER_CLOSE_MS = 1500;
+const CHOOSER_RETURNS = 3;
 
 export interface Point {
   x: number;
@@ -141,13 +144,30 @@ export class XdotoolInput implements Input {
       10_000,
     );
     await this.#x.activate(chooser.id);
-    // Ctrl+L opens the chooser's location field; the typed path replaces whatever it holds. The
-    // field completes as it is typed: Return waits until the completion has settled, or the
-    // completion takes the key.
+    // Ctrl+L opens the chooser's location field; the typed path replaces whatever it holds.
     await this.key("ctrl+l");
     await this.#x.xdotool("type", "--delay", "12", "--", path);
-    await sleep(CHOOSER_SETTLE_MS);
-    await this.key("Return");
-    await this.#wait("the file chooser closed", async () => !(await this.#x.windowsOf(this.#pid)).some((w) => w.id === chooser.id), 10_000);
+    await sleep(LAND_MS);
+    // The field completes the path from the folder listing, which loads in the background: a
+    // completion that shows up just before Return takes that key. So Return is pressed again,
+    // in the chooser, for as long as the chooser is observed still open.
+    const gone = async () => !(await this.#x.windowsOf(this.#pid)).some((w) => w.id === chooser.id);
+    for (let press = 1; press <= CHOOSER_RETURNS; press++) {
+      if (press > 1) {
+        try {
+          await this.#x.activate(chooser.id);
+        } catch (e) {
+          if (await gone()) return;
+          throw e;
+        }
+      }
+      await this.key("Return");
+      const until = Date.now() + CHOOSER_CLOSE_MS;
+      while (Date.now() < until) {
+        if (await gone()) return;
+        await sleep(LAND_MS);
+      }
+    }
+    await this.#wait("the file chooser closed", gone, 10_000);
   }
 }
