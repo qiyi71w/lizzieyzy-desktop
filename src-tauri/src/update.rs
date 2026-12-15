@@ -1207,7 +1207,7 @@ fn wait_for_exit(_pid: u32, _timeout: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_https::{authority, closed_port_url, Answer, Server};
+    use crate::test_https::{authority, closed_port_url, Answer, Server, REFUSAL};
     use lizzie_core::api::{UpdateDownloadPhase, UpdateDownloadView};
     use lizzie_core::engine::gtp::LaunchSpec;
     use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
@@ -1329,8 +1329,10 @@ mod tests {
         };
         Offer { release, key, asset }
     }
+    /// Gives an address up after 400 ms without an answer, longer where a closed port takes
+    /// longer to refuse.
     fn client() -> HttpFetch {
-        HttpFetch::build(&NetworkSettings::default(), Duration::from_millis(400), vec![authority()]).unwrap()
+        HttpFetch::build(&NetworkSettings::default(), Duration::from_millis(400) + REFUSAL, vec![authority()]).unwrap()
     }
 
     /// A package of the wrong size from one address is fetched again from the next, whose

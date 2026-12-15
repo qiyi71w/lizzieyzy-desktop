@@ -1289,12 +1289,12 @@ mod tests {
 
     mod failover {
         use super::super::*;
-        use crate::test_https::{authority, closed_port_url, Answer, Server};
+        use crate::test_https::{authority, closed_port_url, Answer, Server, REFUSAL};
         use sha2::{Digest, Sha256};
 
         /// How long the client under test waits for data before it gives an address up (the
-        /// product waits [`r::STALL_TIMEOUT`]).
-        const STALL: Duration = Duration::from_millis(400);
+        /// product waits [`r::STALL_TIMEOUT`]), longer than a closed port takes to refuse.
+        const STALL: Duration = Duration::from_millis(400).saturating_add(REFUSAL);
 
         fn client() -> HttpFetch {
             HttpFetch::build(&NetworkSettings::default(), STALL, vec![authority()]).unwrap()
@@ -1704,7 +1704,7 @@ mod tests {
 
     mod adaptive_https {
         use super::super::*;
-        use crate::test_https::{authority, Answer, Server};
+        use crate::test_https::{authority, Answer, Server, REFUSAL};
         use lizzie_core::settings::{DownloadSettings, DownloadSource};
         use sha2::{Digest, Sha256};
         use std::io::Write;
@@ -2157,7 +2157,8 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                // The proxy's refusal comes before the wait for an answer ends.
+                &r::AdaptivePolicy { stall_timeout: short_policy().stall_timeout + REFUSAL, ..short_policy() },
                 &cancel,
                 |_| {},
                 |_| {},
