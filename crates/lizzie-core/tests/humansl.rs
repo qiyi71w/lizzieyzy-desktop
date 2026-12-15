@@ -2671,6 +2671,11 @@ fn an_engine_set_up_for_play_only_gets_its_analysis_config_unless_it_cannot_be_m
 #[test]
 fn a_users_own_command_is_not_checked_for_missing_parts() {
     for wsl in [false, true] {
+        // A Windows engine run from WSL exists only where this program runs on Linux: on Windows
+        // `E:\…` is this computer's own path, whose `analysis.cfg` is made beside its config.
+        if wsl && cfg!(windows) {
+            continue;
+        }
         let mut f = fixture(true);
         let command = if wsl {
             "/mnt/e/engines/kata/katago.exe gtp -model E:\\engines\\kata\\weights.bin.gz -config E:\\engines\\kata\\gtp.cfg".into()
