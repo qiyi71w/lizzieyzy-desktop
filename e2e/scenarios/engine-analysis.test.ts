@@ -41,7 +41,7 @@ scenario("engine starts and analysis switches off and on", { engine: true }, asy
     return (
       !e.paused &&
       e.analysing &&
-      e.status === "Analyzing" &&
+      e.status === "AutoAnalyzing" &&
       analyseLabel(o) === labelOn &&
       visits(o) > still.visits &&
       (o.view.analysis?.candidates.length ?? 0) > 0 &&
