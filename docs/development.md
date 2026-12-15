@@ -39,8 +39,12 @@ resizing, and for **Online kifu** also show, unminimize and focus, which bring i
 tab. `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
-call them. A child page that starts calling another `@tauri-apps/api` function (a window method,
-a menu, `listen`) needs that command added to its capability, or the call is refused.
+call them. They must still be registered: `src-tauri/src/lib.rs` keeps one command list for
+every build (the acceptance build adds only `acceptance_ui_report`), and every command a page
+invokes by a literal name must be in it. `npm test` enforces this
+(`ui/tests/registeredCommands.test.ts`) and names each page command the list lacks. A child page
+that starts calling another `@tauri-apps/api` function (a window method, a menu, `listen`) needs
+that command added to its capability, or the call is refused.
 
 ## Generated files
 
