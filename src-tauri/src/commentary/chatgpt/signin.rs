@@ -88,13 +88,16 @@ impl SignIn {
     }
     /// Waits for the browser's callback on the loopback listener and answers it; `complete` then
     /// finishes the sign-in with the callback's values while later callbacks are answered 409
-    /// (valid) or 400 (invalid).
+    /// (valid) or 400 (invalid). Cancelled, it answers the callbacks already waiting 400 first.
     fn serve(
         &self,
         complete: impl FnOnce(BTreeMap<String, String>) -> Result<(), CommentaryFailure>,
     ) -> Result<(), CommentaryFailure> {
         loop {
-            sessions::cancelled(&self.cancel)?;
+            if let Err(cancelled) = sessions::cancelled(&self.cancel) {
+                self.refuse_waiting();
+                return Err(cancelled);
+            }
             if Instant::now() >= self.deadline {
                 self.cancel.store(true, Ordering::Release);
                 return Err(failure("timeout"));
@@ -132,6 +135,19 @@ impl SignIn {
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(25)),
                 Err(_) => return Err(failure("network")),
+            }
+        }
+    }
+    /// Answers the callbacks waiting to be accepted as expired, so a browser that called back
+    /// as the sign-in was cancelled is told so instead of waiting for the listener to close.
+    fn refuse_waiting(&self) {
+        while let Ok((stream, _)) = self.listener.accept() {
+            // As in `validate`: accepted in the listener's non-blocking mode on macOS and
+            // Windows, where the drain after the reply could not wait for the browser.
+            if stream.set_nonblocking(false).is_ok()
+                && stream.set_write_timeout(Some(Duration::from_millis(250))).is_ok()
+            {
+                reply(stream, 400);
             }
         }
     }
@@ -612,8 +628,9 @@ mod tests {
             });
             let _stop = Cancel(&cancel);
             assert_eq!(request(port, Duration::ZERO, &["GET /auth/elsewhere HTTP/1.1\r\n"]), 400);
-            // The browser connects, then sends the request line late and in two pieces.
-            let late = Duration::from_millis(120);
+            // The browser connects, then sends the request line late and in two pieces: after
+            // the accept (polled every 25 ms), well within the 250 ms each read may wait.
+            let late = Duration::from_millis(60);
             let (head, tail) = valid.split_at(valid.len() / 2);
             let first = format!("GET {head}");
             let second = format!("{tail} HTTP/1.1\r\n");
@@ -627,5 +644,21 @@ mod tests {
             release.send(()).unwrap();
             assert!(server.join().unwrap().is_ok());
         });
+    }
+
+    #[test]
+    fn a_callback_waiting_when_the_sign_in_is_cancelled_is_told_it_has_expired() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signin = fixture(cancel.clone());
+        let port = signin.listener.local_addr().unwrap().port();
+        let valid = format!("/auth/callback?code=fixture-code&state={}", signin.state);
+        // The browser's callback is waiting to be accepted when the sign-in is cancelled: the
+        // pause lets the system finish queuing the connection the browser has just made.
+        let mut waiting = send(port, &valid).unwrap();
+        sleep(Duration::from_millis(100));
+        cancel.store(true, Ordering::Release);
+        let result = signin.serve(|_| panic!("a cancelled sign-in does not complete"));
+        assert_eq!(result.map_err(|failure| failure.cancelled), Err(true));
+        assert_eq!(receive(&mut waiting), Ok((400, EXPIRED.into())));
     }
 }
