@@ -744,10 +744,13 @@ fn the_search_budget_follows_the_level_alone() {
     ] {
         for pace in [Pace::Natural, Pace::Fast, Pace::Slow] {
             let mut f = fixture(true);
+            // Taken before the search is asked for, so the tick below falls within the budget
+            // however long the machine takes to get there.
+            let asked = Instant::now();
             let id = start(&mut f, self::level(level, pace), false);
             ready(&mut f, id);
             assert_budget(&f.world.query(id), f64::from(seconds));
-            f.wb.engine_tick(Instant::now() + Duration::from_secs_f64(f64::from(seconds) - 0.5));
+            f.wb.engine_tick(asked + Duration::from_secs_f64(f64::from(seconds) - 0.5));
             assert!(!f.world.dead(id), "{level:?} {pace:?}: within its budget");
             f.wb.engine_tick(Instant::now() + Duration::from_secs_f64(f64::from(seconds) + 0.5));
             assert!(
