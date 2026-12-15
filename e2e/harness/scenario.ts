@@ -1,4 +1,4 @@
-// Declares a scenario: one node:test test that runs one fresh application session under the
+// Declares a scenario: one node:test test that runs one fresh application session within the
 // 90 s hard limit, records its result (PASS, FAIL, BLOCKED or SKIP) and cleans up after it.
 
 import { readdirSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
@@ -8,10 +8,14 @@ import { REPO } from "./assets.ts";
 import { Blocked, RESULT_FILE, type ScenarioResult, type Status } from "./results.ts";
 import { Session, type SessionOptions } from "./session.ts";
 
-/** A scenario's hard limit, launch and cleanup included. */
+/** A scenario's whole budget: launch, steps, failure evidence and cleanup. */
 export const HARD_LIMIT_MS = 90_000;
-/** Cleanup after the hard limit: stopping processes and keeping evidence. */
-const CLEANUP_MS = 20_000;
+/** Kept back from the steps for the failure evidence (screenshots, last view and report). */
+const EVIDENCE_MS = 8_000;
+/** Kept back at the end for stopping the scenario's processes (2 s grace, then SIGKILL). */
+const STOP_MS = 4_000;
+/** node:test's own limit, a backstop beyond the budget. */
+const BACKSTOP_MS = HARD_LIMIT_MS + 10_000;
 
 export interface ScenarioOptions extends SessionOptions {
   /** A flaky scenario kept out of runs until fixed: why, and the issue tracking it. It is
@@ -44,38 +48,48 @@ export function scenario(name: string, options: ScenarioOptions, body: (s: Sessi
     return;
   }
 
-  test(name, { timeout: HARD_LIMIT_MS + CLEANUP_MS }, async () => {
+  test(name, { timeout: BACKSTOP_MS }, async () => {
     const started = Date.now();
-    const session = new Session(dir, started + HARD_LIMIT_MS, options);
+    const stepsUntil = started + HARD_LIMIT_MS - EVIDENCE_MS - STOP_MS;
+    const session = new Session(dir, stepsUntil, options);
     let status: Status = "PASS";
     let reason: string | null = null;
-    const run = (async () => {
-      await session.launch();
-      await body(session);
-      // The page errors as they stand at the end, read after the last step.
-      await session.ui();
-    })();
-    // The body keeps running past the limit until its next wait notices the session closed.
-    run.catch(() => {});
-    const limit = Promise.withResolvers<never>();
-    const timer = setTimeout(() => limit.reject(new Error(`exceeded the ${HARD_LIMIT_MS / 1000} s scenario limit`)), HARD_LIMIT_MS);
+    let residual: string[] = [];
     try {
-      await Promise.race([run, limit.promise]);
+      const run = (async () => {
+        await session.launch();
+        await body(session);
+        // The page errors as they stand at the end, read after the last step.
+        await session.ui();
+      })();
+      // The steps may keep running past their time until their next wait notices the session
+      // closed; what they do then no longer counts.
+      run.catch(() => {});
+      const limit = Promise.withResolvers<never>();
+      const stepsMs = stepsUntil - started;
+      const timer = setTimeout(() => limit.reject(new Error(`the steps exceeded their ${stepsMs / 1000} s of the ${HARD_LIMIT_MS / 1000} s scenario limit`)), stepsMs);
+      try {
+        await Promise.race([run, limit.promise]);
+      } catch (e) {
+        status = e instanceof Blocked ? "BLOCKED" : "FAIL";
+        reason = e instanceof Error ? e.message : String(e);
+      } finally {
+        clearTimeout(timer);
+      }
+      residual = await session.close(status !== "PASS", started + HARD_LIMIT_MS - STOP_MS);
+      if (residual.length && status === "PASS") {
+        status = "FAIL";
+        reason = `processes left after cleanup: ${residual.join(", ")}`;
+      }
     } catch (e) {
-      status = e instanceof Blocked ? "BLOCKED" : "FAIL";
-      reason = e instanceof Error ? e.message : String(e);
+      if (status === "PASS") status = "FAIL";
+      reason = `${reason ? `${reason}; ` : ""}cleanup failed: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
-      clearTimeout(timer);
+      // A passing scenario keeps only its result; a failing one its whole directory.
+      if (status === "PASS") for (const entry of readdirSync(dir)) rmSync(join(dir, entry), { recursive: true, force: true });
+      const evidence = status === "PASS" ? [] : readdirSync(dir).sort();
+      writeResult(dir, { ...base, status, reason, durationMs: Date.now() - started, pageErrors: session.pageErrors, residualProcesses: residual, evidence });
     }
-    const residual = await session.close(status !== "PASS");
-    if (residual.length && status === "PASS") {
-      status = "FAIL";
-      reason = `processes left after cleanup: ${residual.join(", ")}`;
-    }
-    // A passing scenario keeps only its result; a failing one its whole directory.
-    if (status === "PASS") for (const entry of readdirSync(dir)) rmSync(join(dir, entry), { recursive: true, force: true });
-    const evidence = status === "PASS" ? [] : readdirSync(dir).sort();
-    writeResult(dir, { ...base, status, reason, durationMs: Date.now() - started, pageErrors: session.pageErrors, residualProcesses: residual, evidence });
     if (status !== "PASS") throw new Error(`${status}: ${reason}`);
   });
 }
