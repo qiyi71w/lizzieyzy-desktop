@@ -27,10 +27,12 @@ Every pull request and every push to `main` runs `.github/workflows/checks.yml` 
 actionlint with shellcheck over the workflows. The same build, Rust tests and clippy also run on
 Windows (`windows-2025`) and macOS (`macos-15`, Apple silicon), so the code of those platforms is
 compiled and tested before it merges. The Windows job checks text out with LF line endings, as
-the tests' golden files and fixtures are compared byte for byte. The Rust tests include the
-contract test, so a pull request that changes the Rust types without regenerating
-`ui/src/contract/generated.ts` fails there, as does one whose `Cargo.lock` no longer matches the
-manifests. A clippy error fails the run; clippy warnings are reported without failing it.
+the tests' golden files and fixtures are compared byte for byte; the macOS job installs Homebrew's
+bash, as `tools/recommended-weight/publish.sh` needs a newer bash than the system's 3.2. The Rust
+tests include the contract test, so a pull request that changes the Rust types without
+regenerating `ui/src/contract/generated.ts` fails there, as does one whose `Cargo.lock` no longer
+matches the manifests. A clippy error fails the run; clippy warnings are reported without failing
+it.
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the

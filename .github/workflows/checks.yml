@@ -64,6 +64,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      # tools/recommended-weight/publish.sh runs on Ubuntu's bash in its workflows; its test runs it
+      # with the bash on PATH, which on macOS is 3.2 until Homebrew's is installed.
+      - if: runner.os == 'macOS'
+        run: brew install bash
       - uses: actions/setup-node@v5
         with:
           node-version: 24

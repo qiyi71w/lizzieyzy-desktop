@@ -969,7 +969,8 @@ fn files_that_really_lie_outside_the_java_folders_are_not_copied() {
     assert_eq!(option_values(&commands[0], "-model"), [s(&java.join("weights/linked.bin.gz"))]);
     assert_eq!(option_values(&commands[0], "-config"), [s(&java.join("configs/linked.cfg"))]);
     let far = &option_values(&commands[1], "-model")[0];
-    assert!(!here(far) && Path::new(far).canonicalize().unwrap() == outside.join("far.bin.gz"), "{}", commands[1]);
+    let far_target = outside.join("far.bin.gz").canonicalize().unwrap();
+    assert!(!here(far) && Path::new(far).canonicalize().unwrap() == far_target, "{}", commands[1]);
     assert_eq!(split_command(&commands[2])[0], s(&java.join("engines/elsewhere/katago-other")));
     for option in ["-model", "-human-model"] {
         assert!(here(&option_values(&commands[3], option)[0]), "{}", commands[3]);
