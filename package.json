@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"ui/tests/*.test.ts\" \"tools/*.test.mjs\"",
+    "e2e": "node e2e/run.ts",
     "tauri": "tauri",
     "contract": "cargo test -p lizzie-core --test contract"
   },

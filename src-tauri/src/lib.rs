@@ -2938,7 +2938,11 @@ pub fn run() {
         startup::report(logs.as_deref(), &startup::Failure::MissingWebView(e.to_string()));
         std::process::exit(1);
     }
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Acceptance builds count each page's errors for the acceptance channel's `ui` report.
+    #[cfg(feature = "acceptance")]
+    let builder = builder.plugin(acceptance::page_errors());
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
