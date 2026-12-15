@@ -26,7 +26,7 @@ const CATALOG = join(REPO, "crates", "lizzie-core", "resources", "catalog.json")
 export const NETWORK = {
   file: "g170-b6c96-s175395328-d26788732.bin.gz",
   url: "https://katagoarchive.org/g170/neuralnets/g170-b6c96-s175395328-d26788732.bin.gz",
-  sha256: "f57fddf4672364d385d6ab177364ab819810d1123e229cb2649c4f337a2160b1",
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000",
 };
 
 export interface EngineAssets {
