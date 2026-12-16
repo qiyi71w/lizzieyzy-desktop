@@ -131,8 +131,8 @@ struct Request {
 }
 
 /// Counts each page's uncaught exceptions, unhandled rejections and refused command calls, and
-/// adds them to the page's `ui` report with the open dialogs' labelled choices
-/// (`acceptance_page.js`, injected into every webview before the page's own scripts).
+/// adds them to the page's `ui` report with the open dialogs' labelled choices and how the page
+/// is styled (`acceptance_page.js`, injected into every webview before the page's own scripts).
 pub fn page_errors() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("acceptance-page-errors")
         .js_init_script(include_str!("acceptance_page.js"))

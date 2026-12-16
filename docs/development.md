@@ -154,9 +154,10 @@ password** (显示密码) shows a password as text. In acceptance builds every `
 carries `pageErrors`: how many uncaught exceptions and unhandled promise rejections the reporting
 page had (`uncaught`) and how many of its command calls the core refused (`rejectedInvokes`, an
 unknown command, arguments of the wrong shape or an error result) since it loaded, with the last
-few of them (`recent`), and `dialogChoices`: the labelled choices of the open dialogs (each radio
-or check box label's text, state and client box), which have no automation key of their own. A
-script injected only into acceptance builds adds both
+few of them (`recent`), `dialogChoices`: the labelled choices of the open dialogs (each radio
+or check box label's text, state and client box), which have no automation key of their own, and
+`appearance`: how the page is styled now (its colour mode, interface skin and mark palette, and
+the bars' colour they resolve to). A script injected only into acceptance builds adds them
 (`src-tauri/src/acceptance_page.js`); the frontend bundle is the same in both builds. With the
 feature, `LIZZIEYZY_TAURI_RESOURCE_BASE=<url>` makes engine resource downloads fetch
 `<url>/<file name>` instead of the trusted source (digests and
@@ -225,6 +226,10 @@ runner; `e2e/tsconfig.json` type-checks them against the generated contract type
 (`ui/src/contract/generated.ts`), so a change to the core's commands or view that breaks a
 scenario fails the type check.
 
+The whole run of all scenarios is budgeted at 8 minutes and each scenario at 60 seconds on the
+GitHub Actions runner, well inside the hard limit; a scenario that grows past its budget gets its
+assertions tightened rather than a larger budget.
+
 ### Assets
 
 Scenarios that need an engine use the official KataGo release the resource catalog
@@ -281,10 +286,10 @@ required in the branch protection settings.
   Record fixtures come from the repository, preferably the records the core tests already use,
   copied into the scenario's folder (`fixture()`).
 - Tested steps use only the input interface (`e2e/harness/input.ts`): clicking a control by its
-  key in the page report, a point the page report gives, keys, typed text and the native file
-  chooser. Scenario code never calls xdotool. The acceptance channel serves only setup (settings
-  files first, then commands) and observation; a control the page report does not place yet is
-  added to the acceptance build's report.
+  key in the page report, a point the page report gives, dragging between two such points, keys,
+  typed text and the native file chooser. Scenario code never calls xdotool. The acceptance
+  channel serves only setup (settings files first, then commands) and observation; a control the
+  page report does not place yet is added to the acceptance build's report.
 - After each step, wait for the expected state with `waitFor`, asserting the core view and the
   page report together; pauses only let an input land. Assert structure, never engine moves, win
   rates or scores.

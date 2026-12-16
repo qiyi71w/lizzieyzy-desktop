@@ -15,6 +15,9 @@ const LAND_MS = 100;
  *  open, and how many Returns it gets. */
 const CHOOSER_CLOSE_MS = 1500;
 const CHOOSER_RETURNS = 3;
+/** A drag moves the pointer in this many steps, each given a moment to land. */
+const DRAG_STEPS = 8;
+const DRAG_STEP_MS = 30;
 
 export interface Point {
   x: number;
@@ -38,6 +41,9 @@ export interface Input {
   clickInWindow(window: WindowInfo, point: Point): Promise<void>;
   /** Types `text` into the control that has the keyboard focus. */
   text(text: string): Promise<void>;
+  /** Drags with the left button from one point of the main window's client area to another
+   *  (page report coordinates): press, move there in steps, release. */
+  drag(from: Point, to: Point): Promise<void>;
 }
 
 export interface XWindow {
@@ -157,6 +163,21 @@ export class XdotoolInput implements Input {
 
   async text(text: string): Promise<void> {
     await this.#x.xdotool("type", "--delay", "12", "--", text);
+    await sleep(LAND_MS);
+  }
+
+  async drag(from: Point, to: Point): Promise<void> {
+    const main = await this.#main();
+    const at = (p: Point) => [String(Math.round(main.x + p.x)), String(Math.round(main.y + p.y))];
+    await this.#x.xdotool("mousemove", ...at(from), "mousedown", "1");
+    await sleep(LAND_MS);
+    for (let step = 1; step <= DRAG_STEPS; step++) {
+      const k = step / DRAG_STEPS;
+      await this.#x.xdotool("mousemove", ...at({ x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }));
+      await sleep(DRAG_STEP_MS);
+    }
+    await sleep(LAND_MS);
+    await this.#x.xdotool("mouseup", "1");
     await sleep(LAND_MS);
   }
 

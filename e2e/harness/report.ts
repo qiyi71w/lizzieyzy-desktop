@@ -2,6 +2,7 @@
 // report is the page's own description of what it shows; client coordinates are relative to the
 // window's client area.
 
+import type { LayoutDefinition, LayoutId, PanelArrangement } from "../../ui/src/contract/generated.ts";
 import type { PageErrors } from "./results.ts";
 
 export interface Box {
@@ -49,6 +50,8 @@ export interface UiReport {
       coordinates: boolean;
       coordinateLabels: { cols: string[]; rows: string[] } | null;
       candidates: { x: number; y: number; texts: string[] }[];
+      /** The 禁手点 squares drawn. */
+      forbidden?: { x: number; y: number }[];
     } | null;
     information: {
       /** The win-rate bar section as drawn; `bar` is null while it shows no split. */
@@ -69,8 +72,20 @@ export interface UiReport {
   /** Client-area geometry: `board` is the main board's top-left intersection and the spacing
    *  of its lines. */
   geometry?: { board: { x: number; y: number; square: number } } | null;
-  /** The workbench panels shown now. */
-  layout?: { shown: Record<string, boolean> } | null;
+  /** The workbench panels shown now, their rectangles (workbench coordinates), the panel
+   *  arrangement in effect (`applied`, null: the format as it is) and 布局编辑模式 (`edit`: whether
+   *  it is on, and its draft as laid out, null: the format as it is). */
+  layout?: {
+    shown: Record<string, boolean>;
+    workbench?: Box;
+    rects?: Record<string, { x: number; y: number; w: number; h: number } | null>;
+    arrangement?: { applied: PanelArrangement | null; fallback: string | null };
+    edit?: { active: boolean; draft: PanelArrangement | null };
+  } | null;
+  /** 布局: the current layout and its definition as the page shows it. */
+  layouts?: { current: LayoutId; definition: LayoutDefinition } | null;
+  /** The 五子棋规则 panel while it is open: the chosen rule; null while closed. */
+  gomokuRules?: { rule: string | null } | null;
   /** 初始化设置 (the first-use guide) while it is open: its step and main button. */
   onboarding?: { step: string; primary: { text: string; disabled: boolean } } | null;
   /** The function search while it is open: its query, the result ids in their order and the
@@ -91,4 +106,7 @@ export interface UiReport {
   };
   /** Acceptance builds: the labelled choices of the open dialogs (src-tauri/src/acceptance_page.js). */
   dialogChoices?: { text: string; checked: boolean | null; x: number; y: number; w: number; h: number }[];
+  /** Acceptance builds: how the page is styled now: the colour mode, the interface skin and the
+   *  mark palette on the root element, and the bars' colour (src-tauri/src/acceptance_page.js). */
+  appearance?: { theme: string | null; skin: string | null; marks: string | null; chrome: string };
 }
