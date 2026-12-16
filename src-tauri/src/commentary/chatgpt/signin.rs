@@ -88,7 +88,8 @@ impl SignIn {
     }
     /// Waits for the browser's callback on the loopback listener and answers it; `complete` then
     /// finishes the sign-in with the callback's values while later callbacks are answered 409
-    /// (valid) or 400 (invalid). Cancelled, it answers the callbacks already waiting 400 first.
+    /// (valid) or 400 (invalid). Cancelled, before or while `complete` runs, it answers the
+    /// callbacks still waiting 400 before it returns.
     fn serve(
         &self,
         complete: impl FnOnce(BTreeMap<String, String>) -> Result<(), CommentaryFailure>,
@@ -118,7 +119,7 @@ impl SignIn {
                     reply(stream, 200);
                     // Invalid callbacks remain 400 even after a valid one was consumed.
                     let finished = AtomicBool::new(false);
-                    return std::thread::scope(|scope| {
+                    let result = std::thread::scope(|scope| {
                         scope.spawn(|| {
                             while !finished.load(Ordering::Acquire) && !self.cancel.load(Ordering::Acquire) {
                                 if let Ok((mut stream, _)) = self.listener.accept() {
@@ -132,6 +133,11 @@ impl SignIn {
                         finished.store(true, Ordering::Release);
                         result
                     });
+                    // The loop above stops at a cancel; callbacks arriving after it are waiting.
+                    if self.cancel.load(Ordering::Acquire) {
+                        self.refuse_waiting();
+                    }
+                    return result;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(25)),
                 Err(_) => return Err(failure("network")),
@@ -660,5 +666,39 @@ mod tests {
         let result = signin.serve(|_| panic!("a cancelled sign-in does not complete"));
         assert_eq!(result.map_err(|failure| failure.cancelled), Err(true));
         assert_eq!(receive(&mut waiting), Ok((400, EXPIRED.into())));
+    }
+
+    #[test]
+    fn a_callback_waiting_when_the_sign_in_is_cancelled_during_the_token_exchange_is_told_it_has_expired() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signin = fixture(cancel.clone());
+        let port = signin.listener.local_addr().unwrap().port();
+        let valid = format!("/auth/callback?code=fixture-code&state={}", signin.state);
+        let (exchanging, exchange_started) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let server = scope.spawn(|| {
+                let (exchanging, released) = (exchanging, released);
+                signin.serve(|_| {
+                    exchanging.send(()).unwrap();
+                    let _ = released.recv_timeout(Duration::from_secs(10));
+                    // The exchange sees the cancel, as `complete` does.
+                    Err(CommentaryFailure::cancelled())
+                })
+            });
+            let _stop = Cancel(&cancel);
+            assert_eq!(exchange(port, &valid), Ok((200, FINISH.into())));
+            exchange_started.recv_timeout(Duration::from_secs(5)).unwrap();
+            // Cancelled while the tokens are being exchanged: the listener's loop for later
+            // callbacks stops within its 20 ms poll; a callback after that waits to be accepted.
+            cancel.store(true, Ordering::Release);
+            sleep(Duration::from_millis(300));
+            let mut waiting = send(port, &valid).unwrap();
+            sleep(Duration::from_millis(100));
+            release.send(()).unwrap();
+            let result = server.join().unwrap();
+            assert_eq!(result.map_err(|failure| failure.cancelled), Err(true));
+            assert_eq!(receive(&mut waiting), Ok((400, EXPIRED.into())));
+        });
     }
 }
