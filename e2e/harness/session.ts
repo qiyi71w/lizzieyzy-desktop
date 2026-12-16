@@ -2,7 +2,7 @@
 // directory and loopback channel port, observed through the channel and driven through `Input`.
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -13,7 +13,7 @@ import { REPO } from "./assets.ts";
 import { Channel, type WindowInfo } from "./channel.ts";
 import { type Display, missingTools, startDisplay } from "./display.ts";
 import { type Input, XDisplay, type XWindow, XdotoolInput } from "./input.ts";
-import { stopOwned } from "./processes.ts";
+import { alive, groupMembers, stopOwned, tree } from "./processes.ts";
 import type { UiReport } from "./report.ts";
 import { Blocked, type PageErrors } from "./results.ts";
 
@@ -25,6 +25,8 @@ export const ENGINE_ID = "e2e-katago";
 const SEARCH_THREADS = 2;
 const POLL_MS = 200;
 const DEFAULT_WAIT_MS = 15_000;
+/** The session bus GLib autolaunches on the scenario's display (`dbus-launch`, `dbus-daemon`). */
+const SESSION_BUS = /^dbus-(launch|daemon)$/;
 
 export interface Observation {
   view: WorkbenchView;
@@ -34,6 +36,17 @@ export interface Observation {
 export interface SessionOptions {
   /** Configure the official KataGo as the default engine entry (`ENGINE_ID`). */
   engine?: boolean;
+  /** Start from a blank HOME, without the settings file that skips the first-use guide: the
+   *  application starts as on its very first use. */
+  blankHome?: boolean;
+}
+
+/** One start of the application: its process, ours (`child`) or one it started in its place. */
+interface AppRun {
+  pid: number;
+  child: ChildProcess | null;
+  /** How it ended, once it has. */
+  exit: string | null;
 }
 
 /** What the runner hands each scenario process (e2e/run.ts). */
@@ -67,8 +80,14 @@ export class Session {
   /** The display being started, so that a cleanup during the start still stops it. */
   #displayStart: Promise<Display> | null = null;
   #x: XDisplay | null = null;
-  #app: ChildProcess | null = null;
-  #appExit: string | null = null;
+  /** Every start of the application, the current one last. */
+  #runs: AppRun[] = [];
+  #env: NodeJS.ProcessEnv = {};
+  #port = 0;
+  /** The current application process has ended (`appEnded`): no channel to read any more. */
+  #ended = false;
+  /** The transcripts of the channels of earlier starts. */
+  #earlierTranscripts: Channel["transcript"] = [];
   #main: string | null = null;
   #channel: Channel | null = null;
   #input: XdotoolInput | null = null;
@@ -93,17 +112,29 @@ export class Session {
     return this.#input;
   }
 
+  /** The current start ended on purpose (`appEnded`) and none followed: the page can no longer
+   *  be read. */
+  get ended(): boolean {
+    return this.#ended;
+  }
+
+  get #run(): AppRun | null {
+    return this.#runs.at(-1) ?? null;
+  }
+
+  /** How the current application process ended; null while it runs. */
+  #exitOf(run: AppRun): string | null {
+    if (run.child) return run.exit;
+    return alive(run.pid) ? null : (run.exit ??= "ended");
+  }
+
   /** Prepares HOME (settings, engine configuration), the display, and starts the application
    *  until its main window shows and its channel answers. */
   async launch(): Promise<void> {
     const missing = missingTools();
     if (missing.length) throw new Blocked(`missing programs: ${missing.join(", ")}`);
-    const settings: Record<string, unknown> = {};
-    if (this.#options.engine) settings.engine = { engines: [this.#engineEntry()], startup: "Default" };
-    // Any settings file counts as a returning user: the first-use guide stays closed.
-    const config = join(this.home, ".config", APP_ID);
-    mkdirSync(config, { recursive: true });
-    writeFileSync(join(config, "config.json"), `${JSON.stringify(settings, null, 2)}\n`);
+    if (!this.#options.blankHome) this.#writeSettings();
+    mkdirSync(this.home, { recursive: true });
     const runtime = join(this.dir, "runtime");
     mkdirSync(runtime, { mode: 0o700 });
 
@@ -112,7 +143,7 @@ export class Session {
     this.#x = new XDisplay(this.#display.name);
     await this.#x.prime();
 
-    const port = await freePort();
+    this.#port = await freePort();
     const env: NodeJS.ProcessEnv = {};
     for (const [k, v] of Object.entries(process.env)) {
       if (!/^(E2E_|LIZZIEYZY_|WAYLAND_|DBUS_|XDG_|LC_|LANGUAGE$|PULSE_SERVER$|DISPLAY$)/.test(k)) env[k] = v;
@@ -129,33 +160,123 @@ export class Session {
       LANG: "C.UTF-8",
       NO_AT_BRIDGE: "1",
       WEBKIT_DISABLE_COMPOSITING_MODE: "1",
-      LIZZIEYZY_TAURI_ACCEPTANCE_PORT: String(port),
+      LIZZIEYZY_TAURI_ACCEPTANCE_PORT: String(this.#port),
     });
+    this.#env = env;
+    await this.#start();
+  }
+
+  #writeSettings(): void {
+    const settings: Record<string, unknown> = {};
+    if (this.#options.engine) settings.engine = { engines: [this.#engineEntry()], startup: "Default" };
+    // Any settings file counts as a returning user: the first-use guide stays closed.
+    const config = join(this.home, ".config", APP_ID);
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "config.json"), `${JSON.stringify(settings, null, 2)}\n`);
+  }
+
+  /** Starts the application process and waits for its main window, channel and first view. */
+  async #start(): Promise<void> {
     // A scenario that ran out of time while starting has been cleaned up: start nothing more.
     if (this.#closed) throw new Error("the scenario has ended");
+    const log = (name: string) => openSync(join(this.dir, name), "a");
     const app = spawn(runnerEnv("E2E_BINARY"), [], {
       cwd: this.dir,
-      env,
+      env: this.#env,
       detached: true,
-      stdio: ["ignore", openSync(join(this.dir, "app.stdout.log"), "w"), openSync(join(this.dir, "app.stderr.log"), "w")],
+      stdio: ["ignore", log("app.stdout.log"), log("app.stderr.log")],
     });
-    this.#app = app;
-    app.once("exit", (code, signal) => (this.#appExit = signal ? `signal ${signal}` : `exit code ${code}`));
-    app.once("error", (e) => (this.#appExit = e.message));
+    if (!app.pid) throw new ScenarioFailure("the application did not start");
+    const run: AppRun = { pid: app.pid, child: app, exit: null };
+    app.once("exit", (code, signal) => (run.exit = signal ? `signal ${signal}` : `exit code ${code}`));
+    app.once("error", (e) => (run.exit = e.message));
+    this.#runs.push(run);
+    await this.#attach(run);
+  }
 
+  /** Waits for `run`'s main window, then connects to its channel and input. */
+  async #attach(run: AppRun): Promise<void> {
+    this.#ended = false;
     const main = await this.until("the main window shows", async () => {
-      if (this.#appExit) throw new ScenarioFailure(`the application ended before its window showed (${this.#appExit})`);
-      return (await this.#x!.windowsOf(app.pid!)).find((w) => w.w >= 800);
+      const exit = this.#exitOf(run);
+      if (exit) throw new ScenarioFailure(`the application ended before its window showed (${exit})`);
+      return (await this.#x!.windowsOf(run.pid)).find((w) => w.w >= 800);
     }, 60_000);
     this.#main = main.id;
-    this.#channel = await Channel.open(port, Math.min(this.deadline, Date.now() + 30_000));
+    if (this.#channel) {
+      this.#earlierTranscripts.push(...this.#channel.transcript);
+      this.#channel.close();
+    }
+    this.#channel = await Channel.open(this.#port, Math.min(this.deadline, Date.now() + 30_000));
     if (this.#closed) {
       this.#channel.close();
       throw new Error("the scenario has ended");
     }
-    this.#input = new XdotoolInput(this.#x, app.pid!, () => this.#mainWindow(), () => this.ui(), (what, probe, ms) => this.until(what, probe, ms));
+    this.#input = new XdotoolInput(this.#x!, run.pid, () => this.#mainWindow(), () => this.ui(), (what, probe, ms) => this.until(what, probe, ms));
     await this.waitFor("the first view reaches the page", (o) => o.ui.view !== null);
-    await this.#x.activate(main.id);
+    await this.#x!.activate(main.id);
+  }
+
+  /** Waits until the application, ended by the scenario's own input, has exited together with
+   *  every process it started; afterwards the page can no longer be read (`ended`). Returns how
+   *  it ended (`exit code 0`). The session bus GLib starts for the display (the scenario's
+   *  environment has none) is the display's, not the application's: it lives on until the
+   *  scenario's cleanup stops it with the display. */
+  async appEnded(what: string, timeoutMs = 15_000): Promise<string> {
+    const run = this.#run;
+    if (!run) throw new Error("the application has not started");
+    // Its processes as they are now; those that leave its process group are still its own.
+    const owned = new Map<number, string>();
+    const collect = () => {
+      for (const [pid, name] of [...tree([run.pid]), ...groupMembers(run.pid)]) {
+        if (!SESSION_BUS.test(name)) owned.set(pid, name);
+      }
+    };
+    collect();
+    const exit = await this.until(`${what}: the application exits`, async () => {
+      collect();
+      return this.#exitOf(run);
+    }, timeoutMs);
+    this.#ended = true;
+    this.#channel?.close();
+    const left = () => {
+      collect();
+      return [...owned].filter(([pid]) => alive(pid)).map(([pid, name]) => `${pid} ${name}`);
+    };
+    await this.until(`${what}: no process of the application is left`, async () => left().length === 0, 5_000).catch((e: unknown) => {
+      throw new ScenarioFailure(`${e instanceof Error ? e.message : String(e)} (left: ${left().join(", ")})`);
+    });
+    return exit;
+  }
+
+  /** Starts the application again with the same HOME and display, once the previous start has
+   *  ended (`appEnded`): a returning user's next start. */
+  async relaunch(): Promise<void> {
+    if (!this.#ended) throw new Error("relaunch: the application is still running");
+    await this.#start();
+  }
+
+  /** Follows the application's own restart (it starts a new process of the same program in its
+   *  process group, then exits): waits for the old process to end and the new one's main window,
+   *  channel and first view. */
+  async followRestart(what: string): Promise<void> {
+    const old = this.#run;
+    if (!old) throw new Error("the application has not started");
+    const binary = realpathSync(runnerEnv("E2E_BINARY"));
+    await this.until(`${what}: the application exits to restart`, async () => this.#exitOf(old), 20_000);
+    const pid = await this.until(`${what}: the application starts again`, async () => {
+      for (const pid of groupMembers(old.pid).keys()) {
+        try {
+          if (pid !== old.pid && readlinkSync(`/proc/${pid}/exe`) === binary) return pid;
+        } catch {
+          // Gone meanwhile.
+        }
+      }
+      return null;
+    }, 20_000);
+    const run: AppRun = { pid, child: null, exit: null };
+    this.#runs.push(run);
+    await this.#attach(run);
   }
 
   #engineEntry(): object {
@@ -266,7 +387,10 @@ export class Session {
     // A display still starting finishes by the scenario's deadline; it is stopped like the others.
     const display = this.#display ?? (await this.#displayStart?.catch(() => null)) ?? null;
     try {
-      return await stopOwned([this.#app, display?.wm, display?.xvfb].filter((p): p is ChildProcess => !!p));
+      // Each start's process group, and the processes the application started in its own place.
+      const apps = this.#runs.flatMap((r) => (r.child ? [r.child] : []));
+      const restarted = this.#runs.flatMap((r) => (r.child ? [] : [r.pid]));
+      return await stopOwned([...apps, display?.wm, display?.xvfb].filter((p): p is ChildProcess => !!p), undefined, restarted);
     } finally {
       display?.release();
     }
@@ -275,12 +399,14 @@ export class Session {
   async #keepEvidence(until: number): Promise<void> {
     const left = () => until - Date.now();
     const keep = (file: string, value: unknown) => writeFileSync(join(this.dir, file), `${JSON.stringify(value, null, 2)}\n`);
-    if (this.#x && this.#display && this.#app?.pid && !this.#appExit) {
+    const run = this.#run;
+    const running = run && !this.#exitOf(run);
+    if (this.#x && this.#display && run && running) {
       const shoot = promisify(execFile);
       const env = { ...process.env, DISPLAY: this.#display.name };
       const listed = Promise.withResolvers<XWindow[]>();
       const timer = setTimeout(() => listed.resolve([]), Math.max(0, left()));
-      this.#x.windowsOf(this.#app.pid).then(listed.resolve, () => listed.resolve([]));
+      this.#x.windowsOf(run.pid).then(listed.resolve, () => listed.resolve([]));
       const windows = await listed.promise;
       clearTimeout(timer);
       for (const [i, w] of windows.entries()) {
@@ -290,7 +416,7 @@ export class Session {
         );
       }
     }
-    if (this.#channel && !this.#appExit) {
+    if (this.#channel && running) {
       // The state at the failure, read afresh within what is left of the evidence time; the last
       // observation stays when that fails.
       const view = left() > 0 ? await this.#channel.view(left()).catch(() => null) : null;
@@ -300,6 +426,7 @@ export class Session {
     }
     if (this.#last.view) keep("last-view.json", this.#last.view);
     if (this.#last.ui) keep("last-ui.json", this.#last.ui);
-    if (this.#channel) writeFileSync(join(this.dir, "channel.jsonl"), this.#channel.transcript.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    const transcript = [...this.#earlierTranscripts, ...(this.#channel?.transcript ?? [])];
+    if (transcript.length) writeFileSync(join(this.dir, "channel.jsonl"), transcript.map((e) => JSON.stringify(e)).join("\n") + "\n");
   }
 }

@@ -59,8 +59,9 @@ export function scenario(name: string, options: ScenarioOptions, body: (s: Sessi
       const run = (async () => {
         await session.launch();
         await body(session);
-        // The page errors as they stand at the end, read after the last step.
-        await session.ui();
+        // The page errors as they stand at the end, read after the last step; a scenario that
+        // ends with the application's own exit (`appEnded`) read them last before it.
+        if (!session.ended) await session.ui();
       })();
       // The steps may keep running past their time until their next wait notices the session
       // closed; what they do then no longer counts.

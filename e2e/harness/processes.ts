@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 interface Proc {
   pid: number;
   ppid: number;
+  pgid: number;
   name: string;
   zombie: boolean;
 }
@@ -22,8 +23,8 @@ function processes(): Proc[] {
       continue;
     }
     const close = stat.lastIndexOf(")");
-    const [state, ppid] = stat.slice(close + 2).split(" ");
-    out.push({ pid: Number(entry), ppid: Number(ppid), name: stat.slice(stat.indexOf("(") + 1, close), zombie: state === "Z" });
+    const [state, ppid, pgid] = stat.slice(close + 2).split(" ");
+    out.push({ pid: Number(entry), ppid: Number(ppid), pgid: Number(pgid), name: stat.slice(stat.indexOf("(") + 1, close), zombie: state === "Z" });
   }
   return out;
 }
@@ -45,7 +46,13 @@ export function tree(roots: number[]): Map<number, string> {
   return out;
 }
 
-function alive(pid: number): boolean {
+/** The live processes of process group `pgid` now, as `pid → name`; the group outlives its
+ *  leader while any member runs. */
+export function groupMembers(pgid: number): Map<number, string> {
+  return new Map(processes().filter((p) => p.pgid === pgid && !p.zombie).map((p) => [p.pid, p.name]));
+}
+
+export function alive(pid: number): boolean {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
     return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
@@ -63,11 +70,12 @@ function signal(pid: number, sig: NodeJS.Signals, group: boolean): void {
 }
 
 /** Stops the given process groups (each started as its own group) and every descendant they had
- *  when called, also those that left the group: SIGTERM, then SIGKILL for what is left after
+ *  when called, also those that left the group, and the trees of `alsoOwned` (processes started
+ *  in their place, outside the descendants): SIGTERM, then SIGKILL for what is left after
  *  `graceMs`. Returns the processes still alive afterwards (`<pid> <name>`). */
-export async function stopOwned(groups: ChildProcess[], graceMs = 2000): Promise<string[]> {
+export async function stopOwned(groups: ChildProcess[], graceMs = 2000, alsoOwned: number[] = []): Promise<string[]> {
   const leaders = groups.map((p) => p.pid).filter((pid): pid is number => pid !== undefined);
-  const owned = tree(leaders);
+  const owned = tree([...leaders, ...alsoOwned]);
   for (const pid of leaders) signal(pid, "SIGTERM", true);
   for (const pid of owned.keys()) signal(pid, "SIGTERM", false);
   const until = Date.now() + graceMs;

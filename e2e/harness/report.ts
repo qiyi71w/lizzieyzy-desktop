@@ -31,7 +31,8 @@ export interface UiReport {
   view: { seq: number; node: number; document: number } | null;
   /** The page's window bar: its game text (players and file name). */
   windowBar: { game: string };
-  dialogs: { title: string; body: string }[];
+  /** Open dialogs; a message dialog's buttons in their order (main one, focus). */
+  dialogs: { title: string; body: string; buttons?: { text: string; primary: boolean; focused: boolean }[] }[];
   targets: Target[];
   /** Candidates the main board draws. */
   candidateCount: number;
@@ -46,6 +47,8 @@ export interface UiReport {
       /** The win-rate bar section as drawn; `bar` is null while it shows no split. */
       stat: { text: string; bar: { black: string; white: string } | null } | null;
     };
+    /** The variation tree panel: the nodes it drew where a click goes (`at`: panel point). */
+    tree?: { hits: { at: string; node: number }[] };
   };
   /** The win-rate graph as drawn: a point per move, in canvas coordinates within `client`. */
   graph: {
@@ -54,4 +57,14 @@ export interface UiReport {
   } | null;
   /** Acceptance builds count the page's errors (src-tauri/src/acceptance_page.js). */
   pageErrors?: PageErrors;
+  /** Client-area geometry: `board` is the main board's top-left intersection and the spacing
+   *  of its lines. */
+  geometry?: { board: { x: number; y: number; square: number } } | null;
+  /** The workbench panels shown now. */
+  layout?: { shown: Record<string, boolean> } | null;
+  /** 初始化设置 (the first-use guide) while it is open: its step and main button. */
+  onboarding?: { step: string; primary: { text: string; disabled: boolean } } | null;
+  /** The function search while it is open: its query, the result ids in their order and the
+   *  selected one. */
+  functionSearch?: { open: { query: string; rows: string[]; selected: string | null; activateEnabled: boolean } | null };
 }
