@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"ui/tests/*.test.ts\" \"tools/*.test.mjs\"",
+    "e2e": "node e2e/run.ts",
     "tauri": "tauri",
     "contract": "cargo test -p lizzie-core --test contract"
   },
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.3",
+    "@types/node": "24.19.5",
     "typescript": "5.9.3",
     "vite": "8.3.4"
   }
