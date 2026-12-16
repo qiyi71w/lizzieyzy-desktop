@@ -9,6 +9,9 @@
 //! - `{"query": "ui"}` → `{"ui": <object>}`: the page's own report of focus, title, dialogs and
 //!   visible text, collected through the `acceptance-probe` event. With `"window": <label>` only
 //!   that window reports, through the `acceptance-window-probe` event (抓取死活题's overlays).
+//!   Every report carries `pageErrors`: `{uncaught, rejectedInvokes, recent}`, how many uncaught
+//!   exceptions and unhandled rejections the reporting page had and how many of its command calls
+//!   the core refused since it loaded, with the last few (see [`page_errors`]).
 //! - `{"query": "windows"}` → `{"windows": [{label, visible, focused, position, size}]}`: every
 //!   open webview window, placed in physical pixels.
 //! - `{"fault": "float_hide" | "layout_place", "enabled": <bool>}` → the same object: while
@@ -47,7 +50,8 @@ use lizzie_core::api::Command;
 use lizzie_core::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperLaunch};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::plugin::TauriPlugin;
+use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::State;
 
@@ -124,6 +128,15 @@ struct Request {
     enabled: Option<bool>,
     window: Option<String>,
     displays: Option<Vec<crate::screen::Display>>,
+}
+
+/// Counts each page's uncaught exceptions, unhandled rejections and refused command calls, and
+/// adds them to the page's `ui` report with the open dialogs' labelled choices and how the page
+/// is styled (`acceptance_page.js`, injected into every webview before the page's own scripts).
+pub fn page_errors() -> TauriPlugin<Wry> {
+    tauri::plugin::Builder::new("acceptance-page-errors")
+        .js_init_script(include_str!("acceptance_page.js"))
+        .build()
 }
 
 #[tauri::command]

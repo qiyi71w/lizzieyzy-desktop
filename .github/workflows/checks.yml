@@ -1,13 +1,15 @@
 name: Checks
 
 # Pull requests and the default branch: TypeScript, the UI tests, the Rust tests (including the
-# contract test that fails while ui/src/contract/generated.ts is out of date), clippy, and the
-# workflows. The Rust tests and clippy also run on Windows and macOS, which compile and test the
-# code of those platforms.
+# contract test that fails while ui/src/contract/generated.ts is out of date), clippy, the
+# end-to-end smoke tests and the workflows. The Rust tests and clippy also run on Windows and
+# macOS, which compile and test the code of those platforms. All of them can also be started by
+# hand.
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -46,6 +48,53 @@ jobs:
       - run: node tools/cargo-test.mjs --locked
       # Clippy's deny-by-default lints fail the run; its warnings are reported without failing it.
       - run: cargo clippy --workspace --all-targets --locked
+
+  e2e:
+    name: End-to-end smoke tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install the Tauri system libraries and the private display's tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev \
+            xvfb openbox xdotool x11-utils imagemagick unzip
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Type-check the end-to-end tests
+        run: npx tsc -p e2e
+      # The frontend bundle, then the acceptance program that embeds it (target/debug/lizzieyzy-tauri).
+      - run: npm run build
+      - run: cargo build --locked --bins --features acceptance,tauri/custom-protocol
+      # The engine archive and the test network, keyed by both SHA-256 digests; the run checks
+      # them again after a restore as after a download.
+      - name: End-to-end assets' cache key
+        id: assets
+        run: echo "key=$(node e2e/harness/assets.ts --cache-key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: target/e2e-assets/downloads
+          key: ${{ steps.assets.outputs.key }}
+      # Writes each scenario's result and duration to the job summary; no retries.
+      - name: Run the end-to-end smoke tests
+        id: e2e
+        run: npm run e2e -- --binary target/debug/lizzieyzy-tauri
+      - name: Keep the evidence of a failed run
+        if: failure() && steps.e2e.outputs.evidence != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-evidence
+          path: ${{ steps.e2e.outputs.evidence }}
+          retention-days: 7
 
   native:
     name: Rust tests (${{ matrix.os }})

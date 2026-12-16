@@ -32,7 +32,8 @@ bash, as `tools/recommended-weight/publish.sh` needs a newer bash than the syste
 tests include the contract test, so a pull request that changes the Rust types without
 regenerating `ui/src/contract/generated.ts` fails there, as does one whose `Cargo.lock` no longer
 matches the manifests. A clippy error fails the run; clippy warnings are reported without failing
-it.
+it. A separate job runs the [end-to-end smoke tests](#end-to-end-smoke-tests) in parallel. Every
+job can also be started by hand (*Run workflow* on the Actions page).
 
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
@@ -44,8 +45,13 @@ resizing, and for **Online kifu** also show, unminimize and focus, which bring i
 tab. `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
-call them. A child page that starts calling another `@tauri-apps/api` function (a window method,
-a menu, `listen`) needs that command added to its capability, or the call is refused.
+call them. They must still be registered: `src-tauri/src/lib.rs` keeps one command list for
+every build (the acceptance build adds only `acceptance_ui_report`), and every command a page
+invokes by a literal name must be in it. `npm test` enforces this
+(`ui/tests/registeredCommands.test.ts`): it names each page command the list lacks and any other
+command only one build registers. A child page
+that starts calling another `@tauri-apps/api` function (a window method, a menu, `listen`) needs
+that command added to its capability, or the call is refused.
 
 ## Generated files
 
@@ -149,7 +155,15 @@ window shows (title, focus, open dialogs, status lines, tree scroll, last stone 
 stone sound plays and the positions of visible controls). The `ui` report never carries what is typed or selected in a
 password field or a field marked `data-secret` (**Remote Compute** (远程算力)'s **Verification
 code** (验证码) and **Custom Compute** (自建算力) link fields among them), also while **Show
-password** (显示密码) shows a password as text. With the
+password** (显示密码) shows a password as text. In acceptance builds every `ui` report also
+carries `pageErrors`: how many uncaught exceptions and unhandled promise rejections the reporting
+page had (`uncaught`) and how many of its command calls the core refused (`rejectedInvokes`, an
+unknown command, arguments of the wrong shape or an error result) since it loaded, with the last
+few of them (`recent`), `dialogChoices`: the labelled choices of the open dialogs (each radio
+or check box label's text, state and client box), which have no automation key of their own, and
+`appearance`: how the page is styled now (its colour mode, interface skin and mark palette, and
+the bars' colour they resolve to). A script injected only into acceptance builds adds them
+(`src-tauri/src/acceptance_page.js`); the frontend bundle is the same in both builds. With the
 feature, `LIZZIEYZY_TAURI_RESOURCE_BASE=<url>` makes engine resource downloads fetch
 `<url>/<file name>` instead of the trusted source (digests and
 sizes stay pinned), `LIZZIEYZY_TAURI_RESOURCE_CATALOG=<path>` loads a local resource catalog JSON
@@ -183,6 +197,112 @@ the Cargo package's name; `tauri build` leaves it as `target/debug/lizzieyzy-nex
 `npm run build`; that step rewrites `dist/` and so forces the app crate to recompile even when
 the frontend is unchanged. After changing the frontend, use `npx tauri build`, which runs `tsc`
 itself as part of `npm run build`.
+
+## End-to-end smoke tests
+
+The end-to-end smoke tests in `e2e/` check that what a user does on the page still reaches the
+right command and that its result comes back to the page. Each **scenario** is one user path in
+one fresh application: it starts the acceptance build on a private X display (Xvfb, with openbox
+as the window manager), with its own `HOME`, XDG folders and runtime folder, no session bus and a
+loopback channel port of its own, operates the page with real keyboard and mouse input
+(xdotool), and after each step waits a bounded time for the expected state in both the core
+view and the page's `ui` report through the [acceptance channel](#acceptance-channel). Every
+scenario also requires the page's `pageErrors` counts to stay 0. The choice of this driver over
+WebDriver is recorded in [ADR 0014](adr/0014-e2e-smoke-xvfb-xdotool-not-webdriver.md).
+
+They run on Linux with X11 only. Besides the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+they need Xvfb, openbox, xdotool, `xwininfo` and `xprop` (x11-utils), ImageMagick's `import` and
+`unzip` (Ubuntu: `sudo apt-get install xvfb openbox xdotool x11-utils imagemagick unzip`). Under
+WSL they use their own Xvfb displays, never the WSLg desktop.
+
+```sh
+npx tauri build --debug --no-bundle --features acceptance   # the acceptance build
+npm run e2e -- --binary target/debug/lizzieyzy-next          # every scenario
+npm run e2e -- --binary target/debug/lizzieyzy-next --test-name-pattern "open a record"
+npx tsc -p e2e                                               # type-check the tests
+```
+
+`--binary` takes the program the last build wrote (`target/debug/lizzieyzy-tauri` after a
+Rust-only `cargo build`, see above). `--test-name-pattern` runs the scenarios whose name matches the
+regular expression; a scenario run alone is the same test as in the full run, because every
+scenario starts its own application. Two scenarios run at a time, each on its own display, and a
+scenario that has not finished after 90 s fails. The tests are TypeScript run by Node's test
+runner; `e2e/tsconfig.json` type-checks them against the generated contract types
+(`ui/src/contract/generated.ts`), so a change to the core's commands or view that breaks a
+scenario fails the type check.
+
+The whole run of all scenarios is budgeted at 8 minutes and each scenario at 60 seconds on the
+GitHub Actions runner, well inside the hard limit; a scenario that grows past its budget gets its
+assertions tightened rather than a larger budget.
+
+### Assets
+
+Scenarios that need an engine use the official KataGo release the resource catalog
+(`crates/lizzie-core/resources/catalog.json`) lists as `linux-cpu` (the Eigen CPU build, which
+needs no CPU features; KataGo's licence, see the catalog entry), with the address and SHA-256
+read from the catalog at run time, and the g170 6-block test network
+`g170-b6c96-s175395328-d26788732.bin.gz` from katagoarchive.org (CC0 1.0), whose address and
+SHA-256 are pinned in `e2e/harness/assets.ts`. Every run downloads what is missing into
+`target/e2e-assets/downloads/` and checks both files' SHA-256 before use; the release's `katago`
+(an AppImage) is unpacked with its own `--appimage-extract`, so it runs without FUSE.
+`node e2e/harness/assets.ts` prepares the assets alone. Each scenario writes KataGo's example GTP
+configuration into its own folder, with its logs there and two search threads, and selects the
+engine by its entry id. The tests use no other engine, network or private files, and connect
+only to the loopback channel; downloading the assets is the only network access.
+
+### Results and evidence
+
+Each scenario ends as one of:
+
+- **PASS**: every step reached its expected state and nothing of the scenario was left running.
+- **FAIL**: the application did not do what the scenario expects, a page error was counted, the
+  application ended before its window showed, or a process was left after cleanup.
+- **BLOCKED**: the environment could not run it: a missing program, no free display, openbox not
+  starting, or engine assets that could not be downloaded or whose SHA-256 did not match.
+- **SKIP**: the scenario is quarantined (below).
+
+FAIL and BLOCKED both fail the run, and so do blocked engine assets when no selected scenario
+needed them. Nothing is retried. The run prints each scenario's result and duration and its
+evidence folder: a new `lizzieyzy-e2e-*` folder in the system temporary folder (`$RUNNER_TEMP` on
+GitHub Actions), never in the repository. A passing scenario keeps only its `result.json`. A
+failed or blocked one keeps its whole folder: screenshots of each application window,
+`last-view.json` and `last-ui.json` (the core view and page report at the failure),
+`channel.jsonl` (every channel request and the start of every reply), the application's standard
+output and error, KataGo's GTP logs (`gtp-logs/`), its isolated `HOME` and `result.json`. These hold
+only test data: the throwaway `HOME`, repository fixtures and the public assets.
+
+### On GitHub Actions
+
+The `End-to-end smoke tests` job of `checks.yml` runs on `ubuntu-24.04` next to the test job, on
+the same events plus manual runs, with read-only permissions, no secrets and no stored checkout
+credentials, for at most 20 minutes. It installs the system libraries and the tools above,
+type-checks `e2e/`, builds the frontend and the acceptance program, restores the assets from the
+Actions cache (keyed by both SHA-256 digests; checked again after the restore) and runs
+`npm run e2e`. The job summary lists each scenario's result and duration. When the run fails, the
+evidence folder is kept as the `e2e-evidence` artifact for 7 days.
+
+The job is not a required check yet. Starting from its first run on `main`, once `main` has gone
+two weeks without a failure of this job that passed on a re-run, the repository owner can make it
+required in the branch protection settings.
+
+### Adding a scenario
+
+- One scenario per test file in `e2e/scenarios/`, named after the behaviour; at most 20 in all.
+  Record fixtures are listed in `e2e/fixtures/records.ts`, preferably the records the core tests
+  already use; a scenario copies one into its folder (`fixture()`).
+- Tested steps use only the input interface (`e2e/harness/input.ts`): clicking a control by its
+  key in the page report, a point the page report gives, dragging between two such points, keys,
+  typed text and the native file chooser. Scenario code never calls xdotool. The acceptance
+  channel serves only setup (settings files first, then commands) and observation; a control the
+  page report does not place yet is added to the acceptance build's report.
+- After each step, wait for the expected state with `waitFor`, asserting the core view and the
+  page report together; pauses only let an input land. Assert structure, never engine moves, win
+  rates or scores.
+- Use repository-relative paths, environment variables and temporary folders only; only the
+  catalog's KataGo, the CC0 test network and repository fixtures; loopback only; no credentials or
+  credential store; English code comments.
+- A flaky scenario is fixed or quarantined, never retried or deleted: `quarantine: { reason, link }`
+  in its options keeps it in the source and reports it as SKIP with the reason and the issue link.
 
 ## Packages
 
