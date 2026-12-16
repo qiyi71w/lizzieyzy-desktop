@@ -34,6 +34,9 @@ export interface Observation {
 export interface SessionOptions {
   /** Configure the official KataGo as the default engine entry (`ENGINE_ID`). */
   engine?: boolean;
+  /** With `engine`: further entries of the same KataGo after the default one, each with its own
+   *  id and name; scenarios select them by id. */
+  moreEngines?: { id: string; name: string }[];
 }
 
 /** What the runner hands each scenario process (e2e/run.ts). */
@@ -99,7 +102,11 @@ export class Session {
     const missing = missingTools();
     if (missing.length) throw new Blocked(`missing programs: ${missing.join(", ")}`);
     const settings: Record<string, unknown> = {};
-    if (this.#options.engine) settings.engine = { engines: [this.#engineEntry()], startup: "Default" };
+    if (this.#options.engine) {
+      const entry = this.#engineEntry();
+      const more = (this.#options.moreEngines ?? []).map(({ id, name }) => ({ ...entry, id, name, isDefault: false }));
+      settings.engine = { engines: [entry, ...more], startup: "Default" };
+    }
     // Any settings file counts as a returning user: the first-use guide stays closed.
     const config = join(this.home, ".config", APP_ID);
     mkdirSync(config, { recursive: true });
@@ -193,6 +200,16 @@ export class Session {
     const to = join(dir, basename(repoPath));
     copyFileSync(join(REPO, repoPath), to);
     return to;
+  }
+
+  /** The settings file as the application last wrote it; null while it does not read as JSON
+   *  (a write in progress). Observation only. */
+  savedSettings(): Record<string, unknown> | null {
+    try {
+      return JSON.parse(readFileSync(join(this.home, ".config", APP_ID, "config.json"), "utf8")) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
   }
 
   /** Setup only: a command through the channel, never a tested step. */

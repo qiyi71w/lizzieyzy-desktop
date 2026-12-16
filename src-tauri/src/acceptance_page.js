@@ -1,6 +1,8 @@
 // Acceptance builds only (`acceptance::page_errors`): counts what goes wrong in this page (its
 // uncaught exceptions and unhandled promise rejections, and the command calls the core refused)
-// and adds the counts to the page's own `ui` report as `pageErrors`.
+// and adds the counts to the page's own `ui` report as `pageErrors`. The report also gets
+// `dialogChoices`: the labelled choices of the open dialogs (a radio's or check box's label),
+// which have no automation key of their own, with their text, state and client box.
 (function () {
   if (window.__LIZZIEYZY_PAGE_ERRORS__) return;
   const counts = { uncaught: 0, rejectedInvokes: 0, recent: [] };
@@ -18,6 +20,18 @@
     counts.uncaught += 1;
     note("unhandled rejection", reason(e.reason));
   });
+  const dialogChoices = () =>
+    [...document.querySelectorAll(".modal-box:not([hidden]) label")]
+      .map((label) => ({ label, r: label.getBoundingClientRect(), input: label.querySelector("input") }))
+      .filter(({ r }) => r.width > 0 && r.height > 0)
+      .map(({ label, r, input }) => ({
+        text: (label.textContent || "").trim(),
+        checked: input ? input.checked : null,
+        x: Math.round(r.left + r.width / 2),
+        y: Math.round(r.top + r.height / 2),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+      }));
   // Tauri's IPC posts each call to ipc://localhost/<command> and answers a refusal (an unknown
   // command, arguments of the wrong shape, an error result) without `Tauri-Response: ok`.
   const IPC = "ipc://localhost/";
@@ -30,6 +44,7 @@
       const payload = JSON.parse(init.body);
       payload.report = Object.assign({}, payload.report, {
         pageErrors: { uncaught: counts.uncaught, rejectedInvokes: counts.rejectedInvokes, recent: counts.recent.slice() },
+        dialogChoices: dialogChoices(),
       });
       init = Object.assign({}, init, { body: JSON.stringify(payload) });
     }
