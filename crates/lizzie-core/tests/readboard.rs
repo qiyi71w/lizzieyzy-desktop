@@ -133,7 +133,8 @@ impl Rig {
         Rig::with_tool(profile, HelperKind::Native)
     }
 
-    /// 棋盘同步工具(简易版) (macOS and Linux): its runtime's launcher and its jar next to the program.
+    /// 棋盘同步工具(简易版) (macOS and Linux): its runtime's launcher (`java.exe` where the program
+    /// runs on Windows) and its jar next to the program.
     fn simplified() -> Rig {
         Rig::with_tool(EngineProfile { name: "KataGo".into(), command: "/opt/katago gtp".into(), ..EngineProfile::default() }, HelperKind::Simplified)
     }
@@ -148,8 +149,9 @@ impl Rig {
             }
             HelperKind::Simplified => {
                 let tool = base.join("readboard_java");
-                std::fs::create_dir_all(tool.join("runtime/bin")).unwrap();
-                std::fs::write(tool.join("runtime/bin/java"), b"#!/bin/sh\n").unwrap();
+                let launcher = tool.join("runtime").join("bin").join(if cfg!(windows) { "java.exe" } else { "java" });
+                std::fs::create_dir_all(launcher.parent().unwrap()).unwrap();
+                std::fs::write(launcher, b"#!/bin/sh\n").unwrap();
                 std::fs::write(tool.join("readboard-1.6.2-shaded.jar"), b"PK").unwrap();
             }
         }

@@ -2,7 +2,8 @@ name: Checks
 
 # Pull requests and the default branch: TypeScript, the UI tests, the Rust tests (including the
 # contract test that fails while ui/src/contract/generated.ts is out of date), clippy, and the
-# workflows.
+# workflows. The Rust tests and clippy also run on Windows and macOS, which compile and test the
+# code of those platforms.
 on:
   pull_request:
   push:
@@ -44,6 +45,43 @@ jobs:
       # --locked: a Cargo.lock that no longer matches the manifests fails instead of being updated.
       - run: node tools/cargo-test.mjs --locked
       # Clippy's deny-by-default lints fail the run; its warnings are reported without failing it.
+      - run: cargo clippy --workspace --all-targets --locked
+
+  native:
+    name: Rust tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The runners release.yml builds the packages on (Apple silicon for macOS).
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      # The Windows runner's Git checks text out with CRLF (core.autocrlf true); the tests compare
+      # against the repository's LF golden files and fixtures byte for byte.
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # tools/recommended-weight/publish.sh runs on Ubuntu's bash in its workflows; its test runs it
+      # with the bash on PATH, which on macOS is 3.2 until Homebrew's is installed.
+      - if: runner.os == 'macOS'
+        run: brew install bash
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: npm ci
+      # The frontend bundle that src-tauri embeds when it compiles.
+      - run: npm run build
+      - run: node tools/cargo-test.mjs --locked
       - run: cargo clippy --workspace --all-targets --locked
 
   workflows:

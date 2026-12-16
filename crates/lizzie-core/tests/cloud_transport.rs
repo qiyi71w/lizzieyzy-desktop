@@ -832,6 +832,12 @@ fn invalid_or_unreachable_manual_proxy_never_falls_through_to_the_destination() 
         let unavailable = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
         unavailable.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
         let port = unavailable.local_addr().unwrap().as_socket().unwrap().port();
+        // macOS answers a connection to a port bound without listening with nothing rather than
+        // a reset, so the connection waits out its timeout: there the port is let go and
+        // connecting to it is refused.
+        if cfg!(target_os = "macos") {
+            drop(unavailable);
+        }
         for settings in [manual_proxy(0), manual_proxy(port), NetworkSettings {
             proxy_mode: ProxyMode::Manual, proxy_host: "private-user:private-password@127.0.0.1/private-proxy".into(), proxy_port: 80,
         }] {

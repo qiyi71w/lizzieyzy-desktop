@@ -179,6 +179,11 @@ fn serve(stream: TcpStream, state: &Mutex<State>) {
         }
         let _ = ws.close(None);
         let _ = ws.flush();
+        // The client's Close ends the handshake, as with the live service. Dropping the socket
+        // with the client's data unread would reset the connection, and on Windows a reset
+        // discards what the client has not read yet: the answer above.
+        let _ = ws.get_mut().set_read_timeout(Some(Duration::from_secs(5)));
+        while ws.read().is_ok() {}
         return;
     }
     ws.get_mut().set_read_timeout(Some(Duration::from_millis(5))).unwrap();

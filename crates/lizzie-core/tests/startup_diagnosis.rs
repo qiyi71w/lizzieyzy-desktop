@@ -773,7 +773,8 @@ fn the_runtime_counts_from_the_windows_system_folder_as_the_loader_finds_it_ther
     assert_eq!(world.launched(), vec![katago.display().to_string()]);
 }
 
-/// On Windows the profile may spell the executable in another case; a link to it stands in here.
+/// On Windows the profile may spell the executable in another case; a link to it stands in here
+/// where letter case makes another file name (on macOS the other spelling names the file itself).
 #[cfg(unix)]
 #[test]
 fn a_packaged_engine_named_by_another_spelling_of_its_path_is_still_checked() {
@@ -782,7 +783,9 @@ fn a_packaged_engine_named_by_another_spelling_of_its_path_is_still_checked() {
     let mut wb = workbench(dir.path(), &world);
     let katago = package(dir.path(), "windows-nvidia");
     let alias = katago.with_file_name("KATAGO");
-    std::os::unix::fs::symlink(&katago, &alias).unwrap();
+    if !alias.exists() {
+        std::os::unix::fs::symlink(&katago, &alias).unwrap();
+    }
     wb.set_host_system(windows(&[]));
     start(&mut wb, &alias);
     assert_eq!(failure(&mut wb).diagnosis, runtime_missing(&ALL_CUDA));
