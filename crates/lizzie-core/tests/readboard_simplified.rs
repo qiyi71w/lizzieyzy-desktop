@@ -51,13 +51,18 @@ impl HelperHost for Host {
 
 const JAR: &str = "readboard-1.6.2-shaded.jar";
 
+/// The packaged runtime's launcher in tool directory `tool` (`java.exe` on Windows).
+fn launcher(tool: &Path) -> PathBuf {
+    tool.join("runtime").join("bin").join(if cfg!(windows) { "java.exe" } else { "java" })
+}
+
 /// A `readboard_java/` next to the program: the runtime's launcher, the jar and the help
 /// documents (`runtime` and `jar` choose which of the first two exist).
 fn install(base: &Path, runtime: bool, jar: bool) -> PathBuf {
     let dir = base.join("readboard_java");
-    std::fs::create_dir_all(dir.join("runtime/bin")).unwrap();
+    std::fs::create_dir_all(dir.join("runtime").join("bin")).unwrap();
     if runtime {
-        std::fs::write(dir.join("runtime/bin/java"), b"#!/bin/sh\n").unwrap();
+        std::fs::write(launcher(&dir), b"#!/bin/sh\n").unwrap();
     }
     if jar {
         std::fs::write(dir.join(JAR), b"PK").unwrap();
@@ -197,7 +202,7 @@ fn the_packaged_runtime_runs_the_jar_with_javas_arguments_in_the_user_data_direc
     let launches = r.launches();
     assert_eq!(launches.len(), 1);
     let launch = &launches[0];
-    assert_eq!(launch.program, r.tool.join("runtime/bin/java"));
+    assert_eq!(launch.program, launcher(&r.tool));
     let mut expected = jvm_and_jar(&r.tool);
     expected.extend(["en", "true", "24", "15", "15"].map(String::from));
     assert_eq!(launch.args, expected);
@@ -313,7 +318,8 @@ fn a_tool_that_fails_to_start_is_reported_by_name_and_logged() {
     r.open();
     assert_eq!(r.notices(), [ReadBoardNotice::SimplifiedLoadFailed { detail: "Permission denied".into() }]);
     let warnings = r.warnings();
-    assert!(warnings.iter().any(|w| w.contains("runtime/bin/java") && w.contains("Permission denied")), "{warnings:?}");
+    let program = launcher(&r.tool).display().to_string();
+    assert!(warnings.iter().any(|w| w.contains(&program) && w.contains("Permission denied")), "{warnings:?}");
     let view = r.wb.view(false).readboard;
     assert!(!view.running);
     // The next attempt starts it.

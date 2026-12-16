@@ -98,6 +98,12 @@ pub fn closed_port_url(path: &str) -> String {
     format!("https://127.0.0.1:{port}{path}")
 }
 
+/// How long a connection to a port on this computer where nothing listens (such as
+/// [`closed_port_url`]) can take to be refused: Windows tries a refused connection twice more
+/// before it reports it, about 2 s; elsewhere the refusal comes at once. A client that gives an
+/// address up sooner sees no answer rather than a refusal.
+pub const REFUSAL: Duration = Duration::from_secs(if cfg!(windows) { 3 } else { 0 });
+
 fn server_config() -> rustls::ServerConfig {
     let certificate = CertificateDer::from(include_bytes!("test_https/server.der").to_vec());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(include_bytes!("test_https/server.key.der").to_vec()));

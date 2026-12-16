@@ -287,8 +287,12 @@ fn benchmark_settings_still_apply_after_the_resources_directory_moves() {
     use lizzie_core::engine::benchmark::Target;
     use lizzie_core::engine::tuning::{self, ThreadPolicy, ThreadSource};
     let d = tempfile::tempdir().unwrap();
-    let (old, new) = (d.path().join("old").join("resources"), d.path().join("new").join("resources"));
-    let outside = d.path().join("outside");
+    // The benchmark records the files it measured by their canonical paths; the resources
+    // directory is named the same way here, as the program names its own (a temporary folder
+    // may be named through a link, `/var` on macOS, or by a short name, `RUNNER~1` on Windows).
+    let base = PathBuf::from(tuning::display_path(&d.path().canonicalize().unwrap().to_string_lossy()));
+    let (old, new) = (base.join("old").join("resources"), base.join("new").join("resources"));
+    let outside = base.join("outside");
     let exe_name = if cfg!(windows) { "katago.exe" } else { "katago" };
     let entry = |root: &Path| {
         let [exe, model, cfg] = [["engines", exe_name], ["weights", "w.bin.gz"], ["configs", "gtp.cfg"]].map(|[dir, name]| {
@@ -311,7 +315,7 @@ fn benchmark_settings_still_apply_after_the_resources_directory_moves() {
     };
     let mut config = Config::default();
     config.engine.engines = vec![entry(&old), entry(&outside)];
-    let f = d.path().join("config.json");
+    let f = base.join("config.json");
     settings::save_config(&f, &config, &old).unwrap();
     let applied = |entry: &EngineProfile| {
         let mut spec = Target::capture(&entry.command, &[]).expect("capture").launch;
@@ -319,7 +323,12 @@ fn benchmark_settings_still_apply_after_the_resources_directory_moves() {
         let overrides = tuning::overrides(&spec.args);
         ["nnmaxbatchsize", "numnnserverthreadspermodel"].map(|key| overrides.get(key).cloned())
     };
-    let want = [Some("16".to_string()), Some("2".to_string())];
+    // Apple Silicon leaves these to its hardware profile (`apply_apple_launch_policy`).
+    let want = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        [None, None]
+    } else {
+        [Some("16".to_string()), Some("2".to_string())]
+    };
     let in_place = settings::load_config(&f, &old).config;
     assert_eq!(applied(&in_place.engine.engines[0]), want, "in place");
 

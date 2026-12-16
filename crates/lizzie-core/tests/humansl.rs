@@ -744,10 +744,13 @@ fn the_search_budget_follows_the_level_alone() {
     ] {
         for pace in [Pace::Natural, Pace::Fast, Pace::Slow] {
             let mut f = fixture(true);
+            // Taken before the search is asked for, so the tick below falls within the budget
+            // however long the machine takes to get there.
+            let asked = Instant::now();
             let id = start(&mut f, self::level(level, pace), false);
             ready(&mut f, id);
             assert_budget(&f.world.query(id), f64::from(seconds));
-            f.wb.engine_tick(Instant::now() + Duration::from_secs_f64(f64::from(seconds) - 0.5));
+            f.wb.engine_tick(asked + Duration::from_secs_f64(f64::from(seconds) - 0.5));
             assert!(!f.world.dead(id), "{level:?} {pace:?}: within its budget");
             f.wb.engine_tick(Instant::now() + Duration::from_secs_f64(f64::from(seconds) + 0.5));
             assert!(
@@ -2671,6 +2674,11 @@ fn an_engine_set_up_for_play_only_gets_its_analysis_config_unless_it_cannot_be_m
 #[test]
 fn a_users_own_command_is_not_checked_for_missing_parts() {
     for wsl in [false, true] {
+        // A Windows engine run from WSL exists only where this program runs on Linux: on Windows
+        // `E:\…` is this computer's own path, whose `analysis.cfg` is made beside its config.
+        if wsl && cfg!(windows) {
+            continue;
+        }
         let mut f = fixture(true);
         let command = if wsl {
             "/mnt/e/engines/kata/katago.exe gtp -model E:\\engines\\kata\\weights.bin.gz -config E:\\engines\\kata\\gtp.cfg".into()

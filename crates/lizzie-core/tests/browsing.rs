@@ -223,7 +223,7 @@ fn a_missing_file_is_reported_with_its_path_and_stays_in_the_recent_list() {
 
     // A relative path (a command line argument) is shown in full, from the working directory.
     let relative = "no such folder/game.sgf";
-    let full = std::env::current_dir().unwrap().join(relative).to_string_lossy().into_owned();
+    let full = std::env::current_dir().unwrap().join("no such folder").join("game.sgf").to_string_lossy().into_owned();
     assert_eq!(failure(&mut wb, relative), (FILE_NOT_FOUND.to_string(), full));
     assert_eq!(wb.config().recent_files, vec![gone]);
 

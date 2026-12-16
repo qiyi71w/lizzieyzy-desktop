@@ -1192,13 +1192,15 @@ impl Workbench {
     /// The file the weight path `path` of `command` names when the engine starts: a relative path is
     /// opened from the working directory [`prepare_launch`](crate::engine::gtp::prepare_launch) gives
     /// the command (the candidate root its relative files are under, or the absolute program's
-    /// folder); with none, or for an absolute path, it is as written.
+    /// folder), written with this system's separators (on Windows a `/` in the command is one
+    /// too), as the folder's own listing names the file; with none, or for an absolute path, it is
+    /// as written.
     fn launch_path(&self, command: &str, path: String) -> String {
         if Path::new(&path).is_absolute() {
             return path;
         }
         match crate::engine::gtp::prepare_launch(command, self.engines.roots()).and_then(|l| l.working_dir) {
-            Some(dir) => dir.join(&path).to_string_lossy().into_owned(),
+            Some(dir) => dir.join(Path::new(&path).iter().collect::<PathBuf>()).to_string_lossy().into_owned(),
             None => path,
         }
     }
