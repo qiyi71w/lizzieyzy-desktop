@@ -6,6 +6,7 @@
 import { execFile } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
+import type { WindowInfo } from "./channel.ts";
 import type { Target, UiReport } from "./report.ts";
 
 const run = promisify(execFile);
@@ -31,6 +32,12 @@ export interface Input {
   type(key: string, text: string): Promise<void>;
   /** Answers the native file chooser the last input opened with `path`. */
   chooseFile(path: string): Promise<void>;
+  /** Clicks a point of another application window's client area (that window's own report
+   *  coordinates): the window the channel's window list places at `window.position` with
+   *  `window.size`. */
+  clickInWindow(window: WindowInfo, point: Point): Promise<void>;
+  /** Types `text` into the control that has the keyboard focus. */
+  text(text: string): Promise<void>;
 }
 
 export interface XWindow {
@@ -132,6 +139,23 @@ export class XdotoolInput implements Input {
   async type(key: string, text: string): Promise<void> {
     await this.click(key);
     await this.key("ctrl+a");
+    await this.#x.xdotool("type", "--delay", "12", "--", text);
+    await sleep(LAND_MS);
+  }
+
+  async clickInWindow(window: WindowInfo, point: Point): Promise<void> {
+    const [x, y] = window.position ?? [NaN, NaN];
+    const [w, h] = window.size ?? [NaN, NaN];
+    const shown = await this.#wait(
+      `window ${window.label} on the screen`,
+      async () => (await this.#x.windowsOf(this.#pid)).find((c) => Math.abs(c.x - x) <= 1 && Math.abs(c.y - y) <= 1 && c.w === w && c.h === h),
+      10_000,
+    );
+    await this.#x.xdotool("mousemove", String(Math.round(shown.x + point.x)), String(Math.round(shown.y + point.y)), "click", "1");
+    await sleep(LAND_MS);
+  }
+
+  async text(text: string): Promise<void> {
     await this.#x.xdotool("type", "--delay", "12", "--", text);
     await sleep(LAND_MS);
   }

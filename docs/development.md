@@ -154,7 +154,9 @@ password** (显示密码) shows a password as text. In acceptance builds every `
 carries `pageErrors`: how many uncaught exceptions and unhandled promise rejections the reporting
 page had (`uncaught`) and how many of its command calls the core refused (`rejectedInvokes`, an
 unknown command, arguments of the wrong shape or an error result) since it loaded, with the last
-few of them (`recent`). A script injected only into acceptance builds counts them
+few of them (`recent`), and `dialogChoices`: the labelled choices of the open dialogs (each radio
+or check box label's text, state and client box), which have no automation key of their own. A
+script injected only into acceptance builds adds both
 (`src-tauri/src/acceptance_page.js`); the frontend bundle is the same in both builds. With the
 feature, `LIZZIEYZY_TAURI_RESOURCE_BASE=<url>` makes engine resource downloads fetch
 `<url>/<file name>` instead of the trusted source (digests and
