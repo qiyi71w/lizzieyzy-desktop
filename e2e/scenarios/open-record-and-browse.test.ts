@@ -2,13 +2,13 @@
 // move count; browsing with the arrow keys, End, Home and a click on the win-rate graph moves the
 // core's current move, and the page shows the same move.
 
+import { GAME_61_MOVES } from "../fixtures/records.ts";
 import { scenario } from "../harness/scenario.ts";
 import type { Observation } from "../harness/session.ts";
 
-/** A 61-move record of the core tests, with stored analysis so the graph has a point per move. */
-const RECORD = "crates/lizzie-core/tests/fixtures/strength/seed12-kata-61.sgf";
-const FILE = "seed12-kata-61.sgf";
-const MOVES = 61;
+const RECORD = GAME_61_MOVES.path;
+const FILE = GAME_61_MOVES.file;
+const MOVES = GAME_61_MOVES.moves;
 
 /** The page shows the core's current move: it applied the core's node, and its board marks the
  *  same last move (no mark at the root). */

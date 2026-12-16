@@ -8,14 +8,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Point, WorkbenchView } from "../../ui/src/contract/generated.ts";
+import { GAME_61_MOVES } from "../fixtures/records.ts";
 import { boardClientPoint, isFree, sgfPoint } from "../harness/board.ts";
 import { scenario } from "../harness/scenario.ts";
 import type { Session } from "../harness/session.ts";
 
-/** A 61-move record of the core tests. */
-const RECORD = "crates/lizzie-core/tests/fixtures/strength/seed12-kata-61.sgf";
-const FILE = "seed12-kata-61.sgf";
-const MOVES = 61;
+const RECORD = GAME_61_MOVES.path;
+const FILE = GAME_61_MOVES.file;
+const MOVES = GAME_61_MOVES.moves;
 const SAVED = "edited.sgf";
 /** Points to play, the first free ones taken. */
 const POINTS: Point[] = [

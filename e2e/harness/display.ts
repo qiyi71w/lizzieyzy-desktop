@@ -57,10 +57,11 @@ export interface Display {
   release(): void;
 }
 
-async function startXvfb(dir: string, n: number, deadline: number): Promise<ChildProcess | null> {
+async function startXvfb(dir: string, n: number, deadline: number, env: NodeJS.ProcessEnv): Promise<ChildProcess | null> {
   // Only the abstract socket: WSLg mounts /tmp/.X11-unix read-only.
   const xvfb = spawn("Xvfb", [`:${n}`, "-screen", "0", SCREEN, "-nolisten", "tcp", "-nolisten", "unix", "-dpi", "96"], {
     detached: true,
+    env,
     stdio: ["ignore", "ignore", openSync(join(dir, `xvfb-${n}.log`), "w")],
   });
   const until = Math.min(Date.now() + 10_000, deadline);
@@ -72,9 +73,10 @@ async function startXvfb(dir: string, n: number, deadline: number): Promise<Chil
   return null;
 }
 
-/** Claims a free display, starts Xvfb and openbox on it, by `deadline` at the latest. Any
- *  failure is BLOCKED. */
-export async function startDisplay(dir: string, deadline: number): Promise<Display> {
+/** Claims a free display, starts Xvfb and openbox on it, by `deadline` at the latest, in the
+ *  scenario's environment `env` (its HOME and XDG directories, no session bus). Any failure is
+ *  BLOCKED. */
+export async function startDisplay(dir: string, deadline: number, env: NodeJS.ProcessEnv): Promise<Display> {
   for (let n = DISPLAYS.first; n <= DISPLAYS.last; n++) {
     if (Date.now() >= deadline) throw new Blocked("no display started within the scenario's time limit");
     if (busy(n)) continue;
@@ -85,7 +87,7 @@ export async function startDisplay(dir: string, deadline: number): Promise<Displ
       held.close();
       continue;
     }
-    const xvfb = await startXvfb(dir, n, deadline);
+    const xvfb = await startXvfb(dir, n, deadline, env);
     if (!xvfb) {
       // Another server took the number first (`Server is already active`): try the next one.
       held.close();
@@ -102,7 +104,7 @@ export async function startDisplay(dir: string, deadline: number): Promise<Displ
     );
     const wm = spawn("openbox", ["--sm-disable", "--config-file", rc], {
       detached: true,
-      env: { ...process.env, DISPLAY: `:${n}` },
+      env: { ...env, DISPLAY: `:${n}` },
       stdio: ["ignore", "ignore", openSync(join(dir, "openbox.log"), "w")],
     });
     // openbox takes the root window's SubstructureRedirect once it manages the screen.
@@ -111,7 +113,7 @@ export async function startDisplay(dir: string, deadline: number): Promise<Displ
     while (!managing && wm.exitCode === null && Date.now() < until) {
       await sleep(100);
       managing = spawnSync("xprop", ["-root", "_NET_SUPPORTING_WM_CHECK"], {
-        env: { ...process.env, DISPLAY: `:${n}` },
+        env: { ...env, DISPLAY: `:${n}` },
         encoding: "utf8",
         timeout: Math.max(1, Math.min(1000, until - Date.now())),
       }).stdout?.includes("window id") ?? false;

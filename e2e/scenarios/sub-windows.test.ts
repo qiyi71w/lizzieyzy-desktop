@@ -3,7 +3,7 @@
 // Gtp控制台 opens the GTP console; a command typed into it and sent with Return is answered in the
 // console, and the engine's log has the command. Structure only: no analysis value is asserted.
 
-import { clickBoard } from "../harness/board.ts";
+import { clickBoard, pageShowsCurrent } from "../harness/board.ts";
 import { clickInWindow } from "../harness/controls.ts";
 import { engineReady, gtpCommands } from "../harness/engine.ts";
 import { scenario } from "../harness/scenario.ts";
@@ -19,7 +19,7 @@ scenario("hawkeye and GTP console windows show the engine's data", { engine: tru
   await engineReady(s, ENGINE_ID);
   // One move, so that the hawkeye has a move to list once its position is analysed.
   await clickBoard(s, { x: 3, y: 3 });
-  await s.waitFor("the move played", (o) => o.view.position.move_number === 1);
+  await s.waitFor("the move played, the page on it", (o) => o.view.position.move_number === 1 && pageShowsCurrent(o));
 
   await s.input.click("Menu.analyze");
   await s.input.click("Menu.hawkEye");

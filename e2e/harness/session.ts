@@ -141,12 +141,7 @@ export class Session {
     const runtime = join(this.dir, "runtime");
     mkdirSync(runtime, { mode: 0o700 });
 
-    this.#displayStart = startDisplay(this.dir, this.deadline);
-    this.#display = await this.#displayStart;
-    this.#x = new XDisplay(this.#display.name);
-    await this.#x.prime();
-
-    this.#port = await freePort();
+    // The scenario's own environment, for the display's processes and the application alike.
     const env: NodeJS.ProcessEnv = {};
     for (const [k, v] of Object.entries(process.env)) {
       if (!/^(E2E_|LIZZIEYZY_|WAYLAND_|DBUS_|XDG_|LC_|LANGUAGE$|PULSE_SERVER$|DISPLAY$)/.test(k)) env[k] = v;
@@ -158,13 +153,20 @@ export class Session {
       XDG_CACHE_HOME: join(this.home, ".cache"),
       XDG_STATE_HOME: join(this.home, ".local", "state"),
       XDG_RUNTIME_DIR: runtime,
-      DISPLAY: this.#display.name,
       GDK_BACKEND: "x11",
       LANG: "C.UTF-8",
       NO_AT_BRIDGE: "1",
       WEBKIT_DISABLE_COMPOSITING_MODE: "1",
-      LIZZIEYZY_TAURI_ACCEPTANCE_PORT: String(this.#port),
     });
+
+    this.#displayStart = startDisplay(this.dir, this.deadline, env);
+    this.#display = await this.#displayStart;
+    this.#x = new XDisplay(this.#display.name);
+    await this.#x.prime();
+
+    this.#port = await freePort();
+    env.DISPLAY = this.#display.name;
+    env.LIZZIEYZY_TAURI_ACCEPTANCE_PORT = String(this.#port);
     this.#env = env;
     await this.#start();
   }
@@ -398,7 +400,10 @@ export class Session {
     try {
       if (failed) await this.#keepEvidence(evidenceUntil);
     } catch (e) {
-      writeFileSync(join(this.dir, "evidence-error.txt"), `${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
+      // Writing the note can fail for the same reason (a full disk); cleanup still goes on.
+      try {
+        writeFileSync(join(this.dir, "evidence-error.txt"), `${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
+      } catch {}
     }
     this.#channel?.close();
     // A display still starting finishes by the scenario's deadline; it is stopped like the others.

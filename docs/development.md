@@ -48,7 +48,8 @@ debug builds' developer-tools shortcut work in the child windows. The applicatio
 call them. They must still be registered: `src-tauri/src/lib.rs` keeps one command list for
 every build (the acceptance build adds only `acceptance_ui_report`), and every command a page
 invokes by a literal name must be in it. `npm test` enforces this
-(`ui/tests/registeredCommands.test.ts`) and names each page command the list lacks. A child page
+(`ui/tests/registeredCommands.test.ts`): it names each page command the list lacks and any other
+command only one build registers. A child page
 that starts calling another `@tauri-apps/api` function (a window method, a menu, `listen`) needs
 that command added to its capability, or the call is refused.
 
@@ -287,8 +288,8 @@ required in the branch protection settings.
 ### Adding a scenario
 
 - One scenario per test file in `e2e/scenarios/`, named after the behaviour; at most 20 in all.
-  Record fixtures come from the repository, preferably the records the core tests already use,
-  copied into the scenario's folder (`fixture()`).
+  Record fixtures are listed in `e2e/fixtures/records.ts`, preferably the records the core tests
+  already use; a scenario copies one into its folder (`fixture()`).
 - Tested steps use only the input interface (`e2e/harness/input.ts`): clicking a control by its
   key in the page report, a point the page report gives, dragging between two such points, keys,
   typed text and the native file chooser. Scenario code never calls xdotool. The acceptance

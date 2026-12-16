@@ -34,9 +34,15 @@ scenario("a game against the engine answers the user's move", { engine: true }, 
   });
 
   await clickBoard(s, MOVE);
-  await s.waitFor("the user's move on the board", (o) => {
+  await s.waitFor("the user's move on the board, the page on it", (o) => {
     const last = o.view.position.last_action;
-    return o.view.position.move_number >= 1 && last?.color === "Black" && last.point?.x === MOVE.x && last.point.y === MOVE.y;
+    return (
+      o.view.position.move_number >= 1 &&
+      last?.color === "Black" &&
+      last.point?.x === MOVE.x &&
+      last.point.y === MOVE.y &&
+      pageShowsCurrent(o)
+    );
   });
   await s.waitFor("the engine's reply on the board, the user to play again, the page on the core's move", (o) => {
     const last = o.view.position.last_action;

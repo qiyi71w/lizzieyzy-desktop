@@ -12,19 +12,28 @@ const analyseLabel = (o: Observation) => o.ui.targets.find((t) => t.key === "ana
 scenario("engine starts and analysis switches off and on", { engine: true }, async (s) => {
   // Start-up loads the default entry, selected by its id.
   const on = await s.waitFor(
-    `engine entry ${ENGINE_ID} ready and analysing, its candidates shown`,
+    `engine entry ${ENGINE_ID} ready and analysing, its candidates shown, the analyse control shown`,
     (o) => {
       const fg = o.view.engine.foreground;
-      return fg?.ready && o.view.settings.engine.engines[fg.index]?.id === ENGINE_ID && o.view.engine.analysing && o.ui.candidateCount > 0 && o;
+      return (
+        fg?.ready &&
+        o.view.settings.engine.engines[fg.index]?.id === ENGINE_ID &&
+        o.view.engine.analysing &&
+        o.ui.candidateCount > 0 &&
+        analyseLabel(o) !== undefined &&
+        o
+      );
     },
     60_000,
   );
   const labelOn = analyseLabel(on);
 
   await s.input.key("space");
+  // The analyse control stays on the page and shows its other state.
   const off = await s.waitFor("analysis switched off in the core and on the analyse control", (o) => {
     const e = o.view.engine;
-    return e.paused && !e.analysing && e.status === "Paused" && analyseLabel(o) !== labelOn && o;
+    const label = analyseLabel(o);
+    return e.paused && !e.analysing && e.status === "Paused" && label !== undefined && label !== labelOn && o;
   });
   // Off: the analysis stops growing. A result already on its way may still land, so it has to
   // stay put for a while.

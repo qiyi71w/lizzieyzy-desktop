@@ -41,23 +41,29 @@ function commandNames(list: string): string[] {
     .map((path) => path.split("::").pop()!.trim());
 }
 
-/** Every command name the shell registers in some build: the `tauri::generate_handler!` lists, and
- *  the commands each invocation of a macro wrapping such a list adds to it. */
-function registeredCommands(): Set<string> {
+/** The one command only the acceptance build registers, appended to the one list for its page
+ *  report. */
+const ACCEPTANCE_ONLY = "acceptance_ui_report";
+
+/** The commands the shell registers: `shared`, the `tauri::generate_handler!` lists every build
+ *  registers, and `extras`, the commands invocations of a macro wrapping such a list add to it
+ *  (registered only by the build that makes that invocation). */
+function registeredCommands(): { shared: Set<string>; extras: Set<string> } {
   const code = readFileSync(join(ROOT, SHELL), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  const names = new Set<string>();
+  const shared = new Set<string>();
+  const extras = new Set<string>();
   const bodies = (pattern: RegExp) =>
     [...code.matchAll(pattern)].map((match) => {
       const open = match.index + match[0].length - 1;
       return code.slice(open + 1, closing(code, open) - 1);
     });
-  for (const list of bodies(/\bgenerate_handler!\s*[([{]/g)) for (const name of commandNames(list)) names.add(name);
+  for (const list of bodies(/\bgenerate_handler!\s*[([{]/g)) for (const name of commandNames(list)) shared.add(name);
   for (const match of code.matchAll(/\bmacro_rules!\s*(\w+)\s*\{/g)) {
     const open = match.index + match[0].length - 1;
     if (!/\bgenerate_handler!/.test(code.slice(open, closing(code, open)))) continue;
-    for (const extra of bodies(new RegExp(`\\b${match[1]}!\\s*[([{]`, "g"))) for (const name of commandNames(extra)) names.add(name);
+    for (const extra of bodies(new RegExp(`\\b${match[1]}!\\s*[([{]`, "g"))) for (const name of commandNames(extra)) extras.add(name);
   }
-  return names;
+  return { shared, extras };
 }
 
 /** The `invoke` calls of one script that name their command with a string literal. */
@@ -113,16 +119,27 @@ function pageInvokes(): Call[] {
   return calls;
 }
 
-test("every command a page invokes by a literal name is registered by the shell", () => {
-  const registered = registeredCommands();
+test("only the page report command is registered by the acceptance build alone", () => {
+  const { extras } = registeredCommands();
+  const unexpected = [...extras].filter((name) => name !== ACCEPTANCE_ONLY);
+  assert.deepEqual(
+    unexpected,
+    [],
+    `Commands ${SHELL} registers only in some builds: ${unexpected.join(", ")}\n` +
+      `Move them into the one command list so every build registers them.\n`,
+  );
+});
+
+test("every command a page invokes by a literal name is registered by every build", () => {
+  const { shared } = registeredCommands();
   const calls = pageInvokes();
   assert.ok(calls.length > 0, `found no literal invoke call in the pages: this check no longer reads how they import invoke from ${TAURI_CORE}`);
-  const unregistered = calls.filter((call) => !registered.has(call.name));
+  const unregistered = calls.filter((call) => !shared.has(call.name) && call.name !== ACCEPTANCE_ONLY);
   if (unregistered.length) {
     assert.fail(
-      `Commands the pages invoke that ${SHELL} does not register: ${unregistered.length}\n\n` +
+      `Commands the pages invoke that ${SHELL} does not register in every build: ${unregistered.length}\n\n` +
         unregistered.map((call) => `  ${call.place}  ${call.name}`).join("\n") +
-        `\n\nFix the name, or add the command to the command list in ${SHELL}.\n`,
+        `\n\nFix the name, or add the command to the one command list in ${SHELL}.\n`,
     );
   }
 });
