@@ -2913,7 +2913,12 @@ fn start(
         }
     }
     // 启动Lizzie时预加载引擎 after start-up (Lizzie.java:1075-1077).
-    shared.workbench.lock().unwrap().preload_analysis_engine();
+    {
+        let mut wb = shared.workbench.lock().unwrap();
+        if wb.config().engine.startup != lizzie_core::engine::profile::EngineStartup::Empty {
+            wb.preload_analysis_engine();
+        }
+    }
     // 启动时自动检查更新 once the program is ready (`WindowsUpdateController.applicationReady`).
     update::application_ready(app, &shared);
 
@@ -3131,8 +3136,7 @@ pub fn run() {
                 // their processes, so none is left behind.
                 let shared = shared.inner().clone();
                 shared.workbench.lock().unwrap().shutdown_strength();
-                // The next start's 默认引擎 is of the category the open record needs now.
-                shared.workbench.lock().unwrap().remember_exit_category();
+                shared.workbench.lock().unwrap().flush_engine_settings();
                 // Only this run's own helper is asked to quit and stopped; the target window is
                 // left as it is.
                 shared.workbench.lock().unwrap().readboard_shutdown();

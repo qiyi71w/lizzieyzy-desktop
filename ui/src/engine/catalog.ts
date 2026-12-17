@@ -148,6 +148,7 @@ function setText(el: HTMLElement, text: string): void {
  *  `extra` as neutral tags), replacing them only when they change, as `setText` writes. */
 function showTags(at: HTMLElement, entry: EngineProfile, remote: boolean, extra: string[] = []): void {
   const want: [on: boolean, text: string, tone: string][] = [
+    [entry.startupDefault, product("startupDefault"), "default"],
     [entry.isDefault, t("MoreEngines.column7"), "default"], [entry.preload, t("MoreEngines.column3"), ""], [remote, product("engineRemote"), ""],
     ...extra.map((text): [boolean, string, string] => [true, text, ""]),
   ];
@@ -625,6 +626,8 @@ export function engineListCard(): SetupCard {
   const preload = switchRow(fields, t("MoreEngines.column3"), product("enginePreloadSub"), false);
   const defaultEngine = switchRow(fields, t("MoreEngines.lblrdoDefault"), product("engineDefaultSub", categoryName("Go")), false);
   const defaultSub = defaultEngine.row.querySelector<HTMLElement>(".ds-row-sub")!;
+  const startupDefault = switchRow(fields, product("startupDefault"), product("startupDefaultHint"), false);
+  startupDefault.input.dataset.key = "engine.startupDefault";
   const kataEstimate = switchRow(fields, product("engineKataEstimate"), product("engineKataEstimateSub"), false);
   preload.input.dataset.key = "engine.preload"; defaultEngine.input.dataset.key = "engine.default";
   kataEstimate.input.dataset.key = "engine.kataEstimateOnSwitch";
@@ -675,7 +678,7 @@ export function engineListCard(): SetupCard {
    *  (resource ownership, thread policy, GTP configuration) stay. */
   const read = (): EngineProfile | null => selected < 0 ? null : ({
     ...engines[selected], name: name.value, command: command.value, initialCommand: initial.value,
-    preload: preload.input.checked, isDefault: defaultEngine.input.checked, kataEstimateOnSwitch: kataEstimate.input.checked,
+    preload: preload.input.checked, isDefault: defaultEngine.input.checked, startupDefault: startupDefault.input.checked, kataEstimateOnSwitch: kataEstimate.input.checked,
     width: Number(width.value), height: Number(height.value), komi: followsRules() ? "followRules" : { fixed: Number(komi.value) },
     ssh: remoteEngine.checked ? remote.read() : undefined, category: draftCategory(),
   });
@@ -686,12 +689,13 @@ export function engineListCard(): SetupCard {
   // that the draft and another part of the program (another page of this window, another window)
   // both changed keeps the draft's value; its row says 已在别处修改 and the footer (and the question
   // on closing the window) names it until it is saved, dropped or set back to the saved value.
-  type Field = "name" | "category" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "kataEstimateOnSwitch" | "ssh";
+  type Field = "name" | "category" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "startupDefault" | "kataEstimateOnSwitch" | "ssh";
   const FIELDS: [Field, HTMLElement, string][] = [
     ["name", nameRow, caption(t("MoreEngines.lblName"))], ["category", categoryRow, product("gameType")], ["command", commandRow, caption(t("MoreEngines.lblCommand"))],
     ["initialCommand", initialRow, caption(t("MoreEngines.lblInitialCommand"))],
     ["width", boardRow, product("engineBoardSize")], ["height", boardRow, product("engineBoardSize")], ["komi", komiRow, product("engineNewGameKomi")],
     ["preload", preload.row, t("MoreEngines.column3")], ["isDefault", defaultEngine.row, t("MoreEngines.lblrdoDefault")],
+    ["startupDefault", startupDefault.row, product("startupDefault")],
     ["kataEstimateOnSwitch", kataEstimate.row, product("engineKataEstimate")], ["ssh", remoteRow.row, product("engineSsh")],
   ];
   const elsewhere = new Set<Field>();
@@ -724,6 +728,7 @@ export function engineListCard(): SetupCard {
       }
       case "preload": preload.input.checked = entry?.preload ?? false; break;
       case "isDefault": defaultEngine.input.checked = entry?.isDefault ?? false; break;
+      case "startupDefault": startupDefault.input.checked = entry?.startupDefault ?? false; break;
       case "kataEstimateOnSwitch": kataEstimate.input.checked = entry?.kataEstimateOnSwitch ?? false; break;
       case "ssh": remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh); break;
     }
@@ -885,7 +890,7 @@ export function engineListCard(): SetupCard {
   /** Fills the fields from the selected entry (or empties and disables them), discarding the draft. */
   const load = () => {
     const entry = engines[selected];
-    for (const control of [name, ...categoryChoice.inputs, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, kataEstimate.input, remoteEngine]) control.disabled = !entry;
+    for (const control of [name, ...categoryChoice.inputs, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, startupDefault.input, kataEstimate.input, remoteEngine]) control.disabled = !entry;
     for (const control of [copy, remove]) control.disabled = !entry;
     for (const [field] of FIELDS) fill(field, entry);
     elsewhere.clear();
@@ -984,7 +989,11 @@ export function engineListCard(): SetupCard {
     if (!draft || ![width, height, komi].every((el) => el.reportValidity())) return false;
     // One default per category: the draft's takes over from the one of the category it is saved in.
     const kind = entryCategory(draft.category);
-    const next = engines.map((entry, index) => index === selected ? draft : { ...entry, isDefault: draft.isDefault && entryCategory(entry.category) === kind ? false : entry.isDefault });
+    const next = engines.map((entry, index) => index === selected ? draft : {
+      ...entry,
+      isDefault: draft.isDefault && entryCategory(entry.category) === kind ? false : entry.isDefault,
+      startupDefault: !draft.startupDefault && entry.startupDefault,
+    });
     // A typed password is staged first, as an engine this save starts looks it up when
     // connecting; a refused or failed save puts the previous one back.
     const settle = draft.ssh ? await remote.stagePassword() : null;
@@ -1041,7 +1050,7 @@ export function engineListCard(): SetupCard {
   const addEngine = async () => {
     if (!(await settled())) return;
     await edit((list) => {
-      list.unshift({ id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", preload: false, isDefault: list.length === 0, kataEstimateOnSwitch: false, width: 19, height: 19, komi: "followRules" });
+      list.unshift({ id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", startupDefault: false, preload: false, isDefault: list.length === 0, kataEstimateOnSwitch: false, width: 19, height: 19, komi: "followRules" });
       return 0;
     });
   };
@@ -1084,7 +1093,7 @@ export function engineListCard(): SetupCard {
     if (selected < 0 || !(await settled()) || engines.length !== count) return;
     const at = selected;
     const copied = await edit((list) => {
-      list.splice(at + 1, 0, { ...structuredClone(list[at]), id: "", name: product("engineCopyName", list[at].name), isDefault: false });
+      list.splice(at + 1, 0, { ...structuredClone(list[at]), id: "", name: product("engineCopyName", list[at].name), startupDefault: false, isDefault: false });
       return at + 1;
     });
     if (copied) { name.focus(); name.select(); }
@@ -1157,7 +1166,7 @@ export function engineListCard(): SetupCard {
       startup,
       rows: engines.map((entry) => ({
         id: entry.id, name: entry.name, command: entry.command, initialCommand: entry.initialCommand, preload: entry.preload,
-        width: entry.width, height: entry.height, komi: entry.komi, isDefault: entry.isDefault, kataEstimateOnSwitch: entry.kataEstimateOnSwitch, ssh: entry.ssh ?? null,
+        width: entry.width, height: entry.height, komi: entry.komi, startupDefault: entry.startupDefault, isDefault: entry.isDefault, kataEstimateOnSwitch: entry.kataEstimateOnSwitch, ssh: entry.ssh ?? null,
         category: entry.category ?? null,
       })),
       draft: { name: name.value, command: command.value, category: draftCategory() ?? null },

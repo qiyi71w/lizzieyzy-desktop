@@ -1,6 +1,6 @@
 //! 引擎类别 through the public `Workbench` with controlled processes: each category has its own
-//! 默认引擎; start-up with 默认引擎 loads the default engine of the category the record needed at
-//! the last exit; a record of another category than the foreground engine pauses that engine's
+//! 默认引擎, independent of the global startup choice. A record of another category than
+//! the foreground engine pauses that engine's
 //! analysis without being changed (in 双引擎模式 only the engine that does not match stops), and an
 //! empty record follows a newly chosen engine of another category once that engine is ready.
 //!
@@ -212,7 +212,7 @@ fn saving_the_catalog_groups_it_by_category_with_one_default_each() {
 }
 
 #[test]
-fn start_up_loads_the_default_engine_of_the_category_the_record_needed_at_the_last_exit() {
+fn startup_default_is_independent_of_exit_category_and_last_engine() {
     let entries = r#"[{"id":"go","name":"KataGo","command":"/opt/katago gtp","isDefault":true},
         {"id":"gomo","name":"KataGomo","command":"/opt/katagomo gtp","width":15,"height":15,"isDefault":true,"category":{"category":"Gomoku","source":"Basicrule"}}]"#;
     let start = |config: &str| {
@@ -228,9 +228,11 @@ fn start_up_loads_the_default_engine_of_the_category_the_record_needed_at_the_la
     let (_d, world, _) = start(&format!(r#"{{"engine":{{"engines":{entries}}}}}"#));
     assert_eq!(world.started(), [KATAGO]);
 
-    // A Gomoku record at the last exit: the Gomoku default, and the empty record the program
-    // starts with becomes a Gomoku record under the engine's rule, without a word.
-    let (_d, world, mut wb) = start(&format!(r#"{{"engine":{{"engines":{entries},"lastCategory":"Gomoku"}}}}"#));
+    let (_d, world, _) = start(&format!(r#"{{"engine":{{"engines":{entries},"lastCategory":"Gomoku","lastEngine":"gomo"}}}}"#));
+    assert_eq!(world.started(), [KATAGO]);
+
+    let pinned = entries.replace(r#""id":"gomo""#, r#""id":"gomo","startupDefault":true"#);
+    let (_d, world, mut wb) = start(&format!(r#"{{"engine":{{"engines":{pinned},"lastCategory":"Go"}}}}"#));
     assert_eq!(world.started(), [KATAGOMO]);
     let id = world.engine(KATAGOMO);
     serve(&mut wb, &world, id);
@@ -238,25 +240,44 @@ fn start_up_loads_the_default_engine_of_the_category_the_record_needed_at_the_la
     assert_eq!(wb.view(false).record_followed, None, "no notice at start-up");
     assert!(analyses(&world.log(id)) > 0, "it analyses the record it made");
 
-    // A category without an entry: the Go default.
-    let (_d, world, _) = start(&format!(r#"{{"engine":{{"engines":{entries},"lastCategory":"Caro"}}}}"#));
-    assert_eq!(world.started(), [KATAGO]);
+    for (mode, expected) in [("Last", vec![KATAGO]), ("Manual", vec![]), ("Empty", vec![])] {
+        let (_d, world, _) = start(&format!(r#"{{"engine":{{"engines":{pinned},"startup":"{mode}","lastEngine":"go"}}}}"#));
+        assert_eq!(world.started(), expected, "{mode}");
+    }
 }
 
 #[test]
-fn the_category_the_open_record_needs_at_exit_is_remembered() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = World::default();
-    let mut wb = workbench(dir.path(), &world);
-    open(&mut wb, RENJU_GAME);
-    wb.remember_exit_category();
-    assert_eq!(workbench(dir.path(), &world).config().engine.last_category, EngineCategory::Gomoku);
-    open(&mut wb, "(;GM[4]RU[Caro]SZ[15];B[hh])");
-    wb.remember_exit_category();
-    assert_eq!(workbench(dir.path(), &world).config().engine.last_category, EngineCategory::Caro);
-    open(&mut wb, "(;SZ[19];B[pd])");
-    wb.remember_exit_category();
-    assert_eq!(workbench(dir.path(), &world).config().engine.last_category, EngineCategory::Go);
+fn startup_mode_changes_keep_the_global_choice_and_preload_setting() {
+    for last in ["null", r#""go""#] {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(dir.path(), &format!(r#"{{"engine":{{"lastEngine":{last},"engines":[
+            {{"id":"go","command":"/opt/katago gtp","isDefault":true}},
+            {{"id":"other","command":"/opt/other gtp","startupDefault":true}},
+            {{"id":"gomo","command":"/opt/katagomo gtp","category":{{"category":"Gomoku","source":"User"}}}}
+        ]}}}}"#));
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        wb.start_engines();
+        assert_eq!(world.started(), ["/opt/other"]);
+        wb.switch_engine(2).unwrap();
+        let mut entries = wb.config().engine.engines.clone();
+        wb.save_engine_settings(entries.clone(), EngineStartup::Last).unwrap();
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        wb.start_engines();
+        assert_eq!(world.started(), [KATAGOMO]);
+        entries[0].preload = true;
+        wb.save_engine_settings(entries.clone(), EngineStartup::Empty).unwrap();
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        wb.start_engines();
+        assert!(world.started().is_empty());
+        wb.save_engine_settings(entries, EngineStartup::Default).unwrap();
+        let mut wb = workbench(dir.path(), &world);
+        assert_eq!(wb.config().engine.default_index_of(EngineCategory::Go), Some(0));
+        wb.start_engines();
+        assert_eq!(world.started(), ["/opt/other", KATAGO]);
+    }
 }
 
 #[test]
@@ -285,6 +306,13 @@ fn the_default_engine_of_an_imported_java_profile_is_the_go_default() {
     let default = s.default_index_of(EngineCategory::Go).map(|i| s.engines[i].name.as_str());
     assert_eq!(default, Some("KataGomo"));
     assert_eq!(s.startup_index().map(|i| s.engines[i].name.as_str()), Some("KataGomo"));
+    wb.start_engines();
+    serve(&mut wb, &world, world.engine(KATAGOMO));
+    wb.flush_engine_settings();
+    let world = World::default();
+    let mut wb = workbench(&product, &world);
+    wb.start_engines();
+    assert_eq!(world.started(), [KATAGOMO]);
 }
 
 #[test]
@@ -299,7 +327,7 @@ fn an_upgraded_single_default_engine_is_the_go_default() {
     let world = World::default();
     let mut wb = workbench(dir.path(), &world);
     let s = &wb.config().engine;
-    assert_eq!((s.default_index_of(EngineCategory::Go), s.last_category), (Some(1), EngineCategory::Go));
+    assert_eq!(s.default_index_of(EngineCategory::Go), Some(1));
     wb.start_engines();
     assert_eq!(world.started(), [KATAGOMO], "the one default starts as before");
 }

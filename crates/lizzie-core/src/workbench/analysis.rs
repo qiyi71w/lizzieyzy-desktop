@@ -590,6 +590,9 @@ impl Workbench {
 
     /// Starts the engine chosen for start-up (`autoload-*`) and the preloaded engines.
     pub fn start_engines(&mut self) {
+        if self.config.engine.startup == EngineStartup::Empty {
+            return;
+        }
         let requested = self.config.engine.startup_index();
         // Java resolveStartupSelection: a forgotten login changes this launch only, not the
         // saved provider/default/last selection. Custom WebSocket profiles need no account login.
@@ -1998,15 +2001,8 @@ impl Workbench {
         true
     }
 
-    /// Exit: the 引擎类别 the open record needs is the one whose default engine the next start
-    /// loads (启动方式 默认引擎). Written only when it changes.
-    pub fn remember_exit_category(&mut self) {
-        let category = EngineCategory::of_record(&self.doc.record);
-        if category != self.config.engine.last_category {
-            if let Err(e) = self.commit_config(|c| c.engine.last_category = category) {
-                self.log(true, format!("engine category of the exit not saved: {}", e.message));
-            }
-        }
+    /// Flush pending engine discoveries before shutdown.
+    pub fn flush_engine_settings(&mut self) {
         self.save_unsaved_config();
     }
 
@@ -2356,12 +2352,16 @@ impl Workbench {
         }
         let list = engines.clone();
         let unchanged_rest = self.config.engine.startup == startup && cloud.is_none();
+        let switching_to_last = startup == EngineStartup::Last && self.config.engine.startup != startup;
+        let current = self.engines.last_foreground_profile().filter(|id| switching_to_last && list.iter().any(|e| e.id == *id)).map(str::to_owned);
         self.commit_config(|c| {
             c.engine.engines = list;
             c.engine.startup = startup;
             if let Some(cloud) = cloud {
                 c.cloud = cloud;
                 c.engine.last_engine = c.engine.engines.iter().find(|p| p.is_default).map(|p| p.id.clone());
+            } else if let Some(id) = current {
+                c.engine.last_engine = Some(id);
             }
         })?;
         // Only a password typed in place of a saved one: it went to the credential store and the
