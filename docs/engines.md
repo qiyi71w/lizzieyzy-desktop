@@ -25,7 +25,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   The entries are grouped by engine category under the titles **Go** (围棋), **Gomoku** (五子棋)
   and **Caro**, in that order (a group without entries is not shown). Each entry shows its name
   (cut short with the whole name in the tooltip) with the tags
-  **Default** (默认), **Preload** (预加载) and **Remote** (远程) (an SSH or **Remote Compute** (远程算力)
+  **Startup default** (启动默认引擎), **Default** (默认), **Preload** (预加载) and **Remote** (远程) (an SSH or **Remote Compute** (远程算力)
   engine, or a command that starts `ssh` or `plink` by any path: the engines whose threads the host
   manages), and a
   summary: for a KataGo engine on this computer the engine package that holds its program (or the
@@ -38,7 +38,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   and **Config** (配置) rows, **Game type** (棋类), **Command** (命令行) with **Generate** (自动生成) and **Strength
   settings** (棋力设置), **Initial commands** (初始命令), the thread setting), **Board** (棋盘) (**Board
   size** (棋盘大小) on one line, **New-game komi** (新局贴目)), **Loading** (加载) (**Preload**, **Default
-  engine**, **Show Kata Position when switching to this engine** (切换到此引擎时显示Kata形势)) and
+  engine**, **Startup default**, **Show Kata Position when switching to this engine** (切换到此引擎时显示Kata形势)) and
   **Remote**. **Game type** chooses the entry's engine category (**Go**, **Gomoku**, **Caro**) and
   says under it where the current one came from (reported by the engine at start-up, chosen by
   hand, or not identified yet); saving a changed category moves the entry into that group.
@@ -142,7 +142,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   none running opens **Choose engine** (选择要加载的引擎); with more than 20 engines the engine
   menu (and the secondary engine's menu in the dual-engine layout) ends in **More engine**
   (更多引擎), which opens **Choose an engine** (选择要切换的引擎) for any of them. Both list every
-  engine as the engine list shows it: its number, name and tags (**Default**, **Preload**,
+  engine as the engine list shows it: its number, name and tags (**Startup default**, **Default**, **Preload**,
   **Remote**, and a board size other than 19×19 or a fixed komi, such as `13×13` or `Komi 6.5`)
   over its summary. As in Java no engine is chosen at first: click one to choose it, double-click
   it or press `Enter` to load it; `↑` / `↓`, `Home` / `End` move the choice. **No Engine**
@@ -356,10 +356,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   **Game type** in the engine list sets it by hand; the engine's report never replaces that
   choice. Changing an entry's category restarts its running engine, which then speaks the new
   category's protocol.
-- Default engines: **Load at startup** › **Default engine** loads the default of the category
-  the open record had when the program last exited (Go on the first start); when that category
-  has no entry, the Go default loads. Settings from earlier versions and engines imported from
-  LizzieYzy Next (Java) keep their one default engine as the Go default.
+- **Load at startup** › **Default engine** loads the entry marked **Startup default** (启动默认引擎).
+  Turn it on for one entry and save the changes to replace the previous choice. This does not
+  change the defaults used for game records. With no startup choice (including after deleting
+  that entry or upgrading from an earlier version), the program loads the Go default, or the
+  first entry if there is no Go engine. **Last engine** uses the last engine instead.
 - Game type mismatch: when the open record is not empty and the running engine's category is not
   the record's game type (a Go engine on a Gomoku record, a Caro engine on a Go record, and so
   on), the analysis pauses and the record stays as it is. The card above the status panel says

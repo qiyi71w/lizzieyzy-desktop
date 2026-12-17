@@ -67,6 +67,10 @@ preload: boolean, width: number, height: number,
  */
 komi: EngineKomi, isDefault: boolean, 
 /**
+ * Explicit global choice for Default startup, independent of category defaults.
+ */
+startupDefault: boolean, 
+/**
  * Kata形势 turns on when this entry becomes the foreground engine (start-up load or a
  * switch, not a restart of the same entry or a game's engine) and turns out to be KataGo.
  */

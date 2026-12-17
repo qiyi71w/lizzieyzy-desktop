@@ -27,6 +27,8 @@ pub struct EngineProfile {
     /// The engine's 新局贴目 (new-game komi): fixed, or the chosen rule set's.
     pub komi: EngineKomi,
     pub is_default: bool,
+    /// Explicit global choice for Default startup, independent of category defaults.
+    pub startup_default: bool,
     /// Kata形势 turns on when this entry becomes the foreground engine (start-up load or a
     /// switch, not a restart of the same entry or a game's engine) and turns out to be KataGo.
     pub kata_estimate_on_switch: bool,
@@ -92,6 +94,7 @@ impl Default for EngineProfile {
             height: 19,
             komi: EngineKomi::FollowRules,
             is_default: false,
+            startup_default: false,
             kata_estimate_on_switch: false,
             category: None,
             managed: None,
@@ -250,9 +253,6 @@ pub struct EngineSettings {
     pub startup: EngineStartup,
     /// Id of the engine used last (`last-engine`).
     pub last_engine: Option<String>,
-    /// The 引擎类别 the open record needed when the application last exited: start-up with the
-    /// default engine loads that category's default engine. Go until a first exit says otherwise.
-    pub last_category: EngineCategory,
     pub analysis: AnalysisSettings,
     /// `kata-rules`: the rules chosen in 引擎规则, JSON or preset name; empty = engine default.
     pub kata_rules: String,
@@ -315,11 +315,10 @@ impl EngineSettings {
         self.default_index_for(EngineCategory::Go)
     }
 
-    /// The engine to start with the application, if any: with 默认引擎, the default engine of the
-    /// category the record needed at the last exit.
+    /// Without an explicit startup choice, use the Go default (also for older settings).
     pub fn startup_index(&self) -> Option<usize> {
         match self.startup {
-            EngineStartup::Default => self.default_index_for(self.last_category),
+            EngineStartup::Default => self.engines.iter().position(|e| e.startup_default).or_else(|| self.default_index()),
             EngineStartup::Last => {
                 let id = self.last_engine.as_deref()?;
                 self.engines.iter().position(|e| e.id == id)
@@ -348,7 +347,10 @@ impl EngineSettings {
     pub fn group(engines: &mut [EngineProfile]) {
         engines.sort_by_key(EngineProfile::engine_category);
         let mut marked = Vec::with_capacity(3);
+        let mut startup_marked = false;
         for e in engines.iter_mut() {
+            e.startup_default &= !startup_marked;
+            startup_marked |= e.startup_default;
             if e.is_default {
                 let category = e.engine_category();
                 e.is_default = !marked.contains(&category);

@@ -3634,6 +3634,7 @@ fn engine(
         height,
         komi,
         is_default,
+        startup_default: is_default,
         thread_policy,
         gtp_configuration,
         ssh: remote,
