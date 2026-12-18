@@ -30,7 +30,7 @@ const ui = {
 
 let host: HTMLElement | null = null;
 let paint: ((s: TsumegoSessionView) => void) | null = null;
-let focusFirst: (() => void) | null = null;
+let firstKey = "";
 let clearFields: (() => void) | null = null;
 let layoutChanged = () => {};
 let floating: ReturnType<typeof floatingPanel> | null = null;
@@ -219,7 +219,7 @@ function studyField(key: string, label: string, read: (raw: string) => { ok: tru
     input,
     /** Shows `value` unless the field is being typed in or holds a refused text. */
     show: (value: number) => {
-      if (document.activeElement !== input && !input.classList.contains("invalid")) input.value = String(value);
+      if (document.activeElement !== input && !floating?.editing(input) && !input.classList.contains("invalid")) input.value = String(value);
     },
     clear: () => {
       input.classList.remove("invalid");
@@ -247,6 +247,23 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     e.stopPropagation();
     e.preventDefault();
     if (!e.repeat && !b.disabled) b.click();
+    // A hidden focused button no longer receives auto-repeat. Keep this press local.
+    if (panel.hidden && !e.repeat) {
+      const swallow = (next: KeyboardEvent) => {
+        if (next.code === e.code && next.repeat) {
+          next.stopImmediatePropagation();
+          next.preventDefault();
+        }
+      };
+      const release = () => {
+        document.removeEventListener("keydown", swallow, true);
+        document.removeEventListener("keyup", release, true);
+        window.removeEventListener("blur", release);
+      };
+      document.addEventListener("keydown", swallow, true);
+      document.addEventListener("keyup", release, true);
+      window.addEventListener("blur", release);
+    }
   });
 
   // ---- the session line
@@ -257,7 +274,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   const hide = iconSegment("tsumego.hide", "minus", product("tsumegoHide"));
   const header = document.createElement("div");
   header.className = "ts-header";
-  header.append(title, pin, hide);
+  const dock = segment("tsumego.dock", product("tsumegoDetach"));
+  header.append(title, pin, dock, hide);
   const frameMode = segment("tsumego.mode.frame", product("tsumegoModeFrame"), () => void switchTsumegoMode("Frame"));
   const studyMode = segment("tsumego.mode.study", product("tsumegoModeStudy"), () => void switchTsumegoMode("LocalStudy"));
   const editPhase = segment("tsumego.phase.edit", product("tsumegoPhaseEdit"), () => {
@@ -462,16 +480,22 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   panel.append(header, main, second, actions);
   document.getElementById("bottombar")!.before(panel);
   host = panel;
-  floating = floatingPanel(panel, title, pin, hide);
+  for (const input of panel.querySelectorAll("input")) {
+    input.parentElement!.querySelectorAll<HTMLElement>(".ds-stepper-arrows > span").forEach((el, i) => {
+      el.dataset.key = `${input.dataset.key}.${i ? "down" : "up"}`;
+    });
+  }
+  floating = floatingPanel(panel, title, pin, hide, dock);
   // 参数 left to the window opens and closes with it.
   window.addEventListener("resize", () => {
-    if (ui.options === null && !panel.hidden) repaint();
+    if (ui.options === null) repaint();
   });
 
   let notesShown = "";
   paint = (s) => {
     const editing = s.phase === "Editing";
     const study = s.study;
+    firstKey = (s.study ? studyMode : s.phase === "Editing" ? analyzePhase : editPhase).dataset.key!;
     setOn(frameMode, !study);
     setOn(studyMode, !!study);
     phase.hidden = !!study;
@@ -500,7 +524,7 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     koThreat.set(s.frame.koThreat);
     wall.min = String(s.wall_distance_min);
     wall.max = String(s.wall_distance_max);
-    if (document.activeElement !== wall && !wall.classList.contains("invalid")) wall.value = String(s.frame.wallDistance);
+    if (document.activeElement !== wall && !floating?.editing(wall) && !wall.classList.contains("invalid")) wall.value = String(s.frame.wallDistance);
     setOn(boxOnly, s.frame.allowBoxOnly);
     setOn(preview, ui.preview);
     preview.hidden = !editing;
@@ -552,10 +576,6 @@ export function bindTsumegoPanel(onLayout: () => void): void {
       }));
     }
   };
-  focusFirst = () => {
-    const s = state.view?.tsumego;
-    (s?.study ? studyMode : s?.phase === "Editing" ? analyzePhase : editPhase).focus();
-  };
   clearFields = () => {
     wall.classList.remove("invalid");
     wall.removeAttribute("aria-invalid");
@@ -576,25 +596,26 @@ export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
   if (was !== shownState) ui.note = null;
   if (!s?.study) setStudyTool(false);
   if (!s) {
-    if (was !== null) floating?.conceal();
+    if (was !== null) floating?.close();
     return;
   }
   if (was === null) clearFields?.();
   paint?.(s);
-  if (was !== shownState) floating?.show(was === null);
-  if (was === null) focusFirst?.();
+  if (was !== shownState) floating?.show(was === null, firstKey);
+  else floating?.publish();
 }
 
 /** Shift+E while a session runs: the keyboard goes to the panel. */
 export function focusTsumegoPanel(): void {
-  floating?.show(false);
-  focusFirst?.();
+  repaint();
+  floating?.show(false, firstKey);
 }
 
 /** What the acceptance channel reports of the panel: its box, the notes, the control holding the
  *  keyboard, and each control with whether Tab reaches it and whether its label is cut. */
 export function tsumegoPanelReport() {
-  if (!host || host.hidden) return null;
+  const remote = floating?.report();
+  if (!host || (host.hidden && !remote)) return null;
   const box = (e: Element) => {
     const r = e.getBoundingClientRect();
     return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
@@ -618,5 +639,6 @@ export function tsumegoPanelReport() {
         overflows: c.scrollWidth > c.clientWidth + 1,
         box: box(c),
       })),
+    ...(remote && { ...remote, window: "tsumego-tool" }),
   };
 }

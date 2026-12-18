@@ -42,6 +42,7 @@ mod tencent_kifu;
 mod test_https;
 mod tsumego_capture;
 mod tsumego_image;
+mod tsumego_tool;
 mod tuning;
 mod update;
 mod web_board;
@@ -2956,6 +2957,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(yike_browser::plugin())
         .manage(appearance::Ground::default())
+        .manage(tsumego_tool::Host::default())
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
@@ -2978,6 +2980,28 @@ pub fn run() {
             // the frame's exit). Hidden windows (野狐棋谱, 腾讯棋谱, ...) would otherwise keep it
             // running headless, without `RunEvent::Exit` ending the engines.
             WindowEvent::Destroyed if window.label() == "main" => window.app_handle().exit(0),
+            WindowEvent::Destroyed if window.label() == tsumego_tool::LABEL => {
+                tsumego_tool::destroyed(window.app_handle());
+            }
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+                if window.label() == "main" => tsumego_tool::owner_changed(window.app_handle()),
+            WindowEvent::Moved(position) if window.label() == tsumego_tool::LABEL => {
+                tsumego_tool::moved(window.app_handle(), *position);
+            }
+            WindowEvent::ScaleFactorChanged { .. } if window.label() == tsumego_tool::LABEL => {
+                tsumego_tool::owner_changed(window.app_handle());
+            }
+            WindowEvent::CloseRequested { api, .. } if window.label() == tsumego_tool::LABEL => {
+                api.prevent_close();
+                tsumego_tool::closing(window.app_handle());
+            }
+            WindowEvent::Focused(false) if window.label() == "main" => {
+                tsumego_tool::owner_changed(window.app_handle());
+            }
+            #[cfg(not(target_os = "macos"))]
+            WindowEvent::Focused(true) if window.label() == "main" => {
+                tsumego_tool::owner_changed(window.app_handle());
+            }
             WindowEvent::Destroyed if window.label() == "commentary" => {
                 let app = window.app_handle();
                 commentary::closed(app, &app.state::<State>());
@@ -3092,6 +3116,7 @@ pub fn run() {
                             let _ = frame.destroy();
                         }
                     }
+                    tsumego_tool::shutdown(app);
                     yike_browser::destroy(app);
                 }
             }
@@ -3101,6 +3126,9 @@ pub fn run() {
             // Java's frames take the keys once active.
             #[cfg(target_os = "macos")]
             WindowEvent::Focused(true) => {
+                if window.label() == "main" {
+                    tsumego_tool::owner_changed(window.app_handle());
+                }
                 if let [page] = window.webviews().as_slice() {
                     let _ = page.set_focus();
                 }
@@ -3128,6 +3156,8 @@ pub fn run() {
                 if let Some(shared) = app.try_state::<State>() {
                     if !prepare_exit(app, &shared) {
                         api.prevent_exit();
+                    } else {
+                        tsumego_tool::shutdown(app);
                     }
                 }
             } else if let RunEvent::Exit = event {
@@ -3178,8 +3208,9 @@ pub fn run() {
 /// every build registers the list, and the acceptance build adds only its page report.
 /// `ui/tests/registeredCommands.test.ts` reads this list to check the page's `invoke` names.
 macro_rules! command_handler {
-    ($($extra:tt)*) => {
-        tauri::generate_handler![
+    ($($extra:tt)*) => {{
+        fn typed(handler: impl Fn(tauri::ipc::Invoke) -> bool) -> impl Fn(tauri::ipc::Invoke) -> bool { handler }
+        let dispatch = typed(tauri::generate_handler![
             dispatch_command,
             matches::open_match_openings,
             matches::write_match_winrate,
@@ -3251,6 +3282,9 @@ macro_rules! command_handler {
             gtp_console::reopen_gtp_console,
             big_winrate::toggle_big_winrate,
             on_top::set_window_on_top,
+            tsumego_tool::tsumego_tool,
+            tsumego_tool::tsumego_tool_input,
+            tsumego_tool::tsumego_tool_drag,
             tsumego_capture::start_tsumego_capture,
             tsumego_capture::tsumego_capture_overlay,
             tsumego_capture::tsumego_capture_picture,
@@ -3266,8 +3300,9 @@ macro_rules! command_handler {
             tsumego_image::tsumego_image_problem,
             tsumego_image::tsumego_image_close,
             $($extra)*
-        ]
-    };
+        ]);
+        move |invoke| tsumego_tool::gate(invoke, &dispatch)
+    }};
 }
 
 #[cfg(not(feature = "acceptance"))]

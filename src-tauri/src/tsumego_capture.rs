@@ -6,7 +6,8 @@
 //! Finishing the calibration on any overlay reports the problem to the main window, which enters
 //! it into 死活分析's 编题态.
 //! Finishing, Escape or closing any overlay ends the whole capture: every overlay goes and the
-//! main window comes back with the focus.
+//! main window comes back with the focus. The solver tool window stays out of the picture and
+//! returns only if it is still wanted when the capture ends.
 //!
 //! A Wayland desktop lets no program read the screen or place a window on a given display: there
 //! the desktop portal's one picture of the whole desktop is calibrated in one overlay, fitted to it
@@ -31,6 +32,7 @@ use crate::screen::{self, Display, Pictures};
 use crate::storage::WebviewData;
 use crate::tsumego_image::{picture_response, read_problem, read_stones};
 use crate::State;
+use crate::tsumego_tool;
 
 /// The overlays' window labels: this, then the capture's number and the overlay's place among
 /// its overlays.
@@ -88,6 +90,7 @@ enum Stage {
 /// What ending a capture undoes: the overlays to close, and whether the main window was hidden.
 #[derive(Debug, PartialEq)]
 struct Ended {
+    capture: u64,
     overlays: Vec<String>,
     main_hidden: bool,
 }
@@ -157,10 +160,12 @@ impl Session {
         match std::mem::take(&mut self.stage) {
             Stage::Idle => None,
             Stage::Starting { main_hidden } => Some(Ended {
+                capture,
                 overlays: Vec::new(),
                 main_hidden,
             }),
             Stage::Open { overlays, main_hidden } => Some(Ended {
+                capture,
                 overlays: overlays.into_iter().map(|o| o.label).collect(),
                 main_hidden,
             }),
@@ -193,19 +198,19 @@ fn wait_until(mut gone: impl FnMut() -> bool, mut sleep: impl FnMut(Duration)) -
     true
 }
 
-/// Hides the main window and returns once it has left the screen: the window system no longer
+/// Hides a window and returns once it has left the screen: the window system no longer
 /// shows it (on X11 the server has unmapped it, on macOS the window server no longer lists it on
 /// screen, on Windows the desktop has been composed without it, with the hiding animation off, on
 /// Wayland the compositor's animation has had [`PORTAL_HIDE`]).
 /// After [`HIDE_LIMIT`] it returns anyway and the capture goes ahead, the window possibly still in
 /// the picture.
-fn hide_main(main: &WebviewWindow) {
+fn hide_window(window: &WebviewWindow) {
     #[cfg(windows)]
-    set_transitions(main, false);
-    let _ = main.hide();
-    let mut off_screen = off_screen_check(main);
+    set_transitions(window, false);
+    let _ = window.hide();
+    let mut off_screen = off_screen_check(window);
     wait_until(
-        || main.is_visible().is_ok_and(|shown| !shown) && off_screen(),
+        || window.is_visible().is_ok_and(|shown| !shown) && off_screen(),
         std::thread::sleep,
     );
     // SAFETY: no arguments; it returns once the desktop has been composed again.
@@ -407,6 +412,14 @@ fn build_overlay(
 /// overlays for capture `capture`. An overlay built after that capture has ended (one of its
 /// overlays closed while the others were still appearing) is closed at once, and no more are built.
 async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
+    // The actual native capture owns suspension, including starts that bypass the current UI.
+    if let Some(tool) = tsumego_tool::suspend_for_capture(app, capture).await.map_err(unavailable)? {
+        tauri::async_runtime::spawn_blocking(move || {
+            hide_window(&tool);
+            #[cfg(windows)]
+            set_transitions(&tool, true);
+        }).await.map_err(|e| unavailable(e.to_string()))?;
+    }
     let (displays, full_screen) = displays(app)?;
     let hide = app
         .state::<State>()
@@ -423,7 +436,7 @@ async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
             .map_err(|e| unavailable(e.to_string()))?
             .map_err(unavailable)?;
         app.state::<Capture>().0.lock().unwrap().hid_main();
-        tauri::async_runtime::spawn_blocking(move || hide_main(&main))
+        tauri::async_runtime::spawn_blocking(move || hide_window(&main))
             .await
             .map_err(|e| unavailable(e.to_string()))?;
     }
@@ -517,6 +530,7 @@ fn finish(app: &AppHandle, ended: Option<Ended>) -> bool {
         let _ = main.unminimize();
         let _ = main.set_focus();
     }
+    tsumego_tool::resume_after_capture(app, ended.capture);
     true
 }
 
@@ -760,6 +774,7 @@ mod tests {
         assert_eq!(
             s.end_from(&second),
             Some(Ended {
+                capture: c,
                 overlays: vec![first.clone(), second.clone()],
                 main_hidden: true
             })
@@ -772,6 +787,7 @@ mod tests {
         assert_eq!(
             s.end_from(&overlay_label(c, 0)),
             Some(Ended {
+                capture: c,
                 overlays: vec![overlay_label(c, 0)],
                 main_hidden: false
             })
@@ -783,6 +799,7 @@ mod tests {
         assert_eq!(
             s.end(capture),
             Some(Ended {
+                capture,
                 overlays: vec![],
                 main_hidden: true
             })

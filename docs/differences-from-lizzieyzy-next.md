@@ -142,8 +142,9 @@ Additions that are not part of the newer release's changes:
   missing room for a placed threat; and frame komi is balanced to a half-integer from the exact
   outside area difference (kept within ±150). See
   [Tsumego frame](play-and-training.md#tsumego-frame).
-- **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) session with a bar under the
-  workbench instead of Java's centred **Tsumego frame** dialog over the board, whose **Confirm**
+- **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) tool window. The board and
+  bottom toolbar keep their space. Closing the tool hides it without ending the session. In
+  Java, the centred **Tsumego frame** dialog covered the board and its **Confirm**
   replaced the open record. The problem is edited on the board (left click Black, right click
   White) with a translucent preview of the frame, Enter analyses it, and **Back to game record**
   (返回原谱) restores the record set aside with its engine results; leaving with an unsaved

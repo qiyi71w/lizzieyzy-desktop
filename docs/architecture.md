@@ -40,6 +40,13 @@ document edit operation; one rules seam (`GameRules`) decides whether a move is 
 stones it removes. Readers take the game type from what they read (`GM` in SGF; GIB and online
 sources are always Go) and place each move as Java does while reading.
 
+The tsumego tool window presents a versioned snapshot of the main window's controls. It
+relays field edits and control activations rather than issuing workbench commands or choosing
+file paths. The main window checks the tool instance, current document, node, session state
+and modal ownership before applying an action. Updates are full snapshots, so a missed
+intermediate update does not leave a partial panel. Hiding, detaching and docking keep the
+same session; leaving it disposes of the tool. Window geometry stays outside the record.
+
 Reversible tsumego analysis sessions live in the core (`Command::Tsumego`, projected via
 `WorkbenchView.tsumego`), independent of Tauri and DOM. Entering a session moves the pre-session
 document, cursor, komi, komi-changed flag, session rules context, pause state, search region and

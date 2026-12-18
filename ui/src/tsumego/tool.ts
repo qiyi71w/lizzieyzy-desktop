@@ -1,0 +1,348 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { ToolInput, ToolSnapshot } from "./wire";
+import "../design/base.css";
+import "../design/icons.css";
+import "../design/capsule.css";
+import "./panel.css";
+import "./tool.css";
+
+const HTML = "http://www.w3.org/1999/xhtml";
+const SVG = "http://www.w3.org/2000/svg";
+const htmlTags: Record<string, true> = { div: true, span: true, button: true, input: true };
+const svgTags: Record<string, true> = {
+  svg: true, path: true, circle: true, line: true, polyline: true, polygon: true, rect: true,
+};
+const attributes: Record<string, true> = {
+  class: true, id: true, title: true, lang: true, role: true, hidden: true, disabled: true,
+  readonly: true, tabindex: true, inputmode: true, min: true, max: true, step: true,
+  autocomplete: true, spellcheck: true,
+  "data-key": true, "data-name": true, "data-icon": true, "data-function": true,
+};
+const svgAttributes: Record<string, true> = {
+  class: true, "data-icon": true, "aria-hidden": true, viewBox: true, focusable: true, d: true,
+  points: true, x: true, y: true, x1: true, x2: true, y1: true, y2: true, cx: true, cy: true,
+  r: true, rx: true, ry: true, width: true, height: true, transform: true,
+};
+
+// Parse only the main window's local panel projection, in a template that never becomes live.
+// Rebuild the allowed markup explicitly, rather than adopting elements or executable attributes.
+const template = new DOMParser().parseFromString("<!doctype html>", "text/html").createElement("template");
+function renderable(node: Node): node is Element | Text {
+  if (node.nodeType === Node.TEXT_NODE) return true;
+  return node instanceof Element && (
+    (node.namespaceURI === HTML && Object.hasOwn(htmlTags, node.localName)) ||
+    (node.namespaceURI === SVG && Object.hasOwn(svgTags, node.localName))
+  );
+}
+
+function reconcileAttributes(target: Element, source: Element): void {
+  for (const name of target.getAttributeNames()) {
+    if (name !== "type" && !source.hasAttribute(name)) target.removeAttribute(name);
+  }
+  for (const { name, value, namespaceURI } of source.attributes) {
+    const allowed = source.namespaceURI === SVG ? Object.hasOwn(svgAttributes, name) :
+      Object.hasOwn(attributes, name) || name.startsWith("aria-");
+    if (namespaceURI === null && allowed && target.getAttribute(name) !== value) {
+      target.setAttribute(name, value);
+    }
+  }
+}
+
+function identity(node: Element): string | null {
+  return node.getAttribute("data-key") ?? node.getAttribute("id") ?? node.getAttribute("data-name");
+}
+
+function compatible(target: Node, source: Element | Text): boolean {
+  return source instanceof Element
+    ? target instanceof Element && target.namespaceURI === source.namespaceURI &&
+      target.localName === source.localName && identity(target) === identity(source)
+    : target.nodeType === Node.TEXT_NODE;
+}
+
+function makeNode(source: Element | Text): Element | Text {
+  if (!(source instanceof Element)) return document.createTextNode(source.data);
+  const node = document.createElementNS(source.namespaceURI, source.localName);
+  if (node instanceof HTMLButtonElement) node.type = "button";
+  if (node instanceof HTMLInputElement) node.type = "text";
+  return node;
+}
+
+function reconcile(target: Element, source: Element): void {
+  reconcileAttributes(target, source);
+  let cursor = target.firstChild;
+  for (const incoming of source.childNodes) {
+    if (!renderable(incoming)) continue;
+    let match = cursor;
+    while (match && !compatible(match, incoming)) match = match.nextSibling;
+    if (!match) match = makeNode(incoming);
+    if (match !== cursor) target.insertBefore(match, cursor);
+    if (match instanceof Element && incoming instanceof Element) reconcile(match, incoming);
+    else if (match instanceof Text && incoming instanceof Text && match.data !== incoming.data) match.data = incoming.data;
+    cursor = match.nextSibling;
+  }
+  while (cursor) {
+    const next = cursor.nextSibling;
+    target.removeChild(cursor);
+    cursor = next;
+  }
+}
+
+const panel = document.createElement("div");
+let snapshot: ToolSnapshot | null = null;
+let applying = false;
+let connected = false;
+let dirty = new WeakMap<HTMLInputElement, string>();
+const committed = new WeakMap<HTMLInputElement, string>();
+
+function applyTheme({ theme, styles }: ToolSnapshot): void {
+  const root = document.documentElement;
+  for (const name of root.getAttributeNames()) {
+    if (name.startsWith("data-") && !Object.hasOwn(theme, name)) root.removeAttribute(name);
+  }
+  for (const [name, value] of Object.entries(theme)) {
+    if (/^data-[a-z][\w-]*$/.test(name) && root.getAttribute(name) !== value) root.setAttribute(name, value);
+  }
+  for (let i = root.style.length - 1; i >= 0; i--) {
+    const name = root.style.item(i);
+    if (name.startsWith("--") && !Object.hasOwn(styles, name)) root.style.removeProperty(name);
+  }
+  for (const [name, value] of Object.entries(styles)) {
+    if (name.startsWith("--") && root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
+  }
+}
+
+function receive(next: ToolSnapshot): void {
+  if (!Number.isSafeInteger(next.sequence) || next.sequence <= (snapshot?.sequence ?? -1)) return;
+  if (!Number.isSafeInteger(next.version)) return;
+  let source: Element | null = null;
+  if (next.html !== snapshot?.html) {
+    template.innerHTML = next.html;
+    source = template.content.firstElementChild;
+    if (source?.namespaceURI !== HTML || source.localName !== "div" || !source.classList.contains("ts-panel")) return;
+  }
+
+  const newVersion = snapshot === null || next.token !== snapshot.token || next.version !== snapshot.version;
+  if (!connected || newVersion) dirty = new WeakMap();
+  if (!connected || newVersion || next.disabled !== snapshot?.disabled) lastReport = "";
+  window.clearTimeout(retryTimer);
+  retryTimer = 0;
+  retryDelay = 250;
+  connected = true;
+  snapshot = next;
+  applying = true;
+  try {
+    const active = document.activeElement;
+    const selection = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd, active.selectionDirection] as const : null;
+    applyTheme(next);
+    if (source) reconcile(panel, source);
+    const disabled = String(next.disabled);
+    if (panel.getAttribute("aria-disabled") !== disabled) panel.setAttribute("aria-disabled", disabled);
+    if (!panel.isConnected) document.body.append(panel);
+    for (const field of panel.querySelectorAll<HTMLInputElement>("input[data-key]")) {
+      const value = next.values[field.dataset.key!];
+      if (typeof value !== "string") continue;
+      if (dirty.has(field) && dirty.get(field) !== value) continue;
+      dirty.delete(field);
+      if (field.value !== value) {
+        field.value = value;
+        committed.set(field, value);
+      }
+    }
+    if (!next.disabled && next.focus !== null) {
+      const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
+      control?.focus();
+    } else if (active instanceof HTMLElement && active !== document.activeElement && panel.contains(active) && active.getClientRects().length) {
+      // Moving an existing node can blur it in WebKit. Keep its focus and selection in place.
+      active.focus({ preventScroll: true });
+      if (active instanceof HTMLInputElement && selection && selection[0] !== null && selection[1] !== null) {
+        active.setSelectionRange(selection[0], selection[1], selection[2] ?? undefined);
+      }
+    }
+  } finally {
+    applying = false;
+  }
+  queueReport();
+}
+
+let listeningToken: string | null = null;
+let unlisten: (() => void) | null = null;
+let connecting = false;
+let retryTimer = 0;
+let retryDelay = 250;
+function retry(): void {
+  if (connected || retryTimer) return;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = 0;
+    void connect();
+  }, retryDelay);
+  retryDelay = Math.min(2000, retryDelay * 2);
+}
+
+async function connect(): Promise<void> {
+  if (connected || connecting) return;
+  connecting = true;
+  try {
+    if (!listeningToken) {
+      const token = await invoke<string>("tsumego_tool_input", { input: { kind: "ready" } satisfies ToolInput });
+      unlisten?.();
+      unlisten = await listen<ToolSnapshot>(`tsumego-tool-data:${token}`, ({ payload }) => {
+        if (payload.token === token) receive(payload);
+      });
+      listeningToken = token;
+    }
+    // Listen before requesting the full snapshot on this window's private event name.
+    await invoke("tsumego_tool_input", { input: { kind: "ready", token: listeningToken } satisfies ToolInput });
+  } catch (error) {
+    listeningToken = null;
+    console.warn("Could not connect the tsumego tool", error);
+  } finally {
+    connecting = false;
+    retry();
+  }
+}
+
+function disconnected(error: unknown): void {
+  if (connected) console.warn("Lost the tsumego tool connection", error);
+  connected = false;
+  listeningToken = null;
+  void connect();
+}
+
+function send(action: Omit<Extract<ToolInput, { kind: "action" }>, "kind" | "token" | "version">): void {
+  if (!snapshot || !connected || snapshot.disabled || applying) return;
+  const input: ToolInput = { kind: "action", token: snapshot.token, version: snapshot.version, ...action };
+  void invoke("tsumego_tool_input", { input }).catch(disconnected);
+}
+
+function fieldAt(target: EventTarget | null): HTMLInputElement | null {
+  return target instanceof HTMLInputElement && target.dataset.key && !target.disabled && !target.readOnly ? target : null;
+}
+
+function clickAt(target: EventTarget | null): HTMLElement | null {
+  return target instanceof Element ? target.closest<HTMLElement>("button[data-key]:not(:disabled), .ds-stepper-arrows > [data-key]") : null;
+}
+
+function click(control: HTMLElement): void {
+  const active = fieldAt(document.activeElement) ?? fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null);
+  send({ key: control.dataset.key!, event: "click", field: active?.dataset.key, value: active?.value });
+}
+
+function step(field: HTMLInputElement, up: boolean): void {
+  const key = `${field.dataset.key}.${up ? "up" : "down"}`;
+  const control = field.parentElement?.querySelector<HTMLElement>(`.ds-stepper-arrows > [data-key="${CSS.escape(key)}"]`);
+  if (control) click(control);
+}
+
+function commit(field: HTMLInputElement, enter = false): void {
+  if (snapshot?.disabled || applying || !connected || (!enter && committed.get(field) === field.value)) return;
+  committed.set(field, field.value);
+  send({ key: field.dataset.key!, event: "change", value: field.value });
+}
+
+panel.addEventListener("input", (event) => {
+  const field = fieldAt(event.target);
+  if (!field || snapshot?.disabled || applying || !connected) return;
+  committed.delete(field);
+  dirty.set(field, field.value);
+  send({ key: field.dataset.key!, event: "draft", value: field.value });
+});
+panel.addEventListener("change", (event) => {
+  const field = fieldAt(event.target);
+  if (field) commit(field);
+});
+panel.addEventListener("mousedown", (event) => {
+  if (clickAt(event.target) || snapshot?.disabled || !connected) event.preventDefault();
+});
+panel.addEventListener("click", (event) => {
+  const control = clickAt(event.target);
+  if (control) click(control);
+});
+panel.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest(".ts-title")) return;
+  event.preventDefault();
+  if (connected && !snapshot?.disabled) void invoke("tsumego_tool_drag").catch(disconnected);
+});
+panel.addEventListener("wheel", (event) => {
+  const field = fieldAt(event.target);
+  if (!field || field !== document.activeElement || event.deltaY === 0 || snapshot?.disabled || !connected) return;
+  event.preventDefault();
+  step(field, event.deltaY < 0);
+}, { passive: false });
+
+window.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.key === "Tab") return;
+  if (!connected || snapshot?.disabled) {
+    event.preventDefault();
+    return;
+  }
+  const target = event.target;
+  if (target instanceof HTMLInputElement) {
+    const field = fieldAt(target);
+    if (field && event.key === "Enter") {
+      event.preventDefault();
+      if (!event.repeat) commit(field, true);
+    } else if (field && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      step(field, event.key === "ArrowUp");
+    }
+    return; // Editing keys, including paste, belong to the field alone.
+  }
+  const { shiftKey: shift, ctrlKey: ctrl, altKey: alt, metaKey: meta } = event;
+  const activation = event.key === "Enter" || event.key === " ";
+  if (!event.code) return;
+  event.preventDefault();
+  if (activation && event.repeat) return;
+  if (activation && !shift && !ctrl && !alt && !meta && target instanceof HTMLButtonElement) {
+    if (!target.disabled && target.dataset.key) click(target);
+    return;
+  }
+  send({ key: event.code, event: "key", shift, ctrl, alt, meta });
+});
+
+function box(element: Element) {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return { x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) };
+}
+
+let reportFrame = 0;
+let lastReport = "";
+function queueReport(): void {
+  if (reportFrame) return;
+  reportFrame = requestAnimationFrame(() => {
+    reportFrame = 0;
+    if (!snapshot || !connected || panel.hidden) return;
+    const active = document.activeElement;
+    const report = {
+      rect: box(panel),
+      controls: [...panel.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input")]
+        .filter((control) => control.getClientRects().length > 0)
+        .map((control) => ({
+          key: control.dataset.key ?? "",
+          tabbable: control.tabIndex >= 0 && !control.disabled,
+          pressed: control.getAttribute("aria-pressed"),
+          overflows: control.scrollWidth > control.clientWidth + 1,
+          box: box(control),
+        })),
+      focused: active instanceof HTMLElement && document.hasFocus() && panel.contains(active) ? active.dataset.key ?? null : null,
+    };
+    const serialized = JSON.stringify(report);
+    if (lastReport === serialized) return;
+    lastReport = serialized;
+    const { token, version } = snapshot;
+    void invoke("tsumego_tool_input", { input: { kind: "report", token, version, report } }).catch(disconnected);
+  });
+}
+
+panel.addEventListener("scroll", queueReport, { passive: true });
+panel.addEventListener("focusin", queueReport);
+panel.addEventListener("focusout", queueReport);
+window.addEventListener("resize", queueReport);
+window.addEventListener("focus", queueReport);
+window.addEventListener("blur", queueReport);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  lastReport = "";
+  queueReport();
+});
+void connect();

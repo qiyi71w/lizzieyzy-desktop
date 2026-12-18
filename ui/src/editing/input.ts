@@ -212,10 +212,14 @@ function leftPress(detail: number, point: Point | null, onNames: boolean, drag =
     void edit({ op: "Play", point, color: null });
     return;
   }
-  const dismiss = v.tsumego && trialDismissal();
-  const move = edit({ op: "Play", point, color: editing.placement === "alternate" ? null : editing.placement });
+  playPoint(point, editing.placement === "alternate" ? null : editing.placement);
+}
+
+function playPoint(point: Point, color: Stone | null): void {
+  const dismiss = state.view?.tsumego && trialDismissal();
+  const move = edit({ op: "Play", point, color });
   if (dismiss) void move.then((result) => {
-    if (result && state.view?.position.node !== v.position.node) dismiss();
+    if (result?.type === "Done") dismiss();
   });
 }
 
@@ -225,7 +229,7 @@ function rightPress(clientX: number, clientY: number, point: Point | null): void
   // and a stone opens its menu whatever show-right-menu says; not during a game (java:9628).
   if (point && editing.placement !== "alternate" && !v.game) {
     if (stoneOn(point)) openContextMenu(clientX, clientY, stoneMenu(point));
-    else void edit({ op: "Play", point, color: editing.placement === "Black" ? "White" : "Black" });
+    else playPoint(point, editing.placement === "Black" ? "White" : "Black");
     return;
   }
   // openRightClickMenu (java:3079), else undoForRightClick.

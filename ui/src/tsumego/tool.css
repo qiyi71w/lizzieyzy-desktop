@@ -1,0 +1,12 @@
+body {
+  overflow: hidden;
+  background: var(--ds-panel);
+}
+
+/* The existing scrollable panel is now the client area of its own window. */
+body > .ts-panel {
+  inset: 0;
+  width: auto;
+  border-radius: 0;
+  box-shadow: none;
+}

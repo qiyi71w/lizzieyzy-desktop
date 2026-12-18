@@ -20,7 +20,7 @@ export interface ExitGuardIo {
  *  `TsumegoNeedsDiscardConfirmation`, which tells callers that nothing happened. 返回原谱
  *  (`TsumegoCommand::Exit`), the switch to 局部研究 (`SwitchMode`) and a capture or picture
  *  replacing 原题面 (`CheckImport`, `EnterCaptured`) stay in the session's hands and ask in their
- *  own words (bar.ts, pictures.ts), so they are passed through. */
+ *  own words (panel.ts, pictures.ts), so they are passed through. */
 export async function dispatchLeavingTsumego(command: Command, record: number | null, io: ExitGuardIo): Promise<CommandResult> {
   const result = await io.dispatch(command, record);
   const ownQuestion = command.type === "Tsumego" && ["Exit", "SwitchMode", "CheckImport", "EnterCaptured"].includes(command.op.op);

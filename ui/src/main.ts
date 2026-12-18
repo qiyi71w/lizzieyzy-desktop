@@ -2122,7 +2122,7 @@ function uiReport() {
     strength: strengthReport(),
     /** AI 陪练's coach section: its card on the workbench, 实战后复盘's note, the popover. */
     coach: coachReport(),
-    /** 死活分析's bar: its box, notes and controls (tab order, cut labels), or null when hidden. */
+    /** Tsumego controls in their own client coordinates, or null when hidden. */
     tsumego: tsumegoPanelReport(),
     /** A problem picture's calibration layer: its step, grid, stones read, magnifier, guide and
      *  controls, and where the picture lies on the screen; null when none is open. */

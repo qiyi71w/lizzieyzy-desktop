@@ -695,7 +695,12 @@ available again.
   komi and engine results. A position whose stones reach all four edges starts the session in
   [**Local study**](#local-study) (局部研究) instead; a board too small for a frame starts no session and
   says why in a message. The engine keeps running, paused, while the problem is edited.
-  - The **Tsumego analysis** panel opens beside the board. Drag the title to move it. The pin
+  - The **Tsumego analysis** tool window leaves the board and all workbench panes in place.
+    On desktops that allow placement, it follows the main window on the right, then the left
+    if the right side is full. With no room on either side it floats over the workspace.
+    Drag its title or choose **Detach** (脱离) to move it independently, **Dock** (吸附) to
+    follow the main window again. If the tool cannot open, use the movable panel inside
+    the main window. Close the tool to hide it without ending the session. The pin
     keeps it visible during trial moves. Unpin it to hide it after playing on the board, or use
     **Hide panel** (隐藏面板). Press Shift+E to bring it back. Hiding leaves the session running.
     The panel holds the mode switch **Tsumego frame** (死活围墙) / **Local
@@ -705,12 +710,13 @@ available again.
     **Save as SGF** (另存为 SGF) and **Export original problem** (仅导出原题面). **Options** opens
     the controls for **To Play** (先手方), **Attacker** (进攻方), **Add Ko Threat** (添加劫材),
     **Wall Distance** (墙面间距), **Search inside frame only** (仅限框内搜索) and, in **Edit**,
-    **Frame preview** (围墙预览) and the problem tools: **Problem to play** (题面先手, the original
+    **Frame preview** (围墙预览). Editing tools remain visible even with **Options** closed:
+    **Problem to play** (题面先手, the original
     problem's own side to play, which **To Play**'s **Keep on** (继承) takes and the exported or
     kept problem keeps), **Clear problem** (清空题面), **Position** (位置) with five anchors,
     one-line moves and the problem sources **Capture** (屏幕抓取), **Open tsumego picture** and
-    **Paste tsumego picture**. **Options** opens by default from 900×600; the editing tools stay
-    available when it is closed. Scroll inside the panel in short windows. Every control is reached
+    **Paste tsumego picture**. **Options** opens by default from a 900×600 main window.
+    Scroll inside the panel in short windows. Every control is reached
     with Tab; Space or Enter presses it. A **Wall Distance** still being typed counts when
     **Analyze** or another option is pressed; out of range, it is marked and nothing changes.
   - In **Edit**, left click places Black, right click places White, clicking a stone of the same

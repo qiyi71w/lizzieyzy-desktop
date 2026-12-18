@@ -1,14 +1,259 @@
-// Only the main-window presentation lives here. Hiding leaves the session and its fields mounted.
+import { invoke } from "@tauri-apps/api/core";
+import { emitTo, listen } from "@tauri-apps/api/event";
+import { shownRecord, state } from "../app";
+import { dialogOpen } from "../dialogs";
+import { product } from "../i18n";
+import type { ToolInput, ToolSnapshot } from "./wire";
+
+interface ToolReport {
+  controls: unknown[];
+  focused: string | null;
+  rect: { x: number; y: number; w: number; h: number };
+}
+
+type Message = ToolInput | { kind: "close" | "detached"; token: string }
+  | { kind: "report"; token: string; version: number; report: ToolReport };
+
 let unpinnedHide: (() => void) | null = null;
 
-/** Capture at press time. A subsequent recall, pin or session change supersedes this click. */
-export function trialDismissal(): (() => void) | null {
+/** Capture at press time. Recall, pin and session changes supersede a pending click. */
+export function trialDismissal() {
   return unpinnedHide;
 }
 
-export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLButtonElement, hide: HTMLButtonElement) {
-  const main = document.getElementById("main")!;
+function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
+  const code = action.key;
+  const ctrlKey = !!action.ctrl;
+  const metaKey = !!action.meta;
+  const shiftKey = !!action.shift;
+  if (action.alt || !(
+    (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Space"].includes(code) && !ctrlKey && !metaKey && !shiftKey) ||
+    (["KeyT", "KeyE"].includes(code) && shiftKey && !ctrlKey && !metaKey) ||
+    (code === "KeyV" && (ctrlKey || metaKey) && !shiftKey && state.view?.tsumego?.phase === "Editing")
+  )) return;
+  const key = code.startsWith("Key") ? code.slice(3) : code === "Space" ? " " : code;
+  document.dispatchEvent(new KeyboardEvent("keydown", { code, key, ctrlKey, metaKey, shiftKey, cancelable: true }));
+}
+
+/** The main webview owns the real controls. The tool gets their presentation, never a
+ *  workbench or file command. Recheck visibility, identity and modality before activation. */
+export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLButtonElement, hide: HTMLButtonElement, dock: HTMLButtonElement) {
+  const fallback = overlay(panel, grip);
+  const controls = new Map<string, HTMLElement>();
+  for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
+  const fields = [...panel.querySelectorAll("input")];
+  const drafts = new Set<HTMLInputElement>();
+  let token = "";
+  let visible = false;
   let pinned = true;
+  let docked = true;
+  let ready = false;
+  let opened = false;
+  let version = 0;
+  let sequence = 0;
+  let context = "";
+  let report: ToolReport | null = null;
+  let stop: (() => void) | undefined;
+  let timeout = 0;
+  let focus: string | null = null;
+  let pending = Promise.resolve();
+
+  function native(action: string, nonce = token) {
+    return invoke<boolean>("tsumego_tool", { action, nonce, title: product("tsumegoBar") });
+  }
+
+  // Serialize lifecycle operations. A late open or close must not steal the next session.
+  function enqueue(task: () => Promise<void>) {
+    const owner = token;
+    pending = pending.then(task).catch((error) => {
+      console.warn("Tsumego tool:", error);
+      if (owner && token === owner) recover();
+    });
+  }
+
+  function release() {
+    const owner = token;
+    token = "";
+    window.clearTimeout(timeout);
+    stop?.();
+    stop = undefined;
+    ready = opened = false;
+    report = null;
+    if (owner) enqueue(async () => { await native("close", owner); });
+  }
+
+  function recover() {
+    release();
+    dock.hidden = true;
+    if (visible) {
+      panel.hidden = false;
+      fallback();
+      if (focus) controls.get(focus)?.focus();
+    }
+  }
+
+  function updateContext() {
+    const v = state.view;
+    const next = v?.tsumego ? JSON.stringify([v.document.id, v.document.revision, v.position.node, v.tsumego, panel.inert, dialogOpen()]) : "";
+    if (next !== context) {
+      context = next;
+      version++;
+      dirty = true;
+    }
+  }
+
+  let dirty = false;
+  function publish(force = false) {
+    if (!visible || !token || !ready || !opened) return;
+    updateContext();
+    if (!force && !dirty && !focus) return;
+    dirty = false;
+    const root = document.documentElement;
+    const copy = panel.cloneNode(true) as HTMLElement;
+    copy.hidden = false;
+    copy.lang = root.lang;
+    copy.removeAttribute("style");
+    const data: ToolSnapshot = {
+      token, version, sequence: ++sequence, html: copy.outerHTML, focus,
+      disabled: panel.inert || dialogOpen(),
+      theme: Object.fromEntries([...root.attributes].filter(a => a.name.startsWith("data-")).map(a => [a.name, a.value])),
+      styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
+      values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
+    };
+    focus = null;
+    void emitTo("tsumego-tool", `tsumego-tool-data:${token}`, data).catch(() => {
+      if (token === data.token) recover();
+    });
+  }
+
+  function reveal() {
+    if (!ready || !opened || !visible) return;
+    publish(true);
+    const owner = token;
+    enqueue(async () => {
+      if (owner !== token || !visible) return;
+      await native("show");
+      if (visible && owner === token && !dialogOpen()) await native("focus");
+    });
+  }
+
+  function receive(msg: Message) {
+    if (!token || msg.token !== token) return;
+    if (msg.kind === "ready") {
+      ready = true;
+      reveal();
+      return;
+    }
+    if (!visible) return;
+    if (msg.kind === "close") return conceal();
+    if (msg.kind === "detached") return setDocked(false);
+    updateContext();
+    if (msg.kind === "report") {
+      if (msg.version === version) {
+        window.clearTimeout(timeout);
+        report = msg.report;
+      }
+      return;
+    }
+    if (msg.kind !== "action") return;
+    if (msg.version !== version || !state.view?.tsumego || panel.inert || dialogOpen()
+      || shownRecord() !== state.view.document.id) return publish(true);
+    const target = controls.get(msg.key);
+    if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
+    const field = controls.get(msg.field ?? msg.key);
+    if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
+      field.value = msg.value;
+      if (msg.event === "draft") drafts.add(field);
+      else drafts.delete(field);
+      if (msg.event === "change") field.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (msg.event === "click") target?.click();
+    if (msg.event === "key") relayKey(msg);
+    publish(true);
+  }
+
+  function setDocked(value: boolean) {
+    docked = value;
+    dock.textContent = product(value ? "tsumegoDetach" : "tsumegoDock");
+  }
+
+  function updatePin() {
+    pin.setAttribute("aria-pressed", String(pinned));
+    const dismiss = () => { if (unpinnedHide === dismiss) conceal(); };
+    unpinnedHide = !pinned && visible ? dismiss : null;
+  }
+
+  function conceal() {
+    if (!visible) return;
+    visible = false;
+    version++;
+    panel.hidden = true;
+    report = null;
+    unpinnedHide = null;
+    window.clearTimeout(timeout);
+    const owner = token;
+    if (owner) enqueue(async () => { await native("hide", owner); });
+  }
+
+  function show(reset: boolean, first: string) {
+    visible = true;
+    focus = first;
+    version++;
+    if (reset) {
+      pinned = true;
+      setDocked(true);
+      dock.hidden = false;
+      panel.scrollTop = 0;
+      token = crypto.randomUUID();
+      const owner = token;
+      enqueue(async () => {
+        if (owner !== token) return;
+        const unlisten = await listen<Message>(`tsumego-tool-input:${owner}`, e => receive(e.payload));
+        if (owner !== token) return unlisten();
+        stop = unlisten;
+        const attached = await native("open");
+        if (owner !== token) return;
+        opened = true;
+        setDocked(attached);
+        reveal();
+      });
+    }
+    updatePin();
+    if (!token) return recover();
+    window.clearTimeout(timeout);
+    if (!report) timeout = window.setTimeout(recover, 8000);
+    if (!reset) reveal();
+  }
+
+  pin.addEventListener("click", () => {
+    pinned = !pinned;
+    updatePin();
+  });
+  hide.addEventListener("click", conceal);
+  dock.addEventListener("click", () => {
+    const owner = token;
+    enqueue(async () => {
+      if (!owner || owner !== token) return;
+      const attached = await native(docked ? "detach" : "dock");
+      if (owner === token) setDocked(attached);
+    });
+  });
+  // Paint sets ARIA state even when only visits changed. Do not resend identical controls.
+  const changed = new MutationObserver((changes) => {
+    if (changes.some(c => c.type !== "attributes" || (c.target as Element).getAttribute(c.attributeName!) !== c.oldValue)) publish(true);
+  });
+  changed.observe(panel, { subtree: true, attributeOldValue: true, childList: true, characterData: true });
+  changed.observe(document.documentElement, { attributeOldValue: true });
+  return {
+    show, publish,
+    close() { conceal(); release(); drafts.clear(); },
+    editing: (field: HTMLInputElement) => drafts.has(field),
+    report: () => report,
+  };
+}
+
+function overlay(panel: HTMLElement, grip: HTMLElement) {
+  const main = document.getElementById("main")!;
   let position: { x: number; y: number } | null = null;
   let drag: { id: number; dx: number; dy: number } | null = null;
 
@@ -22,38 +267,6 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     panel.style.top = `${Math.max(bounds.top, Math.min(y, bounds.bottom - panel.offsetHeight))}px`;
   }
 
-  function updatePin() {
-    pin.setAttribute("aria-pressed", String(pinned));
-    unpinnedHide = pinned || panel.hidden ? null : () => {
-      if (unpinnedHide === dismiss) conceal();
-    };
-    const dismiss = unpinnedHide;
-  }
-
-  function conceal() {
-    panel.hidden = true;
-    main.classList.remove("with-ts-panel");
-    unpinnedHide = null;
-    drag = null;
-  }
-
-  function show(reset: boolean) {
-    if (reset) {
-      pinned = true;
-      position = null;
-      panel.scrollTop = 0;
-    }
-    main.classList.add("with-ts-panel");
-    panel.hidden = false;
-    updatePin();
-    place();
-  }
-
-  pin.addEventListener("click", () => {
-    pinned = !pinned;
-    updatePin();
-  });
-  hide.addEventListener("click", conceal);
   grip.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
@@ -70,5 +283,5 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   observer.observe(main);
   observer.observe(panel);
   window.addEventListener("resize", place);
-  return { show, conceal };
+  return place;
 }

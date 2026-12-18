@@ -1,6 +1,5 @@
-/* Reserve space beside every layout, including dual boards. The panel itself is movable. */
-:root { --ts-width: min(342px, 49vw); }
-#main.with-ts-panel { margin-right: calc(var(--ts-width) + 12px); }
+/* Only the recovery surface floats over the main workbench. */
+:root { --ts-width: min(342px, 65vw); }
 .ts-panel {
   position: fixed;
   z-index: 5;
