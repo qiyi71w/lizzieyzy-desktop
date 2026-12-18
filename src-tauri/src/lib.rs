@@ -695,6 +695,29 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
+    dispatch_at(app, shared, command, document, chooser_owner, None).await
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+struct ToolPosition {
+    revision: u64,
+    node: u32,
+}
+
+impl ToolPosition {
+    fn matches(self, wb: &Workbench) -> bool {
+        wb.tsumego_active() && wb.document().revision == self.revision && wb.cursor() == self.node
+    }
+}
+
+async fn dispatch_at(
+    app: AppHandle,
+    shared: State,
+    command: Command,
+    document: Option<u64>,
+    chooser_owner: Option<tauri::Window>,
+    position: Option<ToolPosition>,
+) -> Result<CommandReply, ApiError> {
     // 粘贴 reads the clipboard once, before the gates. Text that does not read as a record opens
     // nothing: it neither ends a 死活分析 session nor asks about its unsaved 原题面 (outside a
     // session a damaged record still opens to report why it could not be read).
@@ -715,6 +738,9 @@ pub async fn dispatch(
         if let Some(result) = wb.record_gate(&command, document) {
             return Ok(CommandReply { result, replaced: None, other_record: true });
         }
+        if position.is_some_and(|p| !p.matches(&wb)) {
+            return Ok(CommandReply { result: CommandResult::Unchanged, replaced: None, other_record: true });
+        }
         // A running game or 死活分析 session decides next what conflicting commands do.
         let before_gate = wb.document().id;
         let gate = wb.game_gate(&command);
@@ -734,7 +760,7 @@ pub async fn dispatch(
             if exited_session {
                 publish(&app, &shared);
             }
-            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, pasted).await;
+            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, position, pasted).await;
             // A command may start an engine without changing the view.
             check_launches(&app, &shared);
             result?
@@ -780,6 +806,7 @@ async fn run_command(
     command: Command,
     record: Option<u64>,
     chooser_owner: Option<tauri::Window>,
+    position: Option<ToolPosition>,
     pasted: Option<Pasted>,
 ) -> Result<CommandResult, ApiError> {
     match command {
@@ -1443,7 +1470,13 @@ async fn run_command(
             op: TsumegoCommand::ExportProblemSgfTo { path },
         } => output::start_export_tsumego_problem(&app, &shared, &path, record),
         Command::Tsumego { op } => {
-            let result = open_record!(shared, record).tsumego(op)?;
+            let result = {
+                let mut wb = open_record!(shared, record);
+                if position.is_some_and(|p| !p.matches(&wb)) {
+                    return Ok(CommandResult::Unchanged);
+                }
+                wb.tsumego(op)?
+            };
             publish(&app, &shared);
             Ok(result)
         }
@@ -1972,8 +2005,9 @@ async fn dispatch_command(
     state: tauri::State<'_, State>,
     command: Command,
     document: Option<u64>,
+    tool_position: Option<ToolPosition>,
 ) -> Result<CommandReply, ApiError> {
-    dispatch(app, state.inner().clone(), command, document, Some(window)).await
+    dispatch_at(app, state.inner().clone(), command, document, Some(window), tool_position).await
 }
 
 /// Full view including the variation tree (UI start, reload).

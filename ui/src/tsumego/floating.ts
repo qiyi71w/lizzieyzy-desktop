@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { shownRecord, state } from "../app";
+import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { product } from "../i18n";
-import type { ToolInput, ToolSnapshot } from "./wire";
+import { currentToolInput, type ToolInput, type ToolSnapshot } from "./wire";
 
 interface ToolReport {
   controls: unknown[];
@@ -27,7 +27,9 @@ function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
   const metaKey = !!action.meta;
   const shiftKey = !!action.shift;
   if (action.alt || !(
-    (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Enter", "Space"].includes(code) && !ctrlKey && !metaKey && !shiftKey) ||
+    ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(code) ||
+    (code === "KeyB" && !ctrlKey && !metaKey) ||
+    (["Enter", "Space"].includes(code) && !ctrlKey && !metaKey && !shiftKey) ||
     (["KeyT", "KeyE"].includes(code) && shiftKey && !ctrlKey && !metaKey) ||
     (code === "KeyV" && (ctrlKey || metaKey) && !shiftKey && state.view?.tsumego?.phase === "Editing")
   )) return;
@@ -102,10 +104,24 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     }
   }
 
+  let suspended = false;
+  function visibility(show: boolean, activate: boolean) {
+    const owner = token;
+    enqueue(async () => {
+      if (owner !== token || !visible || show === suspended) return;
+      await native(show ? "show" : "hide");
+      if (activate && visible && owner === token && !panel.inert && !dialogOpen()) await native("focus");
+    });
+  }
   let dirty = false;
   function publish(force = false) {
     if (!visible || !token || !ready || !opened) return;
     updateContext();
+    const blocked = panel.inert || dialogOpen();
+    if (blocked !== suspended) {
+      suspended = blocked;
+      visibility(!blocked, false);
+    }
     if (!force && !dirty && !focus) return;
     dirty = false;
     const root = document.documentElement;
@@ -129,12 +145,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   function reveal() {
     if (!ready || !opened || !visible) return;
     publish(true);
-    const owner = token;
-    enqueue(async () => {
-      if (owner !== token || !visible) return;
-      await native("show");
-      if (visible && owner === token && !dialogOpen()) await native("focus");
-    });
+    if (!suspended) visibility(true, true);
   }
 
   function receive(msg: Message) {
@@ -156,20 +167,25 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
       return;
     }
     if (msg.kind !== "action") return;
-    if (msg.version !== version || !state.view?.tsumego || panel.inert || dialogOpen()
-      || shownRecord() !== state.view.document.id) return publish(true);
+    const view = state.view;
+    if (!view?.tsumego || !currentToolInput(msg, token, version,
+      !panel.inert && !dialogOpen() && shownRecord() === view.document.id)) return publish(true);
+    fromTool(view, () => activate(msg));
+    publish(true);
+  }
+
+  function activate(msg: Extract<ToolInput, { kind: "action" }>) {
     const target = controls.get(msg.key);
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
     const field = controls.get(msg.field ?? msg.key);
     if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
       field.value = msg.value;
       if (msg.event === "draft") drafts.add(field);
-      else drafts.delete(field);
+      else if (msg.event === "change" || msg.key.startsWith(`${field.dataset.key}.`)) drafts.delete(field);
       if (msg.event === "change") field.dispatchEvent(new Event("change", { bubbles: true }));
     }
     if (msg.event === "click") target?.click();
     if (msg.event === "key") relayKey(msg);
-    publish(true);
   }
 
   function setDocked(value: boolean) {
@@ -199,6 +215,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     visible = true;
     focus = first;
     version++;
+    suspended = false;
     if (reset) {
       pinned = true;
       setDocked(true);

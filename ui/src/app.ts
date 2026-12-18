@@ -1,7 +1,7 @@
 // UI controller: holds the latest projection from Rust and sends commands. Commands are sent one
 // at a time in the order the user issued them (like Swing's event queue), so a quick Down/Up pair
 // can never be applied in the opposite order.
-import { lastReplaced, nativeDialog } from "./contract/client";
+import { dispatch, lastReplaced, nativeDialog, OTHER_RECORD } from "./contract/client";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
 import { product, registerProduct, t } from "./i18n";
@@ -181,15 +181,27 @@ export function anotherRecordShown(record: number | null): Promise<void> {
   return promise;
 }
 
+// Only synchronous requests from this control activation carry its displayed position.
+let toolPosition: { revision: number; node: number } | undefined;
+export function fromTool(view: WorkbenchView, activate: () => void) {
+  const previous = toolPosition;
+  toolPosition = { revision: view.document.revision, node: view.position.node };
+  try { activate(); } finally { toolPosition = previous; }
+}
+
 /** Sends a command after the previously issued ones, for `record` (the record shown now unless
  *  the caller took it earlier, as a dialog does when it opens). Errors are shown, not thrown. A
  *  refusal is shown too, unless `presented` returns true for its message key: the caller then
  *  shows it. */
 export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<CommandResult | null> {
+  const position = toolPosition;
   const next = queue.then(async () => {
     try {
       // An action that would end a 死活分析 session with unsaved 原题面 asks first.
-      const result = await dispatchLeavingTsumego(command, record, tsumegoExitIo);
+      const result = position && command.type === "Tsumego"
+        ? await dispatch(command, record, position)
+        : await dispatchLeavingTsumego(command, record, tsumegoExitIo);
+      if (position && result === OTHER_RECORD) return null;
       if (result.type === "Refused" && !presented?.(result.message_key)) {
         const messages: Record<string, string> = {
           "SetKataRules.notKataGoHint": t("SetKataRules.notKataGoHint"),

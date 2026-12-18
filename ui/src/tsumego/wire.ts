@@ -1,3 +1,7 @@
+export function currentToolInput(input: ToolInput, token: string, version: number, enabled: boolean) {
+  return enabled && !!token && input.kind === "action" && input.token === token && input.version === version;
+}
+
 /** Full snapshots: sequence orders deliveries; version changes only with actionable state. */
 export interface ToolSnapshot {
   token: string;
