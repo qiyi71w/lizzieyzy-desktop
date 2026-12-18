@@ -1,0 +1,152 @@
+/* Reserve space beside every layout, including dual boards. The panel itself is movable. */
+:root { --ts-width: min(342px, 49vw); }
+#main.with-ts-panel { margin-right: calc(var(--ts-width) + 12px); }
+.ts-panel {
+  position: fixed;
+  z-index: 5;
+  box-sizing: border-box;
+  width: var(--ts-width);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: calc(var(--ds-cap-h) + 16px);
+  border-radius: var(--ds-radius-menu);
+  background: var(--ds-panel);
+  box-shadow: var(--ds-shadow-pop);
+}
+.ts-panel[hidden], .ts-panel [hidden], .ts-notes:empty { display: none; }
+.ts-header, .ts-title, .ts-row, .ts-group, .ts-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.ts-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 5px 8px;
+  background: var(--ds-chrome);
+}
+.ts-title {
+  flex: 1;
+  gap: 6px;
+  min-height: var(--ds-cap-h);
+  cursor: grab;
+  touch-action: none;
+  font-weight: 600;
+}
+.ts-title:active { cursor: grabbing; }
+.ts-title .icon { flex: none; color: var(--ds-text-2); }
+.ts-row, .ts-actions {
+  padding: 10px;
+  border-top: 1px solid var(--ds-line);
+}
+.ts-row, .ts-group, .ts-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ts-panel .tb-pill, .ts-panel .tb-label, .ts-panel .ts-badge, .ts-panel .ts-komi {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ts-panel button.tb-icon[aria-pressed="true"] {
+  color: var(--ds-accent-text);
+  background-color: var(--ds-accent-soft);
+}
+.ts-panel button:focus-visible { outline-offset: -2px; }
+.ts-panel .tb-cap {
+  flex-wrap: wrap;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--ds-cap-h);
+}
+.ts-panel .tb-cap > * {
+  min-height: var(--ds-cap-h);
+}
+
+/* Native buttons as capsule segments: the toolbar segment's look, not the dialog button's. */
+.ts-panel button.tb-pill,
+.ts-panel button.tb-icon {
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: none;
+}
+.ts-panel button.tb-pill {
+  padding: 3px 8px;
+}
+.ts-panel button.tb-pill:hover,
+.ts-panel button.tb-icon:hover {
+  background-color: var(--ds-hover);
+}
+.ts-panel button.tb-pill:active,
+.ts-panel button.tb-icon:active {
+  background-color: var(--ds-pressed);
+}
+.ts-panel button.tb-pill.on {
+  background-color: var(--ds-accent-soft);
+  color: var(--ds-accent-text);
+}
+.ts-panel button.tb-pill.danger:hover {
+  background-color: var(--ds-danger-soft);
+}
+/* A segment with nothing to act on (no region to undo, the game komi already in use) and 平衡贴目
+   greyed for the engine or while 计算中: the toolbar's off ink, no wash. */
+.ts-panel button.tb-pill:disabled,
+.ts-panel button.tb-pill.disabled {
+  color: var(--ds-text-off);
+  background-color: transparent;
+}
+/* 参数's chevron turns while the options group is open. */
+.ts-panel button[aria-expanded] > .icon {
+  width: 12px;
+  height: 12px;
+  margin-left: 4px;
+  color: currentColor;
+}
+.ts-panel button[aria-expanded="true"] > .icon {
+  transform: rotate(180deg);
+}
+/* 墙面间距: up to two digits, centred like the toolbar's values. */
+.ts-panel .tb-group .tb-input {
+  width: max(36px, calc(3ch + 8px));
+}
+/* 局部研究's komi: a sign, three digits and a half. */
+.ts-panel .tb-group .tb-input[data-key="tsumego.studyKomiField"] {
+  width: calc(6ch + 8px);
+}
+
+/* The attacker 自动检测 resolved to: a neutral status tag; the 围墙贴目 as a label. */
+.ts-badge {
+  padding: 1px 6px;
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-sunken);
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+}
+.ts-study-komi {
+  font-variant-numeric: tabular-nums;
+}
+.ts-komi {
+  color: var(--ds-text-3);
+  font-size: var(--ds-size-s);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The notes take the room the controls leave and wrap there; a warning is a status tag. */
+.ts-notes {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.ts-note {
+  color: var(--ds-text-2);
+}
+.ts-note.warning {
+  padding: 1px 8px;
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-warning-soft);
+  color: var(--ds-warning-text);
+}

@@ -695,31 +695,33 @@ available again.
   komi and engine results. A position whose stones reach all four edges starts the session in
   [**Local study**](#local-study) (局部研究) instead; a board too small for a frame starts no session and
   says why in a message. The engine keeps running, paused, while the problem is edited.
-  - The **Tsumego analysis** bar sits between the workbench and the bottom toolbar, so it never
-    covers the board. Its first line holds the mode switch **Tsumego frame** (死活围墙) / **Local
+  - The **Tsumego analysis** panel opens beside the board. Drag the title to move it. The pin
+    keeps it visible during trial moves. Unpin it to hide it after playing on the board, or use
+    **Hide panel** (隐藏面板). Press Shift+E to bring it back. Hiding leaves the session running.
+    The panel holds the mode switch **Tsumego frame** (死活围墙) / **Local
     study**, then in the frame **Edit** (编题) / **Analyze** (分析), the attacker **Auto detect**
     (自动检测) resolved (for example `Auto (Black attacks)`), the frame komi, **Options** (参数),
     notes, **Back to game record** (返回原谱), **Keep on main board** (保留到主棋盘),
     **Save as SGF** (另存为 SGF) and **Export original problem** (仅导出原题面). **Options** opens
-    a second line with **To Play** (先手方), **Attacker** (进攻方), **Add Ko Threat** (添加劫材),
+    the controls for **To Play** (先手方), **Attacker** (进攻方), **Add Ko Threat** (添加劫材),
     **Wall Distance** (墙面间距), **Search inside frame only** (仅限框内搜索) and, in **Edit**,
     **Frame preview** (围墙预览) and the problem tools: **Problem to play** (题面先手, the original
     problem's own side to play, which **To Play**'s **Keep on** (继承) takes and the exported or
     kept problem keeps), **Clear problem** (清空题面), **Position** (位置) with five anchors,
     one-line moves and the problem sources **Capture** (屏幕抓取), **Open tsumego picture** and
-    **Paste tsumego picture**. It is open from a 900×600 window up until the user toggles it; in
-    a short window the bar scrolls within about a third of the window. Every control is reached
+    **Paste tsumego picture**. **Options** opens by default from 900×600; the editing tools stay
+    available when it is closed. Scroll inside the panel in short windows. Every control is reached
     with Tab; Space or Enter presses it. A **Wall Distance** still being typed counts when
     **Analyze** or another option is pressed; out of range, it is marked and nothing changes.
   - In **Edit**, left click places Black, right click places White, clicking a stone of the same
     colour removes it and clicking the other colour replaces it. **Frame preview** draws the wall,
     outside territory and ko threats the frame would add as translucent stones (ko threats
-    marked with a square) and follows every change. Notes in the bar, not dialogs, say when the
+    marked with a square) and follows every change. Notes in the panel, not dialogs, say when the
     problem is empty, its stones reach all four edges at this wall distance, a side's ko threats
     have no room, or **Wall Distance** is out of range.
   - Enter or **Analyze** builds the frame and analyses it: moves alternate again and variations
     can be tried. Changing a frame option rebuilds the frame and clears the trial variations (the
-    bar says so); **Search inside frame only** alone keeps them. **Edit** goes back to the
+    panel says so); **Search inside frame only** alone keeps them. **Edit** goes back to the
     original problem.
   - **Auto detect** identifies the outer surrounding side (attacker) and inner surrounded
     side (defender) from the stones' open-side outer contour, bounding-box enclosure, and outward
@@ -739,8 +741,8 @@ available again.
     options are remembered, `allowBoxOnly` included (default `false`; older settings files without
     it load with `false`).
   - In a framed problem, the board, candidate list, previews and best-move command use only
-    legal moves inside the problem. The bar lists outside ko threats separately for each engine.
-    If the engine suggests no legal move inside, the bar says so and the best-move command
+    legal moves inside the problem. The panel lists outside ko threats separately for each engine.
+    If the engine suggests no legal move inside, the panel says so and the best-move command
     plays nothing. This applies with or without the search restriction. A recorded continuation
     cannot override the engine preview. A frozen sub-board preview clears when its move is
     no longer suggested. In local study, moves in added areas remain candidates.
@@ -764,7 +766,7 @@ available again.
   - Sessions are refused during a game, an engine match, **AI Coach** or **Whole-game deep
     analysis**.
 - <a id="local-study"></a>**Local study** (局部研究; **Analyze** > **Local study**, function search,
-  the **Tsumego analysis** bar's mode switch, or Shift+E and the **Tsumego** button on stones that
+  the **Tsumego analysis** panel's mode switch, or Shift+E and the **Tsumego** button on stones that
   reach all four edges) studies a local fight of a real game: every stone, capture and the game
   information stay, a ko just taken is still a ko, and what followed the position in the record
   becomes the start of the study's trial variations. Browsing back stops at that start, and its
@@ -779,12 +781,12 @@ available again.
     drags add areas, for example outside ko threats. Alt+drag also marks an area, and so does every
     click or drag while **Mark area** (框选／追加区域) is on. **Undo last area** (撤回上一块区域) and
     **Clear areas** (清除区域) take them back; with no area the whole board is searched, and the
-    bar shows how to mark one.
+    panel shows how to mark one.
   - **Move depth** (手数深度) `1`, `4`, `8`, `999` or a typed whole number from 1 to 999 sets how
     many moves the areas bind, for this study only. It starts at the calculation region's depth.
   - **Balance komi** (平衡贴目) sets komi from KataGo's score lead of the shown position, rounded to
     the nearest half point within ±149.5, so that the win rate returns to about 50%, and locks it:
-    later trial moves keep it, and the bar shows it, for example `Balanced komi 26.5 (was 7.5)`.
+    later trial moves keep it, and the panel shows it, for example `Balanced komi 26.5 (was 7.5)`.
     With no lead yet, the engine analyses until the first one arrives (`Calculating…`, with
     **Cancel** (取消)); **Show raw net** (纯网络) turns off then, since the lead comes from the
     search. **Rebalance** (重新平衡) takes the current lead again, the **Komi** (贴目)
@@ -794,17 +796,17 @@ available again.
     board** and **Save as SGF** always write it, and leave out engine results made with another
     komi.
   - **Start to play** (起点先手) **Black** (黑先) / **White** (白先) restarts the study from its start
-    with that side to play; trial variations are cleared (the bar says so) and the record is
+    with that side to play; trial variations are cleared (the panel says so) and the record is
     unchanged.
   - **Isolate as tsumego** (隔离为纯净死活题), or **Tsumego frame** in the mode switch, takes the
     stones inside the marked areas into the frame's **Edit** as the original problem. With no area,
     a position a frame fits is taken whole, and stones on all four edges say `Mark a local area
-    first, then switch to the tsumego frame.` in the bar. **Local study** in the mode switch returns
+    first, then switch to the tsumego frame.` in the panel. **Local study** in the mode switch returns
     to the study as it was (areas, move depth, locked komi, side to play, trial variations and
     engine results), asking first when the original problem was edited and is unsaved. A session
     started on an empty board or a captured problem studies that original problem instead.
   - **Back to game record** from a study leaves without a question.
-- **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** bar's
+- **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** panel's
   **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program. **Analyze** >
   **Capture tsumego** shows the instructions first: the grid is found on the screen or marked by
   three clicks (pictured), then the corner squares align it and **Import problem** (导入题面) or Enter
@@ -842,7 +844,7 @@ available again.
     refusal ends the capture with its reason. Java used only the primary screen and re-captured
     the live screen while the pointer moved.
 - <a id="tsumego-pictures"></a>**Open tsumego picture** (打开图片; **Analyze**, the **Tsumego
-  analysis** bar, function search) reads a problem from a PNG, JPEG, WebP or BMP file picked in
+  analysis** panel, function search) reads a problem from a PNG, JPEG, WebP or BMP file picked in
   the system's file dialog; **Paste tsumego picture** (粘贴图片识图; the same places) reads the
   picture on the clipboard, and with none there a note says to copy one first and nothing else
   happens. In **Edit**, Ctrl+V (Cmd+V on macOS) does the same when the clipboard holds a picture,

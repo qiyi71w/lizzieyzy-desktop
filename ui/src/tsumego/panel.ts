@@ -1,14 +1,4 @@
-// 死活分析's control bar: between the workbench and the bottom toolbar while a session runs, in
-// the AI 陪练 bar's grammar (the bars' ground, controls as segments of capsules), so the board
-// itself is never covered. The first line holds the session: its name, the working mode 死活围墙 /
-// 局部研究, then in 死活围墙 编题 / 分析, the attacker 自动检测 resolved and the 围墙贴目, in 局部研究
-// the locked 平衡贴目, the notes, then 返回原谱 / 保留到主棋盘 and 另存为 SGF / 仅导出原题面. 参数
-// opens a second line with the mode's controls: in 死活围墙 its options (先手方, 进攻方, 添加劫材,
-// 墙面间距, 仅限框内搜索) and, in 编题态, 围墙预览 and the problem tools (清空题面, 位置, the shifts,
-// and the problem sources 屏幕抓取, 打开图片 and 粘贴图片识图); in 局部研究 the regions, 手数深度,
-// 贴目 with 平衡贴目, 起点先手 and 隔离为纯净死活题. Every control is a native button or field in the
-// Tab order; a click leaves the keyboard where it was. Rust owns the session; this bar sends
-// `Tsumego` commands and shows `WorkbenchView.tsumego`.
+// Session commands and controls share a single projection; moving the panel never rebuilds them.
 import { run, saveRecordAs, saveStamp, state } from "../app";
 import type { CommandResult, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoSessionView } from "../contract/generated";
 import { setStudyTool, studyToolLit } from "../analysis/region";
@@ -23,7 +13,8 @@ import { openProblemPicture, pasteProblemPicture } from "./pictures";
 import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge } from "./model";
 import { frameFailureMessage, validateWallDistance, type ProductMessage } from "./validation";
 import "./text";
-import "./bar.css";
+import { floatingPanel } from "./floating";
+import "./panel.css";
 
 /** Notes that guide rather than warn. */
 const GUIDES: Record<string, true> = { tsumegoNoLocal: true, tsumegoOutsideKo: true, tsumegoEmptyProblem: true, tsumegoVariationsReset: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true };
@@ -33,7 +24,7 @@ const ui = {
   preview: true,
   /** 参数 open or closed by the user; null follows the window (open from 900×600). */
   options: null as boolean | null,
-  /** What the last action of the bar said (a rebuilt frame, a refused setting) until the next. */
+  /** What the last action of the panel said (a rebuilt frame, a refused setting) until the next. */
   note: null as ProductMessage | null,
 };
 
@@ -42,6 +33,7 @@ let paint: ((s: TsumegoSessionView) => void) | null = null;
 let focusFirst: (() => void) | null = null;
 let clearFields: (() => void) | null = null;
 let layoutChanged = () => {};
+let floating: ReturnType<typeof floatingPanel> | null = null;
 
 /** 墙面间距 as the field shows it: `null` when it shows the distance in use, a new distance, or why
  *  the typed text is no distance. */
@@ -63,7 +55,7 @@ function repaint(): void {
 }
 
 /** A capsule segment: a native button, which a click does not focus. */
-function segment(key: string, text: string, act: () => void, title = ""): HTMLButtonElement {
+function segment(key: string, text: string, act?: () => void, title = ""): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "tb-pill";
@@ -71,11 +63,11 @@ function segment(key: string, text: string, act: () => void, title = ""): HTMLBu
   b.textContent = text;
   if (title) b.title = title;
   b.addEventListener("mousedown", (e) => e.preventDefault());
-  b.addEventListener("click", act);
+  if (act) b.addEventListener("click", act);
   return b;
 }
 
-function iconSegment(key: string, name: IconName, label: string, act: () => void): HTMLButtonElement {
+function iconSegment(key: string, name: IconName, label: string, act?: () => void): HTMLButtonElement {
   const b = segment(key, "", act, label);
   b.className = "tb-icon";
   b.setAttribute("aria-label", label);
@@ -238,19 +230,18 @@ function studyField(key: string, label: string, read: (raw: string) => { ok: tru
 
 const optionsOpen = () => ui.options ?? (window.innerWidth >= 900 && window.innerHeight >= 600);
 
-/** Builds the bar before the bottom toolbar, hidden until a session runs; `onLayout` lays the
- *  workbench out again when the bar's height changes. */
-export function bindTsumegoBar(onLayout: () => void): void {
+/** Mount once, retaining focus and drafts across view updates. */
+export function bindTsumegoPanel(onLayout: () => void): void {
   layoutChanged = onLayout;
-  const bar = document.createElement("div");
-  bar.className = "ts-bar";
-  bar.dataset.name = "tsumegoBar";
-  bar.setAttribute("role", "group");
-  bar.setAttribute("aria-label", product("tsumegoBar"));
-  bar.hidden = true;
+  const panel = document.createElement("div");
+  panel.className = "ts-panel";
+  panel.dataset.name = "tsumegoBar";
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", product("tsumegoBar"));
+  panel.hidden = true;
   // Enter and Space press the focused button, once per press, and go no further (Space would
   // toggle the analysis, Enter start it).
-  bar.addEventListener("keydown", (e) => {
+  panel.addEventListener("keydown", (e) => {
     const b = e.target;
     if (!(b instanceof HTMLButtonElement) || (e.key !== "Enter" && e.key !== " ") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.stopPropagation();
@@ -261,7 +252,12 @@ export function bindTsumegoBar(onLayout: () => void): void {
   // ---- the session line
   const title = document.createElement("span");
   title.className = "ts-title";
-  title.textContent = product("tsumegoBar");
+  title.append(icon("move"), product("tsumegoBar"));
+  const pin = iconSegment("tsumego.pin", "pin", product("tsumegoPin"));
+  const hide = iconSegment("tsumego.hide", "minus", product("tsumegoHide"));
+  const header = document.createElement("div");
+  header.className = "ts-header";
+  header.append(title, pin, hide);
   const frameMode = segment("tsumego.mode.frame", product("tsumegoModeFrame"), () => void switchTsumegoMode("Frame"));
   const studyMode = segment("tsumego.mode.study", product("tsumegoModeStudy"), () => void switchTsumegoMode("LocalStudy"));
   const editPhase = segment("tsumego.phase.edit", product("tsumegoPhaseEdit"), () => {
@@ -302,7 +298,7 @@ export function bindTsumegoBar(onLayout: () => void): void {
   const main = document.createElement("div");
   main.className = "ts-row";
   const phase = capsule("tsumego.phase", "", editPhase, analyzePhase);
-  main.append(title, capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, badge, komi, studyKomi, capsule("tsumego.optionsToggle", "", options), notes, actions);
+  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, badge, komi, studyKomi, notes);
 
   // ---- 参数: the 死活围墙 options, then the problem tools of 编题态
   const toPlay = choices("tsumego.toPlay", t("TsumeGoFrame.lblToPlay"), [
@@ -461,14 +457,15 @@ export function bindTsumegoBar(onLayout: () => void): void {
   const second = document.createElement("div");
   second.className = "ts-row";
   second.id = "tsumegoOptions";
-  second.append(frameOptions, problemTools, studyTools);
-  bar.append(main, second);
-  document.getElementById("bottombar")!.before(bar);
-  host = bar;
-  new ResizeObserver(() => layoutChanged()).observe(bar);
+  second.append(frameOptions, studyTools);
+  main.append(problemTools, capsule("tsumego.optionsToggle", "", options));
+  panel.append(header, main, second, actions);
+  document.getElementById("bottombar")!.before(panel);
+  host = panel;
+  floating = floatingPanel(panel, title, pin, hide);
   // 参数 left to the window opens and closes with it.
   window.addEventListener("resize", () => {
-    if (ui.options === null && !bar.hidden) repaint();
+    if (ui.options === null && !panel.hidden) repaint();
   });
 
   let notesShown = "";
@@ -569,31 +566,34 @@ export function bindTsumegoBar(onLayout: () => void): void {
 
 let shownState: string | null = null;
 
-/** Shows, updates or hides the bar for the latest view. A session starting takes the keyboard to
- *  the bar (Enter then starts the analysis); a session ending, or changing its mode or phase,
- *  forgets the bar's notes; leaving 局部研究 puts 框选／追加区域 out. */
-export function refreshTsumegoBar(s: TsumegoSessionView | null): void {
+/** Shows, updates or hides the panel for the latest view. A session starting takes the keyboard to
+ *  the panel (Enter then starts the analysis); a session ending, or changing its mode or phase,
+ *  forgets the panel's notes; leaving 局部研究 puts 框选／追加区域 out. */
+export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
   if (!host) return;
   const was = shownState;
   shownState = s ? `${s.mode}/${s.phase}` : null;
   if (was !== shownState) ui.note = null;
   if (!s?.study) setStudyTool(false);
-  host.hidden = !s;
-  if (!s) return;
-  // A new session starts from its saved values, not refused ones typed in the last.
+  if (!s) {
+    if (was !== null) floating?.conceal();
+    return;
+  }
   if (was === null) clearFields?.();
   paint?.(s);
+  if (was !== shownState) floating?.show(was === null);
   if (was === null) focusFirst?.();
 }
 
-/** Shift+E while a session runs: the keyboard goes to the bar. */
-export function focusTsumegoBar(): void {
+/** Shift+E while a session runs: the keyboard goes to the panel. */
+export function focusTsumegoPanel(): void {
+  floating?.show(false);
   focusFirst?.();
 }
 
-/** What the acceptance channel reports of the bar: its box, the notes, the control holding the
+/** What the acceptance channel reports of the panel: its box, the notes, the control holding the
  *  keyboard, and each control with whether Tab reaches it and whether its label is cut. */
-export function tsumegoBarReport() {
+export function tsumegoPanelReport() {
   if (!host || host.hidden) return null;
   const box = (e: Element) => {
     const r = e.getBoundingClientRect();

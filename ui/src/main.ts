@@ -89,7 +89,7 @@ import { clockText, handleGameKey } from "./game/commands";
 import { handleMatchKey } from "./match/commands";
 import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
-import { bindTsumegoBar, tsumegoBarReport, tsumegoPreviewShown } from "./tsumego/bar";
+import { bindTsumegoPanel, tsumegoPanelReport, tsumegoPreviewShown } from "./tsumego/panel";
 import { calibrationReport } from "./tsumego/calibration/view";
 import { frameGhost, frozenFrameMoves } from "./tsumego/model";
 import { handleReadBoardKey } from "./readboard/commands";
@@ -2123,7 +2123,7 @@ function uiReport() {
     /** AI 陪练's coach section: its card on the workbench, 实战后复盘's note, the popover. */
     coach: coachReport(),
     /** 死活分析's bar: its box, notes and controls (tab order, cut labels), or null when hidden. */
-    tsumego: tsumegoBarReport(),
+    tsumego: tsumegoPanelReport(),
     /** A problem picture's calibration layer: its step, grid, stones read, magnifier, guide and
      *  controls, and where the picture lies on the screen; null when none is open. */
     calibration: calibrationReport(),
@@ -2293,7 +2293,7 @@ async function boot() {
   bindPointer();
   bindPanels(schedule);
   bindEditLayout(schedule);
-  bindTsumegoBar(schedule);
+  bindTsumegoPanel(schedule);
   bindCommentEditor($("commentText"));
   bindCaptureSurface(() => panels && { panels, width: $("main").clientWidth, height: $("main").clientHeight, background: backgroundUrl }, render);
   await Promise.all([

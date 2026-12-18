@@ -3,7 +3,7 @@
 // game.tsumego / game.local-study / menu.captureTsumeGo, and this product's menu.openTsumegoImage /
 // menu.pasteTsumegoImage), their keys (Input.java VK_E / VK_T with Shift, Enter to start the
 // analysis in 编题态, and Ctrl+V / Cmd+V reading a picture there), the capture overlay's results and
-// the bar's view.
+// the panel's view.
 import { listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
@@ -12,17 +12,17 @@ import { message } from "../dialogs";
 import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
 import { pastesPictures } from "./calibration/source";
-import { focusTsumegoBar, refreshTsumegoBar, startTsumegoAnalysis, switchTsumegoMode } from "./bar";
+import { focusTsumegoPanel, refreshTsumegoPanel, startTsumegoAnalysis, switchTsumegoMode } from "./panel";
 import { captureDiscard, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal } from "./model";
 import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
 
 /** 死活题: enters 死活分析 on the shown position (empty board or a local shape: 编题态 with the frame
- *  previewed; stones on all four edges: 局部研究, whose bar says how to mark a region). A board too
- *  small for any frame says why; a running session takes the keyboard to its bar. */
+ *  previewed; stones on all four edges: 局部研究, whose panel says how to mark a region). A board too
+ *  small for any frame says why; a running session takes the keyboard to its panel. */
 async function enterTsumego(): Promise<void> {
   if (state.view?.tsumego) {
-    focusTsumegoBar();
+    focusTsumegoPanel();
     return;
   }
   const r = await run({ type: "Tsumego", op: { op: "Enter" } });
@@ -31,11 +31,11 @@ async function enterTsumego(): Promise<void> {
 }
 
 /** 局部研究: studies the shown position as it stands; a session in 死活围墙 switches to it, one
- *  already studying takes the keyboard to its bar. */
+ *  already studying takes the keyboard to its panel. */
 async function enterLocalStudy(): Promise<void> {
   const session = state.view?.tsumego;
   if (session?.mode === "Frame") await switchTsumegoMode("LocalStudy");
-  else if (session) focusTsumegoBar();
+  else if (session) focusTsumegoPanel();
   else await run({ type: "Tsumego", op: { op: "EnterLocalStudy" } });
 }
 
@@ -75,7 +75,7 @@ export function handleTsumegoKey(e: KeyboardEvent): boolean {
 }
 
 registerViewHandler((view) => {
-  refreshTsumegoBar(view.tsumego);
+  refreshTsumegoPanel(view.tsumego);
   closeCaptureFrameIfUnavailable();
 });
 

@@ -6,6 +6,8 @@ import { registerProduct } from "../i18n/index.ts";
 registerProduct({
   ZhCn: {
     tsumegoBar: "死活分析",
+    tsumegoPin: "试下时保持面板可见",
+    tsumegoHide: "隐藏面板 (Shift+E)",
     tsumegoPhaseEdit: "编题",
     tsumegoPhaseAnalyze: "分析",
     tsumegoStartAnalysisTip: "开始分析（Enter）",
@@ -90,6 +92,8 @@ registerProduct({
   },
   ZhTw: {
     tsumegoBar: "死活分析",
+    tsumegoPin: "試下時保持面板可見",
+    tsumegoHide: "隱藏面板 (Shift+E)",
     tsumegoPhaseEdit: "編題",
     tsumegoPhaseAnalyze: "分析",
     tsumegoStartAnalysisTip: "開始分析（Enter）",
@@ -174,6 +178,8 @@ registerProduct({
   },
   EnUs: {
     tsumegoBar: "Tsumego analysis",
+    tsumegoPin: "Keep panel visible during trial moves",
+    tsumegoHide: "Hide panel (Shift+E)",
     tsumegoPhaseEdit: "Edit",
     tsumegoPhaseAnalyze: "Analyze",
     tsumegoStartAnalysisTip: "Start analysis (Enter)",
@@ -258,6 +264,8 @@ registerProduct({
   },
   JaJp: {
     tsumegoBar: "詰碁解析",
+    tsumegoPin: "試し打ち中もパネルを表示",
+    tsumegoHide: "パネルを隠す (Shift+E)",
     tsumegoPhaseEdit: "編集",
     tsumegoPhaseAnalyze: "解析",
     tsumegoStartAnalysisTip: "解析を開始（Enter）",
@@ -342,6 +350,8 @@ registerProduct({
   },
   KoKr: {
     tsumegoBar: "사활 분석",
+    tsumegoPin: "시험 착수 중에도 패널 표시",
+    tsumegoHide: "패널 숨기기 (Shift+E)",
     tsumegoPhaseEdit: "편집",
     tsumegoPhaseAnalyze: "분석",
     tsumegoStartAnalysisTip: "분석 시작(Enter)",
@@ -426,6 +436,8 @@ registerProduct({
   },
   ThTh: {
     tsumegoBar: "วิเคราะห์สึเมโกะ",
+    tsumegoPin: "แสดงแผงไว้ขณะทดลองเดิน",
+    tsumegoHide: "ซ่อนแผง (Shift+E)",
     tsumegoPhaseEdit: "แก้โจทย์",
     tsumegoPhaseAnalyze: "วิเคราะห์",
     tsumegoStartAnalysisTip: "เริ่มวิเคราะห์ (Enter)",

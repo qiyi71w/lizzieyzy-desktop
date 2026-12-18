@@ -283,7 +283,7 @@ test("a shrinking frame list keeps the surviving variation and clears even a cla
 
 const PRODUCT_KEYS = [
   "tsumegoMainEngine", "tsumegoSubEngine", "tsumegoNoLocal", "tsumegoOutsideKo",
-  "tsumegoBar", "tsumegoPhaseEdit", "tsumegoPhaseAnalyze", "tsumegoStartAnalysisTip", "tsumegoAutoBlack", "tsumegoAutoWhite",
+  "tsumegoBar", "tsumegoPin", "tsumegoHide", "tsumegoPhaseEdit", "tsumegoPhaseAnalyze", "tsumegoStartAnalysisTip", "tsumegoAutoBlack", "tsumegoAutoWhite",
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip", "tsumegoParameters",
   "tsumegoClearProblem", "tsumegoPosition", "tsumegoTopLeft", "tsumegoTopRight", "tsumegoBottomLeft", "tsumegoBottomRight",
   "tsumegoCenter", "tsumegoShiftLeft", "tsumegoShiftRight", "tsumegoShiftUp", "tsumegoShiftDown", "tsumegoBack", "tsumegoKeep",
@@ -307,7 +307,7 @@ const JAVA_KEYS = [
   "TsumeGoFrame.rdoKoNone", "TsumeGoFrame.lblWallDistance", "TsumeGoFrame.btnCapture",
 ];
 
-test("every word of the 死活分析 bar is written in all six languages, with the same placeholders", () => {
+test("every word of the 死活分析 panel is written in all six languages, with the same placeholders", () => {
   const placeholders = (text: string) => [...text.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort().join();
   for (const key of PRODUCT_KEYS) {
     const chinese = productIn("ZhCn", key);
@@ -329,7 +329,7 @@ test("every word of the 死活分析 bar is written in all six languages, with t
   }
 });
 
-test("a question asked in 局部研究 does not send the user to 仅导出原题面, which only 死活围墙's bar has", () => {
+test("a question asked in 局部研究 does not send the user to 仅导出原题面, which only 死活围墙's panel has", () => {
   for (const [frame, study] of [
     ["tsumegoDiscardOnLeave", "tsumegoDiscardOnLeaveInStudy"],
     ["tsumegoDiscardOnCapture", "tsumegoDiscardOnCaptureInStudy"],

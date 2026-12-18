@@ -114,7 +114,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   step buttons are named after what they do (**Go to first move** (跳到第一手), **Previous ten
   moves** (向前十手), …). A click on a toolbar button does not take the focus, and a click on the
   board gives the arrow keys back to the moves.
-- The **Tsumego analysis** (死活分析) bar under the workbench is different: each of its controls is
+- The **Tsumego analysis** (死活分析) floating panel is different: each of its controls is
   its own `Tab` stop, and `Enter` or `Space` presses the focused one; that holds for the **Local
   study** (局部研究) controls too, where greyed controls stay reachable and do nothing, except
   **Balance komi** (平衡贴目), which says why. Elsewhere `Enter` starts the analysis while the
