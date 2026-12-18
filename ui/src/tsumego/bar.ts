@@ -26,7 +26,7 @@ import "./text";
 import "./bar.css";
 
 /** Notes that guide rather than warn. */
-const GUIDES: Record<string, true> = { tsumegoEmptyProblem: true, tsumegoVariationsReset: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true };
+const GUIDES: Record<string, true> = { tsumegoNoLocal: true, tsumegoOutsideKo: true, tsumegoEmptyProblem: true, tsumegoVariationsReset: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true };
 
 const ui = {
   /** 围墙预览: the frame drawn over 原题面 in 编题态. */
@@ -532,6 +532,11 @@ export function bindTsumegoBar(onLayout: () => void): void {
     const draftNote = wall.classList.contains("invalid") && (ui.note?.key === "tsumegoWallDistanceRange" || ui.note?.key === "tsumegoBoardTooSmall");
     if (ui.note && !draftNote && noteOutlived(ui.note, s)) ui.note = null;
     const shown = sessionNotes(s);
+    const analysis = state.view?.analysis;
+    if (s.applied && analysis) {
+      if (!analysis.candidates.length) shown.push({ key: "tsumegoNoLocal", args: [] });
+      if (analysis.ko_threats.length) shown.push({ key: "tsumegoOutsideKo", args: [analysis.ko_threats.join(", ")] });
+    }
     if (ui.note && !shown.some((n) => n.key === ui.note!.key)) shown.push(ui.note);
     const text = JSON.stringify(shown);
     if (text !== notesShown) {

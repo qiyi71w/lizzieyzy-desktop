@@ -407,6 +407,41 @@ impl Workbench {
         }
     }
 
+    /// Filter only the display copy. The engine can search both the interior and the
+    /// artificial threats, even when the box restriction is enabled.
+    pub(super) fn project_frame_moves(&self, node: NodeId, shown: &mut crate::api::NodeAnalysisView) {
+        let Some(frame) = self.tsumego_session.as_ref().and_then(|s| s.applied.as_ref()) else {
+            return;
+        };
+        let record = &self.doc.record;
+        let position = record.position(node);
+        let before = record.parent(node).map(|parent| record.position(parent).stones);
+        let rules = self.play_rules();
+        let mut rank = 0;
+        shown.candidates.retain_mut(|candidate| {
+            let Some(point) = candidate.point else { return false };
+            let threat = frame.ko_threat_points.contains(&point);
+            if !threat && !frame.problem_points.contains(&point) {
+                return false;
+            }
+            if record.rules().try_play(&position, before.as_deref(), shown.to_play, point, rules).is_none() {
+                return false;
+            }
+            if threat {
+                shown.ko_threats.push(crate::engine::gtp::vertex(record.size, point));
+                return false;
+            }
+            // A variation belongs to its first move. Never promote a later ply.
+            if candidate.pv.first().is_some_and(|first| *first != Some(point)) {
+                candidate.pv.clear();
+                candidate.pv_captures.clear();
+            }
+            candidate.order = rank;
+            rank += 1;
+            true
+        });
+    }
+
     pub(super) fn tsumego_view(&self) -> Option<TsumegoSessionView> {
         let session = self.tsumego_session.as_ref()?;
         let max_wall = max_wall_distance(session.problem.size);

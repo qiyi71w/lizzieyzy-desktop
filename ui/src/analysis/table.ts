@@ -208,6 +208,7 @@ function buildRows(v: WorkbenchView, table: Table): TableRow[] {
   // The secondary window lists the secondary engine's candidates (bestMoves2).
   const analysis = table === "sub" ? v.secondary?.analysis ?? null : v.analysis;
   const rows = (analysis?.candidates ?? []).map(candidateRow);
+  if (v.tsumego?.applied) return rows; // A played continuation is not a problem recommendation.
   const next = frame && !v.settings.display.frameShowNext ? null : nextMove(v, table === "sub" ? v.secondary?.history ?? [] : v.history);
   if (!next || !rows.length) return rows;
   const best = rows[0];

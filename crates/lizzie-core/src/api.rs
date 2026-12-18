@@ -3023,6 +3023,8 @@ pub struct NodeAnalysisView {
     pub komi: f64,
     /// In `order`.
     pub candidates: Vec<CandidateView>,
+    /// Legal simulated ko threats in engine order, separate from framed problem moves.
+    pub ko_threats: Vec<String>,
     /// Black's numbers as the statistics panel and the title show them (the lead with the komi
     /// under 盘面); set by the view projection.
     pub black: crate::viewpoint::ShownValues,

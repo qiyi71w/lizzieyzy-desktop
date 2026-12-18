@@ -527,6 +527,7 @@ pub(super) fn node_analysis(
     let visits = line.candidates.iter().map(|c| c.visits).sum();
     let ownership = line.ownership.map(|o| black_ownership(o, to_play));
     let view = NodeAnalysisView {
+        ko_threats: Vec::new(),
         node,
         engine,
         to_play,
@@ -3031,7 +3032,9 @@ impl Workbench {
 
     pub(super) fn shown_analysis_at(&self, store: &AnalysisStore, node: NodeId) -> Option<NodeAnalysisView> {
         let s = store.get(&self.doc.record, node)?;
-        Some(self.shown_analysis_value(s))
+        let mut shown = self.shown_analysis_value(s);
+        self.project_frame_moves(node, &mut shown);
+        Some(shown)
     }
 
     pub(super) fn shown_analysis_value(&self, s: &NodeAnalysisView) -> NodeAnalysisView {
@@ -3065,6 +3068,7 @@ impl Workbench {
             })
             .collect();
         NodeAnalysisView {
+            ko_threats: Vec::new(),
             node: s.node,
             engine: s.engine.clone(),
             to_play: s.to_play,

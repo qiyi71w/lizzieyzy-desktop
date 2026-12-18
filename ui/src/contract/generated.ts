@@ -772,6 +772,10 @@ draw_rate: number | null, komi: number,
  */
 candidates: Array<CandidateView>, 
 /**
+ * Legal simulated ko threats in engine order, separate from framed problem moves.
+ */
+ko_threats: Array<string>, 
+/**
  * Black's numbers as the statistics panel and the title show them (the lead with the komi
  * under 盘面); set by the view projection.
  */

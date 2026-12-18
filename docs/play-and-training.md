@@ -738,6 +738,11 @@ available again.
     half-integer within ±150, negated when White attacks, and is sent to the engine. The frame
     options are remembered, `allowBoxOnly` included (default `false`; older settings files without
     it load with `false`).
+  - In a framed problem, the board, candidate list, previews and best-move command use only
+    legal moves inside the problem. The bar lists suggested outside ko threats separately.
+    If the engine suggests no legal move inside, the bar says so and the best-move command
+    plays nothing. This applies with or without the search restriction. In local study,
+    moves in added areas remain candidates.
   - **Back to game record** restores the set-aside record with its cursor, komi and engine results.
     If the rules were changed during the session, a record that declares its rules sends them to
     KataGo again. A record that declares none, or is analysed with **Use engine's rules**, keeps

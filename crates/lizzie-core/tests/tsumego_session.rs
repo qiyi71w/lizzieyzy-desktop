@@ -990,6 +990,47 @@ fn capture_discarding(h: &mut Harness, problem: CapturedProblem) -> CommandResul
 // ---------------------------------------------------------------------------- 3. 分析态 derivation, allow_box_only & round-trip
 
 #[test]
+fn framed_best_move_stays_inside_even_when_a_ko_threat_leads() {
+    for restricted in [false, true] {
+        let mut h = Harness::new();
+        let fg = h.start_primary();
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter });
+        h.dispatch(Command::Tsumego {
+            op: TsumegoCommand::SetFrameSettings { settings: frame_settings(1, restricted) },
+        });
+        for (x, color) in [(16, Stone::Black), (17, Stone::White)] {
+            h.dispatch(Command::Tsumego {
+                op: TsumegoCommand::ToggleProblemStone { point: Point { x, y: 2 }, color },
+            });
+        }
+        h.dispatch(Command::Tsumego { op: TsumegoCommand::StartAnalysis });
+        h.serve_gtp(fg);
+        let frame = h.wb.view(false).tsumego.unwrap().applied.unwrap();
+        let ko = frame.ko_threat_points.iter().find(|p| {
+            p.x < 9 && p.y > 9 && h.wb.view(false).position.stones[BoardSize::STANDARD.index(**p)].is_none()
+        }).unwrap();
+        let outside = vertex(ko.x, ko.y);
+        let local = Point { x: 17, y: 1 };
+        let lead = format!("info move {outside} visits 500 winrate 0.7 order 0 pv {outside} S18");
+        h.feed(fg, &format!("{lead} info move R17 visits 90 winrate 0.6 order 1 pv R17 info move S18 visits 80 winrate 0.5 order 2 pv S18 T18"));
+        let moves = h.wb.view(false).analysis.unwrap().candidates;
+        assert_eq!(moves.iter().map(|c| (c.point, c.order)).collect::<Vec<_>>(), [(Some(local), 0)]);
+        assert_eq!(moves[0].pv, [Some(local), Some(Point { x: 18, y: 1 })]);
+        h.dispatch(Command::Edit { op: EditCommand::PlayBestMove });
+        h.feed(fg, &lead);
+        assert!(h.wb.view(false).analysis.is_none());
+        h.serve_gtp(fg);
+        h.feed(fg, &lead);
+        let v = h.wb.view(false);
+        assert_eq!(v.analysis.as_ref().unwrap().ko_threats, [outside]);
+        assert!(v.analysis.unwrap().candidates.is_empty());
+        assert_eq!(v.position.stones[36], Some(frame.to_play));
+        h.dispatch(Command::Edit { op: EditCommand::PlayBestMove });
+        assert_eq!(h.wb.view(false).position, v.position);
+    }
+}
+
+#[test]
 fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_trips_to_editing() {
     let mut h = Harness::new();
     let fg = h.start_primary();

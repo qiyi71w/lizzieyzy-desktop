@@ -48,7 +48,10 @@ so returning to the original record restores every node stamp and cached engine 
 loss. Inside the session, the pure problem position is kept separate from tsumego frame parameters
 across explicit editing (engines declaratively paused with a live pure-function frame preview) and
 analysis (derived framed record with frame komi and optional box-only `allow` search region
-covering the problem interior and placed ko-threat points) phases. Session entry is refused during
+covering the problem interior and placed ko-threat points) phases. The workbench projects
+legal interior candidates and simulated ko threats separately for each engine at the analysed
+node. Only interior candidates receive display ranks; stored analysis, root statistics and
+search permissions stay intact. Session entry is refused during
 active games, engine matches, AI Coach sessions, whole-game analysis and on Gomoku records;
 cross-action triggers (opening a record, starting a new board, switching game type, or starting a
 game, engine match or AI Coach session) guard unsaved problem edits with a confirmation result or
