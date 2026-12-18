@@ -9,6 +9,8 @@ import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
 import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frameKomi, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, studyKomiBadge } from "../src/tsumego/model.ts";
+import { frozenFrameMoves } from "../src/tsumego/model.ts";
+import type { NodeAnalysisView } from "../src/contract/generated.ts";
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
 import "../src/tsumego/text.ts";
@@ -267,7 +269,20 @@ test("nothing is asked when the core does not ask, and 返回原谱 and the mode
 });
 
 // The bar's own words (tsumego/text.ts) and the Java words it names the frame options with.
+test("a shrinking frame list keeps the surviving variation and clears even a clamped cursor", () => {
+  const a = { x: 17, y: 1 }, b = { x: 18, y: 1 };
+  const original = { candidates: [{ point: a, pv: [a, b] }, { point: b, pv: [b] }] } as NodeAnalysisView;
+  const update = { candidates: [{ point: a, pv: [a, { x: 17, y: 0 }] }] } as NodeAnalysisView;
+  const held = frozenFrameMoves(original, update)!;
+  assert.deepEqual(held.candidates[0].pv, [a, b]);
+  assert.equal(held.candidates[1], undefined);
+  const empty = frozenFrameMoves(held, { ...update, candidates: [], ko_threats: ["D1"] })!;
+  assert.equal(empty.candidates[0], undefined);
+  assert.deepEqual(frozenFrameMoves(empty, update)?.candidates[0].pv, update.candidates[0].pv);
+});
+
 const PRODUCT_KEYS = [
+  "tsumegoMainEngine", "tsumegoSubEngine", "tsumegoNoLocal", "tsumegoOutsideKo",
   "tsumegoBar", "tsumegoPhaseEdit", "tsumegoPhaseAnalyze", "tsumegoStartAnalysisTip", "tsumegoAutoBlack", "tsumegoAutoWhite",
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip", "tsumegoParameters",
   "tsumegoClearProblem", "tsumegoPosition", "tsumegoTopLeft", "tsumegoTopRight", "tsumegoBottomLeft", "tsumegoBottomRight",

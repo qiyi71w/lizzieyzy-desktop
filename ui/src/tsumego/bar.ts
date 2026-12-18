@@ -532,10 +532,16 @@ export function bindTsumegoBar(onLayout: () => void): void {
     const draftNote = wall.classList.contains("invalid") && (ui.note?.key === "tsumegoWallDistanceRange" || ui.note?.key === "tsumegoBoardTooSmall");
     if (ui.note && !draftNote && noteOutlived(ui.note, s)) ui.note = null;
     const shown = sessionNotes(s);
-    const analysis = state.view?.analysis;
-    if (s.applied && analysis) {
-      if (!analysis.candidates.length) shown.push({ key: "tsumegoNoLocal", args: [] });
-      if (analysis.ko_threats.length) shown.push({ key: "tsumegoOutsideKo", args: [analysis.ko_threats.join(", ")] });
+    if (s.applied) {
+      const secondary = state.view?.secondary;
+      const addAnalysis = (analysis: NonNullable<typeof state.view>["analysis"] | undefined, label: string) => {
+        if (!analysis) return;
+        const args = [label];
+        if (!analysis.candidates.length) shown.push({ key: "tsumegoNoLocal", args });
+        if (analysis.ko_threats.length) shown.push({ key: "tsumegoOutsideKo", args: [label, analysis.ko_threats.join(", ")] });
+      };
+      addAnalysis(state.view?.analysis, secondary ? product("tsumegoMainEngine") : "");
+      if (secondary) addAnalysis(secondary.analysis, product("tsumegoSubEngine"));
     }
     if (ui.note && !shown.some((n) => n.key === ui.note!.key)) shown.push(ui.note);
     const text = JSON.stringify(shown);

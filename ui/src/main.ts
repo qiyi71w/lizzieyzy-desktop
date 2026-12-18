@@ -91,7 +91,7 @@ import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
 import { bindTsumegoBar, tsumegoBarReport, tsumegoPreviewShown } from "./tsumego/bar";
 import { calibrationReport } from "./tsumego/calibration/view";
-import { frameGhost } from "./tsumego/model";
+import { frameGhost, frozenFrameMoves } from "./tsumego/model";
 import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
 import { recoveryReport } from "./recovery/panel";
@@ -352,6 +352,13 @@ function projectAnalysis(v: WorkbenchView) {
     floatSub.candidate = 0;
     floatSub.length = null;
     floatSub.frozen = null;
+  }
+  // Reconcile all frozen candidates, including positions reachable by the wheel or
+  // by the floating board clamping its cursor after the list shrinks.
+  if (v.tsumego?.applied) {
+    if (subFrozen) subFrozen.analysis = frozenFrameMoves(subFrozen.analysis, v.analysis);
+    if (quadFrozen) quadFrozen.analysis = frozenFrameMoves(quadFrozen.analysis, v.analysis);
+    if (floatSub.frozen) floatSub.frozen.analysis = frozenFrameMoves(floatSub.frozen.analysis, v.analysis);
   }
   // Java keeps the hovered coordinate, even when streaming visits reorder the candidates.
   hoveredCandidate = hoveredOrder(v.analysis);

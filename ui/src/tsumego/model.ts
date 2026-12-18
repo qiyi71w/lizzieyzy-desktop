@@ -1,7 +1,21 @@
 // What the 死活分析 bar and the board show of the session projection (`WorkbenchView.tsumego`):
 // pure functions of the core's view, so the bar, the board painter and the tests read one meaning.
-import type { Point, Stone, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView } from "../contract/generated.ts";
+import type { NodeAnalysisView, Point, Stone, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView } from "../contract/generated.ts";
 import { frameFailureMessage, type ProductMessage } from "./validation.ts";
+
+/** Keep the frozen PV for each surviving move, not the entire stale analysis. */
+export function frozenFrameMoves(frozen: NodeAnalysisView | null, current: NodeAnalysisView | null): NodeAnalysisView | null {
+  if (!current?.candidates.length || !frozen?.candidates.length || frozen === current) return current;
+  const previous = frozen.candidates;
+  const live = current.candidates;
+  if (previous.length === live.length && previous.every((c, i) =>
+    c.point?.x === live[i].point?.x && c.point?.y === live[i].point?.y)) return frozen;
+  const candidates = live.map((move) => {
+    const held = previous.find((c) => c.point?.x === move.point?.x && c.point?.y === move.point?.y);
+    return held ? { ...held, order: move.order } : move;
+  });
+  return { ...current, candidates };
+}
 
 /** The 死活围墙 drawn translucently over 原题面 in 编题态: the stones the frame would add (wall,
  *  territory and ko threats), row-major like the position, and which of them are ko threats. */

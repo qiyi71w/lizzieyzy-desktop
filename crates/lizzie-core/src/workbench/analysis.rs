@@ -3193,8 +3193,12 @@ impl Workbench {
             ranks,
             rank_corner: display::shows_ranks(s) && (s.move_rank == 0 || s.move_rank > 1),
             ranks_after_numbers: rank_override,
-            next_move: display::next_move_info(rec, node, s,
-                self.config.engine.analysis.limit_branch_length, analysis),
+            // A recorded continuation is not an engine recommendation for a framed problem.
+            next_move: if self.has_applied_frame() {
+                None
+            } else {
+                display::next_move_info(rec, node, s, self.config.engine.analysis.limit_branch_length, analysis)
+            },
             info_order_sample: display::info_order_sample(s, rec.node(node).to_play, self.komi),
         }
     }

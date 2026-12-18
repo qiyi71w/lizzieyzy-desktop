@@ -407,6 +407,10 @@ impl Workbench {
         }
     }
 
+    pub(super) fn has_applied_frame(&self) -> bool {
+        self.tsumego_session.as_ref().is_some_and(|session| session.applied.is_some())
+    }
+
     /// Filter only the display copy. The engine can search both the interior and the
     /// artificial threats, even when the box restriction is enabled.
     pub(super) fn project_frame_moves(&self, node: NodeId, shown: &mut crate::api::NodeAnalysisView) {
