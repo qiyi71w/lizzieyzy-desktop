@@ -27,9 +27,9 @@ function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
   const metaKey = !!action.meta;
   const shiftKey = !!action.shift;
   if (action.alt || !(
-    ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(code) ||
+    ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) ||
     (code === "KeyB" && !ctrlKey && !metaKey) ||
-    (["Enter", "Space"].includes(code) && !ctrlKey && !metaKey && !shiftKey) ||
+    (["Home", "End", "PageUp", "PageDown", "Enter", "Space"].includes(code) && !ctrlKey && !metaKey && !shiftKey) ||
     (["KeyT", "KeyE"].includes(code) && shiftKey && !ctrlKey && !metaKey) ||
     (code === "KeyV" && (ctrlKey || metaKey) && !shiftKey && state.view?.tsumego?.phase === "Editing")
   )) return;
