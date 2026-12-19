@@ -90,9 +90,17 @@ impl Workbench {
             .is_some_and(|s| s.mode == TsumegoMode::Frame && s.target.picking.is_some())
     }
 
-    fn target_version(&self, s: &TsumegoSession) -> String {
+    fn problem_turn(s: &TsumegoSession) -> Stone {
+        match s.frame.to_play {
+            TsumegoToPlay::Keep => s.problem.to_play,
+            TsumegoToPlay::Black => Stone::Black,
+            TsumegoToPlay::White => Stone::White,
+        }
+    }
+
+    pub(super) fn target_version(&self, s: &TsumegoSession) -> String {
         format!(
-            "{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{}",
+            "{}:{}:{}:{}:{}:{}:{}:{:?}:{}",
             s.id,
             s.problem.revision,
             self.doc.id,
@@ -100,8 +108,7 @@ impl Workbench {
             self.doc.record.node(self.cursor).stamp,
             self.rules_revision,
             self.play_rules().allow_suicide,
-            s.frame.wall_distance,
-            s.frame.to_play,
+            s.frame,
             s.target.generation
         )
     }
@@ -112,23 +119,21 @@ impl Workbench {
         }
         let (from, to) = range(s);
         let target = &s.target;
+        let version = self.target_version(s);
         let mut view = TsumegoTargetView {
+            proof: self.proof.view(&version),
             from,
             to,
-            version: self.target_version(s),
+            version,
             picking: target.picking,
             status: if target.changed { Status::Changed } else { Status::Ready },
             color: target.color,
             anchors: target.anchors.iter().map(|a| a.point).collect(),
             stones: Vec::new(),
             liberties: Vec::new(),
-            to_play: match s.frame.to_play {
-                TsumegoToPlay::Keep => s.problem.to_play,
-                TsumegoToPlay::Black => Stone::Black,
-                TsumegoToPlay::White => Stone::White,
-            },
+            to_play: Self::problem_turn(s),
         };
-        if s.applied.is_some() || target.color.is_some() {
+        if s.phase == TsumegoPhase::Analyzing || target.color.is_some() {
             if let Some((pos, live, born)) = self.replay_target(s, &view) {
                 if born != target.anchors.len() {
                     // At least one selected move is absent on this branch. Keep the selection
@@ -146,7 +151,7 @@ impl Workbench {
                 view.status = Status::Outside;
             }
         }
-        if s.applied.is_some() {
+        if s.phase == TsumegoPhase::Analyzing {
             view.to_play = self.doc.record.node(self.cursor).to_play;
         }
         Some(view)
@@ -159,6 +164,8 @@ impl Workbench {
             if framed.stones != frame.root_stones || record.node(ROOT).to_play != frame.to_play {
                 return None;
             }
+        } else if s.phase == TsumegoPhase::Analyzing && framed.stones != s.problem.stones {
+            return None;
         }
         let mut pos = Position::new(s.problem.size);
         pos.stones.clone_from(&s.problem.stones);
@@ -195,9 +202,9 @@ impl Workbench {
             }
         }
         if superko {
-            history.insert(key(&pos, view.to_play));
+            history.insert(key(&pos, Self::problem_turn(s)));
         }
-        let mut turn = view.to_play;
+        let mut turn = Self::problem_turn(s);
         for id in record.path_to(self.cursor).into_iter().filter(|&n| n != ROOT) {
             let node = record.node(id);
             match node.kind {
@@ -240,7 +247,45 @@ impl Workbench {
         Some((pos, live, born))
     }
 
-    fn current_target(&self, version: &str) -> Option<TsumegoTargetView> {
+    pub(super) fn proof_problem(&self, view: &TsumegoTargetView) -> Option<crate::tsumego::solver::Problem> {
+        let s = self.tsumego_session.as_ref()?;
+        let (position, targets, _) = self.replay_target(s, view)?;
+        let mut history = Vec::new();
+        let mut passes = 0;
+        let mut append = |record: &GameRecord, cursor, mut pos: Position, trial: bool| {
+            for n in record.path_to(cursor) {
+                if trial && n == ROOT {
+                    continue; // The trial root can contain artificial stones.
+                }
+                let node = record.node(n);
+                match node.kind {
+                    NodeKind::Move { .. } | NodeKind::Pass { .. } => {
+                        if history.len() >= 4096 { return None; }
+                        history.push(pos.stones.clone());
+                        passes = if matches!(node.kind, NodeKind::Pass { .. }) { (passes + 1).min(2) } else { 0 };
+                    }
+                    _ if n == ROOT => (),
+                    _ => return None,
+                }
+                pos.enter(node, GameRules::Go);
+            }
+            Some(())
+        };
+        if let Some((record, cursor)) = &s.target.source {
+            append(record, *cursor, record.start_position(), false)?;
+        }
+        if self.cursor != ROOT {
+            let mut pos = Position::new(s.problem.size);
+            pos.stones.clone_from(&s.problem.stones);
+            append(&self.doc.record, self.cursor, pos, true)?;
+        }
+        Some(crate::tsumego::solver::Problem {
+            position, targets, color: view.color?, to_play: view.to_play,
+            from: view.from, to: view.to, history: Some(history), passes,
+        })
+    }
+
+    pub(super) fn current_target(&self, version: &str) -> Option<TsumegoTargetView> {
         let view = self.target_view(self.tsumego_session.as_ref()?)?;
         (view.version == version).then_some(view)
     }

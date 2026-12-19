@@ -727,6 +727,15 @@ available again.
     the original board. The marked range does not close off outside liberties. Trial connections
     update the marking. Undo an outside move to get back to the problem; after editing, pick again.
     A capture removes the marking; it is not a verdict on the group's life or death.
+  - With a target selected, start local verification. It uses the CPU and needs neither an
+    engine nor a frame. Play stays inside the marked range, with no outside ko threats,
+    simple ko and no suicide. A fresh setup starts a new history. Record history and trial
+    passes count. Unsupported rules, uncertain captures and unresolved fights can leave
+    the answer open. Stopping or reaching the search limit never means the group is dead.
+  - The panel shows nodes used out of 10,000. Stop the search there, or try a proved first
+    move when the side to play has one. From editing this starts a variation on the original
+    board without adding a wall. Return to editing for frame settings. From a framed position
+    the move must also work on that board. Returning to the original record drops the trial.
   - In **Edit**, left click places Black, right click places White, clicking a stone of the same
     colour removes it and clicking the other colour replaces it. **Frame preview** draws the wall,
     outside territory and ko threats the frame would add as translucent stones (ko threats

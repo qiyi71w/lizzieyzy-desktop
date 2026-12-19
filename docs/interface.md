@@ -121,6 +121,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   problem is edited. See
   [Tsumego frame](play-and-training.md#tsumego-frame) and
   [Local study](play-and-training.md#local-study).
+  The verification action below the target changes to a stop control during a search and
+  offers a trial when there is a proved first move for the current player.
 - Dialogs keep their title and button row in place while the content between them scrolls. The
   close box in a dialog's title is reached by mouse or `Esc`, not by `Tab`. A dialog whose changes
   wait for **OK** has **OK** and **Cancel** (its close box cancels); one that applies

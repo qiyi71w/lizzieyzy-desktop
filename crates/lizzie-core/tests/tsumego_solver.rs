@@ -1,0 +1,489 @@
+use std::collections::HashMap;
+
+use lizzie_core::record::{BoardSize, Point, Position, Stone};
+use lizzie_core::tsumego::solver::{solve, Problem, Proof, Reason};
+
+use Stone::{Black, White};
+
+fn p(x: u16, y: u16) -> Point {
+    Point { x, y }
+}
+
+fn problem(rows: &[&str], color: Stone, targets: Vec<Point>, to_play: Stone, from: Point, to: Point) -> Problem {
+    let size = BoardSize {
+        width: rows[0].len() as u16,
+        height: rows.len() as u16,
+    };
+    let mut position = Position::new(size);
+    for (y, row) in rows.iter().enumerate() {
+        assert_eq!(row.len(), usize::from(size.width));
+        for (x, cell) in row.bytes().enumerate() {
+            let stone = match cell {
+                b'X' => Black,
+                b'O' => White,
+                b'.' => continue,
+                _ => panic!("invalid fixture"),
+            };
+            position.put(stone, p(x as u16, y as u16));
+        }
+    }
+    Problem {
+        position,
+        color,
+        targets,
+        to_play,
+        from,
+        to,
+        history: Some(vec![]),
+        passes: 0,
+    }
+}
+
+fn corridor(length: u16, color: Stone, to_play: Stone) -> Problem {
+    let size = BoardSize {
+        width: length + 6,
+        height: 7,
+    };
+    let mut position = Position::new(size);
+    for y in 1..=5 {
+        for x in 1..=length + 4 {
+            if y == 1 || y == 5 || x == 1 || x == length + 4 {
+                position.put(color.opposite(), p(x, y));
+            } else if y != 3 || x == 2 || x == length + 3 {
+                position.put(color, p(x, y));
+            }
+        }
+    }
+    Problem {
+        position,
+        color,
+        targets: vec![p(2, 2)],
+        to_play,
+        from: p(2, 2),
+        to: p(length + 3, 4),
+        history: Some(vec![]),
+        passes: 0,
+    }
+}
+
+fn proved(problem: &Problem, alive: bool) -> Proof {
+    let proof =
+        solve(problem, 10_000, 16, |_| true).unwrap_or_else(|err| panic!("expected {alive}, got {err:?}: {problem:?}"));
+    assert_eq!(proof.alive(), alive);
+    assert!(proof.replay(problem));
+    proof
+}
+
+#[test]
+fn straight_three_and_four_keep_exterior_liberties_and_reverse_colors() {
+    for color in [Black, White] {
+        let attacker = color.opposite();
+        let three = corridor(3, color, color);
+        assert_eq!(proved(&three, true).first(), Some(p(4, 3)));
+        assert_eq!(
+            proved(
+                &Problem {
+                    to_play: attacker,
+                    ..three
+                },
+                false
+            )
+            .first(),
+            Some(p(4, 3))
+        );
+
+        let four = corridor(4, color, color);
+        assert!(proved(&four, true).first().is_some());
+        assert_eq!(
+            proved(
+                &Problem {
+                    to_play: attacker,
+                    ..four
+                },
+                true
+            )
+            .first(),
+            None
+        );
+    }
+    let mut open = corridor(3, Black, Black);
+    let liberty = open.position.size.index(p(1, 3));
+    open.position.stones[liberty] = None;
+    assert_eq!(solve(&open, 10_000, 16, |_| true).unwrap_err(), Reason::Boundary);
+}
+
+#[test]
+fn captures_a_corner_target_but_only_the_winner_gets_a_first_point() {
+    let atari = problem(&["X.O", "OO."], Black, vec![p(0, 0)], White, p(1, 0), p(0, 0));
+    assert_eq!(proved(&atari, false).first(), Some(p(1, 0)));
+    assert_eq!(
+        proved(
+            &Problem {
+                to_play: Black,
+                ..atari
+            },
+            false
+        )
+        .first(),
+        None
+    );
+}
+
+#[test]
+fn multiple_targets_need_one_survivor_or_every_capture() {
+    let survivor = problem(
+        &[
+            "OOOOOOOOOOO",
+            "OXXXXXOX.OO",
+            "OX.X.XOOOOO",
+            "OXXXXXOOOOO",
+            "OOOOOOOOOOO",
+            "...........",
+        ],
+        Black,
+        vec![p(7, 1), p(1, 1)],
+        White,
+        p(1, 1),
+        p(8, 3),
+    );
+    assert_eq!(proved(&survivor, true).first(), None);
+    let two_captures = problem(
+        &["OOOOOOO", "X.OOO.X", "OOOOOOO", "......."],
+        Black,
+        vec![p(0, 1), p(6, 1)],
+        White,
+        p(0, 1),
+        p(6, 1),
+    );
+    assert!(matches!(
+        proved(&two_captures, false).first(),
+        Some(Point { x: 1 | 5, y: 1 })
+    ));
+}
+
+#[test]
+fn replay_refuses_a_changed_liberty_turn_range_or_history() {
+    let root = corridor(4, Black, White);
+    let proof = proved(&root, true);
+    let mut altered = root.clone();
+    let liberty = altered.position.size.index(p(1, 3));
+    altered.position.stones[liberty] = None;
+    assert!(!proof.replay(&altered));
+    assert!(!proof.replay(&Problem {
+        to_play: Black,
+        ..root.clone()
+    }));
+    assert!(!proof.replay(&Problem {
+        from: p(3, 2),
+        ..root.clone()
+    }));
+    assert!(!proof.replay(&Problem {
+        history: None,
+        ..root.clone()
+    }));
+    let mut previous = root.position.stones.clone();
+    previous[root.position.size.index(p(2, 2))] = None;
+    assert!(!proof.replay(&Problem {
+        history: Some(vec![previous]),
+        ..root.clone()
+    }));
+    assert!(proof.clone().replay(&root));
+}
+
+#[test]
+fn unresolved_positions_and_exhausted_or_cancelled_searches_do_not_certify() {
+    let root = corridor(3, Black, White);
+    assert_eq!(
+        solve(
+            &Problem {
+                history: None,
+                ..root.clone()
+            },
+            200,
+            10,
+            |_| true
+        )
+        .unwrap_err(),
+        Reason::History
+    );
+    let boards = vec![root.position.stones.clone(); 2];
+    assert_eq!(
+        solve(
+            &Problem {
+                history: Some(boards.clone()),
+                ..root.clone()
+            },
+            200,
+            10,
+            |_| true
+        )
+        .unwrap_err(),
+        Reason::History
+    );
+    assert_eq!(
+        solve(
+            &Problem {
+                passes: 2,
+                history: Some(boards),
+                ..root.clone()
+            },
+            200,
+            10,
+            |_| true
+        )
+        .unwrap_err(),
+        Reason::Unsettled
+    );
+
+    let shared = problem(&["X.", ".O"], Black, vec![p(0, 0)], White, p(0, 0), p(1, 1));
+    assert_eq!(solve(&shared, 10_000, 16, |_| true).unwrap_err(), Reason::Unsettled);
+
+    let mut used = Vec::new();
+    assert_eq!(
+        solve(&root, 5, 16, |count| {
+            used.push(count);
+            true
+        })
+        .unwrap_err(),
+        Reason::Nodes
+    );
+    assert_eq!(used.last(), Some(&5));
+    assert_eq!(solve(&root, 10_000, 0, |_| true).unwrap_err(), Reason::Depth);
+    assert_eq!(solve(&root, 10_000, 1, |_| true).unwrap_err(), Reason::Depth);
+    used.clear();
+    assert_eq!(
+        solve(&root, 10_000, 16, |count| {
+            used.push(count);
+            count < 3
+        })
+        .unwrap_err(),
+        Reason::Stopped
+    );
+    assert_eq!(used.last(), Some(&3));
+    assert!(used.windows(2).all(|pair| pair[0] <= pair[1]));
+    used.clear();
+    let proof = solve(&root, 10_000, 16, |count| {
+        used.push(count);
+        true
+    })
+    .unwrap();
+    assert!(proof.replay(&root));
+    let spent = *used.last().unwrap();
+    assert!(spent > 5);
+    assert!(solve(&root, spent, 16, |_| true).unwrap().replay(&root));
+    assert_eq!(solve(&root, spent - 1, 16, |_| true).unwrap_err(), Reason::Nodes);
+}
+
+#[test]
+fn ko_and_snapback_are_not_final_target_disappearance() {
+    let ko = problem(
+        &[".....", "..XO.", ".XO.O", "..XO.", "....."],
+        White,
+        vec![p(2, 2)],
+        Black,
+        p(2, 2),
+        p(3, 2),
+    );
+    assert!(matches!(
+        solve(&ko, 1_000, 12, |_| true),
+        Err(Reason::Unsettled | Reason::Boundary)
+    ));
+    // After Black takes the ko, immediate White recapture would return to `ko.position`.
+    let mut taken = ko.clone();
+    taken.position.stones[ko.position.size.index(p(2, 2))] = None;
+    taken.position.put(Black, p(3, 2));
+    taken.color = Black;
+    taken.targets = vec![p(3, 2)];
+    taken.to_play = White;
+    taken.history = Some(vec![ko.position.stones]);
+    assert!(matches!(
+        solve(&taken, 1_000, 12, |_| true),
+        Err(Reason::Unsettled | Reason::Boundary)
+    ));
+
+    let snapback = problem(&[".OXO", ".X.O", "..XO"], Black, vec![p(2, 0)], White, p(2, 0), p(2, 1));
+    assert!(matches!(
+        solve(&snapback, 1_000, 12, |_| true),
+        Err(Reason::Unsettled | Reason::Boundary)
+    ));
+}
+
+#[test]
+fn simple_ko_history_changes_which_replies_a_proof_must_cover() {
+    // White has just lost a ko at (2,2). Farther right a white stone has
+    // one liberty. Extending there is suicide; passing lets Black take it.
+    let size = BoardSize { width: 10, height: 5 };
+    let mut position = Position::new(size);
+    for point in [p(5, 2), p(6, 2), p(7, 1), p(8, 1), p(9, 2), p(7, 3), p(8, 3)] {
+        position.put(Black, point);
+    }
+    position.put(White, p(7, 2));
+    for point in [p(2, 1), p(1, 2), p(2, 3)] {
+        position.put(Black, point);
+    }
+    for point in [p(3, 1), p(2, 2), p(4, 2), p(3, 3)] {
+        position.put(White, point);
+    }
+    let before_ko = position.stones.clone();
+    position.stones[size.index(p(2, 2))] = None;
+    position.put(Black, p(3, 2));
+    let known = Problem {
+        position,
+        targets: vec![p(7, 2)],
+        color: White,
+        to_play: White,
+        from: p(2, 2),
+        to: p(8, 2),
+        history: Some(vec![before_ko]),
+        passes: 0,
+    };
+    let proof = proved(&known, false);
+    let fresh_setup = Problem {
+        history: Some(vec![]),
+        ..known
+    };
+    // The same stones as a fresh setup allow recapture, an unsettled opponent reply.
+    assert!(!proof.replay(&fresh_setup));
+    assert!(solve(&fresh_setup, 10_000, 16, |_| true).is_err());
+}
+
+// An independent small game model for the corridor: the ring cannot change except
+// by capture, its stones all belong to one chain, and invaders are runs in a row.
+// Exhaustive minimax tries every point and pass; it only accepts two singleton eyes
+// (no Benson, proof numbers, or production move rules).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+struct Row {
+    black: u8,
+    white: u8,
+    passed: bool,
+}
+
+type Memo = HashMap<(Row, bool, u8), Option<bool>>;
+
+fn adjacent(points: u8, mask: u8) -> u8 {
+    ((points << 1) | (points >> 1)) & mask
+}
+
+fn row_play(mut row: Row, black: bool, bit: u8, mask: u8) -> Option<Row> {
+    let empty = mask & !(row.black | row.white);
+    if empty & bit == 0 {
+        return None;
+    }
+    if black {
+        row.black |= bit;
+    } else {
+        row.white |= bit;
+    }
+    let empty = empty ^ bit;
+    if !black && empty == 0 {
+        // White takes the outer ring; the caller recognizes a filled row as capture.
+        return Some(Row { passed: false, ..row });
+    }
+    let mut white = row.white;
+    while white != 0 {
+        let mut run = white & white.wrapping_neg();
+        loop {
+            let grown = run | (adjacent(run, mask) & white);
+            if grown == run {
+                break;
+            }
+            run = grown;
+        }
+        white &= !run;
+        if adjacent(run, mask) & empty == 0 {
+            if black {
+                row.white &= !run;
+            } else {
+                return None;
+            }
+        }
+    }
+    if row.black | row.white == mask {
+        return None;
+    }
+    Some(Row { passed: false, ..row })
+}
+
+fn minimax(row: Row, black: bool, mask: u8, depth: u8, memo: &mut Memo) -> Option<bool> {
+    if row.black | row.white == mask {
+        return Some(false);
+    }
+    let empty = mask & !(row.black | row.white);
+    let singleton_eyes = empty & !adjacent(mask & !row.black, mask);
+    if singleton_eyes.count_ones() >= 2 {
+        return Some(true);
+    }
+    if depth == 0 {
+        return None;
+    }
+    if let Some(&outcome) = memo.get(&(row, black, depth)) {
+        return outcome;
+    }
+    // Rows with a different Black placement cannot repeat without capturing the ring,
+    // and a White placement between Black turns only adds White. Simple ko cannot arise.
+    let pass = if row.passed {
+        None
+    } else {
+        minimax(Row { passed: true, ..row }, !black, mask, depth - 1, memo)
+    };
+    let outcome = (0..mask.count_ones())
+        .filter_map(|i| row_play(row, black, 1 << i, mask))
+        .map(|next| minimax(next, !black, mask, depth - 1, memo))
+        .chain(std::iter::once(pass))
+        .fold(Some(!black), |result, next| {
+            if result == Some(black) || next == Some(black) {
+                Some(black)
+            } else if result.is_none() || next.is_none() {
+                None
+            } else {
+                result
+            }
+        });
+    memo.insert((row, black, depth), outcome);
+    outcome
+}
+
+#[test]
+fn independently_enumerated_corridors_match_solver_from_both_turns_and_opening_moves() {
+    for length in 1..=4 {
+        let mask = (1 << length) - 1;
+        for first in [Black, White] {
+            let root = corridor(length, Black, first);
+            let bare = Row::default();
+            let expected = length == 4 || (length == 3 && first == Black);
+            let mut memo = Memo::new();
+            assert_eq!(minimax(bare, first == Black, mask, 16, &mut memo), Some(expected));
+            proved(&root, expected);
+
+            for opening in (0..length).map(Some).chain(std::iter::once(None)) {
+                let row = match opening {
+                    Some(i) => {
+                        let Some(row) = row_play(bare, first == Black, 1 << i, mask) else {
+                            continue;
+                        };
+                        if row.black | row.white == mask {
+                            continue;
+                        }
+                        row
+                    }
+                    None => Row { passed: true, ..bare },
+                };
+                let mut next = root.clone();
+                next.to_play = first.opposite();
+                next.history = Some(vec![root.position.stones.clone()]);
+                if let Some(i) = opening {
+                    next.position.put(first, p(i + 3, 3));
+                } else {
+                    next.passes = 1;
+                }
+                let expected = minimax(row, next.to_play == Black, mask, 16, &mut memo);
+                match expected {
+                    Some(alive) => {
+                        proved(&next, alive);
+                    }
+                    None => assert!(matches!(solve(&next, 10_000, 16, |_| true), Err(Reason::Unsettled))),
+                }
+            }
+        }
+    }
+}

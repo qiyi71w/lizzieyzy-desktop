@@ -155,6 +155,29 @@
 .ts-target-detail { flex: 1 1 100%; }
 .ts-target-readout > :empty { display: none; }
 
+.ts-proof {
+  display: grid;
+  justify-items: start;
+  width: 100%;
+  min-width: 0;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ds-line);
+}
+.ts-proof-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ts-proof-status { font-weight: 600; }
+.ts-panel button.ts-proof-primary:not(.disabled) {
+  color: var(--ds-accent-text);
+  font-weight: 600;
+}
+
 /* The notes take the room the controls leave and wrap there; a warning is a status tag. */
 .ts-notes {
   flex: 1 1 100%;

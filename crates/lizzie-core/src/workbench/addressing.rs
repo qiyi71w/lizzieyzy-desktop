@@ -89,6 +89,9 @@ fn addresses_record(command: &Command) -> bool {
             TsumegoCommand::Exit { .. } | TsumegoCommand::CheckImport => false,
             TsumegoCommand::Enter
             | TsumegoCommand::PickTarget { .. }
+            | TsumegoCommand::StartProof { .. }
+            | TsumegoCommand::StopProof { .. }
+            | TsumegoCommand::TryProof { .. }
             | TsumegoCommand::ClearTarget { .. }
             | TsumegoCommand::SelectTarget { .. }
             | TsumegoCommand::EnterLocalStudy

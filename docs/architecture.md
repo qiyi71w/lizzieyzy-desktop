@@ -73,3 +73,8 @@ edit or a cut-out study starts a new position without inferred history. Neither 
 nor temporary study komi participates in the target projection. The search range limits
 trial moves, not the flood used to count liberties. A mismatch suspends the projection until
 the user returns to a corresponding position.
+
+[Local proof](adr/0015-tsumego-proof.md) runs on an immutable input outside the workbench
+lock. The desktop coalesces progress; the workbench accepts replies for the current request
+and position only. A pure trial uses the analyzing phase without an applied frame. Its moves
+belong to the temporary document, not the setup or the pre-session record.

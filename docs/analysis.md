@@ -3,6 +3,10 @@
 Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
+For a selected tsumego target, [local verification](play-and-training.md#tsumego-frame)
+checks replies independently of engine visits, ownership and win rate. A local verdict
+assumes play stays in the marked range. It does not predict the result of the full game.
+
 On a Gomoku record, **Kata Position** (Kata形势), **Final score** (终局点目), **Hawk Eye**,
 **Continue ladder** (自动补完征子) and **Contribute** (跑谱贡献) are unavailable: their menu
 items and toolbar and bottom-bar buttons are greyed out with the reason as their tooltip, function

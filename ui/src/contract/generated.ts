@@ -4471,7 +4471,7 @@ export type TsumegoPhase = "Editing" | "Analyzing";
 
 export type TsumegoAnchor = "TopLeft" | "TopRight" | "BottomLeft" | "BottomRight" | "Center";
 
-export type TsumegoCommand = { "op": "PickTarget", picking: TsumegoPick | null, version: string, } | { "op": "SelectTarget", point: Point, version: string, } | { "op": "ClearTarget", version: string, } | { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "StartAnalysis" } | { "op": "SwitchToEditing" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
+export type TsumegoCommand = { "op": "StartProof", version: string, task: string, } | { "op": "StopProof", version: string, task: string, } | { "op": "TryProof", version: string, task: string, } | { "op": "PickTarget", picking: TsumegoPick | null, version: string, } | { "op": "SelectTarget", point: Point, version: string, } | { "op": "ClearTarget", version: string, } | { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "StartAnalysis" } | { "op": "SwitchToEditing" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
 
 export type TsumegoEnterOutcome = { "kind": "EditingEmpty" } | { "kind": "EditingLocal" } | { "kind": "LocalStudy" } | { "kind": "BoardTooSmall", min: number, max: number, };
 
@@ -4479,7 +4479,11 @@ export type TsumegoPick = "Replace" | "Add";
 
 export type TsumegoTargetStatus = "Ready" | "Changed" | "Outside" | "Captured";
 
-export type TsumegoTargetView = { version: string, status: TsumegoTargetStatus, picking: TsumegoPick | null, from: Point, to: Point, to_play: Stone, color: Stone | null, anchors: Array<Point>, stones: Array<Point>, liberties: Array<Point>, };
+export type TsumegoTargetView = { proof: TsumegoProofView | null, version: string, status: TsumegoTargetStatus, picking: TsumegoPick | null, from: Point, to: Point, to_play: Stone, color: Stone | null, anchors: Array<Point>, stones: Array<Point>, liberties: Array<Point>, };
+
+export type TsumegoProofStatus = "Running" | "Alive" | "Dead" | "Nodes" | "Depth" | "Boundary" | "History" | "Rules" | "Unsettled" | "Stopped" | "Failed";
+
+export type TsumegoProofView = { task: string, used: number, limit: number, status: TsumegoProofStatus, first: Point | null, };
 
 export type TsumegoPreviewView = { "status": "Ready", 
 /**

@@ -290,6 +290,10 @@ const PRODUCT_KEYS = [
   "tsumegoTargetLiberties", "tsumegoTargetBlackTurn", "tsumegoTargetWhiteTurn", "tsumegoTargetLive", "tsumegoTargetKill",
   "tsumegoTargetMultiple", "tsumegoTargetSelect", "tsumegoTargetReplace", "tsumegoTargetAdd", "tsumegoTargetCancel", "tsumegoTargetClear",
   "tsumegoTargetPickReplace", "tsumegoTargetPickAdd", "tsumegoTargetChanged", "tsumegoTargetOutside", "tsumegoTargetCaptured",
+  "tsumegoOriginalTrial", "tsumegoProofStart", "tsumegoProofStop", "tsumegoProofTry", "tsumegoProofRestart",
+  "tsumegoProofConditions", "tsumegoProofProgress", "tsumegoProofRunning", "tsumegoProofAlive", "tsumegoProofDead",
+  "tsumegoProofNodes", "tsumegoProofDepth", "tsumegoProofBoundary", "tsumegoProofHistory", "tsumegoProofRules",
+  "tsumegoProofUnsettled", "tsumegoProofStopped", "tsumegoProofFailed",
   "tsumegoClearProblem", "tsumegoPosition", "tsumegoTopLeft", "tsumegoTopRight", "tsumegoBottomLeft", "tsumegoBottomRight",
   "tsumegoCenter", "tsumegoShiftLeft", "tsumegoShiftRight", "tsumegoShiftUp", "tsumegoShiftDown", "tsumegoBack", "tsumegoKeep",
   "tsumegoSaveAs", "tsumegoExportProblem", "tsumegoExportProblemTip", "tsumegoProblemFile", "tsumegoEmptyProblem",
@@ -331,6 +335,15 @@ test("every word of the 死活分析 panel is written in all six languages, with
   for (const key of ["Menu.localStudy", "FunctionSearch.aliases.game.local-study", "FunctionSearch.description.game.local-study"]) {
     for (const language of LANGUAGES) assert.ok(own[language]?.[key], `${key} in ${language}`);
     assert.notEqual(own.EnUs[key], own.ZhCn[key], `${key} in English`);
+  }
+});
+
+test("proof progress shows both node counts, and the try action shows the proved coordinate in each locale", () => {
+  for (const language of LANGUAGES) {
+    const progress = productIn(language, "tsumegoProofProgress", 1_234, 10_000);
+    assert.match(progress, /1,234/, language);
+    assert.match(progress, /10,000/, language);
+    assert.match(productIn(language, "tsumegoProofTry", "D17"), /\bD17\b/, language);
   }
 });
 

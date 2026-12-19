@@ -52,6 +52,7 @@ mod search;
 mod search_threads;
 mod tencent_kifu;
 mod tsumego;
+pub use tsumego::{ProofJob, ProofReply};
 mod tuning;
 mod web_board;
 mod update;
@@ -462,6 +463,7 @@ pub struct Workbench {
     update: update::UpdateFlow,
     /// Reversible 死活分析 session (isolated from the pre-session record and caches).
     tsumego_session: Option<tsumego::TsumegoSession>,
+    proof: tsumego::Verification,
 }
 
 impl Workbench {
@@ -666,6 +668,7 @@ impl Workbench {
             web_board: web_board::WebBoardFlow::default(),
             update: update::UpdateFlow::default(),
             tsumego_session: None,
+            proof: Default::default(),
         }
     }
 
@@ -1529,6 +1532,7 @@ impl Workbench {
     /// opponent catalogue comes with `full` views only. One-shot parts (open and save outcomes,
     /// sound) are handed over here.
     pub fn view(&mut self, full: bool) -> WorkbenchView {
+        self.reconcile_proof();
         self.refresh_commentary_view();
         self.chosen_rule_set.refresh(&self.config.engine);
         self.refresh_strength_tail();

@@ -1,6 +1,6 @@
 // Session commands and controls share a single projection; moving the panel never rebuilds them.
 import { run, saveRecordAs, saveStamp, state } from "../app";
-import type { CommandResult, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoSessionView, TsumegoTargetView } from "../contract/generated";
+import type { CommandResult, Point, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoProofStatus, TsumegoSessionView, TsumegoTargetView } from "../contract/generated";
 import { setStudyTool, studyToolLit } from "../analysis/region";
 import { confirm } from "../dialogs";
 import { icon, type IconName } from "../design/icons";
@@ -19,6 +19,20 @@ import "./panel.css";
 
 /** Notes that guide rather than warn. */
 const GUIDES: Record<string, true> = { tsumegoNoLocal: true, tsumegoOutsideKo: true, tsumegoEmptyProblem: true, tsumegoVariationsReset: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true };
+
+const PROOF_STATUS: Record<TsumegoProofStatus, string> = {
+  Running: "tsumegoProofRunning",
+  Alive: "tsumegoProofAlive",
+  Dead: "tsumegoProofDead",
+  Nodes: "tsumegoProofNodes",
+  Depth: "tsumegoProofDepth",
+  Boundary: "tsumegoProofBoundary",
+  History: "tsumegoProofHistory",
+  Rules: "tsumegoProofRules",
+  Unsettled: "tsumegoProofUnsettled",
+  Stopped: "tsumegoProofStopped",
+  Failed: "tsumegoProofFailed",
+};
 
 const ui = {
   /** 围墙预览: the frame drawn over 原题面 in 编题态. */
@@ -122,12 +136,16 @@ function choices<T extends string>(key: string, label: string, options: [T, stri
   };
 }
 
+function unframedTrial(s: TsumegoSessionView | null | undefined): boolean {
+  return s?.mode === "Frame" && s.phase === "Analyzing" && s.applied === null;
+}
+
 /** The settings the core answered for, with `patch` over them; the reply shows in the notes. A
  *  墙面间距 typed but not yet entered goes with them, or stops them when it is out of range.
  *  Whether the core took them: false when they were refused or could not be saved. */
 async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<boolean> {
   const s = state.view?.tsumego;
-  if (!s) return false;
+  if (!s || unframedTrial(s)) return false;
   const wall = readWall();
   if (!wall.ok) {
     ui.note = wall.note;
@@ -147,6 +165,7 @@ async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<boolean> 
  *  alternate again, as after Java's 确定. A 墙面间距 still being typed is taken first; out of
  *  range, or not taken (refused, or its save failed), nothing starts. */
 export async function startTsumegoAnalysis(): Promise<void> {
+  if (unframedTrial(state.view?.tsumego)) return;
   const wall = readWall();
   if (!wall.ok) {
     ui.note = wall.note;
@@ -273,6 +292,38 @@ function targetBlock() {
   });
   el.append(readout, capsule("tsumego.target.controls", product("tsumegoTargetLabel"), replace, add, cancel, clear));
 
+  const proofEl = document.createElement("div");
+  proofEl.className = "ts-proof";
+  proofEl.dataset.name = "tsumego.proof";
+  const proofReadout = document.createElement("div");
+  proofReadout.className = "ts-proof-readout";
+  const proofStatus = document.createElement("span");
+  proofStatus.className = "ts-proof-status";
+  proofStatus.dataset.name = "tsumego.proof.status";
+  proofStatus.setAttribute("role", "status");
+  const progress = document.createElement("span");
+  progress.className = "ts-komi";
+  progress.dataset.name = "tsumego.proof.progress";
+  proofReadout.append(proofStatus, progress);
+  const conditions = document.createElement("span");
+  conditions.className = "ts-komi";
+  conditions.id = "tsumegoProofConditions";
+  conditions.textContent = product("tsumegoProofConditions");
+  let proofOp: "StartProof" | "StopProof" | "TryProof" = "StartProof";
+  const proofAction = segment("tsumego.proof.action", "", async () => {
+    const target = current(proofAction);
+    const latest = state.view?.tsumego?.target;
+    if (!target || target.proof?.task !== latest?.proof?.task || target.proof?.status !== latest?.proof?.status) return;
+    const op = proofOp;
+    const fromEditing = op === "TryProof" && state.view?.tsumego?.phase === "Editing";
+    const result = send({ op, version: target.version, task: target.proof?.task ?? "" });
+    if (fromEditing && (await result)?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);
+  });
+  proofAction.dataset.name = "tsumego.proof.action";
+  proofAction.setAttribute("aria-describedby", conditions.id);
+  proofEl.append(proofReadout, capsule("tsumego.proof.controls", "", proofAction), conditions);
+  el.append(proofEl);
+
   let coordinates: { key: string; cols: string[]; rows: string[] } | undefined;
   return {
     el,
@@ -281,9 +332,12 @@ function targetBlock() {
       el.hidden = !target;
       if (!target) return;
 
-      const { picking, color, anchors, status: condition, to_play: toPlay } = target;
+      const { picking, color, anchors, status: condition, to_play: toPlay, proof } = target;
       const ready = condition === "Ready";
       const selected = ready && color !== null;
+      const running = proof?.status === "Running";
+      const first = proof?.status === "Alive" || proof?.status === "Dead" ? proof.first : null;
+      let firstCoordinate = "";
       let title = product("tsumegoTargetNone");
       if (color !== null && anchors.length) {
         const style = state.view?.settings.display.coordinateStyle ?? "Normal";
@@ -291,8 +345,9 @@ function targetBlock() {
         const key = `${style}/${width}/${height}`;
         if (coordinates?.key !== key) coordinates = { key, ...coordinateLabels(style, width, height) };
         const { cols, rows } = coordinates;
-        const coords = anchors.map(({ x, y }) => /^\d/.test(cols[x]) ? `(${cols[x]}, ${rows[y]})` : `${cols[x]}${rows[y]}`);
-        title = product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), coords.join(", "));
+        const coord = ({ x, y }: Point) => /^\d/.test(cols[x]) ? `(${cols[x]}, ${rows[y]})` : `${cols[x]}${rows[y]}`;
+        title = product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), anchors.map(coord).join(", "));
+        if (first) firstCoordinate = coord(first);
       }
       setText(summary, title);
       setText(liberties, selected ? product("tsumegoTargetLiberties", target.liberties.length) : "");
@@ -308,6 +363,16 @@ function targetBlock() {
       greyed(add, !selected);
       greyed(cancel, !picking);
       greyed(clear, ready && color === null);
+
+      proofEl.hidden = !selected;
+      if (!selected) return;
+      setText(proofStatus, proof ? product(PROOF_STATUS[proof.status]) : "");
+      setText(progress, proof ? product("tsumegoProofProgress", proof.used, proof.limit) : "");
+      proofOp = running ? "StopProof" : firstCoordinate ? "TryProof" : "StartProof";
+      setText(proofAction, running ? product("tsumegoProofStop") : firstCoordinate ? product("tsumegoProofTry", firstCoordinate)
+        : product(proof ? "tsumegoProofRestart" : "tsumegoProofStart"));
+      proofAction.classList.toggle("ts-proof-primary", !running);
+      greyed(proofAction, !running && picking !== null);
     },
   };
 }
@@ -365,6 +430,10 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     void send({ op: "SwitchToEditing" });
   });
   const analyzePhase = segment("tsumego.phase.analyze", product("tsumegoPhaseAnalyze"), () => void startTsumegoAnalysis());
+  const trial = document.createElement("span");
+  trial.className = "ts-badge";
+  trial.dataset.name = "tsumego.originalTrial";
+  trial.textContent = product("tsumegoOriginalTrial");
   const badge = document.createElement("span");
   badge.className = "ts-badge";
   badge.dataset.name = "tsumego.attacker";
@@ -399,7 +468,7 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   main.className = "ts-row";
   const phase = capsule("tsumego.phase", "", editPhase, analyzePhase);
   const target = targetBlock();
-  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, badge, komi, studyKomi, target.el, notes);
+  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, trial, badge, komi, studyKomi, target.el, notes);
 
   // ---- 参数: the 死活围墙 options, then the problem tools of 编题态
   const toPlay = choices("tsumego.toPlay", t("TsumeGoFrame.lblToPlay"), [
@@ -578,11 +647,14 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   paint = (s) => {
     const editing = s.phase === "Editing";
     const study = s.study;
+    const originalTrial = unframedTrial(s);
     firstKey = (s.study ? studyMode : s.phase === "Editing" ? analyzePhase : editPhase).dataset.key!;
     setOn(frameMode, !study);
     setOn(studyMode, !!study);
     phase.hidden = !!study;
     setOn(editPhase, editing);
+    analyzePhase.hidden = originalTrial;
+    trial.hidden = !originalTrial;
     setOn(analyzePhase, !editing);
     analyzePhase.title = editing ? product("tsumegoStartAnalysisTip") : "";
     const resolved: Stone | null = study ? null : autoAttacker(s);
@@ -599,7 +671,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     const open = optionsOpen();
     setOn(options, open);
     options.setAttribute("aria-expanded", String(open));
-    second.hidden = !open;
+    options.hidden = originalTrial;
+    second.hidden = originalTrial || !open;
     frameOptions.hidden = !!study;
     studyTools.hidden = !study;
     toPlay.set(s.frame.toPlay);
@@ -705,14 +778,20 @@ export function tsumegoPanelReport() {
     return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
   };
   const target = host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) .ts-target-readout');
+  const proof = host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) .ts-proof:not([hidden])');
   return {
     rect: box(host),
     preview: ui.preview,
-    optionsOpen: optionsOpen(),
+    optionsOpen: !unframedTrial(state.view?.tsumego) && optionsOpen(),
     badge: host.querySelector<HTMLElement>('.ts-badge[data-name="tsumego.attacker"]:not([hidden])')?.textContent ?? null,
     komi: host.querySelector<HTMLElement>('[data-name="tsumego.komi"]:not([hidden])')?.textContent ?? null,
     studyKomi: host.querySelector<HTMLElement>(".ts-study-komi:not([hidden])")?.textContent ?? null,
     target: target ? Array.from(target.children, (line) => line.textContent).filter(Boolean).join("\n") : null,
+    proof: proof ? {
+      status: proof.querySelector('[data-name="tsumego.proof.status"]')?.textContent ?? "",
+      progress: proof.querySelector('[data-name="tsumego.proof.progress"]')?.textContent ?? "",
+      action: proof.querySelector('[data-name="tsumego.proof.action"]')?.textContent ?? "",
+    } : null,
     regionTool: studyToolLit(),
     notes: [...host.querySelectorAll<HTMLElement>(".ts-notes .ts-note")].map((n) => ({ text: n.textContent ?? "", warning: n.classList.contains("warning") })),
     focused: host.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key ?? null : null,

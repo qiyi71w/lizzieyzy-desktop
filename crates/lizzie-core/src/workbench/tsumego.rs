@@ -32,6 +32,9 @@ use crate::tsumego::{build_frame, max_wall_distance, Frame, FrameOptions, FrameO
 
 mod study;
 mod target;
+mod verification;
+pub use verification::{ProofJob, ProofReply};
+pub(super) use verification::Verification;
 
 /// The largest board a captured problem opens (`SetBoardSize`'s limit).
 const MAX_BOARD: u16 = 52;
@@ -174,11 +177,15 @@ impl TsumegoProblem {
 
     /// Builds a pure standalone [`GameRecord`] containing only 原题面 stones and side to play.
     fn to_record(&self, komi: f64) -> GameRecord {
+        self.record_for_turn(komi, self.to_play)
+    }
+
+    fn record_for_turn(&self, komi: f64, to_play: Stone) -> GameRecord {
         let mut record = GameRecord::empty(self.size, komi);
         record
             .apply(&DocumentEdit::ReplaceWithPosition {
                 stones: self.stones.clone(),
-                to_play: self.to_play,
+                to_play,
             })
             .expect("pure tsumego problem fits its own board size");
         record
@@ -642,6 +649,9 @@ impl Workbench {
             return Ok(CommandResult::Unchanged);
         }
         match op {
+            TsumegoCommand::StartProof { version, task } => self.start_proof(&version, &task),
+            TsumegoCommand::StopProof { version, task } => self.stop_proof(&version, &task),
+            TsumegoCommand::TryProof { version, task } => self.try_proof(&version, &task),
             TsumegoCommand::PickTarget { picking, version } => self.pick_target(&version, picking),
             TsumegoCommand::SelectTarget { point, version } => self.select_target(&version, point),
             TsumegoCommand::ClearTarget { version } => self.clear_target(&version),
@@ -1164,6 +1174,9 @@ impl Workbench {
     // ------------------------------------------------------------------ frame settings & phases
 
     fn tsumego_set_frame_settings(&mut self, settings: TsumegoFrameSettings) -> Result<CommandResult, ApiError> {
+        if self.tsumego_session.as_ref().is_some_and(|s| s.phase == TsumegoPhase::Analyzing && s.applied.is_none()) {
+            return Ok(CommandResult::Unchanged);
+        }
         let Some(phase) = self.tsumego_session.as_ref().map(|s| s.phase) else {
             return Ok(CommandResult::Unchanged);
         };

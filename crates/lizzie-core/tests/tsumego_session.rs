@@ -3493,6 +3493,104 @@ fn pick(h: &mut Harness, picking: TsumegoPick, point: Point) {
     h.wb.tsumego(TsumegoCommand::SelectTarget { point, version }).unwrap();
 }
 
+fn start_proof(h: &mut Harness) -> TsumegoTargetView {
+    let v = target(h);
+    let task = v.proof.map(|p| p.task).unwrap_or_default();
+    let op = TsumegoCommand::StartProof { version: v.version, task };
+    assert_eq!(h.wb.tsumego(op).unwrap(), CommandResult::Done);
+    target(h)
+}
+
+#[test]
+fn proof_jobs_cannot_commit_across_stop_selection_revision_or_session() {
+    use TsumegoProofStatus::*;
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W])");
+    let enter = |h: &mut Harness| {
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        pick(h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    };
+    enter(&mut h);
+    let first = start_proof(&mut h);
+    let job = h.wb.take_proof_job().unwrap();
+    let late = job.run(|_, _| {});
+    let stop = TsumegoCommand::StopProof { version: first.version, task: first.proof.unwrap().task };
+    h.wb.tsumego(stop.clone()).unwrap();
+    h.wb.finish_proof(late);
+    assert_eq!(target(&mut h).proof.unwrap().status, Stopped);
+    start_proof(&mut h);
+    assert_eq!(h.wb.tsumego(stop).unwrap(), CommandResult::Unchanged);
+    let job = h.wb.take_proof_job().unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 0 });
+    start_proof(&mut h);
+    assert!(h.wb.take_proof_job().is_none());
+    h.wb.finish_proof(job.failure());
+    assert_eq!(target(&mut h).proof.unwrap().status, Running);
+    let job = h.wb.take_proof_job().unwrap();
+    h.wb.finish_proof(job.failure());
+    let failed = target(&mut h).proof.unwrap();
+    assert_eq!((failed.status, failed.first), (Failed, None));
+    start_proof(&mut h);
+    let job = h.wb.take_proof_job().unwrap();
+    h.wb.tsumego(TsumegoCommand::SetProblemToPlay { color: Stone::Black }).unwrap();
+    h.wb.finish_proof(job.failure());
+    assert!(target(&mut h).proof.is_none());
+    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    start_proof(&mut h);
+    let job = h.wb.take_proof_job().unwrap();
+    back_discarding(&mut h);
+    enter(&mut h);
+    start_proof(&mut h);
+    h.wb.finish_proof(job.failure());
+    assert_eq!(target(&mut h).proof.unwrap().status, Running);
+}
+
+#[test]
+fn verification_requires_supported_rules_and_counts_trial_passes() {
+    for (rules, expected) in [("tromp-taylor", TsumegoProofStatus::Rules), ("japanese", TsumegoProofStatus::Unsettled)] {
+        let mut h = Harness::new();
+        h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[aa]AW[ba]PL[W])"));
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+        pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+        h.wb.edit(EditCommand::Pass).unwrap();
+        h.wb.edit(EditCommand::Pass).unwrap();
+        start_proof(&mut h);
+        if let Some(job) = h.wb.take_proof_job() {
+            h.wb.finish_proof(job.run(|_, _| {}));
+        }
+        let proof = target(&mut h).proof.unwrap();
+        assert_eq!((proof.status, proof.first), (expected, None));
+    }
+}
+
+
+#[test]
+fn offline_capture_tries_only_the_certified_move_and_restores_original() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W]C[original])");
+    let original = h.wb.document().id;
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    let setup = h.wb.tsumego_problem_sgf("test");
+    let v = start_proof(&mut h);
+    let job = h.wb.take_proof_job().unwrap();
+    let result = job.run(|_, _| {});
+    h.wb.finish_proof(result);
+    let proof = target(&mut h).proof.unwrap();
+    assert_eq!(proof.status, TsumegoProofStatus::Dead);
+    assert_eq!(proof.first, Some(Point { x: 0, y: 1 }));
+    let play = TsumegoCommand::TryProof { version: v.version, task: proof.task };
+    assert_eq!(h.wb.tsumego(play.clone()).unwrap(), CommandResult::Done);
+    assert_eq!(h.wb.tsumego(play).unwrap(), CommandResult::Unchanged);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
+    assert!(target(&mut h).proof.is_none());
+    assert_eq!(h.wb.tsumego_problem_sgf("test"), setup);
+    h.wb.tsumego(TsumegoCommand::Exit { discard: None }).unwrap();
+    assert_eq!(h.wb.document().id, original);
+}
+
+
 #[test]
 fn targets_follow_only_matching_pure_variations() {
     use TsumegoPick::*;

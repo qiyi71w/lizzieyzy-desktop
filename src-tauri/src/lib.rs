@@ -269,6 +269,28 @@ fn write_logs(shared: &Shared, logs: Vec<lizzie_core::workbench::LogLine>) {
     }
 }
 
+fn run_proof(app: &AppHandle, job: lizzie_core::workbench::ProofJob) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let failure = job.failure();
+        let worker = app.clone();
+        let reply = tauri::async_runtime::spawn_blocking(move || {
+            let shared = worker.state::<State>();
+            let mut last = std::time::Instant::now();
+            job.run(|id, used| {
+                if last.elapsed() >= std::time::Duration::from_millis(150) {
+                    last = std::time::Instant::now();
+                    let changed = shared.workbench.lock().unwrap().proof_progress(id, used);
+                    if changed { publish(&worker, &shared); }
+                }
+            })
+        }).await.unwrap_or(failure);
+        let shared = app.state::<State>();
+        shared.workbench.lock().unwrap().finish_proof(reply);
+        publish(&app, &shared);
+    });
+}
+
 /// Builds and sends each view under the workbench lock, preserving `seq` order. Before the window
 /// subscribes no view is built, so one-shot parts (a command-line open's outcome) reach it with
 /// its first snapshot.
@@ -292,7 +314,9 @@ pub fn publish(app: &AppHandle, shared: &Shared) {
     let tencent_kifu_jobs = wb.take_tencent_kifu_jobs();
     let ogs_kifu_tasks = wb.take_ogs_kifu_tasks();
     let online_jobs = wb.take_online_jobs();
+    let proof = wb.take_proof_job();
     drop(wb);
+    if let Some(job) = proof { run_proof(app, job); }
     shared.web_board.changed();
     write_logs(shared, logs);
     run_launch_checks(app, checks);

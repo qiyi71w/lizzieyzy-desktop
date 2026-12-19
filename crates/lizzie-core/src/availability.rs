@@ -292,6 +292,9 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             TsumegoCommand::Exit { .. } => None,
             TsumegoCommand::Enter
             | TsumegoCommand::PickTarget { .. }
+            | TsumegoCommand::StartProof { .. }
+            | TsumegoCommand::StopProof { .. }
+            | TsumegoCommand::TryProof { .. }
             | TsumegoCommand::ClearTarget { .. }
             | TsumegoCommand::SelectTarget { .. }
             | TsumegoCommand::EnterLocalStudy
