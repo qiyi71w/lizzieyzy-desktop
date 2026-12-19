@@ -108,7 +108,7 @@ impl Workbench {
                 SessionRules::Valid { rules, .. } => {
                     !self.rules_overridden()
                         && rules.field("ko").and_then(|k| k.as_str()) == Some("SIMPLE")
-                        && !rules.field("suicide").and_then(|s| s.as_bool()).unwrap_or(false)
+                        && rules.field("suicide").and_then(|s| s.as_bool()) == Some(false)
                 }
             };
         let pending = if supported { self.proof_problem(&view) } else { None };
@@ -273,7 +273,8 @@ impl Workbench {
             s.phase = TsumegoPhase::Analyzing;
             self.install_session_document(record, komi, false);
         }
-        let result = self.edit(EditCommand::Play { point, color: None })?;
+        // Ordinary alternating play may follow a main variation by point alone.
+        let result = self.edit(EditCommand::Play { point, color: Some(view.to_play) })?;
         self.reconcile_proof();
         Ok(result)
     }

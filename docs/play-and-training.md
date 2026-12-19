@@ -777,6 +777,9 @@ available again.
     **Keep on main board** makes the session's record a new unsaved record: the framed position
     with its trial variations in **Analyze**, the original problem alone in **Edit**; the record
     set aside stays reachable with undo. **Export original problem** saves only the original
+    For a trial started by playing a proved move from **Edit**, keeping or saving the working
+    record includes the trial variations on the original board without a frame. Saving that
+    record leaves any unsaved setup edits pending. Exporting the original omits the trials.
     problem (no frame, no variations) through the system save dialog.
   - Leaving a session whose original problem is unsaved asks first: on **Back to game record**,
     and before opening a record (a dropped file included), a new board, switching the game type,

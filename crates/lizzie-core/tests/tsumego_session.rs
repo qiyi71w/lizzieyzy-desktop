@@ -3493,6 +3493,89 @@ fn pick(h: &mut Harness, picking: TsumegoPick, point: Point) {
     h.wb.tsumego(TsumegoCommand::SelectTarget { point, version }).unwrap();
 }
 
+fn verify_corner(h: &mut Harness) -> TsumegoCommand {
+    pick(h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    let v = start_proof(h);
+    let job = h.wb.take_proof_job().expect("supported setup");
+    h.wb.finish_proof(job.run(|_, _| {}));
+    let proof = target(h).proof.unwrap();
+    assert_eq!(proof.first, Some(Point { x: 0, y: 1 }));
+    TsumegoCommand::TryProof { version: v.version, task: proof.task }
+}
+
+#[test]
+fn proof_snapshot_below_root_is_a_complete_setup() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]RU[japanese];AB[aa]AW[ba]PL[W])");
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    verify_corner(&mut h);
+}
+
+#[test]
+fn proof_trial_honors_color_over_main_branch() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]AB[aa]AW[ba]PL[W])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    let point = Point { x: 0, y: 1 };
+    h.wb.edit(EditCommand::Play { point, color: Some(Stone::Black) }).unwrap();
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    let play = verify_corner(&mut h);
+    assert_eq!(h.wb.tsumego(play).unwrap(), CommandResult::Done);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
+}
+
+#[test]
+fn proof_rule_override_invalidates_existing_and_pending_results() {
+    for pending in [false, true] {
+        let mut h = Harness::new();
+        h.leela_secondary = true;
+        h.open_sgf("(;SZ[19]RU[japanese]AB[aa]AW[ba]PL[W])");
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+        let fg = h.start_primary();
+        let sec = h.enable_double_engine();
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+        let prompt = h.wb.view(false).rules_prompt.unwrap();
+        let play = verify_corner(&mut h);
+        if pending { start_proof(&mut h); }
+        let job = h.wb.take_proof_job();
+        assert!(h.wb.answer_rules_prompt(prompt.prompt, true));
+        if let Some(job) = job { h.wb.finish_proof(job.run(|_, _| {})); }
+        assert!(target(&mut h).proof.is_none());
+        assert_eq!(h.wb.tsumego(play).unwrap(), CommandResult::Unchanged);
+    }
+}
+
+#[test]
+fn proof_root_turn_must_match_the_setup() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]AB[aa]AW[ba]PL[W])");
+    let fg = h.start_primary();
+    h.serve_gtp(fg);
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    let play = verify_corner(&mut h);
+    h.wb.tsumego(play).unwrap();
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(h.wb.edit(EditCommand::ChangeTurn).unwrap(), CommandResult::Done);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
+}
+
+#[test]
+fn proof_requires_boolean_suicide_rule() {
+    for value in [r#""true""#, "1"] {
+        let mut h = Harness::new();
+        let rules = r#"{"ko":"SIMPLE","scoring":"AREA","tax":"NONE","suicide":VALUE,"hasButton":false,"whiteHandicapBonus":"0","friendlyPassOk":false}"#.replace("VALUE", value);
+        h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[aa]AW[ba]PL[W])"));
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+        assert_eq!(start_proof(&mut h).proof.unwrap().status, TsumegoProofStatus::Rules);
+    }
+}
+
+
 fn start_proof(h: &mut Harness) -> TsumegoTargetView {
     let v = target(h);
     let task = v.proof.map(|p| p.task).unwrap_or_default();

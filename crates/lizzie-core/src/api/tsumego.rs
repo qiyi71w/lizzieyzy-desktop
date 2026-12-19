@@ -22,7 +22,7 @@ pub enum TsumegoMode {
 pub enum TsumegoPhase {
     /// 编题态: analysis paused, pure 原题面 shown with live translucent frame preview.
     Editing,
-    /// 分析态: derived framed document active, 围墙贴目 applied, engine analysing.
+    /// 分析态: variations on a framed board, an original-board trial or a local study.
     Analyzing,
 }
 
@@ -142,7 +142,7 @@ pub enum TsumegoCommand {
     StartAnalysis,
     /// Transitions from 分析态 back to 编题态 to edit 原题面 without losing it; pauses analysis.
     SwitchToEditing,
-    /// 保留到主棋盘: ends the session and adopts the current session content (framed record with
+    /// 保留到主棋盘: ends the session and adopts the current session content (working record with
     /// trial variations in 分析态, pure 原题面 in 编题态) as the main workbench record, pushing the
     /// pre-session record onto the standard undo stack and marking the adopted record unsaved.
     KeepOnMainBoard,

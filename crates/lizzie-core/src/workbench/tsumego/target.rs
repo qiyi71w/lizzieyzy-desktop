@@ -100,13 +100,14 @@ impl Workbench {
 
     pub(super) fn target_version(&self, s: &TsumegoSession) -> String {
         format!(
-            "{}:{}:{}:{}:{}:{}:{}:{:?}:{}",
+            "{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{}",
             s.id,
             s.problem.revision,
             self.doc.id,
             self.doc.revision,
             self.doc.record.node(self.cursor).stamp,
             self.rules_revision,
+            self.rules_overridden(),
             self.play_rules().allow_suicide,
             s.frame,
             s.target.generation
@@ -164,7 +165,9 @@ impl Workbench {
             if framed.stones != frame.root_stones || record.node(ROOT).to_play != frame.to_play {
                 return None;
             }
-        } else if s.phase == TsumegoPhase::Analyzing && framed.stones != s.problem.stones {
+        } else if s.phase == TsumegoPhase::Analyzing
+            && (framed.stones != s.problem.stones || record.node(ROOT).to_play != Self::problem_turn(s))
+        {
             return None;
         }
         let mut pos = Position::new(s.problem.size);
@@ -264,7 +267,7 @@ impl Workbench {
                         history.push(pos.stones.clone());
                         passes = if matches!(node.kind, NodeKind::Pass { .. }) { (passes + 1).min(2) } else { 0 };
                     }
-                    _ if n == ROOT => (),
+                    NodeKind::Snapshot if history.is_empty() && !trial => (),
                     _ => return None,
                 }
                 pos.enter(node, GameRules::Go);
