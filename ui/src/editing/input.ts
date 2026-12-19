@@ -241,12 +241,35 @@ function rightPress(clientX: number, clientY: number, point: Point | null): void
   openContextMenu(clientX, clientY, stoneOn(point) ? stoneMenu(point) : pointMenu(point));
 }
 
+/** A target pick owns the press and its follow-up clicks/releases, not the record editor. */
+let targetLeftSequence = false;
+let targetMiddlePress = false;
+
+export function cancelTargetPick(): boolean {
+  const target = state.view?.tsumego?.target;
+  if (!target?.picking) return false;
+  void run({ type: "Tsumego", op: { op: "PickTarget", picking: null, version: target.version } });
+  return true;
+}
+
 /** Input.mousePressed / IndependentMainBoard.mousePressed: a press at `point` (null off the grid);
  *  a popup opens at the main-window client point (`clientX`, `clientY`); `onNames` when it is on
  *  the players' names under the board. True when the press started a region selection
  *  (selectPressed), which the pressed surface drags to its release. */
 export function pressBoard(point: Point | null, button: number, detail: number, altKey: boolean, clientX: number, clientY: number, onNames: boolean): boolean {
   if (!state.view || (button !== 0 && button !== 1 && button !== 2)) return false;
+  const target = state.view.tsumego?.target;
+  const followsPick = button === 0 && detail > 1 && targetLeftSequence;
+  if (button === 0) targetLeftSequence = !!target?.picking || followsPick;
+  if (button === 1) targetMiddlePress = !!target?.picking;
+  if (target?.picking || followsPick) {
+    if (moving) finishMove(null);
+    if (button === 2) cancelTargetPick();
+    else if (button === 0 && !followsPick && point && target?.picking) {
+      void run({ type: "Tsumego", op: { op: "SelectTarget", point, version: target.version } });
+    }
+    return false;
+  }
   // processCommentMousePressed: a press on the board closes the comment edit pane.
   commitComment();
   if (button === 1) return false;
@@ -292,14 +315,14 @@ export function pressBoard(point: Point | null, button: number, detail: number, 
  *  one ends a stone dragged with 启用拖动棋子 at `point` (DraggedReleased). */
 export function releaseBoard(point: Point | null, button: number): void {
   if (button === 1) {
-    if (contextMenuShowing()) return;
+    if (targetMiddlePress || state.view?.tsumego?.target?.picking || contextMenuShowing()) return;
     const moves = host.previewMoves();
     if (moves) void edit({ op: "PlayVariation", moves });
     return;
   }
   if (button !== 0 || !moving || moving.picked) return;
   const v = state.view;
-  if (v && !v.editing.trying && v.settings.edit.allowDrag) finishMove(point);
+  if (v && !v.tsumego?.target?.picking && !v.editing.trying && v.settings.edit.allowDrag) finishMove(point);
   else finishMove(null);
 }
 
@@ -347,6 +370,7 @@ function studyRange(): Range | null {
 /** A selection press dragged over `range` (selectDragged) with `point` the intersection under
  *  the pointer, or null off the grid (the study's region runs to it). */
 export function dragSelection(range: Range | null, point: Point | null): void {
+  if (state.view?.tsumego?.target?.picking) return;
   if (!studyPress) {
     selectionDragged(range);
     return;
@@ -359,6 +383,11 @@ export function dragSelection(range: Range | null, point: Point | null): void {
  *  with Alt where it was pressed, is mouseClicked's 清除区域). The study's press adds its region
  *  or plays. */
 export function endSelection(range: Range | null, point: Point | null, altClick: boolean): void {
+  if (state.view?.tsumego?.target?.picking) {
+    studyPress = null;
+    selectionReleased(null);
+    return;
+  }
   const press = studyPress;
   if (!press) {
     selectionReleased(range);

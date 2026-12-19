@@ -46,6 +46,7 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
     origin_komi: 7.5,
     study: null,
     study_kept: false,
+    target: null,
     ...patch,
   };
 }
@@ -285,6 +286,10 @@ const PRODUCT_KEYS = [
   "tsumegoMainEngine", "tsumegoSubEngine", "tsumegoNoLocal", "tsumegoOutsideKo",
   "tsumegoBar", "tsumegoPin", "tsumegoHide", "tsumegoDock", "tsumegoDetach", "tsumegoPhaseEdit", "tsumegoPhaseAnalyze", "tsumegoStartAnalysisTip", "tsumegoAutoBlack", "tsumegoAutoWhite",
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip", "tsumegoParameters",
+  "tsumegoTargetLabel", "tsumegoTargetNone", "tsumegoTargetSummary", "tsumegoTargetBlack", "tsumegoTargetWhite",
+  "tsumegoTargetLiberties", "tsumegoTargetBlackTurn", "tsumegoTargetWhiteTurn", "tsumegoTargetLive", "tsumegoTargetKill",
+  "tsumegoTargetMultiple", "tsumegoTargetSelect", "tsumegoTargetReplace", "tsumegoTargetAdd", "tsumegoTargetCancel", "tsumegoTargetClear",
+  "tsumegoTargetPickReplace", "tsumegoTargetPickAdd", "tsumegoTargetChanged", "tsumegoTargetOutside", "tsumegoTargetCaptured",
   "tsumegoClearProblem", "tsumegoPosition", "tsumegoTopLeft", "tsumegoTopRight", "tsumegoBottomLeft", "tsumegoBottomRight",
   "tsumegoCenter", "tsumegoShiftLeft", "tsumegoShiftRight", "tsumegoShiftUp", "tsumegoShiftDown", "tsumegoBack", "tsumegoKeep",
   "tsumegoSaveAs", "tsumegoExportProblem", "tsumegoExportProblemTip", "tsumegoProblemFile", "tsumegoEmptyProblem",

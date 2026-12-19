@@ -71,7 +71,7 @@ export type IndependentInput = { board: IndependentBoard; record: number | null 
   | { type: "leave" }
   /** `sx`, `sy`: the pressed screen point (CSS px), where a popup opens; `onNames` when it is on
    *  the players' names as the window last drew them (BoardRenderer.isOnPlayerName). */
-  | { type: "press"; point: Point | null; button: number; detail: number; alt: boolean; sx: number; sy: number; onNames: boolean }
+  | { type: "press"; point: Point | null; button: number; detail: number; alt: boolean; sx: number; sy: number; onNames: boolean; targetVersion?: string }
   | { type: "release"; point: Point | null; button: number }
   /** A region selection's press dragged (selectDragged) or released (`end`, selectReleased): the
    *  points it covers, and `point` the intersection under the pointer (局部研究's region runs to

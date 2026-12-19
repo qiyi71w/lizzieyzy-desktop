@@ -1,12 +1,13 @@
 // Session commands and controls share a single projection; moving the panel never rebuilds them.
 import { run, saveRecordAs, saveStamp, state } from "../app";
-import type { CommandResult, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoSessionView } from "../contract/generated";
+import type { CommandResult, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoSessionView, TsumegoTargetView } from "../contract/generated";
 import { setStudyTool, studyToolLit } from "../analysis/region";
 import { confirm } from "../dialogs";
 import { icon, type IconName } from "../design/icons";
 import { stepper } from "../design/stepper";
 import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
+import { coordinateLabels } from "../workbench/paint";
 import { confirmDiscardProblem } from "./confirm";
 import { openCaptureFrame } from "./dialogs";
 import { openProblemPicture, pasteProblemPicture } from "./pictures";
@@ -230,6 +231,87 @@ function studyField(key: string, label: string, read: (raw: string) => { ok: tru
 
 const optionsOpen = () => ui.options ?? (window.innerWidth >= 900 && window.innerHeight >= 600);
 
+/** The target block is always in view when parameters are collapsed. Its controls are mounted once
+ *  so the detached panel can keep keyboard focus across board updates. */
+function targetBlock() {
+  const el = document.createElement("div");
+  el.className = "ts-target";
+  el.dataset.name = "tsumego.target";
+  const readout = document.createElement("div");
+  readout.className = "ts-target-readout";
+  readout.setAttribute("role", "status");
+  readout.setAttribute("aria-atomic", "true");
+  const line = (name: string, className: string) => {
+    const span = document.createElement("span");
+    span.className = className;
+    span.dataset.name = `tsumego.target.${name}`;
+    readout.append(span);
+    return span;
+  };
+  const summary = line("summary", "ts-target-summary");
+  const turn = line("turn", "ts-badge");
+  const liberties = line("liberties", "ts-komi");
+  const objective = line("objective", "ts-note");
+  const rule = line("rule", "ts-target-detail ts-note");
+  const status = line("status", "ts-target-detail ts-note warning");
+  const hint = line("hint", "ts-target-detail ts-note");
+
+  let shown: TsumegoTargetView | null = null;
+  function current(button: HTMLButtonElement): TsumegoTargetView | null {
+    return shown && state.view?.tsumego?.target?.version === shown.version && button.getAttribute("aria-disabled") !== "true" ? shown : null;
+  }
+  function pick(button: HTMLButtonElement, picking: TsumegoTargetView["picking"]): void {
+    const target = current(button);
+    if (target) void send({ op: "PickTarget", picking: target.picking === picking ? null : picking, version: target.version });
+  }
+  const replace = segment("tsumego.target.replace", product("tsumegoTargetSelect"), () => pick(replace, "Replace"));
+  const add = segment("tsumego.target.add", product("tsumegoTargetAdd"), () => pick(add, "Add"));
+  const cancel = segment("tsumego.target.cancel", product("tsumegoTargetCancel"), () => pick(cancel, null));
+  const clear = segment("tsumego.target.clear", product("tsumegoTargetClear"), () => {
+    const target = current(clear);
+    if (target) void send({ op: "ClearTarget", version: target.version });
+  });
+  el.append(readout, capsule("tsumego.target.controls", product("tsumegoTargetLabel"), replace, add, cancel, clear));
+
+  let coordinates: { key: string; cols: string[]; rows: string[] } | undefined;
+  return {
+    el,
+    show(s: TsumegoSessionView): void {
+      const target = shown = s.target;
+      el.hidden = !target;
+      if (!target) return;
+
+      const { picking, color, anchors, status: condition, to_play: toPlay } = target;
+      const ready = condition === "Ready";
+      const selected = ready && color !== null;
+      let title = product("tsumegoTargetNone");
+      if (color !== null && anchors.length) {
+        const style = state.view?.settings.display.coordinateStyle ?? "Normal";
+        const { width, height } = s.board_size;
+        const key = `${style}/${width}/${height}`;
+        if (coordinates?.key !== key) coordinates = { key, ...coordinateLabels(style, width, height) };
+        const { cols, rows } = coordinates;
+        const coords = anchors.map(({ x, y }) => /^\d/.test(cols[x]) ? `(${cols[x]}, ${rows[y]})` : `${cols[x]}${rows[y]}`);
+        title = product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), coords.join(", "));
+      }
+      setText(summary, title);
+      setText(liberties, selected ? product("tsumegoTargetLiberties", target.liberties.length) : "");
+      setText(turn, product(toPlay === "Black" ? "tsumegoTargetBlackTurn" : "tsumegoTargetWhiteTurn"));
+      setText(objective, selected ? product(toPlay === color ? "tsumegoTargetLive" : "tsumegoTargetKill") : "");
+      setText(rule, selected && anchors.length > 1 ? product("tsumegoTargetMultiple") : "");
+      setText(status, ready ? "" : product({ Changed: "tsumegoTargetChanged", Outside: "tsumegoTargetOutside", Captured: "tsumegoTargetCaptured" }[condition]));
+      setText(hint, picking ? product(picking === "Add" ? "tsumegoTargetPickAdd" : "tsumegoTargetPickReplace") : "");
+      setText(replace, product(color === null ? "tsumegoTargetSelect" : "tsumegoTargetReplace"));
+      setOn(replace, picking === "Replace");
+      setOn(add, picking === "Add");
+      greyed(replace, condition === "Outside");
+      greyed(add, !selected);
+      greyed(cancel, !picking);
+      greyed(clear, ready && color === null);
+    },
+  };
+}
+
 /** Mount once, retaining focus and drafts across view updates. */
 export function bindTsumegoPanel(onLayout: () => void): void {
   layoutChanged = onLayout;
@@ -316,7 +398,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   const main = document.createElement("div");
   main.className = "ts-row";
   const phase = capsule("tsumego.phase", "", editPhase, analyzePhase);
-  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, badge, komi, studyKomi, notes);
+  const target = targetBlock();
+  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, badge, komi, studyKomi, target.el, notes);
 
   // ---- 参数: the 死活围墙 options, then the problem tools of 编题态
   const toPlay = choices("tsumego.toPlay", t("TsumeGoFrame.lblToPlay"), [
@@ -511,6 +594,7 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     const locked = study ? studyKomiBadge(study, s.origin_komi) : null;
     setText(studyKomi, locked ? product(locked.key, ...locked.args) : "");
     studyKomi.hidden = !locked;
+    target.show(s);
     exportSegment.hidden = !!study;
     const open = optionsOpen();
     setOn(options, open);
@@ -620,15 +704,17 @@ export function tsumegoPanelReport() {
     const r = e.getBoundingClientRect();
     return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
   };
+  const target = host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) .ts-target-readout');
   return {
     rect: box(host),
     preview: ui.preview,
     optionsOpen: optionsOpen(),
-    badge: host.querySelector<HTMLElement>(".ts-badge:not([hidden]):not(.ts-study-komi)")?.textContent ?? null,
-    komi: host.querySelector<HTMLElement>(".ts-komi:not([hidden])")?.textContent ?? null,
+    badge: host.querySelector<HTMLElement>('.ts-badge[data-name="tsumego.attacker"]:not([hidden])')?.textContent ?? null,
+    komi: host.querySelector<HTMLElement>('[data-name="tsumego.komi"]:not([hidden])')?.textContent ?? null,
     studyKomi: host.querySelector<HTMLElement>(".ts-study-komi:not([hidden])")?.textContent ?? null,
+    target: target ? Array.from(target.children, (line) => line.textContent).filter(Boolean).join("\n") : null,
     regionTool: studyToolLit(),
-    notes: [...host.querySelectorAll<HTMLElement>(".ts-note")].map((n) => ({ text: n.textContent ?? "", warning: n.classList.contains("warning") })),
+    notes: [...host.querySelectorAll<HTMLElement>(".ts-notes .ts-note")].map((n) => ({ text: n.textContent ?? "", warning: n.classList.contains("warning") })),
     focused: host.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key ?? null : null,
     controls: [...host.querySelectorAll<HTMLElement>("button, input")]
       .filter((c) => c.getClientRects().length > 0)

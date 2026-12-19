@@ -291,6 +291,9 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         C::Tsumego { op } => match op {
             TsumegoCommand::Exit { .. } => None,
             TsumegoCommand::Enter
+            | TsumegoCommand::PickTarget { .. }
+            | TsumegoCommand::ClearTarget { .. }
+            | TsumegoCommand::SelectTarget { .. }
             | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }
             | TsumegoCommand::CheckImport

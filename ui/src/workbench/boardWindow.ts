@@ -98,7 +98,7 @@ export function bootBoardWindow(): void {
   /** The 禁手点 tip, as on the main board: while the pointer rests on a 禁手点 it draws. */
   const showTip = () => {
     const s = data?.board === "Main" ? data.scene : null;
-    const f = s && geo && !s.preview ? forbiddenAt(s.forbidden, hovered) : null;
+    const f = s && geo && !s.preview && !s.target?.picking ? forbiddenAt(s.forbidden, hovered) : null;
     showBoardTip(document.body, f && s && geo
       ? { text: forbiddenText(f.kind, s.forbiddenRefused), x: geo.x + geo.margin + f.point.x * geo.square, y: geo.y + geo.margin + f.point.y * geo.square, clear: geo.square / 2 }
       : null);
@@ -130,6 +130,7 @@ export function bootBoardWindow(): void {
       paintSubBoard(prepare(canvas, r), geo, r, data.scene);
     }
     showTip();
+    updateCursor();
   };
 
   /** The intersection under a window point (BoardRenderer.convertScreenToCoordinates). */
@@ -144,6 +145,10 @@ export function bootBoardWindow(): void {
   let edge: Edge = null;
   /** The press moving or resizing the window: screen point and the window's logical bounds. */
   let grab: { sx: number; sy: number; x: number; y: number; w: number; h: number; edge: Edge } | null = null;
+  const pickingTarget = () => data?.board === "Main" && data.scene.target?.picking ? data.scene.target : null;
+  const updateCursor = () => {
+    canvas.style.cursor = pickingTarget() ? "crosshair" : edge === "top" || edge === "down" ? "ns-resize" : edge ? "ew-resize" : "default";
+  };
   const edgeAt = (x: number, y: number): Edge => {
     const { w, h } = size();
     if (y <= 6) return "top";
@@ -205,12 +210,19 @@ export function bootBoardWindow(): void {
    *  the window (IndependentMainBoard.mousePressed / mouseDragged / mouseReleased). */
   let selection: { x: number; y: number; button: number } | null = null;
   const range = (e: MouseEvent) => (geo && selection ? selectRange(geo, selection.x, selection.y, e.clientX, e.clientY) : null);
+  let targetLeftSequence = false;
+  let targetMiddlePress = false;
   canvas.addEventListener("mousedown", (e) => {
     e.preventDefault();
     const point = pointAt(e.offsetX, e.offsetY);
     const box = drawnNames?.box;
     const onNames = !!box && e.offsetX >= box.x && e.offsetX < box.x + box.w && e.offsetY >= box.y && e.offsetY < box.y + box.h;
-    send({ type: "press", point, button: e.button, detail: e.detail, alt: e.altKey, sx: e.screenX, sy: e.screenY, onNames });
+    const target = pickingTarget();
+    const followsPick = e.button === 0 && e.detail > 1 && targetLeftSequence;
+    if (e.button === 0) targetLeftSequence = !!target || followsPick;
+    if (e.button === 1) targetMiddlePress = !!target;
+    if (!followsPick) send({ type: "press", point, button: e.button, detail: e.detail, alt: e.altKey, sx: e.screenX, sy: e.screenY, onNames, targetVersion: target?.version });
+    if (target || followsPick) return;
     if (data?.board === "Main" && e.button !== 1 && (e.altKey || data.selectMode)) {
       selection = { x: e.clientX, y: e.clientY, button: e.button };
       return;
@@ -234,13 +246,8 @@ export function bootBoardWindow(): void {
       return;
     }
     if (!data) return;
-    if (!data.locked) {
-      edge = edgeAt(e.clientX, e.clientY);
-      canvas.style.cursor = edge === "top" || edge === "down" ? "ns-resize" : edge ? "ew-resize" : "default";
-    } else {
-      edge = null;
-      canvas.style.cursor = "default";
-    }
+    edge = data.locked ? null : edgeAt(e.clientX, e.clientY);
+    updateCursor();
     if (data.board === "Main" && geo) {
       send({ type: "hover", fx: (e.clientX - geo.x - geo.margin) / geo.square, fy: (e.clientY - geo.y - geo.margin) / geo.square, pressed: e.buttons !== 0 });
       const point = pointAt(e.clientX, e.clientY);
@@ -258,11 +265,12 @@ export function bootBoardWindow(): void {
       return;
     }
     grab = null;
+    if (e.button === 1 && targetMiddlePress) return;
     send({ type: "release", point: pointAt(e.clientX, e.clientY), button: e.button });
   });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    if (e.deltaY !== 0) send({ type: "wheel", down: e.deltaY > 0 });
+    if (e.deltaY !== 0 && !pickingTarget()) send({ type: "wheel", down: e.deltaY > 0 });
   }, { passive: false });
 
   // ---------------------------------------------------------------- keys (InputIndependentMainBoard)

@@ -719,6 +719,14 @@ available again.
     Scroll inside the panel in short windows. Every control is reached
     with Tab; Space or Enter presses it. A **Wall Distance** still being typed counts when
     **Analyze** or another option is pressed; out of range, it is marked and nothing changes.
+  - In either phase, choose **Select target** (选择目标) and click a stone to mark its connected
+    group. While picking, right click or **Cancel picking** (取消点选) cancels. **Replace target**
+    (更换目标) leaves the turn and frame attacker alone. **Add target** (追加目标) accepts a separate
+    group of the same colour: the defender needs to save at least one, the attacker must kill all.
+    **Clear target** (清除目标) removes the selection. The panel counts shared liberties once, on
+    the original board. The marked range does not close off outside liberties. Trial connections
+    update the marking. Undo an outside move to get back to the problem; after editing, pick again.
+    A capture removes the marking; it is not a verdict on the group's life or death.
   - In **Edit**, left click places Black, right click places White, clicking a stone of the same
     colour removes it and clicking the other colour replaces it. **Frame preview** draws the wall,
     outside territory and ko threats the frame would add as translucent stones (ko threats

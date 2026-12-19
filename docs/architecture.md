@@ -63,3 +63,13 @@ active games, engine matches, AI Coach sessions, whole-game analysis and on Gomo
 cross-action triggers (opening a record, starting a new board, switching game type, or starting a
 game, engine match or AI Coach session) guard unsaved problem edits with a confirmation result or
 cleanly close a clean session before continuing.
+
+The workbench binds target selection to a version of the problem, record position, rules,
+turn, range and selection. A target is a chain, identified by a stone and, for a trial stone,
+the move that placed it. The full-size original position and its available record history
+are separate from the framed record. The latter supplies trial moves, including passes,
+and a check on captures. Replay uses the original intersections and ko restriction. A setup
+edit or a cut-out study starts a new position without inferred history. Neither frame komi
+nor temporary study komi participates in the target projection. The search range limits
+trial moves, not the flood used to count liberties. A mismatch suspends the projection until
+the user returns to a corresponding position.

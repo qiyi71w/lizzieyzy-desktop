@@ -80,7 +80,7 @@ import { ogsKifuReport, startOgsKifu } from "./ogskifu/commands";
 import { handleOnlineKey, onlineReport, startOnline } from "./online/commands";
 import { bindCommentEditor, commentEditing } from "./editing/comment";
 import { contextMenuItems, contextMenuOpen } from "./editing/contextMenu";
-import { bindBoardInput, dragSelection, endSelection, handleEditKey, pressBoard, releaseBoard } from "./editing/input";
+import { bindBoardInput, cancelTargetPick, dragSelection, endSelection, handleEditKey, pressBoard, releaseBoard } from "./editing/input";
 import { editing } from "./editing/state";
 import { appMenuKey } from "./appMenuKey";
 import { bindCaptureSurface, copyMainBoardPicture, copySubBoardPicture, saveMainBoardPicture, saveSubBoardPicture, saveWinratePicture } from "./recovery/capture";
@@ -591,7 +591,7 @@ document.addEventListener("keydown", (e) => {
   // The 存档与读档 controls keep their keys, like the Swing components holding the focus there.
   if (e.target instanceof Element && e.target.closest("#recovery")) return;
   // 布局编辑模式 takes its keys first: Alt+arrows on a grip move the panel and browse nothing.
-  if (handleEditLayoutKey(e) || handleLayoutKey(e) || handlePanelKey(e) || handleReadBoardKey(e) || handleEngineKey(e) || handleEditKey(e) || handleMatchKey(e) || handleTsumegoKey(e) || handleGameKey(e) || handleDisplayKey(e) || handleInfoKey(e) || handleTableKey(e) || handleHawkeyeKey(e) || handleBatchKey(e) || handleOnlineKey(e)) {
+  if (handleEditLayoutKey(e) || (e.key === "Escape" && cancelTargetPick()) || handleLayoutKey(e) || handlePanelKey(e) || handleReadBoardKey(e) || handleEngineKey(e) || handleEditKey(e) || handleMatchKey(e) || handleTsumegoKey(e) || handleGameKey(e) || handleDisplayKey(e) || handleInfoKey(e) || handleTableKey(e) || handleHawkeyeKey(e) || handleBatchKey(e) || handleOnlineKey(e)) {
     e.preventDefault();
     return;
   }
@@ -665,10 +665,13 @@ function bindPointer() {
   for (const type of ["mousedown", "mouseup", "click", "dblclick", "contextmenu"]) {
     main.addEventListener(type, (ev) => {
       const e = ev as MouseEvent;
-      if (!state.view?.score || !(e.target as HTMLElement).closest("#board, #board2, #sub, .quad, #graph, #tree, #captured, #stat")) return;
+      if (!state.view?.score) return;
+      const board = (e.target as HTMLElement).closest("#board, #board2");
+      if (board && state.view.tsumego?.target?.picking) return;
+      if (!board && !(e.target as HTMLElement).closest("#sub, .quad, #graph, #tree, #captured, #stat")) return;
       e.preventDefault();
       e.stopPropagation();
-      if (type !== "mousedown" || e.button !== 0 || !(e.target as HTMLElement).closest("#board, #board2")) return;
+      if (type !== "mousedown" || e.button !== 0 || !board) return;
       const point = boardPointAt(e.clientX, e.clientY);
       if (point) scorePoint(point);
     }, true);
@@ -682,6 +685,7 @@ function bindPointer() {
     (ev) => {
       if ((ev.target as HTMLElement).closest(`#comment, #table, ${treeFitShown ? "" : "#tree, "}#sub, .quad, #recovery`)) return;
       ev.preventDefault();
+      if ((ev.target as HTMLElement).closest("#board, #board2") && state.view?.tsumego?.target?.picking) return;
       if (ev.deltaY !== 0) stepVariationOrMove(ev.deltaY > 0);
     },
     { passive: false },
@@ -727,6 +731,12 @@ function bindPointer() {
   const pointerMoved = (ev: MouseEvent, right: boolean) => {
     const v = state.view;
     if (!v || !panels) return;
+    if (v.tsumego?.target?.picking) {
+      pointerAt(null);
+      if (rectPointer("main", null)) schedule();
+      hover(null);
+      return;
+    }
     const point = boardPointAt(ev.clientX, ev.clientY);
     // Input.mouseMoved only: a drag with a button held keeps the review (mouseDragged).
     if (ev.buttons === 0) pointerAt(point);
@@ -1340,6 +1350,7 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     // The coach marks go on the main board only (BoardRenderer: boardIndex 0).
     coach: null,
     frame: null,
+    target: null,
   };
 }
 
@@ -1514,9 +1525,20 @@ function render() {
   // AI 陪练's 实战后复盘 (configureAnalysisVisuals): no candidates, winrate in the suggestions,
   // Kata形势, policy or heat map for the game; the committed display settings stay as they are.
   const training = humanSlDisplay(v);
-  const base = boardScene(v, hoverAllowed(v) ? hoveredCandidate : null, hoveredVariation(v)?.preview ?? null);
+  const target = v.tsumego?.target ?? null;
+  const picking = !!target?.picking;
+  if (changed("targetCursor", picking ? "picking" : "")) {
+    $("board").style.cursor = $("board2").style.cursor = picking ? "crosshair" : "";
+  }
+  const base = boardScene(v, !picking && hoverAllowed(v) ? hoveredCandidate : null, picking ? null : hoveredVariation(v)?.preview ?? null);
   // 死活分析's 编题态 shows the frame it would build over 原题面 (围墙预览).
-  const scene = reviewScene(base) ?? { ...base, moveRect: moveRect(v, "main"), coach: humanSlGameActive(v) ? humanSlSession(v)!.feedback?.marks ?? null : null, frame: frameGhost(v.tsumego, tsumegoPreviewShown()) };
+  const scene = (picking ? null : reviewScene(base)) ?? {
+    ...base,
+    moveRect: picking ? null : moveRect(v, "main"),
+    coach: humanSlGameActive(v) ? humanSlSession(v)!.feedback?.marks ?? null : null,
+    frame: frameGhost(v.tsumego, tsumegoPreviewShown()),
+    target,
+  };
   const reviewSig = JSON.stringify(clickReviewReport());
   // 试下 changes which move numbers show without changing the position (tryPlay at the last move).
   const ui = `${boardUi.showBlack}:${boardUi.showWhite}:${boardUi.policy}:${v.game?.id ?? ""}:${v.game?.play_mode ?? ""}:${training ?? ""}:${v.editing.trying}`;
@@ -1527,12 +1549,13 @@ function render() {
   // The names' win rates and 棋盘坐标 are part of what it shows.
   const namesSig = `${scene.names}:${scene.nameWinrates?.black ?? ""}:${scene.labels.scale}:${scene.labels.bold}`;
   const frameSig = scene.frame ? JSON.stringify(v.tsumego?.frame) : "";
-  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${frameSig}`)) {
+  const targetSig = scene.target && scene.target.status !== "Outside" ? JSON.stringify(scene.target) : "";
+  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${frameSig}:${targetSig}`)) {
     const g = prepare($("board"), P.board);
     const geo = mainGeom(v, P.board);
     boardReport = paintBoard(g, geo, P.board, scene);
   }
-  mainForbiddenTip(scene, floating ? null : mainGeom(v, P.board));
+  mainForbiddenTip(scene, floating || picking ? null : mainGeom(v, P.board));
   // The sub boards and panels follow the current position, never a review.
   if (dual) {
     renderDual(v, dual, W, H, size, docSig, ui, scoreSig, scene);
@@ -1542,7 +1565,7 @@ function render() {
   if (side && mode === "Thinking") renderRawBoard(v, side.aux, size, docSig, scene);
   if (side && mode === "FourSub") renderQuads(v, side, size, docSig, ui, base);
   relayIndependent(v, {
-    main: presentation(v).floatMain ? { scene: { ...scene, unlimited: [...scene.unlimited], moveRect: scene.review ? null : moveRect(v, "independent") }, marginRatio: marginRatio(v) } : null,
+    main: presentation(v).floatMain ? { scene: { ...scene, unlimited: [...scene.unlimited], moveRect: scene.review || picking ? null : moveRect(v, "independent") }, marginRatio: marginRatio(v) } : null,
     sub: floatSubScene(v, base),
   });
   relayFrame(v);
@@ -1707,6 +1730,7 @@ function renderRawBoard(v: WorkbenchView, r: Rect, size: string, docSig: string,
     // The coach marks belong to the main board only.
     coach: null,
     frame: null,
+    target: null,
   };
   if (changed("raw", `${size}:${r.x},${r.y},${r.w}:${docSig}:${analysisRevision}:${displaySig}:${layerSignature("raw", raw.ownership)}:${JSON.stringify(v.score)}:${raw.mark?.x},${raw.mark?.y}:${JSON.stringify(clickReviewReport())}`))
     rawReport = paintBoard(prepare($<HTMLCanvasElement>("board2"), r), mainGeom(v, r), r, raw);
@@ -1783,6 +1807,7 @@ function independentInput(input: IndependentInput): void {
     }
     return;
   }
+  const picking = v.tsumego?.target?.picking;
   switch (input.type) {
     case "enter": {
       const win = getCurrentWindow();
@@ -1790,6 +1815,12 @@ function independentInput(input: IndependentInput): void {
       break;
     }
     case "hover": {
+      if (picking) {
+        pointerAt(null);
+        if (rectPointer("independent", null)) schedule();
+        hover(null);
+        break;
+      }
       const { width, height } = v.document.size;
       const x = Math.floor(input.fx + 0.5), y = Math.floor(input.fy + 0.5);
       const point = x >= 0 && y >= 0 && x < width && y < height ? { x, y } : null;
@@ -1807,8 +1838,9 @@ function independentInput(input: IndependentInput): void {
       pointerAt(null);
       break;
     case "press":
+      if (input.targetVersion !== (picking ? v.tsumego?.target?.version : undefined)) return;
       // leftClickInScoreMode: while scoring a left press marks the point and nothing else runs.
-      if (v.score) {
+      if (v.score && !picking) {
         if (input.button === 0 && input.point) scorePoint(input.point);
         return;
       }
@@ -1828,7 +1860,7 @@ function independentInput(input: IndependentInput): void {
       if (!v.score) releaseBoard(input.point, input.button);
       break;
     case "wheel":
-      stepMainVariationOrMove(input.down);
+      if (!picking) stepMainVariationOrMove(input.down);
       break;
   }
 }
@@ -1837,7 +1869,7 @@ function independentInput(input: IndependentInput): void {
  *  results; with no secondary engine or result only the position. */
 function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size: string, docSig: string, ui: string, scoreSig: string, left: BoardScene) {
   const s = v.secondary;
-  const allowed = hoverAllowed(v);
+  const allowed = !left.target?.picking && hoverAllowed(v);
   // A review shows on both boards (Lizzie.board.isMouseOnStone is the boards' common state).
   const scene: BoardScene = left.review ? left : {
     ...left,
@@ -1852,7 +1884,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
     katago: !!v.engine.secondary?.katago,
     engine: !!v.engine.secondary,
     hovered: allowed ? hoveredCandidate2 : null,
-    preview: hoveredVariation(v, true)?.preview ?? null,
+    preview: left.target?.picking ? null : hoveredVariation(v, true)?.preview ?? null,
     ownership: secondaryOwnership(v, allowed ? hoveredCandidate2 : null),
     // The region and the tracked points are the main board's (boardRenderer only).
     region: null,
@@ -1864,6 +1896,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
     // The coach marks belong to the main board only (BoardRenderer: boardIndex 0).
     coach: null,
     frame: null,
+    target: null,
   };
   const previewSig = scene.preview ? `${scene.preview.order}:${scene.preview.length}:${scene.preview.pv.length}` : "";
   // The names' win rates are the node's reading, as on the main board (BoardRenderer.drawName);

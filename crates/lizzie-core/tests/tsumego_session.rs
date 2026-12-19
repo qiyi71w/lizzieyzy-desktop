@@ -3481,3 +3481,90 @@ fn back_to_a_record_without_rules_out_of_double_engine_mode_drops_the_second_eng
     h.wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
     assert!(h.wb.view(false).secondary.and_then(|s| s.analysis).is_none());
 }
+
+fn target(h: &mut Harness) -> TsumegoTargetView {
+    h.wb.view(false).tsumego.unwrap().target.unwrap()
+}
+
+fn pick(h: &mut Harness, picking: TsumegoPick, point: Point) {
+    let version = target(h).version;
+    h.wb.tsumego(TsumegoCommand::PickTarget { picking: Some(picking), version }).unwrap();
+    let version = target(h).version;
+    h.wb.tsumego(TsumegoCommand::SelectTarget { point, version }).unwrap();
+}
+
+#[test]
+fn targets_follow_only_matching_pure_variations() {
+    use TsumegoPick::*;
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[13:9]AB[aa][ab][ca]AW[ea]PL[B])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    assert_eq!(target(&mut h).color, None);
+    let corner = Point { x: 0, y: 0 };
+    pick(&mut h, Replace, corner);
+    assert_eq!(target(&mut h).stones.len(), 2);
+    assert_eq!(target(&mut h).liberties.len(), 3);
+    pick(&mut h, Add, Point { x: 4, y: 0 });
+    assert_eq!(target(&mut h).anchors, [corner]);
+    let stale = target(&mut h).version;
+    pick(&mut h, Add, Point { x: 2, y: 0 });
+    h.wb.tsumego(TsumegoCommand::ClearTarget { version: stale }).unwrap();
+    assert_eq!(target(&mut h).anchors.len(), 2);
+    assert_eq!(target(&mut h).liberties.len(), 5);
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    play(&mut h, 1, 0);
+    assert_eq!(target(&mut h).stones.len(), 4);
+    assert_eq!(target(&mut h).to_play, Stone::White);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(target(&mut h).stones.len(), 3);
+    pick(&mut h, Replace, Point { x: 4, y: 0 });
+    assert_eq!(target(&mut h).color, Some(Stone::White));
+    assert_eq!(target(&mut h).to_play, Stone::Black);
+    h.wb.tsumego(TsumegoCommand::SwitchToEditing).unwrap();
+    h.wb.tsumego(TsumegoCommand::ClearProblem).unwrap();
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Changed);
+    assert!(target(&mut h).stones.is_empty());
+}
+
+#[test]
+fn target_replay_respects_the_record_ko_and_passes() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])");
+    h.wb.navigate(Navigation::Last);
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 2 });
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    // The artificial record starts at a setup; only the original knows this recapture is illegal.
+    play(&mut h, 1, 1);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    for _ in 0..2 {
+        h.dispatch(Command::Edit { op: EditCommand::Pass });
+    }
+    play(&mut h, 1, 1);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
+    assert!(target(&mut h).stones.is_empty());
+}
+
+#[test]
+fn targets_exclude_artificial_stones_and_external_threats() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]AW[ra][rb]AB[rc][qa])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.wb.tsumego(TsumegoCommand::SetFrameSettings { settings: frame_settings(2, false) }).unwrap();
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    let v = h.wb.view(false);
+    let frame = v.tsumego.unwrap().applied.unwrap();
+    let stone = |p: &Point| v.position.stones[BoardSize::STANDARD.index(*p)];
+    let threats = frame.ko_threat_points;
+    let wall = (0..19).flat_map(|x| (0..19).map(move |y| Point { x, y }))
+        .find(|p| !frame.problem_points.contains(p) && stone(p).is_some()).unwrap();
+    pick(&mut h, TsumegoPick::Replace, wall);
+    assert_eq!(target(&mut h).color, None);
+    pick(&mut h, TsumegoPick::Replace, Point { x: 17, y: 0 });
+    let p = threats.iter().find(|p| stone(p).is_none()).unwrap();
+    play(&mut h, p.x, p.y);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(target(&mut h).stones.len(), 2);
+}

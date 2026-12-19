@@ -276,6 +276,14 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     return;
   }
+  if (event.key === "Escape" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    const cancel = panel.querySelector<HTMLButtonElement>('[data-key="tsumego.target.cancel"][aria-disabled="false"]');
+    if (cancel?.getClientRects().length) {
+      event.preventDefault();
+      if (!event.repeat) click(cancel);
+      return;
+    }
+  }
   const target = event.target;
   if (target instanceof HTMLInputElement) {
     const field = fieldAt(target);

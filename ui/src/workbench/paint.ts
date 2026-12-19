@@ -22,6 +22,7 @@ import type {
   ThemeSettings,
   TrackingSettings,
   TreeNodeView,
+  TsumegoTargetView,
   WinrateReading,
 } from "../contract/generated";
 import { format, language, product, t } from "../i18n";
@@ -324,6 +325,8 @@ export interface BoardScene {
   coach: CoachMarks | null;
   /** 死活分析's 围墙预览 over 原题面 in 编题态 (main board only). */
   frame: FrameGhost | null;
+  /** The real scope and strings of the current 死活分析 position (main board only). */
+  target: TsumegoTargetView | null;
 }
 
 /** What the main board drew, for the acceptance probe. */
@@ -379,6 +382,8 @@ export interface BoardReport {
   coach: CoachMarks | null;
   /** The 围墙预览 drawn: its translucent stones and the ko threats marked among them. */
   frame: { ghosts: number; koThreats: number } | null;
+  /** Inclusive scope and the target markers actually drawn on the board. */
+  target: { from: Point; to: Point; stones: Point[]; liberties: Point[] } | null;
 }
 
 export const images: Record<string, HTMLImageElement> = {};
@@ -1435,6 +1440,66 @@ function drawFrameGhost(g: CanvasRenderingContext2D, ghost: FrameGhost, stones: 
   return { ghosts, koThreats: ghost.koThreats.length };
 }
 
+/** A dashed cell boundary, paired arcs on stones and small diamonds for liberties. A dark
+ *  keyline under a light stroke keeps them legible on either stone colour and on custom wood;
+ *  the arcs leave the stone centre and its upper-right rank badge alone. */
+function drawTsumegoTarget(g: CanvasRenderingContext2D, target: TsumegoTargetView, geo: BoardGeom, X: (x: number) => number, Y: (y: number) => number, shown: (Stone | null)[]): BoardReport["target"] {
+  const { from, to } = target;
+  const { square, stoneRadius, cols } = geo;
+  const squareY = geo.squareY ?? square;
+  const left = X(from.x) + 0.5 - square / 2;
+  const top = Y(from.y) + 0.5 - squareY / 2;
+  const w = (to.x - from.x + 1) * square;
+  const h = (to.y - from.y + 1) * squareY;
+  const stroke = Math.max(1, stoneRadius * 0.095);
+  const stones: Point[] = [];
+  const liberties: Point[] = [];
+  g.save();
+  const outlined = () => {
+    g.strokeStyle = "#19382e";
+    g.lineWidth = stroke + 1.4;
+    g.stroke();
+    g.strokeStyle = "#c9f3d7";
+    g.lineWidth = stroke;
+    g.stroke();
+  };
+  g.setLineDash([Math.max(3, square * 0.24), Math.max(2, square * 0.14)]);
+  g.beginPath();
+  g.rect(left, top, w, h);
+  outlined();
+  g.setLineDash([]);
+  g.lineCap = "round";
+  g.beginPath();
+  const radius = stoneRadius * 0.82;
+  const arcStart = Math.PI / 10;
+  const dx = radius * Math.cos(arcStart), dy = radius * Math.sin(arcStart);
+  for (const p of target.stones) {
+    if (shown[p.y * cols + p.x] !== target.color) continue;
+    const x = X(p.x) + 0.5, y = Y(p.y) + 0.5;
+    g.moveTo(x + dx, y + dy);
+    g.arc(x, y, radius, arcStart, arcStart + 0.3 * Math.PI);
+    g.moveTo(x - dx, y - dy);
+    g.arc(x, y, radius, arcStart + Math.PI, arcStart + 1.3 * Math.PI);
+    stones.push(p);
+  }
+  outlined();
+  g.beginPath();
+  const half = Math.max(1.25, stoneRadius * 0.16);
+  for (const p of target.liberties) {
+    if (shown[p.y * cols + p.x]) continue;
+    const x = X(p.x) + square * 0.27, y = Y(p.y) + squareY * 0.27;
+    g.moveTo(x, y - half);
+    g.lineTo(x + half, y);
+    g.lineTo(x, y + half);
+    g.lineTo(x - half, y);
+    g.closePath();
+    liberties.push(p);
+  }
+  outlined();
+  g.restore();
+  return { from, to, stones, liberties };
+}
+
 /** drawFloatCapturedPoint (VariationPreviewGenerator.java:192-215, 287-313): on 棋盘同步工具's float
  *  board a stone the variation captures is covered by the board texture (radius stoneRadius + 1,
  *  the theme board tiled from the board's origin) and, unless it is the hovered point, crossed by
@@ -2026,6 +2091,7 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     review: null,
     coach: null,
     frame: null,
+    target: null,
   };
   // drawWoodenBoard (BoardRenderer.java:3620-3651): a custom board image gets a (0,0,0,50) wash.
   Object.assign(surface, { x: ox, y: oy, size: geo.size, image: look.board, custom: look.customBoard });
@@ -2194,6 +2260,9 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
   if (s.coach && (s.coach.area || s.coach.point)) {
     drawCoachMarks(g, s.coach, X, Y, sq, squareY);
     report.coach = s.coach;
+  }
+  if (s.target && s.target.status !== "Outside" && layers.stones) {
+    report.target = drawTsumegoTarget(g, s.target, geo, X, Y, stones);
   }
   return report;
 }

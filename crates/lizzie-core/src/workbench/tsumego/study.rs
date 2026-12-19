@@ -330,6 +330,7 @@ impl Workbench {
         let frame = super::session_frame(self.config.tsumego.frame, start.size);
         let (komi, komi_changed) = (origin.komi, origin.komi_changed);
         self.tsumego_session = Some(TsumegoSession {
+            target: Default::default(),
             id: self.doc.id,
             origin,
             mode: TsumegoMode::LocalStudy,
@@ -660,6 +661,12 @@ impl Workbench {
         session.applied = None;
         let record = problem.to_record(origin_komi);
         session.problem = problem;
+        let kept = session.kept_study.as_ref().unwrap();
+        session.target = if kept.study.regions.is_empty() {
+            super::target::Selection::from_record(&kept.doc.record, kept.cursor)
+        } else {
+            Default::default()
+        };
         self.clear_session_region();
         self.install_session_document(record, origin_komi, false);
         self.sync_engine();

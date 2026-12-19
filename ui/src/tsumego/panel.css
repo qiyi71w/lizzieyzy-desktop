@@ -132,6 +132,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ts-target {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.ts-target-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.ts-target-summary {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+.ts-target-detail { flex: 1 1 100%; }
+.ts-target-readout > :empty { display: none; }
+
 /* The notes take the room the controls leave and wrap there; a warning is a status tag. */
 .ts-notes {
   flex: 1 1 100%;

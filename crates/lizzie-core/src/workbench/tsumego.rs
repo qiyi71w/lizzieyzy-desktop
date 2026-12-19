@@ -31,6 +31,7 @@ use crate::tsumego::capture::CapturedProblem;
 use crate::tsumego::{build_frame, max_wall_distance, Frame, FrameOptions, FrameOutcome, MIN_WALL_DISTANCE};
 
 mod study;
+mod target;
 
 /// The largest board a captured problem opens (`SetBoardSize`'s limit).
 const MAX_BOARD: u16 = 52;
@@ -224,6 +225,7 @@ impl AppliedFrame {
 
 /// Reversible 死活分析 session state owned by [`Workbench`].
 pub(super) struct TsumegoSession {
+    target: target::Selection,
     id: u64,
     origin: OriginSnapshot,
     mode: TsumegoMode,
@@ -450,6 +452,7 @@ impl Workbench {
         let session = self.tsumego_session.as_ref()?;
         let max_wall = max_wall_distance(session.problem.size);
         Some(TsumegoSessionView {
+            target: self.target_view(session),
             mode: session.mode,
             phase: session.phase,
             board_size: session.problem.size,
@@ -634,6 +637,9 @@ impl Workbench {
             return Ok(CommandResult::Unchanged);
         }
         match op {
+            TsumegoCommand::PickTarget { picking, version } => self.pick_target(&version, picking),
+            TsumegoCommand::SelectTarget { point, version } => self.select_target(&version, point),
+            TsumegoCommand::ClearTarget { version } => self.clear_target(&version),
             TsumegoCommand::Enter => self.tsumego_enter(),
             TsumegoCommand::EnterLocalStudy => self.tsumego_enter_local_study(),
             TsumegoCommand::CheckImport => Ok(match self.tsumego_session.as_ref() {
@@ -849,6 +855,7 @@ impl Workbench {
         self.sounds.clear();
         self.tsumego_session = Some(TsumegoSession {
             id: self.doc.id,
+            target: target::Selection::from_record(&origin.doc.record, origin.cursor),
             origin,
             mode: TsumegoMode::Frame,
             phase: TsumegoPhase::Editing,
@@ -980,6 +987,7 @@ impl Workbench {
             session.phase = TsumegoPhase::Editing;
             session.problem = problem;
             session.frame = session_frame;
+            session.target.reset();
             session.preview = Some(preview);
             session.applied = None;
             self.clear_session_region();
@@ -992,6 +1000,7 @@ impl Workbench {
             self.sounds.clear();
             self.tsumego_session = Some(TsumegoSession {
                 id: self.doc.id,
+                target: target::Selection::default(),
                 origin,
                 mode: TsumegoMode::Frame,
                 phase: TsumegoPhase::Editing,
@@ -1132,6 +1141,7 @@ impl Workbench {
     fn sync_editing_problem_doc(&mut self) -> Result<(), ApiError> {
         let (stones, to_play, preview) = {
             let session = self.tsumego_session.as_mut().expect("active tsumego session");
+            session.target.reset();
             let preview = build_preview(&session.problem, &session.frame);
             session.preview = Some(preview.clone());
             (session.problem.stones.clone(), session.problem.to_play, preview)

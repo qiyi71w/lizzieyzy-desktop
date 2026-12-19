@@ -44,10 +44,42 @@ pub struct TsumegoProblemTag {
     pub revision: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
+pub enum TsumegoPick {
+    Replace,
+    Add,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum TsumegoTargetStatus {
+    Ready,
+    Changed,
+    Outside,
+    Captured,
+}
+
+/// Local verification on the original board. The inclusive range is not a board edge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct TsumegoTargetView {
+    pub version: String,
+    pub status: TsumegoTargetStatus,
+    pub picking: Option<TsumegoPick>,
+    pub from: Point,
+    pub to: Point,
+    pub to_play: Stone,
+    pub color: Option<Stone>,
+    pub anchors: Vec<Point>,
+    pub stones: Vec<Point>,
+    pub liberties: Vec<Point>,
+}
+
 /// Commands for the reversible 死活分析 session.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
 #[serde(tag = "op")]
 pub enum TsumegoCommand {
+    PickTarget { picking: Option<TsumegoPick>, version: String },
+    SelectTarget { point: Point, version: String },
+    ClearTarget { version: String },
     /// Smart entry into 死活分析 from the current board position:
     /// - Empty board → enters 编题态 (empty 原题面).
     /// - Local position that can be framed → enters 编题态 with live preview.
@@ -200,6 +232,7 @@ pub struct TsumegoAppliedFrameView {
 /// Projection of an active 死活分析 session (`None` outside 死活分析).
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct TsumegoSessionView {
+    pub target: Option<TsumegoTargetView>,
     pub mode: TsumegoMode,
     pub phase: TsumegoPhase,
     pub board_size: BoardSize,
