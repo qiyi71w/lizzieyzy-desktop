@@ -289,6 +289,10 @@ fn only_certified_mutual_life_is_seki() {
             p(0, 0),
             p(2, 3),
         );
+        // Both sides also have two liberties here, but the countercapture
+        // alone is insufficient to certify survival against a later attack.
+        let disputed = problem(&[".XXOO", "XX.O."], Black, vec![p(1, 0)], turn, p(0, 0), p(4, 1));
+        assert!(solve(&disputed, 10_000, 16, |_| true).is_err());
         let proof = proved(&q, true);
         assert!(proof.seki());
         assert_eq!(proof.first(), None);
@@ -354,6 +358,12 @@ fn outside_exchanges_reverse_the_same_ko() {
     let threat = proved(&q, false);
     assert!(threat.threat_first());
     assert_eq!(threat.first(), None);
+    q.threats = [0, 0];
+    q.ko = Ko::Positional;
+    let banned = proved(&q, true);
+    q.history = Some(vec![]);
+    assert!(!banned.replay(&q));
+    assert_eq!(proved(&q, false).first(), Some(p(6, 0)));
 }
 
 #[test]

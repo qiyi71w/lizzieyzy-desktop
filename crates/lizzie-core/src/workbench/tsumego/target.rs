@@ -12,6 +12,7 @@ pub(super) struct Selection {
     // Keep the path into the actual record, including passes, setup, and rules. No inferred
     // history for a picture, edited setup or subset cut from a study.
     source: Option<(Arc<GameRecord>, NodeId)>,
+    fresh_setup: bool,
     generation: u64,
     picking: Option<TsumegoPick>,
     changed: bool,
@@ -26,6 +27,10 @@ struct Anchor {
 }
 
 impl Selection {
+    pub(super) fn setup() -> Self {
+        Self { fresh_setup: true, ..Self::default() }
+    }
+
     pub(super) fn from_record(record: &Arc<GameRecord>, cursor: NodeId) -> Self {
         Self {
             source: Some((record.clone(), cursor)),
@@ -36,7 +41,7 @@ impl Selection {
     pub(super) fn reset(&mut self) {
         *self = Self {
             changed: self.changed || self.color.is_some(),
-            ..Self::default()
+            ..Self::setup()
         };
     }
 }
@@ -140,7 +145,7 @@ impl Workbench {
             white_threats: s.proof_threats[1],
         };
         if s.phase == TsumegoPhase::Analyzing || target.color.is_some() {
-            if let Some((pos, live, born)) = self.replay_target(s, &view) {
+            if let Some((pos, live, born, _)) = self.replay_target(s, &view) {
                 if born != target.anchors.len() {
                     // At least one selected move is absent on this branch. Keep the selection
                     // in the session so returning to its continuation restores it.
@@ -167,7 +172,7 @@ impl Workbench {
         &self,
         s: &TsumegoSession,
         view: &TsumegoTargetView,
-    ) -> Option<(Position, Vec<Point>, usize)> {
+    ) -> Option<(Position, Vec<Point>, usize, bool)> {
         let record = &self.doc.record;
         let mut framed = record.position(ROOT);
         if let Some(frame) = &s.applied {
@@ -190,7 +195,7 @@ impl Workbench {
             .collect();
         let mut born = live.len();
         if self.cursor == ROOT {
-            return Some((pos, live, born));
+            return Some((pos, live, born, false));
         }
         let mut before = None;
         let mut last_capture = None;
@@ -272,15 +277,28 @@ impl Workbench {
             }
             turn = turn.opposite();
         }
-        Some((pos, live, born))
+        // The public solver root carries occupied targets only. Do not drop a
+        // selected group while it could still return on the very next move.
+        let pending = before.as_ref().zip(last_capture).is_some_and(|(prior, capture)| {
+            !lost.is_empty() && prior.stones.iter().enumerate().any(|(i, &stone)| {
+                if stone != view.color || pos.stones[i].is_some() { return false; }
+                let width = usize::from(pos.size.width);
+                let reply = Point { x: (i % width) as u16, y: (i / width) as u16 };
+                GameRules::Go.try_play(&pos, Some(&prior.stones), turn, reply, self.play_rules()).is_some_and(|next| {
+                    lost.iter().any(|&a| solver::restoration(prior, &pos, &next, a, capture, reply))
+                })
+            })
+        });
+        Some((pos, live, born, pending))
     }
 
     pub(super) fn proof_problem(&self, view: &TsumegoTargetView, ko: Ko) -> Option<Problem> {
         let s = self.tsumego_session.as_ref()?;
-        if ko != Ko::Simple && s.target.source.is_none() {
+        if ko != Ko::Simple && s.target.source.is_none() && !s.target.fresh_setup {
             return None;
         }
-        let (position, targets, _) = self.replay_target(s, view)?;
+        let (position, targets, _, pending) = self.replay_target(s, view)?;
+        if pending { return None; }
         let mut history = Vec::new();
         let mut passes = 0;
         let mut append = |record: &GameRecord, cursor, mut pos: Position, trial: bool| {

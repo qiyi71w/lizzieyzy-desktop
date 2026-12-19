@@ -3680,6 +3680,37 @@ fn proof_threats_version_the_conditions_without_changing_the_target_or_record() 
 }
 
 #[test]
+fn edited_superko_setup_starts_a_new_history() {
+    for rules in ["chinese-ogs", "aga"] {
+        let mut h = Harness::new();
+        h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[aa]AW[ba]PL[W])"));
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        h.wb.tsumego(TsumegoCommand::ToggleProblemStone {
+            point: Point { x: 2, y: 0 }, color: Stone::Black,
+        }).unwrap();
+        verify_corner(&mut h);
+    }
+}
+
+#[test]
+fn intervening_capture_cannot_drop_a_recoverable_target_from_the_proof() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[10:13]AB[aa][ca][ea][ga][ja][cb][db][eb][fb][gb][ac][bc][cc]AW[ba][bb][ia][ib][jc]PL[W])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    pick(&mut h, TsumegoPick::Add, Point { x: 9, y: 0 });
+    play(&mut h, 0, 1);
+    start_proof(&mut h);
+    if let Some(job) = h.wb.take_proof_job() {
+        h.wb.finish_proof(job.run(|_, _| {}));
+    }
+    assert_ne!(target(&mut h).proof.unwrap().status, TsumegoProofStatus::Dead);
+    play(&mut h, 0, 0);
+    assert_eq!(target(&mut h).anchors.len(), 2);
+}
+
+#[test]
 fn verification_accepts_non_suicide_superko_with_complete_history() {
     for rules in ["chinese-ogs", "aga"] {
         let mut h = Harness::new();

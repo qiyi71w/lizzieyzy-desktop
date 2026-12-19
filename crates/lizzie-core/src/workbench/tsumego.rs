@@ -1018,7 +1018,7 @@ impl Workbench {
             self.sounds.clear();
             self.tsumego_session = Some(TsumegoSession {
                 id: self.doc.id,
-                target: target::Selection::default(),
+                target: target::Selection::setup(),
                 proof_threats: [0; 2],
                 origin,
                 mode: TsumegoMode::Frame,

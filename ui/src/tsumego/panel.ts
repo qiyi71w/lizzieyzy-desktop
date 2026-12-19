@@ -395,6 +395,11 @@ function targetBlock() {
     });
     return {
       el: capsule(`${input.dataset.key}.field`, "", group),
+      commitDraft(value: number) {
+        if (input.value.trim() === String(value) && !input.classList.contains("invalid")) return false;
+        void apply();
+        return true;
+      },
       invalid: () => input.classList.contains("invalid"),
       show(value: number, reset: boolean) {
         input.readOnly = threatsPending;
@@ -416,6 +421,10 @@ function targetBlock() {
     const latest = state.view?.tsumego?.target;
     if (!target || target.proof?.task !== latest?.proof?.task || target.proof?.status !== latest?.proof?.status) return;
     const op = proofOp;
+    // Tool buttons keep field focus, so a click may arrive before change.
+    // Consume that click as confirmation, never as a trial of the old proof.
+    if (op !== "StopProof" && threatsOpen && (threatsPending
+      || blackThreats.commitDraft(target.black_threats) || whiteThreats.commitDraft(target.white_threats))) return;
     const fromEditing = op === "TryProof" && state.view?.tsumego?.phase === "Editing";
     const result = send({ op, version: target.version, task: target.proof?.task ?? "" });
     if (fromEditing && (await result)?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);

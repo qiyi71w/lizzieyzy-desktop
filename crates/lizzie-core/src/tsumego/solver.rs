@@ -175,7 +175,7 @@ impl Proof {
 /// Search both objectives at progressively greater depths under one shared budget.
 /// Reports the number of charged nodes, including the final count; a false callback cancels.
 /// The node budget charges roots and generated move candidates, bounding the retained frontier
-/// as well as the search work. The depth budget counts plies, including passes.
+/// as well as the search work. A placement, a pass or a paired outside exchange each costs one depth level.
 pub fn solve(problem: &Problem, nodes: u32, depth: u8, mut progress: impl FnMut(u32) -> bool) -> Result<Proof, Reason> {
     if !progress(0) {
         return Err(Reason::Stopped);
