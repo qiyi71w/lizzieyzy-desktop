@@ -1,7 +1,7 @@
 //! One executing search and at most one replacement. Only the workbench can admit a reply.
 use super::*;
 use crate::api::{TsumegoProofStatus as Status, TsumegoProofView, TsumegoTargetStatus};
-use crate::tsumego::solver::{self, Problem, Proof, Reason};
+use crate::tsumego::solver::{self, Ko, Problem, Proof, Reason};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const LIMIT: u32 = 10_000;
@@ -88,6 +88,26 @@ impl Workbench {
         }
     }
 
+    fn proof_ko(&self) -> Option<Ko> {
+        if self.play_rules().allow_suicide || self.rules_overridden() {
+            return None;
+        }
+        match &self.session_rules {
+            SessionRules::Unspecified => Some(Ko::Simple),
+            SessionRules::Valid { rules, .. }
+                if rules.field("suicide").and_then(|s| s.as_bool()) == Some(false) =>
+            {
+                match rules.field("ko").and_then(|k| k.as_str()) {
+                    Some("SIMPLE") => Some(Ko::Simple),
+                    Some("POSITIONAL") => Some(Ko::Positional),
+                    Some("SITUATIONAL") => Some(Ko::Situational),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn start_proof(&mut self, version: &str, task: &str) -> Result<CommandResult, ApiError> {
         self.reconcile_proof();
         let Some(view) = self.current_target(version) else {
@@ -101,18 +121,9 @@ impl Workbench {
         {
             return Ok(CommandResult::Unchanged);
         }
-        let supported = !self.play_rules().allow_suicide
-            && match &self.session_rules {
-                SessionRules::Unspecified => true,
-                SessionRules::Invalid { .. } => false,
-                SessionRules::Valid { rules, .. } => {
-                    !self.rules_overridden()
-                        && rules.field("ko").and_then(|k| k.as_str()) == Some("SIMPLE")
-                        && rules.field("suicide").and_then(|s| s.as_bool()) == Some(false)
-                }
-            };
-        let pending = if supported { self.proof_problem(&view) } else { None };
-        let status = if !supported {
+        let ko = self.proof_ko();
+        let pending = ko.and_then(|ko| self.proof_problem(&view, ko));
+        let status = if ko.is_none() {
             Status::Rules
         } else if pending.is_none() {
             Status::History
@@ -128,6 +139,8 @@ impl Workbench {
                 limit: LIMIT,
                 status,
                 first: None,
+                snapback: false,
+                threat_first: false,
             },
             pending,
             cancelled: Arc::default(),
@@ -194,7 +207,7 @@ impl Workbench {
             return false;
         };
         let Some(view) = self.target_view(s) else { return false };
-        let Some(problem) = self.proof_problem(&view) else {
+        let Some((pure_position, ..)) = self.replay_target(s, &view) else {
             return false;
         };
         let record = &self.doc.record;
@@ -207,7 +220,7 @@ impl Workbench {
         let Some(framed) = play(&record.position(self.cursor), before.as_deref()) else {
             return false;
         };
-        let Some(pure) = play(&problem.position, None) else {
+        let Some(pure) = play(&pure_position, None) else {
             return false;
         };
         pure.black_captures == framed.black_captures && pure.white_captures == framed.white_captures
@@ -241,7 +254,15 @@ impl Workbench {
             },
             Some(Ok(proof)) => {
                 r.view.first = first;
-                let status = if proof.alive() { Status::Alive } else { Status::Dead };
+                r.view.snapback = proof.snapback();
+                r.view.threat_first = proof.threat_first();
+                let status = if proof.seki() {
+                    Status::Seki
+                } else if proof.alive() {
+                    Status::Alive
+                } else {
+                    Status::Dead
+                };
                 r.proof = Some(proof);
                 status
             }

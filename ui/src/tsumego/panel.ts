@@ -24,6 +24,7 @@ const PROOF_STATUS: Record<TsumegoProofStatus, string> = {
   Running: "tsumegoProofRunning",
   Alive: "tsumegoProofAlive",
   Dead: "tsumegoProofDead",
+  Seki: "tsumegoProofSeki",
   Nodes: "tsumegoProofNodes",
   Depth: "tsumegoProofDepth",
   Boundary: "tsumegoProofBoundary",
@@ -305,10 +306,110 @@ function targetBlock() {
   progress.className = "ts-komi";
   progress.dataset.name = "tsumego.proof.progress";
   proofReadout.append(proofStatus, progress);
+  const finding = (name: string) => {
+    const line = document.createElement("span");
+    line.className = "ts-komi";
+    line.dataset.name = `tsumego.proof.${name}`;
+    line.setAttribute("role", "status");
+    return line;
+  };
+  const threatFirst = finding("threatFirst");
+  const snapback = finding("snapback");
   const conditions = document.createElement("span");
   conditions.className = "ts-komi";
   conditions.id = "tsumegoProofConditions";
+  conditions.dataset.name = "tsumego.proof.conditions";
   conditions.textContent = product("tsumegoProofConditions");
+  const threatCounts = document.createElement("span");
+  threatCounts.className = "ts-proof-counts";
+  threatCounts.id = "tsumegoProofThreatCounts";
+  threatCounts.dataset.name = "tsumego.proof.threatCounts";
+  threatCounts.setAttribute("role", "status");
+
+  const threatHint = document.createElement("span");
+  threatHint.className = "ts-komi";
+  threatHint.id = "tsumegoProofThreatHint";
+  threatHint.textContent = product("tsumegoProofThreatHint");
+  const threatSettings = document.createElement("div");
+  threatSettings.className = "ts-proof-threats";
+  threatSettings.id = "tsumegoProofThreatSettings";
+  let threatsOpen = false;
+  let threatsPending = false;
+  const toggleThreats = segment("tsumego.proof.threatSettings", product("tsumegoProofThreatSettings"), () => {
+    threatsOpen = !threatsOpen;
+    repaint();
+  });
+  toggleThreats.append(icon("chevron-down"));
+  toggleThreats.setAttribute("aria-controls", threatSettings.id);
+
+  const range = document.createElement("span");
+  range.className = "ts-note warning";
+  range.id = "tsumegoProofThreatRange";
+  range.setAttribute("role", "status");
+  range.textContent = product("tsumegoProofThreatRange");
+  function threatField(side: "black" | "white", label: string) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "numeric";
+    input.className = "tb-input";
+    input.dataset.key = `tsumego.proof.${side}Threats`;
+    input.min = "0";
+    input.max = "9";
+    input.setAttribute("aria-label", label);
+    input.setAttribute("aria-describedby", `${threatHint.id} ${range.id}`);
+    const group = caption(label);
+    group.append(stepper(input));
+    const marker = (invalid: boolean) => {
+      input.classList.toggle("invalid", invalid);
+      if (invalid) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    };
+    const apply = async () => {
+      const target = current(toggleThreats);
+      if (!target || proofEl.hidden || !threatsOpen || threatsPending) return;
+      const raw = input.value.trim();
+      const valid = /^[0-9]$/.test(raw);
+      marker(!valid);
+      if (!valid) {
+        repaint();
+        return;
+      }
+      const value = Number(raw);
+      const black = side === "black" ? value : target.black_threats;
+      const white = side === "white" ? value : target.white_threats;
+      if (black !== target.black_threats || white !== target.white_threats) {
+        threatsPending = true;
+        repaint();
+        await send({ op: "SetProofThreats", version: target.version, black, white });
+        threatsPending = false;
+      }
+      const latest = state.view?.tsumego?.target;
+      if (latest) input.value = String(side === "black" ? latest.black_threats : latest.white_threats);
+      repaint();
+    };
+    input.addEventListener("change", () => void apply());
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      void apply();
+    });
+    return {
+      el: capsule(`${input.dataset.key}.field`, "", group),
+      invalid: () => input.classList.contains("invalid"),
+      show(value: number, reset: boolean) {
+        input.readOnly = threatsPending;
+        if (reset) marker(false);
+        if (reset || (document.activeElement !== input && !floating?.editing(input) && !input.classList.contains("invalid"))) {
+          const text = String(value);
+          if (input.value !== text) input.value = text;
+        }
+      },
+    };
+  }
+  const blackThreats = threatField("black", product("tsumegoProofThreatBlack"));
+  const whiteThreats = threatField("white", product("tsumegoProofThreatWhite"));
+  threatSettings.append(blackThreats.el, whiteThreats.el, range);
+
   let proofOp: "StartProof" | "StopProof" | "TryProof" = "StartProof";
   const proofAction = segment("tsumego.proof.action", "", async () => {
     const target = current(proofAction);
@@ -320,23 +421,28 @@ function targetBlock() {
     if (fromEditing && (await result)?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);
   });
   proofAction.dataset.name = "tsumego.proof.action";
-  proofAction.setAttribute("aria-describedby", conditions.id);
-  proofEl.append(proofReadout, capsule("tsumego.proof.controls", "", proofAction), conditions);
+  proofAction.setAttribute("aria-describedby", `${conditions.id} ${threatCounts.id}`);
+  const proofActions = document.createElement("div");
+  proofActions.className = "ts-proof-actions";
+  proofActions.append(capsule("tsumego.proof.controls", "", proofAction), capsule("tsumego.proof.settingsToggle", "", toggleThreats));
+  proofEl.append(proofReadout, threatFirst, snapback, proofActions, threatCounts, conditions, threatHint, threatSettings);
   el.append(proofEl);
 
   let coordinates: { key: string; cols: string[]; rows: string[] } | undefined;
   return {
     el,
     show(s: TsumegoSessionView): void {
+      const previousVersion = shown?.version;
       const target = shown = s.target;
       el.hidden = !target;
       if (!target) return;
 
-      const { picking, color, anchors, status: condition, to_play: toPlay, proof } = target;
+      const { picking, color, anchors, status: condition, to_play: toPlay, proof, black_threats: black, white_threats: white } = target;
       const ready = condition === "Ready";
       const selected = ready && color !== null;
       const running = proof?.status === "Running";
-      const first = proof?.status === "Alive" || proof?.status === "Dead" ? proof.first : null;
+      const proved = proof?.status === "Alive" || proof?.status === "Dead" || proof?.status === "Seki";
+      const first = proved && !proof.threat_first ? proof.first : null;
       let firstCoordinate = "";
       let title = product("tsumegoTargetNone");
       if (color !== null && anchors.length) {
@@ -368,11 +474,24 @@ function targetBlock() {
       if (!selected) return;
       setText(proofStatus, proof ? product(PROOF_STATUS[proof.status]) : "");
       setText(progress, proof ? product("tsumegoProofProgress", proof.used, proof.limit) : "");
+      threatFirst.hidden = !proof?.threat_first;
+      setText(threatFirst, proof?.threat_first ? product("tsumegoProofThreatFirst") : "");
+      snapback.hidden = !proof?.snapback;
+      setText(snapback, proof?.snapback ? product("tsumegoProofSnapback") : "");
+      setText(threatCounts, product("tsumegoProofThreatCounts", black, white));
+      toggleThreats.setAttribute("aria-expanded", String(threatsOpen));
+      toggleThreats.classList.toggle("on", threatsOpen);
+      threatSettings.hidden = !threatsOpen;
+      threatHint.hidden = !threatsOpen && black === 0 && white === 0;
+      const resetFields = !threatsOpen || previousVersion !== target.version;
+      blackThreats.show(black, resetFields);
+      whiteThreats.show(white, resetFields);
+      range.hidden = !blackThreats.invalid() && !whiteThreats.invalid();
       proofOp = running ? "StopProof" : firstCoordinate ? "TryProof" : "StartProof";
       setText(proofAction, running ? product("tsumegoProofStop") : firstCoordinate ? product("tsumegoProofTry", firstCoordinate)
         : product(proof ? "tsumegoProofRestart" : "tsumegoProofStart"));
       proofAction.classList.toggle("ts-proof-primary", !running);
-      greyed(proofAction, !running && picking !== null);
+      greyed(proofAction, threatsPending || !running && picking !== null);
     },
   };
 }
@@ -791,6 +910,11 @@ export function tsumegoPanelReport() {
       status: proof.querySelector('[data-name="tsumego.proof.status"]')?.textContent ?? "",
       progress: proof.querySelector('[data-name="tsumego.proof.progress"]')?.textContent ?? "",
       action: proof.querySelector('[data-name="tsumego.proof.action"]')?.textContent ?? "",
+      conditions: proof.querySelector('[data-name="tsumego.proof.conditions"]')?.textContent ?? "",
+      threatCounts: proof.querySelector('[data-name="tsumego.proof.threatCounts"]')?.textContent ?? "",
+      threatFirst: proof.querySelector('[data-name="tsumego.proof.threatFirst"]')?.textContent ?? "",
+      snapback: proof.querySelector('[data-name="tsumego.proof.snapback"]')?.textContent ?? "",
+      threatsOpen: proof.querySelector('[data-key="tsumego.proof.threatSettings"]')?.getAttribute("aria-expanded") === "true",
     } : null,
     regionTool: studyToolLit(),
     notes: [...host.querySelectorAll<HTMLElement>(".ts-notes .ts-note")].map((n) => ({ text: n.textContent ?? "", warning: n.classList.contains("warning") })),

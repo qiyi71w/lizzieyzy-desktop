@@ -726,12 +726,20 @@ available again.
     **Clear target** (清除目标) removes the selection. The panel counts shared liberties once, on
     the original board. The marked range does not close off outside liberties. Trial connections
     update the marking. Undo an outside move to get back to the problem; after editing, pick again.
-    A capture removes the marking; it is not a verdict on the group's life or death.
+    A legal immediate snapback on the lost group that takes the capturing stone restores
+    the marking. A later placement there starts a new group.
   - With a target selected, start local verification. It uses the CPU and needs neither an
-    engine nor a frame. Play stays inside the marked range, with no outside ko threats,
-    simple ko and no suicide. A fresh setup starts a new history. Record history and trial
-    passes count. Unsupported rules, uncertain captures and unresolved fights can leave
+    engine nor a frame. Play stays inside the marked range. Verification supports simple ko
+    (the default), positional and situational superko without suicide. A fresh setup starts
+    a new history. Record history and trial passes count. Unsupported rules and unresolved fights can leave
     the answer open. Stopping or reaching the search limit never means the group is dead.
+  - Open **Ko threat settings** (劫材设置) to compare budgets of 0–9 per side. A change
+    clears the previous result. Run verification again on the same target. Each virtual
+    threat buys one forced outside answer, lifting the immediate ko ban. These exchanges
+    have no board coordinates. Neither the frame stones nor real threats are counted.
+  - Verified seki requires a closed two-group fight with one shared liberty and one private
+    liberty each. Both sides must survive every attack after punishing a fill. Other forms
+    of mutual life can remain undecided.
   - The panel shows nodes used out of 10,000. Stop the search there, or try a proved first
     move when the side to play has one. From editing this starts a variation on the original
     board without adding a wall. Return to editing for frame settings. From a framed position

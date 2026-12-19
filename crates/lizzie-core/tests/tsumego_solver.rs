@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use lizzie_core::record::{BoardSize, Point, Position, Stone};
-use lizzie_core::tsumego::solver::{solve, Problem, Proof, Reason};
+use lizzie_core::tsumego::solver::{solve, Ko, Problem, Proof, Reason};
 
 use Stone::{Black, White};
 
@@ -36,6 +36,8 @@ fn problem(rows: &[&str], color: Stone, targets: Vec<Point>, to_play: Stone, fro
         to,
         history: Some(vec![]),
         passes: 0,
+        ko: Ko::Simple,
+        threats: [0, 0],
     }
 }
 
@@ -63,6 +65,8 @@ fn corridor(length: u16, color: Stone, to_play: Stone) -> Problem {
         to: p(length + 3, 4),
         history: Some(vec![]),
         passes: 0,
+        ko: Ko::Simple,
+        threats: [0, 0],
     }
 }
 
@@ -275,7 +279,85 @@ fn unresolved_positions_and_exhausted_or_cancelled_searches_do_not_certify() {
 }
 
 #[test]
-fn ko_and_snapback_are_not_final_target_disappearance() {
+fn only_certified_mutual_life_is_seki() {
+    for turn in [Black, White] {
+        let q = problem(
+            &[".XX", "XX.", "OOO", ".OO"],
+            Black,
+            vec![p(1, 0)],
+            turn,
+            p(0, 0),
+            p(2, 3),
+        );
+        let proof = proved(&q, true);
+        assert!(proof.seki());
+        assert_eq!(proof.first(), None);
+        let mut open = q.clone();
+        open.position.stones[2] = None;
+        assert!(!proof.replay(&open));
+        assert!(!solve(&open, 10000, 16, |_| true).is_ok_and(|p| p.seki()));
+    }
+}
+#[test]
+fn replay_follows_snapback_before_certifying_capture() {
+    let q = problem(&["XO.X", ".XXO", "OOOO"], Black, vec![p(0, 0)], White, p(0, 0), p(3, 2));
+    let proof = proved(&q, false);
+    assert_eq!(proof.first(), Some(p(0, 1)));
+    assert!(proof.snapback());
+}
+
+#[test]
+fn superko_uses_prior_boards_and_turns_but_allows_pass() {
+    let mut q = problem(&["X.O", "OOO", "..."], Black, vec![p(0, 0)], White, p(0, 0), p(1, 0));
+    let mut after = q.position.stones.clone();
+    after[0] = None;
+    after[1] = Some(White);
+    let mut middle = after.clone();
+    middle[2] = None;
+    q.history = Some(vec![after, middle]);
+    q.ko = Ko::Positional;
+    assert!(solve(&q, 1000, 8, |_| true).is_err());
+    q.ko = Ko::Situational;
+    assert_eq!(proved(&q, false).first(), Some(p(1, 0)));
+    q.history.as_mut().unwrap().push(q.position.stones.clone());
+    q.passes = 1;
+    q.to_play = Black;
+    assert!(solve(&q, 1000, 8, |_| true).is_err());
+}
+
+#[test]
+fn outside_exchanges_reverse_the_same_ko() {
+    // The enclosing black chain has a real liberty beyond the rectangle.
+    let mut q = problem(
+        &[
+            "XXXXX.XO", "XXXXOXOO", "XXOOO.OO", "XXO.OOOO", "XXOOOOOO", "XXXXXXXX", "........",
+        ],
+        White,
+        vec![p(7, 2)],
+        White,
+        p(0, 0),
+        p(7, 5),
+    );
+    for (quota, alive) in [([0, 0], true), ([1, 0], false), ([1, 1], true), ([2, 1], false)] {
+        q.threats = quota;
+        let proof = proved(&q, alive);
+        let mut other = q.clone();
+        other.threats[0] += 1;
+        assert!(!proof.replay(&other));
+    }
+    let before = q.position.stones.clone();
+    q.position.stones[6] = None;
+    q.position.put(White, p(5, 0));
+    q.history = Some(vec![before]);
+    q.to_play = Black;
+    q.threats = [1, 0];
+    let threat = proved(&q, false);
+    assert!(threat.threat_first());
+    assert_eq!(threat.first(), None);
+}
+
+#[test]
+fn illegal_recapture_does_not_preserve_identity() {
     let ko = problem(
         &[".....", "..XO.", ".XO.O", "..XO.", "....."],
         White,
@@ -284,10 +366,7 @@ fn ko_and_snapback_are_not_final_target_disappearance() {
         p(2, 2),
         p(3, 2),
     );
-    assert!(matches!(
-        solve(&ko, 1_000, 12, |_| true),
-        Err(Reason::Unsettled | Reason::Boundary)
-    ));
+    assert_eq!(proved(&ko, false).first(), Some(p(3, 2)));
     // After Black takes the ko, immediate White recapture would return to `ko.position`.
     let mut taken = ko.clone();
     taken.position.stones[ko.position.size.index(p(2, 2))] = None;
@@ -336,15 +415,17 @@ fn simple_ko_history_changes_which_replies_a_proof_must_cover() {
         to: p(8, 2),
         history: Some(vec![before_ko]),
         passes: 0,
+        ko: Ko::Simple,
+        threats: [0, 0],
     };
     let proof = proved(&known, false);
     let fresh_setup = Problem {
         history: Some(vec![]),
         ..known
     };
-    // The same stones as a fresh setup allow recapture, an unsettled opponent reply.
+    // A fresh setup must cover the extra recapture, even for this unrelated target.
     assert!(!proof.replay(&fresh_setup));
-    assert!(solve(&fresh_setup, 10_000, 16, |_| true).is_err());
+    assert!(proved(&fresh_setup, false).replay(&fresh_setup));
 }
 
 // An independent small game model for the corridor: the ring cannot change except

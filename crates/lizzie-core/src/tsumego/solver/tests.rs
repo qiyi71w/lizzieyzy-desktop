@@ -19,12 +19,14 @@ fn replay_rejects_missing_legal_reply_and_illegal_witness() {
         from: target,
         to: capture,
         history: Some(vec![]),
+        ko: Ko::Simple,
+        threats: [0, 0],
         passes: 0,
     };
     let mut proof = solve(&problem, 100, 4, |_| true).unwrap();
     assert!(proof.replay(&problem));
     if let Tree::Moves(edges) = &mut Arc::get_mut(&mut proof.0).unwrap().tree {
-        edges.retain(|(point, _)| point.is_some());
+        edges.retain(|(action, _)| *action != Action::Pass);
     }
     assert!(!proof.replay(&problem));
 
@@ -32,7 +34,7 @@ fn replay_rejects_missing_legal_reply_and_illegal_witness() {
     let mut proof = solve(&problem, 100, 4, |_| true).unwrap();
     assert!(proof.replay(&problem));
     if let Tree::Moves(edges) = &mut Arc::get_mut(&mut proof.0).unwrap().tree {
-        edges[0].0 = Some(target);
+        edges[0].0 = Action::Play(target);
     }
     assert!(!proof.replay(&problem));
 }

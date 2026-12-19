@@ -3629,8 +3629,102 @@ fn proof_jobs_cannot_commit_across_stop_selection_revision_or_session() {
 }
 
 #[test]
+fn proof_threats_version_the_conditions_without_changing_the_target_or_record() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W])");
+    let origin = h.wb.document().id;
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    let try_initial = verify_corner(&mut h);
+    let initial = target(&mut h);
+    let setup = h.wb.tsumego_problem_sgf("test");
+    let set = |v: &TsumegoTargetView, black, white| TsumegoCommand::SetProofThreats {
+        version: v.version.clone(), black, white,
+    };
+    assert_eq!((initial.black_threats, initial.white_threats), (0, 0));
+    assert_eq!(h.wb.tsumego(set(&initial, 0, 0)).unwrap(), CommandResult::Unchanged);
+    assert_eq!(target(&mut h).proof.unwrap().task, initial.proof.as_ref().unwrap().task);
+    assert!(h.wb.tsumego(set(&initial, 10, 0)).is_err());
+    assert_eq!(h.wb.record_gate(&Command::Tsumego { op: set(&initial, 1, 0) }, Some(origin)), Some(CommandResult::Unchanged));
+
+    assert_eq!(h.wb.tsumego(set(&initial, 9, 1)).unwrap(), CommandResult::Done);
+    let changed = target(&mut h);
+    assert_eq!((changed.black_threats, changed.white_threats), (9, 1));
+    assert_eq!(changed.anchors, initial.anchors);
+    assert_eq!(changed.stones, initial.stones);
+    assert_eq!(changed.to_play, initial.to_play);
+    assert_eq!(changed.status, TsumegoTargetStatus::Ready);
+    assert_ne!(changed.version, initial.version);
+    assert!(changed.proof.is_none());
+    assert_eq!(h.wb.tsumego(try_initial).unwrap(), CommandResult::Unchanged);
+    assert_eq!(h.wb.tsumego(set(&initial, 0, 0)).unwrap(), CommandResult::Unchanged);
+    assert_eq!(h.wb.tsumego_problem_sgf("test"), setup);
+
+    let running = start_proof(&mut h);
+    let job = h.wb.take_proof_job().unwrap();
+    let mut running_id = None;
+    let late = job.run(|id, _| running_id = Some(id));
+    assert_eq!(h.wb.tsumego(set(&running, 1, 0)).unwrap(), CommandResult::Done);
+    assert!(!h.wb.proof_progress(running_id.unwrap(), 1));
+    let replacement = start_proof(&mut h).proof.unwrap();
+    assert!(h.wb.take_proof_job().is_none());
+    h.wb.finish_proof(late);
+    let current = target(&mut h).proof.unwrap();
+    assert_eq!((current.task, current.status, current.used), (replacement.task, TsumegoProofStatus::Running, 0));
+    let job = h.wb.take_proof_job().unwrap();
+    h.wb.finish_proof(job.run(|_, _| {}));
+    assert_eq!(target(&mut h).proof.unwrap().status, TsumegoProofStatus::Dead);
+    assert_eq!(back_discarding(&mut h), CommandResult::Done);
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    let reopened = target(&mut h);
+    assert_eq!((reopened.black_threats, reopened.white_threats), (0, 0));
+}
+
+#[test]
+fn verification_accepts_non_suicide_superko_with_complete_history() {
+    for rules in ["chinese-ogs", "aga"] {
+        let mut h = Harness::new();
+        h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[aa]AW[ba]PL[B];B[ca])"));
+        assert!(h.wb.navigate(Navigation::Last));
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        verify_corner(&mut h);
+    }
+}
+
+#[test]
+fn situational_proof_rejects_source_history_with_non_alternating_turns() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]RU[aga]AB[aa]AW[ba]PL[W];B[ca])");
+    assert!(h.wb.navigate(Navigation::Last));
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    assert_eq!(start_proof(&mut h).proof.unwrap().status, TsumegoProofStatus::History);
+    assert!(h.wb.take_proof_job().is_none());
+}
+
+#[test]
+fn proof_rejects_superko_repetition_already_present_in_the_source() {
+    for rules in ["chinese-ogs", "aga"] {
+        let mut h = Harness::new();
+        // The recapture after two passes passes the SGF importer's simple ko check,
+        // but it repeats the root board with Black to play under both superko rules.
+        h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc];W[];B[];W[bb])"));
+        assert!(h.wb.navigate(Navigation::Last));
+        assert_eq!(h.wb.document().record.node(h.wb.cursor()).to_play, Stone::Black);
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 1 });
+        assert_eq!(start_proof(&mut h).proof.unwrap().status, TsumegoProofStatus::History);
+        assert!(h.wb.take_proof_job().is_none());
+    }
+}
+
+#[test]
 fn verification_requires_supported_rules_and_counts_trial_passes() {
-    for (rules, expected) in [("tromp-taylor", TsumegoProofStatus::Rules), ("japanese", TsumegoProofStatus::Unsettled)] {
+    for (rules, expected) in [
+        ("tromp-taylor", TsumegoProofStatus::Rules),
+        ("japanese", TsumegoProofStatus::Unsettled),
+        ("chinese-ogs", TsumegoProofStatus::Unsettled),
+        ("aga", TsumegoProofStatus::Unsettled),
+    ] {
         let mut h = Harness::new();
         h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[aa]AW[ba]PL[W])"));
         h.wb.tsumego(TsumegoCommand::Enter).unwrap();
@@ -3727,6 +3821,34 @@ fn target_replay_respects_the_record_ko_and_passes() {
         assert_eq!(target(&mut h).status, expected);
         assert!(target(&mut h).stones.is_empty());
     }
+}
+
+#[test]
+fn trial_snapback_restores_identity_at_another_point_in_the_lost_chain_only_immediately() {
+    let anchor = Point { x: 0, y: 0 };
+    let recovery = Point { x: 0, y: 1 };
+    let mut h = Harness::new();
+    // White ac captures aa and ab. Black ab captures only White ac; aa stays empty.
+    h.open_sgf("(;SZ[19]AB[aa][ab][bc][ad]AW[ba][bb]PL[W])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    pick(&mut h, TsumegoPick::Replace, anchor);
+    play(&mut h, 0, 2);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
+    play(&mut h, recovery.x, recovery.y);
+    let restored = target(&mut h);
+    assert_eq!(restored.status, TsumegoTargetStatus::Ready);
+    assert_eq!(restored.anchors, [recovery]);
+    assert_eq!(restored.stones, [recovery]);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
+    for _ in 0..2 {
+        h.dispatch(Command::Edit { op: EditCommand::Pass });
+    }
+    play(&mut h, recovery.x, recovery.y);
+    let delayed = target(&mut h);
+    assert_eq!(delayed.status, TsumegoTargetStatus::Captured);
+    assert!(delayed.stones.is_empty());
 }
 
 #[test]

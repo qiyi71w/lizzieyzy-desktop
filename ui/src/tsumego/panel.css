@@ -173,6 +173,21 @@
   overflow-wrap: anywhere;
 }
 .ts-proof-status { font-weight: 600; }
+.ts-proof-counts {
+  color: var(--ds-text-2);
+  font-size: var(--ds-size-s);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ts-proof-actions, .ts-proof-threats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ts-proof-threats .warning { flex-basis: 100%; }
+.ts-proof-threats .tb-input:read-only { color: var(--ds-text-off); }
 .ts-panel button.ts-proof-primary:not(.disabled) {
   color: var(--ds-accent-text);
   font-weight: 600;

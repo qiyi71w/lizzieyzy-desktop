@@ -235,6 +235,7 @@ impl AppliedFrame {
 /// Reversible 死活分析 session state owned by [`Workbench`].
 pub(super) struct TsumegoSession {
     target: target::Selection,
+    proof_threats: [u8; 2],
     id: u64,
     origin: OriginSnapshot,
     mode: TsumegoMode,
@@ -650,6 +651,7 @@ impl Workbench {
         }
         match op {
             TsumegoCommand::StartProof { version, task } => self.start_proof(&version, &task),
+            TsumegoCommand::SetProofThreats { version, black, white } => self.set_proof_threats(&version, black, white),
             TsumegoCommand::StopProof { version, task } => self.stop_proof(&version, &task),
             TsumegoCommand::TryProof { version, task } => self.try_proof(&version, &task),
             TsumegoCommand::PickTarget { picking, version } => self.pick_target(&version, picking),
@@ -871,6 +873,7 @@ impl Workbench {
         self.tsumego_session = Some(TsumegoSession {
             id: self.doc.id,
             target: target::Selection::from_record(&origin.doc.record, origin.cursor),
+            proof_threats: [0; 2],
             origin,
             mode: TsumegoMode::Frame,
             phase: TsumegoPhase::Editing,
@@ -1016,6 +1019,7 @@ impl Workbench {
             self.tsumego_session = Some(TsumegoSession {
                 id: self.doc.id,
                 target: target::Selection::default(),
+                proof_threats: [0; 2],
                 origin,
                 mode: TsumegoMode::Frame,
                 phase: TsumegoPhase::Editing,

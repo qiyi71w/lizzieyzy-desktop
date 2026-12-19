@@ -60,7 +60,7 @@ pub enum TsumegoTargetStatus {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum TsumegoProofStatus {
-    Running, Alive, Dead, Nodes, Depth, Boundary, History, Rules, Unsettled, Stopped, Failed,
+    Running, Alive, Dead, Seki, Nodes, Depth, Boundary, History, Rules, Unsettled, Stopped, Failed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -69,12 +69,16 @@ pub struct TsumegoProofView {
     pub used: u32,
     pub limit: u32,
     pub status: TsumegoProofStatus,
+    pub snapback: bool,
+    pub threat_first: bool,
     pub first: Option<Point>,
 }
 
 /// Local verification on the original board. The inclusive range is not a board edge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct TsumegoTargetView {
+    pub black_threats: u8,
+    pub white_threats: u8,
     pub proof: Option<TsumegoProofView>,
     pub version: String,
     pub status: TsumegoTargetStatus,
@@ -92,6 +96,7 @@ pub struct TsumegoTargetView {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
 #[serde(tag = "op")]
 pub enum TsumegoCommand {
+    SetProofThreats { version: String, black: u8, white: u8 },
     StartProof { version: String, task: String },
     StopProof { version: String, task: String },
     TryProof { version: String, task: String },

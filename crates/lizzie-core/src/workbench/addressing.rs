@@ -90,6 +90,7 @@ fn addresses_record(command: &Command) -> bool {
             TsumegoCommand::Enter
             | TsumegoCommand::PickTarget { .. }
             | TsumegoCommand::StartProof { .. }
+            | TsumegoCommand::SetProofThreats { .. }
             | TsumegoCommand::StopProof { .. }
             | TsumegoCommand::TryProof { .. }
             | TsumegoCommand::ClearTarget { .. }

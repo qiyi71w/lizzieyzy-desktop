@@ -331,6 +331,7 @@ impl Workbench {
         let (komi, komi_changed) = (origin.komi, origin.komi_changed);
         self.tsumego_session = Some(TsumegoSession {
             target: Default::default(),
+            proof_threats: [0; 2],
             id: self.doc.id,
             origin,
             mode: TsumegoMode::LocalStudy,

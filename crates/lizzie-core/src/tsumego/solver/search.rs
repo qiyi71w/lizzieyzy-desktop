@@ -1,9 +1,7 @@
 use std::cmp::Reverse;
 
-use crate::record::Point;
-
 use super::local::{capture_gain, neighbors, Local, State, Verdict};
-use super::{reply_order, Goal, Reason, Tree};
+use super::{reply_order, Action, Goal, Reason, Tree};
 
 const INF: u64 = u64::MAX / 2;
 
@@ -37,7 +35,7 @@ impl Numbers {
 }
 
 struct Edge {
-    point: Option<Point>,
+    point: Action,
     child: Option<Box<Node>>,
 }
 
@@ -69,7 +67,8 @@ impl Node {
             .into_iter()
             .filter_map(|edge| {
                 let child = edge.child?;
-                (child.numbers == Numbers::FOUND).then(|| (edge.point, child.into_tree(!or_node)))
+                let child_or = or_node == matches!(edge.point, Action::Threat { .. });
+                (child.numbers == Numbers::FOUND).then(|| (edge.point, child.into_tree(child_or)))
             })
             .take(if or_node { 1 } else { usize::MAX })
             .collect();
@@ -127,6 +126,39 @@ impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
             Verdict::Cut(reason) => return Err(reason),
             Verdict::Open if max_depth == 0 => return Err(Reason::Depth),
             Verdict::Open => {}
+        }
+        if let Some(fights) = local.fights() {
+            let depth = max_depth.checked_sub(2).ok_or(Reason::Depth)?;
+            let mut lines = Vec::new();
+            for fight in &fights {
+                let sub = Local::new(fight)?;
+                // Only survival can certify this counterattack. Share the node budget
+                // and search directly at the remaining horizon for this obligation.
+                self.charge()?;
+                self.charge()?;
+                let mut tree = Node::new();
+                self.needs_depth = false;
+                self.visit(
+                    &sub,
+                    &sub.root(),
+                    Goal::Alive,
+                    depth,
+                    &mut tree,
+                    Numbers {
+                        proof: INF,
+                        disproof: INF,
+                    },
+                )?;
+                if tree.numbers != Numbers::FOUND {
+                    return Err(if self.needs_depth {
+                        Reason::Depth
+                    } else {
+                        Reason::Unsettled
+                    });
+                }
+                lines.push(tree.into_tree(false));
+            }
+            return Ok((Goal::Seki, Tree::Mutual(lines)));
         }
         let mut pending = [true; 2];
         for depth in 1..=max_depth {
@@ -254,9 +286,13 @@ impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
     fn expand(&mut self, local: &Local<'_>, state: &State<'_>) -> Result<Vec<Edge>, Reason> {
         let size = state.position.size;
         let mut placements = Vec::new();
+        let mut threat = None;
         for point in local.candidates(state) {
             self.charge()?;
-            if let Some(p) = point {
+            if matches!(point, Action::Threat { .. }) {
+                threat = Some(Edge { point, child: None });
+            }
+            if let Action::Play(p) = point {
                 let Some(next) = local.play(state, point).flatten() else {
                     continue;
                 };
@@ -272,11 +308,12 @@ impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
         Ok(placements
             .into_iter()
             .map(|(_, p)| Edge {
-                point: Some(p),
+                point: Action::Play(p),
                 child: None,
             })
+            .chain(threat)
             .chain(std::iter::once(Edge {
-                point: None,
+                point: Action::Pass,
                 child: None,
             }))
             .collect())

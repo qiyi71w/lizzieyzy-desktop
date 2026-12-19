@@ -293,6 +293,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             TsumegoCommand::Enter
             | TsumegoCommand::PickTarget { .. }
             | TsumegoCommand::StartProof { .. }
+            | TsumegoCommand::SetProofThreats { .. }
             | TsumegoCommand::StopProof { .. }
             | TsumegoCommand::TryProof { .. }
             | TsumegoCommand::ClearTarget { .. }

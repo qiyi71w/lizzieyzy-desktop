@@ -123,6 +123,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   [Local study](play-and-training.md#local-study).
   The verification action below the target changes to a stop control during a search and
   offers a trial when there is a proved first move for the current player.
+  Both virtual ko budgets stay visible when **Ko threat settings** (劫材设置) is collapsed.
 - Dialogs keep their title and button row in place while the content between them scrolls. The
   close box in a dialog's title is reached by mouse or `Esc`, not by `Tab`. A dialog whose changes
   wait for **OK** has **OK** and **Cancel** (its close box cancels); one that applies

@@ -1,6 +1,6 @@
 //! Bounded, exact local Go search with a replayable winning strategy.
 //!
-//! Only moves in the inclusive rectangle (and passes) are considered. Liberties and move
+//! Local placements, passes and paired outside exchanges are considered. Liberties and move
 //! legality use the full board. A line which would change exterior stones or open a target
 //! to the exterior is not evidence. The result is conditional on this fixed exterior, not
 //! a claim about outside moves or ko threats in the original game.
@@ -15,7 +15,16 @@ use crate::record::{Point, Position, Stone};
 use local::{Local, State, Verdict};
 use search::Search;
 
-/// A position under simple ko, with suicide forbidden. A target point identifies its
+pub(crate) use local::restoration;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ko {
+    Simple,
+    Positional,
+    Situational,
+}
+
+/// A position with suicide forbidden. A target point identifies its
 /// entire current chain. The defender needs to save at least one selected chain.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
@@ -29,6 +38,10 @@ pub struct Problem {
     /// `Some([])` is a fresh setup; `None` means the history is not available.
     pub history: Option<Vec<Vec<Option<Stone>>>>,
     pub passes: u8,
+    /// Black and white mandatory outside exchanges, respectively.
+    pub threats: [u8; 2],
+    /// History includes every ply; situational history alternates back from `to_play`.
+    pub ko: Ko,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,26 +58,53 @@ pub enum Reason {
 enum Goal {
     Alive,
     Dead,
+    Seki,
 }
 
 impl Goal {
     fn winner(self, color: Stone) -> Stone {
         match self {
-            Self::Alive => color,
+            Self::Alive | Self::Seki => color,
             Self::Dead => color.opposite(),
         }
     }
 }
 
-// A move of None is a pass. A terminal leaf must re-establish its verdict on replay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Play(Point),
+    Pass,
+    // Both outside plies form one edge: the initiator plays again, ban lifted.
+    Threat {
+        again: Stone,
+        remaining: u8,
+        unlocks: Point,
+    },
+}
+
+impl Action {
+    fn point(self) -> Option<Point> {
+        if let Self::Play(p) = self {
+            Some(p)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Debug)]
 enum Tree {
     Terminal,
-    Moves(Vec<(Option<Point>, Tree)>),
+    Mutual(Vec<Tree>),
+    Moves(Vec<(Action, Tree)>),
 }
 
-fn reply_order(point: Option<Point>) -> (bool, u16, u16) {
-    point.map_or((true, 0, 0), |p| (false, p.y, p.x))
+fn reply_order(action: Action) -> (u8, u16, u16) {
+    match action {
+        Action::Play(p) => (0, p.y, p.x),
+        Action::Threat { .. } => (1, 0, 0),
+        Action::Pass => (2, 0, 0),
+    }
 }
 
 #[derive(Debug)]
@@ -72,6 +112,7 @@ struct Certificate {
     problem: Problem,
     goal: Goal,
     tree: Tree,
+    snapback: bool,
 }
 
 /// An opaque certificate, bound to the exact input used for verification.
@@ -80,7 +121,21 @@ pub struct Proof(Arc<Certificate>);
 
 impl Proof {
     pub fn alive(&self) -> bool {
-        self.0.goal == Goal::Alive
+        self.0.goal != Goal::Dead
+    }
+
+    pub fn seki(&self) -> bool {
+        self.0.goal == Goal::Seki
+    }
+
+    pub fn snapback(&self) -> bool {
+        self.0.snapback
+    }
+
+    pub fn threat_first(&self) -> bool {
+        let proof = &self.0;
+        proof.problem.to_play == proof.goal.winner(proof.problem.color)
+            && matches!(&proof.tree, Tree::Moves(edges) if matches!(edges.first(), Some((Action::Threat { .. }, _))))
     }
 
     /// A point to try only when the winner is to play and the strategy starts with a placement.
@@ -90,8 +145,8 @@ impl Proof {
             return None;
         }
         match &proof.tree {
-            Tree::Terminal => None,
-            Tree::Moves(edges) => edges.first().and_then(|(point, _)| *point),
+            Tree::Terminal | Tree::Mutual(_) => None,
+            Tree::Moves(edges) => edges.first().and_then(|(action, _)| action.point()),
         }
     }
 
@@ -103,7 +158,17 @@ impl Proof {
         let Ok(local) = Local::new(problem) else {
             return false;
         };
-        verify(&local, &local.root(), proof.goal, &proof.tree, &mut || Ok(())).unwrap_or(false)
+        let mut snapback = false;
+        verify(
+            &local,
+            &local.root(),
+            proof.goal,
+            &proof.tree,
+            &mut snapback,
+            &mut || Ok(()),
+        )
+        .unwrap_or(false)
+            && snapback == proof.snapback
     }
 }
 
@@ -119,13 +184,15 @@ pub fn solve(problem: &Problem, nodes: u32, depth: u8, mut progress: impl FnMut(
     let mut search = Search::new(nodes, &mut progress);
     let root = local.root();
     let (goal, tree) = search.run(&local, &root, depth)?;
-    if !verify(&local, &root, goal, &tree, &mut || search.poll())? {
+    let mut snapback = false;
+    if !verify(&local, &root, goal, &tree, &mut snapback, &mut || search.poll())? {
         return Err(Reason::Unsettled);
     }
     Ok(Proof(Arc::new(Certificate {
         problem: problem.clone(),
         goal,
         tree,
+        snapback,
     })))
 }
 
@@ -134,10 +201,28 @@ fn verify(
     state: &State<'_>,
     goal: Goal,
     tree: &Tree,
+    snapback: &mut bool,
     poll: &mut impl FnMut() -> Result<(), Reason>,
 ) -> Result<bool, Reason> {
     poll()?;
+    *snapback |= state.restored;
     let verdict = local.verdict(state);
+    if let Tree::Mutual(lines) = tree {
+        if goal != Goal::Seki || !matches!(verdict, Verdict::Open) {
+            return Ok(false);
+        }
+        let Some(fights) = local.fights() else { return Ok(false) };
+        if fights.len() != lines.len() {
+            return Ok(false);
+        }
+        for (fight, line) in fights.iter().zip(lines) {
+            let sub = Local::new(fight)?;
+            if !verify(&sub, &sub.root(), Goal::Alive, line, snapback, poll)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
     let Tree::Moves(edges) = tree else {
         return Ok(matches!(verdict, Verdict::Settled(actual) if goal == actual));
     };
@@ -151,11 +236,18 @@ fn verify(
         let Some(placed) = local.play(state, *point) else {
             return Ok(false);
         };
-        return verify(local, &state.after(*point, &placed, local.color()), goal, child, poll);
+        return verify(
+            local,
+            &state.after(*point, &placed, local.color()),
+            goal,
+            child,
+            snapback,
+            poll,
+        );
     }
 
     // Enumerate independently of the search ranking and frontier. The reply list must
-    // exactly match row-major legal placements followed by pass, without duplicates.
+    // exactly match row-major placements, any outside exchange and pass, without duplicates.
     let mut replies = edges.iter();
     for point in local.candidates(state) {
         poll()?;
@@ -165,7 +257,16 @@ fn verify(
         let Some((played, child)) = replies.next() else {
             return Ok(false);
         };
-        if *played != point || !verify(local, &state.after(point, &placed, local.color()), goal, child, poll)? {
+        if *played != point
+            || !verify(
+                local,
+                &state.after(point, &placed, local.color()),
+                goal,
+                child,
+                snapback,
+                poll,
+            )?
+        {
             return Ok(false);
         }
     }

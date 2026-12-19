@@ -78,3 +78,5 @@ the user returns to a corresponding position.
 lock. The desktop coalesces progress; the workbench accepts replies for the current request
 and position only. A pure trial uses the analyzing phase without an applied frame. Its moves
 belong to the temporary document, not the setup or the pre-session record.
+Paired ko exchanges belong to the proof tree only. Replay checks the remaining budget,
+next player and lifted ban. Mutual life requires separate survival strategies after each fill.

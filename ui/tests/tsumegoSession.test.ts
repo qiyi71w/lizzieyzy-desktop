@@ -292,6 +292,8 @@ const PRODUCT_KEYS = [
   "tsumegoTargetPickReplace", "tsumegoTargetPickAdd", "tsumegoTargetChanged", "tsumegoTargetOutside", "tsumegoTargetCaptured",
   "tsumegoOriginalTrial", "tsumegoProofStart", "tsumegoProofStop", "tsumegoProofTry", "tsumegoProofRestart",
   "tsumegoProofConditions", "tsumegoProofProgress", "tsumegoProofRunning", "tsumegoProofAlive", "tsumegoProofDead",
+  "tsumegoProofSeki", "tsumegoProofSnapback", "tsumegoProofThreatFirst", "tsumegoProofThreatSettings",
+  "tsumegoProofThreatBlack", "tsumegoProofThreatWhite", "tsumegoProofThreatHint", "tsumegoProofThreatRange", "tsumegoProofThreatCounts",
   "tsumegoProofNodes", "tsumegoProofDepth", "tsumegoProofBoundary", "tsumegoProofHistory", "tsumegoProofRules",
   "tsumegoProofUnsettled", "tsumegoProofStopped", "tsumegoProofFailed",
   "tsumegoClearProblem", "tsumegoPosition", "tsumegoTopLeft", "tsumegoTopRight", "tsumegoBottomLeft", "tsumegoBottomRight",
@@ -338,11 +340,14 @@ test("every word of the 死活分析 panel is written in all six languages, with
   }
 });
 
-test("proof progress shows both node counts, and the try action shows the proved coordinate in each locale", () => {
+test("proof readouts show both node counts and threat quotas, and the try action names the coordinate in each locale", () => {
   for (const language of LANGUAGES) {
     const progress = productIn(language, "tsumegoProofProgress", 1_234, 10_000);
     assert.match(progress, /1,234/, language);
     assert.match(progress, /10,000/, language);
+    const threats = productIn(language, "tsumegoProofThreatCounts", 2, 7);
+    assert.match(threats, /\b2\b/, language);
+    assert.match(threats, /\b7\b/, language);
     assert.match(productIn(language, "tsumegoProofTry", "D17"), /\bD17\b/, language);
   }
 });

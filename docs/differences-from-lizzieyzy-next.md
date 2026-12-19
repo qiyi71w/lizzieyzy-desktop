@@ -144,6 +144,7 @@ Additions that are not part of the newer release's changes:
   [Tsumego frame](play-and-training.md#tsumego-frame).
 - Local tsumego verification checks a selected group without an engine. A proved first move
   can start a trial on the original board even when a frame cannot be built.
+  The verifier can compare virtual ko budgets and identify snapback and limited seki.
 - **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) tool window. The board and
   bottom toolbar keep their space. Closing the tool hides it without ending the session. In
   Java, the centred **Tsumego frame** dialog covered the board and its **Confirm**
