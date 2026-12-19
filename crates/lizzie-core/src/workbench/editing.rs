@@ -244,6 +244,14 @@ impl Workbench {
     /// Runs one editing command; during a game only the human's moves and annotations go
     /// through, and a human move asks the engine for its answer.
     pub fn edit(&mut self, op: EditCommand) -> Result<CommandResult, ApiError> {
+        if self.picking_target() && matches!(op,
+            EditCommand::Play { .. } | EditCommand::Pass | EditCommand::Insert { .. }
+            | EditCommand::EditStone { .. } | EditCommand::ChangeTurn | EditCommand::PlayBestMove
+            | EditCommand::PlayVariation { .. } | EditCommand::AddVariationAsBranch { .. }
+            | EditCommand::ContinueLadder | EditCommand::SetupStone { .. }
+        ) {
+            return Ok(CommandResult::Unchanged);
+        }
         if let Some(refusal) = self.contribution_edit_refusal(&op) {
             return Ok(refusal);
         }

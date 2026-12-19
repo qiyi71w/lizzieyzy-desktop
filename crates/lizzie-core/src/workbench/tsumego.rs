@@ -188,6 +188,7 @@ impl TsumegoProblem {
 /// Active frame metadata in 分析态.
 #[derive(Clone, Debug)]
 struct AppliedFrame {
+    root_stones: Vec<Option<Stone>>,
     attacker: Stone,
     to_play: Stone,
     komi: f64,
@@ -200,6 +201,7 @@ struct AppliedFrame {
 impl AppliedFrame {
     fn from_frame(frame: &Frame) -> Self {
         Self {
+            root_stones: frame.stones.clone(),
             attacker: frame.attacker,
             to_play: if frame.black_to_play { Stone::Black } else { Stone::White },
             komi: frame.komi,
@@ -620,6 +622,9 @@ impl Workbench {
     /// here returns `Unchanged` when no session is active or `InvalidArgument` if invoked without
     /// a path adapter.
     pub fn tsumego(&mut self, op: TsumegoCommand) -> Result<CommandResult, ApiError> {
+        if self.picking_target() && matches!(op, TsumegoCommand::ToggleProblemStone { .. } | TsumegoCommand::SetProblemStone { .. }) {
+            return Ok(CommandResult::Unchanged);
+        }
         // 死活围墙's own commands do nothing in 局部研究.
         let frame_only = matches!(
             op,

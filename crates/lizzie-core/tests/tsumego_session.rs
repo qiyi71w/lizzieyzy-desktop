@@ -3528,22 +3528,24 @@ fn targets_follow_only_matching_pure_variations() {
 
 #[test]
 fn target_replay_respects_the_record_ko_and_passes() {
-    let mut h = Harness::new();
-    h.open_sgf("(;SZ[19]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])");
-    h.wb.navigate(Navigation::Last);
-    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-    pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 2 });
-    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
-    // The artificial record starts at a setup; only the original knows this recapture is illegal.
-    play(&mut h, 1, 1);
-    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
-    assert!(h.wb.navigate(Navigation::Back(1)));
-    for _ in 0..2 {
-        h.dispatch(Command::Edit { op: EditCommand::Pass });
+    for (rules, expected) in [("japanese", TsumegoTargetStatus::Captured), ("tromp-taylor", TsumegoTargetStatus::Outside)] {
+        let mut h = Harness::new();
+        h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])"));
+        h.wb.navigate(Navigation::Last);
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 2 });
+        h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+        // The artificial record starts at a setup; only the original knows this recapture is illegal.
+        play(&mut h, 1, 1);
+        assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
+        assert!(h.wb.navigate(Navigation::Back(1)));
+        for _ in 0..2 {
+            h.dispatch(Command::Edit { op: EditCommand::Pass });
+        }
+        play(&mut h, 1, 1);
+        assert_eq!(target(&mut h).status, expected);
+        assert!(target(&mut h).stones.is_empty());
     }
-    play(&mut h, 1, 1);
-    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
-    assert!(target(&mut h).stones.is_empty());
 }
 
 #[test]
@@ -3567,4 +3569,43 @@ fn targets_exclude_artificial_stones_and_external_threats() {
     assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
     assert!(h.wb.navigate(Navigation::Back(1)));
     assert_eq!(target(&mut h).stones.len(), 2);
+}
+
+#[test]
+fn picking_owns_play_and_different_trial_branches_do_not_inherit_targets() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]AB[aa][ab]AW[ea]PL[B])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    let anchor = Point { x: 0, y: 0 };
+    pick(&mut h, TsumegoPick::Replace, anchor);
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    let trial = Point { x: 2, y: 0 };
+    for picking in [TsumegoPick::Add, TsumegoPick::Replace] {
+        let version = target(&mut h).version;
+        h.wb.tsumego(TsumegoCommand::PickTarget { picking: Some(picking), version }).unwrap();
+        for op in [EditCommand::Play { point: trial, color: None }, EditCommand::Pass,
+                   EditCommand::PlayBestMove, EditCommand::PlayVariation { moves: vec![Some(trial)] }] {
+            assert_eq!(h.dispatch(Command::Edit { op }), CommandResult::Unchanged);
+        }
+        let version = target(&mut h).version;
+        h.wb.tsumego(TsumegoCommand::PickTarget { picking: None, version }).unwrap();
+    }
+    play(&mut h, trial.x, trial.y);
+    pick(&mut h, TsumegoPick::Add, trial);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Changed);
+    assert!(target(&mut h).anchors.is_empty());
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    assert_eq!(target(&mut h).anchors, [anchor, trial]);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    play(&mut h, 3, 1);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Changed);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    pick(&mut h, TsumegoPick::Replace, anchor);
+    for change in [StoneChange::Delete, StoneChange::Switch, StoneChange::MoveTo { point: Point { x: 1, y: 1 } }] {
+        h.dispatch(Command::Edit { op: EditCommand::EditStone { point: anchor, change } });
+        assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
+        h.dispatch(Command::Edit { op: EditCommand::UndoEdit });
+        assert_eq!(target(&mut h).status, TsumegoTargetStatus::Ready);
+    }
 }

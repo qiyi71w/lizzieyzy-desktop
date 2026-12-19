@@ -84,6 +84,12 @@ fn mark(view: &mut TsumegoTargetView, pos: &Position, mut stack: Vec<Point>) {
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn picking_target(&self) -> bool {
+        self.tsumego_session
+            .as_ref()
+            .is_some_and(|s| s.mode == TsumegoMode::Frame && s.target.picking.is_some())
+    }
+
     fn target_version(&self, s: &TsumegoSession) -> String {
         format!(
             "{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{}",
@@ -122,11 +128,18 @@ impl Workbench {
                 TsumegoToPlay::White => Stone::White,
             },
         };
-        if self.cursor != ROOT || target.color.is_some() {
-            if let Some((pos, live)) = self.replay_target(s, &view) {
-                if live.is_empty() && target.color.is_some() {
+        if s.applied.is_some() || target.color.is_some() {
+            if let Some((pos, live, born)) = self.replay_target(s, &view) {
+                if born != target.anchors.len() {
+                    // At least one selected move is absent on this branch. Keep the selection
+                    // in the session so returning to its continuation restores it.
+                    view.status = Status::Changed;
+                    view.anchors.clear();
+                    view.color = None;
+                } else if live.is_empty() && target.color.is_some() {
                     view.status = Status::Captured;
                 } else if !live.is_empty() {
+                    view.anchors.retain(|p| live.contains(p));
                     mark(&mut view, &pos, live);
                 }
             } else {
@@ -139,7 +152,14 @@ impl Workbench {
         Some(view)
     }
 
-    fn replay_target(&self, s: &TsumegoSession, view: &TsumegoTargetView) -> Option<(Position, Vec<Point>)> {
+    fn replay_target(&self, s: &TsumegoSession, view: &TsumegoTargetView) -> Option<(Position, Vec<Point>, usize)> {
+        let record = &self.doc.record;
+        let mut framed = record.position(ROOT);
+        if let Some(frame) = &s.applied {
+            if framed.stones != frame.root_stones || record.node(ROOT).to_play != frame.to_play {
+                return None;
+            }
+        }
         let mut pos = Position::new(s.problem.size);
         pos.stones.clone_from(&s.problem.stones);
         let mut live: Vec<_> = s
@@ -149,21 +169,44 @@ impl Workbench {
             .filter(|a| a.birth.is_none())
             .map(|a| a.point)
             .collect();
+        let mut born = live.len();
         if self.cursor == ROOT {
-            return Some((pos, live));
+            return Some((pos, live, born));
         }
-        let mut before = s
-            .target
-            .source
-            .as_ref()
-            .and_then(|(r, n)| r.parent(*n).map(|p| r.position(p).stones));
-        let record = &self.doc.record;
-        let mut framed = record.position(ROOT);
+        let mut before = None;
+        let ko = self
+            .target_rules()
+            .and_then(|rules| rules.field("ko"))
+            .and_then(|v| v.as_str());
+        let situational = ko == Some("SITUATIONAL");
+        let superko = situational || ko == Some("POSITIONAL");
+        let key = |p: &Position, turn| (p.stones.clone(), situational.then_some(turn));
+        let mut history = std::collections::HashSet::new();
+        if let Some((source, cursor)) = &s.target.source {
+            if superko {
+                let mut past = source.start_position();
+                for n in source.path_to(*cursor) {
+                    let node = source.node(n);
+                    past.enter(node, GameRules::Go);
+                    history.insert(key(&past, node.to_play));
+                }
+            } else {
+                before = source.parent(*cursor).map(|p| source.position(p).stones);
+            }
+        }
+        if superko {
+            history.insert(key(&pos, view.to_play));
+        }
         let mut turn = view.to_play;
         for id in record.path_to(self.cursor).into_iter().filter(|&n| n != ROOT) {
             let node = record.node(id);
             match node.kind {
-                NodeKind::Pass { color } if color == turn => before = None,
+                NodeKind::Pass { color } if color == turn => {
+                    before = None;
+                    if superko {
+                        history.insert(key(&pos, turn.opposite()));
+                    }
+                }
                 NodeKind::Move { color, point }
                     if color == turn
                         && (view.from.x..=view.to.x).contains(&point.x)
@@ -175,6 +218,9 @@ impl Workbench {
                     if framed.black_captures != next.black_captures || framed.white_captures != next.white_captures {
                         return None;
                     }
+                    if superko && !history.insert(key(&next, turn.opposite())) {
+                        return None;
+                    }
                     before = Some(pos.stones);
                     pos = next;
                     live.retain(|&p| pos.at(p) == view.color);
@@ -184,13 +230,14 @@ impl Workbench {
                         .any(|a| a.birth == Some((self.doc.id, node.stamp)))
                     {
                         live.push(point);
+                        born += 1;
                     }
                 }
                 _ => return None,
             }
             turn = turn.opposite();
         }
-        Some((pos, live))
+        Some((pos, live, born))
     }
 
     fn current_target(&self, version: &str) -> Option<TsumegoTargetView> {
