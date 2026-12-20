@@ -178,7 +178,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   }
 
   function activate(msg: Extract<ToolInput, { kind: "action" }>) {
-    const target = controls.get(msg.key);
+    // Proof choices are mounted on demand, unlike the permanent controls above.
+    const target = controls.get(msg.key) ?? panel.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(msg.key)}"]`);
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
     const field = controls.get(msg.field ?? msg.key);
     if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {

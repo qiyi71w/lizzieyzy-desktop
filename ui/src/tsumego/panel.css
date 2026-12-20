@@ -164,6 +164,18 @@
   padding-top: 6px;
   border-top: 1px solid var(--ds-line);
 }
+.ts-proof-preview {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.ts-proof-preview .tb-pill {
+  height: auto;
+  min-height: 26px;
+  white-space: normal;
+}
 .ts-proof-readout {
   display: flex;
   flex-wrap: wrap;

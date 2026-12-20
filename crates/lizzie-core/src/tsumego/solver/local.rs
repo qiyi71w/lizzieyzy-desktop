@@ -53,6 +53,12 @@ pub(super) struct State<'a> {
     previous: Option<&'a State<'a>>,
 }
 
+pub(super) struct Fight {
+    pub fill: Point,
+    pub capture: Point,
+    pub problem: Problem,
+}
+
 impl<'a> Local<'a> {
     pub(super) fn new(problem: &'a Problem) -> Result<Self, Reason> {
         let history = problem.history.as_deref().ok_or(Reason::History)?;
@@ -218,7 +224,7 @@ impl<'a> Local<'a> {
     /// Mutual life on a closed board with one chain per side, one private
     /// liberty each and one shared liberty. Reconstruct all legal fills for
     /// both turns, then require separate survival proofs after taking back.
-    pub(super) fn fights(&self) -> Option<Vec<Problem>> {
+    pub(super) fn fights(&self) -> Option<Vec<Fight>> {
         let board = &self.problem.position;
         if !self.history.is_empty()
             || board.stones.iter().filter(|s| s.is_none()).count() != 3
@@ -257,13 +263,17 @@ impl<'a> Local<'a> {
                 if end.stones.contains(&Some(turn)) {
                     return None;
                 }
-                fights.push(Problem {
-                    position: end,
-                    color: turn.opposite(),
-                    targets: vec![point(board.size, enemy[0])],
-                    to_play: turn,
-                    history: Some(vec![board.stones.clone(), fill.stones]),
-                    ..self.problem.clone()
+                fights.push(Fight {
+                    fill: point(board.size, i),
+                    capture: last,
+                    problem: Problem {
+                        position: end,
+                        color: turn.opposite(),
+                        targets: vec![point(board.size, enemy[0])],
+                        to_play: turn,
+                        history: Some(vec![board.stones.clone(), fill.stones]),
+                        ..self.problem.clone()
+                    },
                 });
             }
         }

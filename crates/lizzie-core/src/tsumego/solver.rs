@@ -7,6 +7,7 @@
 
 mod local;
 mod search;
+mod branch;
 
 use std::sync::Arc;
 
@@ -216,7 +217,7 @@ fn verify(
             return Ok(false);
         }
         for (fight, line) in fights.iter().zip(lines) {
-            let sub = Local::new(fight)?;
+            let sub = Local::new(&fight.problem)?;
             if !verify(&sub, &sub.root(), Goal::Alive, line, snapback, poll)? {
                 return Ok(false);
             }

@@ -3791,6 +3791,31 @@ fn verification_requires_supported_rules_and_counts_trial_passes() {
 
 
 #[test]
+fn proof_preview_is_read_only_and_trials_require_the_current_path() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]AB[aa]AW[ba]PL[W]C[original])");
+    let original = h.wb.record_text("test");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    verify_corner(&mut h);
+    let setup = h.wb.record_text("test");
+    let v = target(&mut h);
+    let task = v.proof.unwrap().task;
+    let browse = |path| TsumegoCommand::BrowseProof { version: v.version.clone(), task: task.clone(), path: Some(path) };
+    let play = TsumegoCommand::TryBranch { version: v.version.clone(), task: task.clone(), path: vec![0] };
+    assert_eq!(h.wb.tsumego(browse(vec![0])).unwrap(), CommandResult::Done);
+    assert_eq!(target(&mut h).proof.unwrap().branch.unwrap().kind, ProofNodeKind::Captured);
+    h.wb.tsumego(browse(vec![])).unwrap();
+    assert_eq!(h.wb.tsumego(play.clone()).unwrap(), CommandResult::Unchanged);
+    assert_eq!(h.wb.record_text("test"), setup);
+    h.wb.tsumego(browse(vec![0])).unwrap();
+    assert_eq!(h.wb.tsumego(play.clone()).unwrap(), CommandResult::Done);
+    assert_eq!(h.wb.tsumego(play).unwrap(), CommandResult::Unchanged);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
+    h.wb.tsumego(TsumegoCommand::Exit { discard: None }).unwrap();
+    assert_eq!(h.wb.record_text("test"), original);
+}
+
+#[test]
 fn offline_capture_tries_only_the_certified_move_and_restores_original() {
     let mut h = Harness::new();
     h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W]C[original])");

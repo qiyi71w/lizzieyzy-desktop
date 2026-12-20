@@ -166,6 +166,41 @@ fn multiple_targets_need_one_survivor_or_every_capture() {
 }
 
 #[test]
+fn inspect_every_attack_on_straight_four() {
+    use lizzie_core::api::{ProofNodeKind as Kind, ProofStep};
+    let proof = proved(&corridor(4, Black, White), true);
+    let root = proof.branch(vec![]).unwrap();
+    assert_eq!(root.kind, Kind::Replies);
+    // The four empty points all have an adjacent liberty. No other point is empty inside.
+    let mut replies: Vec<_> = (3..=6)
+        .map(|x| ProofStep::Play {
+            color: White,
+            point: p(x, 3),
+        })
+        .collect();
+    replies.push(ProofStep::Pass { color: White });
+    assert_eq!(root.choices, replies);
+    for (i, reply) in replies.into_iter().enumerate() {
+        let node = proof.branch(vec![i as u16]).unwrap();
+        assert_eq!(node.trail, [reply]);
+        assert_eq!(node.kind, Kind::Witness);
+        let mut pending = vec![vec![i as u16, 0]];
+        while let Some(path) = pending.pop() {
+            let child = proof.branch(path.clone()).unwrap();
+            if child.choices.is_empty() {
+                assert_eq!(child.kind, Kind::TwoEyes);
+            }
+            for j in 0..child.choices.len() {
+                let mut next = path.clone();
+                next.push(j as u16);
+                pending.push(next);
+            }
+        }
+    }
+    assert!(proof.branch(vec![5]).is_none());
+}
+
+#[test]
 fn replay_refuses_a_changed_liberty_turn_range_or_history() {
     let root = corridor(4, Black, White);
     let proof = proved(&root, true);
@@ -295,6 +330,12 @@ fn only_certified_mutual_life_is_seki() {
         assert!(solve(&disputed, 10_000, 16, |_| true).is_err());
         let proof = proved(&q, true);
         assert!(proof.seki());
+        for i in 0..4 {
+            let fill = proof.branch(vec![i]).unwrap();
+            assert_eq!(fill.kind, lizzie_core::api::ProofNodeKind::Punishment);
+            let capture = proof.branch(vec![i, 0]).unwrap();
+            assert_eq!(capture.trail[1], fill.choices[0]);
+        }
         assert_eq!(proof.first(), None);
         let mut open = q.clone();
         open.position.stones[2] = None;
@@ -357,6 +398,14 @@ fn outside_exchanges_reverse_the_same_ko() {
     q.threats = [1, 0];
     let threat = proved(&q, false);
     assert!(threat.threat_first());
+    assert!(matches!(
+        threat.branch(vec![0]).unwrap().trail.as_slice(),
+        [lizzie_core::api::ProofStep::Threat {
+            color: Black,
+            remaining: 0,
+            ..
+        }]
+    ));
     assert_eq!(threat.first(), None);
     q.threats = [0, 0];
     q.ko = Ko::Positional;

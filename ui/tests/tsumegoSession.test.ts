@@ -349,6 +349,8 @@ test("proof readouts show both node counts and threat quotas, and the try action
     assert.match(threats, /\b2\b/, language);
     assert.match(threats, /\b7\b/, language);
     assert.match(productIn(language, "tsumegoProofTry", "D17"), /\bD17\b/, language);
+    assert.match(productIn(language, "tsumegoProofTrial", "C14"), /C14/, language);
+    assert.match(productIn(language, "tsumegoProofExchange", "B8", 3), /B8.*3/, language);
   }
 });
 

@@ -59,12 +59,35 @@ pub enum TsumegoTargetStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ProofNodeKind {
+    Witness, Replies, Captured, TwoEyes, SekiFills, Punishment,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind")]
+pub enum ProofStep {
+    Play { color: Stone, point: Point },
+    Pass { color: Stone },
+    Threat { color: Stone, remaining: u8, unlocks: Point },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct ProofBranch {
+    pub path: Vec<u16>,
+    pub trail: Vec<ProofStep>,
+    pub kind: ProofNodeKind,
+    pub choices: Vec<ProofStep>,
+    pub trial: Option<Point>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum TsumegoProofStatus {
     Running, Alive, Dead, Seki, Nodes, Depth, Boundary, History, Rules, Unsettled, Stopped, Failed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct TsumegoProofView {
+    pub branch: Option<ProofBranch>,
     pub task: String,
     pub used: u32,
     pub limit: u32,
@@ -100,6 +123,8 @@ pub enum TsumegoCommand {
     StartProof { version: String, task: String },
     StopProof { version: String, task: String },
     TryProof { version: String, task: String },
+    BrowseProof { version: String, task: String, path: Option<Vec<u16>> },
+    TryBranch { version: String, task: String, path: Vec<u16> },
     PickTarget { picking: Option<TsumegoPick>, version: String },
     SelectTarget { point: Point, version: String },
     ClearTarget { version: String },

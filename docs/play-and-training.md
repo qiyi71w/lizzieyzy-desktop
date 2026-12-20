@@ -740,6 +740,12 @@ available again.
   - Verified seki requires a closed two-group fight with one shared liberty and one private
     liberty each. Both sides must survive every attack after punishing a fill. Other forms
     of mutual life can remain undecided.
+  - Select **Review proof** (回看证明) to inspect one proving move or all legal replies at
+    each step. Choose a move to follow its continuation. **Back one move** (退一手) retraces
+    the preview without changing the record. For seki, inspect fills by either side and
+    the survival proof after capture. Only the first placement in a preview can be tried
+    on the current board, and only for the player to move. A pass or a virtual exchange
+    has no trial point. The coordinate on an exchange identifies the lifted ko ban.
   - The panel shows nodes used out of 10,000. Stop the search there, or try a proved first
     move when the side to play has one. From editing this starts a variation on the original
     board without adding a wall. Return to editing for frame settings. From a framed position

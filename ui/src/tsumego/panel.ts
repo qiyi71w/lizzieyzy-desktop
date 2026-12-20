@@ -1,5 +1,6 @@
 // Session commands and controls share a single projection; moving the panel never rebuilds them.
 import { run, saveRecordAs, saveStamp, state } from "../app";
+import type { ProofBranch, ProofStep } from "../contract/generated";
 import type { CommandResult, Point, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoProofStatus, TsumegoSessionView, TsumegoTargetView } from "../contract/generated";
 import { setStudyTool, studyToolLit } from "../analysis/region";
 import { confirm } from "../dialogs";
@@ -415,6 +416,44 @@ function targetBlock() {
   const whiteThreats = threatField("white", product("tsumegoProofThreatWhite"));
   threatSettings.append(blackThreats.el, whiteThreats.el, range);
 
+  function browse(button: HTMLButtonElement, path: number[] | null): void {
+    const target = current(button);
+    if (!target?.proof || target.picking || threatsPending) return;
+    void send({ op: "BrowseProof", version: target.version, task: target.proof.task, path });
+  }
+  const review = segment("tsumego.proof.review", "", () => browse(review, shown?.proof?.branch ? null : []));
+  const back = segment("tsumego.proof.back", product("tsumegoProofBack"), () => {
+    const path = shown?.proof?.branch?.path;
+    if (path?.length) browse(back, path.slice(0, -1));
+  });
+  const reviewControls = capsule("tsumego.proof.reviewControls", "", review, back);
+  const preview = document.createElement("div");
+  preview.className = "ts-proof-preview";
+  let previewKey = "";
+  function showBranch(branch: ProofBranch, coord: (point: Point) => string, key: string): void {
+    const next = `${key}:${branch.path.join(".")}`;
+    if (previewKey === next) return;
+    previewKey = next;
+    const label = (step: ProofStep) => {
+      const side = product(step.color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite");
+      const move = step.kind === "Play" ? coord(step.point) : step.kind === "Pass" ? product("tsumegoProofPass")
+        : product("tsumegoProofExchange", coord(step.unlocks), step.remaining);
+      return `${side} ${move}`;
+    };
+    const title = document.createElement("span");
+    title.className = "ts-proof-status";
+    title.textContent = product(`tsumegoProof${branch.kind}`);
+    const moves = document.createElement("div");
+    moves.className = "ts-proof-actions";
+    branch.choices.forEach((step, i) => {
+      const button = segment(`tsumego.proof.choice.${i}`, label(step), () => {
+        if (previewKey === next) browse(button, [...branch.path, i]);
+      });
+      moves.append(capsule(`tsumego.proof.edge.${i}`, "", button));
+    });
+    preview.replaceChildren(branch.trail.map(label).join(" → "), title, moves);
+  }
+
   let proofOp: "StartProof" | "StopProof" | "TryProof" = "StartProof";
   const proofAction = segment("tsumego.proof.action", "", async () => {
     const target = current(proofAction);
@@ -425,8 +464,11 @@ function targetBlock() {
     // Consume that click as confirmation, never as a trial of the old proof.
     if (op !== "StopProof" && threatsOpen && (threatsPending
       || blackThreats.commitDraft(target.black_threats) || whiteThreats.commitDraft(target.white_threats))) return;
-    const fromEditing = op === "TryProof" && state.view?.tsumego?.phase === "Editing";
-    const result = send({ op, version: target.version, task: target.proof?.task ?? "" });
+    const branch = target.proof?.branch;
+    const fromEditing = (op === "TryProof" || branch?.trial) && state.view?.tsumego?.phase === "Editing";
+    const identity = { version: target.version, task: target.proof?.task ?? "" };
+    if (branch && !branch.trial) return;
+    const result = send(branch ? { op: "TryBranch", ...identity, path: branch.path } : { op, ...identity });
     if (fromEditing && (await result)?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);
   });
   proofAction.dataset.name = "tsumego.proof.action";
@@ -434,7 +476,8 @@ function targetBlock() {
   const proofActions = document.createElement("div");
   proofActions.className = "ts-proof-actions";
   proofActions.append(capsule("tsumego.proof.controls", "", proofAction), capsule("tsumego.proof.settingsToggle", "", toggleThreats));
-  proofEl.append(proofReadout, threatFirst, snapback, proofActions, threatCounts, conditions, threatHint, threatSettings);
+  proofActions.append(reviewControls);
+  proofEl.append(proofReadout, threatFirst, snapback, proofActions, preview, threatCounts, conditions, threatHint, threatSettings);
   el.append(proofEl);
 
   let coordinates: { key: string; cols: string[]; rows: string[] } | undefined;
@@ -451,7 +494,14 @@ function targetBlock() {
       const selected = ready && color !== null;
       const running = proof?.status === "Running";
       const proved = proof?.status === "Alive" || proof?.status === "Dead" || proof?.status === "Seki";
-      const first = proved && !proof.threat_first ? proof.first : null;
+      const branch = proof?.branch;
+      reviewControls.hidden = !proved;
+      greyed(review, !!picking || threatsPending);
+      setText(review, product(branch ? "tsumegoProofClose" : "tsumegoProofReview"));
+      back.hidden = !branch?.path.length;
+      preview.hidden = !branch;
+      proofAction.parentElement!.hidden = !!branch && !branch.trial;
+      const first = branch ? branch.trial : proved && !proof.threat_first ? proof.first : null;
       let firstCoordinate = "";
       let title = product("tsumegoTargetNone");
       if (color !== null && anchors.length) {
@@ -463,6 +513,7 @@ function targetBlock() {
         const coord = ({ x, y }: Point) => /^\d/.test(cols[x]) ? `(${cols[x]}, ${rows[y]})` : `${cols[x]}${rows[y]}`;
         title = product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), anchors.map(coord).join(", "));
         if (first) firstCoordinate = coord(first);
+        if (branch) showBranch(branch, coord, `${key}:${proof.task}`);
       }
       setText(summary, title);
       setText(liberties, selected ? product("tsumegoTargetLiberties", target.liberties.length) : "");
@@ -497,7 +548,8 @@ function targetBlock() {
       whiteThreats.show(white, resetFields);
       range.hidden = !blackThreats.invalid() && !whiteThreats.invalid();
       proofOp = running ? "StopProof" : firstCoordinate ? "TryProof" : "StartProof";
-      setText(proofAction, running ? product("tsumegoProofStop") : firstCoordinate ? product("tsumegoProofTry", firstCoordinate)
+      setText(proofAction, branch ? product("tsumegoProofTrial", firstCoordinate)
+        : running ? product("tsumegoProofStop") : firstCoordinate ? product("tsumegoProofTry", firstCoordinate)
         : product(proof ? "tsumegoProofRestart" : "tsumegoProofStart"));
       proofAction.classList.toggle("ts-proof-primary", !running);
       greyed(proofAction, threatsPending || !running && picking !== null);

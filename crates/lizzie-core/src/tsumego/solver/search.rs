@@ -131,7 +131,7 @@ impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
             let depth = max_depth.checked_sub(2).ok_or(Reason::Depth)?;
             let mut lines = Vec::new();
             for fight in &fights {
-                let sub = Local::new(fight)?;
+                let sub = Local::new(&fight.problem)?;
                 // Only survival can certify this counterattack. Share the node budget
                 // and search directly at the remaining horizon for this obligation.
                 self.charge()?;

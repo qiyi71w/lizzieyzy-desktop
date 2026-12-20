@@ -94,9 +94,7 @@ impl Workbench {
         }
         match &self.session_rules {
             SessionRules::Unspecified => Some(Ko::Simple),
-            SessionRules::Valid { rules, .. }
-                if rules.field("suicide").and_then(|s| s.as_bool()) == Some(false) =>
-            {
+            SessionRules::Valid { rules, .. } if rules.field("suicide").and_then(|s| s.as_bool()) == Some(false) => {
                 match rules.field("ko").and_then(|k| k.as_str()) {
                     Some("SIMPLE") => Some(Ko::Simple),
                     Some("POSITIONAL") => Some(Ko::Positional),
@@ -134,6 +132,7 @@ impl Workbench {
         self.proof.current = Some(Request {
             version: view.version,
             view: TsumegoProofView {
+                branch: None,
                 task: self.proof.serial.to_string(),
                 used: 0,
                 limit: LIMIT,
@@ -269,7 +268,52 @@ impl Workbench {
         };
     }
 
-    pub(super) fn try_proof(&mut self, version: &str, task: &str) -> Result<CommandResult, ApiError> {
+    pub(super) fn browse_proof(
+        &mut self,
+        version: &str,
+        task: &str,
+        path: Option<Vec<u16>>,
+    ) -> Result<CommandResult, ApiError> {
+        use crate::api::ProofStep;
+        self.reconcile_proof();
+        let Some(target) = self.current_target(version).filter(|t| t.picking.is_none()) else {
+            return Ok(CommandResult::Unchanged);
+        };
+        let Some(request) = self
+            .proof
+            .current
+            .as_ref()
+            .filter(|r| r.view.task == task && r.version == version)
+        else {
+            return Ok(CommandResult::Unchanged);
+        };
+        let Some(proof) = &request.proof else {
+            return Ok(CommandResult::Unchanged);
+        };
+        let branch = if let Some(path) = path {
+            let Some(mut branch) = proof.branch(path) else {
+                return Ok(CommandResult::Unchanged);
+            };
+            // Only the first edge starts at the actual board, even deep in a preview.
+            if let Some(ProofStep::Play { color, point }) = branch.trail.first() {
+                if *color == target.to_play && self.trial_matches(*point) {
+                    branch.trial = Some(*point);
+                }
+            }
+            Some(branch)
+        } else {
+            None
+        };
+        self.proof.current.as_mut().unwrap().view.branch = branch;
+        Ok(CommandResult::Done)
+    }
+
+    pub(super) fn try_proof(
+        &mut self,
+        version: &str,
+        task: &str,
+        path: Option<Vec<u16>>,
+    ) -> Result<CommandResult, ApiError> {
         self.reconcile_proof();
         let Some(r) = self
             .proof
@@ -279,12 +323,20 @@ impl Workbench {
         else {
             return Ok(CommandResult::Unchanged);
         };
-        let Some(point) = r.view.first else {
+        let trial = match path {
+            None if r.view.branch.is_none() => r.view.first,
+            Some(path) => r.view.branch.as_ref().filter(|b| b.path == path).and_then(|b| b.trial),
+            _ => None,
+        };
+        let Some(point) = trial.filter(|&p| self.trial_matches(p)) else {
             return Ok(CommandResult::Unchanged);
         };
         let Some(view) = self.current_target(version) else {
             return Ok(CommandResult::Unchanged);
         };
+        if view.picking.is_some() {
+            return Ok(CommandResult::Unchanged);
+        }
         if self.tsumego_editing() {
             // Start an ordinary variation on the pure board. Do not construct a wall,
             // change analysis settings or promote this move into the setup.
@@ -295,7 +347,10 @@ impl Workbench {
             self.install_session_document(record, komi, false);
         }
         // Ordinary alternating play may follow a main variation by point alone.
-        let result = self.edit(EditCommand::Play { point, color: Some(view.to_play) })?;
+        let result = self.edit(EditCommand::Play {
+            point,
+            color: Some(view.to_play),
+        })?;
         self.reconcile_proof();
         Ok(result)
     }

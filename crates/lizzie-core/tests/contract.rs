@@ -180,6 +180,7 @@ fn generate() -> String {
         TsumegoMode, TsumegoPhase, TsumegoAnchor, TsumegoCommand, TsumegoEnterOutcome,
         TsumegoPick, TsumegoTargetStatus, TsumegoTargetView,
         TsumegoProofStatus, TsumegoProofView,
+        ProofStep, ProofNodeKind, ProofBranch,
         TsumegoPreviewView, TsumegoAppliedFrameView, TsumegoSessionView, TsumegoProblemTag,
         TsumegoStudyRegion, TsumegoBalanceUnavailable, TsumegoStudyView,
         lizzie_core::tsumego::capture::CapturedProblem,
