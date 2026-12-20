@@ -121,17 +121,69 @@ impl ProofTable {
         problem: &Problem,
         nodes: u32,
         depth: u8,
+        progress: impl FnMut(u32) -> bool,
+    ) -> Result<Proof, Reason> {
+        self.solve_with(None, problem, nodes, depth, progress)
+    }
+
+    /// Continue exactly matching work, including compatible trial descendants.
+    /// Only new search work counts towards this invocation's node budget.
+    pub fn resume(
+        &self,
+        resume: &Resume,
+        problem: &Problem,
+        nodes: u32,
+        depth: u8,
+        progress: impl FnMut(u32) -> bool,
+    ) -> Result<Proof, Reason> {
+        self.solve_with(Some(resume), problem, nodes, depth, progress)
+    }
+
+    fn solve_with(
+        &self,
+        resume: Option<&Resume>,
+        problem: &Problem,
+        nodes: u32,
+        depth: u8,
         mut progress: impl FnMut(u32) -> bool,
     ) -> Result<Proof, Reason> {
         if nodes == 0 {
             return solve(problem, nodes, depth, progress);
         }
+        if !progress(0) {
+            return Err(Reason::Stopped);
+        }
         let local = Local::new(problem)?;
+        let mut run = |root: &mut Node, obligations: &mut [Node; 4], warm: bool| {
+            if let Some(proof) = self.completed(&local, depth, !warm, u32::from(resume.is_none()), &mut progress)? {
+                return Ok(proof);
+            }
+            let proof = search_work(&local, nodes, depth, &mut progress, true, root, obligations)?;
+            if let Some(zone) = local.root().zone(&local, &proof.0.tree) {
+                let mut entries = self.0.lock().unwrap();
+                entries.truncate(15);
+                entries.push_front(Arc::new(Entry { proof: proof.clone(), zone }));
+            }
+            Ok(proof)
+        };
+        if let Some(resume) = resume {
+            resume.with_work(problem, &local, run)
+        } else {
+            let mut work = super::resume::Work::default();
+            run(&mut work.root, &mut work.obligations, false)
+        }
+    }
+
+    fn completed(
+        &self, local: &Local<'_>, depth: u8, allow_pattern: bool, used: u32,
+        progress: &mut impl FnMut(u32) -> bool,
+    ) -> Result<Option<Proof>, Reason> {
+        let problem = local.problem();
         let entries = self.0.lock().unwrap().clone();
         let eligible = |entry: &&Arc<Entry>| entry.zone.depth <= depth;
         let exact = entries.iter().filter(eligible).find(|e| e.proof.0.problem == *problem);
         let candidate = exact.or_else(|| {
-            if !problem.fresh() || entries.is_empty() || local.fights().is_some() {
+            if !allow_pattern || !problem.fresh() || entries.is_empty() || local.fights().is_some() {
                 return None;
             }
             entries.iter().filter(eligible).find(|entry| {
@@ -147,15 +199,12 @@ impl ProofTable {
             })
         });
         if let Some(entry) = candidate {
-            if !progress(0) {
-                return Err(Reason::Stopped);
-            }
             let old = &entry.proof.0;
             let mut snapback = false;
-            if verify(&local, &local.root(), old.goal, &old.tree, &mut snapback, &mut || {
-                progress(1).then_some(()).ok_or(Reason::Stopped)
+            if verify(local, &local.root(), old.goal, &old.tree, &mut snapback, &mut || {
+                progress(used).then_some(()).ok_or(Reason::Stopped)
             })? {
-                return Ok(if exact.is_some() {
+                return Ok(Some(if exact.is_some() {
                     entry.proof.clone()
                 } else {
                     Proof(Arc::new(Certificate {
@@ -164,22 +213,9 @@ impl ProofTable {
                         tree: old.tree.clone(),
                         snapback,
                     }))
-                });
+                }));
             }
         }
-        // A rejected candidate already reported the root; cold search uses that
-        // same root and budget rather than starting a second progress sequence.
-        let proof = solve(problem, nodes, depth, |n| {
-            (candidate.is_some() && n == 0) || progress(n)
-        })?;
-        if let Some(zone) = local.root().zone(&local, &proof.0.tree) {
-            let mut entries = self.0.lock().unwrap();
-            entries.truncate(15);
-            entries.push_front(Arc::new(Entry {
-                proof: proof.clone(),
-                zone,
-            }));
-        }
-        Ok(proof)
+        Ok(None)
     }
 }

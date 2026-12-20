@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
-use lizzie_core::record::{BoardSize, Point, Position, Stone};
-use lizzie_core::tsumego::solver::{solve, solve_exhaustive, Ko, Problem, Proof, ProofTable, Reason};
+use std::time::Instant;
+
+use lizzie_core::record::{BoardSize, GameRules, PlayRules, Point, Position, Stone};
+use lizzie_core::tsumego::solver::{solve, solve_exhaustive, Ko, Problem, Proof, ProofTable, Reason, Resume};
 
 use Stone::{Black, White};
 
@@ -622,6 +624,12 @@ fn independently_enumerated_corridors_match_solver_from_both_turns_and_opening_m
             assert_eq!(reference.alive(), expected);
             proved(&root, expected);
 
+            let resume = Resume::default();
+            let table = ProofTable::default();
+            let _ = table.resume(&resume, &root, 5, 16, |_| true);
+            let warm = table.resume(&resume, &root, 10_000, 24, |_| true).unwrap();
+            assert_eq!(warm.alive(), expected);
+            assert!(warm.replay(&root));
             for opening in (0..length).map(Some).chain(std::iter::once(None)) {
                 let row = match opening {
                     Some(i) => {
@@ -646,6 +654,11 @@ fn independently_enumerated_corridors_match_solver_from_both_turns_and_opening_m
                 let expected = minimax(row, next.to_play == Black, mask, 16, &mut memo);
                 let reference = solve_exhaustive(&next, 10_000, 16, |_| true);
                 assert_eq!(reference.as_ref().ok().map(Proof::alive), expected);
+                let warm = table.resume(&resume, &next, 10_000, 32, |_| true);
+                assert_eq!(warm.as_ref().ok().map(Proof::alive), expected);
+                if let Ok(proof) = warm {
+                    assert!(proof.replay(&next));
+                }
                 match expected {
                     Some(alive) => {
                         proved(&next, alive);
@@ -804,4 +817,91 @@ fn remote_friendly_stone_is_not_an_eye_border() {
     assert!(table.solve(&outside, 100, 1, |_| true).unwrap().alive());
     let hit = table.solve(&q, 1, 1, |_| true).unwrap();
     assert!(hit.alive() && hit.replay(&q));
+}
+
+fn measured(resume: &Resume, q: &Problem, limit: u32, depth: u8, label: &str) -> (Result<Proof, Reason>, u32) {
+    let start = Instant::now();
+    let mut used = 0;
+    let result = ProofTable::default().resume(resume, q, limit, depth, |n| {
+        assert!((used..=limit).contains(&n));
+        used = n;
+        true
+    });
+    eprintln!("{label}: {used}/{limit} nodes, {:?}", start.elapsed());
+    (result, used)
+}
+
+#[test]
+fn interrupted_and_deepened_jobs_pay_only_for_new_work() {
+    let q = corridor(4, Black, White);
+    let resume = Resume::default();
+    let table = ProofTable::default();
+    let mut stopped_at = 0;
+    let stopped = table.resume(&resume, &q, 10_000, 16, |n| {
+        assert!((stopped_at..=7).contains(&n));
+        stopped_at = n;
+        n < 7
+    });
+    assert_eq!(stopped.unwrap_err(), Reason::Stopped);
+    assert_eq!(stopped_at, 7);
+
+    let (small, used) = measured(&resume, &q, 2, 24, "continued within a shared two-node budget");
+    assert_eq!(small.unwrap_err(), Reason::Nodes);
+    assert_eq!(used, 2);
+    let (warm, warm_nodes) = measured(&resume, &q, 100_000, 32, "interrupted then deepened");
+    let (cold, cold_nodes) = measured(&Resume::default(), &q, 100_000, 32, "cold at deeper horizon");
+    for proof in [warm.unwrap(), cold.unwrap()] {
+        assert!(proof.alive() && proof.replay(&q));
+    }
+    assert!(warm_nodes < cold_nodes);
+}
+
+#[test]
+fn trial_and_return_keep_the_corresponding_exact_work() {
+    let q = corridor(4, Black, White);
+    let resume = Resume::default();
+    let (shallow, _) = measured(&resume, &q, 10_000, 1, "probe original first plays");
+    assert_eq!(shallow.unwrap_err(), Reason::Depth);
+
+    let played = GameRules::Go.try_play(&q.position, None, q.to_play, p(3, 3), PlayRules::default()).unwrap();
+    let trial = Problem { position: played, to_play: Black, history: Some(vec![q.position.stones.clone()]), ..q.clone() };
+    let (warm, trial_nodes) = measured(&resume, &trial, 10_000, 16, "trial subtree");
+    let (cold, cold_trial_nodes) = measured(&Resume::default(), &trial, 10_000, 16, "cold trial");
+    for proof in [warm.unwrap(), cold.unwrap()] {
+        assert!(proof.alive() && proof.replay(&trial));
+    }
+    assert!(trial_nodes < cold_trial_nodes);
+
+    let (undone, undo_nodes) = measured(&resume, &q, 10_000, 24, "return to original");
+    let (original, cold_root_nodes) = measured(&Resume::default(), &q, 10_000, 24, "cold original");
+    for proof in [undone.unwrap(), original.unwrap()] {
+        assert!(proof.alive() && proof.replay(&q) && !proof.replay(&trial));
+    }
+    assert!(undo_nodes < cold_root_nodes);
+}
+
+#[test]
+fn resume_refuses_changed_context_even_with_the_same_stones() {
+    let q = corridor(4, Black, White);
+    let resume = Resume::default();
+    assert_eq!(measured(&resume, &q, 10_000, 1, "prime exact root").0.unwrap_err(), Reason::Depth);
+    let (same, used) = measured(&resume, &q, 1, 1, "same exact root");
+    assert_eq!(same.unwrap_err(), Reason::Depth);
+    assert_eq!(used, 0);
+
+    let variants = [
+        Problem { targets: vec![p(2, 3)], ..q.clone() },
+        Problem { to: p(8, 4), ..q.clone() },
+        Problem { ko: Ko::Situational, ..q.clone() },
+        Problem { to_play: Black, ..q.clone() },
+        Problem { threats: [0, 1], ..q.clone() },
+        Problem { passes: 1, history: Some(vec![q.position.stones.clone()]), ..q.clone() },
+        Problem { history: Some(vec![vec![None; q.position.stones.len()]]), ..q },
+    ];
+    for changed in variants {
+        let (warm, warm_nodes) = measured(&resume, &changed, 1, 1, "mismatched input");
+        let (cold, cold_nodes) = measured(&Resume::default(), &changed, 1, 1, "fresh mismatched input");
+        assert_eq!(warm.unwrap_err(), cold.unwrap_err());
+        assert_eq!(warm_nodes, cold_nodes);
+    }
 }

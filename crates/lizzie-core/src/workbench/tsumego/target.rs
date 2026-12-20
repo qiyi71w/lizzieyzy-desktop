@@ -13,7 +13,7 @@ pub(super) struct Selection {
     // history for a picture, edited setup or subset cut from a study.
     source: Option<(Arc<GameRecord>, NodeId)>,
     fresh_setup: bool,
-    generation: u64,
+    pub(super) generation: u64,
     picking: Option<TsumegoPick>,
     changed: bool,
     color: Option<Stone>,

@@ -191,6 +191,9 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+.ts-proof [data-name="tsumego.proof.limit"] {
+  font-variant-numeric: tabular-nums;
+}
 .ts-proof-actions, .ts-proof-threats {
   display: flex;
   flex-wrap: wrap;

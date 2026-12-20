@@ -36,6 +36,7 @@ impl Range {
     }
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) enum Verdict {
     Open,
     Settled(Goal),
@@ -59,7 +60,25 @@ pub(super) struct Fight {
     pub problem: Problem,
 }
 
+impl State<'_> {
+    // Removing the leading trial edge must not change the identity carried into
+    // a possible restoration on the next move.
+    pub(super) fn matches_trial_root(&self, root: &State<'_>) -> bool {
+        self.position == root.position
+            && self.to_play == root.to_play
+            && self.passes == root.passes
+            && self.threats == root.threats
+            && self.anchors == root.anchors
+            && self.previous.is_some_and(|parent| parent.anchors == self.anchors)
+            && !self.restored
+    }
+}
+
 impl<'a> Local<'a> {
+    pub(super) fn problem(&self) -> &'a Problem {
+        self.problem
+    }
+
     pub(super) fn new(problem: &'a Problem) -> Result<Self, Reason> {
         let history = problem.history.as_deref().ok_or(Reason::History)?;
         let size = problem.position.size;

@@ -2,9 +2,24 @@
 use super::*;
 use crate::api::{TsumegoProofStatus as Status, TsumegoProofView, TsumegoTargetStatus};
 use crate::tsumego::solver::{self, Ko, Problem, Proof, Reason};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-const LIMIT: u32 = 10_000;
+// Document revision and cursor identify replies, not the problem: navigating a
+// trial changes both. The solver checks each position and its entire history.
+#[derive(PartialEq)]
+struct Scope {
+    session: u64,
+    problem: u64,
+    selection: u64,
+    rules: u64,
+    frame: TsumegoFrameSettings,
+}
+
+#[derive(Default)]
+struct Control {
+    cancelled: AtomicBool,
+    used: AtomicU32,
+}
 
 #[derive(Default)]
 pub(in crate::workbench) struct Verification {
@@ -12,19 +27,21 @@ pub(in crate::workbench) struct Verification {
     running: Option<u64>,
     current: Option<Request>,
     table: Arc<solver::ProofTable>,
+    checkpoint: Option<(Scope, Arc<solver::Resume>)>,
 }
 
 struct Request {
     version: String,
     view: TsumegoProofView,
-    cancelled: Arc<AtomicBool>,
+    control: Arc<Control>,
+    depth: u8,
     pending: Option<Problem>,
     proof: Option<Proof>,
 }
 
 impl Drop for Request {
     fn drop(&mut self) {
-        self.cancelled.store(true, Ordering::Relaxed);
+        self.control.cancelled.store(true, Ordering::Relaxed);
     }
 }
 
@@ -41,7 +58,10 @@ pub struct ProofJob {
     id: u64,
     problem: Problem,
     table: Arc<solver::ProofTable>,
-    cancelled: Arc<AtomicBool>,
+    resume: Arc<solver::Resume>,
+    limit: u32,
+    depth: u8,
+    control: Arc<Control>,
 }
 
 pub struct ProofReply {
@@ -54,31 +74,46 @@ impl ProofJob {
     pub fn failure(&self) -> ProofReply {
         ProofReply {
             id: self.id,
-            used: 0,
+            used: self.control.used.load(Ordering::Relaxed),
             outcome: None,
         }
     }
 
     pub fn run(self, mut progress: impl FnMut(u64, u32)) -> ProofReply {
-        let mut used = 0;
-        let outcome = self.table.solve(&self.problem, LIMIT, 16, |nodes| {
-            used = nodes;
-            if self.cancelled.load(Ordering::Relaxed) {
+        let outcome = self.table.resume(&self.resume, &self.problem, self.limit, self.depth, |nodes| {
+            if self.control.cancelled.load(Ordering::Relaxed) {
                 return false;
             }
+            self.control.used.store(nodes, Ordering::Relaxed);
             progress(self.id, nodes);
             true
         });
         ProofReply {
             id: self.id,
-            used,
+            used: self.control.used.load(Ordering::Relaxed),
             outcome: Some(outcome),
         }
     }
 }
 
 impl Workbench {
+    fn proof_scope(&self) -> Option<Scope> {
+        let s = self.tsumego_session.as_ref()?;
+        (s.mode == TsumegoMode::Frame && !self.rules_overridden()).then_some(Scope {
+            session: s.id,
+            problem: s.problem.revision,
+            selection: s.target.generation,
+            rules: self.rules_revision,
+            frame: s.frame,
+        })
+    }
+
     pub(in crate::workbench) fn reconcile_proof(&mut self) {
+        if let Some((scope, _)) = &self.proof.checkpoint {
+            if self.proof_scope().as_ref() != Some(scope) {
+                self.proof.checkpoint = None;
+            }
+        }
         if let Some(request) = &self.proof.current {
             if !self
                 .tsumego_session
@@ -108,7 +143,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn start_proof(&mut self, version: &str, task: &str) -> Result<CommandResult, ApiError> {
+    pub(super) fn start_proof(&mut self, version: &str, task: &str, limit: u32) -> Result<CommandResult, ApiError> {
         self.reconcile_proof();
         let Some(view) = self.current_target(version) else {
             return Ok(CommandResult::Unchanged);
@@ -121,6 +156,12 @@ impl Workbench {
         {
             return Ok(CommandResult::Unchanged);
         }
+        let depth = match limit {
+            10_000 => 16,
+            100_000 => 24,
+            1_000_000 => 32,
+            _ => return Err(ApiError::new(ErrorKind::InvalidArgument, "unsupported proof node limit")),
+        };
         let ko = self.proof_ko();
         let pending = ko.and_then(|ko| self.proof_problem(&view, ko));
         let status = if ko.is_none() {
@@ -137,14 +178,15 @@ impl Workbench {
                 branch: None,
                 task: self.proof.serial.to_string(),
                 used: 0,
-                limit: LIMIT,
+                limit,
                 status,
                 first: None,
                 snapback: false,
                 threat_first: false,
             },
             pending,
-            cancelled: Arc::default(),
+            control: Arc::default(),
+            depth,
             proof: None,
         });
         Ok(CommandResult::Done)
@@ -158,7 +200,8 @@ impl Workbench {
         if r.version != version || r.view.task != task || r.view.status != Status::Running {
             return Ok(CommandResult::Unchanged);
         }
-        r.cancelled.store(true, Ordering::Relaxed);
+        r.control.cancelled.store(true, Ordering::Relaxed);
+        r.view.used = r.view.used.max(r.control.used.load(Ordering::Relaxed));
         r.pending = None;
         r.view.status = Status::Stopped;
         Ok(CommandResult::Done)
@@ -169,6 +212,7 @@ impl Workbench {
         if self.proof.running.is_some() {
             return None;
         }
+        let scope = self.proof_scope()?;
         let r = self.proof.current.as_mut()?;
         let problem = r.pending.take()?;
         let id = self.proof.serial;
@@ -177,7 +221,10 @@ impl Workbench {
             id,
             problem,
             table: Arc::clone(&self.proof.table),
-            cancelled: r.cancelled.clone(),
+            resume: Arc::clone(&self.proof.checkpoint.get_or_insert_with(|| (scope, Arc::default())).1),
+            control: r.control.clone(),
+            limit: r.view.limit,
+            depth: r.depth,
         })
     }
 
@@ -194,7 +241,7 @@ impl Workbench {
             return false;
         }
         let Some(r) = self.active_proof(id) else { return false };
-        if used <= r.view.used || used > LIMIT {
+        if used <= r.view.used || used > r.view.limit {
             return false;
         }
         r.view.used = used;

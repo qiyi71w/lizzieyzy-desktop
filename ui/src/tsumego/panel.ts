@@ -36,6 +36,9 @@ const PROOF_STATUS: Record<TsumegoProofStatus, string> = {
   Failed: "tsumegoProofFailed",
 };
 
+const PROOF_LIMITS = [10_000, 100_000, 1_000_000] as const;
+type ProofLimit = typeof PROOF_LIMITS[number];
+
 const ui = {
   /** 围墙预览: the frame drawn over 原题面 in 编题态. */
   preview: true,
@@ -334,14 +337,34 @@ function targetBlock() {
   const threatSettings = document.createElement("div");
   threatSettings.className = "ts-proof-threats";
   threatSettings.id = "tsumegoProofThreatSettings";
-  let threatsOpen = false;
+  let advancedOpen = false;
   let threatsPending = false;
-  const toggleThreats = segment("tsumego.proof.threatSettings", product("tsumegoProofThreatSettings"), () => {
-    threatsOpen = !threatsOpen;
+  const toggleAdvanced = segment("tsumego.proof.threatSettings", product("tsumegoProofAdvanced"), () => {
+    advancedOpen = !advancedOpen;
     repaint();
   });
-  toggleThreats.append(icon("chevron-down"));
-  toggleThreats.setAttribute("aria-controls", threatSettings.id);
+  toggleAdvanced.append(icon("chevron-down"));
+
+  let limitOverride: ProofLimit | null = null;
+  let nextLimit: number = PROOF_LIMITS[0];
+  function currentProof(button: HTMLButtonElement): TsumegoTargetView | null {
+    const target = current(button);
+    const latest = state.view?.tsumego?.target;
+    return target && !proofEl.hidden && target.proof?.task === latest?.proof?.task
+      && target.proof?.status === latest?.proof?.status ? target : null;
+  }
+  const limitButtons = PROOF_LIMITS.map((limit) => {
+    const button = segment(`tsumego.proof.limit.${limit}`, product("tsumegoProofLimitValue", limit), () => {
+      if (!advancedOpen || !currentProof(button)) return;
+      limitOverride = limit;
+      repaint();
+    });
+    return button;
+  });
+  const limitLabel = product("tsumegoProofNextLimit");
+  const limitOptions = capsule("tsumego.proof.limit", limitLabel, caption(limitLabel), ...limitButtons);
+  limitOptions.id = "tsumegoProofLimitOptions";
+  toggleAdvanced.setAttribute("aria-controls", `${limitOptions.id} ${threatSettings.id}`);
 
   const range = document.createElement("span");
   range.className = "ts-note warning";
@@ -366,8 +389,8 @@ function targetBlock() {
       else input.removeAttribute("aria-invalid");
     };
     const apply = async () => {
-      const target = current(toggleThreats);
-      if (!target || proofEl.hidden || !threatsOpen || threatsPending) return;
+      const target = current(toggleAdvanced);
+      if (!target || proofEl.hidden || !advancedOpen || threatsPending) return;
       const raw = input.value.trim();
       const valid = /^[0-9]$/.test(raw);
       marker(!valid);
@@ -455,29 +478,38 @@ function targetBlock() {
   }
 
   let proofOp: "StartProof" | "StopProof" | "TryProof" = "StartProof";
+  let proofPending = false;
   const proofAction = segment("tsumego.proof.action", "", async () => {
-    const target = current(proofAction);
-    const latest = state.view?.tsumego?.target;
-    if (!target || target.proof?.task !== latest?.proof?.task || target.proof?.status !== latest?.proof?.status) return;
+    const target = currentProof(proofAction);
+    if (!target || proofPending) return;
     const op = proofOp;
     // Tool buttons keep field focus, so a click may arrive before change.
     // Consume that click as confirmation, never as a trial of the old proof.
-    if (op !== "StopProof" && threatsOpen && (threatsPending
+    if (op !== "StopProof" && advancedOpen && (threatsPending
       || blackThreats.commitDraft(target.black_threats) || whiteThreats.commitDraft(target.white_threats))) return;
     const branch = target.proof?.branch;
     const fromEditing = (op === "TryProof" || branch?.trial) && state.view?.tsumego?.phase === "Editing";
     const identity = { version: target.version, task: target.proof?.task ?? "" };
     if (branch && !branch.trial) return;
-    const result = send(branch ? { op: "TryBranch", ...identity, path: branch.path } : { op, ...identity });
-    if (fromEditing && (await result)?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);
+    const command: TsumegoCommand = branch ? { op: "TryBranch", ...identity, path: branch.path }
+      : op === "StartProof" ? { op, ...identity, limit: nextLimit } : { op, ...identity };
+    proofPending = true;
+    repaint();
+    try {
+      const result = await send(command);
+      if (fromEditing && result?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);
+    } finally {
+      proofPending = false;
+      repaint();
+    }
   });
   proofAction.dataset.name = "tsumego.proof.action";
   proofAction.setAttribute("aria-describedby", `${conditions.id} ${threatCounts.id}`);
   const proofActions = document.createElement("div");
   proofActions.className = "ts-proof-actions";
-  proofActions.append(capsule("tsumego.proof.controls", "", proofAction), capsule("tsumego.proof.settingsToggle", "", toggleThreats));
+  proofActions.append(capsule("tsumego.proof.controls", "", proofAction), capsule("tsumego.proof.settingsToggle", "", toggleAdvanced));
   proofActions.append(reviewControls);
-  proofEl.append(proofReadout, threatFirst, snapback, proofActions, preview, threatCounts, conditions, threatHint, threatSettings);
+  proofEl.append(proofReadout, threatFirst, snapback, proofActions, preview, threatCounts, conditions, limitOptions, threatHint, threatSettings);
   el.append(proofEl);
 
   let coordinates: { key: string; cols: string[]; rows: string[] } | undefined;
@@ -485,7 +517,9 @@ function targetBlock() {
     el,
     show(s: TsumegoSessionView): void {
       const previousVersion = shown?.version;
+      const previousTask = shown?.proof?.task;
       const target = shown = s.target;
+      if (previousVersion !== target?.version || previousTask !== target?.proof?.task) limitOverride = null;
       el.hidden = !target;
       if (!target) return;
 
@@ -532,27 +566,40 @@ function targetBlock() {
 
       proofEl.hidden = !selected;
       if (!selected) return;
+      const exhausted = proof?.status === "Nodes" || proof?.status === "Depth";
+      const lastLimit = proof?.limit ?? PROOF_LIMITS[0];
+      const suggestedLimit = exhausted ? PROOF_LIMITS.find((limit) => limit > lastLimit) ?? lastLimit : lastLimit;
+      nextLimit = limitOverride ?? suggestedLimit;
       setText(proofStatus, proof ? product(PROOF_STATUS[proof.status]) : "");
-      setText(progress, proof ? product("tsumegoProofProgress", proof.used, proof.limit) : "");
+      setText(progress, proof ? product("tsumegoProofProgress", proof.used, proof.limit) : product("tsumegoProofLimit", nextLimit));
       threatFirst.hidden = !proof?.threat_first;
       setText(threatFirst, proof?.threat_first ? product("tsumegoProofThreatFirst") : "");
       snapback.hidden = !proof?.snapback;
       setText(snapback, proof?.snapback ? product("tsumegoProofSnapback") : "");
       setText(threatCounts, product("tsumegoProofThreatCounts", black, white));
-      toggleThreats.setAttribute("aria-expanded", String(threatsOpen));
-      toggleThreats.classList.toggle("on", threatsOpen);
-      threatSettings.hidden = !threatsOpen;
-      threatHint.hidden = !threatsOpen && black === 0 && white === 0;
-      const resetFields = !threatsOpen || previousVersion !== target.version;
+      toggleAdvanced.setAttribute("aria-expanded", String(advancedOpen));
+      toggleAdvanced.classList.toggle("on", advancedOpen);
+      limitOptions.hidden = !advancedOpen;
+      threatSettings.hidden = !advancedOpen;
+      threatHint.hidden = !advancedOpen && black === 0 && white === 0;
+      const resetFields = !advancedOpen || previousVersion !== target.version;
       blackThreats.show(black, resetFields);
       whiteThreats.show(white, resetFields);
       range.hidden = !blackThreats.invalid() && !whiteThreats.invalid();
       proofOp = running ? "StopProof" : firstCoordinate ? "TryProof" : "StartProof";
       setText(proofAction, branch ? product("tsumegoProofTrial", firstCoordinate)
         : running ? product("tsumegoProofStop") : firstCoordinate ? product("tsumegoProofTry", firstCoordinate)
+        : exhausted && nextLimit > lastLimit ? product("tsumegoProofDeepen", nextLimit)
+        : exhausted || proof?.status === "Stopped" ? product("tsumegoProofContinue", nextLimit)
         : product(proof ? "tsumegoProofRestart" : "tsumegoProofStart"));
       proofAction.classList.toggle("ts-proof-primary", !running);
-      greyed(proofAction, threatsPending || !running && picking !== null);
+      const actionUnavailable = proofPending || threatsPending || !running && picking !== null;
+      greyed(proofAction, actionUnavailable);
+      const canChooseLimit = !actionUnavailable && proofOp === "StartProof" && !branch;
+      limitButtons.forEach((button, i) => {
+        setOn(button, PROOF_LIMITS[i] === nextLimit);
+        greyed(button, !canChooseLimit);
+      });
     },
   };
 }

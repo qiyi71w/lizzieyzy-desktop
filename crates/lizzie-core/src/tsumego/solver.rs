@@ -9,15 +9,17 @@ mod local;
 mod search;
 mod branch;
 mod relevance;
+mod resume;
 
 pub use relevance::ProofTable;
+pub use resume::Resume;
 
 use std::sync::Arc;
 
 use crate::record::{Point, Position, Stone};
 
 use local::{Local, State, Verdict};
-use search::Search;
+use search::{Node, Search};
 
 pub(crate) use local::restoration;
 
@@ -178,8 +180,8 @@ impl Proof {
 
 /// Search both objectives at progressively greater depths under one shared budget.
 /// Reports the number of charged nodes, including the final count; a false callback cancels.
-/// The node budget charges roots and generated move candidates, bounding the retained frontier
-/// as well as the search work. A placement, a pass or a paired outside exchange each costs one depth level.
+/// Charges evaluated positions and generated move candidates. A placement, a pass
+/// or a paired outside exchange each costs one depth level.
 pub fn solve(problem: &Problem, nodes: u32, depth: u8, progress: impl FnMut(u32) -> bool) -> Result<Proof, Reason> {
     search(problem, nodes, depth, progress, true)
 }
@@ -194,11 +196,25 @@ fn search(problem: &Problem, nodes: u32, depth: u8, mut progress: impl FnMut(u32
         return Err(Reason::Stopped);
     }
     let local = Local::new(problem)?;
-    let mut search = Search::new(nodes, &mut progress, relevance && problem.fresh());
+    let mut work = resume::Work::default();
+    search_work(&local, nodes, depth, &mut progress, relevance, &mut work.root, &mut work.obligations)
+}
+
+fn search_work(
+    local: &Local<'_>,
+    nodes: u32,
+    depth: u8,
+    progress: &mut impl FnMut(u32) -> bool,
+    relevance: bool,
+    node: &mut Node,
+    obligations: &mut [Node; 4],
+) -> Result<Proof, Reason> {
+    let problem = local.problem();
+    let mut search = Search::new(nodes, progress, relevance && problem.fresh());
     let root = local.root();
-    let (goal, tree) = search.run(&local, &root, depth)?;
+    let (goal, tree) = search.run(local, &root, depth, node, obligations)?;
     let mut snapback = false;
-    if !verify(&local, &root, goal, &tree, &mut snapback, &mut || search.poll())? {
+    if !verify(local, &root, goal, &tree, &mut snapback, &mut || search.poll())? {
         return Err(Reason::Unsettled);
     }
     Ok(Proof(Arc::new(Certificate {

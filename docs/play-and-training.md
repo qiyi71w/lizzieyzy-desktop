@@ -733,7 +733,7 @@ available again.
     (the default), positional and situational superko without suicide. A fresh setup starts
     a new history. Record history and trial passes count. Unsupported rules and unresolved fights can leave
     the answer open. Stopping or reaching the search limit never means the group is dead.
-  - Open **Ko threat settings** (劫材设置) to compare budgets of 0–9 per side. A change
+  - Open **Advanced** (高级) to compare ko threat budgets of 0–9 per side. A change
     clears the previous result. Run verification again on the same target. Each virtual
     threat buys one forced outside answer, lifting the immediate ko ban. These exchanges
     have no board coordinates. Neither the frame stones nor real threats are counted.
@@ -746,9 +746,16 @@ available again.
     the survival proof after capture. Only the first placement in a preview can be tried
     on the current board, and only for the player to move. A pass or a virtual exchange
     has no trial point. The coordinate on an exchange identifies the lifted ko ban.
-  - The panel shows nodes used out of 10,000. Stop the search there, or try a proved first
-    move when the side to play has one. From editing this starts a variation on the original
-    board without adding a wall. Return to editing for frame settings. From a framed position
+  - The panel counts nodes for the current run. The default limit is 10,000. Choose
+    10,000, 100,000 or 1,000,000 in **Advanced**. At the node or depth limit, start
+    a deeper search, or continue at the highest setting. After you stop, verification
+    waits for you to continue. Each run gets its own budget.
+  - Try a move or step back on the board and verify again. The solver can reuse work
+    for that position and move history. Changing the problem, target, turn, rules or
+    ko threat budgets discards unfinished work. Leaving the session also clears it.
+  - Try a proved first move when the side to play has one. From editing this starts a
+    variation on the original board without adding a wall. Return to editing for frame
+    settings. From a framed position
     the move must also work on that board. Returning to the original record drops the trial.
   - In **Edit**, left click places Black, right click places White, clicking a stone of the same
     colour removes it and clicking the other colour replaces it. **Frame preview** draws the wall,

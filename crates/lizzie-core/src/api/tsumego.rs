@@ -120,7 +120,7 @@ pub struct TsumegoTargetView {
 #[serde(tag = "op")]
 pub enum TsumegoCommand {
     SetProofThreats { version: String, black: u8, white: u8 },
-    StartProof { version: String, task: String },
+    StartProof { version: String, task: String, limit: u32 },
     StopProof { version: String, task: String },
     TryProof { version: String, task: String },
     BrowseProof { version: String, task: String, path: Option<Vec<u16>> },

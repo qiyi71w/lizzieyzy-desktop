@@ -3579,9 +3579,69 @@ fn proof_requires_boolean_suicide_rule() {
 fn start_proof(h: &mut Harness) -> TsumegoTargetView {
     let v = target(h);
     let task = v.proof.map(|p| p.task).unwrap_or_default();
-    let op = TsumegoCommand::StartProof { version: v.version, task };
+    let op = TsumegoCommand::StartProof { version: v.version, task, limit: 10_000 };
     assert_eq!(h.wb.tsumego(op).unwrap(), CommandResult::Done);
     target(h)
+}
+
+#[test]
+fn stopping_freezes_actual_usage_and_only_a_new_request_can_resume() {
+    use TsumegoProofStatus::*;
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    let version = target(&mut h).version;
+    let start = |task, limit| TsumegoCommand::StartProof { version: version.clone(), task, limit };
+    assert!(h.wb.tsumego(start(String::new(), 1_000_001)).is_err());
+    assert!(h.wb.take_proof_job().is_none());
+    h.wb.tsumego(start(String::new(), 100_000)).unwrap();
+    let job = h.wb.take_proof_job().unwrap();
+    let mut stopped = None;
+    let late = job.run(|id, nodes| {
+        if nodes == 0 { return; }
+        assert!(stopped.is_none());
+        h.wb.tsumego(TsumegoCommand::StopProof { version: version.clone(), task: id.to_string() }).unwrap();
+        assert!(!h.wb.proof_progress(id, nodes + 1));
+        stopped = Some(nodes);
+    });
+    h.wb.finish_proof(late);
+    assert!(h.wb.take_proof_job().is_none());
+    let proof = target(&mut h).proof.unwrap();
+    assert_eq!((proof.status, proof.used, proof.limit), (Stopped, stopped.unwrap(), 100_000));
+    let resume = start(proof.task, 1_000_000);
+    h.wb.tsumego(resume.clone()).unwrap();
+    let job = h.wb.take_proof_job().unwrap();
+    let reply = job.run(|_, n| assert!(n <= 1_000_000));
+    h.wb.finish_proof(reply);
+    let proof = target(&mut h).proof.unwrap();
+    assert_eq!((proof.status, proof.limit), (Dead, 1_000_000));
+    assert_eq!(h.wb.tsumego(resume).unwrap(), CommandResult::Unchanged);
+}
+
+#[test]
+fn trial_and_back_isolate_running_proofs_in_both_directions() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[13:9]AB[aa][ab][ca]AW[ea]PL[B])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    let root = start_proof(&mut h);
+    let job = h.wb.take_proof_job().unwrap();
+    play(&mut h, 1, 0);
+    let trial = start_proof(&mut h);
+    assert_eq!(trial.to_play, Stone::White);
+    assert!(h.wb.take_proof_job().is_none());
+    h.wb.finish_proof(job.run(|_, _| panic!("cancelled root published progress")));
+    assert_eq!(target(&mut h).proof, trial.proof);
+    let job = h.wb.take_proof_job().unwrap();
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    let back = start_proof(&mut h);
+    assert_eq!(back.stones, root.stones);
+    assert_eq!(back.to_play, root.to_play);
+    h.wb.finish_proof(job.run(|_, _| panic!("cancelled trial published progress")));
+    assert_eq!(target(&mut h).proof, back.proof);
+    assert!(h.wb.take_proof_job().is_some());
 }
 
 #[test]

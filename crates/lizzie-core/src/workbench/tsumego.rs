@@ -650,7 +650,7 @@ impl Workbench {
             return Ok(CommandResult::Unchanged);
         }
         match op {
-            TsumegoCommand::StartProof { version, task } => self.start_proof(&version, &task),
+            TsumegoCommand::StartProof { version, task, limit } => self.start_proof(&version, &task, limit),
             TsumegoCommand::SetProofThreats { version, black, white } => self.set_proof_threats(&version, black, white),
             TsumegoCommand::StopProof { version, task } => self.stop_proof(&version, &task),
             TsumegoCommand::TryProof { version, task } => self.try_proof(&version, &task, None),
