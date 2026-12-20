@@ -785,10 +785,15 @@ available again.
     half-integer within ±150, negated when White attacks, and is sent to the engine. The frame
     options are remembered, `allowBoxOnly` included (default `false`; older settings files without
     it load with `false`).
+  - Select a target and choose **Ask KataGo** (参考 KataGo) to use the running foreground
+    KataGo. The panel shows the source and up to three local suggestions. Choose a coordinate
+    to try that suggestion, even if the local proof recommends another move. A proven first
+    move takes precedence for the default best move. You can verify offline while the engine
+    is unavailable or has yet to return any moves.
   - In a framed problem, the board, candidate list, previews and best-move command use only
     legal moves inside the problem. The panel lists outside ko threats separately for each engine.
-    If the engine suggests no legal move inside, the panel says so and the best-move command
-    plays nothing. This applies with or without the search restriction. A recorded continuation
+    If the engine suggests no legal move inside, the panel says so. Without a proven move
+    the best-move command then plays nothing, even with unrestricted search. A recorded continuation
     cannot override the engine preview. A frozen sub-board preview clears when its move is
     no longer suggested. In local study, moves in added areas remain candidates.
   - **Back to game record** restores the set-aside record with its cursor, komi and engine results.

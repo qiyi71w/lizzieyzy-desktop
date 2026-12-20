@@ -139,6 +139,10 @@
   justify-items: start;
   gap: 6px;
 }
+.ts-target [data-name="tsumego.reference"] {
+  align-items: center;
+  overflow-wrap: anywhere;
+}
 .ts-target-readout {
   display: flex;
   flex-wrap: wrap;

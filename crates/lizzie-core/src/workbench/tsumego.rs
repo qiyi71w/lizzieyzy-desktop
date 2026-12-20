@@ -30,6 +30,7 @@ use crate::settings::{CaptureSettingOutOfRange, CaptureSettings, TsumegoFrameSet
 use crate::tsumego::capture::CapturedProblem;
 use crate::tsumego::{build_frame, max_wall_distance, Frame, FrameOptions, FrameOutcome, MIN_WALL_DISTANCE};
 
+mod reference;
 mod study;
 mod target;
 mod verification;
@@ -236,6 +237,7 @@ impl AppliedFrame {
 pub(super) struct TsumegoSession {
     target: target::Selection,
     proof_threats: [u8; 2],
+    reference: Option<reference::Reference>,
     id: u64,
     origin: OriginSnapshot,
     mode: TsumegoMode,
@@ -373,6 +375,17 @@ fn capture_range_error(bad: CaptureSettingOutOfRange) -> ApiError {
     ApiError::new(ErrorKind::InvalidArgument, format!("{} must be {} to {}", bad.setting, bad.min, bad.max))
 }
 
+fn rank_local_move(candidate: &mut crate::api::CandidateView, point: Point, rank: &mut u32) {
+    // A variation belongs to its first move. Never promote a later ply.
+    if candidate.pv.first().is_some_and(|first| *first != Some(point)) {
+        candidate.pv.clear();
+        candidate.pv_visits.clear();
+        candidate.pv_captures.clear();
+    }
+    candidate.order = *rank;
+    *rank += 1;
+}
+
 impl Workbench {
     // ------------------------------------------------------------------ session queries
 
@@ -426,7 +439,11 @@ impl Workbench {
     /// Filter only the display copy. The engine can search both the interior and the
     /// artificial threats, even when the box restriction is enabled.
     pub(super) fn project_frame_moves(&self, node: NodeId, shown: &mut crate::api::NodeAnalysisView) {
-        let Some(frame) = self.tsumego_session.as_ref().and_then(|s| s.applied.as_ref()) else {
+        let Some(s) = self.tsumego_session.as_ref().filter(|s| s.mode == TsumegoMode::Frame) else {
+            return;
+        };
+        let Some(frame) = s.applied.as_ref() else {
+            self.project_original_moves(s, node, shown);
             return;
         };
         let record = &self.doc.record;
@@ -447,13 +464,7 @@ impl Workbench {
                 shown.ko_threats.push(crate::engine::gtp::vertex(record.size, point));
                 return false;
             }
-            // A variation belongs to its first move. Never promote a later ply.
-            if candidate.pv.first().is_some_and(|first| *first != Some(point)) {
-                candidate.pv.clear();
-                candidate.pv_captures.clear();
-            }
-            candidate.order = rank;
-            rank += 1;
+            rank_local_move(candidate, point, &mut rank);
             true
         });
     }
@@ -463,6 +474,7 @@ impl Workbench {
         let max_wall = max_wall_distance(session.problem.size);
         Some(TsumegoSessionView {
             target: self.target_view(session),
+            reference_error: session.mode == TsumegoMode::Frame && self.tsumego_reference_error(),
             mode: session.mode,
             phase: session.phase,
             board_size: session.problem.size,
@@ -560,6 +572,8 @@ impl Workbench {
         // In 编题态, block board edits/navigation/analysis toggles outside `Command::Tsumego`.
         if session.phase == TsumegoPhase::Editing {
             match command {
+                // Best move is a checked trial, never an edit of the original setup.
+                Command::Edit { op: EditCommand::PlayBestMove } => {}
                 Command::Edit { .. }
                 | Command::Navigate { .. }
                 | Command::GotoNode { .. }
@@ -649,13 +663,15 @@ impl Workbench {
         if frame_only && self.tsumego_studying() {
             return Ok(CommandResult::Unchanged);
         }
-        match op {
+        let result = match op {
             TsumegoCommand::StartProof { version, task, limit } => self.start_proof(&version, &task, limit),
             TsumegoCommand::SetProofThreats { version, black, white } => self.set_proof_threats(&version, black, white),
             TsumegoCommand::StopProof { version, task } => self.stop_proof(&version, &task),
             TsumegoCommand::TryProof { version, task } => self.try_proof(&version, &task, None),
             TsumegoCommand::BrowseProof { version, task, path } => self.browse_proof(&version, &task, path),
             TsumegoCommand::TryBranch { version, task, path } => self.try_proof(&version, &task, Some(path)),
+            TsumegoCommand::RequestReference { version } => self.request_tsumego_reference(&version),
+            TsumegoCommand::TryReference { version, engine, point } => self.try_tsumego_reference(&version, &engine, point),
             TsumegoCommand::PickTarget { picking, version } => self.pick_target(&version, picking),
             TsumegoCommand::SelectTarget { point, version } => self.select_target(&version, point),
             TsumegoCommand::ClearTarget { version } => self.clear_target(&version),
@@ -697,7 +713,11 @@ impl Workbench {
             TsumegoCommand::CancelBalanceKomi => self.tsumego_cancel_balance(),
             TsumegoCommand::SetStudyKomi { komi } => self.tsumego_set_study_komi(komi),
             TsumegoCommand::ResetStudyKomi => self.tsumego_reset_study_komi(),
+        };
+        if self.clear_stale_tsumego_reference() {
+            self.sync_engine();
         }
+        result
     }
 
     fn tsumego_switch_mode(
@@ -876,6 +896,7 @@ impl Workbench {
             id: self.doc.id,
             target: target::Selection::from_record(&origin.doc.record, origin.cursor),
             proof_threats: [0; 2],
+            reference: None,
             origin,
             mode: TsumegoMode::Frame,
             phase: TsumegoPhase::Editing,
@@ -1022,6 +1043,7 @@ impl Workbench {
                 id: self.doc.id,
                 target: target::Selection::setup(),
                 proof_threats: [0; 2],
+                reference: None,
                 origin,
                 mode: TsumegoMode::Frame,
                 phase: TsumegoPhase::Editing,

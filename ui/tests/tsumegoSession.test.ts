@@ -9,7 +9,7 @@ import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
 import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frameKomi, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, studyKomiBadge } from "../src/tsumego/model.ts";
-import { frozenFrameMoves } from "../src/tsumego/model.ts";
+import { frozenFrameMoves, proofFirst } from "../src/tsumego/model.ts";
 import type { NodeAnalysisView } from "../src/contract/generated.ts";
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
@@ -280,10 +280,29 @@ test("a shrinking frame list keeps the surviving variation and clears even a cla
   const empty = frozenFrameMoves(held, { ...update, candidates: [], ko_threats: ["D1"] })!;
   assert.equal(empty.candidates[0], undefined);
   assert.deepEqual(frozenFrameMoves(empty, update)?.candidates[0].pv, update.candidates[0].pv);
+  // The same point with no current PV must not revive the frozen continuation.
+  const noVariation = { ...update, candidates: [{ ...update.candidates[0], pv: [] }] };
+  assert.deepEqual(frozenFrameMoves(held, noVariation)?.candidates[0].pv, []);
+});
+
+test("an unframed proof exposes its own first point, but not during a retarget or after the position changes", () => {
+  const first = { x: 1, y: 0 };
+  const target: NonNullable<TsumegoSessionView["target"]> = {
+    version: "first-position", status: "Ready", picking: null, color: "White",
+    from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, to_play: "Black",
+    anchors: [{ x: 0, y: 0 }], stones: [{ x: 0, y: 0 }], liberties: [first, { x: 0, y: 1 }],
+    black_threats: 0, white_threats: 0,
+    proof: { first, branch: null, task: "1", used: 10, limit: 100, status: "Dead", snapback: false, threat_first: false },
+  };
+  assert.deepEqual(proofFirst(session({ target })), first);
+  assert.equal(proofFirst(session({ target: { ...target, picking: "Replace" } })), null);
+  assert.equal(proofFirst(session({ target: { ...target, version: "next-position", proof: null } })), null);
+  assert.equal(proofFirst(session({ mode: "LocalStudy", target })), null);
 });
 
 const PRODUCT_KEYS = [
   "tsumegoMainEngine", "tsumegoSubEngine", "tsumegoNoLocal", "tsumegoOutsideKo",
+  "tsumegoProofSource",
   "tsumegoBar", "tsumegoPin", "tsumegoHide", "tsumegoDock", "tsumegoDetach", "tsumegoPhaseEdit", "tsumegoPhaseAnalyze", "tsumegoStartAnalysisTip", "tsumegoAutoBlack", "tsumegoAutoWhite",
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip", "tsumegoParameters",
   "tsumegoTargetLabel", "tsumegoTargetNone", "tsumegoTargetSummary", "tsumegoTargetBlack", "tsumegoTargetWhite",

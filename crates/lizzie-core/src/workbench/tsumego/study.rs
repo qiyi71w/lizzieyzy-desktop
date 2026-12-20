@@ -332,6 +332,7 @@ impl Workbench {
         self.tsumego_session = Some(TsumegoSession {
             target: Default::default(),
             proof_threats: [0; 2],
+            reference: None,
             id: self.doc.id,
             origin,
             mode: TsumegoMode::LocalStudy,

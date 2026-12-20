@@ -125,6 +125,10 @@ pub enum TsumegoCommand {
     TryProof { version: String, task: String },
     BrowseProof { version: String, task: String, path: Option<Vec<u16>> },
     TryBranch { version: String, task: String, path: Vec<u16> },
+    /// Requests AI reference from the running foreground KataGo for this target position.
+    RequestReference { version: String },
+    /// Tries a local candidate currently shown for this version and `NodeAnalysisView.engine`.
+    TryReference { version: String, engine: String, point: Point },
     PickTarget { picking: Option<TsumegoPick>, version: String },
     SelectTarget { point: Point, version: String },
     ClearTarget { version: String },
@@ -281,6 +285,8 @@ pub struct TsumegoAppliedFrameView {
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct TsumegoSessionView {
     pub target: Option<TsumegoTargetView>,
+    /// The foreground engine failed or could not analyse the current reference position.
+    pub reference_error: bool,
     pub mode: TsumegoMode,
     pub phase: TsumegoPhase,
     pub board_size: BoardSize,

@@ -3,16 +3,24 @@
 import type { NodeAnalysisView, Point, Stone, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView } from "../contract/generated.ts";
 import { frameFailureMessage, type ProductMessage } from "./validation.ts";
 
+/** A proved first point from the current Frame projection, independent of the engine. */
+export function proofFirst(session: TsumegoSessionView | null): Point | null {
+  const target = session?.mode === "Frame" ? session.target : null;
+  return target?.status === "Ready" && !target.picking ? target.proof?.first ?? null : null;
+}
+
 /** Keep the frozen PV for each surviving move, not the entire stale analysis. */
 export function frozenFrameMoves(frozen: NodeAnalysisView | null, current: NodeAnalysisView | null): NodeAnalysisView | null {
-  if (!current?.candidates.length || !frozen?.candidates.length || frozen === current) return current;
+  if (!current?.candidates.length || !frozen?.candidates.length || frozen === current ||
+    current.engine !== frozen.engine || current.to_play !== frozen.to_play) return current;
   const previous = frozen.candidates;
   const live = current.candidates;
   if (previous.length === live.length && previous.every((c, i) =>
-    c.point?.x === live[i].point?.x && c.point?.y === live[i].point?.y)) return frozen;
+    c.point?.x === live[i].point?.x && c.point?.y === live[i].point?.y && c.order === live[i].order &&
+    !!c.pv.length === !!live[i].pv.length)) return frozen;
   const candidates = live.map((move) => {
     const held = previous.find((c) => c.point?.x === move.point?.x && c.point?.y === move.point?.y);
-    return held ? { ...held, order: move.order } : move;
+    return held?.pv.length && move.pv.length ? { ...held, order: move.order } : move;
   });
   return { ...current, candidates };
 }

@@ -512,6 +512,54 @@ function targetBlock() {
   proofEl.append(proofReadout, threatFirst, snapback, proofActions, preview, threatCounts, conditions, limitOptions, threatHint, threatSettings);
   el.append(proofEl);
 
+  const reference = document.createElement("div");
+  reference.className = "ts-proof-actions";
+  reference.dataset.name = "tsumego.reference";
+  const source = document.createElement("span");
+  source.className = "ts-note";
+  const ask = segment("tsumego.ask", product("tsumegoAsk"), () => {
+    const target = current(ask);
+    if (target) void send({ op: "RequestReference", version: target.version });
+  });
+  const suggestions = document.createElement("div");
+  suggestions.className = "ts-proof-actions";
+  reference.append(capsule("tsumego.request", "", ask), source, suggestions);
+  el.append(reference);
+
+  // A rank can change while a tool-window click is in flight. Keep the control
+  // identity bound to a process and intersection, independent of visits and order.
+  let lastChoices = "";
+  function showReference(target: TsumegoTargetView, coord: (p: Point) => string): void {
+    const view = state.view!;
+    const engine = view.engine;
+    const fg = engine.foreground;
+    const failed = engine.down || engine.unrestored || view.tsumego?.reference_error;
+    const available = !failed && fg?.katago && fg.ready && fg.can_analyse && !engine.mismatch;
+    const analysis = available && view.analysis?.engine === fg.name && view.analysis.node === view.position.node && view.analysis.to_play === target.to_play
+      ? view.analysis : null;
+    const blocked = !!target.picking || threatsPending || proofPending;
+    greyed(ask, !available || blocked);
+    setText(source, failed ? product("tsumegoError") : !available ? product("tsumegoOffline")
+      : !analysis ? product("tsumegoWaiting") : product("tsumegoSource", fg.name));
+    const moves = analysis?.candidates.slice(0, 3).flatMap(c => c.point ? [c.point] : []) ?? [];
+    const key = JSON.stringify([target.version, fg?.instance, analysis?.engine, moves, moves.map(coord), blocked]);
+    if (key === lastChoices) return;
+    lastChoices = key;
+    suggestions.replaceChildren();
+    if (!analysis || !fg) return;
+    for (const point of moves) {
+      const id = `tsumego.try.${fg.instance}.${point.x}.${point.y}`;
+      const button = segment(id, product("tsumegoTry", coord(point)), async () => {
+        if (!current(button) || !suggestions.contains(button)) return;
+        const editing = state.view?.tsumego?.phase === "Editing";
+        const result = await send({ op: "TryReference", version: target.version, engine: analysis.engine, point });
+        if (editing && result?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);
+      });
+      greyed(button, blocked);
+      suggestions.append(capsule(`${id}.choice`, "", button));
+    }
+  }
+
   let coordinates: { key: string; cols: string[]; rows: string[] } | undefined;
   return {
     el,
@@ -526,6 +574,7 @@ function targetBlock() {
       const { picking, color, anchors, status: condition, to_play: toPlay, proof, black_threats: black, white_threats: white } = target;
       const ready = condition === "Ready";
       const selected = ready && color !== null;
+      reference.hidden = !selected;
       const running = proof?.status === "Running";
       const proved = proof?.status === "Alive" || proof?.status === "Dead" || proof?.status === "Seki";
       const branch = proof?.branch;
@@ -545,6 +594,7 @@ function targetBlock() {
         if (coordinates?.key !== key) coordinates = { key, ...coordinateLabels(style, width, height) };
         const { cols, rows } = coordinates;
         const coord = ({ x, y }: Point) => /^\d/.test(cols[x]) ? `(${cols[x]}, ${rows[y]})` : `${cols[x]}${rows[y]}`;
+        if (selected) showReference(target, coord);
         title = product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), anchors.map(coord).join(", "));
         if (first) firstCoordinate = coord(first);
         if (branch) showBranch(branch, coord, `${key}:${proof.task}`);
@@ -937,7 +987,7 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     const draftNote = wall.classList.contains("invalid") && (ui.note?.key === "tsumegoWallDistanceRange" || ui.note?.key === "tsumegoBoardTooSmall");
     if (ui.note && !draftNote && noteOutlived(ui.note, s)) ui.note = null;
     const shown = sessionNotes(s);
-    if (s.applied) {
+    if (s.applied || s.target?.status === "Ready" && s.target.color && s.mode === "Frame") {
       const secondary = state.view?.secondary;
       const addAnalysis = (analysis: NonNullable<typeof state.view>["analysis"] | undefined, label: string) => {
         if (!analysis) return;
@@ -1013,6 +1063,7 @@ export function tsumegoPanelReport() {
     badge: host.querySelector<HTMLElement>('.ts-badge[data-name="tsumego.attacker"]:not([hidden])')?.textContent ?? null,
     komi: host.querySelector<HTMLElement>('[data-name="tsumego.komi"]:not([hidden])')?.textContent ?? null,
     studyKomi: host.querySelector<HTMLElement>(".ts-study-komi:not([hidden])")?.textContent ?? null,
+    reference: host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) [data-name="tsumego.reference"]:not([hidden])')?.innerText ?? null,
     target: target ? Array.from(target.children, (line) => line.textContent).filter(Boolean).join("\n") : null,
     proof: proof ? {
       status: proof.querySelector('[data-name="tsumego.proof.status"]')?.textContent ?? "",

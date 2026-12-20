@@ -100,7 +100,7 @@ pub(super) enum SessionRules {
 #[derive(Default)]
 pub(super) struct AnalysisStore {
     doc: u64,
-    nodes: HashMap<NodeId, (u64, NodeAnalysisView)>,
+    nodes: HashMap<NodeId, (u64, NodeAnalysisView, Option<InstanceId>)>,
     /// The Kata形势 ownership (`BoardData.estimateArray`), Black-positive: read from a saved
     /// payload, or reported live while ownership was requested.
     ownership: HashMap<NodeId, Vec<f64>>,
@@ -179,7 +179,7 @@ impl AnalysisStore {
     }
 
     pub(super) fn get(&self, rec: &GameRecord, node: NodeId) -> Option<&NodeAnalysisView> {
-        let (stamp, view) = self.nodes.get(&node)?;
+        let (stamp, view, _) = self.nodes.get(&node)?;
         (rec.contains(node) && rec.node(node).stamp == *stamp).then_some(view)
     }
 
@@ -191,7 +191,7 @@ impl AnalysisStore {
     /// Replaces the node's result and its ownership (none when the result has none).
     pub(super) fn insert(&mut self, node: NodeId, stamp: u64, view: NodeAnalysisView, ownership: Option<Vec<f64>>) {
         let after = (stamp, view.visits > 0);
-        let before = self.nodes.insert(node, (stamp, view)).map(|(s, v)| (s, v.visits > 0));
+        let before = self.nodes.insert(node, (stamp, view, None)).map(|(s, v, _)| (s, v.visits > 0));
         if before != Some(after) {
             self.node_changed(node);
         }
@@ -240,7 +240,7 @@ impl AnalysisStore {
         limit: usize,
         tracked: &[Point],
     ) {
-        let previous = self.nodes.get(&node).filter(|(s, _)| *s == stamp).map(|(_, v)| v);
+        let previous = self.nodes.get(&node).filter(|(s, _, _)| *s == stamp).map(|(_, v, _)| v);
         let since = self.kept_since.remove(&node).unwrap_or_default();
         let mut kept = HashMap::new();
         let mut attended = Vec::new();
@@ -303,7 +303,7 @@ impl AnalysisStore {
     /// limited again with no previous one, so nothing stays kept and only the points tracked now
     /// stay beyond `limit`.
     pub(super) fn refocus(&mut self, node: NodeId, limit: usize, tracked: &[Point]) {
-        let Some((_, view)) = self.nodes.get_mut(&node) else {
+        let Some((_, view, _)) = self.nodes.get_mut(&node) else {
             return;
         };
         for c in &mut view.candidates {
@@ -326,7 +326,7 @@ impl AnalysisStore {
     pub(super) fn retain_valid(&mut self, rec: &GameRecord) {
         self.changed();
         self.nodes
-            .retain(|&node, (stamp, _)| rec.contains(node) && rec.node(node).stamp == *stamp);
+            .retain(|&node, (stamp, _, _)| rec.contains(node) && rec.node(node).stamp == *stamp);
         let nodes = &self.nodes;
         self.ownership.retain(|node, _| nodes.contains_key(node));
         self.metadata.retain(|node, _| nodes.contains_key(node));
@@ -445,7 +445,7 @@ impl AnalysisStore {
 
     /// Some result carries a KataGo score (`Board.isContainsKataData`).
     pub(super) fn has_scores(&self) -> bool {
-        self.nodes.values().any(|(_, v)| v.score_lead.is_some())
+        self.nodes.values().any(|(_, v, _)| v.score_lead.is_some())
     }
 
     pub(super) fn pda(&self, node: NodeId) -> f64 {
@@ -1016,6 +1016,7 @@ impl Workbench {
     /// neither engine analyses, in every mode. A waiting analysis engine warm-up decides again on
     /// the changed state.
     pub(super) fn sync_engine(&mut self) {
+        self.clear_stale_tsumego_reference();
         self.sync_engine_wishes();
         self.settle_new_game_rules();
         self.settle_awaited_engine_rules();
@@ -1058,13 +1059,19 @@ impl Workbench {
         if self.side_hold.is_some_and(|l| l != here) {
             self.side_hold = None;
         }
-        // 起始局面设置模式 and 死活分析 编题态 pause both engines' desired analysis without closing
-        // them or sending intermediate board rebuilds on each stone click; leaving resumes/syncs
-        // cleanly.
+        // Setup and problem editing keep both engines idle, apart from an explicitly scoped
+        // foreground reference of the unframed original.
         if self.setup_mode() || self.tsumego_editing() {
             self.sync_search(false);
             self.engines.want_secondary(None, false);
-            self.engines.want(None, false);
+            let reference = self.editing_reference_target().cloned();
+            let analyse = reference.is_some()
+                && self.limit_stop.is_none()
+                && !hold
+                && !self.benchmark_running()
+                && !self.quick_holds_foreground()
+                && self.reference_rules_confirmed();
+            self.engines.want(reference, analyse);
             return;
         }
         // 批量分析 analyses its own record with the foreground engine (the user's pause stops it,
@@ -1104,28 +1111,30 @@ impl Workbench {
         let gma_holds = self.gma_holds_analysis();
         let free = !hold
             && !self.benchmark_running()
-            && self.side_hold.is_none()
             && !self.quick_holds_foreground()
             && !self.flash_holds_foreground()
             && !self.whole_game_holds_foreground()
             && !self.batch_holds_foreground()
             && !gma_holds
-            && self.rules_permit_analysis()
             && !self.category_mismatch(self.engines.foreground());
-        let analyse = free && !self.paused && self.limit_stop.is_none();
+        let reference = self.active_tsumego_reference();
+        let reference_search = free && self.limit_stop.is_none() && reference.is_some() && self.reference_rules_confirmed();
+        let foreground_only = reference.is_some_and(|reference| reference.foreground_only);
+        let ordinary = free && self.side_hold.is_none() && self.rules_permit_analysis();
+        let analyse = ordinary && !self.paused && self.limit_stop.is_none();
         // Turning Kata形势 on searches this position for its estimate even while the user's
         // pause or a limit stops the analysis; the search stops again once it has arrived.
-        let fetch = self.estimate_fetch_here() && free && !self.engines.raw_net_active();
+        let fetch = self.estimate_fetch_here() && ordinary && !self.engines.raw_net_active();
         let target = self.analysis_target();
-        self.sync_search(analyse);
+        self.sync_search(analyse || reference_search);
         if self.double_engine() {
             // The secondary engine of another 引擎类别 alone stops.
             let secondary = self.secondary_limit_stop.is_none() && !self.category_mismatch(self.engines.secondary());
-            self.engines.want_secondary(Some(target.clone()), analyse && secondary);
+            self.engines.want_secondary(Some(target.clone()), analyse && secondary && !foreground_only);
         } else {
             self.engines.want_secondary(None, false);
         }
-        self.engines.want(Some(target), analyse || fetch);
+        self.engines.want(Some(target), analyse || fetch || reference_search);
         self.check_rules_prompt();
     }
 
@@ -1588,6 +1597,11 @@ impl Workbench {
             }
             return Ok(false);
         }
+        if self.active_tsumego_reference().is_some() && (self.tsumego_editing() || self.paused) {
+            self.clear_tsumego_reference();
+            self.sync_engine();
+            return Ok(true);
+        }
         if self.setup_mode() || self.tsumego_editing() {
             return Ok(false);
         }
@@ -1598,6 +1612,7 @@ impl Workbench {
         if let Some(key) = self.mismatch_key(self.engines.foreground()) {
             return Err(ApiError::new(ErrorKind::Unavailable, key));
         }
+        self.clear_tsumego_reference();
         self.paused = running;
         if !running && self.benchmark_running() {
             self.stop_benchmark();
@@ -2315,7 +2330,7 @@ impl Workbench {
     pub(super) fn refresh_pv_captures(&mut self) {
         let length = self.config.engine.analysis.limit_branch_length;
         let record = self.doc.record.clone();
-        for (node, (_, result)) in self.store.nodes.iter_mut().chain(self.secondary_store.nodes.iter_mut()) {
+        for (node, (_, result, _)) in self.store.nodes.iter_mut().chain(self.secondary_store.nodes.iter_mut()) {
             fill_pv_captures(result, &record, *node, length);
         }
     }
@@ -2597,6 +2612,27 @@ impl Workbench {
                     if !secondary && Some(instance) != self.engines.foreground() {
                         continue;
                     }
+                    if doc != self.doc.id && !secondary {
+                        let target = self.editing_reference_target().filter(|target| {
+                            doc == target.doc && node == target.node && stamp == target.record.node(node).stamp
+                                && to_play == target.record.node(node).to_play && komi == target.komi
+                                && rules_rev == target.rules_rev
+                        });
+                        if let Some(target) = target {
+                            if let Some((mut result, _)) = node_analysis(node, to_play, komi, engine_name, line) {
+                                let limit = self.config.engine.analysis.limit_branch_length;
+                                fill_pv_captures(&mut result, &target.record, node, limit);
+                                let visits = result.visits;
+                                self.restart_proven(instance);
+                                self.engines.analysis_progress_accepted(instance, visits);
+                                self.set_editing_reference_result(result);
+                                if self.limit_stop.is_none() {
+                                    self.check_limits(visits, elapsed);
+                                }
+                            }
+                            continue;
+                        }
+                    }
                     // A Gomoku record's results belong to the 和棋归属 they were searched with.
                     let session_bias = self.draw_bias;
                     let bias_stale = |rec: &GameRecord| rec.game_type() == GameType::Gomoku && draw_bias != session_bias;
@@ -2676,19 +2712,22 @@ impl Workbench {
                     } else {
                         &mut self.store
                     };
-                    let replace = automatic || in_game || tracked || store.takes_place(rec, node, &result, cache, pda);
+                    let replace = automatic || in_game || tracked || store.takes_place(rec, node, &result, cache, pda)
+                        || (self.tsumego_session.is_some() && !secondary
+                            && store.nodes.get(&node).and_then(|(_, _, source)| *source) != Some(instance));
                     let owned = ownership.is_some();
                     if replace {
                         let mut result = result;
                         let limit = self.config.engine.analysis.limit_branch_length;
                         fill_pv_captures(&mut result, rec, node, limit);
                         store.update(node, stamp, result, ownership, shown, &tracked_points);
+                        store.nodes.get_mut(&node).unwrap().2 = Some(instance);
                         store.made_with(node, pda, wrn);
                     } else if let Some(ownership) = ownership {
                         store.adopt_ownership(rec, node, &result, ownership);
                     }
                     let running = node == self.cursor
-                        && !self.paused
+                        && (!self.paused || !secondary && self.active_tsumego_reference().is_some())
                         && !self.setup_mode()
                         && !self.tsumego_editing()
                         && self.limit_stop.is_none()
@@ -2899,7 +2938,10 @@ impl Workbench {
             })
         });
         let (lease, unrestored) = self.lease_view();
-        let analysing = self.engines.analysing(self.doc.id, self.cursor);
+        let analysing = self.editing_reference_target().map_or_else(
+            || self.engines.analysing(self.doc.id, self.cursor),
+            |target| self.engines.analysing(target.doc, target.node),
+        );
         EngineView {
             engines,
             foreground,
@@ -3021,6 +3063,25 @@ impl Workbench {
                 }
             }
             return Some(result);
+        }
+        if self.tsumego_editing() {
+            let reference = self.active_tsumego_reference()?;
+            let result = reference.analysis.as_ref()?;
+            let target = reference.editing_target.as_ref()?;
+            if self.engines.foreground_rejected(target.doc, target.node) {
+                return None;
+            }
+            let mut shown = self.shown_analysis_value(result);
+            self.project_frame_moves(self.cursor, &mut shown);
+            return Some(shown);
+        }
+        if self.tsumego_active() && !self.tsumego_studying() {
+            let source = self.store.nodes.get(&self.cursor).and_then(|(_, _, source)| *source)?;
+            if self.engines.foreground() != Some(source) || self.store.is_stale(self.cursor)
+                || self.engines.foreground_rejected(self.doc.id, self.cursor)
+            {
+                return None;
+            }
         }
         self.shown_analysis(&self.store)
     }

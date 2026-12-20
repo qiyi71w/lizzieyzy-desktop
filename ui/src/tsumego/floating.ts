@@ -98,7 +98,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     const v = state.view;
     // Node counts repaint the readout without changing what a pending Stop click means.
     const proof = v?.tsumego?.target?.proof;
-    const next = v?.tsumego ? JSON.stringify([v.document.id, v.document.revision, v.position.node, v.tsumego, panel.inert, dialogOpen()],
+    const next = v?.tsumego ? JSON.stringify([v.document.id, v.document.revision, v.position.node, v.tsumego,
+      v.engine.foreground?.instance, panel.inert, dialogOpen()],
       function (key, value) { return this === proof && key === "used" ? undefined : value; }) : "";
     if (next !== context) {
       context = next;

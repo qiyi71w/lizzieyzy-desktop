@@ -248,17 +248,17 @@ impl Workbench {
         true
     }
 
-    fn trial_matches(&self, point: Point) -> bool {
-        if !self.has_applied_frame() {
-            return true;
-        }
+    pub(super) fn trial_matches(&self, view: &crate::api::TsumegoTargetView, point: Point) -> bool {
         let Some(s) = self.tsumego_session.as_ref() else {
             return false;
         };
-        let Some(view) = self.target_view(s) else { return false };
-        let Some((pure_position, ..)) = self.replay_target(s, &view) else {
+        let Some((pure_position, ..)) = self.replay_target(s, view) else {
             return false;
         };
+        if self.tsumego_editing() {
+            return self.doc.record.rules()
+                .try_play(&pure_position, None, view.to_play, point, self.play_rules()).is_some();
+        }
         let record = &self.doc.record;
         let before = record.parent(self.cursor).map(|n| record.position(n).stones);
         let play = |pos: &crate::record::Position, prior| {
@@ -269,6 +269,9 @@ impl Workbench {
         let Some(framed) = play(&record.position(self.cursor), before.as_deref()) else {
             return false;
         };
+        if !self.has_applied_frame() {
+            return true;
+        }
         let Some(pure) = play(&pure_position, None) else {
             return false;
         };
@@ -283,12 +286,11 @@ impl Workbench {
         if self.active_proof(reply.id).is_none() {
             return;
         }
-        let first = reply
-            .outcome
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .and_then(Proof::first)
-            .filter(|&p| self.trial_matches(p));
+        let first = reply.outcome.as_ref().and_then(|r| r.as_ref().ok()).and_then(Proof::first);
+        let first = first.filter(|&p| {
+            self.tsumego_session.as_ref().and_then(|s| self.target_view(s))
+                .is_some_and(|view| self.trial_matches(&view, p))
+        });
         let Some(r) = self.active_proof(reply.id) else { return };
         r.view.used = reply.used.max(r.view.used);
         r.view.status = match reply.outcome {
@@ -346,7 +348,7 @@ impl Workbench {
             };
             // Only the first edge starts at the actual board, even deep in a preview.
             if let Some(ProofStep::Play { color, point }) = branch.trail.first() {
-                if *color == target.to_play && self.trial_matches(*point) {
+                if *color == target.to_play && self.trial_matches(&target, *point) {
                     branch.trial = Some(*point);
                 }
             }
@@ -378,13 +380,21 @@ impl Workbench {
             Some(path) => r.view.branch.as_ref().filter(|b| b.path == path).and_then(|b| b.trial),
             _ => None,
         };
-        let Some(point) = trial.filter(|&p| self.trial_matches(p)) else {
+        let Some(point) = trial else {
             return Ok(CommandResult::Unchanged);
         };
         let Some(view) = self.current_target(version) else {
             return Ok(CommandResult::Unchanged);
         };
-        if view.picking.is_some() {
+        self.try_tsumego_move(&view, point)
+    }
+
+    pub(super) fn try_tsumego_move(
+        &mut self,
+        view: &crate::api::TsumegoTargetView,
+        point: Point,
+    ) -> Result<CommandResult, ApiError> {
+        if view.picking.is_some() || !self.trial_matches(view, point) {
             return Ok(CommandResult::Unchanged);
         }
         if self.tsumego_editing() {

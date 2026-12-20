@@ -46,7 +46,7 @@ impl Selection {
     }
 }
 
-fn range(s: &TsumegoSession) -> (Point, Point) {
+pub(super) fn range(s: &TsumegoSession) -> (Point, Point) {
     let points = match (&s.preview, &s.applied) {
         (Some(TsumegoPreviewView::Ready { problem_points, .. }), _) => Some(problem_points),
         (_, Some(frame)) => Some(&frame.problem_points),

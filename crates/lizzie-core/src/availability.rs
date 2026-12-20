@@ -296,6 +296,8 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | TsumegoCommand::SetProofThreats { .. }
             | TsumegoCommand::StopProof { .. }
             | TsumegoCommand::TryProof { .. }
+            | TsumegoCommand::RequestReference { .. }
+            | TsumegoCommand::TryReference { .. }
             | TsumegoCommand::BrowseProof { .. }
             | TsumegoCommand::TryBranch { .. }
             | TsumegoCommand::ClearTarget { .. }

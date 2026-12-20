@@ -91,7 +91,7 @@ import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
 import { bindTsumegoPanel, tsumegoPanelReport, tsumegoPreviewShown } from "./tsumego/panel";
 import { calibrationReport } from "./tsumego/calibration/view";
-import { frameGhost, frozenFrameMoves } from "./tsumego/model";
+import { frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
 import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
 import { recoveryReport } from "./recovery/panel";
@@ -286,6 +286,8 @@ function hover(point: string | null) {
   schedule();
 }
 
+/** The table or board explicitly selected the proof instead of an AI PV. */
+const PROOF_MOVE = "proof";
 /** `hoveredPoint` of the 下一手 详细 point. */
 const NEXT_MOVE = "next";
 
@@ -306,7 +308,8 @@ function hoverAt(v: WorkbenchView, at: Point | null) {
       v.engine.priority_points.some((p) => p.x === c.point!.x && p.y === c.point!.y)))
     ?? (doubleEngine ? v.secondary?.analysis?.candidates.find((c) => c.point && c.visits > 0 && near(c.point) &&
       (limit === 0 || c.order < limit || v.settings.display.noSuggCircle)) : undefined);
-  hover(candidate?.point ? `${candidate.point.x},${candidate.point.y}` : null);
+  const proof = proofFirst(v.tsumego);
+  hover(candidate?.point ? `${candidate.point.x},${candidate.point.y}` : proof && near(proof) ? PROOF_MOVE : null);
 }
 
 /** Points ("x,y") of the candidates the core keeps beyond 最大候选点数 (MoveData.lastTimeUnlimited). */
@@ -331,7 +334,9 @@ function projectAnalysis(v: WorkbenchView) {
       historyByNode = new Map(v.history.map((p) => [p.node, p]));
     }
   }
-  const lineKey = `${v.document.id}:${v.position.node}:${v.position.line_end}:${positionStones}`;
+  const target = v.tsumego?.mode === "Frame" ? v.tsumego.target : null;
+  const proof = proofFirst(v.tsumego);
+  const lineKey = `${v.document.id}:${v.position.node}:${v.position.line_end}:${positionStones}:${target?.version ?? ""}:${target?.picking ?? ""}:${proof?.x ?? ""},${proof?.y ?? ""}`;
   if (presentationFor !== lineKey) {
     presentationFor = lineKey;
     hoveredCandidate = null;
@@ -355,7 +360,7 @@ function projectAnalysis(v: WorkbenchView) {
   }
   // Reconcile all frozen candidates, including positions reachable by the wheel or
   // by the floating board clamping its cursor after the list shrinks.
-  if (v.tsumego?.applied) {
+  if (v.tsumego?.mode === "Frame") {
     if (subFrozen) subFrozen.analysis = frozenFrameMoves(subFrozen.analysis, v.analysis);
     if (quadFrozen) quadFrozen.analysis = frozenFrameMoves(quadFrozen.analysis, v.analysis);
     if (floatSub.frozen) floatSub.frozen.analysis = frozenFrameMoves(floatSub.frozen.analysis, v.analysis);
@@ -363,7 +368,7 @@ function projectAnalysis(v: WorkbenchView) {
   // Java keeps the hovered coordinate, even when streaming visits reorder the candidates.
   hoveredCandidate = hoveredOrder(v.analysis);
   hoveredCandidate2 = hoveredOrder(v.secondary?.analysis);
-  subCandidate = Math.min(subCandidate, Math.max(0, ((subFrozen?.analysis ?? v.analysis)?.candidates.length ?? 0) - 1));
+  subCandidate = Math.min(subCandidate, Math.max(0, subCandidateCount(v, subAnalysis(v)) - 1));
   if (displaySigFor !== v) {
     displaySigFor = v;
     const fg = v.engine.foreground;
@@ -408,7 +413,7 @@ function hoverAllowed(v: WorkbenchView): boolean {
  *  move followed by the next position's best variation, before any candidate (1780-1799). Each
  *  board takes it from its own engine's overlay. */
 function nextMoveTarget(v: WorkbenchView, overlay: BoardOverlayView | null = v.board): Point | null {
-  return hoverAllowed(v) && v.settings.display.nextMoves && v.position.next_color ? overlay?.next_move?.point ?? null : null;
+  return v.tsumego?.mode !== "Frame" && hoverAllowed(v) && v.settings.display.nextMoves && v.position.next_color ? overlay?.next_move?.point ?? null : null;
 }
 
 /** The hovered candidate's variation (BoardRenderer.prepareSelection, BoardRenderer.java:1640-1711)
@@ -417,12 +422,29 @@ function nextMoveTarget(v: WorkbenchView, overlay: BoardOverlayView | null = v.b
  *  for a candidate without enough playouts or beyond 最大候选点数 unless it is the next move or the
  *  variation auto-replays. */
 function hoveredVariation(v: WorkbenchView, right = false): { target: ReplayTarget; preview: PreviewVariation | null } | null {
+  if (v.tsumego?.mode === "Frame") {
+    if (projectedView !== v) projectAnalysis(v);
+    if (v.tsumego.target?.picking) return null;
+  }
+  if (!right && hoveredPoint === PROOF_MOVE) {
+    const point = proofFirst(v.tsumego);
+    if (!point || !hoverAllowed(v)) return null;
+    const t = v.tsumego!.target!;
+    const key = `${t.version}:proof:${t.proof!.task}:${point.x},${point.y}`;
+    const length = replayLength(key) ?? tableBranchLength(key) ?? autoReplayLength(key, 1) ?? 1;
+    return { target: { key, steps: 1 }, preview: { order: -2, pv: [point], pv_captures: [], pv_visits: [], length, proofSide: t.to_play } };
+  }
   const analysis = right ? v.secondary?.analysis ?? null : v.analysis;
   const overlay = right ? v.secondary?.board ?? null : v.board;
   const hovered = right ? hoveredCandidate2 : hoveredCandidate;
   const candidates = analysis?.candidates ?? [];
   const nextPoint = hovered === -1 ? nextMoveTarget(v, overlay) : null;
   const c = hoverAllowed(v) && !nextPoint ? candidates.find((c) => c.order === hovered) : undefined;
+  if (c && v.tsumego?.mode === "Frame" && !c.pv.length) {
+    if (right) hoverFrozen2 = null;
+    else hoverFrozen = null;
+    return null;
+  }
   const point = nextPoint ?? c?.point;
   const info = overlay?.next_move;
   if (!point || (nextPoint && !info)) {
@@ -431,7 +453,7 @@ function hoveredVariation(v: WorkbenchView, right = false): { target: ReplayTarg
     return null;
   }
   const source = nextPoint ? { pv: info!.pv, pv_captures: info!.pv_captures, pv_visits: info!.pv_visits } : { pv: c!.pv, pv_captures: c!.pv_captures, pv_visits: c!.pv_visits };
-  const key = `${v.document.id}:${v.position.node}:${right ? "right:" : ""}${nextPoint ? "next" : ""}${point.x},${point.y}`;
+  const key = `${v.document.id}:${v.position.node}:${right ? "right:" : ""}${nextPoint ? "next" : ""}${point.x},${point.y}${v.tsumego?.mode === "Frame" ? `:${v.tsumego.target?.version ?? ""}` : ""}`;
   const before = right ? hoverFrozen2 : hoverFrozen;
   const frozen = !v.settings.display.noRefreshOnMouse || before?.key !== key ? { key, ...source } : before;
   if (right) hoverFrozen2 = frozen;
@@ -461,6 +483,15 @@ function subAnalysis(v: WorkbenchView): NodeAnalysisView | null {
   return subFrozen && subFrozen.node === v.position.node ? subFrozen.analysis : v.analysis;
 }
 
+function subCandidateCount(v: WorkbenchView, analysis: NodeAnalysisView | null): number {
+  return (analysis?.candidates.length ?? 0) + (proofFirst(v.tsumego) ? 1 : 0);
+}
+
+/** The proof is one separate choice before the engine's untouched candidate order. */
+function subCandidateIndex(v: WorkbenchView, candidate: number): number {
+  return candidate - (proofFirst(v.tsumego) ? 1 : 0);
+}
+
 /** A sub board's own cursor: its candidate index (bestmovesNum) and wheel-stepped length
  *  (displayedBranchLength; null is SHOW_NORMAL_BOARD, the whole variation). */
 interface SubCursor {
@@ -471,8 +502,8 @@ interface SubCursor {
 /** processPressOnSub / processIndependentPressOnSub (LizzieFrame.java:10515-10586,
  *  IndependentSubBoard.java:361-373): a left press shows the next candidate, kept at the last one
  *  (getBestMove), a right press the previous one; the variation starts whole again. */
-function pressSubCursor(cursor: SubCursor, analysis: NodeAnalysisView | null, button: number): void {
-  const count = analysis?.candidates.length ?? 0;
+function pressSubCursor(v: WorkbenchView, cursor: SubCursor, analysis: NodeAnalysisView | null, button: number): void {
+  const count = subCandidateCount(v, analysis);
   if (!count || (button !== 0 && button !== 2)) return;
   cursor.candidate = button === 0 ? Math.min(count - 1, cursor.candidate + 1) : Math.max(0, cursor.candidate - 1);
   cursor.length = null;
@@ -484,7 +515,7 @@ function pressSubCursor(cursor: SubCursor, analysis: NodeAnalysisView | null, bu
  *  move, then one move per notch within the (limit-branch-length) variation. */
 function wheelSubCursor(v: WorkbenchView, cursor: SubCursor, analysis: NodeAnalysisView | null, mode: SubBoardMode, down: boolean): void {
   const candidates = analysis?.candidates ?? [];
-  const c = candidates[Math.min(cursor.candidate, candidates.length - 1)];
+  const c = candidates[Math.min(subCandidateIndex(v, cursor.candidate), candidates.length - 1)];
   if (!c || mode !== "Variation") return;
   const limit = v.settings.engine.analysis.limitBranchLength;
   const max = limit > 0 ? Math.min(limit, c.pv.length) : c.pv.length;
@@ -496,8 +527,12 @@ function wheelSubCursor(v: WorkbenchView, cursor: SubCursor, analysis: NodeAnaly
 /** A sub board's scene (SubBoardRenderer) for `analysis` (the current node's or the frozen one);
  *  its ownership follows the shown variation's candidate (getEstimateArray). */
 function subBoardScene(v: WorkbenchView, scene: BoardScene, analysis: NodeAnalysisView | null, candidate: number, length: number | null, over: boolean, mode: SubBoardMode, order: number): SubBoardScene {
+  const proof = proofFirst(v.tsumego);
+  const index = subCandidateIndex(v, candidate);
+  const first = mode === "Variation" && index < 0 && proof ? { point: proof, side: v.tsumego!.target!.to_play } : null;
   const variation = mode === "Variation" && scene.candidatesShown && scene.engine ? analysis?.candidates : undefined;
-  const shown = variation && variation.length >= order + 1 ? variation[Math.min(candidate, variation.length - 1)] : undefined;
+  const needed = Math.max(0, subCandidateIndex(v, order)) + 1;
+  const shown = variation && variation.length >= needed ? variation[Math.min(index, variation.length - 1)] : undefined;
   return {
     cols: scene.cols,
     rows: scene.rows,
@@ -506,7 +541,8 @@ function subBoardScene(v: WorkbenchView, scene: BoardScene, analysis: NodeAnalys
     mode,
     analysis,
     heat: v.analysis,
-    candidate,
+    candidate: index,
+    proof: first,
     length,
     over,
     candidatesShown: scene.candidatesShown,
@@ -514,7 +550,7 @@ function subBoardScene(v: WorkbenchView, scene: BoardScene, analysis: NodeAnalys
     branchLimit: v.settings.engine.analysis.limitBranchLength,
     removeDead: v.settings.display.removeDeadInVariation,
     ownership: subOwnership(v, shown),
-    order,
+    order: needed - 1,
   };
 }
 
@@ -712,6 +748,8 @@ function bindPointer() {
     previewMoves: () => {
       const v = state.view;
       const preview = v ? hoveredVariation(v)?.preview : null;
+      // A proof is a single workbench move, not an engine variation to import.
+      if (preview?.proofSide) return null;
       // The moves the board shows, passes included.
       const moves = preview?.pv.slice(0, preview.length);
       return moves?.length ? moves : null;
@@ -783,7 +821,7 @@ function bindPointer() {
   // index stays at the last candidate (getBestMove) and the variation starts whole again.
   sub.addEventListener("mousedown", (ev) => {
     const v = state.view;
-    const count = v ? subAnalysis(v)?.candidates.length ?? 0 : 0;
+    const count = v ? subCandidateCount(v, subAnalysis(v)) : 0;
     if (!count || (ev.button !== 0 && ev.button !== 2)) return;
     ev.preventDefault();
     subCandidate = ev.button === 0 ? Math.min(count - 1, subCandidate + 1) : Math.max(0, subCandidate - 1);
@@ -793,7 +831,7 @@ function bindPointer() {
   // LizzieFrame.java:10688-10703: forward from the whole variation starts at its first move.
   sub.addEventListener("wheel", (ev) => {
     ev.preventDefault();
-    const v = state.view, c = v ? subAnalysis(v)?.candidates[subCandidate] : undefined;
+    const v = state.view, c = v ? subAnalysis(v)?.candidates[subCandidateIndex(v, subCandidate)] : undefined;
     if (!v || !c || ev.deltaY === 0 || v.settings.display.subBoard !== "Variation") return;
     const limit = v.settings.engine.analysis.limitBranchLength;
     const max = limit > 0 ? Math.min(limit, c.pv.length) : c.pv.length;
@@ -832,7 +870,7 @@ function bindPointer() {
       const v = state.view;
       if (!v) return;
       ev.preventDefault();
-      pressSubCursor(q, quadAnalysis(v), ev.button);
+      pressSubCursor(v, q, quadAnalysis(v), ev.button);
     });
     el.addEventListener("wheel", (ev) => {
       ev.preventDefault();
@@ -1319,7 +1357,7 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     trying: v.editing.trying,
     analysis,
     // isInPlayMode hides the move rank marks (BoardRenderer.moveOverlayOrder).
-    overlay: v.game?.play_mode ? { ...board, ranks: [] } : board,
+    overlay: v.game?.play_mode ? { ...board, ranks: [] } : v.tsumego?.mode === "Frame" ? { ...board, next_move: null } : board,
     display: v.whole_game.show_results ? { ...v.settings.display, suggestionWinrate: true, suggestionPlayouts: true, suggestionVariations: true } : v.settings.display,
     suggestionLimit: v.settings.engine.analysis.limitMaxSuggestion,
     unlimited: keptPoints(analysis),
@@ -1538,6 +1576,7 @@ function render() {
     coach: humanSlGameActive(v) ? humanSlSession(v)!.feedback?.marks ?? null : null,
     frame: frameGhost(v.tsumego, tsumegoPreviewShown()),
     target,
+    proofFirst: proofFirst(v.tsumego),
   };
   const reviewSig = JSON.stringify(clickReviewReport());
   // 试下 changes which move numbers show without changing the position (tryPlay at the last move).
@@ -1588,11 +1627,11 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   else if (!subFrozen || subFrozen.node !== pos.node) subFrozen = { node: pos.node, analysis: v.analysis, revision: ++subFrozenRevision };
   const subScene = subBoardScene(v, scene, subAnalysis(v), subCandidate, subLength ?? subAutoplayLength(), over, v.settings.display.subBoard, 0);
   // SubBoardRenderer.java:221-222: the stones only.
-  const sub: SubBoardScene = noAnalysis ? { ...subScene, analysis: null, heat: null, candidatesShown: false, ownership: null } : subScene;
+  const sub: SubBoardScene = noAnalysis ? { ...subScene, analysis: null, heat: null, proof: null, candidatesShown: false, ownership: null } : subScene;
   // Panel rectangles follow the panel flags and separators, not just the size; hidden panels are
   // not drawn (their signatures keep what they last showed).
   const at = (r: Rect) => `${size}:${r.x},${r.y},${r.w},${r.h}`;
-  if (P.shown.sub && changed("sub", `${at(P.sub)}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${subCandidate}:${sub.length}:${over}:${subFrozen?.revision}:${layerSignature("sub", sub.ownership)}`))
+  if (P.shown.sub && changed("sub", `${at(P.sub)}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${subCandidate}:${sub.length}:${over}:${subFrozen?.revision}:${sub.proof?.point.x},${sub.proof?.point.y}:${sub.proof?.side}:${layerSignature("sub", sub.ownership)}`))
     subReport = paintSubBoard(prepare($("sub"), P.sub), boardGeom(P.sub, cols, rows, SUB_MARGIN_RATIO), P.sub, sub);
   const ai = v.statistics;
   // A Gomoku record shows the session's 和棋归属 where a Go record shows its komi.
@@ -1731,6 +1770,7 @@ function renderRawBoard(v: WorkbenchView, r: Rect, size: string, docSig: string,
     coach: null,
     frame: null,
     target: null,
+    proofFirst: null,
   };
   if (changed("raw", `${size}:${r.x},${r.y},${r.w}:${docSig}:${analysisRevision}:${displaySig}:${layerSignature("raw", raw.ownership)}:${JSON.stringify(v.score)}:${raw.mark?.x},${raw.mark?.y}:${JSON.stringify(clickReviewReport())}`))
     rawReport = paintBoard(prepare($<HTMLCanvasElement>("board2"), r), mainGeom(v, r), r, raw);
@@ -1758,7 +1798,7 @@ function renderQuads(v: WorkbenchView, side: SidePanels, size: string, docSig: s
     const r = side.quadrants[k];
     const s = subBoardScene(v, scene, analysis, q.candidate, q.length, over, quadMode(v, k), k);
     const key = `quad${k}` as const;
-    if (changed(key, `${size}:${r.x},${r.y},${r.w}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${q.candidate}:${q.length}:${over}:${quadFrozen?.revision}:${layerSignature(key, s.ownership)}`))
+    if (changed(key, `${size}:${r.x},${r.y},${r.w}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${s.candidate}:${q.length}:${over}:${quadFrozen?.revision}:${s.proof?.point.x},${s.proof?.point.y}:${s.proof?.side}:${layerSignature(key, s.ownership)}`))
       q.report = paintSubBoard(prepare($<HTMLCanvasElement>(key), r), boardGeom(r, scene.cols, scene.rows, SUB_MARGIN_RATIO), r, s);
   });
 }
@@ -1790,7 +1830,7 @@ function independentInput(input: IndependentInput): void {
     const analysis = floatSub.frozen && floatSub.frozen.node === v.position.node ? floatSub.frozen.analysis : v.analysis;
     switch (input.type) {
       case "press":
-        pressSubCursor(floatSub, analysis, input.button);
+        pressSubCursor(v, floatSub, analysis, input.button);
         break;
       case "wheel":
         wheelSubCursor(v, floatSub, analysis, v.settings.display.subBoard, input.down);
@@ -1897,6 +1937,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
     coach: null,
     frame: null,
     target: null,
+    proofFirst: null,
   };
   const previewSig = scene.preview ? `${scene.preview.order}:${scene.preview.length}:${scene.preview.pv.length}` : "";
   // The names' win rates are the node's reading, as on the main board (BoardRenderer.drawName);
@@ -2361,9 +2402,13 @@ async function boot() {
     // handleTableClick sets mouseOverCoordinate (LizzieFrame.java:14665-14691): a candidate's point
     // shows that candidate; the actual move outside the candidates is the 下一手 详细 point, which
     // previews it followed by the next position's variation (BoardRenderer.mouseOveredMove).
-    showVariation: (point) => {
+    showVariation: (point, proof) => {
       const v = state.view;
       if (!point || !v) return hover(null);
+      if (proof) {
+        const first = proofFirst(v.tsumego);
+        return hover(first?.x === point.x && first.y === point.y ? PROOF_MOVE : null);
+      }
       // In 双引擎模式 the point is shared: the right board shows the secondary engine's candidate.
       const doubleEngine = definition(v).format === "DoubleEngine";
       const at = (c: { point: Point | null }) => c.point?.x === point.x && c.point.y === point.y;

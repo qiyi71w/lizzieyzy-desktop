@@ -362,6 +362,9 @@ impl Workbench {
                 }
             }
             EditCommand::PlayBestMove => {
+                if self.tsumego_active() && !self.tsumego_studying() {
+                    return self.play_tsumego_best_move();
+                }
                 let best = self
                     .current_analysis()
                     .and_then(|a| a.candidates.into_iter().min_by_key(|c| c.order))

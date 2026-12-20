@@ -1492,6 +1492,12 @@ impl Engines {
         self.foreground.is_some_and(|id| self.analysing_by(id, doc, node))
     }
 
+    pub(crate) fn foreground_rejected(&self, doc: u64, node: NodeId) -> bool {
+        let Some((target, _)) = &self.wish else { return false };
+        target.doc == doc && target.node == node
+            && self.foreground.and_then(|id| self.get(id)).is_some_and(|i| i.rejected == Some(target.key()))
+    }
+
     /// When the foreground engine's current search of this node began: its results' `elapsed`
     /// counts from it. `None` while it does not search this node.
     pub fn search_started(&self, doc: u64, node: NodeId) -> Option<Instant> {
@@ -3426,8 +3432,16 @@ impl Engines {
                 if inst.note_pda_text(&text) {
                     events.push(RuntimeEvent::CustomPda { instance: id });
                 }
-                if inst.stream == Some(n) && !matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
+                let current_stream = inst.stream == Some(n);
+                if current_stream && !matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
                     inst.stream = None;
+                }
+                if !ok && current_stream && !matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
+                    // The header already released the Analyze fence. A rejected stream must
+                    // still be recorded before pumping the same position again.
+                    inst.rejected = inst.request(n).map(|request| request.key);
+                    inst.requests.retain(|(request, _)| *request != n);
+                    events.push(RuntimeEvent::Synced { instance: id });
                 }
                 // The stream that searched the installed focus points ended.
                 if inst.installed_from == Some(n) {
