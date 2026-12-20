@@ -406,9 +406,17 @@ fn outside_exchanges_reverse_the_same_ko() {
         p(0, 0),
         p(7, 5),
     );
+    let table = ProofTable::default();
     for (quota, alive) in [([0, 0], true), ([1, 0], false), ([1, 1], true), ([2, 1], false)] {
         q.threats = quota;
         let proof = proved(&q, alive);
+        // Reuse one table across reversals: opposite conclusions coexist for this board.
+        let cached = table.solve(&q, 10_000, 16, |_| true).unwrap();
+        assert_eq!(cached.alive(), alive);
+        assert!(cached.replay(&q));
+        let hit = table.solve(&q, 1, 16, |_| true).unwrap();
+        assert_eq!(hit.alive(), alive);
+        assert!(hit.replay(&q));
         let mut other = q.clone();
         other.threats[0] += 1;
         assert!(!proof.replay(&other));
