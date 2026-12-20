@@ -116,6 +116,18 @@ impl Workbench {
     }
 
     pub(super) fn target_version(&self, s: &TsumegoSession) -> String {
+        self.position_version(s, self.play_rules().allow_suicide)
+    }
+
+    // An explicit search must survive the initial engine sync to the requested rules.
+    // Keep UI commands and proof ownership on the actual, confirmed rules above.
+    pub(super) fn reference_version(&self, s: &TsumegoSession) -> String {
+        let suicide = self.target_rules().and_then(|rules| rules.field("suicide"))
+            .and_then(serde_json::Value::as_bool).unwrap_or_else(|| self.play_rules().allow_suicide);
+        self.position_version(s, suicide)
+    }
+
+    fn position_version(&self, s: &TsumegoSession, suicide: bool) -> String {
         format!(
             "{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{}",
             s.id,
@@ -125,7 +137,7 @@ impl Workbench {
             self.doc.record.node(self.cursor).stamp,
             self.rules_revision,
             self.rules_overridden(),
-            self.play_rules().allow_suicide,
+            suicide,
             s.frame,
             s.target.generation
         )

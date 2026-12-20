@@ -26,7 +26,7 @@ impl Workbench {
         (s.mode == TsumegoMode::Frame
             && Some(reference.instance) == self.engines.foreground()
             && reference.scoped_target.is_some() == self.reference_needs_own_target()
-            && reference.version == self.target_version(s))
+            && reference.version == self.reference_version(s))
             .then_some(reference)
     }
 
@@ -122,8 +122,9 @@ impl Workbench {
             } else {
                 None
             };
+            let version = self.reference_version(self.tsumego_session.as_ref().unwrap());
             self.tsumego_session.as_mut().unwrap().reference = Some(Reference {
-                version: view.version,
+                version,
                 instance,
                 foreground_only: self.limit_stop.is_some(),
                 scoped_target,
