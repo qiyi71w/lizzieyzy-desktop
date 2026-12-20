@@ -91,7 +91,7 @@ import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
 import { bindTsumegoPanel, tsumegoPanelReport, tsumegoPreviewShown } from "./tsumego/panel";
 import { calibrationReport } from "./tsumego/calibration/view";
-import { frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
+import { analysisSide, frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
 import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
 import { recoveryReport } from "./recovery/panel";
@@ -406,7 +406,7 @@ function mainGeom(v: WorkbenchView, r: Rect): BoardGeom {
  *  and 鼠标悬停显示变化图 are on; 纯网络 and 显示策略网络 (T) show no variation
  *  (BoardRenderer.java:1639-1644), so R has nothing to replay either. */
 function hoverAllowed(v: WorkbenchView): boolean {
-  return (v.whole_game.show_results || candidatesShownFor(v.position.to_play)) && (v.whole_game.show_results || v.settings.display.suggestionVariations) && v.rawNet === null && !boardUi.policy && !v.score;
+  return (v.whole_game.show_results || candidatesShownFor(analysisSide(v.tsumego, v.position.to_play))) && (v.whole_game.show_results || v.settings.display.suggestionVariations) && v.rawNet === null && !boardUi.policy && !v.score;
 }
 
 /** The 下一手 详细 point while it shows (isShowingNextMoveBlunder): hovering it previews the actual
@@ -537,7 +537,7 @@ function subBoardScene(v: WorkbenchView, scene: BoardScene, analysis: NodeAnalys
     cols: scene.cols,
     rows: scene.rows,
     stones: v.position.stones,
-    toPlay: v.position.to_play,
+    toPlay: scene.analysisToPlay,
     mode,
     analysis,
     heat: v.analysis,
@@ -1332,6 +1332,7 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
   const firstChild = firstChildId === undefined ? undefined : state.nodes.get(firstChildId);
   const suppress = humanSlDisplay(v) === "Suppress";
   const toPlay = at ? at.to_play : pos.to_play;
+  const analysisToPlay = at ? at.to_play : analysisSide(v.tsumego, toPlay);
   const analysis = at ? at.analysis : v.analysis;
   const board = at ? at.board : v.board;
   return {
@@ -1340,6 +1341,7 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     stones: at ? at.stones : pos.stones,
     lastAction: at ? at.last_action : pos.last_action,
     toPlay,
+    analysisToPlay,
     marks: pos.marks,
     nextMoves: pos.next_moves,
     nextMainMove: firstChild && !firstChild.pass && (firstChild.kind === "Black" || firstChild.kind === "White")
@@ -1362,7 +1364,7 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     suggestionLimit: v.settings.engine.analysis.limitMaxSuggestion,
     unlimited: keptPoints(analysis),
     // 纯网络 in a 分析模式 game draws the candidates on the engine's turn (BoardRenderer.java:399-412).
-    candidatesShown: v.whole_game.show_results || candidatesShownFor(toPlay) || (v.game?.kind === "Analysis" && v.game.pure_net && toPlay !== v.game.human),
+    candidatesShown: v.whole_game.show_results || candidatesShownFor(analysisToPlay) || (v.game?.kind === "Analysis" && v.game.pure_net && toPlay !== v.game.human),
     policy: boardUi.policy && !suppress,
     rawNetOn: v.rawNet !== null && !suppress,
     // A result for another position is never shown.
@@ -1528,7 +1530,7 @@ function render() {
   stageCards = stage;
   const size = `${W}x${H}:${look}`;
   // Edits change a node's position, marks or side to play in place: the revision moves on.
-  const docSig = `${v.document.id}:${v.document.revision}:${pos.node}:${pos.to_play}`;
+  const docSig = `${v.document.id}:${v.document.revision}:${pos.node}:${pos.to_play}:${analysisSide(v.tsumego, pos.to_play)}`;
   const background = `${size}:${mode}:${JSON.stringify(stage)}`;
   showStage(background, look, W, H, stage);
   for (const id of PANEL_IDS) {
@@ -1914,7 +1916,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
   const scene: BoardScene = left.review ? left : {
     ...left,
     display: v.settings.display,
-    candidatesShown: candidatesShownFor(v.position.to_play),
+    candidatesShown: candidatesShownFor(left.analysisToPlay),
     analysis: s?.analysis ?? null,
     // Move numbers belong to the position; without a secondary view nothing else is drawn.
     overlay: s?.board ?? { move_numbers: v.board.move_numbers, ranks: [], rank_corner: false, ranks_after_numbers: false, next_move: null, info_order_sample: v.board.info_order_sample },

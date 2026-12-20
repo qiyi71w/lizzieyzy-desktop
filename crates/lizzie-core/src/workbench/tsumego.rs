@@ -574,6 +574,7 @@ impl Workbench {
             match command {
                 // Best move is a checked trial, never an edit of the original setup.
                 Command::Edit { op: EditCommand::PlayBestMove } => {}
+                Command::ToggleAnalysis if self.active_tsumego_reference().is_some() => {}
                 Command::Edit { .. }
                 | Command::Navigate { .. }
                 | Command::GotoNode { .. }

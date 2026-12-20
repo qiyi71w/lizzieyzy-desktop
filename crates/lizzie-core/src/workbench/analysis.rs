@@ -1064,7 +1064,7 @@ impl Workbench {
         if self.setup_mode() || self.tsumego_editing() {
             self.sync_search(false);
             self.engines.want_secondary(None, false);
-            let reference = self.editing_reference_target().cloned();
+            let reference = self.scoped_reference_target().cloned();
             let analyse = reference.is_some()
                 && self.limit_stop.is_none()
                 && !hold
@@ -1120,6 +1120,7 @@ impl Workbench {
         let reference = self.active_tsumego_reference();
         let reference_search = free && self.limit_stop.is_none() && reference.is_some() && self.reference_rules_confirmed();
         let foreground_only = reference.is_some_and(|reference| reference.foreground_only);
+        let scoped = reference.and_then(|reference| reference.scoped_target.clone());
         let ordinary = free && self.side_hold.is_none() && self.rules_permit_analysis();
         let analyse = ordinary && !self.paused && self.limit_stop.is_none();
         // Turning Kata形势 on searches this position for its estimate even while the user's
@@ -1134,7 +1135,11 @@ impl Workbench {
         } else {
             self.engines.want_secondary(None, false);
         }
-        self.engines.want(Some(target), analyse || fetch || reference_search);
+        if let Some(scoped) = scoped {
+            self.engines.want(Some(scoped), reference_search);
+        } else {
+            self.engines.want(Some(target), analyse || fetch || reference_search);
+        }
         self.check_rules_prompt();
     }
 
@@ -1773,6 +1778,7 @@ impl Workbench {
     /// and the saved record, then the current move is refreshed ([`Self::refresh_current_move`]).
     pub fn clear_analysis_info(&mut self, scope: AnalysisScope) {
         let cursor = self.cursor;
+        self.set_scoped_reference_result(None);
         for store in self.cleared_stores() {
             match scope {
                 AnalysisScope::All => store.erase_all(),
@@ -2613,7 +2619,7 @@ impl Workbench {
                         continue;
                     }
                     if doc != self.doc.id && !secondary {
-                        let target = self.editing_reference_target().filter(|target| {
+                        let target = self.scoped_reference_target().filter(|target| {
                             doc == target.doc && node == target.node && stamp == target.record.node(node).stamp
                                 && to_play == target.record.node(node).to_play && komi == target.komi
                                 && rules_rev == target.rules_rev
@@ -2625,7 +2631,7 @@ impl Workbench {
                                 let visits = result.visits;
                                 self.restart_proven(instance);
                                 self.engines.analysis_progress_accepted(instance, visits);
-                                self.set_editing_reference_result(result);
+                                self.set_scoped_reference_result(Some(result));
                                 if self.limit_stop.is_none() {
                                     self.check_limits(visits, elapsed);
                                 }
@@ -2707,13 +2713,14 @@ impl Workbench {
                     };
                     let rec = &self.doc.record;
                     let cache = self.config.engine.analysis.enable_lizzie_cache;
+                    let frame_session = self.tsumego_active() && !self.tsumego_studying();
                     let store = if secondary {
                         &mut self.secondary_store
                     } else {
                         &mut self.store
                     };
                     let replace = automatic || in_game || tracked || store.takes_place(rec, node, &result, cache, pda)
-                        || (self.tsumego_session.is_some() && !secondary
+                        || (frame_session && !secondary
                             && store.nodes.get(&node).and_then(|(_, _, source)| *source) != Some(instance));
                     let owned = ownership.is_some();
                     if replace {
@@ -2938,7 +2945,7 @@ impl Workbench {
             })
         });
         let (lease, unrestored) = self.lease_view();
-        let analysing = self.editing_reference_target().map_or_else(
+        let analysing = self.scoped_reference_target().map_or_else(
             || self.engines.analysing(self.doc.id, self.cursor),
             |target| self.engines.analysing(target.doc, target.node),
         );
@@ -3064,20 +3071,21 @@ impl Workbench {
             }
             return Some(result);
         }
-        if self.tsumego_editing() {
-            let reference = self.active_tsumego_reference()?;
-            let result = reference.analysis.as_ref()?;
-            let target = reference.editing_target.as_ref()?;
-            if self.engines.foreground_rejected(target.doc, target.node) {
-                return None;
+        if let Some(reference) = self.active_tsumego_reference() {
+            if let Some((target, result)) = reference.scoped_target.as_ref().zip(reference.analysis.as_ref()) {
+                if !self.engines.foreground_rejected(target.doc, target.node) {
+                    let mut shown = self.shown_analysis_value(result);
+                    self.project_frame_moves(self.cursor, &mut shown);
+                    return Some(shown);
+                }
             }
-            let mut shown = self.shown_analysis_value(result);
-            self.project_frame_moves(self.cursor, &mut shown);
-            return Some(shown);
+        }
+        if self.tsumego_editing() {
+            return None;
         }
         if self.tsumego_active() && !self.tsumego_studying() {
             let source = self.store.nodes.get(&self.cursor).and_then(|(_, _, source)| *source)?;
-            if self.engines.foreground() != Some(source) || self.store.is_stale(self.cursor)
+            if self.engines.foreground() != Some(source)
                 || self.engines.foreground_rejected(self.doc.id, self.cursor)
             {
                 return None;

@@ -9,12 +9,13 @@ import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { CapturedProblem } from "../contract/generated";
 import { message } from "../dialogs";
+import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
 import { pastesPictures } from "./calibration/source";
 import { focusTsumegoPanel, refreshTsumegoPanel, startTsumegoAnalysis, switchTsumegoMode } from "./panel";
 import { captureDiscard, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
-import { enterRefusal } from "./model";
+import { enterRefusal, unframedTrial } from "./model";
 import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
 
 /** 死活题: enters 死活分析 on the shown position (empty board or a local shape: 编题态 with the frame
@@ -74,7 +75,12 @@ export function handleTsumegoKey(e: KeyboardEvent): boolean {
   return true;
 }
 
+let wasEditing = false;
 registerViewHandler((view) => {
+  const session = view.tsumego;
+  // Every successful entry into trial play leaves the setup tools behind, whatever started it.
+  if (wasEditing && unframedTrial(session)) choosePlacement("alternate", false);
+  wasEditing = session?.mode === "Frame" && session.phase === "Editing";
   refreshTsumegoPanel(view.tsumego);
   closeCaptureFrameIfUnavailable();
 });

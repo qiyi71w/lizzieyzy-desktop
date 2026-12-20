@@ -9,7 +9,7 @@ import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
 import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frameKomi, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, studyKomiBadge } from "../src/tsumego/model.ts";
-import { frozenFrameMoves, proofFirst } from "../src/tsumego/model.ts";
+import { analysisSide, frozenFrameMoves, proofFirst } from "../src/tsumego/model.ts";
 import type { NodeAnalysisView } from "../src/contract/generated.ts";
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
@@ -300,9 +300,22 @@ test("an unframed proof exposes its own first point, but not during a retarget o
   assert.equal(proofFirst(session({ mode: "LocalStudy", target })), null);
 });
 
+test("the chosen reference turn overrides the recorded setup turn only while editing a problem", () => {
+  const editing = session();
+  const target: NonNullable<TsumegoSessionView["target"]> = {
+    version: "white-to-play", status: "Ready", picking: null, color: "Black",
+    from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, to_play: "White",
+    anchors: [{ x: 0, y: 0 }], stones: [{ x: 0, y: 0 }], liberties: [{ x: 0, y: 1 }],
+    black_threats: 0, white_threats: 0, proof: null,
+  };
+  assert.equal(analysisSide({ ...editing, target }, editing.problem_to_play), "White");
+  assert.equal(analysisSide({ ...ANALYZING, target }, "Black"), "Black");
+});
+
 const PRODUCT_KEYS = [
   "tsumegoMainEngine", "tsumegoSubEngine", "tsumegoNoLocal", "tsumegoOutsideKo",
   "tsumegoProofSource",
+  "tsumegoAsk", "tsumegoSource", "tsumegoOffline", "tsumegoError", "tsumegoWaiting", "tsumegoTry",
   "tsumegoBar", "tsumegoPin", "tsumegoHide", "tsumegoDock", "tsumegoDetach", "tsumegoPhaseEdit", "tsumegoPhaseAnalyze", "tsumegoStartAnalysisTip", "tsumegoAutoBlack", "tsumegoAutoWhite",
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip", "tsumegoParameters",
   "tsumegoTargetLabel", "tsumegoTargetNone", "tsumegoTargetSummary", "tsumegoTargetBlack", "tsumegoTargetWhite",
@@ -377,6 +390,13 @@ test("proof readouts show actual node counts, each offered budget, and threat qu
     assert.match(productIn(language, "tsumegoProofTry", "D17"), /\bD17\b/, language);
     assert.match(productIn(language, "tsumegoProofTrial", "C14"), /C14/, language);
     assert.match(productIn(language, "tsumegoProofExchange", "B8", 3), /B8.*3/, language);
+  }
+});
+
+test("reference readouts keep the source name and trial coordinate in all six languages", () => {
+  for (const language of LANGUAGES) {
+    assert.match(productIn(language, "tsumegoSource", "KataGo Test"), /KataGo Test/, language);
+    assert.match(productIn(language, "tsumegoTry", "C17"), /C17/, language);
   }
 });
 

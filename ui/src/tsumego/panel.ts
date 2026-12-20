@@ -12,7 +12,7 @@ import { coordinateLabels } from "../workbench/paint";
 import { confirmDiscardProblem } from "./confirm";
 import { openCaptureFrame } from "./dialogs";
 import { openProblemPicture, pasteProblemPicture } from "./pictures";
-import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge } from "./model";
+import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge, unframedTrial } from "./model";
 import { frameFailureMessage, validateWallDistance, type ProductMessage } from "./validation";
 import "./text";
 import { floatingPanel } from "./floating";
@@ -139,10 +139,6 @@ function choices<T extends string>(key: string, label: string, options: [T, stri
     el: capsule(key, label, caption(label), ...buttons),
     set: (value: T) => buttons.forEach((b, k) => setOn(b, options[k][0] === value)),
   };
-}
-
-function unframedTrial(s: TsumegoSessionView | null | undefined): boolean {
-  return s?.mode === "Frame" && s.phase === "Analyzing" && s.applied === null;
 }
 
 /** The settings the core answered for, with `patch` over them; the reply shows in the notes. A
@@ -488,7 +484,6 @@ function targetBlock() {
     if (op !== "StopProof" && advancedOpen && (threatsPending
       || blackThreats.commitDraft(target.black_threats) || whiteThreats.commitDraft(target.white_threats))) return;
     const branch = target.proof?.branch;
-    const fromEditing = (op === "TryProof" || branch?.trial) && state.view?.tsumego?.phase === "Editing";
     const identity = { version: target.version, task: target.proof?.task ?? "" };
     if (branch && !branch.trial) return;
     const command: TsumegoCommand = branch ? { op: "TryBranch", ...identity, path: branch.path }
@@ -496,8 +491,7 @@ function targetBlock() {
     proofPending = true;
     repaint();
     try {
-      const result = await send(command);
-      if (fromEditing && result?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);
+      await send(command);
     } finally {
       proofPending = false;
       repaint();
@@ -534,7 +528,8 @@ function targetBlock() {
     const engine = view.engine;
     const fg = engine.foreground;
     const failed = engine.down || engine.unrestored || view.tsumego?.reference_error;
-    const available = !failed && fg?.katago && fg.ready && fg.can_analyse && !engine.mismatch;
+    // The first request supplies the position to sync; it only needs a ready process.
+    const available = !failed && fg?.katago && fg.can_analyse && engine.engines[fg.index]?.state === "Ready" && !engine.mismatch;
     const analysis = available && view.analysis?.engine === fg.name && view.analysis.node === view.position.node && view.analysis.to_play === target.to_play
       ? view.analysis : null;
     const blocked = !!target.picking || threatsPending || proofPending;
@@ -549,11 +544,9 @@ function targetBlock() {
     if (!analysis || !fg) return;
     for (const point of moves) {
       const id = `tsumego.try.${fg.instance}.${point.x}.${point.y}`;
-      const button = segment(id, product("tsumegoTry", coord(point)), async () => {
+      const button = segment(id, product("tsumegoTry", coord(point)), () => {
         if (!current(button) || !suggestions.contains(button)) return;
-        const editing = state.view?.tsumego?.phase === "Editing";
-        const result = await send({ op: "TryReference", version: target.version, engine: analysis.engine, point });
-        if (editing && result?.type === "Done" && unframedTrial(state.view?.tsumego)) choosePlacement("alternate", false);
+        void send({ op: "TryReference", version: target.version, engine: analysis.engine, point });
       });
       greyed(button, blocked);
       suggestions.append(capsule(`${id}.choice`, "", button));

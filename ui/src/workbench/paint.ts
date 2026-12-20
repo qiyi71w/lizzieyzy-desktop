@@ -260,6 +260,8 @@ export interface BoardScene {
   stones: (Stone | null)[];
   lastAction: LastAction | null;
   toPlay: Stone;
+  /** The analysis input can have a different turn from the recorded setup. */
+  analysisToPlay: Stone;
   marks: Mark[];
   nextMoves: Point[];
   /** Actual first child only; a pass/setup first child has no point even if later branches do. */
@@ -1699,7 +1701,7 @@ function orderBadge(g: CanvasRenderingContext2D, x: number, y: number, order: nu
 
 /** drawOrder's colour choice: the white badge while White plays (blackToPlay false). */
 function whiteBadges(s: BoardScene): boolean {
-  return s.display.whiteSuggestionOrderWhite && s.toPlay === "White";
+  return s.display.whiteSuggestionOrderWhite && s.analysisToPlay === "White";
 }
 
 /** BoardRenderer.drawStringFor3row: Java's width-limited font, baseline on y. */
@@ -1905,7 +1907,7 @@ function drawCandidateLabels(g: CanvasRenderingContext2D, geo: BoardGeom, shown:
       strokeCircle(g, x, y, r + 1, (r + 1) / 11);
       if (hideHoverInfo) continue;
     }
-    let normal = d.whiteSuggestionWhite && s.toPlay === "White" ? "#fff" : "#000";
+    let normal = d.whiteSuggestionWhite && s.analysisToPlay === "White" ? "#fff" : "#000";
     if (branch) normal = hoverStoneBlack ? "#fff" : "#000";
     // Config.bestColor, the reverse of best-move-color (BoardRenderer.java:2686-2689).
     const maxColor = k === 0 ? look.bestColor : fraction > 0.375 ? "#f00" : "rgb(100,255,235)";
@@ -2214,7 +2216,7 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
   else if (layer) report.estimate = { style: layer.style, source: layer.source };
   if (layer && below) drawOwnership(g, layer.ownership, s.stones, cols, layer.style, X, Y, sq, true);
   const variation = s.preview;
-  const preview = variation ? playVariation(s.stones, variation.proofSide ?? s.toPlay, cols,
+  const preview = variation ? playVariation(s.stones, variation.proofSide ?? s.analysisToPlay, cols,
     variation.proofSide && d.removeDeadInVariation
       ? { ...variation, pv_captures: [proofCaptures(s.stones, cols, variation.pv[0]!, variation.proofSide)] }
       : variation,

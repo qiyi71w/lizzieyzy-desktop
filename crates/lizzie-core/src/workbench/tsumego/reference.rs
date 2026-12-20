@@ -10,18 +10,22 @@ pub(in crate::workbench) struct Reference {
     version: String,
     instance: InstanceId,
     pub(in crate::workbench) foreground_only: bool,
-    // The editing board stays untouched, including its recorded turn. A distinct engine
-    // target carries the effective turn and prevents late replies crossing editing requests.
-    pub(in crate::workbench) editing_target: Option<Target>,
+    // A search started solely for this reference must not write into the browsing cache.
+    pub(in crate::workbench) scoped_target: Option<Target>,
     pub(in crate::workbench) analysis: Option<NodeAnalysisView>,
 }
 
 impl Workbench {
+    fn reference_needs_own_target(&self) -> bool {
+        self.tsumego_editing() || self.paused || self.side_hold.is_some()
+    }
+
     pub(in crate::workbench) fn active_tsumego_reference(&self) -> Option<&Reference> {
         let s = self.tsumego_session.as_ref()?;
         let reference = s.reference.as_ref()?;
         (s.mode == TsumegoMode::Frame
             && Some(reference.instance) == self.engines.foreground()
+            && reference.scoped_target.is_some() == self.reference_needs_own_target()
             && reference.version == self.target_version(s))
             .then_some(reference)
     }
@@ -58,7 +62,7 @@ impl Workbench {
         if self.engines.phase(fg) != Some(Phase::Ready) || !self.engines.is_katago(fg) || !self.engines.can_analyse(fg) {
             return Err(REFERENCE_OFFLINE);
         }
-        let rejected = match self.editing_reference_target() {
+        let rejected = match self.scoped_reference_target() {
             Some(target) => self.engines.foreground_rejected(target.doc, target.node),
             None => self.engines.foreground_rejected(self.doc.id, self.cursor),
         };
@@ -75,8 +79,8 @@ impl Workbench {
             }))
     }
 
-    pub(in crate::workbench) fn editing_reference_target(&self) -> Option<&Target> {
-        self.active_tsumego_reference()?.editing_target.as_ref()
+    pub(in crate::workbench) fn scoped_reference_target(&self) -> Option<&Target> {
+        self.active_tsumego_reference()?.scoped_target.as_ref()
     }
 
     pub(in crate::workbench) fn reference_rules_confirmed(&self) -> bool {
@@ -87,9 +91,9 @@ impl Workbench {
         })
     }
 
-    pub(in crate::workbench) fn set_editing_reference_result(&mut self, analysis: NodeAnalysisView) {
+    pub(in crate::workbench) fn set_scoped_reference_result(&mut self, analysis: Option<NodeAnalysisView>) {
         if let Some(reference) = self.tsumego_session.as_mut().and_then(|s| s.reference.as_mut()) {
-            reference.analysis = Some(analysis);
+            reference.analysis = analysis;
         }
     }
 
@@ -106,12 +110,12 @@ impl Workbench {
             Err(key) => return Ok(refused(key)),
         };
         if self.active_tsumego_reference().is_none() {
-            let editing_target = if self.tsumego_editing() {
+            let scoped_target = if self.reference_needs_own_target() {
                 let mut target = self.analysis_target();
                 target.doc = self.next_doc;
                 self.next_doc += 1;
-                let s = self.tsumego_session.as_ref().unwrap();
-                if target.record.node(target.node).to_play != view.to_play {
+                if self.tsumego_editing() && target.record.node(target.node).to_play != view.to_play {
+                    let s = self.tsumego_session.as_ref().unwrap();
                     target.record = Arc::new(s.problem.record_for_turn(target.komi, view.to_play));
                 }
                 Some(target)
@@ -122,7 +126,7 @@ impl Workbench {
                 version: view.version,
                 instance,
                 foreground_only: self.limit_stop.is_some(),
-                editing_target,
+                scoped_target,
                 analysis: None,
             });
         }
@@ -152,16 +156,22 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn play_tsumego_best_move(&mut self) -> Result<CommandResult, ApiError> {
-        let Some(view) = self.tsumego_session.as_ref().and_then(|s| self.target_view(s)).filter(Self::reference_target_current) else {
+        let view = self.tsumego_session.as_ref().and_then(|s| self.target_view(s)).filter(Self::reference_target_current);
+        if let Some(view) = &view {
+            if let Some(point) = view.proof.as_ref().and_then(|proof| proof.first) {
+                return self.try_tsumego_move(view, point);
+            }
+        }
+        let Some(point) = self.current_analysis().and_then(|a| a.candidates.into_iter().min_by_key(|c| c.order)?.point) else {
             return Ok(CommandResult::Unchanged);
         };
-        let point = view.proof.as_ref().and_then(|proof| proof.first).or_else(|| {
-            self.reference_engine().ok()?;
-            self.current_analysis()?.candidates.iter().min_by_key(|c| c.order)?.point
-        });
-        match point {
-            Some(point) => self.try_tsumego_move(&view, point),
-            None => Ok(CommandResult::Unchanged),
+        if self.has_applied_frame() {
+            // The current framed board, not the applicability of its proof, governs ordinary play.
+            return self.edit(EditCommand::Play { point, color: None });
+        }
+        match view {
+            Some(view) if self.reference_engine().is_ok() => self.try_tsumego_move(&view, point),
+            _ => Ok(CommandResult::Unchanged),
         }
     }
 
@@ -169,13 +179,18 @@ impl Workbench {
         let (from, to) = target::range(s);
         let record = &self.doc.record;
         let position = record.position(node);
-        let before = record.parent(node).map(|parent| record.position(parent).stones);
+        let before = if node == ROOT {
+            s.target.before_root_move()
+        } else {
+            record.parent(node).map(|parent| record.position(parent))
+        };
+        let before = before.as_ref().map(|p| p.stones.as_slice());
         let rules = self.play_rules();
         let mut rank = 0;
         shown.candidates.retain_mut(|candidate| {
             let Some(point) = candidate.point else { return false };
             if !(from.x..=to.x).contains(&point.x) || !(from.y..=to.y).contains(&point.y)
-                || record.rules().try_play(&position, before.as_deref(), shown.to_play, point, rules).is_none()
+                || record.rules().try_play(&position, before, shown.to_play, point, rules).is_none()
             {
                 return false;
             }

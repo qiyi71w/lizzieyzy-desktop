@@ -694,7 +694,8 @@ available again.
   becomes the original problem (原题面). The open record is set aside untouched, with its cursor,
   komi and engine results. A position whose stones reach all four edges starts the session in
   [**Local study**](#local-study) (局部研究) instead; a board too small for a frame starts no session and
-  says why in a message. The engine keeps running, paused, while the problem is edited.
+  says why in a message. While editing, the engine stays paused until you ask for suggestions.
+  This uses the running foreground KataGo. Press Space to stop the request and keep editing.
   - The **Tsumego analysis** tool window leaves the board and all workbench panes in place.
     On desktops that allow placement, it follows the main window on the right, then the left
     if the right side is full. With no room on either side it floats over the workspace.

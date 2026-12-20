@@ -19,6 +19,7 @@ import type { ReplayTarget } from "../display/replay";
 import { candidatesShownFor, boardUi, onBoardUiChange, togglePolicy, toggleRawNet } from "../display/state";
 import { edit } from "../editing/state";
 import { language } from "../i18n";
+import { analysisSide } from "../tsumego/model";
 import type { BoardScene, PreviewVariation } from "../workbench/paint";
 import { FLOAT_DATA_EVENT, FLOAT_INPUT_EVENT, FLOAT_LABEL, type FloatInput, type FloatPayload } from "./floatModel";
 
@@ -105,13 +106,15 @@ function hovered(v: WorkbenchView, f: FloatBoardView): { order: number | null; p
   const d = v.settings.display;
   // FloatBoard.isMouseOver plus FloatBoardRenderer's preview conditions: the side to move's
   // candidates and 鼠标悬停显示变化图 on, no pure network, policy, scoring or setup mode.
-  const allowed = candidatesShownFor(at ? at.to_play : v.position.to_play) && d.suggestionVariations && v.rawNet === null && !boardUi.policy && !v.score && !v.editing.setup_mode;
+  const side = at ? at.to_play : analysisSide(v.tsumego, v.position.to_play);
+  const allowed = candidatesShownFor(side) && d.suggestionVariations && v.rawNet === null && !boardUi.policy && !v.score && !v.editing.setup_mode;
   const c = allowed && cursor.hover !== null ? candidates.find((c) => c.point && pointKey(c.point) === cursor.hover) : undefined;
   if (!c?.point) {
     cursor.frozen = null;
     return { order: null, preview: null, selection: null, target: null };
   }
-  const key = `${node}:${pointKey(c.point)}`;
+  const targetVersion = !at && v.tsumego?.phase === "Editing" ? v.tsumego.target?.version : null;
+  const key = targetVersion ? `${node}:${pointKey(c.point)}:${targetVersion}` : `${node}:${pointKey(c.point)}`;
   // A newly selected variation (!notChangedMouseOverMove, FloatBoardRenderer.java:748-758) starts
   // at one move when its candidate has too few playouts or lies beyond 最大候选点数, or while
   // auto-replay runs, unless auto-replay shows the whole variation first.

@@ -38,6 +38,15 @@ impl Selection {
         }
     }
 
+    /// The board before the last original placement, if the setup still has record history.
+    pub(super) fn before_root_move(&self) -> Option<Position> {
+        let (record, node) = self.source.as_ref()?;
+        if !matches!(record.node(*node).kind, NodeKind::Move { .. }) {
+            return None;
+        }
+        record.parent(*node).map(|parent| record.position(parent))
+    }
+
     pub(super) fn reset(&mut self) {
         *self = Self {
             changed: self.changed || self.color.is_some(),
@@ -216,8 +225,8 @@ impl Workbench {
                     past.enter(node, GameRules::Go);
                     history.insert(key(&past, node.to_play));
                 }
-            } else if matches!(source.node(*cursor).kind, NodeKind::Move { .. }) {
-                before = source.parent(*cursor).map(|p| source.position(p));
+            } else {
+                before = s.target.before_root_move();
             }
         }
         if superko {

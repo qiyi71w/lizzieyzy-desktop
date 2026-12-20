@@ -3,6 +3,15 @@
 import type { NodeAnalysisView, Point, Stone, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView } from "../contract/generated.ts";
 import { frameFailureMessage, type ProductMessage } from "./validation.ts";
 
+/** Editing keeps the recorded turn intact; analysis and proof use the chosen turn. */
+export function analysisSide(session: TsumegoSessionView | null, recorded: Stone): Stone {
+  return session?.mode === "Frame" && session.phase === "Editing" ? session.target?.to_play ?? recorded : recorded;
+}
+
+export function unframedTrial(session: TsumegoSessionView | null | undefined): boolean {
+  return session?.mode === "Frame" && session.phase === "Analyzing" && session.applied === null;
+}
+
 /** A proved first point from the current Frame projection, independent of the engine. */
 export function proofFirst(session: TsumegoSessionView | null): Point | null {
   const target = session?.mode === "Frame" ? session.target : null;

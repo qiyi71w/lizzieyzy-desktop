@@ -255,24 +255,24 @@ impl Workbench {
         let Some((pure_position, ..)) = self.replay_target(s, view) else {
             return false;
         };
-        if self.tsumego_editing() {
-            return self.doc.record.rules()
-                .try_play(&pure_position, None, view.to_play, point, self.play_rules()).is_some();
-        }
         let record = &self.doc.record;
+        let original_before = (self.cursor == ROOT).then(|| s.target.before_root_move()).flatten();
+        let original_before = original_before.as_ref().map(|p| p.stones.as_slice());
+        let frame = self.has_applied_frame();
         let before = record.parent(self.cursor).map(|n| record.position(n).stones);
+        let before = before.as_deref().or(original_before.filter(|_| !frame));
         let play = |pos: &crate::record::Position, prior| {
             record
                 .rules()
                 .try_play(pos, prior, view.to_play, point, self.play_rules())
         };
-        let Some(framed) = play(&record.position(self.cursor), before.as_deref()) else {
+        let Some(framed) = play(&record.position(self.cursor), before) else {
             return false;
         };
-        if !self.has_applied_frame() {
+        if !frame {
             return true;
         }
-        let Some(pure) = play(&pure_position, None) else {
+        let Some(pure) = play(&pure_position, original_before) else {
             return false;
         };
         pure.black_captures == framed.black_captures && pure.white_captures == framed.white_captures

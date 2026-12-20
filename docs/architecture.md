@@ -53,7 +53,7 @@ document, cursor, komi, komi-changed flag, session rules context, pause state, s
 primary/secondary analysis stores into an atomic snapshot and allocates fresh session document ids,
 so returning to the original record restores every node stamp and cached engine result without
 loss. Inside the session, the pure problem position is kept separate from tsumego frame parameters
-across explicit editing (engines declaratively paused with a live pure-function frame preview) and
+across explicit editing (live frame preview, engines paused by default) and
 analysis (derived framed record with frame komi and optional box-only `allow` search region
 covering the problem interior and placed ko-threat points) phases. The workbench projects
 legal interior candidates and simulated ko threats separately for each engine at the analysed

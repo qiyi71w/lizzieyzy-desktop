@@ -478,10 +478,17 @@ export function handleEditKey(e: KeyboardEvent): boolean {
     case "Comma": {
       // Alt+, is genmove (engine play).
       if (e.altKey) return false;
-      // playCurrentVariation, else playBestMove.
       const moves = host?.previewMoves();
-      if (moves) void edit({ op: "PlayVariation", moves });
-      else command("menu.playBestMove");
+      if (!moves) command("menu.playBestMove");
+      else {
+        const v = state.view;
+        if (v?.tsumego?.mode === "Frame" && v.tsumego.phase === "Editing") {
+          // The visible reference is an explicit choice, but editing only permits trying its first move.
+          const point = moves[0];
+          const target = v.tsumego.target;
+          if (point && target && v.analysis) void run({ type: "Tsumego", op: { op: "TryReference", version: target.version, engine: v.analysis.engine, point } });
+        } else void edit({ op: "PlayVariation", moves });
+      }
       return true;
     }
     case "KeyI":
