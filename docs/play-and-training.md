@@ -703,7 +703,10 @@ available again.
     follow the main window again. If the tool cannot open, use the movable panel inside
     the main window. Close the tool to hide it without ending the session. The pin
     keeps it visible during trial moves. Unpin it to hide it after playing on the board, or use
-    **Hide panel** (隐藏面板). Press Shift+E to bring it back. Hiding leaves the session running.
+    **Hide panel** (隐藏面板). Press Shift+E to bring it back. Moving, docking or hiding the
+    panel keeps the same search and trial moves. On return the panel shows the latest progress
+    or result. If the search finishes while you hold down the stop button, release it and
+    click again to try the move or continue searching.
     The panel holds the mode switch **Tsumego frame** (死活围墙) / **Local
     study**, then in the frame **Edit** (编题) / **Analyze** (分析), the attacker **Auto detect**
     (自动检测) resolved (for example `Auto (Black attacks)`), the frame komi, **Options** (参数),

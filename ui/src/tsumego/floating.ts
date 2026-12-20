@@ -1,3 +1,4 @@
+import { guardProofPress } from "./wire";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { fromTool, shownRecord, state } from "../app";
@@ -107,6 +108,11 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
       dirty = true;
     }
   }
+
+  guardProofPress(panel, () => {
+    updateContext();
+    return visible && !token && !panel.inert && !dialogOpen() ? version : undefined;
+  });
 
   let suspended = false;
   function visibility(show: boolean, activate: boolean) {

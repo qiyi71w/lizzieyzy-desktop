@@ -1,3 +1,4 @@
+import { guardProofPress } from "./wire";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ToolInput, ToolSnapshot } from "./wire";
@@ -251,6 +252,7 @@ panel.addEventListener("change", (event) => {
   const field = fieldAt(event.target);
   if (field) commit(field);
 });
+guardProofPress(panel, () => connected && !snapshot?.disabled ? snapshot?.version : undefined);
 panel.addEventListener("mousedown", (event) => {
   if (clickAt(event.target) || snapshot?.disabled || !connected) event.preventDefault();
 });
