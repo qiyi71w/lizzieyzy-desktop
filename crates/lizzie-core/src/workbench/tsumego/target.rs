@@ -47,6 +47,11 @@ impl Selection {
         record.parent(*node).map(|parent| record.position(parent))
     }
 
+    pub(super) fn root_history(&self) -> Option<(Position, Position)> {
+        let (record, node) = self.source.as_ref()?;
+        Some((self.before_root_move()?, record.position(*node)))
+    }
+
     pub(super) fn reset(&mut self) {
         *self = Self {
             changed: self.changed || self.color.is_some(),

@@ -3765,6 +3765,45 @@ fn toggling_analysis_in_editing_only_pauses_an_active_reference() {
 }
 
 #[test]
+fn reference_frame_root_keeps_original_ko() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]RU[japanese]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])");
+    assert!(h.wb.navigate(Navigation::Last));
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 2 });
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    h.serve_gtp(fg);
+    let version = target(&mut h).version;
+    h.feed(fg, &info_line("B18", 800, 0.7, 3.0));
+    let a = h.wb.view(false).analysis.unwrap();
+    assert!(a.candidates.is_empty());
+    assert_ne!(try_reference(&mut h, &version, &a.engine, Point { x: 1, y: 1 }), CommandResult::Done);
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::PlayBestMove }), CommandResult::Unchanged);
+}
+
+#[test]
+fn reference_frame_preserves_estimate() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]AB[qc]AW[rc])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, TsumegoPick::Replace, Point { x: 16, y: 2 });
+    h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+    h.serve_gtp(fg);
+    assert_eq!(h.dispatch(Command::ToggleAnalysis), CommandResult::Done);
+    h.serve_gtp(fg);
+    let version = target(&mut h).version;
+    assert_eq!(request_reference(&mut h, &version), CommandResult::Done);
+    h.serve_gtp(fg);
+    assert!(h.wb.toggle_kata_estimate());
+    h.serve_gtp(fg);
+    h.feed(fg, &format!("info move S18 visits 30 winrate 0.4 order 0 pv S18 ownership {}", "0.5 ".repeat(361)));
+    assert!(h.wb.view(false).kata_estimate.ownership.is_some());
+    assert!(h.wb.view(false).engine.paused);
+}
+
+#[test]
 fn paused_frame_reference_drops_late_results_on_same_node_target_change() {
     let mut h = Harness::new();
     let fg = h.start_primary();

@@ -13,6 +13,7 @@ pub(in crate::workbench) struct Reference {
     // A search started solely for this reference must not write into the browsing cache.
     pub(in crate::workbench) scoped_target: Option<Target>,
     pub(in crate::workbench) analysis: Option<NodeAnalysisView>,
+    pub(in crate::workbench) ownership: Option<Vec<f64>>,
 }
 
 impl Workbench {
@@ -91,8 +92,11 @@ impl Workbench {
         })
     }
 
-    pub(in crate::workbench) fn set_scoped_reference_result(&mut self, analysis: Option<NodeAnalysisView>) {
+    pub(in crate::workbench) fn set_scoped_reference_result(&mut self, analysis: Option<NodeAnalysisView>, ownership: Option<Vec<f64>>) {
         if let Some(reference) = self.tsumego_session.as_mut().and_then(|s| s.reference.as_mut()) {
+            if analysis.is_none() || ownership.is_some() {
+                reference.ownership = ownership;
+            }
             reference.analysis = analysis;
         }
     }
@@ -129,6 +133,7 @@ impl Workbench {
                 foreground_only: self.limit_stop.is_some(),
                 scoped_target,
                 analysis: None,
+                ownership: None,
             });
         }
         self.limit_stop = None;

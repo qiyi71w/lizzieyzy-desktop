@@ -1136,7 +1136,7 @@ impl Workbench {
             self.engines.want_secondary(None, false);
         }
         if let Some(scoped) = scoped {
-            self.engines.want(Some(scoped), reference_search);
+            self.engines.want(Some(scoped), reference_search || fetch);
         } else {
             self.engines.want(Some(target), analyse || fetch || reference_search);
         }
@@ -1778,7 +1778,7 @@ impl Workbench {
     /// and the saved record, then the current move is refreshed ([`Self::refresh_current_move`]).
     pub fn clear_analysis_info(&mut self, scope: AnalysisScope) {
         let cursor = self.cursor;
-        self.set_scoped_reference_result(None);
+        self.set_scoped_reference_result(None, None);
         for store in self.cleared_stores() {
             match scope {
                 AnalysisScope::All => store.erase_all(),
@@ -2625,13 +2625,16 @@ impl Workbench {
                                 && rules_rev == target.rules_rev
                         });
                         if let Some(target) = target {
-                            if let Some((mut result, _)) = node_analysis(node, to_play, komi, engine_name, line) {
+                            if let Some((mut result, ownership)) = node_analysis(node, to_play, komi, engine_name, line) {
                                 let limit = self.config.engine.analysis.limit_branch_length;
                                 fill_pv_captures(&mut result, &target.record, node, limit);
                                 let visits = result.visits;
                                 self.restart_proven(instance);
                                 self.engines.analysis_progress_accepted(instance, visits);
-                                self.set_scoped_reference_result(Some(result));
+                                if ownership.is_some() {
+                                    self.estimate_fetched((self.doc.id, node), instance);
+                                }
+                                self.set_scoped_reference_result(Some(result), ownership);
                                 if self.limit_stop.is_none() {
                                     self.check_limits(visits, elapsed);
                                 }

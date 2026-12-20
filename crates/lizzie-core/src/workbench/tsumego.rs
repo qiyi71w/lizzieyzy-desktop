@@ -449,6 +449,8 @@ impl Workbench {
         let record = &self.doc.record;
         let position = record.position(node);
         let before = record.parent(node).map(|parent| record.position(parent).stones);
+        // The artificial wall has no parent. Check recaptures on the original board.
+        let original = (node == ROOT).then(|| s.target.root_history()).flatten();
         let rules = self.play_rules();
         let mut rank = 0;
         shown.candidates.retain_mut(|candidate| {
@@ -463,6 +465,11 @@ impl Workbench {
             if threat {
                 shown.ko_threats.push(crate::engine::gtp::vertex(record.size, point));
                 return false;
+            }
+            if let Some((prior, pure)) = &original {
+                if record.rules().try_play(pure, Some(&prior.stones), shown.to_play, point, rules).is_none() {
+                    return false;
+                }
             }
             rank_local_move(candidate, point, &mut rank);
             true
