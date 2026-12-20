@@ -285,7 +285,8 @@ impl Workbench {
                 let width = usize::from(pos.size.width);
                 let reply = Point { x: (i % width) as u16, y: (i / width) as u16 };
                 GameRules::Go.try_play(&pos, Some(&prior.stones), turn, reply, self.play_rules()).is_some_and(|next| {
-                    lost.iter().any(|&a| solver::restoration(prior, &pos, &next, a, capture, reply))
+                    (!superko || !history.contains(&key(&next, turn.opposite())))
+                        && lost.iter().any(|&a| solver::restoration(prior, &pos, &next, a, capture, reply))
                 })
             })
         });

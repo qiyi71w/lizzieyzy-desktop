@@ -3693,6 +3693,23 @@ fn edited_superko_setup_starts_a_new_history() {
 }
 
 #[test]
+fn superko_forbidden_snapback_does_not_block_remaining_target() {
+    for rules in ["chinese-ogs", "aga"] {
+        let mut h = Harness::new();
+        h.open_sgf(&format!("(;SZ[10:13]RU[{rules}]AB[aa][ca][ea][ga][ja][cb][db][eb][fb][gb][ac][bc][cc]AW[ia][ib][jc]PL[W];W[ba];B[];W[bb];B[])"));
+        assert!(h.wb.navigate(Navigation::Last));
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        h.wb.tsumego(TsumegoCommand::StartAnalysis).unwrap();
+        pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+        pick(&mut h, TsumegoPick::Add, Point { x: 9, y: 0 });
+        play(&mut h, 0, 1);
+        // Black aa would recreate the root with White to play.
+        assert_eq!(start_proof(&mut h).proof.unwrap().status, TsumegoProofStatus::Running);
+        assert!(h.wb.take_proof_job().is_some());
+    }
+}
+
+#[test]
 fn intervening_capture_cannot_drop_a_recoverable_target_from_the_proof() {
     let mut h = Harness::new();
     h.open_sgf("(;SZ[10:13]AB[aa][ca][ea][ga][ja][cb][db][eb][fb][gb][ac][bc][cc]AW[ba][bb][ia][ib][jc]PL[W])");
