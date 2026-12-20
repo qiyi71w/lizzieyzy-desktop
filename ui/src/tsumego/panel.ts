@@ -590,7 +590,7 @@ function targetBlock() {
       setText(proofAction, branch ? product("tsumegoProofTrial", firstCoordinate)
         : running ? product("tsumegoProofStop") : firstCoordinate ? product("tsumegoProofTry", firstCoordinate)
         : exhausted && nextLimit > lastLimit ? product("tsumegoProofDeepen", nextLimit)
-        : exhausted || proof?.status === "Stopped" ? product("tsumegoProofContinue", nextLimit)
+        : proof?.status === "Nodes" || proof?.status === "Stopped" ? product("tsumegoProofContinue", nextLimit)
         : product(proof ? "tsumegoProofRestart" : "tsumegoProofStart"));
       proofAction.classList.toggle("ts-proof-primary", !running);
       const actionUnavailable = proofPending || threatsPending || !running && picking !== null;

@@ -747,8 +747,9 @@ available again.
     on the current board, and only for the player to move. A pass or a virtual exchange
     has no trial point. The coordinate on an exchange identifies the lifted ko ban.
   - The panel counts nodes for the current run. The default limit is 10,000. Choose
-    10,000, 100,000 or 1,000,000 in **Advanced**. At the node or depth limit, start
-    a deeper search, or continue at the highest setting. After you stop, verification
+    10,000, 100,000 or 1,000,000 in **Advanced**. At the node limit, deepen the search
+    or continue at the highest setting. If the depth limit is reached, choose a higher
+    setting if available, try a move or change targets. After you stop, verification
     waits for you to continue. Each run gets its own budget.
   - Try a move or step back on the board and verify again. The solver can reuse work
     for that position and move history. Changing the problem, target, turn, rules or
