@@ -124,7 +124,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   The verification action below the target changes to a stop control during a search and
   offers a trial when there is a proved first move for the current player.
   **Review proof** (回看证明) opens the verified replies and terminal reasons in that panel.
-  Both virtual ko budgets stay visible when **Ko threat settings** (劫材设置) is collapsed.
+  Choose the next node limit under **Advanced** (高级). Both virtual ko budgets remain
+  visible when it is collapsed. After reaching the node limit, deepen the search or
+  continue at the highest setting. After stopping, choose when to continue.
 - Dialogs keep their title and button row in place while the content between them scrolls. The
   close box in a dialog's title is reached by mouse or `Esc`, not by `Tab`. A dialog whose changes
   wait for **OK** has **OK** and **Cancel** (its close box cancels); one that applies

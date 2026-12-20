@@ -883,12 +883,6 @@ fn trial_and_return_keep_the_corresponding_exact_work() {
 #[test]
 fn resume_refuses_changed_context_even_with_the_same_stones() {
     let q = corridor(4, Black, White);
-    let resume = Resume::default();
-    assert_eq!(measured(&resume, &q, 10_000, 1, "prime exact root").0.unwrap_err(), Reason::Depth);
-    let (same, used) = measured(&resume, &q, 1, 1, "same exact root");
-    assert_eq!(same.unwrap_err(), Reason::Depth);
-    assert_eq!(used, 0);
-
     let variants = [
         Problem { targets: vec![p(2, 3)], ..q.clone() },
         Problem { to: p(8, 4), ..q.clone() },
@@ -896,9 +890,15 @@ fn resume_refuses_changed_context_even_with_the_same_stones() {
         Problem { to_play: Black, ..q.clone() },
         Problem { threats: [0, 1], ..q.clone() },
         Problem { passes: 1, history: Some(vec![q.position.stones.clone()]), ..q.clone() },
-        Problem { history: Some(vec![vec![None; q.position.stones.len()]]), ..q },
+        Problem { history: Some(vec![vec![None; q.position.stones.len()]]), ..q.clone() },
     ];
     for changed in variants {
+        let resume = Resume::default();
+        assert_eq!(measured(&resume, &q, 10_000, 1, "prime exact root").0.unwrap_err(), Reason::Depth);
+        let (same, used) = measured(&resume, &q, 1, 1, "same exact root");
+        assert_eq!(same.unwrap_err(), Reason::Depth);
+        assert_eq!(used, 0);
+
         let (warm, warm_nodes) = measured(&resume, &changed, 1, 1, "mismatched input");
         let (cold, cold_nodes) = measured(&Resume::default(), &changed, 1, 1, "fresh mismatched input");
         assert_eq!(warm.unwrap_err(), cold.unwrap_err());
