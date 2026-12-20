@@ -1,4 +1,5 @@
 use std::cmp::Reverse;
+use std::sync::Arc;
 
 use super::local::{capture_gain, neighbors, Local, State, Verdict};
 use super::{reply_order, Action, Goal, Reason, Tree};
@@ -48,6 +49,7 @@ impl Edge {
 struct Node {
     numbers: Numbers,
     edges: Vec<Edge>,
+    covered: Vec<(Action, Arc<Tree>)>,
 }
 
 impl Node {
@@ -55,6 +57,7 @@ impl Node {
         Self {
             numbers: Numbers::FRONTIER,
             edges: Vec::new(),
+            covered: Vec::new(),
         }
     }
 
@@ -68,11 +71,12 @@ impl Node {
             .filter_map(|edge| {
                 let child = edge.child?;
                 let child_or = or_node == matches!(edge.point, Action::Threat { .. });
-                (child.numbers == Numbers::FOUND).then(|| (edge.point, child.into_tree(child_or)))
+                (child.numbers == Numbers::FOUND).then(|| (edge.point, Arc::new(child.into_tree(child_or))))
             })
             .take(if or_node { 1 } else { usize::MAX })
             .collect();
         if !or_node {
+            edges.extend(self.covered);
             edges.sort_unstable_by_key(|(point, _)| reply_order(*point));
         }
         Tree::Moves(edges)
@@ -85,16 +89,18 @@ pub(super) struct Search<'a, F> {
     progress: &'a mut F,
     needs_depth: bool,
     hit_boundary: bool,
+    transfers: usize,
 }
 
 impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
-    pub(super) fn new(limit: u32, progress: &'a mut F) -> Self {
+    pub(super) fn new(limit: u32, progress: &'a mut F, relevance: bool) -> Self {
         Self {
             limit,
             used: 0,
             progress,
             needs_depth: false,
             hit_boundary: false,
+            transfers: if relevance { 4096 } else { 0 },
         }
     }
 
@@ -128,6 +134,7 @@ impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
             Verdict::Open => {}
         }
         if let Some(fights) = local.fights() {
+            self.transfers = 0;
             let depth = max_depth.checked_sub(2).ok_or(Reason::Depth)?;
             let mut lines = Vec::new();
             for fight in &fights {
@@ -168,6 +175,7 @@ impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
                 }
                 self.needs_depth = false;
                 let mut tree = Node {
+                    covered: Vec::new(),
                     numbers: Numbers::FRONTIER,
                     edges: self.expand(local, root)?,
                 };
@@ -268,7 +276,14 @@ impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
             let edge = &mut node.edges[best.1];
             let child_sum = edge.numbers().orient(or_node).disproof;
             let child_limits = Numbers {
-                proof: limits.proof.min(capped_add(second, 1)),
+                // Finish a one-ply witness before spreading the frontier across
+                // siblings. Otherwise every sibling already paid for expansion
+                // by the time the first transferable proof becomes available.
+                proof: if !or_node && remaining == 2 && self.transfers > 0 {
+                    limits.proof
+                } else {
+                    limits.proof.min(capped_add(second, 1))
+                },
                 disproof: capped_add(limits.disproof - sum, child_sum),
             }
             .orient(or_node);
@@ -280,7 +295,66 @@ impl<'a, F: FnMut(u32) -> bool> Search<'a, F> {
             let next = state.after(edge.point, &placed, local.color());
             let child = edge.child.get_or_insert_with(|| Box::new(Node::new()));
             self.visit(local, &next, goal, remaining - 1, child, child_limits)?;
+            if !or_node
+                && self.transfers > 0
+                && child.numbers == Numbers::FOUND
+                && edge.point.point().is_some()
+                && capture_gain(state.position, next.position) == 0
+                && node
+                    .edges
+                    .iter()
+                    .any(|e| e.child.is_none() && e.point.point().is_some())
+            {
+                self.cover_remote(local, state, goal, node, best.1, &next)?;
+            }
         }
+    }
+
+    // A transferred edge has a full concrete certificate. The next iteration counts
+    // it as FOUND and recomputes both numbers before choosing another obligation.
+    fn cover_remote(
+        &mut self,
+        local: &Local<'_>,
+        parent: &State<'_>,
+        goal: Goal,
+        node: &mut Node,
+        index: usize,
+        source: &State<'_>,
+    ) -> Result<(), Reason> {
+        let edge = node.edges.remove(index);
+        let tree = Arc::new(edge.child.unwrap().into_tree(true));
+        node.covered.push((edge.point, Arc::clone(&tree)));
+        let Some(zone) = source.zone(local, &tree) else {
+            return Ok(());
+        };
+        if !zone.matches(parent.position, source.position) {
+            return Ok(());
+        }
+        // Intersect the outstanding placements with the zone. Keep any exception
+        // whose history, captures or continuation could not be matched exactly.
+        for i in (0..node.edges.len()).rev() {
+            let other = &node.edges[i];
+            if self.transfers < zone.cost {
+                break;
+            }
+            if other.child.is_some() || other.point.point().is_none() {
+                continue;
+            }
+            self.poll()?;
+            let Some(Some(board)) = local.play(parent, other.point) else {
+                continue;
+            };
+            if capture_gain(parent.position, &board) != 0 || !zone.matches(parent.position, &board) {
+                continue;
+            }
+            self.transfers -= zone.cost;
+            let placed = Some(board);
+            let next = parent.after(other.point, &placed, local.color());
+            if super::verify(local, &next, goal, &tree, &mut false, &mut || self.poll())? {
+                node.covered.push((node.edges.remove(i).point, Arc::clone(&tree)));
+            }
+        }
+        Ok(())
     }
 
     fn expand(&mut self, local: &Local<'_>, state: &State<'_>) -> Result<Vec<Edge>, Reason> {

@@ -8,6 +8,9 @@
 mod local;
 mod search;
 mod branch;
+mod relevance;
+
+pub use relevance::ProofTable;
 
 use std::sync::Arc;
 
@@ -93,11 +96,11 @@ impl Action {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Tree {
     Terminal,
     Mutual(Vec<Tree>),
-    Moves(Vec<(Action, Tree)>),
+    Moves(Vec<(Action, Arc<Tree>)>),
 }
 
 fn reply_order(action: Action) -> (u8, u16, u16) {
@@ -177,12 +180,21 @@ impl Proof {
 /// Reports the number of charged nodes, including the final count; a false callback cancels.
 /// The node budget charges roots and generated move candidates, bounding the retained frontier
 /// as well as the search work. A placement, a pass or a paired outside exchange each costs one depth level.
-pub fn solve(problem: &Problem, nodes: u32, depth: u8, mut progress: impl FnMut(u32) -> bool) -> Result<Proof, Reason> {
+pub fn solve(problem: &Problem, nodes: u32, depth: u8, progress: impl FnMut(u32) -> bool) -> Result<Proof, Reason> {
+    search(problem, nodes, depth, progress, true)
+}
+
+/// Same bounded proof-number search, expanding replies independently for comparison.
+pub fn solve_exhaustive(problem: &Problem, nodes: u32, depth: u8, progress: impl FnMut(u32) -> bool) -> Result<Proof, Reason> {
+    search(problem, nodes, depth, progress, false)
+}
+
+fn search(problem: &Problem, nodes: u32, depth: u8, mut progress: impl FnMut(u32) -> bool, relevance: bool) -> Result<Proof, Reason> {
     if !progress(0) {
         return Err(Reason::Stopped);
     }
     let local = Local::new(problem)?;
-    let mut search = Search::new(nodes, &mut progress);
+    let mut search = Search::new(nodes, &mut progress, relevance && problem.fresh());
     let root = local.root();
     let (goal, tree) = search.run(&local, &root, depth)?;
     let mut snapback = false;

@@ -11,6 +11,7 @@ pub(in crate::workbench) struct Verification {
     serial: u64,
     running: Option<u64>,
     current: Option<Request>,
+    table: Arc<solver::ProofTable>,
 }
 
 struct Request {
@@ -39,6 +40,7 @@ impl Verification {
 pub struct ProofJob {
     id: u64,
     problem: Problem,
+    table: Arc<solver::ProofTable>,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -59,7 +61,7 @@ impl ProofJob {
 
     pub fn run(self, mut progress: impl FnMut(u64, u32)) -> ProofReply {
         let mut used = 0;
-        let outcome = solver::solve(&self.problem, LIMIT, 16, |nodes| {
+        let outcome = self.table.solve(&self.problem, LIMIT, 16, |nodes| {
             used = nodes;
             if self.cancelled.load(Ordering::Relaxed) {
                 return false;
@@ -174,6 +176,7 @@ impl Workbench {
         Some(ProofJob {
             id,
             problem,
+            table: Arc::clone(&self.proof.table),
             cancelled: r.cancelled.clone(),
         })
     }

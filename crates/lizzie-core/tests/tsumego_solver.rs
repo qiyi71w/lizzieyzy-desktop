@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use lizzie_core::record::{BoardSize, Point, Position, Stone};
-use lizzie_core::tsumego::solver::{solve, Ko, Problem, Proof, Reason};
+use lizzie_core::tsumego::solver::{solve, solve_exhaustive, Ko, Problem, Proof, ProofTable, Reason};
 
 use Stone::{Black, White};
 
@@ -330,6 +330,9 @@ fn only_certified_mutual_life_is_seki() {
         assert!(solve(&disputed, 10_000, 16, |_| true).is_err());
         let proof = proved(&q, true);
         assert!(proof.seki());
+        let table = ProofTable::default();
+        table.solve(&q, 10000, 16, |_| true).unwrap();
+        assert!(table.solve(&q, 1, 16, |_| true).unwrap().replay(&q));
         use lizzie_core::api::ProofStep;
         let root = proof.branch(vec![]).unwrap();
         let shared = p(2, 1);
@@ -339,11 +342,17 @@ fn only_certified_mutual_life_is_seki() {
             (White, shared, p(0, 3)),
             (White, p(0, 3), shared),
         ];
-        assert_eq!(root.choices, fights.map(|(color, point, _)| ProofStep::Play { color, point }));
+        assert_eq!(
+            root.choices,
+            fights.map(|(color, point, _)| ProofStep::Play { color, point })
+        );
         for (i, (color, point, last)) in fights.into_iter().enumerate() {
             let fill = proof.branch(vec![i as u16]).unwrap();
             assert_eq!(fill.kind, lizzie_core::api::ProofNodeKind::Punishment);
-            let reply = ProofStep::Play { color: color.opposite(), point: last };
+            let reply = ProofStep::Play {
+                color: color.opposite(),
+                point: last,
+            };
             assert_eq!(fill.choices, [reply.clone()]);
             let capture = proof.branch(vec![i as u16, 0]).unwrap();
             assert_eq!(capture.trail, [ProofStep::Play { color, point }, reply]);
@@ -490,6 +499,9 @@ fn simple_ko_history_changes_which_replies_a_proof_must_cover() {
         threats: [0, 0],
     };
     let proof = proved(&known, false);
+    let table = ProofTable::default();
+    table.solve(&known, 10000, 16, |_| true).unwrap();
+    assert!(table.solve(&known, 1, 16, |_| true).unwrap().replay(&known));
     let fresh_setup = Problem {
         history: Some(vec![]),
         ..known
@@ -601,10 +613,13 @@ fn independently_enumerated_corridors_match_solver_from_both_turns_and_opening_m
         let mask = (1 << length) - 1;
         for first in [Black, White] {
             let root = corridor(length, Black, first);
+            let reference = solve_exhaustive(&root, 10_000, 16, |_| true).unwrap();
+            assert!(reference.replay(&root));
             let bare = Row::default();
             let expected = length == 4 || (length == 3 && first == Black);
             let mut memo = Memo::new();
             assert_eq!(minimax(bare, first == Black, mask, 16, &mut memo), Some(expected));
+            assert_eq!(reference.alive(), expected);
             proved(&root, expected);
 
             for opening in (0..length).map(Some).chain(std::iter::once(None)) {
@@ -629,6 +644,8 @@ fn independently_enumerated_corridors_match_solver_from_both_turns_and_opening_m
                     next.passes = 1;
                 }
                 let expected = minimax(row, next.to_play == Black, mask, 16, &mut memo);
+                let reference = solve_exhaustive(&next, 10_000, 16, |_| true);
+                assert_eq!(reference.as_ref().ok().map(Proof::alive), expected);
                 match expected {
                     Some(alive) => {
                         proved(&next, alive);
@@ -638,4 +655,153 @@ fn independently_enumerated_corridors_match_solver_from_both_turns_and_opening_m
             }
         }
     }
+}
+
+#[test]
+fn remote_replies_share_search_but_replay_every_capture() {
+    use std::time::Instant;
+    // Black cannot fill its last liberty. Every legal remote play and pass loses to B3.
+    let input = problem(
+        &["X.O.....", "OO......", "........"],
+        Black,
+        vec![p(0, 0)],
+        Black,
+        p(0, 0),
+        p(7, 2),
+    );
+    let measure = |optimized| {
+        let mut used = 0;
+        let start = Instant::now();
+        let mut progress = |n| {
+            used = n;
+            true
+        };
+        let proof = if optimized {
+            solve(&input, 10000, 2, &mut progress)
+        } else {
+            solve_exhaustive(&input, 10000, 2, &mut progress)
+        }
+        .unwrap();
+        let search = start.elapsed();
+        let start = Instant::now();
+        assert!(proof.replay(&input));
+        eprintln!(
+            "optimized={optimized} nodes={used} search={search:?} replay={:?}",
+            start.elapsed()
+        );
+        assert!(!proof.alive());
+        let replies = proof.branch(vec![]).unwrap();
+        assert_eq!(replies.choices.len(), 20);
+        for i in 0..20 {
+            assert!(matches!(proof.branch(vec![i]).unwrap().choices.as_slice(),
+                [lizzie_core::api::ProofStep::Play { color: White, point }] if *point == p(1, 0)));
+        }
+        used
+    };
+    assert!(measure(true) < measure(false));
+}
+
+#[test]
+fn a_remote_capture_across_the_boundary_is_not_a_free_reply() {
+    // G2 captures H2 beyond the fixed range, so the B3 strategy cannot certify death.
+    let input = problem(
+        &["X.O....X", "OO.....O", ".......X"],
+        Black,
+        vec![p(0, 0)],
+        Black,
+        p(0, 0),
+        p(6, 2),
+    );
+    assert!(matches!(solve(&input, 10000, 3, |_| true), Err(Reason::Boundary)));
+    assert!(matches!(
+        solve_exhaustive(&input, 10000, 3, |_| true),
+        Err(Reason::Boundary)
+    ));
+}
+
+#[test]
+fn table_rebinds_a_replayed_witness_only_under_matching_conditions() {
+    let input = problem(
+        &["X.O.....", "OO......", "........"],
+        Black,
+        vec![p(0, 0)],
+        White,
+        p(0, 0),
+        p(3, 2),
+    );
+    let table = ProofTable::default();
+    let original = table.solve(&input, 100, 1, |_| true).unwrap();
+    let probe = |q: &Problem| table.solve(q, 1, 1, |_| true);
+    assert!(probe(&input).unwrap().replay(&input));
+    let mut remote = input.clone();
+    remote.position.put(Black, p(7, 2));
+    let rebound = probe(&remote).unwrap();
+    assert!(!original.replay(&remote) && rebound.replay(&remote));
+    assert_eq!(rebound.first(), Some(p(1, 0)));
+    let miss = |q: Problem| {
+        assert!(matches!(
+            probe(&q),
+            Err(Reason::Nodes | Reason::Boundary | Reason::Unsettled)
+        ))
+    };
+    miss(Problem {
+        threats: [1, 0],
+        ..remote.clone()
+    });
+    miss(Problem {
+        ko: Ko::Positional,
+        ..remote.clone()
+    });
+    miss(Problem {
+        to_play: Black,
+        ..remote.clone()
+    });
+    miss(Problem {
+        to: p(4, 2),
+        ..remote.clone()
+    });
+    miss(Problem {
+        history: Some(vec![input.position.stones.clone()]),
+        ..remote.clone()
+    });
+    miss(Problem {
+        passes: 1,
+        history: Some(vec![remote.position.stones.clone()]),
+        ..remote.clone()
+    });
+    let mut open = remote.clone();
+    open.position.stones[8] = None;
+    miss(open);
+    remote.position.put(Black, p(1, 0));
+    miss(remote);
+    assert!(matches!(table.solve(&input, 1, 0, |_| true), Err(Reason::Depth)));
+    assert!(matches!(table.solve(&input, 1, 1, |n| n == 0), Err(Reason::Stopped)));
+}
+
+#[test]
+fn joining_two_eyes_invalidates_the_terminal_pattern() {
+    let mut q = problem(&["X.X", ".XX", "XXX"], Black, vec![p(0, 0)], White, p(0, 0), p(2, 2));
+    let table = ProofTable::default();
+    assert!(table.solve(&q, 100, 2, |_| true).unwrap().alive());
+    q.position.stones[4] = None;
+    let mut counts = Vec::new();
+    assert!(matches!(
+        table.solve(&q, 1, 2, |n| {
+            counts.push(n);
+            true
+        }),
+        Err(Reason::Nodes)
+    ));
+    assert_eq!(counts, [0, 1]);
+}
+
+#[test]
+fn remote_friendly_stone_is_not_an_eye_border() {
+    let q = corridor(3, Black, Black);
+    let mut outside = q.clone();
+    outside.position.put(Black, p(0, 0));
+    let table = ProofTable::default();
+    assert!(table.solve(&outside, 100, 1, |_| true).unwrap().alive());
+    let hit = table.solve(&q, 1, 1, |_| true).unwrap();
+    assert!(hit.alive() && hit.replay(&q));
 }

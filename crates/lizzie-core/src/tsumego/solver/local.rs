@@ -45,7 +45,7 @@ pub(super) enum Verdict {
 pub(super) struct State<'a> {
     pub(super) position: &'a Position,
     pub(super) to_play: Stone,
-    anchors: Cow<'a, [usize]>,
+    pub(super) anchors: Cow<'a, [usize]>,
     passes: u8,
     threats: [u8; 2],
     pub(super) restored: bool,
