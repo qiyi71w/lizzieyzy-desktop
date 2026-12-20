@@ -330,11 +330,23 @@ fn only_certified_mutual_life_is_seki() {
         assert!(solve(&disputed, 10_000, 16, |_| true).is_err());
         let proof = proved(&q, true);
         assert!(proof.seki());
-        for i in 0..4 {
-            let fill = proof.branch(vec![i]).unwrap();
+        use lizzie_core::api::ProofStep;
+        let root = proof.branch(vec![]).unwrap();
+        let shared = p(2, 1);
+        let fights = [
+            (Black, p(0, 0), shared),
+            (Black, shared, p(0, 0)),
+            (White, shared, p(0, 3)),
+            (White, p(0, 3), shared),
+        ];
+        assert_eq!(root.choices, fights.map(|(color, point, _)| ProofStep::Play { color, point }));
+        for (i, (color, point, last)) in fights.into_iter().enumerate() {
+            let fill = proof.branch(vec![i as u16]).unwrap();
             assert_eq!(fill.kind, lizzie_core::api::ProofNodeKind::Punishment);
-            let capture = proof.branch(vec![i, 0]).unwrap();
-            assert_eq!(capture.trail[1], fill.choices[0]);
+            let reply = ProofStep::Play { color: color.opposite(), point: last };
+            assert_eq!(fill.choices, [reply.clone()]);
+            let capture = proof.branch(vec![i as u16, 0]).unwrap();
+            assert_eq!(capture.trail, [ProofStep::Play { color, point }, reply]);
         }
         assert_eq!(proof.first(), None);
         let mut open = q.clone();
