@@ -7,7 +7,7 @@ use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{Sink as FuturesSink, SinkExt, StreamExt};
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ use ts_rs::TS;
 use url::{form_urlencoded, Url};
 
 use super::process::Sink;
-use super::runtime::{EngineInput, EngineIo, InstanceId};
+use super::runtime::{socket_route, EngineInput, EngineIo, InstanceId, QueuedGtp, ReadingPermit};
 
 use crate::diagnostics::{Diagnostics, EndpointCategory, NetworkExchange};
 use crate::settings::NetworkSettings;
@@ -143,7 +143,7 @@ pub struct CloudConnector {
 }
 
 enum Write {
-    Line(String),
+    Line(QueuedGtp),
     Progress(u64),
 }
 
@@ -162,6 +162,7 @@ struct Output {
     instance: InstanceId,
     sink: Sink,
     active: Arc<AtomicBool>,
+    import_route: Arc<Mutex<Option<String>>>,
 }
 
 impl Output {
@@ -239,7 +240,7 @@ impl CloudConnector {
     ) -> io::Result<Box<dyn EngineIo>> {
         let (tx, rx) = mpsc::unbounded_channel();
         let (cancel, cancelled) = watch::channel(false);
-        let output = Output { instance, sink, active: Arc::new(AtomicBool::new(true)) };
+        let output = Output { instance, sink, active: Arc::new(AtomicBool::new(true)), import_route: Arc::default() };
         let worker_output = output.clone();
         let launch = launch.clone();
         let connector = self.clone();
@@ -272,11 +273,15 @@ impl CloudIo {
 
 impl EngineIo for CloudIo {
     fn send(&mut self, line: &str) -> io::Result<()> {
-        if !self.output.active.load(Ordering::Acquire) {
-            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "cloud engine input closed"));
-        }
-        self.tx.send(Write::Line(line.into()))
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "cloud engine input closed"))
+        self.enqueue(line, None)
+    }
+
+    fn send_reading(&mut self, line: &str, permit: &ReadingPermit) -> io::Result<()> {
+        self.enqueue(line, Some(permit))
+    }
+
+    fn connected_import_route(&self) -> Option<String> {
+        self.output.active.load(Ordering::Acquire).then(|| self.output.import_route.lock().unwrap().clone()).flatten()
     }
 
     fn analysis_progress_accepted(&mut self, total: u64) {
@@ -285,6 +290,16 @@ impl EngineIo for CloudIo {
 
     fn terminate(mut self: Box<Self>) {
         self.end();
+    }
+}
+
+impl CloudIo {
+    fn enqueue(&self, line: &str, permit: Option<&ReadingPermit>) -> io::Result<()> {
+        if !self.output.active.load(Ordering::Acquire) {
+            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "cloud engine input closed"));
+        }
+        self.tx.send(Write::Line(QueuedGtp::new(line, permit)))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "cloud engine input closed"))
     }
 }
 
@@ -633,6 +648,34 @@ async fn send(socket: &mut Socket, message: Message, cancel: &mut watch::Receive
     }
 }
 
+/// Wait for the WebSocket writer without giving it the payload. Revocation may win while
+/// the writer is backpressured; after `start_send`, the frame belongs to the transport.
+async fn send_gtp(socket: &mut Socket, message: Message, cancel: &mut watch::Receiver<bool>, permit: Option<&ReadingPermit>) -> Result<bool, ()> {
+    let Some(permit) = permit else { return send(socket, message, cancel).await.map(|()| true); };
+    if *cancel.borrow() { return Err(()); }
+    let mut socket = std::pin::Pin::new(socket);
+    let mut message = Some(message);
+    let admitted = tokio::select! {
+        biased;
+        _ = cancel.changed() => return Err(()),
+        _ = permit.revoked() => false,
+        result = std::future::poll_fn(|cx| {
+            use std::task::{ready, Poll};
+            ready!(socket.as_mut().poll_ready(cx)).map_err(|_| ())?;
+            Poll::Ready(permit.handoff(|| socket.as_mut().start_send(message.take().unwrap()))
+                .map_or(Ok(false), |sent| sent.map(|()| true).map_err(|_| ())))
+        }) => result?,
+    };
+    if admitted {
+        tokio::select! {
+            biased;
+            _ = cancel.changed() => return Err(()),
+            result = socket.flush() => result.map_err(|_| ())?,
+        }
+    }
+    Ok(admitted)
+}
+
 /// A failed startup attempt; `fatal` ends the startup without another attempt.
 struct Attempt { fatal: bool, reason: CloudStartFailure }
 
@@ -774,9 +817,11 @@ async fn run_zhizi(
     for attempt in 0..3 {
         if *cancel.borrow() { return None; }
         let credentials = credentials(&connector, &launch, cancel, &endings).await?;
+        let mut route = None;
         let result = match credentials {
             Ok(credentials) => match socket_endpoint(&credentials) {
                 Some((url, namespace)) => {
+                    route = socket_route("Zhizi", &url, (&launch.identifier, &namespace));
                     let mut secrets = vec![credentials.socket_url.clone(), credentials.token, launch.identifier.clone()];
                     if let Ok(parsed) = Url::parse(&credentials.socket_url) {
                         secrets.push(parsed.username().to_string());
@@ -804,7 +849,11 @@ async fn run_zhizi(
         };
         if *cancel.borrow() { return None; }
         match result {
-            Ok(session) => { ready = Some(session); break; }
+            Ok(session) => {
+                *output.import_route.lock().unwrap() = route;
+                ready = Some(session);
+                break;
+            }
             Err(failure) if failure.fatal || attempt == 2 => return Some(Ending::NotStarted(failure.reason)),
             Err(_) => {
                 output.emit(EngineInput::Stderr("Cloud engine not ready; retrying startup".into()));
@@ -825,10 +874,11 @@ async fn run_zhizi(
             biased;
             _ = cancel.changed() => return None,
             command = rx.recv() => match command {
-                Some(Write::Line(line)) => {
-                    watchdog.command(&line);
-                    let payload = protocol.event(&json!(["stdin", format!("{}\n", line.trim_end_matches(['\r', '\n']))]));
-                    if send(&mut socket, Message::Text(payload.into()), cancel).await.is_err() {
+                Some(Write::Line(entry)) => {
+                    if !entry.allows() { continue; }
+                    let payload = protocol.event(&json!(["stdin", format!("{}\n", entry.line.trim_end_matches(['\r', '\n']))]));
+                    let sent = send_gtp(&mut socket, Message::Text(payload.into()), cancel, entry.permit.as_ref()).await;
+                    if sent.is_err() {
                         if *cancel.borrow() { return None; }
                         if drained_missing(&mut socket, &mut protocol, &mut missing, output, cancel).await {
                             return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
@@ -836,6 +886,7 @@ async fn run_zhizi(
                         if *cancel.borrow() { return None; }
                         return Some(Ending::Lost("Cloud engine connection failed; rebuilding the current position"));
                     }
+                    if sent == Ok(true) { watchdog.command(&entry.line); }
                 }
                 Some(Write::Progress(total)) => watchdog.progress(total),
                 None => return None,
@@ -947,13 +998,20 @@ async fn run_custom(
             biased;
             _ = cancel.changed() => return None,
             command = rx.recv() => match command {
-                Some(Write::Line(line)) => match adapter.command(&line, output) {
+                Some(Write::Line(entry)) if entry.allows() => match adapter.command(&entry.line, output) {
                     Ok(custom::Action::Send(payloads)) => {
                         for payload in payloads {
                             diagnostics.trace_payload(EndpointCategory::Protocol, "send", &payload);
-                            if send(&mut socket, Message::Text(payload.into()), cancel).await.is_err() {
-                                if *cancel.borrow() { return None; }
-                                return Some("Custom cloud request failed; rebuilding the current position");
+                            match send_gtp(&mut socket, Message::Text(payload.into()), cancel, entry.permit.as_ref()).await {
+                                Ok(true) => {},
+                                Ok(false) => {
+                                    adapter.discard_unsent_reading();
+                                    break;
+                                }
+                                Err(()) => {
+                                    if *cancel.borrow() { return None; }
+                                    return Some("Custom cloud request failed; rebuilding the current position");
+                                }
                             }
                         }
                         // Do not publish an analysis stream until the complete query was written.
@@ -963,6 +1021,7 @@ async fn run_custom(
                     Ok(custom::Action::None) => {},
                     Err(message) => return Some(message),
                 },
+                Some(Write::Line(_)) => {},
                 Some(Write::Progress(_)) => {},
                 None => return None,
             },
@@ -980,5 +1039,68 @@ async fn run_custom(
                 _ => {},
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod reading_queue_tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use tokio_tungstenite::tungstenite::accept;
+
+    #[test]
+    fn queued_custom_reading_does_not_reach_the_peer_after_revocation() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (received, frames) = mpsc::channel();
+        let peer = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut socket = accept(stream).unwrap();
+            let probe = socket.read().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(probe.to_text().unwrap()).unwrap(),
+                json!({"id":"lz-reading-capability-1", "action":"query_version"}));
+            socket.send(Message::Text(json!({"id":"lz-reading-capability-1", "action":"query_version", "version":"1.16.4"}).to_string().into())).unwrap();
+            let message = socket.read().unwrap();
+            received.send(serde_json::from_str::<Value>(message.to_text().unwrap()).unwrap()).unwrap();
+            let _ = socket.read();
+        });
+        let (ready, ready_rx) = mpsc::channel();
+        let (blocked, at_barrier) = mpsc::channel();
+        let (resume, resumed) = mpsc::channel();
+        let resumed = Mutex::new(resumed);
+        let sink: Sink = Arc::new(move |_, event| {
+            if let EngineInput::Stdout(line) = event {
+                match line.as_str() {
+                    "=1" => ready.send(()).unwrap(),
+                    "=2 KataGo" => {
+                        blocked.send(()).unwrap();
+                        resumed.lock().unwrap().recv_timeout(Duration::from_secs(3)).unwrap();
+                    }
+                    _ => {},
+                }
+            }
+        });
+        let launch = CloudLaunch { provider: CloudProvider::Custom, identifier: String::new(), args: String::new(), url };
+        let connector = CloudConnector::new(Arc::new(|_, _| unreachable!("custom connector does not resolve credentials")));
+        let mut io = connector.launch(1, &launch, sink, Arc::default()).unwrap();
+        io.send("1 lizzie-reading-capability").unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        io.send("2 name").unwrap();
+        at_barrier.recv_timeout(Duration::from_secs(3)).unwrap();
+        let permit = ReadingPermit::new();
+        io.send_reading("3 set_position W A2", &permit).unwrap();
+        io.send_reading("4 lizzie-reading-analyze B A1,B1", &permit).unwrap();
+        permit.revoke();
+        io.send("5 stop").unwrap();
+        io.send("6 kata-analyze B 50").unwrap();
+        resume.send(()).unwrap();
+        let next = frames.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(next["initialStones"], json!([]));
+        assert_eq!(next["maxVisits"], 10_000_000);
+        assert!(next.get("avoidMoves").is_none());
+        io.terminate();
+        peer.join().unwrap();
     }
 }

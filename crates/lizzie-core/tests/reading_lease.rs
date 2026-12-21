@@ -7,7 +7,7 @@ use lizzie_core::engine::profile::EngineProfile;
 use lizzie_core::engine::rules::KataRules;
 use lizzie_core::engine::runtime::{
     Bootstrap, EngineInput, EngineIo, Engines, InstanceId, Launcher, LeaseAvailability, LeaseFailure,
-    RuntimeEvent, SearchRegion, Target,
+    ReadingPermit, RuntimeEvent, SearchRegion, Target,
 };
 use lizzie_core::formats::sgf;
 use lizzie_core::record::{GameType, Point, Stone, ROOT};
@@ -18,8 +18,10 @@ const B3: Point = Point { x: 1, y: 1 };
 const B2: Point = Point { x: 1, y: 2 };
 const D2: Point = Point { x: 3, y: 2 };
 
+type Queued = (String, Option<ReadingPermit>);
+
 #[derive(Clone, Default)]
-struct Wire(Arc<Mutex<VecDeque<String>>>);
+struct Wire(Arc<Mutex<VecDeque<Queued>>>);
 
 impl Launcher for Wire {
     fn launch(&self, _: InstanceId, _: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
@@ -29,7 +31,12 @@ impl Launcher for Wire {
 
 impl EngineIo for Wire {
     fn send(&mut self, line: &str) -> std::io::Result<()> {
-        self.0.lock().unwrap().push_back(line.to_owned());
+        self.0.lock().unwrap().push_back((line.to_owned(), None));
+        Ok(())
+    }
+
+    fn send_reading(&mut self, line: &str, permit: &ReadingPermit) -> std::io::Result<()> {
+        self.0.lock().unwrap().push_back((line.to_owned(), Some(permit.clone())));
         Ok(())
     }
 
@@ -82,7 +89,11 @@ impl Receiver {
     }
 
     fn next(&self) -> Option<(u64, String)> {
-        let line = self.wire.0.lock().unwrap().pop_front()?;
+        let mut wire = self.wire.0.lock().unwrap();
+        let line = loop {
+            let (line, permit) = wire.pop_front()?;
+            if permit.is_none_or(|permit| permit.allows()) { break line; }
+        };
         let (n, command) = line.split_once(' ').unwrap();
         Some((n.parse().unwrap(), command.into()))
     }
@@ -331,3 +342,40 @@ fn reading_unsupported_probe_disables_instance() {
     assert!(!peer.runtime.reading_capable(peer.id));
 }
 
+#[test]
+fn reading_skip_drops_queued_history_and_restores_only_the_seat_position() {
+    let mut peer = Receiver::new("1.16.4");
+    peer.runtime.want(Some(target(81, "(;SZ[9]KM[7.5];B[aa])")), false);
+    for command in ["boardsize 9", "clear_board", "komi 7.5", "play B A9"] { peer.ack(command); }
+    let lease = peer.borrow();
+    assert!(peer.runtime.lease_reading(lease, &target(82, KO), &[D2], None));
+    for command in ["kata-get-param analysisIgnorePreRootHistory", "kata-set-param analysisIgnorePreRootHistory false",
+        "rectangular_boardsize 5 4", "clear_board", "komi 5.5", "get_komi", "set_position B B4 B A3 W B3 B C3 W A2 W C2 W B1"] {
+        peer.ack(command);
+    }
+    let (first, command) = peer.next().unwrap();
+    assert_eq!(command, "play B E4");
+    peer.runtime.end_lease(lease);
+    peer.reply(first, true, ""); // An in-flight reply cannot unlock the remaining history.
+    for command in ["stop", "kata-set-param analysisIgnorePreRootHistory true", "boardsize 9",
+        "clear_board", "komi 7.5", "play B A9", "name"] { peer.ack(command); }
+    assert!(peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseEnded { lease: owner, failure: None } if *owner == lease)));
+    assert!(peer.runtime.holds_wish(peer.id));
+    assert!(peer.next().is_none());
+}
+
+#[test]
+fn reading_switch_drops_a_queued_search_even_if_the_original_seat_is_reselected() {
+    let mut peer = Receiver::new("1.16.4");
+    let lease = peer.borrow();
+    assert!(peer.runtime.lease_reading(lease, &target(83, "(;SZ[9]KM[7.5]AB[aa])"), &[D2], None));
+    for command in ["kata-get-param analysisIgnorePreRootHistory", "kata-set-param analysisIgnorePreRootHistory false",
+        "boardsize 9", "clear_board", "komi 7.5", "get_komi", "set_position B A9"] { peer.ack(command); }
+    peer.runtime.set_foreground(None, true);
+    peer.runtime.set_foreground(Some(peer.id), true);
+    // No search reached this peer, so there is no analysis stream boundary to wait for.
+    for command in ["stop", "stop", "kata-set-param analysisIgnorePreRootHistory true", "name"] { peer.ack(command); }
+    assert!(peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseEnded { lease: owner, failure: None } if *owner == lease)));
+    assert!(peer.next().is_none());
+    peer.borrow(); // Handback still makes the original connection available for a new round.
+}

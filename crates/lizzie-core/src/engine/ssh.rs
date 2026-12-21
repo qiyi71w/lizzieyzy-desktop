@@ -21,12 +21,12 @@ use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertific
 use russh::{client, kex, mac, Preferred};
 use russh::{ChannelMsg, Disconnect, Sig};
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use ts_rs::TS;
 
 use super::process::Sink;
-use super::runtime::{EngineInput, EngineIo, InstanceId};
+use super::runtime::{EngineInput, EngineIo, InstanceId, QueuedGtp, ReadingPermit};
 
 /// Java `connect(null, 3000, 3000)`: TCP connection and key exchange limits.
 const CONNECT: Duration = Duration::from_secs(3);
@@ -390,7 +390,7 @@ pub struct SshConnector {
 }
 
 enum Write {
-    Line(String),
+    Line(QueuedGtp),
     Quit,
 }
 
@@ -447,13 +447,23 @@ impl SshIo {
 
 impl EngineIo for SshIo {
     fn send(&mut self, line: &str) -> io::Result<()> {
-        self.tx
-            .send(Write::Line(line.to_string()))
-            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "engine input closed"))
+        self.enqueue(line, None)
+    }
+
+    fn send_reading(&mut self, line: &str, permit: &ReadingPermit) -> io::Result<()> {
+        self.enqueue(line, Some(permit))
     }
 
     fn terminate(mut self: Box<Self>) {
         self.end();
+    }
+}
+
+impl SshIo {
+    fn enqueue(&self, line: &str, permit: Option<&ReadingPermit>) -> io::Result<()> {
+        self.tx
+            .send(Write::Line(QueuedGtp::new(line, permit)))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "engine input closed"))
     }
 }
 
@@ -648,11 +658,32 @@ async fn run(
     let (mut reader, writer) = channel.split();
     // Input goes out on its own: a command that stops reading fills the channel window, and
     // waiting for room must hold up neither its output nor the end of the quit grace period.
-    let (input, mut lines) = unbounded_channel::<String>();
+    let (input, mut lines) = unbounded_channel::<QueuedGtp>();
     let mut stdin = writer.make_writer();
     let sending = async move {
-        while let Some(line) = lines.recv().await {
-            stdin.write_all(line.as_bytes()).await?;
+        while let Some(mut entry) = lines.recv().await {
+            if !entry.allows() { continue; }
+            entry.line.push('\n');
+            let bytes = entry.line.as_bytes();
+            // Revocation can interrupt a write waiting for the SSH channel window. After the
+            // first byte has crossed, complete the line so the following stop stays framed.
+            if let Some(permit) = entry.permit {
+                let first = tokio::select! {
+                    biased;
+                    _ = permit.revoked() => continue,
+                    written = std::future::poll_fn(|cx| {
+                        use std::task::Poll;
+                        match permit.handoff(|| Pin::new(&mut stdin).poll_write(cx, bytes)) {
+                            None => Poll::Ready(Ok(None)),
+                            Some(written) => written.map(|result| result.map(Some)),
+                        }
+                    }) => match written? { Some(first) => first, None => continue },
+                };
+                if first == 0 { return Err(io::ErrorKind::WriteZero.into()); }
+                stdin.write_all(&bytes[first..]).await?;
+            } else {
+                stdin.write_all(bytes).await?;
+            }
         }
         // `quit` was the last line: end the command's input.
         stdin.shutdown().await
@@ -660,7 +691,7 @@ async fn run(
     tokio::pin!(sending);
     let mut input = Some(input);
     for line in queued {
-        let _ = input.as_ref().unwrap().send(format!("{line}\n"));
+        let _ = input.as_ref().unwrap().send(line);
     }
     let mut failure: Option<String> = None;
     let mut sent = false;
@@ -671,9 +702,9 @@ async fn run(
         tokio::select! {
             message = rx.recv(), if input.is_some() => match message {
                 // Unsent when the input already failed; that failure is reported.
-                Some(Write::Line(line)) => { let _ = input.as_ref().unwrap().send(format!("{line}\n")); }
+                Some(Write::Line(line)) => { let _ = input.as_ref().unwrap().send(line); }
                 Some(Write::Quit) | None => {
-                    let _ = input.take().unwrap().send("quit\n".into());
+                    let _ = input.take().unwrap().send(QueuedGtp::new("quit", None));
                     quitting = Some(Box::pin(tokio::time::sleep(QUIT_GRACE)));
                 }
             },

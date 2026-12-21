@@ -674,6 +674,10 @@ impl Workbench {
         if frame_only && self.tsumego_studying() {
             return Ok(CommandResult::Unchanged);
         }
+        let correction = matches!(op, TsumegoCommand::ToggleProblemStone { .. } | TsumegoCommand::SetProblemStone { .. }
+            | TsumegoCommand::NudgeProblem { .. } | TsumegoCommand::AlignProblem { .. }
+            | TsumegoCommand::ClearProblem | TsumegoCommand::SetProblemToPlay { .. } | TsumegoCommand::SetFrameSettings { .. });
+        let before = correction.then(|| self.import_input()).flatten();
         let result = match op {
             TsumegoCommand::StartProof { version, task, limit } => self.start_proof(&version, &task, limit),
             TsumegoCommand::SetProofThreats { version, black, white } => self.set_proof_threats(&version, black, white),
@@ -682,6 +686,9 @@ impl Workbench {
             TsumegoCommand::BrowseProof { version, task, path } => self.browse_proof(&version, &task, path),
             TsumegoCommand::TryBranch { version, task, path } => self.try_proof(&version, &task, Some(path)),
             TsumegoCommand::ReadPosition { version, confirmed } => self.read_position(&version, confirmed),
+            TsumegoCommand::SetImportReading { version, remote, enabled } => self.set_import_reading(&version, remote, enabled),
+            TsumegoCommand::SkipImportReading { version } => self.skip_import_reading(&version),
+            TsumegoCommand::ImportProblem { version, problem, discard, skip } => self.import_problem(&version, problem, discard, skip),
             TsumegoCommand::StopReading { version } => self.stop_reading(&version),
             TsumegoCommand::SelectReading { version, point } => self.choose_reading(&version, point, false),
             TsumegoCommand::TryReading { version, point } => self.choose_reading(&version, point, true),
@@ -697,7 +704,13 @@ impl Workbench {
                 Some(_) => CommandResult::Done,
                 None => self.tsumego_entry_refusal().unwrap_or(CommandResult::Done),
             }),
-            TsumegoCommand::EnterCaptured { problem, discard } => self.tsumego_enter_captured(problem, discard),
+            TsumegoCommand::EnterCaptured { problem, discard } => {
+                let result = self.tsumego_enter_captured(problem, discard)?;
+                if matches!(result, CommandResult::Done) {
+                    self.cancel_import();
+                }
+                Ok(result)
+            }
             TsumegoCommand::ToggleProblemStone { point, color } => self.tsumego_toggle_stone(point, color),
             TsumegoCommand::SetProblemStone { point, stone } => self.tsumego_set_stone(point, stone),
             TsumegoCommand::ClearProblem => self.tsumego_clear_problem(),
@@ -730,6 +743,9 @@ impl Workbench {
             TsumegoCommand::ResetStudyKomi => self.tsumego_reset_study_komi(),
         };
         self.reconcile_reading();
+        if correction && result.is_ok() && before != self.import_input() {
+            self.correct_import(Instant::now());
+        }
         if self.clear_stale_tsumego_reference() {
             self.sync_engine();
         }

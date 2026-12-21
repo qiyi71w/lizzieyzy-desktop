@@ -39,11 +39,15 @@ struct Process {
 }
 
 #[derive(Clone, Default)]
-struct World(Arc<Mutex<Vec<Process>>>);
+struct World(Arc<Mutex<Vec<Process>>>, Arc<std::sync::atomic::AtomicBool>);
 
 struct Io(World, InstanceId);
 
 impl EngineIo for Io {
+    fn verified_import_local(&self) -> bool {
+        self.0.1.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn send(&mut self, line: &str) -> std::io::Result<()> {
         self.0
              .0
@@ -3745,6 +3749,218 @@ fn reading_requires_a_replayable_nonempty_position() {
         h.serve_gtp(fg);
         assert!(!begin_reading(&mut h, fg).iter().any(|c| c.starts_with("kata-analyze")));
     }
+}
+
+fn import_fixture(remote: bool) -> (Harness, InstanceId) {
+    let mut h = Harness::new();
+    if remote {
+        let profiles = ["::1", "two.example"].map(|host| EngineProfile {
+            id: host.into(), name: "Same".into(), command: "katago gtp".into(),
+            ssh: Some(lizzie_core::engine::ssh::SshSettings {
+                host: host.into(), user: "private-account".into(), use_key: true, key_path: "private-key".into(), ..Default::default()
+            }), ..Default::default()
+        });
+        h.wb.save_engine_settings(profiles.to_vec(), EngineStartup::Default).unwrap();
+    } else {
+        h.world.1.store(true, std::sync::atomic::Ordering::Relaxed);
+        std::fs::write(h.dir.path().join("gtp.cfg"), "reportAnalysisWinratesAs = SIDETOMOVE\n").unwrap();
+    }
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]RU[japanese]AB[kk]C[PRIVATE])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.serve_gtp(fg);
+    (h, fg)
+}
+
+fn change_grant(h: &mut Harness, remote: bool, enabled: bool) {
+    let version = h.wb.view(false).import_reading.version;
+    assert_eq!(h.wb.tsumego(TsumegoCommand::SetImportReading { version, remote, enabled }).unwrap(), CommandResult::Done);
+}
+
+fn import_picture(h: &mut Harness, skip: bool) {
+    let version = h.wb.view(false).import_reading.version;
+    let enter = |discard| TsumegoCommand::ImportProblem {
+        problem: CapturedProblem { direction: 1, width: 3, height: 2, stones: vec![1,2,0,0,1,0] },
+        discard, skip, version: version.clone(),
+    };
+    let result = match h.wb.tsumego(enter(None)).unwrap() {
+        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => h.wb.tsumego(enter(Some(problem))).unwrap(),
+        other => other,
+    };
+    assert_eq!(result, CommandResult::Done);
+    assert_eq!(h.wb.tsumego(enter(None)).unwrap(), CommandResult::Unchanged);
+}
+
+#[test]
+fn import_reading_separates_routes_and_consumes_each_picture_once() {
+    for remote in [false, true] {
+        for local_on in [false, true] {
+            for remote_on in [false, true] {
+                if !remote && remote_on { continue; }
+                let (mut h, fg) = import_fixture(remote);
+                if !local_on { change_grant(&mut h, false, false); }
+                if remote_on && remote { change_grant(&mut h, true, true); }
+                let allowed = if remote { remote_on } else { local_on };
+                let view = h.wb.view(false).import_reading;
+                assert_eq!(view.automatic, allowed, "{view:?}");
+                import_picture(&mut h, false);
+                let commands = h.serve_gtp(fg);
+                assert_eq!((view.local, view.remote), (local_on, remote_on));
+                println!("remote={remote}, local_on={}, remote_on={}: {commands:?}", view.local, view.remote);
+                assert_eq!(commands.iter().filter(|s| s.starts_with("kata-analyze")).count(), usize::from(allowed));
+                assert!(!commands.join(" ").to_lowercase().contains("private"));
+                if !allowed { assert!(!commands.iter().any(|s| s.starts_with("play ") || s.contains("set_position"))); }
+            }
+        }
+    }
+}
+
+#[test]
+fn import_reading_closing_with_a_borrow_pending_never_sends_the_picture() {
+    let (mut h, fg) = import_fixture(true);
+    change_grant(&mut h, true, true);
+    import_picture(&mut h, false);
+    h.wb.close_import_reading();
+    let sent = h.serve_gtp(fg);
+    println!("closing: {sent:?}");
+    assert!(!sent.iter().any(|c| c.contains("set_position") || c.starts_with("play ") || c.starts_with("kata-analyze")));
+    let v = h.wb.view(false).import_reading;
+    assert!(!v.automatic && !v.remote);
+    let command = TsumegoCommand::SetImportReading { version: v.version, remote: true, enabled: true };
+    assert_eq!(h.wb.tsumego(command).unwrap(), CommandResult::Unchanged);
+}
+
+#[test]
+fn import_reading_remote_corrections_need_a_new_request() {
+    let (mut h, fg) = import_fixture(true);
+    change_grant(&mut h, true, true);
+    import_picture(&mut h, false);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("C19", 1100, 0.45, 0.0));
+    h.serve_gtp(fg);
+    h.wb.tsumego(TsumegoCommand::SetProblemToPlay { color: Stone::White }).unwrap();
+    h.wb.engine_tick(Instant::now() + Duration::from_secs(1));
+    assert!(h.wb.view(false).import_reading.changed);
+    assert!(reading(&mut h).candidates.is_empty());
+    assert!(!h.serve_gtp(fg).iter().any(|c| c.starts_with("kata-analyze")));
+}
+
+#[test]
+fn import_reading_new_connection_needs_fresh_permission() {
+    let (mut h, old) = import_fixture(true);
+    let secondary = h.enable_double_engine();
+    change_grant(&mut h, true, true);
+    let stale = h.wb.view(false).import_reading.version;
+    assert!(h.wb.restart_engine().unwrap());
+    h.serve_gtp(old);
+    let fg = *h.world.launched().last().unwrap();
+    assert_ne!(old, fg);
+    h.serve_gtp(fg);
+    assert!(!h.wb.view(false).import_reading.remote);
+    let enable = TsumegoCommand::SetImportReading { version: stale, remote: true, enabled: true };
+    assert_eq!(h.wb.tsumego(enable).unwrap(), CommandResult::Unchanged);
+    h.serve_gtp(secondary);
+    import_picture(&mut h, false);
+    for id in [old, fg, secondary] {
+        let sent = h.serve_gtp(id);
+        println!("after reconnect {id}: {sent:?}");
+        assert!(!sent.iter().any(|s| s.contains("set_position") || s.starts_with("play ") || s.starts_with("kata-analyze")));
+    }
+}
+
+#[test]
+fn import_reading_skip_and_revoke_have_different_lifetimes() {
+    let (mut h, fg) = import_fixture(true);
+    change_grant(&mut h, true, true);
+    import_picture(&mut h, true);
+    let skipped = h.serve_gtp(fg);
+    println!("skipped: {skipped:?}");
+    assert!(!skipped.iter().any(|s| s.starts_with("play ") || s.contains("set_position") || s.starts_with("kata-analyze")));
+    for revoke in [false, true] {
+        import_picture(&mut h, false);
+        let sent = h.serve_gtp(fg);
+        assert!(sent.iter().any(|s| s.starts_with("kata-analyze")), "{sent:?}");
+        let view = h.wb.view(false).import_reading;
+        assert!(view.can_skip && view.remote);
+        if revoke { change_grant(&mut h, true, false); } else {
+            h.wb.tsumego(TsumegoCommand::SkipImportReading { version: view.version }).unwrap();
+        }
+        h.feed(fg, &info_line("C19", 1100, 0.45, 0.0));
+        let returned = h.serve_gtp(fg);
+        println!("revoke={revoke}: {sent:?} -> {returned:?}");
+        assert!(reading(&mut h).candidates.is_empty());
+        assert_eq!(h.wb.view(false).import_reading.remote, !revoke);
+    }
+    change_grant(&mut h, true, true);
+    let stale = h.wb.view(false).import_reading.version;
+    h.wb.switch_engine(1).unwrap();
+    let second = *h.world.launched().last().unwrap();
+    h.serve_gtp(second);
+    assert_eq!(h.wb.tsumego(TsumegoCommand::SetImportReading { version: stale, remote: true, enabled: true }).unwrap(), CommandResult::Unchanged);
+    assert!(!h.wb.view(false).import_reading.remote);
+}
+
+#[test]
+fn import_reading_trial_return_preserves_only_the_problem_not_the_search() {
+    let (mut h, fg) = import_fixture(false);
+    import_picture(&mut h, false);
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("C19", 1100, 0.45, 0.0));
+    h.serve_gtp(fg);
+    let view = reading(&mut h);
+    h.wb.tsumego(TsumegoCommand::TryReading { version: view.version, point: view.candidates[0].point }).unwrap();
+    assert!(!h.wb.tsumego_editing());
+    h.wb.tsumego(TsumegoCommand::SwitchToEditing).unwrap();
+    assert!(h.wb.tsumego_editing());
+    h.wb.engine_tick(Instant::now() + Duration::from_secs(1));
+    assert!(!h.serve_gtp(fg).iter().any(|s| s.contains("maxmoves")));
+    h.wb.tsumego(TsumegoCommand::SetProblemToPlay { color: Stone::White }).unwrap();
+    h.wb.engine_tick(Instant::now() + Duration::from_millis(300));
+    assert!(h.serve_gtp(fg).iter().any(|s| s.contains("maxmoves")));
+}
+
+#[test]
+fn import_reading_uses_trigger_deadline_and_coalesces_local_changes() {
+    let (mut h, fg) = import_fixture(false);
+    let start = Instant::now();
+    import_picture(&mut h, false);
+    let after = Instant::now();
+    h.serve_gtp(fg);
+    h.wb.engine_tick(start + Duration::from_millis(29999));
+    assert_eq!(reading(&mut h).status, lizzie_core::api::ReadingStatus::Running);
+    h.wb.engine_tick(after + Duration::from_secs(30));
+    h.serve_gtp(fg);
+    assert_eq!(reading(&mut h).status, lizzie_core::api::ReadingStatus::Stopped);
+    let edit = |h: &mut Harness, color| h.wb.tsumego(TsumegoCommand::SetProblemToPlay { color }).unwrap();
+    edit(&mut h, Stone::White);
+    let now = Instant::now();
+    edit(&mut h, Stone::Black);
+    h.wb.engine_tick(now + Duration::from_millis(299));
+    assert!(!h.serve_gtp(fg).iter().any(|s| s.starts_with("kata-analyze")));
+    h.wb.engine_tick(Instant::now() + Duration::from_millis(300));
+    let sent = h.serve_gtp(fg);
+    assert_eq!(sent.iter().filter(|s| s.starts_with("kata-analyze")).count(), 1, "{sent:?}");
+    let version = reading(&mut h).version;
+    h.wb.tsumego(TsumegoCommand::StopReading { version }).unwrap();
+    h.serve_gtp(fg);
+    edit(&mut h, Stone::White);
+    h.wb.engine_tick(Instant::now() + Duration::from_secs(1));
+    assert!(!h.serve_gtp(fg).iter().any(|s| s.starts_with("kata-analyze")));
+}
+
+#[test]
+fn import_reading_requires_a_live_choice_and_never_trusts_a_process_name() {
+    let (mut h, fg) = reading_fixture("(;SZ[19]RU[japanese]AB[ab])");
+    let view = h.wb.view(false).import_reading;
+    assert!(view.local && !view.remote && view.destination.is_none() && !view.automatic);
+    let set = |enabled| TsumegoCommand::SetImportReading { version: view.version.clone(), remote: false, enabled };
+    h.wb.tsumego(set(false)).unwrap();
+    assert!(matches!(h.wb.tsumego(set(true)).unwrap(), CommandResult::Unchanged));
+    assert!(!h.wb.view(false).import_reading.local);
+    let storage = Storage::in_dirs(&h.dir.path().join("config"), &h.dir.path().join("data"));
+    let mut reopened = Workbench::new(storage, None, Box::new(World::default()), vec![]);
+    assert!(!reopened.view(false).import_reading.local);
+    assert!(h.serve_gtp(fg).is_empty());
 }
 
 #[test]

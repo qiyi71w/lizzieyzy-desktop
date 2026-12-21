@@ -127,6 +127,9 @@ pub enum TsumegoCommand {
     TryBranch { version: String, task: String, path: Vec<u16> },
     ReadPosition { version: String, confirmed: bool },
     StopReading { version: String },
+    SetImportReading { version: String, remote: bool, enabled: bool },
+    SkipImportReading { version: String },
+    ImportProblem { problem: CapturedProblem, discard: Option<TsumegoProblemTag>, version: String, skip: bool },
     SelectReading { version: String, point: Point },
     TryReading { version: String, point: Point },
     /// Requests AI reference from the running foreground KataGo for this target position.
@@ -407,4 +410,18 @@ pub struct TsumegoStudyView {
     pub balancing: bool,
     /// Why 平衡贴目 is greyed; `None` while the foreground engine is KataGo.
     pub balance_unavailable: Option<TsumegoBalanceUnavailable>,
+}
+
+/// Snapshot for the import question and panel. A grant never travels back from the UI.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReadingView {
+    pub version: String,
+    pub local: bool,
+    pub remote: bool,
+    /// None for an unknown route, empty for verified local, otherwise a safe destination.
+    pub destination: Option<String>,
+    pub automatic: bool,
+    pub can_skip: bool,
+    pub changed: bool,
 }

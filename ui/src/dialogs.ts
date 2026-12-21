@@ -8,6 +8,7 @@ import "./design/dialog.css";
 
 const host = () => document.getElementById("dialog")!;
 let open = 0;
+let dialogId = 0;
 
 /** A modal dialog or layer is open. `except` leaves out one layer (openModalLayer), so a modal
  *  asking about the others does not count itself. */
@@ -121,8 +122,11 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
   head.textContent = title;
   const content = document.createElement("div");
   content.className = "modal-body";
-  if (typeof body === "string") content.textContent = body;
-  else content.append(body);
+  if (typeof body === "string") {
+    content.id = `dialog-description-${++dialogId}`;
+    box.setAttribute("aria-describedby", content.id);
+    content.textContent = body;
+  } else content.append(body);
   const row = document.createElement("div");
   row.className = "modal-buttons";
   const close = (value: T) => {

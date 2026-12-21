@@ -789,11 +789,24 @@ available again.
     half-integer within ±150, negated when White attacks, and is sent to the engine. The frame
     options are remembered, `allowBoxOnly` included (default `false`; older settings files without
     it load with `false`).
+  - Confirming a nonempty picture from a file, the clipboard or a screen capture can
+    start one reading in **Edit**. Check the destination before importing. By default
+    only a ready foreground KataGo running directly from a verified catalog executable
+    qualifies. With an unrecognized binary or a wrapper, use the manual controls.
+    The panel remembers your local preference. Correcting stones, moving
+    the problem or changing turns replaces a local reading after 300 ms without edits.
+    Stopping pauses these updates until you read again or import the next problem.
+  - Remote automatic reading is off by default. Enable it for the current connection
+    to send the board, turn, rules, komi, necessary moves, region and search parameters
+    starting with the next import. You can skip one problem without revoking permission.
+    Edits need a manual reread. Switching engines or reconnecting ends permission.
+    Automatic readings stop after 30 seconds including setup. These controls do not
+    change normal engine synchronization.
   - In **Edit** or a trial without a wall, choose **AI Reading** (AI 读棋) to ask the
     current foreground KataGo about this position. You can start without a target. Both
     players search inside the displayed rectangle for seven moves. The engine uses the
     original komi and real stones. The goal is 1,000 reported root visits, not a spending
-    limit. Confirm the destination and possible cost before each remote request. Stopping
+    limit. Confirm the destination and possible cost before each manual remote request. Stopping
     cannot recall a position or guarantee that billing has stopped.
   - Select a candidate to preview its own line. **Try** (试下) plays just its first move
     in a temporary variation. To explore another position, request a new reading. Selecting
@@ -877,7 +890,7 @@ available again.
   **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program. **Analyze** >
   **Capture tsumego** shows the instructions first: the grid is found on the screen or marked by
   three clicks (pictured), then the corner squares align it and **Import problem** (导入题面) or Enter
-  takes the stones into **Edit**. **Start** (开始抓取) or Shift+T there, and Shift+T on the
+  opens the import confirmation. **Start** (开始抓取) or Shift+T there, and Shift+T on the
   workbench, start the capture straight away. It is refused before the screen is taken, with the
   same reason as **Tsumego frame**, during a game, an engine match, **AI Coach**, **Whole-game deep
   analysis** or on a Gomoku record.
@@ -898,7 +911,7 @@ available again.
     is under them and that edge is clear; clicks pass through the guide to the picture.
   - Enter or **Import problem** on any display, Escape or **Cancel** (取消), or closing
     any of the windows ends the capture on every display, brings the main window back with the
-    focus and leaves the instructions closed. Imported stones become the original problem of a
+    focus and leaves the instructions closed. After confirmation the stones become the original problem of a
     **Tsumego analysis** session in **Edit** exactly as for a picture file below, and a running
     session keeps the record it set aside first.
   - The client takes the pictures itself: GDI on Windows, Core Graphics on macOS (needs System
@@ -934,7 +947,9 @@ available again.
     a step (from a found grid, to marking by hand). The stones read show as yellow (black) and
     magenta (white) dots and follow every change, with **Sensitivity** in the layer's bar; the
     value set there is kept for the next picture. **Start over** (重新标定) marks again, Escape or
-    **Cancel** (取消) closes, and Enter or **Import problem** (导入题面) takes the stones read.
+    **Cancel** (取消) closes, and Enter or **Import problem** (导入题面) opens the import question.
+    Check the destination, confirm, skip remote reading for this problem, or cancel to keep
+    the current problem. Skipping leaves the connection permission in place.
   - The stones become the original problem of a **Tsumego analysis** session in **Edit**, in the
     board corner they came from (on a square board as wide as the longer side when the board is
     smaller), ready to correct, place with **Position** and analyse. Outside a session this starts

@@ -74,8 +74,12 @@ nor temporary study komi participates in the target projection. The search range
 trial moves, not the flood used to count liberties. A mismatch suspends the projection until
 the user returns to a corresponding position.
 
-Manual reading borrows one foreground engine. A separate request replays only setup and
-moves, with original komi, rules and bilateral geometric limits. Remote confirmation is
+Manual and automatic reading share a single foreground lease. A confirmed picture can
+start one timed request. Verified local launches use a saved preference; remote grants
+are bound to the live connection. A skip cancels that problem only. Revocation invalidates
+queued writes and returns an active lease without changing normal synchronization.
+A separate request replays only setup and
+moves, with original komi, rules and bilateral geometric limits. Manual remote confirmation is
 bound to the instance and position. A new position invalidates the request before the
 lease is returned. Failed restoration blocks reuse. Reports stay outside the analysis
 cache. The workbench owns the selection and derives previews, rankings and trial eligibility

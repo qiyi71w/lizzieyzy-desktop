@@ -13,6 +13,7 @@ import { product, registerProduct, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
 import type { TsumegoProblemTag } from "../contract/generated";
 import { checkReplace } from "./pictures";
+import { currentToolConfirmation } from "./floating";
 import { CAPTURE_DEFAULTS, CAPTURE_FIELDS, checkCaptureSettings, type CaptureField } from "./calibration/source";
 import "./calibration/text";
 import "./tsumego.css";
@@ -283,6 +284,7 @@ let macHintShown = false;
 export let captureRecord: number | null = null;
 /** The unsaved 原题面 agreed to be replaced when that capture started. */
 export let captureDiscard: TsumegoProblemTag | null = null;
+export let captureCurrent: (() => boolean) | undefined;
 
 /** LizzieFrame.startCaptureTsumeGo: what would refuse 死活分析 refuses the capture before the screen
  *  is frozen (run says why), and unsaved 原题面, which the captured problem replaces, is asked about.
@@ -290,10 +292,12 @@ export let captureDiscard: TsumegoProblemTag | null = null;
  *  hides the main window first when 抓取前隐藏主窗口 says so, and shows it again after). */
 export async function startCapture(): Promise<void> {
   const record = shownRecord();
+  const current = currentToolConfirmation();
   const go = await checkReplace(record, "capture");
-  if (!go) return;
+  if (!go || current?.() === false) return;
   captureRecord = record;
   captureDiscard = go.discard;
+  captureCurrent = current;
   closeCaptureFrame();
   if (document.documentElement.dataset.os === "mac" && !macHintShown) {
     macHintShown = true;

@@ -35,6 +35,8 @@ use crate::resources::Catalog;
 
 mod game;
 mod fox;
+mod import_source;
+pub(super) use import_source::socket_route;
 pub(super) mod reading;
 mod speed_model;
 pub use game::GenmoveReply;
@@ -62,11 +64,88 @@ pub enum EngineInput {
 pub trait EngineIo: Send {
     /// Writes one line; must not block on a slow reader.
     fn send(&mut self, line: &str) -> std::io::Result<()>;
+    /// Asynchronous adapters carry this permit through each queue until transport handoff.
+    #[doc(hidden)]
+    fn send_reading(&mut self, line: &str, permit: &ReadingPermit) -> std::io::Result<()> {
+        if permit.allows() { self.send(line) } else { Ok(()) }
+    }
+    /// Provenance supplied by the process adapter, not by the engine's identification.
+    #[doc(hidden)]
+    fn verified_import_local(&self) -> bool { false }
+    /// Zhizi selects its connected endpoint through the token resolver after launch.
+    #[doc(hidden)]
+    fn connected_import_route(&self) -> Option<String> { None }
     /// Only a result admitted by its consumer proves progress (not merely received output).
     fn analysis_progress_accepted(&mut self, _total: u64) {}
     /// Ends the process: `quit`, then a forced kill if it has not exited in time. Returns at
     /// once.
     fn terminate(self: Box<Self>);
+}
+
+/// The lease and its queued writes share a permit that cannot be reopened once revoked.
+#[derive(Clone)]
+pub struct ReadingPermit(Arc<ReadingPermitState>);
+
+struct ReadingPermitState {
+    revoked: tokio::sync::watch::Sender<bool>,
+    deadline: std::sync::OnceLock<Instant>,
+}
+
+impl ReadingPermit {
+    pub(super) fn new() -> Self {
+        Self(Arc::new(ReadingPermitState {
+            revoked: tokio::sync::watch::Sender::new(false),
+            deadline: std::sync::OnceLock::new(),
+        }))
+    }
+
+    fn deadline(&self) -> Option<Instant> { self.0.deadline.get().copied() }
+
+    pub(super) fn revoke(&self) {
+        self.0.revoked.send_if_modified(|revoked| !std::mem::replace(revoked, true));
+    }
+
+    #[doc(hidden)]
+    pub fn allows(&self) -> bool {
+        !*self.0.revoked.borrow() && self.deadline().is_none_or(|deadline| Instant::now() < deadline)
+    }
+
+    /// Claim a nonblocking handoff against revocation. Never call the sink or block here:
+    /// the workbench revokes the permit while holding its runtime lock.
+    pub(super) fn handoff<T>(&self, send: impl FnOnce() -> T) -> Option<T> {
+        let revoked = self.0.revoked.borrow();
+        if *revoked || self.deadline().is_some_and(|deadline| Instant::now() >= deadline) {
+            return None;
+        }
+        let result = send();
+        drop(revoked);
+        Some(result)
+    }
+
+    pub(super) async fn revoked(&self) {
+        let mut revoked = self.0.revoked.subscribe();
+        if let Some(deadline) = self.deadline() {
+            tokio::select! {
+                _ = revoked.wait_for(|revoked| *revoked) => {},
+                _ = tokio::time::sleep_until(deadline.into()) => {},
+            }
+        } else {
+            let _ = revoked.wait_for(|revoked| *revoked).await;
+        }
+    }
+}
+
+pub(super) struct QueuedGtp {
+    pub line: String,
+    pub permit: Option<ReadingPermit>,
+}
+
+impl QueuedGtp {
+    pub(super) fn new(line: &str, permit: Option<&ReadingPermit>) -> Self {
+        Self { line: line.into(), permit: permit.cloned() }
+    }
+
+    pub(super) fn allows(&self) -> bool { self.permit.as_ref().is_none_or(ReadingPermit::allows) }
 }
 
 /// Starts engine processes. The real launcher spawns OS processes; tests use a controlled one.
@@ -634,8 +713,15 @@ struct Lease {
     restore_failed: bool,
     search: Option<LeaseSearch>,
     reading: Option<reading::Reading>,
+    reading_permit: Option<ReadingPermit>,
     retire: bool,
     overview: Option<Overview>,
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        if let Some(permit) = &self.reading_permit { permit.revoke(); }
+    }
 }
 
 /// A KataGo analysis process (`katago analysis`): JSON lines in and out, no GTP.
@@ -755,6 +841,7 @@ struct Instance {
     /// while its [`ModelLookup`] is outstanding.
     b11: bool,
     io: Option<Box<dyn EngineIo>>,
+    import_source: import_source::ImportSource,
     /// Lines written before the process exists (its launch waits for a [`LaunchCheck`]).
     queued: Option<Vec<String>>,
     phase: Phase,
@@ -1165,6 +1252,7 @@ pub struct Engines {
     model_lookups: Vec<ModelLookup>,
     next_instance: InstanceId,
     foreground: Option<InstanceId>,
+    import_epoch: u64,
     /// The entry of the engine that took the foreground seat last, kept after it ended.
     last_foreground_profile: Option<String>,
     /// The foreground engine that failed, while nothing took its seat since (Java's primary
@@ -1334,6 +1422,7 @@ impl Engines {
             model_lookups: Vec::new(),
             next_instance: 1,
             foreground: None,
+            import_epoch: 0,
             last_foreground_profile: None,
             failed_foreground: None,
             seat_failures: 0,
@@ -1374,6 +1463,27 @@ impl Engines {
 
     pub fn foreground(&self) -> Option<InstanceId> {
         self.foreground
+    }
+
+    /// `None` is unidentified, empty is verified direct local, otherwise a sanitized remote label.
+    pub(crate) fn import_route(&self, id: InstanceId) -> Option<String> {
+        let inst = self.get(id)?;
+        let io = inst.io.as_ref()?;
+        match &inst.import_source {
+            import_source::ImportSource::Direct => io.verified_import_local().then(String::new),
+            import_source::ImportSource::Zhizi => io.connected_import_route(),
+            import_source::ImportSource::Remote(route) => Some(route.clone()),
+            import_source::ImportSource::Unknown => None,
+        }
+    }
+
+    pub(crate) fn import_epoch(&self) -> u64 { self.import_epoch }
+
+    fn replace_foreground(&mut self, id: Option<InstanceId>) {
+        if self.foreground != id {
+            self.foreground = id;
+            self.import_epoch += 1;
+        }
     }
 
     /// The entry of the engine that took the foreground seat last, also once it ended.
@@ -1997,6 +2107,7 @@ impl Engines {
             b11: matches!(speed, speed_model::SpeedModel::Known(true)),
             io,
             queued,
+            import_source: import_source::ImportSource::from_launch(&spec),
             phase: Phase::Starting,
             gtp_name: String::new(),
             version: String::new(),
@@ -2153,6 +2264,7 @@ impl Engines {
                 inst.launch_threads = launch_threads(&inst.profile.command, &checked.spec);
                 inst.dynamic_pda = checked.spec.katago_setting(DYNAMIC_PDA_SETTING).is_some();
                 inst.reading_perspective = reading::Perspective::from_launch(&checked.spec);
+                inst.import_source = import_source::ImportSource::from_launch(&checked.spec);
                 inst.fox_pda_compatibility = fox_pda_compatibility;
                 for line in inst.queued.take().unwrap_or_default() {
                     if io.send(&line).is_err() {
@@ -2177,7 +2289,7 @@ impl Engines {
             self.secondary = None;
             self.secondary_wish = None;
         }
-        self.foreground = id;
+        self.replace_foreground(id);
         if let Some(id) = id {
             self.failed_foreground = None;
             if let Some(i) = self.get(id) {
@@ -2201,7 +2313,7 @@ impl Engines {
 
     fn seat(&mut self, previous: Option<InstanceId>, id: Option<InstanceId>, keep_previous: bool) {
         if let Some(p) = previous {
-            if let Some(l) = self.lease.as_mut().filter(|l| l.instance == p && l.reading.is_some()) {
+            if let Some(l) = self.lease.as_mut().filter(|l| l.instance == p && l.reading_permit.is_some()) {
                 // Drain the numbered stop on its original transport before disconnecting.
                 l.retire = !keep_previous;
                 let lease = l.id;
@@ -2249,10 +2361,10 @@ impl Engines {
     /// A user restart or close drops the seat immediately, but keeps the old
     /// transport private to the reading lease until its stop is acknowledged.
     pub(crate) fn retire(&mut self, id: InstanceId) {
-        if let Some(l) = self.lease.as_mut().filter(|l| l.instance == id && l.reading.is_some()) {
+        if let Some(l) = self.lease.as_mut().filter(|l| l.instance == id && l.reading_permit.is_some()) {
             l.retire = true;
             let lease = l.id;
-            if self.foreground == Some(id) { self.foreground = None; }
+            if self.foreground == Some(id) { self.replace_foreground(None); }
             if self.secondary == Some(id) { self.secondary = None; }
             self.end_lease(lease);
         } else {
@@ -2283,7 +2395,7 @@ impl Engines {
         };
         let mut inst = self.instances.remove(at);
         if self.foreground == Some(id) {
-            self.foreground = None;
+            self.replace_foreground(None);
         }
         if self.secondary == Some(id) {
             self.secondary = None;
@@ -2291,6 +2403,7 @@ impl Engines {
         }
         self.game_instance_ended(id);
         if let Some(lease) = self.lease.take_if(|l| l.instance == id) {
+            if let Some(permit) = &lease.reading_permit { permit.revoke(); }
             self.pending.push(RuntimeEvent::LeaseEnded {
                 lease: lease.id,
                 failure: Some(LeaseFailure::TransportClosed),
@@ -2455,6 +2568,7 @@ impl Engines {
             self.due(self.foreground),
             self.due(self.secondary),
             self.lease.as_ref().and_then(|l| l.deadline),
+            self.active_reading_deadline(),
             self.game_deadline(),
             self.instances.iter().flat_map(|i| i.thread_requests.values().map(|r| r.deadline)).min(),
         ]
@@ -2486,7 +2600,7 @@ impl Engines {
                 });
             }
         }
-        if self.lease.as_ref().and_then(|l| l.deadline).is_some_and(|d| now >= d) {
+        if !self.expire_reading(now) && self.lease.as_ref().and_then(|l| l.deadline).is_some_and(|d| now >= d) {
             self.lease_timeout(now, &mut events);
         }
         self.game_timeout(now, &mut events);
@@ -2682,9 +2796,21 @@ impl Engines {
     /// Writes a numbered command. A non-analysis command ends the current stream, except
     /// Leela 0.11 cycle commands, whose table retains the original request owner.
     fn send(&mut self, id: InstanceId, command: &str, purpose: Purpose) -> Option<u64> {
+        self.send_numbered(id, command, purpose, false)
+    }
+
+    fn send_lease_position(&mut self, id: InstanceId, command: &str) -> Option<u64> {
+        self.send_numbered(id, command, Purpose::Lease, true)
+    }
+
+    fn send_numbered(&mut self, id: InstanceId, command: &str, purpose: Purpose, guard_reading: bool) -> Option<u64> {
         if !matches!(purpose, Purpose::Lease) && reading::reserved(command) { return None; }
+        let permit = if guard_reading { self.lease.as_ref().and_then(|l| l.reading_permit.as_ref()) } else { None };
+        if permit.is_some_and(|permit| !permit.allows()) { return None; }
         let summary = self.diagnostics.records(DiagnosticModule::GtpSummary);
-        let inst = self.get_mut(id)?;
+        let inst = self.instances.iter_mut().find(|i| i.id == id)?;
+        // Only a ready, launched instance can run a reading lease.
+        if permit.is_some() && inst.queued.is_some() { return None; }
         let n = inst.next_id;
         inst.next_id += 1;
         if !matches!(purpose, Purpose::Analyze | Purpose::Ponder | Purpose::Probe) {
@@ -2692,13 +2818,14 @@ impl Engines {
             inst.ponder_due = None;
         }
         let line = format!("{n} {command}");
-        let ok = match (inst.queued.as_mut(), inst.io.as_mut()) {
-            (Some(queue), _) => {
+        let ok = match (inst.queued.as_mut(), inst.io.as_mut(), permit) {
+            (Some(queue), _, None) => {
                 queue.push(line.clone());
                 true
             }
-            (None, Some(io)) => io.send(&line).is_ok(),
-            (None, None) => false,
+            (None, Some(io), Some(permit)) => io.send_reading(&line, permit).is_ok(),
+            (None, Some(io), None) => io.send(&line).is_ok(),
+            _ => false,
         };
         inst.waiting.insert(n, purpose);
         let command_name = command.split_whitespace().next().unwrap_or_default().to_string();
@@ -3431,6 +3558,7 @@ impl Engines {
     }
 
     fn frame(&mut self, id: InstanceId, frame: Frame, now: Instant, events: &mut Vec<RuntimeEvent>) {
+        if self.lease.as_ref().is_some_and(|l| l.instance == id) { self.expire_reading(now); }
         if self.lease.as_ref().is_some_and(|l| l.instance == id) && self.lease_frame(&frame, now, events) {
             return;
         }
@@ -3936,10 +4064,35 @@ impl Engines {
             restore_failed: false,
             search: None,
             reading: None,
+            reading_permit: None,
             retire: false,
             overview: None,
         });
         Ok(lease)
+    }
+
+    /// Install the import deadline before releasing the lock taken to borrow the engine.
+    /// Manual reading uses the same revocation guard but has no absolute deadline.
+    pub(crate) fn limit_reading(&mut self, lease: u64, deadline: Instant) {
+        if let Some(l) = self.lease.as_mut().filter(|l| l.id == lease && !l.releasing) {
+            let permit = l.reading_permit.get_or_insert_with(ReadingPermit::new);
+            let _ = permit.0.deadline.set(deadline);
+            self.expire_reading(Instant::now());
+        }
+    }
+
+    fn active_reading_deadline(&self) -> Option<Instant> {
+        self.lease.as_ref().filter(|l| !l.releasing)?.reading_permit.as_ref()?.deadline()
+    }
+
+    fn expire_reading(&mut self, now: Instant) -> bool {
+        let now = now.max(Instant::now());
+        if self.active_reading_deadline().is_some_and(|deadline| now >= deadline) {
+            self.end_lease_at(self.lease.as_ref().unwrap().id, now);
+            true
+        } else {
+            false
+        }
     }
 
     /// Whether lease `lease` is still out (neither given back nor lost).
@@ -4141,6 +4294,7 @@ impl Engines {
     /// the attempt once nothing is in flight.
     fn lease_overview_pump(&mut self, now: Instant, events: &mut Vec<RuntimeEvent>) {
         loop {
+            if self.expire_reading(now) { return; }
             let l = self.lease.as_mut().unwrap();
             let (lease, id, releasing) = (l.id, l.instance, l.releasing);
             let ov = l.overview.as_mut().unwrap();
@@ -4202,7 +4356,7 @@ impl Engines {
                         self.get_mut(id).unwrap().board = None;
                     }
                 }
-                let sent = self.send(id, &command, Purpose::Lease);
+                let sent = self.send_lease_position(id, &command);
                 let l = self.lease.as_mut().unwrap();
                 let ov = l.overview.as_mut().unwrap();
                 match sent {
@@ -4218,7 +4372,7 @@ impl Engines {
                 return;
             }
             let Some(prepared) = ov.prepared.take() else { return };
-            let sent = self.send(id, &prepared.command, Purpose::Lease);
+            let sent = self.send_lease_position(id, &prepared.command);
             let l = self.lease.as_mut().unwrap();
             let Some(n) = sent else {
                 l.overview.as_mut().unwrap().failed = true;
@@ -4388,13 +4542,21 @@ impl Engines {
     /// the captured rules, the seat's position and `name`; [`RuntimeEvent::LeaseEnded`] tells
     /// how it went.
     pub fn end_lease(&mut self, lease: u64) {
+        self.end_lease_at(lease, Instant::now());
+    }
+
+    fn end_lease_at(&mut self, lease: u64, now: Instant) {
         let Some(l) = self.lease.as_mut().filter(|l| l.id == lease && !l.releasing) else {
             return;
         };
         l.releasing = true;
+        if let Some(permit) = &l.reading_permit { permit.revoke(); }
         match l.step {
-            LeaseStep::Idle => self.lease_final_stop(),
-            LeaseStep::Search => self.lease_stop_search(Instant::now()),
+            LeaseStep::Idle => self.lease_final_stop_at(now),
+            LeaseStep::Search => self.lease_stop_search(now),
+            // Skipped adapter writes produce no response. The same transport's ordered stop
+            // fences whatever did leave the queue before the revocation.
+            LeaseStep::Setup if l.reading.is_some() => self.lease_final_stop_at(now),
             // The step in flight continues the release when answered.
             _ => {}
         }
@@ -4423,12 +4585,16 @@ impl Engines {
     }
 
     fn lease_final_stop(&mut self) {
+        self.lease_final_stop_at(Instant::now());
+    }
+
+    fn lease_final_stop_at(&mut self, now: Instant) {
         let id = self.lease.as_ref().unwrap().instance;
         match self.send(id, "stop", Purpose::Lease) {
             Some(n) => {
                 let l = self.lease.as_mut().unwrap();
                 l.step = LeaseStep::FinalStop(n);
-                l.deadline = Some(Instant::now() + LEASE_ACK);
+                l.deadline = Some(now + LEASE_ACK);
             }
             None => {
                 let mut events = Vec::new();
@@ -4481,11 +4647,11 @@ impl Engines {
     /// the engine unrestored: it follows no wish until restarted.
     fn lease_failed(&mut self, failure: LeaseFailure, events: &mut Vec<RuntimeEvent>) {
         let Some(l) = self.lease.take() else { return };
-        if failure.unrestores() {
-            if let Some(inst) = self.get_mut(l.instance) {
-                inst.unrestored = Some(failure);
-                inst.stream = None;
-            }
+        if let Some(permit) = &l.reading_permit { permit.revoke(); }
+        self.clear_lease_waiting(l.instance);
+        if let Some(inst) = self.get_mut(l.instance).filter(|_| failure.unrestores()) {
+            inst.unrestored = Some(failure);
+            inst.stream = None;
         }
         let name = self.display_name(l.instance).unwrap_or_default();
         self.trace(&name, "--", &format!("lease {} failed: {failure:?}", l.id));
@@ -4496,6 +4662,20 @@ impl Engines {
         if l.retire && !self.seated(l.instance) { self.terminate(l.instance); return; }
         if !failure.unrestores() {
             self.pump_seat(l.instance);
+        }
+    }
+
+    fn clear_lease_waiting(&mut self, id: InstanceId) {
+        if let Some(inst) = self.get_mut(id) {
+            let sent = &mut inst.sent;
+            inst.waiting.retain(|id, purpose| {
+                if matches!(purpose, Purpose::Lease) {
+                    sent.remove(id);
+                    false
+                } else {
+                    true
+                }
+            });
         }
     }
 
@@ -4637,9 +4817,10 @@ impl Engines {
                                 search.failed = true;
                             }
                         }
-                        if let Some(reading) = self.lease.as_mut().unwrap().reading.as_mut() {
+                        let l = self.lease.as_mut().unwrap();
+                        if let Some(reading) = l.reading.as_mut() {
                             reading.stop_acked = true;
-                            if !reading.stream_ended {
+                            if !l.releasing && !reading.stream_ended {
                                 return true;
                             }
                         }
@@ -4655,6 +4836,7 @@ impl Engines {
                     LeaseStep::Restore(s) if s == n => {
                         if ok && !self.lease.as_ref().unwrap().restore_failed {
                             let l = self.lease.take().unwrap();
+                            self.clear_lease_waiting(id);
                             if let Some(inst) = self.get_mut(id) {
                                 inst.synced = inst.board.is_some();
                                 inst.syncing = None;
@@ -4791,6 +4973,7 @@ impl Engines {
             }
             // The setup was not answered: what the engine holds is unknown.
             LeaseStep::Setup => {
+                if let Some(permit) = &l.reading_permit { permit.revoke(); }
                 let ov = l.overview.as_mut().unwrap();
                 ov.in_flight.clear();
                 ov.failed = true;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { currentToolInput } from "../src/tsumego/wire.ts";
+import { currentToolInput, currentReadingWindow, readingToolKey } from "../src/tsumego/wire.ts";
 
 test("tool clicks belong to the active session and enabled projection", () => {
   const clear = { kind: "action", event: "click", key: "tsumego.clear", token: "first", version: 4 } as const;
@@ -9,3 +9,11 @@ test("tool clicks belong to the active session and enabled projection", () => {
   assert.equal(currentToolInput(clear, "first", 4, false), false);
   assert.equal(currentToolInput(clear, "first", 4, true), true);
 });
+
+test("remote consent expires on tool recreation or close", () => {
+  assert.ok(readingToolKey("tsumego.importReading.remote"));
+  assert.equal(currentReadingWindow("new", "old", true), false);
+  assert.equal(currentReadingWindow("old", "old", false), false);
+  assert.equal(currentReadingWindow("old", "old", true), true);
+});
+

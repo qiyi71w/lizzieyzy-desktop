@@ -2020,6 +2020,11 @@ fn engine_roots() -> Vec<PathBuf> {
     }
     roots
 }
+fn permitted_import_source(label: &str, command: &Command) -> bool {
+    label == "main" || !matches!(command, Command::Tsumego { op: TsumegoCommand::SetImportReading { .. }
+        | TsumegoCommand::SkipImportReading { .. } | TsumegoCommand::ImportProblem { .. } })
+}
+
 
 /// `document`: the record the page sent the command for (`dispatch`).
 #[tauri::command]
@@ -2027,10 +2032,14 @@ async fn dispatch_command(
     app: AppHandle,
     window: tauri::Window,
     state: tauri::State<'_, State>,
+    webview: tauri::Webview,
     command: Command,
     document: Option<u64>,
     tool_position: Option<ToolPosition>,
 ) -> Result<CommandReply, ApiError> {
+    if !permitted_import_source(webview.label(), &command) {
+        return Err(ApiError::new(ErrorKind::InvalidArgument, "import source"));
+    }
     dispatch_at(app, state.inner().clone(), command, document, Some(window), tool_position).await
 }
 
@@ -2246,6 +2255,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     big_winrate::capture(app, shared, &mut wb);
     persist_ui(app, shared, &mut wb);
     wb.shutdown_strength();
+    wb.close_import_reading();
     true
 }
 
@@ -3377,6 +3387,17 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
 mod dispatch_tests {
     use super::dispatch_reply;
     use lizzie_core::api::{Command, CommandResult, EditCommand, TsumegoCommand};
+
+    #[test]
+    fn only_the_main_dispatcher_can_change_import_consent() {
+        let command = Command::Tsumego { op: TsumegoCommand::SetImportReading {
+            version: String::new(), remote: true, enabled: true,
+        }};
+        assert!(super::permitted_import_source("main", &command));
+        for other in ["tsumego-tool", "yike", "engine", "main2"] {
+            assert!(!super::permitted_import_source(other, &command));
+        }
+    }
     use lizzie_core::engine::gtp::LaunchSpec;
     use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
     use lizzie_core::record::GameType;

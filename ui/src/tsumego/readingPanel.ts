@@ -104,6 +104,17 @@ export function readingBlock(segment: (key: string, text: string, act: () => voi
     }
   }
 
+  const skip = segment("tsumego.importReading.skipCurrent", product("importReadingSkipCurrent"), () => {
+    const reading = state.view?.importReading;
+    if (reading?.canSkip && skip.dataset.action === readingActionKey(reading.version, "SkipImportReading")) {
+      void run({ type: "Tsumego", op: { op: "SkipImportReading", version: reading.version } });
+    }
+  });
+  const skipCap = cap(skip);
+  const changed = line("importChanged");
+  changed.setAttribute("role", "status");
+  changed.textContent = product("importReadingChanged");
+
   const trial = segment("tsumego.reading.try", "", () => {
     const session = state.view?.tsumego;
     const reading = session?.reading;
@@ -114,8 +125,8 @@ export function readingBlock(segment: (key: string, text: string, act: () => voi
   preview.append(sequence, end, cap(trial));
   const controls = document.createElement("div");
   controls.className = "ts-reading-context";
-  controls.append(cap(action), status, visits);
-  el.append(context, controls, limit, whole, ranking, pass, blocked, list, preview);
+  controls.append(cap(action), skipCap, status, visits);
+  el.append(context, controls, changed, limit, whole, ranking, pass, blocked, list, preview);
 
   const buttons = new Map<string, HTMLButtonElement>();
   return {
@@ -139,8 +150,12 @@ export function readingBlock(segment: (key: string, text: string, act: () => voi
       visibleText(ranking, reading.ranking === "Ordinary" ? "" : product(RANKING[reading.ranking]));
       pass.hidden = !reading.pass;
       blocked.hidden = !locked || (!reading.candidates.length && !reading.selected);
-      text(action, product(op === "StopReading" ? "readingStop" : reading.status === "Idle" || op === null ? "readingTitle" : "readingAgain"));
+      const importReading = state.view?.importReading;
+      text(action, product(op === "StopReading" ? "readingStop" : op === null || (reading.status === "Idle" && !importReading?.changed) ? "readingTitle" : "readingAgain"));
       action.dataset.action = op && !pending ? readingActionKey(reading.version, op) : "";
+      skipCap.hidden = !importReading?.canSkip;
+      skip.dataset.action = importReading?.canSkip ? readingActionKey(importReading.version, "SkipImportReading") : "";
+      changed.hidden = !importReading?.changed;
       disabled(action, !op || pending);
 
       const active = document.activeElement;

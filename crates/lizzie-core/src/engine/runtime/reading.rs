@@ -3,7 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 
-use super::{color_letter, gtp, play_command, Engines, Instance, InstanceId, LeaseStep, Phase, Prepared, Request, Target, LEASE_COMMANDS};
+use super::{color_letter, gtp, play_command, Engines, Instance, InstanceId, LeaseStep, Phase, Prepared, ReadingPermit, Request, Target, LEASE_COMMANDS};
 use crate::engine::rules::KataRules;
 use crate::record::{GameRules, GameType, NodeKind, PlayRules, Point, Position, Stone};
 
@@ -124,6 +124,7 @@ impl Engines {
     /// Run one bounded local reading search, once after `LeaseReady`. Return false without
     /// writing any position if the history, rules, or geometry cannot be represented exactly.
     pub fn lease_reading(&mut self, lease: u64, target: &Target, points: &[Point], rules: Option<&str>) -> bool {
+        if self.expire_reading(std::time::Instant::now()) { return false; }
         let Some(l) = self.lease.as_ref().filter(|l| l.reading.is_none() && l.overview.is_none()) else { return false };
         let id = l.instance;
         if !self.lease_idle(lease) || self.foreground != Some(id) || !self.reading_capable(id) {
@@ -156,6 +157,7 @@ impl Engines {
             setup.push_front(GET_HISTORY.into());
         }
         let l = self.lease.as_mut().unwrap();
+        l.reading_permit.get_or_insert_with(ReadingPermit::new);
         l.reading = Some(Reading {
             rules: requested, perspective, restore_history: false, stream_ended: false, stop_acked: false,
         });
@@ -305,5 +307,127 @@ impl History {
     fn pass(&mut self, pos: &Position, next: Stone) {
         self.before = None;
         self.remember(pos, next);
+    }
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+    use crate::engine::cloud::{CloudLaunch, CloudProvider};
+    use crate::engine::profile::EngineProfile;
+    use crate::engine::runtime::{Bootstrap, EngineInput, EngineIo, EngineKind, Launcher, RuntimeEvent};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    #[derive(Clone, Default)]
+    struct Wire(Arc<Mutex<Vec<(String, Option<ReadingPermit>)>>>);
+
+    impl Wire {
+        fn receive(&self, command: &str) -> u64 {
+            let (line, permit) = self.0.lock().unwrap().remove(0);
+            assert!(permit.is_none_or(|permit| permit.allows()));
+            let (id, text) = line.split_once(' ').unwrap();
+            assert_eq!(command, text);
+            id.parse().unwrap()
+        }
+
+        fn reply(&self, engines: &mut Engines, id: InstanceId, now: Instant, command: &str, text: &str) -> Vec<RuntimeEvent> {
+            let n = self.receive(command);
+            engines.input(id, EngineInput::Stdout(format!("={n} {text}")), now);
+            engines.input(id, EngineInput::Stdout(String::new()), now)
+        }
+    }
+
+    impl Launcher for Wire {
+        fn launch(&self, _: InstanceId, _: &gtp::LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+            Ok(Box::new(self.clone()))
+        }
+    }
+
+    impl EngineIo for Wire {
+        fn send(&mut self, line: &str) -> std::io::Result<()> {
+            self.0.lock().unwrap().push((line.into(), None));
+            Ok(())
+        }
+
+        fn send_reading(&mut self, line: &str, permit: &ReadingPermit) -> std::io::Result<()> {
+            self.0.lock().unwrap().push((line.into(), Some(permit.clone())));
+            Ok(())
+        }
+
+        fn terminate(self: Box<Self>) {}
+    }
+
+    fn boot() -> Bootstrap {
+        Bootstrap {
+            komi: 7.5, game_type: GameType::Go, draw_bias: 0, rules: None,
+            pda: None, wrn: None, pda_side: None, leela_options: Vec::new(), custom_pda: Default::default(),
+        }
+    }
+
+    #[test]
+    fn import_deadline_revokes_already_queued_setup_and_still_allows_handback() {
+        let wire = Wire::default();
+        let mut engines = Engines::new(Box::new(wire.clone()), Vec::new());
+        let profile = EngineProfile { command: "katago gtp".into(), ..Default::default() };
+        let id = engines.start(&profile, boot()).unwrap();
+        let inst = engines.get_mut(id).unwrap();
+        inst.phase = Phase::Ready;
+        inst.kind = EngineKind::KataGo;
+        inst.version = "1.16.4".into();
+        inst.commands = LEASE_COMMANDS.iter().copied().chain(["get_komi", "kata-get-param", "kata-set-param"]).map(String::from).collect();
+        engines.set_foreground(Some(id), true);
+        wire.0.lock().unwrap().clear();
+
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(3);
+        let lease = engines.begin_lease().unwrap();
+        engines.limit_reading(lease, deadline);
+        wire.reply(&mut engines, id, now, "stop", "");
+        let rules = KataRules::preset("chinese").unwrap().to_gtp_argument();
+        assert!(wire.reply(&mut engines, id, now, "kata-get-rules", &rules).iter()
+            .any(|event| matches!(event, RuntimeEvent::LeaseReady { lease: owner } if *owner == lease)));
+
+        let record = Arc::new(crate::formats::sgf::read("(;SZ[9]KM[7.5]AB[aa])").unwrap());
+        let target = Target { doc: 1, node: crate::record::ROOT, record, komi: 7.5, draw_bias: 0, rules: None, rules_rev: 0 };
+        assert!(engines.lease_reading(lease, &target, &[Point { x: 1, y: 0 }], None));
+        assert_eq!(engines.next_tick(), Some(deadline));
+        engines.tick(deadline);
+        let (line, permit) = wire.0.lock().unwrap().remove(0);
+        assert!(line.ends_with(GET_HISTORY));
+        assert!(!permit.unwrap().allows(), "the adapter must drop the deferred setup without a reply");
+        wire.reply(&mut engines, id, deadline, "stop", "");
+        assert!(wire.reply(&mut engines, id, deadline, "name", "KataGo").iter().any(|event|
+            matches!(event, RuntimeEvent::LeaseEnded { lease: owner, failure: None } if *owner == lease)));
+        assert!(wire.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn import_route_uses_launch_not_name_and_epoch_invalidates_a_reselected_connection() {
+        let mut engines = Engines::new(Box::<Wire>::default(), Vec::new());
+        let mut profile = EngineProfile { name: "KataGo CPU".into(), command: "/not/a/trusted/katago gtp".into(), ..Default::default() };
+        let unknown = engines.start(&profile, boot()).unwrap();
+        assert_eq!(engines.import_route(unknown), None);
+        let cloud = |url: &str| CloudLaunch {
+            provider: CloudProvider::Custom, url: url.into(), identifier: String::new(), args: String::new(),
+        };
+        profile.cloud = Some(cloud("wss://account:secret@compute.example/private?token=hidden"));
+        let first = engines.start(&profile, boot()).unwrap();
+        engines.set_foreground(Some(first), true);
+        let before = engines.import_epoch();
+        let route = engines.import_route(first).unwrap();
+        assert!(route.starts_with("Custom · compute.example:443 · #"));
+        for secret in ["account", "secret", "private", "hidden"] { assert!(!route.contains(secret)); }
+        profile.cloud = Some(cloud("wss://other:secret@compute.example/private?token=hidden"));
+        let other = engines.start(&profile, boot()).unwrap();
+        assert_ne!(engines.import_route(other).as_deref(), Some(route.as_str()));
+        engines.set_foreground(Some(other), true);
+        engines.set_foreground(Some(first), true);
+        assert!(engines.import_epoch() > before);
+        assert_eq!(engines.import_route(first), Some(route));
+        let before_loss = engines.import_epoch();
+        engines.input(first, EngineInput::CloudRecovery { message: "fixture disconnected".into() }, Instant::now());
+        assert!(engines.import_epoch() > before_loss);
+        assert_eq!(engines.import_route(first), None);
     }
 }

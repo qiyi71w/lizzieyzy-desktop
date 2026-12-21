@@ -370,6 +370,11 @@ fn zhizi_uses_the_namespace_its_socket_url_names() {
     let mut engine = Running::zhizi(format!("{url}/zhizi-ns"));
     engine.send("1 name");
     let events = engine.stdout("=1 KataGo");
+    let destination = engine.io.as_ref().unwrap().connected_import_route().unwrap();
+    assert!(destination.starts_with(&format!("Zhizi · {} · #", url.trim_start_matches("ws://"))));
+    for secret in ["zhizi-ns", "fixture-account", "private-socket-token"] {
+        assert!(!destination.contains(secret));
+    }
     assert!(!events.iter().any(|event| matches!(event, EngineInput::Stdout(line) if line.contains("not this session"))));
     engine.stop(); peer.join().unwrap();
 }
@@ -573,6 +578,7 @@ fn established_disconnect_requests_one_reconstruction_not_a_hidden_reconnect() {
         Ok(SocketCredentials { socket_url: url.clone(), token: "secret".into() })
     }));
     engine.until(|event| matches!(event, EngineInput::CloudRecovery { .. }));
+    assert!(engine.io.as_ref().unwrap().connected_import_route().is_none());
     assert_eq!(*calls.lock().unwrap(), 1);
     assert!(engine.events.recv_timeout(Duration::from_millis(100)).is_err());
     engine.stop(); peer.join().unwrap();

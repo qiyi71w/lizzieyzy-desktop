@@ -1,4 +1,4 @@
-//! A manual reading owns one foreground lease. Its reports never enter AnalysisStore.
+//! A reading owns one foreground lease. Its reports never enter AnalysisStore.
 use super::*;
 use crate::api::{ReadingMove, ReadingRanking as Ranking, ReadingStatus as Status, ReadingView};
 use crate::engine::gtp::{split_command, InfoLine};
@@ -6,9 +6,11 @@ use crate::engine::runtime::{RuntimeEvent, Target};
 use crate::tsumego::solver::Ko;
 mod position;
 use position::{Area, Board};
+mod consent;
 
 #[derive(Default)]
 pub(in crate::workbench) struct Reading {
+    imports: consent::Imports,
     generation: u64,
     last_position: Option<String>,
     current: Option<Round>,
@@ -17,6 +19,7 @@ pub(in crate::workbench) struct Reading {
 }
 
 struct Round {
+    deadline: Option<Instant>,
     key: String,
     lease: Option<u64>,
     status: Status,
@@ -34,10 +37,16 @@ impl Workbench {
     // Never use a profile name, command, account or full URL as the destination label.
 
     fn reading_source(&self, id: InstanceId) -> Option<(String, bool)> {
+        if self.engines.import_route(id).is_some_and(|route| route.is_empty()) {
+            return Some((format!("KataGo #{id}"), false));
+        }
         let profile = self.engines.profile_of(id)?;
         if let Some(cloud) = &profile.cloud {
             // The Zhizi socket comes from the account adapter, not the saved custom URL.
             if cloud.provider != crate::engine::cloud::CloudProvider::Custom {
+                if let Some(route) = self.engines.import_route(id) {
+                    return Some((route, true));
+                }
                 return None;
             }
             let url = url::Url::parse(&cloud.url).ok()?;
@@ -47,9 +56,13 @@ impl Workbench {
                 true,
             ));
         }
-        if let Some(ssh) = &profile.ssh {
-            let host = url::Host::parse(ssh.host.trim()).ok()?;
-            return Some((format!("SSH · {host}:{}", ssh.port_number()), true));
+        if profile.ssh.is_some() {
+            let route = self.engines.import_route(id)?;
+            let host = route.split_once(" · #").map_or(route.as_str(), |(endpoint, _)| endpoint);
+            return Some((host.to_owned(), true));
+        }
+        if let Some(route) = self.engines.import_route(id) {
+            return Some((route, true));
         }
         let words = split_command(&profile.command);
         let program = std::path::Path::new(words.first()?).file_stem()?.to_str()?;
@@ -211,6 +224,10 @@ impl Workbench {
     }
 
     pub(super) fn read_position(&mut self, version: &str, confirmed: bool) -> Result<CommandResult, ApiError> {
+        self.start_round(version, confirmed, None)
+    }
+
+    fn start_round(&mut self, version: &str, confirmed: bool, deadline: Option<Instant>) -> Result<CommandResult, ApiError> {
         let Some(view) = self.current_reading(version) else {
             return Ok(CommandResult::Unchanged);
         };
@@ -245,13 +262,22 @@ impl Workbench {
                 return Ok(CommandResult::Done);
             }
         };
+        if deadline.is_some_and(|end| Instant::now() >= end || !self.import_allowed()) {
+            return Ok(CommandResult::Unchanged);
+        }
         let Ok(lease) = self.begin_borrow() else {
             return Ok(CommandResult::Unchanged);
         };
+        if let Some(end) = deadline {
+            self.engines.limit_reading(lease, end);
+        } else {
+            self.resume_import();
+        }
         target.doc = self.next_doc;
         self.next_doc += 1;
         self.reading.refusal = None;
         self.reading.current = Some(Round {
+            deadline,
             key,
             lease: Some(lease),
             status: Status::Running,
@@ -280,6 +306,7 @@ impl Workbench {
         {
             return Ok(CommandResult::Unchanged);
         }
+        self.pause_import();
         self.finish_reading(Status::Stopped);
         Ok(CommandResult::Done)
     }
@@ -313,6 +340,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn reconcile_reading(&mut self) {
+        self.reconcile_import(Instant::now());
         if self.tsumego_session.is_none() && self.reading.last_position.is_none() {
             return;
         }

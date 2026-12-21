@@ -246,7 +246,7 @@ test("an answer given after 原题面 changed drops neither the newer problem no
   }
 });
 
-test("nothing is asked when the core does not ask, and 返回原谱 and the mode switch ask in their own words", async () => {
+test("returning, switching mode, and importing a replacement keep their own discard questions", async () => {
   const sent: Command[] = [];
   let asked = 0;
   const io = {
@@ -266,8 +266,12 @@ test("nothing is asked when the core does not ask, and 返回原谱 and the mode
   // Switching to 局部研究 asks its own question and never leaves the session.
   const study: Command = { type: "Tsumego", op: { op: "SwitchMode", mode: "LocalStudy", discard: null } };
   assert.equal((await dispatchLeavingTsumego(study, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
+  const importProblem: Command = { type: "Tsumego", op: {
+    op: "ImportProblem", problem: { direction: 1, width: 2, height: 2, stones: [1, 0, 0, 0] }, discard: null, version: "7", skip: true,
+  } };
+  assert.equal((await dispatchLeavingTsumego(importProblem, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
   assert.equal(asked, 0);
-  assert.deepEqual(sent, [ACTIONS[1][1], back, study]);
+  assert.deepEqual(sent, [ACTIONS[1][1], back, study, importProblem]);
 });
 
 // The bar's own words (tsumego/text.ts) and the Java words it names the frame options with.

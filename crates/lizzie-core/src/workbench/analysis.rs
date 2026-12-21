@@ -2449,11 +2449,12 @@ impl Workbench {
     /// search's stall time counts from the last output read, and the training companion's answers
     /// are taken as arriving then.
     pub fn engine_input_at(&mut self, instance: InstanceId, input: EngineInput, now: std::time::Instant) -> bool {
+        let expired = self.expire_import(now);
         let events = self.engines.input(instance, input, now);
         let changed = self.engine_events(events, now);
         // A remote compute switch completes with its board sync ([`RuntimeEvent::Synced`]).
         self.cloud_activation_settle();
-        changed
+        changed || expired
     }
 
     /// Engine starts waiting for an artifact fingerprint check, each handed out once. The
@@ -2487,6 +2488,7 @@ impl Workbench {
     pub fn engine_timer(&self) -> Option<std::time::Instant> {
         [
             self.engines.next_tick(),
+            self.import_timer(),
             self.fox_deadline(),
             self.quick_deadline(),
             self.whole_game_deadline(),
@@ -2508,6 +2510,7 @@ impl Workbench {
     /// Advances engine protocol timers and quick analysis; the platform calls it at
     /// [`Self::engine_timer`]. Returns whether the view changed.
     pub fn engine_tick(&mut self, now: std::time::Instant) -> bool {
+        let import = self.import_tick(now);
         let events = self.engines.tick(now);
         let engines = self.engine_events(events, now);
         let quick = self.quick_tick(now);
@@ -2522,7 +2525,7 @@ impl Workbench {
         let web_trial = self.web_trial_tick(now);
         let fox = self.fox_tick(now);
         let online = self.online_tick(now);
-        engines | quick | whole | tracking | play | matches | human_sl | strength | contribution | readboard | web_trial | fox | online
+        import | engines | quick | whole | tracking | play | matches | human_sl | strength | contribution | readboard | web_trial | fox | online
     }
 
     /// Handles runtime events produced by operations outside engine output.

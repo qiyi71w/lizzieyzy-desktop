@@ -4,7 +4,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { product } from "../i18n";
-import { currentToolInput, type ToolInput, type ToolSnapshot } from "./wire";
+import { currentReadingWindow, currentToolInput, type ToolInput, type ToolSnapshot } from "./wire";
 
 interface ToolReport {
   controls: unknown[];
@@ -20,6 +20,13 @@ let unpinnedHide: (() => void) | null = null;
 /** Capture at press time. Recall, pin and session changes supersede a pending click. */
 export function trialDismissal() {
   return unpinnedHide;
+}
+
+let toolConfirmation: (() => boolean) | undefined;
+
+/** Save with an async action so its answer cannot outlive the tool that opened it. */
+export function currentToolConfirmation(): (() => boolean) | undefined {
+  return toolConfirmation;
 }
 
 function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
@@ -184,7 +191,13 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     const view = state.view;
     if (!view?.tsumego || panel.inert || dialogOpen() || shownRecord() !== view.document.id) return publish(true);
     if (!readingToolKey(msg.key) && !currentToolInput(msg, token, version, true)) return publish(true);
-    fromTool(view, () => activate(msg));
+    const before = toolConfirmation;
+    toolConfirmation = () => currentReadingWindow(token, msg.token, visible);
+    try {
+      fromTool(view, () => activate(msg));
+    } finally {
+      toolConfirmation = before;
+    }
     publish(true);
   }
 

@@ -686,6 +686,7 @@ impl AutoPlaySettings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TsumegoSettings {
+    pub local_import_reading: bool,
     /// The 死活题 dialog's last confirmed choices.
     pub frame: TsumegoFrameSettings,
     /// 抓取死活题's 参数设置.
@@ -700,6 +701,7 @@ pub struct TsumegoSettings {
 impl Default for TsumegoSettings {
     fn default() -> Self {
         Self {
+            local_import_reading: true,
             frame: TsumegoFrameSettings::default(),
             capture: CaptureSettings::default(),
             show_button: true,

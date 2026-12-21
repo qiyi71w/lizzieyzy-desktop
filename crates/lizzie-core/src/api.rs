@@ -2051,6 +2051,8 @@ pub struct WorkbenchView {
     pub human_sl_continuation: Option<HumanSlContinuation>,
     /// Active 死活分析 reversible session projection (`None` outside 死活分析).
     pub tsumego: Option<TsumegoSessionView>,
+    #[serde(rename = "importReading")]
+    pub import_reading: ImportReadingView,
     /// 读秒 countdown voices to play (`sound/<n>.wav`), once each.
     pub byoyomi_voices: Vec<u8>,
     /// The session rules could not be applied to an engine taking part; ask whether to analyse

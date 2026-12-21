@@ -396,6 +396,13 @@ impl Adapter {
         Some(payload.to_string())
     }
 
+    /// The guarded frame never reached the socket. Forget provisional state so a later stop
+    /// cannot terminate a non-existent query or wait for its response during handback.
+    pub(super) fn discard_unsent_reading(&mut self) {
+        self.active.take_if(|query| !query.sent && query.reading_turn.is_some());
+        self.reading_probe = None;
+    }
+
     pub(super) fn sent(&mut self, output: &Output) {
         if let Some(query) = self.active.as_mut() {
             if !query.sent {

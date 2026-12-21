@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ReadingMove, ReadingView } from "../src/contract/generated.ts";
+import type { ImportReadingView, ReadingMove, ReadingView } from "../src/contract/generated.ts";
 import { product, setLanguage } from "../src/i18n/index.ts";
 import { readingAction, readingActionKey, readingBoardSignature, readingChoices, readingSteps } from "../src/tsumego/reading.ts";
-import { readingChoiceText } from "../src/tsumego/readingText.ts";
+import { importReadingSummary, readingChoiceText } from "../src/tsumego/readingText.ts";
 
 Object.assign(globalThis, { document: { documentElement: { lang: "" } } });
 
@@ -65,4 +65,27 @@ test("remote consent identifies the destination, visit target and data sent in e
   }
   setLanguage("EnUs");
   assert.match(product("readingConsentBody", destination), /board size, stones, side to play, rules, komi, required move history, problem area and search parameters/);
+});
+
+test("the import summary distinguishes remote, local and unverified destinations without inferring authorization", () => {
+  const destination = "KataGo · example.invalid";
+  const remoteOff: ImportReadingView = { destination, version: "1", local: true, remote: false, automatic: false, canSkip: false, changed: false };
+  for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
+    setLanguage(language);
+    const on = importReadingSummary({ ...remoteOff, remote: true, automatic: true });
+    const off = importReadingSummary(remoteOff);
+    assert.ok(on.includes(destination) && off.includes(destination), language);
+    assert.notEqual(on, off, language);
+    assert.ok(product("importReadingRemoteConsent", destination).includes(destination), language);
+    assert.match(product("importReadingRemoteConsent", destination), /1,?000/, language);
+  }
+  setLanguage("EnUs");
+  assert.match(importReadingSummary({ ...remoteOff, remote: true }), /will not start reading/);
+  assert.match(importReadingSummary({ ...remoteOff, destination: "", automatic: true }), /Local KataGo will read/);
+  assert.match(importReadingSummary({ ...remoteOff, destination: null }), /No verified reading destination/);
+  const consent = product("importReadingRemoteConsent", destination);
+  assert.match(consent, /once per problem/);
+  assert.match(consent, /but not the image/);
+  assert.match(consent, /does not cap charges/);
+  assert.match(consent, /cannot recall sent data/);
 });

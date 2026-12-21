@@ -1,7 +1,11 @@
-const READING_CONTROL = '[data-key^="tsumego.reading."]';
+const READING_CONTROL = '[data-key^="tsumego.reading."], [data-key^="tsumego.importReading."]';
+
+export function currentReadingWindow(token: string, sender: string, visible: boolean): boolean {
+  return visible && !!token && sender === token;
+}
 
 export function readingToolKey(key: string): boolean {
-  return key.startsWith("tsumego.reading.");
+  return key.startsWith("tsumego.reading.") || key.startsWith("tsumego.importReading.");
 }
 
 export function currentToolInput(input: ToolInput, token: string, version: number, enabled: boolean) {

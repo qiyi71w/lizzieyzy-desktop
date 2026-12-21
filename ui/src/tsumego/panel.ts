@@ -1,9 +1,9 @@
 // Session commands and controls share a single projection; moving the panel never rebuilds them.
-import { run, saveRecordAs, saveStamp, state } from "../app";
+import { run, saveRecordAs, saveStamp, shownRecord, state } from "../app";
 import type { ProofBranch, ProofStep } from "../contract/generated";
 import type { CommandResult, Point, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoProofStatus, TsumegoSessionView, TsumegoTargetView } from "../contract/generated";
 import { setStudyTool, studyToolLit } from "../analysis/region";
-import { confirm } from "../dialogs";
+import { confirm, options as optionDialog } from "../dialogs";
 import { icon, type IconName } from "../design/icons";
 import { stepper } from "../design/stepper";
 import { choosePlacement } from "../editing/commands";
@@ -13,10 +13,11 @@ import { confirmDiscardProblem } from "./confirm";
 import { openCaptureFrame } from "./dialogs";
 import { openProblemPicture, pasteProblemPicture } from "./pictures";
 import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge, unframedTrial } from "./model";
+import { readingActionKey } from "./reading";
 import { readingBlock } from "./readingPanel";
 import { frameFailureMessage, validateWallDistance, type ProductMessage } from "./validation";
 import "./text";
-import { floatingPanel } from "./floating";
+import { currentToolConfirmation, floatingPanel } from "./floating";
 import "./panel.css";
 
 /** Notes that guide rather than warn. */
@@ -801,9 +802,33 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     repaint();
     layoutChanged();
   }, product("tsumegoPreviewTip"));
+  const importToggle = (remote: boolean) => {
+    const label = product(remote ? "importReadingRemote" : "importReadingLocal");
+    const control = segment(`tsumego.importReading.${remote ? "remote" : "local"}`, label, () => void toggle());
+    async function toggle(): Promise<void> {
+      const reading = state.view?.importReading;
+      if (!reading || control.getAttribute("aria-disabled") === "true") return;
+      const { version, destination } = reading;
+      const enabled = !(remote ? reading.remote : reading.local);
+      if (control.dataset.action !== readingActionKey(version, String(enabled))) return;
+      const record = shownRecord();
+      const current = currentToolConfirmation();
+      if (remote && enabled) {
+        if (!destination || (await optionDialog(product("importReadingRemoteTitle"), product("importReadingRemoteConsent", destination), [
+          [product("importReadingRemoteAllow"), "tsumego.importReading.allowRemote"],
+          [product("cancel"), "tsumego.importReading.cancelRemote"],
+        ], 1)) !== 0 || current?.() === false) return;
+      }
+      await run({ type: "Tsumego", op: { op: "SetImportReading", version, remote, enabled } }, record);
+    }
+    return control;
+  };
+  const localImport = importToggle(false);
+  const remoteImport = importToggle(true);
   const frameOptions = document.createElement("span");
   frameOptions.className = "ts-group";
   frameOptions.append(toPlay.el, attacker.el, koThreat.el, capsule("tsumego.wallDistance", wallName, wallGroup), capsule("tsumego.toggles", "", boxOnly, preview));
+  frameOptions.append(capsule("tsumego.importReading", "", localImport, remoteImport));
 
   const clear = segment("tsumego.clear", product("tsumegoClearProblem"), () => void send({ op: "ClearProblem" }));
   clear.classList.add("danger");
@@ -954,6 +979,16 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     options.hidden = originalTrial;
     second.hidden = originalTrial || !open;
     frameOptions.hidden = !!study;
+    const importReading = state.view?.importReading;
+    if (importReading) {
+      const { local, remote, destination, version } = importReading;
+      setOn(localImport, local);
+      setOn(remoteImport, remote);
+      localImport.dataset.action = readingActionKey(version, String(!local));
+      remoteImport.dataset.action = remote || destination ? readingActionKey(version, String(!remote)) : "";
+      greyed(remoteImport, !remote && !destination);
+      remoteImport.title = remote || destination ? "" : product("importReadingRemoteUnavailable");
+    }
     studyTools.hidden = !study;
     toPlay.set(s.frame.toPlay);
     problemSide.set(s.problem_to_play);

@@ -895,6 +895,7 @@ fn tsumego_frame_settings_load_legacy_without_allow_box_only_and_round_trip() {
     }"#;
     let loaded_group: TsumegoSettings = serde_json::from_str(legacy_tsumego).expect("legacy group loads");
     assert!(!loaded_group.frame.allow_box_only);
+    assert!(loaded_group.local_import_reading);
     assert_eq!(loaded_group.frame.wall_distance, 2);
     assert!(!loaded_group.show_button);
 

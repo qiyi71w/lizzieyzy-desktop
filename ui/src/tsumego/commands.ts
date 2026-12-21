@@ -14,7 +14,7 @@ import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
 import { pastesPictures } from "./calibration/source";
 import { focusTsumegoPanel, refreshTsumegoPanel, startTsumegoAnalysis, switchTsumegoMode } from "./panel";
-import { captureDiscard, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
+import { captureCurrent, captureDiscard, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal, unframedTrial } from "./model";
 import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
 
@@ -90,9 +90,10 @@ registerViewHandler((view) => {
 // With another record open by then the problem is dropped. 灵敏度 tuned on the screen is kept for
 // the next capture. A cancelled capture just ends: the instructions stay in 分析 > 抓取死活题.
 void listen<{ problem: CapturedProblem; sensitivity: number }>("tsumego-capture-done", (e) => {
+  if (captureCurrent?.() === false) return;
   const saved = state.view?.settings.tsumego.capture;
   if (saved && e.payload.sensitivity !== saved.sensitivity) void run({ type: "SetCaptureSensitivity", sensitivity: e.payload.sensitivity });
-  void enterProblem(e.payload.problem, captureRecord, captureDiscard, "capture");
+  void enterProblem(e.payload.problem, captureRecord, captureDiscard, "capture", captureCurrent);
 });
 // A record file dropped on the window while 死活分析 runs opens like 打开棋谱 (Rust hands the drop
 // here), so leaving the session asks first when 原题面 is unsaved.

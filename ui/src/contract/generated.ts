@@ -1132,7 +1132,7 @@ contribution_notices: Array<ContributionNotice>, human_sl_continuation: HumanSlC
 /**
  * Active 死活分析 reversible session projection (`None` outside 死活分析).
  */
-tsumego: TsumegoSessionView | null, 
+tsumego: TsumegoSessionView | null, importReading: ImportReadingView, 
 /**
  * 读秒 countdown voices to play (`sound/<n>.wav`), once each.
  */
@@ -4402,7 +4402,7 @@ showOutline: boolean,
  */
 outlineOpacity: number, };
 
-export type TsumegoSettings = { 
+export type TsumegoSettings = { localImportReading: boolean, 
 /**
  * The 死活题 dialog's last confirmed choices.
  */
@@ -4471,7 +4471,7 @@ export type TsumegoPhase = "Editing" | "Analyzing";
 
 export type TsumegoAnchor = "TopLeft" | "TopRight" | "BottomLeft" | "BottomRight" | "Center";
 
-export type TsumegoCommand = { "op": "SetProofThreats", version: string, black: number, white: number, } | { "op": "StartProof", version: string, task: string, limit: number, } | { "op": "StopProof", version: string, task: string, } | { "op": "TryProof", version: string, task: string, } | { "op": "BrowseProof", version: string, task: string, path: Array<number> | null, } | { "op": "TryBranch", version: string, task: string, path: Array<number>, } | { "op": "ReadPosition", version: string, confirmed: boolean, } | { "op": "StopReading", version: string, } | { "op": "SelectReading", version: string, point: Point, } | { "op": "TryReading", version: string, point: Point, } | { "op": "RequestReference", version: string, } | { "op": "TryReference", version: string, engine: string, point: Point, } | { "op": "PickTarget", picking: TsumegoPick | null, version: string, } | { "op": "SelectTarget", point: Point, version: string, } | { "op": "ClearTarget", version: string, } | { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "StartAnalysis" } | { "op": "SwitchToEditing" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
+export type TsumegoCommand = { "op": "SetProofThreats", version: string, black: number, white: number, } | { "op": "StartProof", version: string, task: string, limit: number, } | { "op": "StopProof", version: string, task: string, } | { "op": "TryProof", version: string, task: string, } | { "op": "BrowseProof", version: string, task: string, path: Array<number> | null, } | { "op": "TryBranch", version: string, task: string, path: Array<number>, } | { "op": "ReadPosition", version: string, confirmed: boolean, } | { "op": "StopReading", version: string, } | { "op": "SetImportReading", version: string, remote: boolean, enabled: boolean, } | { "op": "SkipImportReading", version: string, } | { "op": "ImportProblem", problem: CapturedProblem, discard: TsumegoProblemTag | null, version: string, skip: boolean, } | { "op": "SelectReading", version: string, point: Point, } | { "op": "TryReading", version: string, point: Point, } | { "op": "RequestReference", version: string, } | { "op": "TryReference", version: string, engine: string, point: Point, } | { "op": "PickTarget", picking: TsumegoPick | null, version: string, } | { "op": "SelectTarget", point: Point, version: string, } | { "op": "ClearTarget", version: string, } | { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "StartAnalysis" } | { "op": "SwitchToEditing" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
 
 export type TsumegoEnterOutcome = { "kind": "EditingEmpty" } | { "kind": "EditingLocal" } | { "kind": "LocalStudy" } | { "kind": "BoardTooSmall", min: number, max: number, };
 
@@ -4500,6 +4500,12 @@ export type ReadingRanking = "Ordinary" | "Target" | "Multiple" | "Uncertain" | 
 export type ReadingEnd = "Seven" | "Short" | "Pass" | "Illegal" | "Outside" | "Terminal";
 
 export type ReadingMove = { point: Point, rank: number, visits: number, pv: Array<Point>, end: ReadingEnd, };
+
+export type ImportReadingView = { version: string, local: boolean, remote: boolean, 
+/**
+ * None for an unknown route, empty for verified local, otherwise a safe destination.
+ */
+destination: string | null, automatic: boolean, canSkip: boolean, changed: boolean, };
 
 export type TsumegoPreviewView = { "status": "Ready", 
 /**

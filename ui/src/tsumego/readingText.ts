@@ -1,4 +1,5 @@
 import { product, registerProduct } from "../i18n/index.ts";
+import type { ImportReadingView } from "../contract/generated.ts";
 import type { ReadingChoice } from "./reading.ts";
 
 export function readingChoiceText(choice: ReadingChoice, coordinate: string): string {
@@ -6,6 +7,13 @@ export function readingChoiceText(choice: ReadingChoice, coordinate: string): st
   const text = product("readingChoice", point, choice.move.rank + 1, choice.move.visits);
   return choice.target ? product("readingTargetChoice", text)
     : choice.label === null ? product("readingPriorChoice", text) : text;
+}
+
+/** A summary of the core's proposal, not a prediction from settings or engine names. */
+export function importReadingSummary({ automatic, destination }: ImportReadingView): string {
+  if (destination === null) return product("importReadingUnknown");
+  if (destination === "") return product(automatic ? "importReadingWillLocal" : "importReadingNoLocal");
+  return product(automatic ? "importReadingWillRemote" : "importReadingNoRemote", destination);
 }
 
 registerProduct({
@@ -22,6 +30,17 @@ registerProduct({
     readingLine: "预览（{0} 手）：{1}", readingSeven: "已到 7 手预览上限。", readingShort: "引擎只报告了这段变化。", readingEndPass: "下一手为停着。", readingIllegal: "下一手不合法，预览在此结束。", readingEndOutside: "下一手超出题区。", readingTerminal: "变化在此终局。",
     readingBlockedPreview: "请先结束点选目标或证明回看。",
     readingConsentTitle: "向远程引擎发送题面？", readingConsentBody: "目的地：{0}\n\n本次会发送棋盘尺寸、棋子、行棋方、规则、贴目、必要手顺、题区及搜索参数。双方限在题区内读前 7 手，目标 1,000 次根访问。\n\n可能产生费用。访问目标不是费用上限，停止也不能撤回数据或保证停止计费。仅授权本次读棋。", readingConsentSend: "发送并读棋",
+    importReadingLocal: "导入后本机读棋", importReadingRemote: "允许当前远程引擎自动读题",
+    importReadingRemoteUnavailable: "没有可授权的远程 KataGo 连接。",
+    importReadingRemoteTitle: "允许此连接自动读题？", importReadingRemoteAllow: "允许自动读题",
+    importReadingRemoteConsent: "目的地：{0}\n目标为 1,000 次根访问。\n\n从下次导入起，引擎就绪时每题自动搜索一次。发送棋盘尺寸、棋子、行棋方、规则、贴目、必要手顺、题区及搜索参数，不发送图片。可在导入时跳过本题。授权只限当前连接；切换引擎、重连、换账号或目的地、重启都会撤销授权。\n\n可能产生费用。访问目标不是费用上限，停止或跳过不能撤回已发送的数据，也不能保证停止计费。此授权只管导入读棋，不改变原有引擎同步。",
+    importReadingTitle: "确认导入题面", importReadingRead: "导入并读棋", importReadingSkip: "导入但不读棋", importReadingSkipCurrent: "跳过本题自动读棋",
+    importReadingWillLocal: "本次导入后将使用本机 KataGo 自动读棋。", importReadingNoLocal: "当前引擎是本机 KataGo，本次不自动读棋。",
+    importReadingWillRemote: "本次导入后将向 {0} 发送题面自动读棋，可能产生费用。\n\n可跳过本题自动读棋；这不改变原有引擎同步。",
+    importReadingNoRemote: "当前远程目的地：{0}。本次不自动读棋；原有引擎同步不变。",
+    importReadingUnknown: "未确认读棋去向，本次不自动读棋；原有引擎同步不变。",
+    importReadingChanged: "题面已改动，不会自动重发。如需发送新题面，请重新读棋。",
+    importReadingStale: "导入条件已变化，题面未导入。请重新导入并确认读棋去向。",
   },
   ZhTw: {
     readingTitle: "AI 讀棋", readingStop: "停止讀棋", readingAgain: "重新讀棋", readingTry: "試下 {0}",
@@ -36,6 +55,17 @@ registerProduct({
     readingLine: "預覽（{0} 手）：{1}", readingSeven: "已到 7 手預覽上限。", readingShort: "引擎只回報了這段變化。", readingEndPass: "下一手為停著。", readingIllegal: "下一手不合法，預覽到此結束。", readingEndOutside: "下一手超出題區。", readingTerminal: "變化在此終局。",
     readingBlockedPreview: "請先結束點選目標或證明回顧。",
     readingConsentTitle: "向遠端引擎傳送題面？", readingConsentBody: "目的地：{0}\n\n這次會傳送棋盤尺寸、棋子、行棋方、規則、貼目、必要手順、題區和搜尋參數。雙方限在題區內讀前 7 手，目標 1,000 次根節點造訪。\n\n可能產生費用。造訪目標不是費用上限，停止也不能撤回資料或保證停止計費。只授權這次讀棋。", readingConsentSend: "傳送並讀棋",
+    importReadingLocal: "匯入後本機讀棋", importReadingRemote: "允許目前的遠端引擎自動讀題",
+    importReadingRemoteUnavailable: "沒有可授權的遠端 KataGo 連線。",
+    importReadingRemoteTitle: "允許此連線自動讀題？", importReadingRemoteAllow: "允許自動讀題",
+    importReadingRemoteConsent: "目的地：{0}\n目標為 1,000 次根訪問。\n\n從下次匯入起，引擎就緒時每題自動搜尋一次。傳送棋盤尺寸、棋子、行棋方、規則、貼目、必要手順、題區與搜尋參數，不傳送圖片。匯入時可跳過本題。授權只限目前連線；切換引擎、重新連線、更換帳號或目的地、重新啟動都會撤銷授權。\n\n可能產生費用。造訪目標不是費用上限，停止或跳過無法收回已傳送的資料，也無法保證停止計費。此授權只管匯入讀棋，不改變原有引擎同步。",
+    importReadingTitle: "確認匯入題面", importReadingRead: "匯入並讀棋", importReadingSkip: "匯入但不讀棋", importReadingSkipCurrent: "跳過本題自動讀棋",
+    importReadingWillLocal: "這次匯入後將使用本機 KataGo 自動讀棋。", importReadingNoLocal: "目前引擎是本機 KataGo，這次不自動讀棋。",
+    importReadingWillRemote: "這次匯入後將向 {0} 傳送題面自動讀棋，可能產生費用。\n\n可跳過本題自動讀棋；這不改變原有引擎同步。",
+    importReadingNoRemote: "目前遠端目的地：{0}。這次不自動讀棋；原有引擎同步不變。",
+    importReadingUnknown: "未確認讀棋目的地，這次不自動讀棋；原有引擎同步不變。",
+    importReadingChanged: "題面已變更，不會自動重傳。如需傳送新題面，請重新讀棋。",
+    importReadingStale: "匯入條件已變更，題面未匯入。請重新匯入並確認讀棋目的地。",
   },
   EnUs: {
     readingTitle: "AI Reading", readingStop: "Stop Reading", readingAgain: "Read Again", readingTry: "Try {0}",
@@ -50,6 +80,17 @@ registerProduct({
     readingLine: "Preview ({0}): {1}", readingSeven: "Reached the 7-move preview limit.", readingShort: "The engine reported no further moves.", readingEndPass: "The next move is a pass.", readingIllegal: "The next move is illegal.", readingEndOutside: "The next move is outside the problem area.", readingTerminal: "The game ends here.",
     readingBlockedPreview: "Finish picking a target or close the proof preview first.",
     readingConsentTitle: "Send the position to a remote engine?", readingConsentBody: "Destination: {0}\n\nThis sends the board size, stones, side to play, rules, komi, required move history, problem area and search parameters. Both sides stay in the area for 7 moves. Target: 1,000 root visits.\n\nCharges may apply. The visit target does not cap charges. Stopping cannot recall sent data or guarantee that billing stops. This authorizes one reading only.", readingConsentSend: "Send and Read",
+    importReadingLocal: "Auto-read imports locally", importReadingRemote: "Auto-read imports on this remote engine",
+    importReadingRemoteUnavailable: "No remote KataGo connection is available to authorize.",
+    importReadingRemoteTitle: "Allow automatic reading on this connection?", importReadingRemoteAllow: "Allow Auto-reading",
+    importReadingRemoteConsent: "Destination: {0}\nTarget: 1,000 root visits.\n\nStarting with the next import, when the engine is ready, it will search once per problem. This sends the board size, stones, side to play, rules, komi, required move history, problem area and search parameters, but not the image. You can skip reading at import. Permission is for this connection only. Switching engines, reconnecting, changing the account or destination, or restarting the app revokes it.\n\nCharges may apply. The visit target does not cap charges. Stopping or skipping cannot recall sent data or guarantee that billing stops. This permission covers import reading only; normal engine sync is unchanged.",
+    importReadingTitle: "Confirm problem import", importReadingRead: "Import and Read", importReadingSkip: "Import Without Reading", importReadingSkipCurrent: "Skip This Auto-reading",
+    importReadingWillLocal: "Local KataGo will read this problem automatically after import.", importReadingNoLocal: "The current engine is local KataGo. This import will not start reading.",
+    importReadingWillRemote: "After import, the position will be sent to {0} for automatic reading. Charges may apply.\n\nYou can skip reading for this problem. Normal engine sync is unchanged.",
+    importReadingNoRemote: "Current remote destination: {0}. This import will not start reading. Normal engine sync is unchanged.",
+    importReadingUnknown: "No verified reading destination. This import will not start reading. Normal engine sync is unchanged.",
+    importReadingChanged: "The position changed and won’t be sent again automatically. Choose Read Again to send the edited position.",
+    importReadingStale: "The import conditions changed, so the problem was not imported. Import it again and review the reading destination.",
   },
   JaJp: {
     readingTitle: "AI 読み", readingStop: "読みを停止", readingAgain: "読み直す", readingTry: "{0} を試す",
@@ -64,6 +105,17 @@ registerProduct({
     readingLine: "プレビュー（{0} 手）：{1}", readingSeven: "プレビューの上限（7 手）に達しました。", readingShort: "エンジンからこれ以降の手は報告されていません。", readingEndPass: "次の手はパスです。", readingIllegal: "次の手は着手できません。", readingEndOutside: "次の手は問題範囲外です。", readingTerminal: "ここで終局です。",
     readingBlockedPreview: "対象の選択を終えるか、証明プレビューを閉じてください。",
     readingConsentTitle: "局面をリモートエンジンに送信しますか？", readingConsentBody: "送信先：{0}\n\n盤の大きさ、石、手番、ルール、コミ、必要な手順、問題範囲と探索条件を送信します。双方とも最初の 7 手を問題範囲に限定し、ルート 1,000 訪問を目標にします。\n\n料金が発生する場合があります。訪問目標は料金の上限ではありません。停止してもデータは取り消せず、課金が止まる保証もありません。この読みだけを許可します。", readingConsentSend: "送信して読む",
+    importReadingLocal: "取り込み後にローカルで自動読み", importReadingRemote: "現在のリモートエンジンで自動読み",
+    importReadingRemoteUnavailable: "許可できるリモート KataGo 接続がありません。",
+    importReadingRemoteTitle: "この接続で自動読みを許可しますか？", importReadingRemoteAllow: "自動読みを許可",
+    importReadingRemoteConsent: "送信先：{0}\n目標はルートで 1,000 訪問です。\n\n次の取り込みから、エンジンの準備ができていれば、問題ごとに一度だけ探索します。盤の大きさ、石、手番、ルール、コミ、必要な手順、問題範囲と探索条件を送信します。画像は送信しません。取り込み時に読みをスキップできます。許可はこの接続に限り、エンジンの切り替え、再接続、アカウントや送信先の変更、再起動で取り消されます。\n\n料金が発生する場合があります。訪問目標は料金の上限ではありません。停止やスキップで送信済みのデータを取り消すことはできず、課金が止まる保証もありません。許可の対象は取り込み時の読みだけで、通常のエンジン同期は変わりません。",
+    importReadingTitle: "問題の取り込みを確認", importReadingRead: "取り込んで読む", importReadingSkip: "読みをせずに取り込む", importReadingSkipCurrent: "この問題の自動読みをスキップ",
+    importReadingWillLocal: "取り込み後にローカルの KataGo がこの問題を自動で読みます。", importReadingNoLocal: "現在のエンジンはローカルの KataGo です。今回は自動で読みません。",
+    importReadingWillRemote: "取り込み後に局面を {0} へ送信し、自動で読みます。料金が発生する場合があります。\n\nこの問題の読みはスキップできます。通常のエンジン同期は変わりません。",
+    importReadingNoRemote: "現在のリモート送信先：{0}。今回は自動で読みません。通常のエンジン同期は変わりません。",
+    importReadingUnknown: "読みの送信先を確認できないため、今回は自動で読みません。通常のエンジン同期は変わりません。",
+    importReadingChanged: "局面が変わったため、自動で再送信しません。変更後の局面を送信するには「読み直す」を選びます。",
+    importReadingStale: "取り込み条件が変わったため、問題は取り込まれませんでした。もう一度取り込み、読みの送信先を確認してください。",
   },
   KoKr: {
     readingTitle: "AI 수읽기", readingStop: "수읽기 중지", readingAgain: "다시 읽기", readingTry: "{0} 시험 착수",
@@ -78,6 +130,17 @@ registerProduct({
     readingLine: "미리 보기({0}수): {1}", readingSeven: "미리 보기 한도인 7수에 도달했습니다.", readingShort: "엔진이 이후의 수를 보고하지 않았습니다.", readingEndPass: "다음 수는 패스입니다.", readingIllegal: "다음 수는 둘 수 없습니다.", readingEndOutside: "다음 수는 문제 영역 밖입니다.", readingTerminal: "여기서 대국이 끝납니다.",
     readingBlockedPreview: "대상 선택을 마치거나 증명 미리 보기를 닫으세요.",
     readingConsentTitle: "이 국면을 원격 엔진으로 보낼까요?", readingConsentBody: "전송 대상: {0}\n\n바둑판 크기, 돌, 둘 차례, 규칙, 덤, 필요한 수순, 문제 영역, 탐색 설정을 보냅니다. 양쪽 모두 처음 7수는 문제 영역으로 제한하고 루트 방문 1,000회를 목표로 합니다.\n\n요금이 부과될 수 있습니다. 방문 목표는 요금 상한이 아닙니다. 중지해도 전송한 데이터를 회수하거나 과금을 멈춘다고 보장할 수 없습니다. 이번 수읽기만 허용합니다.", readingConsentSend: "보내고 읽기",
+    importReadingLocal: "가져온 문제를 로컬에서 자동 읽기", importReadingRemote: "현재 원격 엔진에서 자동 읽기",
+    importReadingRemoteUnavailable: "허용할 수 있는 원격 KataGo 연결이 없습니다.",
+    importReadingRemoteTitle: "이 연결에서 자동 수읽기를 허용할까요?", importReadingRemoteAllow: "자동 수읽기 허용",
+    importReadingRemoteConsent: "전송 대상: {0}\n목표는 루트 방문 1,000회입니다.\n\n다음에 가져오는 문제부터 엔진이 준비된 경우 문제마다 한 번씩 탐색합니다. 바둑판 크기, 돌, 둘 차례, 규칙, 덤, 필요한 수순, 문제 영역, 탐색 설정을 보내며, 이미지는 보내지 않습니다. 가져올 때 수읽기를 건너뛸 수 있습니다. 허용은 이 연결에만 적용됩니다. 엔진 전환, 재연결, 계정이나 전송 대상 변경, 앱 재시작 시 허용이 취소됩니다.\n\n요금이 부과될 수 있습니다. 방문 목표는 요금 상한이 아닙니다. 중지하거나 건너뛰어도 보낸 데이터를 회수할 수 없으며 과금 중단을 보장하지 않습니다. 가져온 문제의 자동 수읽기만 허용하며, 기존 엔진 동기화는 그대로 유지됩니다.",
+    importReadingTitle: "문제 가져오기 확인", importReadingRead: "가져와서 읽기", importReadingSkip: "읽지 않고 가져오기", importReadingSkipCurrent: "이 문제 자동 수읽기 건너뛰기",
+    importReadingWillLocal: "가져온 뒤 로컬 KataGo가 이 문제를 자동으로 읽습니다.", importReadingNoLocal: "현재 엔진은 로컬 KataGo입니다. 이번에는 자동으로 읽지 않습니다.",
+    importReadingWillRemote: "가져온 뒤 국면을 {0}(으)로 보내 자동으로 읽습니다. 요금이 부과될 수 있습니다.\n\n이 문제의 수읽기를 건너뛸 수 있습니다. 기존 엔진 동기화는 그대로 유지됩니다.",
+    importReadingNoRemote: "현재 원격 전송 대상: {0}. 이번에는 자동으로 읽지 않습니다. 기존 엔진 동기화는 그대로 유지됩니다.",
+    importReadingUnknown: "수읽기 대상을 확인할 수 없어 이번에는 자동으로 읽지 않습니다. 기존 엔진 동기화는 그대로 유지됩니다.",
+    importReadingChanged: "국면이 바뀌어 자동으로 다시 보내지 않습니다. 수정한 국면을 보내려면 ‘다시 읽기’를 선택하세요.",
+    importReadingStale: "가져오기 조건이 바뀌어 문제를 가져오지 않았습니다. 다시 가져오고 수읽기 대상을 확인하세요.",
   },
   ThTh: {
     readingTitle: "อ่านหมากด้วย AI", readingStop: "หยุดอ่านหมาก", readingAgain: "อ่านหมากอีกครั้ง", readingTry: "ลองลง {0}",
@@ -92,5 +155,16 @@ registerProduct({
     readingLine: "ตัวอย่าง ({0} ตา): {1}", readingSeven: "ถึงขีดจำกัดตัวอย่าง 7 ตาแล้ว", readingShort: "เอนจินไม่ได้รายงานตาถัดไป", readingEndPass: "ตาถัดไปคือผ่านตา", readingIllegal: "ตาถัดไปลงไม่ได้ตามกติกา", readingEndOutside: "ตาถัดไปอยู่นอกเขตโจทย์", readingTerminal: "เกมจบที่ตำแหน่งนี้",
     readingBlockedPreview: "เลือกกลุ่มเป้าหมายให้เสร็จหรือปิดตัวอย่างการพิสูจน์ก่อน",
     readingConsentTitle: "ส่งตำแหน่งหมากไปยังเอนจินระยะไกลหรือไม่", readingConsentBody: "ปลายทาง: {0}\n\nระบบจะส่งขนาดกระดาน หมาก ฝ่ายที่มีตาเดิน กติกา โคมิ ลำดับการเดินที่จำเป็น เขตโจทย์ และค่าการค้นหา ทั้งสองฝ่ายจำกัด 7 ตาแรกในเขตโจทย์ โดยตั้งเป้าเยี่ยมโหนดราก 1,000 ครั้ง\n\nอาจมีค่าใช้จ่าย จำนวนครั้งเป้าหมายไม่ใช่เพดานค่าใช้จ่าย การหยุดไม่สามารถเรียกข้อมูลคืนหรือรับประกันว่าจะหยุดคิดเงิน อนุญาตเฉพาะการอ่านครั้งนี้", readingConsentSend: "ส่งและอ่านหมาก",
+    importReadingLocal: "อ่านโจทย์ที่นำเข้าอัตโนมัติในเครื่อง", importReadingRemote: "อ่านโจทย์อัตโนมัติด้วยเอนจินระยะไกลนี้",
+    importReadingRemoteUnavailable: "ไม่มีการเชื่อมต่อ KataGo ระยะไกลที่อนุญาตได้",
+    importReadingRemoteTitle: "อนุญาตให้อ่านโจทย์อัตโนมัติผ่านการเชื่อมต่อนี้หรือไม่", importReadingRemoteAllow: "อนุญาตให้อ่านอัตโนมัติ",
+    importReadingRemoteConsent: "ปลายทาง: {0}\nเป้าหมายคือ1,000 วิสิตที่ราก\n\nตั้งแต่การนำเข้าครั้งถัดไป เมื่อเอนจินพร้อม ระบบจะค้นหาหนึ่งครั้งต่อโจทย์ โดยส่งขนาดกระดาน หมาก ฝ่ายที่มีตาเดิน กติกา โคมิ ลำดับการเดินที่จำเป็น เขตโจทย์ และค่าการค้นหา แต่ไม่ส่งภาพ คุณข้ามการอ่านได้เมื่อนำเข้า การอนุญาตมีผลเฉพาะกับการเชื่อมต่อนี้และจะสิ้นสุดเมื่อเปลี่ยนเอนจิน เชื่อมต่อใหม่ เปลี่ยนบัญชีหรือปลายทาง หรือเปิดแอปใหม่\n\nอาจมีค่าใช้จ่าย จำนวนครั้งเป้าหมายไม่ใช่เพดานค่าใช้จ่าย การหยุดหรือข้ามไม่สามารถเรียกข้อมูลที่ส่งแล้วคืนหรือรับประกันว่าจะหยุดคิดเงิน การอนุญาตนี้ใช้กับการอ่านโจทย์ที่นำเข้าเท่านั้น ไม่เปลี่ยนการซิงค์เอนจินตามปกติ",
+    importReadingTitle: "ยืนยันการนำเข้าโจทย์", importReadingRead: "นำเข้าและอ่านหมาก", importReadingSkip: "นำเข้าโดยไม่อ่านหมาก", importReadingSkipCurrent: "ข้ามการอ่านอัตโนมัติของโจทย์นี้",
+    importReadingWillLocal: "KataGo ในเครื่องจะอ่านโจทย์นี้อัตโนมัติหลังนำเข้า", importReadingNoLocal: "เอนจินปัจจุบันคือ KataGo ในเครื่อง ครั้งนี้จะไม่อ่านอัตโนมัติ",
+    importReadingWillRemote: "หลังนำเข้า ระบบจะส่งตำแหน่งหมากไปยัง {0} เพื่ออ่านอัตโนมัติ อาจมีค่าใช้จ่าย\n\nคุณข้ามการอ่านโจทย์นี้ได้ การซิงค์เอนจินตามปกติยังเหมือนเดิม",
+    importReadingNoRemote: "ปลายทางระยะไกลปัจจุบัน: {0} ครั้งนี้จะไม่อ่านอัตโนมัติ การซิงค์เอนจินตามปกติยังเหมือนเดิม",
+    importReadingUnknown: "ยืนยันปลายทางการอ่านไม่ได้ ครั้งนี้จะไม่อ่านอัตโนมัติ การซิงค์เอนจินตามปกติยังเหมือนเดิม",
+    importReadingChanged: "ตำแหน่งหมากเปลี่ยนแล้ว ระบบจะไม่ส่งซ้ำโดยอัตโนมัติ หากต้องการส่งตำแหน่งที่แก้ไข ให้เลือกอ่านหมากอีกครั้ง",
+    importReadingStale: "เงื่อนไขการนำเข้าเปลี่ยนไป จึงไม่ได้นำเข้าโจทย์ ให้นำเข้าใหม่และตรวจสอบปลายทางการอ่าน",
   },
 });

@@ -1748,6 +1748,7 @@ impl Workbench {
             contribution_notices: Vec::new(),
             human_sl_continuation: None,
             tsumego: self.tsumego_view(),
+            import_reading: self.import_reading_view(),
             byoyomi_voices: Vec::new(),
         }
     }
