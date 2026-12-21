@@ -109,7 +109,6 @@ pub const TABLE: &[FeatureRow] = &[
             "kataEstimate.Main",
             "kataEstimate.Sub",
             "kataEstimate.Both",
-            "menu.kataEstimateSaveState",
             "menu.kataEstimateByTransparentSmall",
             "kataEstimate.Transparent",
             "kataEstimate.TransparentNotOnLive",
@@ -369,7 +368,6 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::ClearAnalysisInfo { .. }
         | C::RefreshCurrentMove
         | C::SwitchEngine { .. }
-        | C::RetryEngine { .. }
         | C::RestartEngine
         | C::ShutdownEngines { .. }
         | C::DisconnectZhizi

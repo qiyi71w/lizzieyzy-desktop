@@ -8,11 +8,12 @@ On a Gomoku record, **Kata Position** (Kata形势), **Final score** (终局点�
 items and toolbar and bottom-bar buttons are greyed out with the reason as their tooltip, function
 search lists them as unavailable with the same reason, and their shortcuts show it instead of
 acting. Opening a Gomoku record, or making the empty record a Gomoku one, closes the **Hawk Eye**
-windows, ends **Final score** and turns **Kata Position** off. **Problem moves**, **Rules** (规则),
+windows, ends **Final score** and stops showing **Kata Position**. **Problem moves**, **Rules** (规则),
 automatic, batch and flash analysis stay available. Going back to a Go record makes everything
-available again. In **Config** (综合设置), **Read komi from the SGF** (读取棋谱贴目), **Remove dead stones in
-variations** (变化图中去掉死子), **Consider both winrate and score** (同时考虑胜率与目数) and **Score line
-color** (目数曲线颜色) carry a **Go only** (仅围棋) tag; they stay editable.
+available again and shows **Kata Position** as last chosen. In **Config** (综合设置), **Read komi from
+the SGF** (读取棋谱贴目), **Remove dead stones in variations** (变化图中去掉死子), **Consider both
+winrate and score** (同时考虑胜率与目数) and **Score line color** (目数曲线颜色) carry a **Go only**
+(仅围棋) tag; they stay editable.
 
 A Gomoku or Caro engine (KataGomo) reports no score lead: what it puts in the score fields
 (`scoreLead` / `scoreMean` of `kata-analyze` and `lz-analyze`, `drawrate` of the analysis engine)
@@ -167,19 +168,19 @@ record's saved analysis is unchanged.
     the bottom-bar button, `.` with **Use shortcut** (使用快捷键)): KataGo is asked for
     the ownership while it is shown, drawn on the main board, the sub board, both or hidden, in
     the five square styles; **Use per-move ownership** (按选点显示评估) shows a hovered candidate's own
-    ownership, **Remember display status** (记忆评估显示状态) remembers the boards for the next start.
-    Turned on, it shows with KataGo's next analysis output: KataGo restarts its search to report
-    ownership, and that ownership is taken even while the stored result has more visits (the
-    candidates stay until the new search passes them). When the analysis is paused or stopped by a
+    ownership. Turned on, it shows with KataGo's next analysis output: KataGo restarts its search
+    to report ownership, and that ownership is taken even while the stored result has more visits
+    (the candidates stay until the new search passes them). When the analysis is paused or stopped by a
     limit, KataGo searches the position just until the estimate arrives and stops again; the pause
     or limit stop stays. The same happens when a hidden estimate is brought onto a board, and until
     that position's own estimate arrives no other position's is shown in its place. While a quick
     analysis or another task holds the engine, the estimate comes once it is given back; switching
-    to another engine before it arrives drops that search, and the new engine stays paused. An
-    [engine entry](engines.md#engine-list-and-engine-options) with **Show Kata Position when
-    switching to this engine** (切换到此引擎时显示Kata形势) turns it on, as `.` does, when startup or
-    an engine switch brings that KataGo to the foreground; a game's or engine match's engine and a
-    restart of the same entry leave it as it is. This is not remembered for the next start.
+    to another engine before it arrives drops that search, and the new engine stays paused.
+    What you choose (on or off, the boards, hidden) is saved at once and is what the next start
+    shows. It is one choice for all engines: switching or restarting an engine leaves it as it
+    is, and with an engine that is not KataGo nothing is requested until a KataGo is back. What
+    the program shows or stops by itself, on a Gomoku record or while a contribution with
+    **Enable Ownership** (启用领地) runs, does not change the choice.
   - **Final score** (**Game** (棋局) menu, `Ctrl+Q`, bottom bar when added): analysis pauses,
     clicks mark dead groups and uncounted points, the **Score Result** (点目结果) window counts by area
     or territory (switched with the **Area scoring** (数子规则) / **Territory scoring** (数目规则) button),

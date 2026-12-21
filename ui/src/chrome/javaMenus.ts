@@ -508,11 +508,6 @@ export const JAVA_MENUS: TopMenu[] = [
         "id": "kataEstimate.Both"
        },
        {
-        "t": "check",
-        "key": "Menu.kataEstimateSaveState",
-        "id": "menu.kataEstimateSaveState"
-       },
-       {
         "t": "sep"
        },
        {

@@ -413,7 +413,7 @@ pub struct Workbench {
     editing: editing::Editing,
     /// 存档与读档 slots.
     recovery: crate::recovery::Store,
-    /// Kata形势 this session.
+    /// Kata形势 this session, beside the saved choice.
     estimate: information::EstimateSession,
     /// 终局点目 in progress.
     scoring: Option<information::Scoring>,
@@ -541,7 +541,7 @@ impl Workbench {
         engines.set_always_gtp(config.engine.analysis.always_gtp);
         engines.set_pv_visits(config.display.pv_visits != PvVisitsMode::Off);
         let estimate = information::EstimateSession::starting(config.display.kata_estimate);
-        engines.set_ownership(estimate.state.shown, config.display.use_moves_ownership);
+        engines.set_ownership(config.display.kata_estimate.shown, config.display.use_moves_ownership);
         let mut store = AnalysisStore::default();
         store.reset(1);
         let mut secondary_store = AnalysisStore::default();
@@ -1253,15 +1253,15 @@ impl Workbench {
     /// 显示 settings: every display and the 带评论 export follow at once.
     pub fn set_display_settings(&mut self, settings: DisplaySettings) -> Result<bool, ApiError> {
         let Some(settings) = self.next_display(settings)? else { return Ok(false) };
-        let previous = self.config.display.clone();
+        let estimate = self.config.display.kata_estimate;
         self.commit_config(|c| c.display = settings)?;
-        self.display_settings_changed(&previous);
+        self.display_settings_changed(estimate);
         Ok(true)
     }
 
-    /// Validates display `settings`; `None` when they are the current ones. A changed
-    /// 形势判断 save choice brings back the estimate remembered for it.
-    fn next_display(&self, settings: DisplaySettings) -> Result<Option<DisplaySettings>, ApiError> {
+    /// Validates display `settings`; `None` when they are the current ones. The Kata形势 choice
+    /// in them is not taken: it has its own commands, and a settings page may hold an older one.
+    fn next_display(&self, mut settings: DisplaySettings) -> Result<Option<DisplaySettings>, ApiError> {
         let finite = [settings.delay_candidates_seconds, settings.replay_interval_seconds, settings.min_playout_ratio,
             settings.entire_variation_first_seconds, settings.autoplay_main_seconds, settings.initial_max_score_lead,
             settings.match_ai_percents_playouts]
@@ -1280,20 +1280,14 @@ impl Workbench {
         {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "display settings"));
         }
-        if self.config.display == settings {
-            return Ok(None);
-        }
-        let mut settings = settings;
-        if settings.kata_estimate_save_status != self.config.display.kata_estimate_save_status {
-            settings.kata_estimate = self.remembered_estimate(settings.kata_estimate_save_status);
-        }
-        Ok(Some(settings))
+        settings.kata_estimate = self.estimate_with_style(settings.kata_estimate_style);
+        Ok((self.config.display != settings).then_some(settings))
     }
 
-    /// Puts committed display settings into effect.
-    fn display_settings_changed(&mut self, previous: &DisplaySettings) {
+    /// Puts committed display settings into effect; Kata形势 was chosen as `estimate` before.
+    fn display_settings_changed(&mut self, estimate: settings::KataEstimateState) {
         self.engines.set_pv_visits(self.config.display.pv_visits != PvVisitsMode::Off);
-        self.estimate_settings_changed(previous);
+        self.estimate_settings_changed(estimate);
     }
 
     pub fn set_language(&mut self, language: Language) -> Result<bool, ApiError> {
@@ -1339,7 +1333,7 @@ impl Workbench {
         if display.is_none() && analysis.is_none() {
             return Ok(false);
         }
-        let previous_display = self.config.display.clone();
+        let previous_estimate = self.config.display.kata_estimate;
         let previous_analysis = self.config.engine.analysis.clone();
         let (display_changed, analysis_changed) = (display.is_some(), analysis.is_some());
         self.commit_config(|c| {
@@ -1351,7 +1345,7 @@ impl Workbench {
             }
         })?;
         if display_changed {
-            self.display_settings_changed(&previous_display);
+            self.display_settings_changed(previous_estimate);
         }
         if analysis_changed {
             self.analysis_settings_changed(&previous_analysis);

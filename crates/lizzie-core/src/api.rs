@@ -341,12 +341,6 @@ pub enum Command {
     SwitchEngine {
         index: u32,
     },
-    /// The engine failure dialog's retry: engine `index` comes to the foreground seat as
-    /// [`SwitchEngine`](Command::SwitchEngine) brings it, but as a retry of that entry its
-    /// 切换到此引擎时显示Kata形势 does not apply.
-    RetryEngine {
-        index: u32,
-    },
     /// "重启当前引擎".
     RestartEngine,
     /// "关闭引擎" > 当前 / 当前以外 / 所有.
@@ -2312,8 +2306,7 @@ pub enum ImportTarget {
     /// 胜率图设置: `ui.show-win-rate-line`, `show-score-lead-line`, `show-winrate-graph-fill`,
     /// `show-blunder-bar`, `show-mouse-over-winrate-graph`, `initial-max-score-lead`.
     WinrateGraph,
-    /// Kata形势显示: `ui.show-katago-estimate*`, `save-kata-estimate-status`,
-    /// `use-moves-ownership`, `shortcut-kata-estimate`.
+    /// Kata形势显示: `ui.show-katago-estimate*`, `use-moves-ownership`, `shortcut-kata-estimate`.
     KataEstimate,
     /// 终局点目 rules: `ui.use-territory-in-score`.
     Scoring,
@@ -2950,10 +2943,12 @@ pub struct MoveChange {
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct KataEstimateView {
-    /// Session state; [`crate::settings::DisplaySettings::kata_estimate`] is what the next
-    /// start begins with.
+    /// What is shown now: the saved choice
+    /// ([`crate::settings::DisplaySettings::kata_estimate`]), except that it is off on a record
+    /// whose 棋类 cannot use it and that a watched contribution may show it meanwhile.
     pub state: crate::settings::KataEstimateState,
-    /// 隐藏: requested but drawn on neither board; `.` toggles the boards.
+    /// 隐藏 is in effect: `.` shows and hides the boards instead of turning Kata形势 on and off.
+    /// Whether it is drawn now is `state`'s.
     pub hidden: bool,
     /// Black-positive ownership of the current node, else (none yet) of its parent, row-major
     /// from the top-left; absent while Kata形势 is off or nothing was reported.

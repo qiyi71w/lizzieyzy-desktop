@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{
     Command, CommandResult, ContributionCommand, ContributionNotice, ContributionPhase,
-    EditCommand, GameCommand, OpenSource, SavedEngineKind, SavedEngineReason,
+    EditCommand, GameCommand, KataEstimateMode, OpenSource, SavedEngineKind, SavedEngineReason,
 };
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
@@ -770,6 +770,73 @@ fn force_quit_sends_forcequit_terminates_and_leaves_no_window() {
     assert_eq!(fixture.world.sent(id), vec!["forcequit"]);
     assert!(fixture.world.terminated(id));
     assert!(fixture.view().contribution.is_none());
+}
+
+/// 启用领地 shows Kata形势 while a contribution is watched without making it the user's choice;
+/// what the user chooses meanwhile is theirs and stays after the contribution.
+#[test]
+fn a_watched_contribution_s_kata_estimate_is_not_the_user_s_choice() {
+    let mut fixture = Fixture::new();
+    fixture.configure(ContributionSettings { show_estimate: true, ..Fixture::settings("/opt/katago") });
+    fixture.start();
+    assert!(fixture.view().kata_estimate.state.shown);
+    assert!(!fixture.wb.config().display.kata_estimate.shown, "not saved");
+    fixture.wb.contribution(ContributionCommand::ForceQuit).unwrap();
+    assert!(!fixture.view().kata_estimate.state.shown, "as chosen before");
+
+    fixture.start();
+    fixture.wb.set_kata_estimate(KataEstimateMode::Main).unwrap();
+    fixture.wb.contribution(ContributionCommand::ForceQuit).unwrap();
+    let state = fixture.view().kata_estimate.state;
+    assert!(state.shown && state.on_main && !state.on_sub, "chosen meanwhile");
+
+    fixture.start();
+    fixture.wb.set_kata_estimate(KataEstimateMode::Close).unwrap();
+    assert!(!fixture.view().kata_estimate.state.shown);
+    fixture.wb.contribution(ContributionCommand::ForceQuit).unwrap();
+    assert!(!fixture.view().kata_estimate.state.shown, "closed meanwhile");
+}
+
+/// However the contribution ends, the estimate it showed never reaches the settings, and what
+/// the user chose meanwhile does.
+#[test]
+fn every_end_of_a_contribution_leaves_the_user_s_kata_estimate_choice() {
+    for end in ["clean exit", "failed start", "application exit"] {
+        for chosen in [false, true] {
+            let mut fixture = Fixture::new();
+            fixture.configure(ContributionSettings { show_estimate: true, ..Fixture::settings("/opt/katago") });
+            let id = fixture.start();
+            assert!(fixture.view().kata_estimate.state.shown, "{end}");
+            if chosen {
+                fixture.wb.set_kata_estimate(KataEstimateMode::Main).unwrap();
+            }
+            match end {
+                "clean exit" => {
+                    fixture.wb.contribution(ContributionCommand::SlowQuit).unwrap();
+                    fixture.stderr(id, "Exited cleanly after signal. All cleaned up, quitting");
+                    fixture.exited(id);
+                }
+                "failed start" => {
+                    // Relaunched three times, still shown; the fourth end is the last.
+                    for _ in 0..3 {
+                        let id = fixture.world.last().0;
+                        fixture.exited(id);
+                    }
+                    let watched = fixture.view().kata_estimate.state;
+                    assert!(watched.shown && fixture.contribution().active, "{end}");
+                    let id = fixture.world.last().0;
+                    fixture.exited(id);
+                }
+                _ => fixture.wb.end_engines(),
+            }
+            assert_eq!(fixture.view().kata_estimate.state.shown, chosen, "{end}");
+            let Fixture { dir, wb, .. } = fixture;
+            drop(wb);
+            let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+            let wb = Workbench::new(storage, None, Box::new(FakeLauncher(World::default())), Vec::new());
+            assert_eq!(wb.inspect().kata_estimate.state.shown, chosen, "{end}, the next start");
+        }
+    }
 }
 
 #[test]

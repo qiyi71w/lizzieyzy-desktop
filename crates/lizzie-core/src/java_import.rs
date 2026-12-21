@@ -1628,7 +1628,6 @@ const DISPLAY: &[(&str, ImportTarget, &str, DisplayKind)] = &[
     ("initial-max-score-lead", ImportTarget::WinrateGraph, "initialMaxScoreLead", DisplayKind::NonNegative),
     ("use-moves-ownership", ImportTarget::KataEstimate, "useMovesOwnership", DisplayKind::Bool),
     ("shortcut-kata-estimate", ImportTarget::KataEstimate, "kataEstimateShortcut", DisplayKind::Bool),
-    ("save-kata-estimate-status", ImportTarget::KataEstimate, "kataEstimateSaveStatus", DisplayKind::Bool),
     ("show-katago-estimate", ImportTarget::KataEstimate, "kataEstimate.shown", DisplayKind::Bool),
     ("show-katago-estimate-onmainboard", ImportTarget::KataEstimate, "kataEstimate.onMain", DisplayKind::Bool),
     ("show-katago-estimate-onsubbord", ImportTarget::KataEstimate, "kataEstimate.onSub", DisplayKind::Bool),
@@ -1752,6 +1751,8 @@ const NOT_CARRIED_OVER: &[&str] = &[
     "ui.use-morandi-colors",
     // 显示拓展/隐藏详细工具栏按钮 (this product leaves out the 详细工具栏).
     "ui.show-detailed-toolbar-menu",
+    // 记忆评估显示状态: the Kata形势 choice, imported itself, is always remembered here.
+    "ui.save-kata-estimate-status",
 ];
 
 /// The 搜索线程数 switches Java reads only to give a saved engine its thread policy once

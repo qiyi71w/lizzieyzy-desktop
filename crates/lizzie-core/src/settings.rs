@@ -1872,10 +1872,8 @@ pub struct DisplaySettings {
     pub use_moves_ownership: bool,
     /// 使用快捷键(大键盘点) (`shortcut-kata-estimate`, off): `.` toggles Kata形势.
     pub kata_estimate_shortcut: bool,
-    /// 记忆评估显示状态 (`save-kata-estimate-status`, off).
-    pub kata_estimate_save_status: bool,
-    /// The Kata形势 state the next start begins with (`show-katago-estimate`,
-    /// `-onmainboard`, `-onsubbord`), written as Java writes those keys.
+    /// The user's Kata形势 choice (`show-katago-estimate`, `-onmainboard`, `-onsubbord`), saved
+    /// with every change; a start begins with it.
     pub kata_estimate: KataEstimateState,
     /// 终局点目 counts territory (数目, `use-territory-in-score`, off) instead of area (数子).
     pub territory_scoring: bool,
@@ -1961,7 +1959,6 @@ impl Default for DisplaySettings {
             kata_estimate_style: EstimateStyle::Small,
             use_moves_ownership: true,
             kata_estimate_shortcut: false,
-            kata_estimate_save_status: false,
             kata_estimate: KataEstimateState::default(),
             territory_scoring: false,
             match_ai_moves: 3,
