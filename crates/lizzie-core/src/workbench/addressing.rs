@@ -192,7 +192,6 @@ fn addresses_record(command: &Command) -> bool {
         | C::ToggleAnalysis
         | C::HoldAnalysis { .. }
         | C::SwitchEngine { .. }
-        | C::RetryEngine { .. }
         | C::RestartEngine
         | C::ShutdownEngines { .. }
         | C::DisconnectZhizi

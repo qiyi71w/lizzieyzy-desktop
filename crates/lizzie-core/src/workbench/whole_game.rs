@@ -146,7 +146,7 @@ impl Workbench {
         if policy.threads == 0 { return None; }
         let speed = policy.visits_per_second;
         if !speed.is_finite() || speed <= 0.0 { return None; }
-        let ownership = self.estimate.state.shown && self.analysis_borrow(AnalysisPurpose::Manual).is_none();
+        let ownership = self.estimate_state().shown && self.analysis_borrow(AnalysisPurpose::Manual).is_none();
         let required: u64 = self.whole_game_nodes().into_iter().map(|n| {
             u64::from(!self.whole_game_has(n, 32, false)) * 32
                 + u64::from(!self.whole_game_has(n, visits, ownership)) * u64::from(visits)
@@ -180,7 +180,7 @@ impl Workbench {
             id: self.whole_game.next, doc: self.doc.id, record: self.doc.record.clone(), nodes, path,
             komi: self.komi, rules: self.quick_rules_signature(), rules_rev: self.rules_revision,
             state: State::Preparing, deep: false, visits,
-            ownership: self.estimate.state.shown && !borrow, borrowed: borrow,
+            ownership: self.estimate_state().shown && !borrow, borrowed: borrow,
             holds: !borrow && !self.paused, engine: None, attempts: 0,
             stage_started: now, stage_total: 0, answered: 0, guard_at: now + Duration::from_millis(500),
             baseline_completed: 0, deep_completed: 0, detail: "WholeGameAnalysis.preparing".into(), save_failed, completing: false,

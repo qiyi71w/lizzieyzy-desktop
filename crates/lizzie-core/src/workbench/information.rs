@@ -8,38 +8,38 @@ use crate::api::{
     ApiError, ErrorKind, KataEstimateMode, KataEstimateView, MoveChange, MoveEvaluation, ProblemListView,
     ProblemMoveView, ScoreCommand, ScoreView, StatisticsView, WinrateReading,
 };
-use crate::engine::runtime::{InstanceId, Phase};
+use crate::engine::runtime::InstanceId;
 use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, Stone, ROOT};
 use crate::scoring::Marks;
 use crate::availability::Feature;
-use crate::settings::{KataEstimateState, ProblemListSettings, ProblemSort};
+use crate::settings::{EstimateStyle, KataEstimateState, ProblemListSettings, ProblemSort};
 
-/// Kata形势 this session (`Config.showKataGoEstimate*`, `isHiddenKataEstimate`).
+/// Kata形势 this session, beside the user's choice: that is the saved
+/// [`DisplaySettings::kata_estimate`](crate::settings::DisplaySettings::kata_estimate), which
+/// only [`Workbench::choose_estimate`], a square style that opens it and a settings import write.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct EstimateSession {
-    pub state: KataEstimateState,
-    /// 隐藏: requested but drawn nowhere; `.` then toggles the boards instead.
-    pub hidden: bool,
+    /// 隐藏 was chosen, or the start began without a board: `.` then shows and hides the boards
+    /// instead of turning Kata形势 on and off. Stays set while `.` shows them.
+    hidden: bool,
+    /// What a watched contribution shows instead of the choice, until the contribution ends or
+    /// the user chooses meanwhile.
+    watching: Option<KataEstimateState>,
     /// The position (document, node) Kata形势 shown on a board still awaits ownership for, and
     /// the KataGo instance asked for it: that foreground engine searches it even while the
     /// user's pause or a limit stops the analysis, until its first output with ownership (Java
     /// ponders again, `LizzieFrame.java:13681`, and keeps pondering; here the pause or limit stop
     /// stays). Another foreground engine or another position drops it.
-    pub fetch: Option<(u64, NodeId, InstanceId)>,
-    /// The foreground engine whose entry turns Kata形势 on once it is ready and found to be
-    /// KataGo (`EngineProfile::kata_estimate_on_switch`). The user's own Kata形势 choice
-    /// meanwhile, another foreground engine or a game's start drops it.
-    pub auto_open: Option<InstanceId>,
+    fetch: Option<(u64, NodeId, InstanceId)>,
 }
 
 impl EstimateSession {
-    /// The state a start begins with (`Config.java:1757-1760`).
+    /// The session a start or a settings import begins with (`Config.java:1757-1760`).
     pub fn starting(saved: KataEstimateState) -> EstimateSession {
         EstimateSession {
-            state: saved,
             hidden: saved.hidden(),
+            watching: None,
             fetch: None,
-            auto_open: None,
         }
     }
 }
@@ -57,10 +57,25 @@ pub(super) struct Scoring {
 impl Workbench {
     // -------------------------------------------------------------------- Kata形势
 
+    /// What Kata形势 shows now: the user's choice, or what a watched contribution shows, and off
+    /// while the open record's 棋类 cannot use it (the choice stays).
+    pub(super) fn estimate_state(&self) -> KataEstimateState {
+        let state = self.estimate.watching.unwrap_or(self.config.display.kata_estimate);
+        KataEstimateState {
+            shown: state.shown && !self.feature_off(Feature::KataEstimate),
+            ..state
+        }
+    }
+
+    /// Whether 隐藏 is in effect now.
+    fn estimate_hidden(&self) -> bool {
+        self.estimate.hidden && self.estimate.watching.is_none() && !self.feature_off(Feature::KataEstimate)
+    }
+
     /// Tells the runtime whether KataGo should report ownership.
     pub(super) fn apply_estimate(&mut self) {
         self.engines
-            .set_ownership(self.estimate.state.shown, self.config.display.use_moves_ownership);
+            .set_ownership(self.estimate_state().shown, self.config.display.use_moves_ownership);
     }
 
     /// Applies Kata形势 after it was `was` (Java `ponder()` after the menu choice or toggle):
@@ -68,7 +83,7 @@ impl Workbench {
     /// foreground KataGo searches it until the estimate arrives, also while the analysis is paused
     /// or stopped by a limit; turned off, that search ends.
     fn estimate_turned(&mut self, was: KataEstimateState) {
-        let now = self.estimate.state;
+        let now = self.estimate_state();
         let drawn = |s: KataEstimateState| s.shown && !s.hidden();
         let mut resync = false;
         if !now.shown {
@@ -113,31 +128,23 @@ impl Workbench {
         self.estimate.fetch.is_some()
     }
 
-    /// Turns Kata形势 on for the engine an entry asked it for, once that engine is the ready
-    /// foreground engine: as `.` does, and only when it is not drawn on a board already; not
-    /// remembered. An engine that is not KataGo leaves it as it is.
-    pub(super) fn estimate_auto_open(&mut self) {
-        let Some(instance) = self.estimate.auto_open else { return };
-        if self.engines.foreground() != Some(instance) || self.feature_off(Feature::KataEstimate) {
-            self.estimate.auto_open = None;
-            return;
+    /// The user's Kata形势 choice, saved at once; a failed write changes nothing.
+    fn choose_estimate(&mut self, next: KataEstimateState, hidden: bool) -> Result<(), ApiError> {
+        let was = self.estimate_state();
+        if next != self.config.display.kata_estimate {
+            self.commit_config(|c| c.display.kata_estimate = next)?;
         }
-        if self.engines.phase(instance) != Some(Phase::Ready) {
-            return;
-        }
-        self.estimate.auto_open = None;
-        let s = self.estimate.state;
-        if !(s.shown && (s.on_main || s.on_sub)) {
-            self.toggle_kata_estimate();
-        }
+        self.estimate.watching = None;
+        self.estimate.hidden = hidden;
+        self.estimate_turned(was);
+        Ok(())
     }
 
-    /// Kata形势显示 menu (`Menu.java:2231-2348`). 关闭 always remembers it off; the board
-    /// choices are remembered only with 记忆评估显示状态.
+    /// Kata形势显示 menu (`Menu.java:2231-2348`).
     pub fn set_kata_estimate(&mut self, mode: KataEstimateMode) -> Result<bool, ApiError> {
-        self.estimate.auto_open = None;
         let state = |shown, on_main, on_sub| KataEstimateState { shown, on_main, on_sub };
-        let current = self.estimate.state;
+        let saved = self.config.display.kata_estimate;
+        let current = self.estimate.watching.unwrap_or(saved);
         let (next, hidden) = match mode {
             KataEstimateMode::Close => (
                 KataEstimateState {
@@ -151,82 +158,94 @@ impl Workbench {
             KataEstimateMode::Sub => (state(true, false, true), false),
             KataEstimateMode::Both => (state(true, true, true), false),
         };
-        let saved = self.config.display.kata_estimate;
-        let remembered = match mode {
-            KataEstimateMode::Close => KataEstimateState { shown: false, ..saved },
-            _ if self.config.display.kata_estimate_save_status => next,
-            _ => saved,
-        };
-        let changed = (next, hidden) != (current, self.estimate.hidden) || remembered != saved;
-        if remembered != saved {
-            self.commit_config(|c| c.display.kata_estimate = remembered)?;
-        }
-        self.estimate.state = next;
-        self.estimate.hidden = hidden;
-        self.estimate_turned(current);
+        let changed = (next, hidden) != (current, self.estimate_hidden()) || next != saved;
+        self.choose_estimate(next, hidden)?;
         Ok(changed)
     }
 
     /// `.` and the bottom bar Kata形势 (`LizzieFrame.toggleShowKataEstimate`): only with a KataGo
-    /// foreground engine; not remembered.
-    pub fn toggle_kata_estimate(&mut self) -> bool {
-        self.estimate.auto_open = None;
-        if !self.engines.foreground().is_some_and(|f| self.engines.is_katago(f)) {
-            return false;
+    /// foreground engine.
+    pub fn toggle_kata_estimate(&mut self) -> Result<bool, ApiError> {
+        if !self.estimate_engine() {
+            return Ok(false);
         }
-        let was = self.estimate.state;
-        let s = &mut self.estimate.state;
-        if self.estimate.hidden {
-            s.on_main = !s.on_main;
-            s.on_sub = !s.on_sub;
-        } else {
-            s.shown = !s.shown;
-            if !s.on_main && !s.on_sub {
-                s.on_sub = true;
+        self.choose_estimate(self.estimate_toggled(), self.estimate_hidden())?;
+        Ok(true)
+    }
+
+    fn estimate_engine(&self) -> bool {
+        self.engines.foreground().is_some_and(|f| self.engines.is_katago(f))
+    }
+
+    /// What `.` turns the state shown now into: 隐藏 toggles the boards, else Kata形势 itself.
+    fn estimate_toggled(&self) -> KataEstimateState {
+        let s = self.estimate_state();
+        if self.estimate_hidden() {
+            KataEstimateState {
+                on_main: !s.on_main,
+                on_sub: !s.on_sub,
+                ..s
             }
-            s.on_main = true;
+        } else {
+            KataEstimateState {
+                shown: !s.shown,
+                on_main: true,
+                on_sub: s.on_sub || !s.on_main,
+            }
         }
-        self.estimate_turned(was);
-        true
     }
 
-    /// Kata形势 off as `.` turns it off: not remembered, and the search only for the estimate ends.
-    pub(super) fn estimate_off(&mut self) {
-        self.estimate.auto_open = None;
-        if !self.estimate.state.shown {
-            return;
-        }
-        let was = self.estimate.state;
-        self.estimate.state.shown = false;
-        self.estimate.hidden = false;
-        self.estimate_turned(was);
-    }
-
-    /// Display settings changes that act on Kata形势: choosing a square style turns it on for a
-    /// KataGo engine (`Menu.java:2388-2389`), and 记忆评估显示状态 writes the state (or, turned
-    /// off, clears it) at once (`Menu.java:2357-2371`).
-    pub(super) fn estimate_settings_changed(&mut self, previous: &crate::settings::DisplaySettings) {
-        let now = &self.config.display;
-        if now.kata_estimate_style != previous.kata_estimate_style
-            && !self.estimate.state.shown
+    /// The Kata形势 choice display settings about to be saved carry: the one in force, which only
+    /// its own commands change, turned on by choosing a square `style` for a KataGo engine
+    /// (`Menu.java:2388-2389`).
+    pub(super) fn estimate_with_style(&self, style: EstimateStyle) -> KataEstimateState {
+        if style != self.config.display.kata_estimate_style
+            && !self.estimate_state().shown
             && !self.feature_off(Feature::KataEstimate)
-            && self.engines.foreground().is_some_and(|f| self.engines.is_katago(f))
+            && self.estimate_engine()
         {
-            self.toggle_kata_estimate();
+            self.estimate_toggled()
+        } else {
+            self.config.display.kata_estimate
+        }
+    }
+
+    /// Puts saved display settings into effect for Kata形势, which was `was`.
+    pub(super) fn estimate_settings_changed(&mut self, was: KataEstimateState) {
+        if self.config.display.kata_estimate != was {
+            self.estimate_turned(was);
+        } else {
+            self.apply_estimate();
+        }
+    }
+
+    /// The open record may be of another 棋类: Kata形势 stops on one that cannot use it, with the
+    /// search only for the estimate, and shows as chosen again on one that can.
+    pub(super) fn estimate_record_changed(&mut self) {
+        if self.feature_off(Feature::KataEstimate) && self.estimate.fetch.take().is_some() {
+            self.sync_engine();
         }
         self.apply_estimate();
     }
 
-    /// The settings to commit when 记忆评估显示状态 changes.
-    pub(super) fn remembered_estimate(&self, save_status: bool) -> KataEstimateState {
-        if save_status {
-            self.estimate.state
-        } else {
-            KataEstimateState {
-                shown: false,
-                on_main: false,
-                on_sub: false,
-            }
+    /// 启用领地 of a starting contribution: Kata形势 shows on a visible board while it is watched.
+    pub(super) fn estimate_watch(&mut self) {
+        let mut state = self.estimate_state();
+        state.shown = true;
+        if !state.on_main && !state.on_sub {
+            state.on_main = true;
+            state.on_sub = true;
+        } else if !state.on_main && !self.config.layouts.current().panels.sub_board {
+            state.on_main = true;
+        }
+        self.estimate.watching = Some(state);
+        self.apply_estimate();
+    }
+
+    /// The contribution ended: the user's choice shows again, also one made meanwhile.
+    pub(super) fn estimate_watch_ended(&mut self) {
+        if self.estimate.watching.take().is_some() {
+            self.apply_estimate();
         }
     }
 
@@ -234,7 +253,8 @@ impl Workbench {
         let rec = &self.doc.record;
         // While this position's own estimate is being fetched, nothing else stands in for it.
         let fetching = self.estimate.fetch.is_some_and(|(doc, node, _)| (doc, node) == (self.doc.id, self.cursor));
-        let ownership = self.estimate.state.shown.then(|| {
+        let state = self.estimate_state();
+        let ownership = state.shown.then(|| {
             // The previous position's estimate until this one has its own (`preEstimateArray`).
             self.store
                 .ownership(rec, self.cursor)
@@ -242,8 +262,8 @@ impl Workbench {
                 .cloned()
         });
         KataEstimateView {
-            state: self.estimate.state,
-            hidden: self.estimate.hidden,
+            state,
+            hidden: self.estimate_hidden(),
             ownership: ownership.flatten(),
         }
     }

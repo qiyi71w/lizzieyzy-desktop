@@ -19,7 +19,7 @@ use crate::engine::runtime::{ConsoleKind, InstanceId, LeaseAvailability, Runtime
 use crate::engine::ssh::{RemoteFailure, SshSettings};
 use crate::record::{DocumentEdit, NodeId, NodeKind, Stone, ROOT};
 use crate::sanitize::sanitize;
-use crate::settings::{ContributionWatchSettings, KataEstimateState};
+use crate::settings::ContributionWatchSettings;
 
 /// The `engine` name of this session's console lines.
 pub const CONSOLE_ENGINE: &str = "Contribute";
@@ -92,7 +92,6 @@ struct Session {
     watch_elapsed: Duration,
     watch_cursor: Option<NodeId>,
     pk_comments: HashMap<(u64, NodeId), String>,
-    estimate_saved: Option<(KataEstimateState, bool)>,
 }
 
 impl Session {
@@ -406,8 +405,8 @@ impl Workbench {
             }
         }
         // A previous ended session's window is replaced.
-        if let Some(mut previous) = self.contribution.session.take() {
-            self.contribution_restore_estimate(&mut previous);
+        if self.contribution.session.take().is_some() {
+            self.estimate_watch_ended();
         }
         self.shutdown_engines(EngineScope::All);
         // EngineManager.isEmpty: the idle preloaded analysis process goes too.
@@ -424,9 +423,8 @@ impl Workbench {
         let remote = (settings.use_command && settings.remote).then(|| settings.ssh.clone());
         let id = self.contribution.next_id;
         self.contribution.next_id += 1;
-        let estimate_saved = settings.show_estimate.then_some((self.estimate.state, self.estimate.hidden));
-        if estimate_saved.is_some() {
-            self.contribution_apply_estimate();
+        if settings.show_estimate {
+            self.estimate_watch();
         }
         self.contribution.session = Some(Session {
             id,
@@ -464,31 +462,9 @@ impl Workbench {
             watch_elapsed: Duration::ZERO,
             watch_cursor: None,
             pk_comments: HashMap::new(),
-            estimate_saved,
         });
         self.contribution_start_launch();
         Ok(CommandResult::Done)
-    }
-
-    fn contribution_apply_estimate(&mut self) {
-        let mut state = self.estimate.state;
-        state.shown = true;
-        if !state.on_main && !state.on_sub {
-            state.on_main = true;
-            state.on_sub = true;
-        } else if !state.on_main && !self.config.layouts.current().panels.sub_board {
-            state.on_main = true;
-        }
-        self.estimate.state = state;
-        self.estimate.hidden = false;
-        self.apply_estimate();
-    }
-
-    fn contribution_restore_estimate(&mut self, session: &mut Session) {
-        if let Some((state, hidden)) = session.estimate_saved.take() {
-            (self.estimate.state, self.estimate.hidden) = (state, hidden);
-            self.apply_estimate();
-        }
     }
 
     fn contribution_start_launch(&mut self) {
@@ -598,7 +574,7 @@ impl Workbench {
         if let Some(worker) = session.launch.worker.take() {
             self.engines.send_line_then_terminate(worker, "forcequit");
         }
-        self.contribution_restore_estimate(&mut session);
+        self.estimate_watch_ended();
         CommandResult::Done
     }
 
@@ -609,8 +585,8 @@ impl Workbench {
         if session.phase != ContributionPhase::Exited {
             return refused("ContributeView.closeTip");
         }
-        let mut session = self.contribution.session.take().unwrap();
-        self.contribution_restore_estimate(&mut session);
+        self.contribution.session = None;
+        self.estimate_watch_ended();
         CommandResult::Done
     }
 
@@ -651,7 +627,7 @@ impl Workbench {
             self.engines.send_line_then_terminate(worker, "forcequit");
         }
         self.contribution.notices.clear();
-        self.contribution_restore_estimate(&mut session);
+        self.estimate_watch_ended();
     }
 
     // -------------------------------------------------------------------- process
@@ -1024,16 +1000,12 @@ impl Workbench {
             profile_id: String::new(),
             secondary: false,
         });
-        let saved = session.estimate_saved.take();
         if let Some(failure) = failure {
             self.contribution
                 .notices
                 .push(ContributionNotice::Failed { failure: Box::new(failure) });
         }
-        if let Some((state, hidden)) = saved {
-            (self.estimate.state, self.estimate.hidden) = (state, hidden);
-            self.apply_estimate();
-        }
+        self.estimate_watch_ended();
     }
 
     // -------------------------------------------------------------------- games
@@ -1738,7 +1710,6 @@ impl Workbench {
             | Command::HumanSl { .. }
             | Command::Tsumego { .. }
             | Command::SwitchEngine { .. }
-            | Command::RetryEngine { .. }
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SwitchSecondaryEngine { .. }

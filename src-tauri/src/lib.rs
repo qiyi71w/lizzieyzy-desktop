@@ -1008,10 +1008,6 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().switch_engine(index)?;
             Ok(changed(&app, &shared, done))
         }
-        Command::RetryEngine { index } => {
-            let done = shared.workbench.lock().unwrap().retry_engine(index)?;
-            Ok(changed(&app, &shared, done))
-        }
         Command::RestartEngine => {
             let done = shared.workbench.lock().unwrap().restart_engine()?;
             Ok(changed(&app, &shared, done))
@@ -1637,7 +1633,7 @@ async fn run_command(
             Ok(changed(&app, &shared, done))
         }
         Command::ToggleKataEstimate => {
-            let done = shared.workbench.lock().unwrap().toggle_kata_estimate();
+            let done = shared.workbench.lock().unwrap().toggle_kata_estimate()?;
             Ok(changed(&app, &shared, done))
         }
         Command::Score { op } => {
