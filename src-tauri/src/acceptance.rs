@@ -233,6 +233,10 @@ pub fn start(app: AppHandle, shared: State) {
         .log
         .info(&format!("acceptance channel on {:?}", listener.local_addr().ok()));
     std::thread::spawn(move || {
+        // The page's `ui` report searches the function catalog, whose index is built on first use.
+        // In an unoptimised build that takes a good part of the report's 5 s on a busy machine, so
+        // it is built here, before the first request is served.
+        lizzie_core::function_search::categories();
         for stream in listener.incoming().flatten() {
             let app = app.clone();
             std::thread::spawn(move || {
