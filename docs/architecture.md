@@ -74,6 +74,13 @@ nor temporary study komi participates in the target projection. The search range
 trial moves, not the flood used to count liberties. A mismatch suspends the projection until
 the user returns to a corresponding position.
 
+Manual reading borrows one foreground engine. A separate request replays only setup and
+moves, with original komi, rules and bilateral geometric limits. Remote confirmation is
+bound to the instance and position. A new position invalidates the request before the
+lease is returned. Failed restoration blocks reuse. Reports stay outside the analysis
+cache. The workbench owns the selection and derives previews, rankings and trial eligibility
+from the same report. Changing the target affects the ranking, not the search.
+
 An explicit reference request uses the foreground KataGo. Candidate eligibility is a display
 projection: each variation belongs to its first move. The engine's cached statistics keep
 their original meaning. The proof supplies a separate default move; an explicit suggestion

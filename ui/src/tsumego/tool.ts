@@ -1,4 +1,4 @@
-import { guardProofPress } from "./wire";
+import { guardProofPress, guardReadingPress, readingToolKey } from "./wire";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ToolInput, ToolSnapshot } from "./wire";
@@ -19,6 +19,7 @@ const attributes: Record<string, true> = {
   readonly: true, tabindex: true, inputmode: true, min: true, max: true, step: true,
   autocomplete: true, spellcheck: true,
   "data-key": true, "data-name": true, "data-icon": true, "data-function": true,
+  "data-action": true,
 };
 const svgAttributes: Record<string, true> = {
   class: true, "data-icon": true, "aria-hidden": true, viewBox: true, focusable: true, d: true,
@@ -226,7 +227,12 @@ function clickAt(target: EventTarget | null): HTMLElement | null {
 
 function click(control: HTMLElement): void {
   const active = fieldAt(document.activeElement) ?? fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null);
-  send({ key: control.dataset.key!, event: "click", field: active?.dataset.key, value: active?.value });
+  const key = control.dataset.key!;
+  if (readingToolKey(key)) {
+    if (control.dataset.action) send({ key, event: "click", value: control.dataset.action });
+  } else {
+    send({ key, event: "click", field: active?.dataset.key, value: active?.value });
+  }
 }
 
 function step(field: HTMLInputElement, up: boolean): void {
@@ -253,6 +259,7 @@ panel.addEventListener("change", (event) => {
   if (field) commit(field);
 });
 guardProofPress(panel, () => connected && !snapshot?.disabled ? snapshot?.version : undefined);
+guardReadingPress(panel, () => connected && !snapshot?.disabled);
 panel.addEventListener("mousedown", (event) => {
   if (clickAt(event.target) || snapshot?.disabled || !connected) event.preventDefault();
 });

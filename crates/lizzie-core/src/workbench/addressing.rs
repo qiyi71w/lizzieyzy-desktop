@@ -93,6 +93,10 @@ fn addresses_record(command: &Command) -> bool {
             | TsumegoCommand::SetProofThreats { .. }
             | TsumegoCommand::StopProof { .. }
             | TsumegoCommand::TryProof { .. }
+            | TsumegoCommand::ReadPosition { .. }
+            | TsumegoCommand::StopReading { .. }
+            | TsumegoCommand::SelectReading { .. }
+            | TsumegoCommand::TryReading { .. }
             | TsumegoCommand::RequestReference { .. }
             | TsumegoCommand::TryReference { .. }
             | TsumegoCommand::BrowseProof { .. }

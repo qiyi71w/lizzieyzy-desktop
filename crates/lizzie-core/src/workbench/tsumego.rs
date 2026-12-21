@@ -30,6 +30,8 @@ use crate::settings::{CaptureSettingOutOfRange, CaptureSettings, TsumegoFrameSet
 use crate::tsumego::capture::CapturedProblem;
 use crate::tsumego::{build_frame, max_wall_distance, Frame, FrameOptions, FrameOutcome, MIN_WALL_DISTANCE};
 
+mod reading;
+pub(super) use reading::Reading;
 mod reference;
 mod study;
 mod target;
@@ -481,6 +483,7 @@ impl Workbench {
         let max_wall = max_wall_distance(session.problem.size);
         Some(TsumegoSessionView {
             target: self.target_view(session),
+            reading: self.reading_view(session),
             reference_error: session.mode == TsumegoMode::Frame && self.tsumego_reference_error(),
             mode: session.mode,
             phase: session.phase,
@@ -678,6 +681,10 @@ impl Workbench {
             TsumegoCommand::TryProof { version, task } => self.try_proof(&version, &task, None),
             TsumegoCommand::BrowseProof { version, task, path } => self.browse_proof(&version, &task, path),
             TsumegoCommand::TryBranch { version, task, path } => self.try_proof(&version, &task, Some(path)),
+            TsumegoCommand::ReadPosition { version, confirmed } => self.read_position(&version, confirmed),
+            TsumegoCommand::StopReading { version } => self.stop_reading(&version),
+            TsumegoCommand::SelectReading { version, point } => self.choose_reading(&version, point, false),
+            TsumegoCommand::TryReading { version, point } => self.choose_reading(&version, point, true),
             TsumegoCommand::RequestReference { version } => self.request_tsumego_reference(&version),
             TsumegoCommand::TryReference { version, engine, point } => self.try_tsumego_reference(&version, &engine, point),
             TsumegoCommand::PickTarget { picking, version } => self.pick_target(&version, picking),
@@ -722,6 +729,7 @@ impl Workbench {
             TsumegoCommand::SetStudyKomi { komi } => self.tsumego_set_study_komi(komi),
             TsumegoCommand::ResetStudyKomi => self.tsumego_reset_study_komi(),
         };
+        self.reconcile_reading();
         if self.clear_stale_tsumego_reference() {
             self.sync_engine();
         }

@@ -11,7 +11,7 @@ use crate::tsumego::TsumegoToPlay;
 pub(super) struct Selection {
     // Keep the path into the actual record, including passes, setup, and rules. No inferred
     // history for a picture, edited setup or subset cut from a study.
-    source: Option<(Arc<GameRecord>, NodeId)>,
+    pub(super) source: Option<(Arc<GameRecord>, NodeId)>,
     fresh_setup: bool,
     pub(super) generation: u64,
     picking: Option<TsumegoPick>,
@@ -81,7 +81,7 @@ pub(super) fn range(s: &TsumegoSession) -> (Point, Point) {
 
 /// Flood on the original board, including liberties beyond the search range. Shared
 /// liberties and chains joined during play are visited only once.
-fn mark(view: &mut TsumegoTargetView, pos: &Position, mut stack: Vec<Point>) {
+pub(super) fn mark(view: &mut TsumegoTargetView, pos: &Position, mut stack: Vec<Point>) {
     let size = pos.size;
     let mut seen = vec![false; size.area()];
     while let Some(p) = stack.pop() {
@@ -112,7 +112,7 @@ impl Workbench {
             .is_some_and(|s| s.mode == TsumegoMode::Frame && s.target.picking.is_some())
     }
 
-    fn problem_turn(s: &TsumegoSession) -> Stone {
+    pub(super) fn problem_turn(s: &TsumegoSession) -> Stone {
         match s.frame.to_play {
             TsumegoToPlay::Keep => s.problem.to_play,
             TsumegoToPlay::Black => Stone::Black,

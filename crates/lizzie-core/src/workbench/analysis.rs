@@ -1016,6 +1016,7 @@ impl Workbench {
     /// neither engine analyses, in every mode. A waiting analysis engine warm-up decides again on
     /// the changed state.
     pub(super) fn sync_engine(&mut self) {
+        self.reconcile_reading();
         self.clear_stale_tsumego_reference();
         self.sync_engine_wishes();
         self.settle_new_game_rules();
@@ -1406,7 +1407,7 @@ impl Workbench {
         self.quick_engine_changed();
         self.auto_analysis_abandon();
         if let Some(fg) = fg {
-            self.engines.terminate(fg);
+            self.engines.retire(fg);
         }
         let Some(index) = self.config.engine.index_of(&id) else {
             return Ok(true);
@@ -1434,7 +1435,7 @@ impl Workbench {
             self.quick_engine_changed();
         }
         for id in &targets {
-            self.engines.terminate(*id);
+            self.engines.retire(*id);
         }
         self.drain_engine_events();
         !targets.is_empty()
@@ -2549,6 +2550,7 @@ impl Workbench {
                 .and_then(|ev| self.play_event(ev))
                 .and_then(|ev| self.human_sl_event(ev, now))
                 .and_then(|ev| self.strength_event(ev))
+                .and_then(|ev| self.reading_event(ev))
                 .and_then(|ev| self.quick_event(ev))
                 .and_then(|ev| self.flash_event(ev))
                 .and_then(|ev| self.whole_game_event(ev))

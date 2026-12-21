@@ -588,6 +588,9 @@ impl Workbench {
     /// `Board.place` at the current node; returns whether the browsing position or the record
     /// changed.
     fn play(&mut self, point: Point, color: Option<Stone>) -> bool {
+        if self.forbidden_trial_recapture(point, color) {
+            return false;
+        }
         let to_play = self.doc.record.node(self.cursor).to_play;
         let rules = self.play_rules();
         let edit = DocumentEdit::Play {

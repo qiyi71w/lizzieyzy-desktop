@@ -47,6 +47,7 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
     study: null,
     study_kept: false,
     target: null,
+    reading: null,
     ...patch,
   };
 }

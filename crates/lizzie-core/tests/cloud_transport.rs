@@ -1495,3 +1495,90 @@ fn an_analysis_engine_on_an_ssh_host_keeps_its_own_process_beside_a_cloud_foregr
     starts_an_analysis_process(&mut b, &peer);
     b.finish();
 }
+
+#[test]
+fn custom_reading_reaches_the_receiver_with_an_exact_range_budget_and_stop_receipt() {
+    let (ack, ack_requested) = mpsc::channel();
+    let (received, stop_received) = mpsc::channel();
+    let (url, peer) = server(move |mut peer| {
+        let probe: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        assert_eq!(probe, json!({"id":"lz-reading-capability-6", "action":"query_version"}));
+        write(&mut peer, json!({"id":probe["id"], "action":"query_version", "version":"1.16.4"}));
+        let search: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        assert_eq!(search, json!({
+            "id":"lz-ws-1", "boardXSize":3, "boardYSize":2, "komi":5.5,
+            "rules": {"ko":"SIMPLE", "scoring":"TERRITORY", "tax":"SEKI", "suicide":false,
+                "hasButton":false, "whiteHandicapBonus":"0", "friendlyPassOk":false},
+            "initialPlayer":"B", "initialStones":[["W","A2"]], "moves":[["B","B1"]],
+            "analyzeTurns":[1], "maxVisits":1000, "includeMovesOwnership":true, "reportDuringSearchEvery":0.1,
+            "avoidMoves":[
+                {"player":"B", "moves":["A1","C1","pass"], "untilDepth":7},
+                {"player":"W", "moves":["A1","C1","pass"], "untilDepth":7}
+            ],
+            "overrideSettings": {"reportAnalysisWinratesAs":"WHITE", "ignorePreRootHistory":false}
+        }));
+        write(&mut peer, json!({"id":search["id"], "turnNumber":1, "isDuringSearch":false,
+            "rootInfo":{"currentPlayer":"W", "visits":1000, "winrate":0.6},
+            "moveInfos":[{"move":"B2","visits":999,"pv":["B2","C2","Q20","A2"],"ownership":vec![0.5;6]},
+                {"move":"C2","isSymmetryOf":"B2","visits":999,"ownership":vec![0.5;7]}]}));
+        let stop: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        assert_eq!(stop, json!({"id":"terminate-lz-ws-1", "action":"terminate", "terminateId":"lz-ws-1"}));
+        received.send(()).unwrap();
+        ack_requested.recv_timeout(Duration::from_secs(2)).unwrap();
+        write(&mut peer, stop);
+        let ordinary: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        assert_eq!(ordinary["maxVisits"], 10_000_000);
+        assert_eq!(ordinary["includePolicy"], true);
+        assert!(ordinary.get("allowMoves").is_none() && ordinary.get("avoidMoves").is_none());
+        assert!(ordinary["overrideSettings"].get("ignorePreRootHistory").is_none());
+        write(&mut peer, json!({"id":ordinary["id"], "isDuringSearch":false, "moveInfos":[]}));
+        let _ = peer.read();
+    });
+    let mut engine = Running::custom(url);
+    for command in ["1 rectangular_boardsize 3 2", "2 komi 5.5", "3 kata-set-rules japanese",
+        "4 set_position W A2", "5 play B B1", "6 lizzie-reading-capability"] { engine.send(command); }
+    assert_eq!(stdout_lines(engine.stdout("=6")).last().unwrap(), "=6");
+    engine.stdout("");
+    engine.send("7 lizzie-reading-analyze W A2,B2,C2,B1");
+    let lines = stdout_lines(engine.stdout(""));
+    let events = frames(&lines);
+    let line = events.iter().find_map(|event| match event {
+        Frame::Info { id: 7, line } => Some(line), _ => None,
+    }).unwrap();
+    let report = parse_info(line, Dialect::Kata, EngineCategory::Go, BoardSize { width: 3, height: 2 });
+    assert_eq!(report.root_visits, Some(1000));
+    assert_eq!(report.candidates[0].pv, [Some(Point { x: 1, y: 0 }), Some(Point { x: 2, y: 0 })]);
+    assert!(line.contains("pv B2 C2 A0"));
+    assert_eq!(report.candidates[0].ownership.as_deref(), Some(&[0.5; 6][..]));
+    assert!(report.candidates[1].is_symmetry && report.candidates[1].ownership.is_none());
+    assert!(events.iter().any(|frame| matches!(frame, Frame::Response { id: 7, ok: true, .. })));
+    engine.send("8 stop");
+    stop_received.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(matches!(engine.events.try_recv(), Err(mpsc::TryRecvError::Empty)), "unconfirmed remote stop");
+    ack.send(()).unwrap();
+    engine.stdout("=8");
+    engine.send("9 kata-analyze W 10");
+    engine.stdout("=9");
+    engine.stop(); peer.join().unwrap();
+}
+
+#[test]
+fn custom_reading_fails_closed_before_sending_a_position_to_an_unsupported_receiver() {
+    let (url, peer) = server(move |mut peer| {
+        let probe: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        assert_eq!(probe, json!({"id":"lz-reading-capability-4", "action":"query_version"}));
+        write(&mut peer, json!({"id":probe["id"], "action":"query_version", "version":"1.15.3"}));
+        while let Ok(message) = peer.read() {
+            assert!(!message.is_text(), "an unsupported receiver must not get the position: {message:?}");
+        }
+    });
+    let mut engine = Running::custom(url);
+    engine.send("1 boardsize 9");
+    engine.send("2 set_position W A2");
+    engine.send("3 play B B1");
+    engine.send("4 lizzie-reading-capability");
+    engine.stdout("?4 restricted cloud reading is not supported");
+    engine.send("5 lizzie-reading-analyze W A2,B1");
+    engine.stdout("?5 restricted cloud reading is not supported");
+    engine.stop(); peer.join().unwrap();
+}

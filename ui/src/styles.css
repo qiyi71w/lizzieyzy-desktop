@@ -418,6 +418,12 @@ body {
 #table tr.proof td {
   font-weight: 600;
 }
+#table tr.reading td {
+  padding-block: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#table tr.reading[data-action]:not([data-action=""]) td { cursor: pointer; }
 /* The actual move's row shows all its figures: its rank with a smaller 实战 note under it, each
    value with its change after it in smaller type (actualParts). A figure cell too narrow for both
    breaks between them, and only there. */

@@ -142,6 +142,9 @@ Additions that are not part of the newer release's changes:
   missing room for a placed threat; and frame komi is balanced to a half-integer from the exact
   outside area difference (kept within ±150). See
   [Tsumego frame](play-and-training.md#tsumego-frame).
+- [**AI Reading**](play-and-training.md#tsumego-frame) (AI 读棋) suggests moves on the original
+  problem or a trial without adding a wall. Selecting a move previews its line. Only an
+  explicit trial plays it.
 - Local tsumego verification checks a selected group without an engine. A proved first move
   can start a trial on the original board even when a frame cannot be built.
   The verifier can compare virtual ko budgets and identify snapback and limited seki.

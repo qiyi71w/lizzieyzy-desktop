@@ -92,6 +92,7 @@ import { handleTsumegoKey } from "./tsumego/commands";
 import { bindTsumegoPanel, tsumegoPanelReport, tsumegoPreviewShown } from "./tsumego/panel";
 import { calibrationReport } from "./tsumego/calibration/view";
 import { analysisSide, frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
+import { readingBoardSignature, readingPreviewBlocked } from "./tsumego/reading";
 import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
 import { recoveryReport } from "./recovery/panel";
@@ -1570,15 +1571,21 @@ function render() {
   if (changed("targetCursor", picking ? "picking" : "")) {
     $("board").style.cursor = $("board2").style.cursor = picking ? "crosshair" : "";
   }
+  const reading = v.tsumego && !readingPreviewBlocked(v.tsumego) ? v.tsumego.reading : null;
   const base = boardScene(v, !picking && hoverAllowed(v) ? hoveredCandidate : null, picking ? null : hoveredVariation(v)?.preview ?? null);
+  // A selected reading annotates the current position, not the regular hover variation.
+  // A proof hover still takes precedence. Shortcut targets are calculated separately.
+  const proofHover = !!base.preview?.proofSide;
   // 死活分析's 编题态 shows the frame it would build over 原题面 (围墙预览).
   const scene = (picking ? null : reviewScene(base)) ?? {
     ...base,
+    preview: reading?.selected && !proofHover ? null : base.preview,
     moveRect: picking ? null : moveRect(v, "main"),
     coach: humanSlGameActive(v) ? humanSlSession(v)!.feedback?.marks ?? null : null,
     frame: frameGhost(v.tsumego, tsumegoPreviewShown()),
     target,
     proofFirst: proofFirst(v.tsumego),
+    reading: proofHover ? null : reading,
   };
   const reviewSig = JSON.stringify(clickReviewReport());
   // 试下 changes which move numbers show without changing the position (tryPlay at the last move).
@@ -1591,7 +1598,7 @@ function render() {
   const namesSig = `${scene.names}:${scene.nameWinrates?.black ?? ""}:${scene.labels.scale}:${scene.labels.bold}`;
   const frameSig = scene.frame ? JSON.stringify(v.tsumego?.frame) : "";
   const targetSig = scene.target && scene.target.status !== "Outside" ? JSON.stringify(scene.target) : "";
-  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${frameSig}:${targetSig}`)) {
+  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${frameSig}:${targetSig}:${readingBoardSignature(scene.reading ?? null)}`)) {
     const g = prepare($("board"), P.board);
     const geo = mainGeom(v, P.board);
     boardReport = paintBoard(g, geo, P.board, scene);

@@ -123,9 +123,9 @@ impl World {
     }
 }
 
-const KATA_COMMANDS: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\n\
+const KATA_COMMANDS: &str = "name\nversion\nlist_commands\nkomi\nget_komi\nboardsize\nclear_board\nplay\nundo\nset_position\n\
 kata-analyze\nkata-set-rules\nkata-get-rules\nkata-get-param\nkata-set-param\nkata-time_settings\ngenmove\n\
-fixed_handicap\nplace_free_handicap\nstop";
+fixed_handicap\nplace_free_handicap\nrectangular_boardsize\nstop";
 const LZ_COMMANDS: &str = "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nlz-analyze\ngenmove\nstop";
 const KATA_RULES: &str = r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#;
 
@@ -145,6 +145,7 @@ struct Harness {
     /// The second engine launched answers as Leela Zero (no rules commands).
     leela_secondary: bool,
     reject_next_kata_analysis: bool,
+    komi: String,
 }
 
 impl Harness {
@@ -199,6 +200,7 @@ impl Harness {
             engine_name: "KataGo",
             leela_secondary: false,
             reject_next_kata_analysis: false,
+            komi: String::new(),
         }
     }
 
@@ -265,6 +267,12 @@ impl Harness {
                                 rules_reply = self.world.rules(id);
                                 &rules_reply
                             }
+                            "kata-get-param" if cmd.ends_with("analysisIgnorePreRootHistory") => "true",
+                            "komi" => {
+                                self.komi = cmd[5..].to_string();
+                                ""
+                            }
+                            "get_komi" => self.komi.as_str(),
                             "genmove" => "D4",
                             _ => "",
                         };
@@ -3611,6 +3619,316 @@ fn verify_corner(h: &mut Harness) -> TsumegoCommand {
     let proof = target(h).proof.unwrap();
     assert_eq!(proof.first, Some(Point { x: 0, y: 1 }));
     TsumegoCommand::TryProof { version: v.version, task: proof.task }
+}
+
+#[test]
+fn reading_without_target_previews_and_tries_only_one_move() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]RU[japanese]KM[3.5]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])");
+    assert!(h.wb.navigate(Navigation::Last));
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.serve_gtp(fg);
+    let read = |h: &mut Harness| h.wb.view(false).tsumego.unwrap().reading.unwrap();
+    let initial = read(&mut h);
+    h.wb.tsumego(TsumegoCommand::ReadPosition { version: initial.version.clone(), confirmed: false }).unwrap();
+    let cmds = h.serve_gtp(fg);
+    let queries: Vec<_> = cmds.iter().filter(|c| c.starts_with("kata-analyze")).collect();
+    assert_eq!(queries.len(), 1, "{cmds:?} {initial:?}");
+    assert!(queries[0].contains("allow B") && queries[0].contains("allow W"));
+    h.feed(fg, "info move B18 visits 50 order 0 pv B18 info move D17 visits 30 order 1 pv D17 D18 rootInfo visits 90");
+    let live = read(&mut h);
+    let point = Point { x: 3, y: 2 };
+    assert_eq!(live.candidates[0].point, point);
+    assert_eq!(live.candidates[0].pv.len(), 2);
+    h.wb.tsumego(TsumegoCommand::SelectReading { version: live.version, point }).unwrap();
+    assert_eq!(h.wb.view(false).tsumego.unwrap().phase, TsumegoPhase::Editing);
+    let chosen = read(&mut h);
+    h.wb.tsumego(TsumegoCommand::TryReading { version: chosen.version, point }).unwrap();
+    h.serve_gtp(fg);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().phase, TsumegoPhase::Analyzing);
+    assert!(read(&mut h).candidates.is_empty());
+}
+
+fn reading(h: &mut Harness) -> lizzie_core::api::ReadingView {
+    h.wb.view(false).tsumego.unwrap().reading.unwrap()
+}
+
+fn begin_reading(h: &mut Harness, fg: InstanceId) -> Vec<String> {
+    let version = reading(h).version;
+    h.wb.tsumego(TsumegoCommand::ReadPosition { version, confirmed: false }).unwrap();
+    h.serve_gtp(fg)
+}
+
+fn reading_fixture(sgf: &str) -> (Harness, InstanceId) {
+    let mut h = Harness::new();
+    std::fs::write(h.dir.path().join("gtp.cfg"), "reportAnalysisWinratesAs = SIDETOMOVE\n").unwrap();
+    let fg = h.start_primary();
+    h.open_sgf(sgf);
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.serve_gtp(fg);
+    (h, fg)
+}
+
+#[test]
+fn reading_ranks_the_entire_report_only_at_the_problem_root() {
+    use lizzie_core::api::ReadingRanking;
+    for (own, other) in [("B", "W"), ("W", "B")] {
+        let (mut h, fg) = reading_fixture(&format!("(;SZ[19]RU[japanese]A{own}[bb][db]A{other}[dd]PL[{own}])"));
+        begin_reading(&mut h, fg);
+        let report = |missing: bool| {
+            let mut text = String::new();
+            for (order, m) in ["A19", "C19", "D17", "C18"].into_iter().enumerate() {
+                let mut map = vec!["0"; 361];
+                // Connecting to D18 wins only when the newly joined stone is counted.
+                map[20] = if order == 0 { "0.2" } else { "0" };
+                map[22] = "0.9";
+                if missing && order == 2 { map.pop(); }
+                text.push_str(&format!("info move {m} visits 10 order {order} pv {m} movesOwnership {} ", map.join(" ")));
+            }
+            text + "rootInfo visits 100"
+        };
+        h.feed(fg, &report(false));
+        let ordinary = reading(&mut h);
+        assert_eq!(ordinary.candidates[0].rank, 0);
+        pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 1 });
+        let ranked = reading(&mut h);
+        assert_eq!(ranked.ranking, ReadingRanking::Target, "{ranked:?}");
+        assert_eq!(ranked.candidates.iter().map(|m| m.rank).collect::<Vec<_>>(), [3, 0, 1]);
+        pick(&mut h, TsumegoPick::Add, Point { x: 3, y: 1 });
+        assert_eq!(reading(&mut h).ranking, ReadingRanking::Multiple);
+        pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 1 });
+        assert!(h.serve_gtp(fg).is_empty());
+        h.feed(fg, &report(true).replace("visits 100", "visits 110"));
+        assert_eq!(reading(&mut h).ranking, ReadingRanking::Missing);
+        let v = reading(&mut h);
+        assert_eq!(v.candidates[0].rank, 0);
+        h.wb.tsumego(TsumegoCommand::TryReading { version: v.version, point: v.candidates[1].point }).unwrap();
+        h.serve_gtp(fg);
+        begin_reading(&mut h, fg);
+        h.feed(fg, &report(false));
+        let trial = reading(&mut h);
+        assert_eq!(trial.ranking, ReadingRanking::Ordinary);
+        assert_eq!(trial.candidates[0].rank, 0);
+    }
+}
+
+#[test]
+fn reading_stops_at_its_own_prefix_and_ignores_late_results() {
+    use lizzie_core::api::{ReadingEnd, ReadingStatus};
+    let (mut h, fg) = reading_fixture("(;SZ[19]RU[japanese]AB[bb][dd]PL[W])");
+    begin_reading(&mut h, fg);
+    h.feed(fg, "info move Q2 visits 50 order 0 pv Q2 C19 info move B19 visits 8 order 1 isSymmetryOf C19 pv B19 info move pass visits 1 order 2 pv pass info move A19 visits 9 order 3 pv A19 pass info move A19 visits 5 order 4 pv A19 D19 info move C19 visits 9 order 5 pv C19 T1 info move D19 visits 9 order 6 pv D19 B18 rootInfo visits 200");
+    let v = reading(&mut h);
+    assert!(v.pass);
+    assert_eq!(v.candidates.iter().map(|m| (m.rank,m.end)).collect::<Vec<_>>(), [(3,ReadingEnd::Pass),(5,ReadingEnd::Outside),(6,ReadingEnd::Illegal)]);
+    assert!(v.candidates.iter().all(|m| m.pv == [m.point]));
+    h.wb.tsumego(TsumegoCommand::StopReading { version: v.version }).unwrap();
+    h.feed(fg, &info_line("E19", 2000, 0.5, 0.));
+    h.serve_gtp(fg);
+    assert_eq!(reading(&mut h).status, ReadingStatus::Stopped);
+    assert_eq!(reading(&mut h).visits, 200);
+    assert!(h.wb.view(false).analysis.is_none());
+    h.reject_next_kata_analysis = true;
+    begin_reading(&mut h, fg);
+    assert_eq!(reading(&mut h).status, ReadingStatus::Failed);
+}
+
+#[test]
+fn reading_requires_a_replayable_nonempty_position() {
+    for sgf in ["(;SZ[19]RU[japanese])", "(;SZ[19]RU[japanese]AB[bb];W[bc];AB[aa])"] {
+        let mut h = Harness::new();
+        let fg = h.start_primary();
+        h.open_sgf(sgf);
+        h.wb.navigate(Navigation::Last);
+        h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        h.serve_gtp(fg);
+        assert!(!begin_reading(&mut h, fg).iter().any(|c| c.starts_with("kata-analyze")));
+    }
+}
+
+#[test]
+fn reading_remote_consent_is_bound_to_one_position_and_engine() {
+    let mut h = Harness::new();
+    let profiles = ["first.example", "second.example"].map(|host| EngineProfile {
+        id: host.into(), name: "Same".into(), command: "katago gtp".into(),
+        ssh: Some(lizzie_core::engine::ssh::SshSettings {
+            host: host.into(), user: "private-account".into(), use_key: true, key_path: "private-key".into(), ..Default::default()
+        }), ..Default::default()
+    });
+    h.wb.save_engine_settings(profiles.to_vec(), EngineStartup::Default).unwrap();
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]RU[japanese]AB[ab][ba]C[PRIVATE])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.serve_gtp(fg);
+    let v = reading(&mut h);
+    assert_eq!(v.source, "SSH · first.example:22");
+    assert!(v.remote);
+    assert!(begin_reading(&mut h, fg).is_empty());
+    let consent = TsumegoCommand::ReadPosition { version: v.version, confirmed: true };
+    h.wb.tsumego(consent.clone()).unwrap();
+    let commands = h.serve_gtp(fg);
+    assert!(commands.iter().any(|c| c.starts_with("kata-analyze")), "{commands:?}");
+    assert!(!commands.join(" ").to_lowercase().contains("private"));
+    h.feed(fg, &info_line("C19", 1100, 0.45, 0.0));
+    h.serve_gtp(fg);
+    assert_eq!(reading(&mut h).visits, 1100);
+    h.wb.tsumego(consent.clone()).unwrap();
+    assert!(h.serve_gtp(fg).is_empty());
+    let stale = reading(&mut h).version;
+    h.wb.switch_engine(1).unwrap();
+    let second = *h.world.launched().last().unwrap();
+    h.serve_gtp(second);
+    assert!(reading(&mut h).candidates.is_empty());
+    h.wb.tsumego(TsumegoCommand::ReadPosition { version: stale, confirmed: true }).unwrap();
+    assert!(h.serve_gtp(second).is_empty());
+}
+
+#[test]
+fn reading_capture_and_recapture_risk_are_not_interchangeable() {
+    for (position, capture, expected) in [
+        ("AB[ab][ba][cb]AW[bb]", "B17", ReadingRanking::Target),
+        ("AB[ab][ba][cb]AW[bb][ac][cc][bd]", "B17", ReadingRanking::Uncertain),
+    ] {
+        let (mut h, fg) = reading_fixture(&format!("(;SZ[19]RU[japanese]{position}PL[B])"));
+        pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 1 });
+        begin_reading(&mut h, fg);
+        let map = ["0";361].join(" ");
+        h.feed(fg, &format!("info move D18 visits 10 order 0 pv D18 movesOwnership {map} info move {capture} visits 7 order 1 pv {capture} movesOwnership {map} rootInfo visits 25"));
+        let v = reading(&mut h);
+        assert_eq!(v.ranking, expected, "{v:?}");
+        assert_eq!(v.candidates[0].rank, u32::from(expected == ReadingRanking::Target));
+    }
+}
+
+#[test]
+fn reading_geometry_survives_a_capture_on_a_rectangular_board() {
+    let (mut h, fg) = reading_fixture("(;SZ[13:9]RU[japanese]KM[3.5]AB[ab][ba][cb]AW[bb][ac][cc][bd]PL[B])");
+    let cmds = begin_reading(&mut h, fg);
+    assert!(cmds.iter().any(|s| s=="rectangular_boardsize 13 9"), "{cmds:?}");
+    assert!(cmds.iter().any(|s| s=="komi 3.5"));
+    let search = cmds.iter().find(|s| s.starts_with("kata-analyze")).unwrap();
+    let (_, both) = search.split_once("allow B ").unwrap();
+    let (black, white) = both.split_once(" 7 allow W ").unwrap();
+    assert_eq!(black, white.strip_suffix(" 7").unwrap());
+    assert!(black.contains("B8") && !black.contains("F8"));
+    h.feed(fg, "info move B7 visits 11 order 0 pv B7 D9 D8 B8 D6 C6 D5 A6 rootInfo visits 21");
+    let v = reading(&mut h);
+    assert_eq!(v.candidates[0].end, ReadingEnd::Seven, "{v:?}");
+    assert_eq!(v.candidates[0].pv[3], Point { x: 1, y: 1 });
+}
+
+#[test]
+fn reading_root_trials_preserve_ko_after_undo() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]RU[japanese]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])");
+    h.wb.navigate(Navigation::Last);
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.serve_gtp(fg);
+    begin_reading(&mut h, fg);
+    h.feed(fg, &info_line("C19", 60, 0.5, 0.));
+    let v = reading(&mut h);
+    h.wb.tsumego(TsumegoCommand::TryReading { version: v.version, point: v.candidates[0].point }).unwrap();
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(h.wb.edit(EditCommand::Play { point: Point { x: 1, y: 1 }, color: None }).unwrap(), CommandResult::Unchanged);
+}
+
+#[test]
+fn reading_outside_trial_is_explained_before_request() {
+    let (mut h, fg) = reading_fixture("(;SZ[19]RU[japanese]AB[bb]PL[W])");
+    begin_reading(&mut h, fg);
+    h.feed(fg, &info_line("C19", 60, 0.5, 0.));
+    let v = reading(&mut h);
+    h.wb.tsumego(TsumegoCommand::TryReading { version: v.version, point: v.candidates[0].point }).unwrap();
+    h.serve_gtp(fg);
+    h.wb.edit(EditCommand::Play { point: Point { x: 18, y: 18 }, color: None }).unwrap();
+    assert_eq!(reading(&mut h).status, ReadingStatus::Outside);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(reading(&mut h).status, ReadingStatus::Idle);
+}
+
+#[test]
+fn reading_merges_leading_setup_nodes() {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]RU[japanese];AB[bb]PL[W];W[bc])");
+    h.wb.navigate(Navigation::Last);
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.serve_gtp(fg);
+    let commands = begin_reading(&mut h, fg);
+    assert!(commands.iter().any(|s| s == "set_position B B18"));
+    assert!(commands.iter().any(|s| s == "play W B17"));
+    assert!(commands.iter().any(|s| s.starts_with("kata-analyze B")));
+}
+
+#[test]
+fn reading_rejects_non_rule_fields() {
+    let extra = KATA_RULES.replace('{', r#"{"comment":"not-for-search","#);
+    let (mut h, fg) = reading_fixture(&format!("(;SZ[19]RU[{extra}]AB[bb])"));
+    let cmds = begin_reading(&mut h, fg);
+    assert!(!cmds.iter().any(|s| s.starts_with("kata-analyze") || s.contains("not-for-search")), "{cmds:?}");
+}
+
+#[test]
+fn reading_does_not_use_a_different_providers_address() {
+    use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
+    let mut h = Harness::new();
+    h.wb.save_engine_settings(vec![EngineProfile {
+        id:"cloud".into(), name:"cloud".into(), command:"remote-compute://zhizi".into(),
+        cloud:Some(CloudLaunch { provider:CloudProvider::Zhizi, url:"wss://other.example/".into(), identifier:"test".into(), args:String::new() }), ..Default::default()
+    }], EngineStartup::Default).unwrap();
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]RU[japanese]AB[ab])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    h.serve_gtp(fg);
+    let v = reading(&mut h);
+    assert!(!v.source.contains("other.example"));
+    assert_eq!(v.status, ReadingStatus::Unsupported);
+}
+
+#[test]
+fn reading_board_overflow_is_not_a_short_line() {
+    let (mut h, fg) = reading_fixture("(;SZ[19]RU[japanese]AB[bb])");
+    begin_reading(&mut h, fg);
+    h.feed(fg,"info move A19 visits 20 order 0 pv A19 Q20 B19 rootInfo visits 21");
+    let v = reading(&mut h);
+    assert_eq!(v.candidates[0].end, ReadingEnd::Outside);
+    assert_eq!(v.candidates[0].pv, [Point {x:0,y:0}]);
+}
+
+#[test]
+fn reading_partial_stream_does_not_complete() {
+    let (mut h, fg) = reading_fixture("(;SZ[19]RU[japanese]AB[bb])");
+    begin_reading(&mut h, fg);
+    h.feed(fg,&info_line("A19",21,0.5,0.));
+    h.feed(fg,"");
+    h.serve_gtp(fg);
+    assert_eq!(reading(&mut h).status, ReadingStatus::Failed);
+    assert_eq!(reading(&mut h).visits, 21);
+}
+
+#[test]
+fn reading_restart_and_shutdown_drain_the_previous_instance() {
+    for restart in [true, false] {
+        let (mut h, fg) = reading_fixture("(;SZ[19]RU[japanese]AB[bb])");
+        begin_reading(&mut h, fg);
+        if restart {
+            assert!(h.wb.restart_engine().unwrap());
+        } else {
+            assert!(h.wb.shutdown_engines(lizzie_core::api::EngineScope::Current));
+        }
+        assert!(h.serve_gtp(fg).iter().any(|c| c == "stop"));
+    }
+}
+
+#[test]
+fn reading_control_is_reserved() {
+    let (mut h, _) = reading_fixture("(;SZ[19]RU[japanese]AB[bb])");
+    for cmd in ["lizzie-reading-capability", "lizzie-reading-analyze B A1,B1", "LIZZIE-READING-ANALYZE B B2"] {
+        assert!(h.wb.send_gtp(cmd).unwrap().is_some());
+    }
+    assert!(h.wb.send_gtp("name").unwrap().is_none());
 }
 
 fn request_reference(h: &mut Harness, version: &str) -> CommandResult {

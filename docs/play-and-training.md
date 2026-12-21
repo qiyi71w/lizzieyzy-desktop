@@ -789,6 +789,16 @@ available again.
     half-integer within ±150, negated when White attacks, and is sent to the engine. The frame
     options are remembered, `allowBoxOnly` included (default `false`; older settings files without
     it load with `false`).
+  - In **Edit** or a trial without a wall, choose **AI Reading** (AI 读棋) to ask the
+    current foreground KataGo about this position. You can start without a target. Both
+    players search inside the displayed rectangle for seven moves. The engine uses the
+    original komi and real stones. The goal is 1,000 reported root visits, not a spending
+    limit. Confirm the destination and possible cost before each remote request. Stopping
+    cannot recall a position or guarantee that billing has stopped.
+  - Select a candidate to preview its own line. **Try** (试下) plays just its first move
+    in a temporary variation. To explore another position, request a new reading. Selecting
+    a single chain at the problem root can reorder the same results without a new search.
+    If the engine cannot reproduce the history, use local verification where available.
   - Select a target and choose **Ask KataGo** (参考 KataGo) to use the running foreground
     KataGo. The panel shows the source and up to three local suggestions. Choose a coordinate
     to try that suggestion, even if the local proof recommends another move. A proven first

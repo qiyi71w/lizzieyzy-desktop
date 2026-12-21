@@ -445,6 +445,17 @@ pub enum Dialect {
     Leela011,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PvError { Outside, Illegal, Terminal }
+
+pub(super) fn pv_error(token: &str) -> PvError {
+    let bytes = token.as_bytes();
+    if token.eq_ignore_ascii_case("resign") { PvError::Terminal }
+    else if bytes.len() > 1 && bytes[0].is_ascii_alphabetic() && bytes[1..].iter().all(u8::is_ascii_digit) {
+        PvError::Outside
+    } else { PvError::Illegal }
+}
+
 /// One candidate move (`MoveData`). Percentages are 0–100 for the side to move.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CandidateLine {
@@ -464,8 +475,10 @@ pub struct CandidateLine {
     pub order: u32,
     pub is_symmetry: bool,
     pub pv: Vec<Option<Point>>,
+    pub pv_error: Option<PvError>,
     pub pv_visits: Vec<u64>,
-    /// KataGo `movesOwnership` (side-to-move-positive, row-major from the top-left).
+    /// KataGo `movesOwnership`, row-major from the top-left. Reading lease reports contain
+    /// this only when its perspective is known, with positive values favoring the root player.
     pub ownership: Option<Vec<f64>>,
 }
 
@@ -481,12 +494,13 @@ pub struct InfoLine {
     pub ownership: Option<Vec<f64>>,
 }
 
-const STREAM_TAGS: [&str; 5] = [
+const STREAM_TAGS: [&str; 6] = [
     "ownership",
     "ownershipStdev",
     "pvVisits",
     "pvEdgeVisits",
     "movesOwnership",
+    "movesOwnershipStdev",
 ];
 
 /// The `points` numbers after the stream tag `tag`, or nothing when the line has fewer.
@@ -496,17 +510,45 @@ fn ownership_after(toks: &[&str], tag: &str, points: usize) -> Option<Vec<f64>> 
     Some(values)
 }
 
+fn reading_ownership(toks: &[&str], points: usize, sign: f64) -> Option<Vec<f64>> {
+    let at = toks.iter().position(|&t| t == "movesOwnership")? + 1;
+    let mut values = toks[at..].iter().take_while(|t| !STREAM_TAGS.contains(t));
+    let mut ownership = Vec::with_capacity(points);
+    for _ in 0..points {
+        let value: f64 = values.next()?.parse().ok()?;
+        if !(-1.0..=1.0).contains(&value) {
+            return None;
+        }
+        ownership.push(value * sign);
+    }
+    values.next().is_none().then_some(ownership)
+}
+
+#[derive(Clone, Copy)]
+enum InfoPurpose {
+    Ordinary,
+    Reading(Option<f64>),
+}
+
+pub(super) fn parse_reading_info(line: &str, size: BoardSize, ownership_sign: Option<f64>) -> InfoLine {
+    parse_stream_info(line, Dialect::Kata, EngineCategory::Go, size, InfoPurpose::Reading(ownership_sign))
+}
+
 /// One analysis line of `dialect` (`kata-analyze`, `lz-analyze` and the like) from an engine of
 /// `category`. Every kind of line comes through here. A Gomoku or Caro engine (KataGomo) puts the
 /// draw rate (0–100) in `scoreLead` and `scoreMean`: it is read as the draw rate, the score stays
 /// empty, and neither `scoreStdev` nor ownership is read from it.
 pub fn parse_info(line: &str, dialect: Dialect, category: EngineCategory, size: BoardSize) -> InfoLine {
+    parse_stream_info(line, dialect, category, size, InfoPurpose::Ordinary)
+}
+
+fn parse_stream_info(line: &str, dialect: Dialect, category: EngineCategory, size: BoardSize, purpose: InfoPurpose) -> InfoLine {
     let points = size.width as usize * size.height as usize;
     let go = category.is_go();
     let kata_ownership = dialect == Dialect::Kata && go;
     // The root ownership follows the last candidate (or `rootInfo`); a candidate's own is
     // `movesOwnership`, a different tag.
-    let ownership = kata_ownership
+    let ownership = (kata_ownership && matches!(purpose, InfoPurpose::Ordinary))
         .then(|| ownership_after(&line.split_whitespace().collect::<Vec<_>>(), "ownership", points))
         .flatten();
     let (infos, root) = match line.split_once(" rootInfo ") {
@@ -514,11 +556,15 @@ pub fn parse_info(line: &str, dialect: Dialect, category: EngineCategory, size: 
         None => (line, None),
     };
     let root_tokens: Vec<&str> = root.map(|r| r.split_whitespace().collect()).unwrap_or_default();
-    let root_value = |key: &str| {
+    let root_token = |key: &str| {
         let at = root_tokens.iter().position(|x| *x == key)?;
-        root_tokens.get(at + 1)?.parse::<f64>().ok()
+        root_tokens.get(at + 1).copied()
     };
-    let root_visits = root_value("visits").map(|v| v as u64);
+    let root_value = |key: &str| root_token(key)?.parse::<f64>().ok();
+    let root_visits = match purpose {
+        InfoPurpose::Ordinary => root_value("visits").map(|v| v as u64),
+        InfoPurpose::Reading(_) => root_token("visits").and_then(|v| v.parse().ok()),
+    };
     let scale = match dialect {
         Dialect::Kata => 100.0,
         Dialect::Leela | Dialect::Sai | Dialect::Sayuri => 0.01,
@@ -549,6 +595,7 @@ pub fn parse_info(line: &str, dialect: Dialect, category: EngineCategory, size: 
             order: 0,
             is_symmetry: false,
             pv: Vec::new(),
+            pv_error: None,
             pv_visits: Vec::new(),
             ownership: None,
         };
@@ -557,13 +604,17 @@ pub fn parse_info(line: &str, dialect: Dialect, category: EngineCategory, size: 
         while i + 1 < toks.len() {
             let (key, v) = (toks[i], toks[i + 1]);
             if key == "pv" {
-                // `Branch`: the variation ends at the first move that is not on the board
-                // (`resign`, a coordinate outside it).
-                c.pv = toks[i + 1..]
-                    .iter()
-                    .take_while(|t| !STREAM_TAGS.contains(t))
-                    .map_while(|t| parse_vertex(size, t).ok())
-                    .collect();
+                for &token in toks[i + 1..].iter().take_while(|t| !STREAM_TAGS.contains(t)) {
+                    match parse_vertex(size, token) {
+                        Ok(point) => c.pv.push(point),
+                        Err(_) => {
+                            if matches!(purpose, InfoPurpose::Reading(_)) {
+                                c.pv_error = Some(pv_error(token));
+                            }
+                            break;
+                        }
+                    }
+                }
                 break;
             }
             let num = || v.parse::<f64>().ok();
@@ -591,7 +642,10 @@ pub fn parse_info(line: &str, dialect: Dialect, category: EngineCategory, size: 
         c.pv_visits = pv_visits;
         c.allocation_visits = edge.unwrap_or(c.visits);
         if kata_ownership {
-            c.ownership = ownership_after(&toks, "movesOwnership", points);
+            c.ownership = match purpose {
+                InfoPurpose::Ordinary => ownership_after(&toks, "movesOwnership", points),
+                InfoPurpose::Reading(sign) => sign.and_then(|sign| reading_ownership(&toks, points, sign)),
+            };
         }
         candidates.push(c);
     }
@@ -623,6 +677,7 @@ pub fn parse_leela011_summary(line: &str, size: BoardSize) -> Option<CandidateLi
         return None;
     }
     Some(CandidateLine {
+        pv_error: None,
         point,
         visits,
         allocation_visits: visits,

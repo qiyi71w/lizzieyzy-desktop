@@ -3,6 +3,17 @@
 Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
+[**AI Reading**](play-and-training.md#tsumego-frame) (AI 读棋) expands the original stones’
+bounding box by two lines and clips it to the board and problem range. Captured points
+remain in the search area. The list takes up to three distinct visited legal moves in
+engine order, excluding symmetry copies. At the problem root, a selected chain lets the
+workbench compare all received candidates by mean ownership of the resulting chain,
+including connections, from the player to move’s perspective. A settled capture scores
+highest. Ties keep engine order. Ambiguous recaptures, multiple targets or unreliable
+ownership keep the entire list in engine order. A different engine first choice stays
+visible. Ownership is not a survival probability. Previews end at a pass, an illegal or
+out-of-range move, the end of the line or seven moves, whichever comes first.
+
 For a selected tsumego target, [local verification](play-and-training.md#tsumego-frame)
 checks replies independently of engine visits, ownership and win rate. A local verdict
 assumes play stays in the marked range. It does not predict the result of the full game.

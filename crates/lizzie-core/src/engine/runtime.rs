@@ -35,6 +35,7 @@ use crate::resources::Catalog;
 
 mod game;
 mod fox;
+pub(super) mod reading;
 mod speed_model;
 pub use game::GenmoveReply;
 pub use speed_model::{ModelIdentity, ModelLookup};
@@ -426,6 +427,8 @@ pub enum RuntimeEvent {
     Synced { instance: InstanceId },
     /// The borrowed foreground engine stopped and its rules were captured: searches may start.
     LeaseReady { lease: u64 },
+    /// An intermediate report for the specialized, borrowed local-reading search only.
+    LeaseReading { lease: u64, line: InfoLine },
     /// A finite search of the borrowed engine reached its visits, for the position it was made
     /// for.
     LeaseResult {
@@ -556,7 +559,7 @@ enum LeaseStep {
     /// `kata-get-rules`, kept for giving the engine back.
     Capture(u64),
     Idle,
-    /// 整盘速览's position being set up; its search is written once all of it is answered.
+    /// A fenced position setup; search starts only once everything was accepted.
     Setup,
     /// A finite search in flight.
     Search,
@@ -588,12 +591,15 @@ struct LeaseSearch {
     last_activity: Instant,
 }
 
-/// A search 整盘速览 writes once its position is set up.
+/// A search written once its position is set up.
 struct Prepared {
     command: String,
     request: Request,
     target_visits: u64,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SetupCheck { Ack, Play, ReadingProbe, ReadingHistory, ReadingRules, ReadingKomi }
 
 /// 整盘速览's protocol on a borrowed 智子 engine (Java `usesManualZhiziOverview`).
 #[derive(Default)]
@@ -601,8 +607,8 @@ struct Overview {
     /// Setup not written yet for the search being prepared, and that search.
     pending: VecDeque<String>,
     prepared: Option<Prepared>,
-    /// Setup written and not answered yet: GTP id and whether it replays a move.
-    in_flight: VecDeque<(u64, bool)>,
+    /// Setup written and not answered yet: GTP id and what its response establishes.
+    in_flight: VecDeque<(u64, SetupCheck)>,
     /// A setup command was refused or could not be written: the search is not written.
     failed: bool,
     /// The position the search in flight may advance to instead of stopping.
@@ -627,6 +633,8 @@ struct Lease {
     releasing: bool,
     restore_failed: bool,
     search: Option<LeaseSearch>,
+    reading: Option<reading::Reading>,
+    retire: bool,
     overview: Option<Overview>,
 }
 
@@ -752,6 +760,9 @@ struct Instance {
     phase: Phase,
     gtp_name: String,
     version: String,
+    /// Known launch perspective for per-move ownership in a specialized reading report.
+    reading_perspective: reading::Perspective,
+    reading_unsupported: bool,
     kind: EngineKind,
     no_analyze: bool,
     commands: Vec<String>,
@@ -1431,7 +1442,7 @@ impl Engines {
     }
 
     pub fn instance_of(&self, profile_id: &str) -> Option<InstanceId> {
-        self.instances.iter().find(|i| i.profile.id == profile_id).map(|i| i.id)
+        self.instances.iter().find(|i| i.profile.id == profile_id && !self.retiring(i.id)).map(|i| i.id)
     }
 
     pub fn profile_of(&self, id: InstanceId) -> Option<&EngineProfile> {
@@ -1442,13 +1453,14 @@ impl Engines {
     pub fn running(&self) -> Vec<(InstanceId, String, Phase)> {
         self.instances
             .iter()
+            .filter(|i| !self.retiring(i.id))
             .map(|i| (i.id, i.profile.id.clone(), i.phase))
             .collect()
     }
 
     /// Every running instance: its profile and phase, borrowed.
     pub fn running_profiles(&self) -> impl Iterator<Item = (InstanceId, &EngineProfile, Phase)> {
-        self.instances.iter().map(|i| (i.id, &i.profile, i.phase))
+        self.instances.iter().filter(|i| !self.retiring(i.id)).map(|i| (i.id, &i.profile, i.phase))
     }
 
     pub fn phase(&self, id: InstanceId) -> Option<Phase> {
@@ -1988,6 +2000,8 @@ impl Engines {
             phase: Phase::Starting,
             gtp_name: String::new(),
             version: String::new(),
+            reading_perspective: reading::Perspective::from_launch(&spec),
+            reading_unsupported: false,
             kind: EngineKind::Other,
             no_analyze: false,
             commands: Vec::new(),
@@ -2138,6 +2152,7 @@ impl Engines {
             Ok(mut io) => {
                 inst.launch_threads = launch_threads(&inst.profile.command, &checked.spec);
                 inst.dynamic_pda = checked.spec.katago_setting(DYNAMIC_PDA_SETTING).is_some();
+                inst.reading_perspective = reading::Perspective::from_launch(&checked.spec);
                 inst.fox_pda_compatibility = fox_pda_compatibility;
                 for line in inst.queued.take().unwrap_or_default() {
                     if io.send(&line).is_err() {
@@ -2186,7 +2201,12 @@ impl Engines {
 
     fn seat(&mut self, previous: Option<InstanceId>, id: Option<InstanceId>, keep_previous: bool) {
         if let Some(p) = previous {
-            if keep_previous {
+            if let Some(l) = self.lease.as_mut().filter(|l| l.instance == p && l.reading.is_some()) {
+                // Drain the numbered stop on its original transport before disconnecting.
+                l.retire = !keep_previous;
+                let lease = l.id;
+                self.end_lease(lease);
+            } else if keep_previous {
                 self.stop_stream(p);
             } else {
                 self.terminate(p);
@@ -2220,6 +2240,24 @@ impl Engines {
         }
         self.terminate(id);
         RuntimeEvent::Failed(failure)
+    }
+
+    fn retiring(&self, id: InstanceId) -> bool {
+        self.lease.as_ref().is_some_and(|l| l.instance == id && l.retire)
+    }
+
+    /// A user restart or close drops the seat immediately, but keeps the old
+    /// transport private to the reading lease until its stop is acknowledged.
+    pub(crate) fn retire(&mut self, id: InstanceId) {
+        if let Some(l) = self.lease.as_mut().filter(|l| l.instance == id && l.reading.is_some()) {
+            l.retire = true;
+            let lease = l.id;
+            if self.foreground == Some(id) { self.foreground = None; }
+            if self.secondary == Some(id) { self.secondary = None; }
+            self.end_lease(lease);
+        } else {
+            self.terminate(id);
+        }
     }
 
     /// Ends one instance (an engine or an analysis process). Its later output is ignored; a seat
@@ -2644,6 +2682,7 @@ impl Engines {
     /// Writes a numbered command. A non-analysis command ends the current stream, except
     /// Leela 0.11 cycle commands, whose table retains the original request owner.
     fn send(&mut self, id: InstanceId, command: &str, purpose: Purpose) -> Option<u64> {
+        if !matches!(purpose, Purpose::Lease) && reading::reserved(command) { return None; }
         let summary = self.diagnostics.records(DiagnosticModule::GtpSummary);
         let inst = self.get_mut(id)?;
         let n = inst.next_id;
@@ -2741,6 +2780,10 @@ impl Engines {
         let Some(fg) = self.foreground.filter(|&f| self.get(f).is_some()) else {
             return Err(UserCommandError::NoEngine);
         };
+        if reading::reserved(command) || self.lease.as_ref().is_some_and(|l| l.reading.is_some()
+            && (l.instance == fg || (mirror && self.secondary == Some(l.instance)))) {
+            return Err(UserCommandError::ChangesBoard);
+        }
         let word = command.split_whitespace().next().unwrap_or("");
         if BOARD_COMMANDS.contains(&word) {
             return Err(UserCommandError::ChangesBoard);
@@ -3892,6 +3935,8 @@ impl Engines {
             releasing: false,
             restore_failed: false,
             search: None,
+            reading: None,
+            retire: false,
             overview: None,
         });
         Ok(lease)
@@ -3946,7 +3991,7 @@ impl Engines {
         let Some(category) = self.get(id).map(Instance::category) else { return false };
         let rules = rules.filter(|_| category.is_go());
         // Rules are changed only when the engine's own can be put back.
-        if !self.lease_idle(lease)
+        if !self.lease_idle(lease) || self.lease.as_ref().unwrap().reading.is_some()
             || (rules.is_some() && self.lease.as_ref().is_some_and(|l| l.captured_rules.is_none()))
         {
             return false;
@@ -4000,7 +4045,7 @@ impl Engines {
         };
         let Some(category) = self.get(id).map(Instance::category) else { return false };
         let rules = rules.filter(|_| category.is_go());
-        if !self.lease_idle(lease)
+        if !self.lease_idle(lease) || self.lease.as_ref().unwrap().reading.is_some()
             || (rules.is_some() && self.lease.as_ref().is_some_and(|l| l.captured_rules.is_none()))
         {
             return false;
@@ -4065,7 +4110,7 @@ impl Engines {
         if let Some(ov) = self
             .lease
             .as_mut()
-            .filter(|l| l.id == lease && !l.releasing)
+            .filter(|l| l.id == lease && !l.releasing && l.reading.is_none())
             .and_then(|l| l.overview.as_mut())
         {
             ov.follow = follow;
@@ -4081,7 +4126,7 @@ impl Engines {
         if let Some(ov) = self
             .lease
             .as_mut()
-            .filter(|l| l.id == lease && !l.releasing)
+            .filter(|l| l.id == lease && !l.releasing && l.reading.is_none())
             .and_then(|l| l.overview.as_mut())
         {
             ov.follow = None;
@@ -4114,7 +4159,7 @@ impl Engines {
                 }
                 l.step = LeaseStep::Idle;
                 l.deadline = None;
-                if unknown {
+                if unknown && l.reading.is_none() {
                     if let Some(inst) = self.get_mut(id) {
                         inst.board = None;
                     }
@@ -4127,19 +4172,42 @@ impl Engines {
                 return;
             }
             if let Some(next) = ov.pending.front() {
-                let replay = next.starts_with("play ");
+                let check = if next.starts_with("play ") {
+                    SetupCheck::Play
+                } else if l.reading.is_some() && next == reading::CLOUD_PROBE {
+                    SetupCheck::ReadingProbe
+                } else if l.reading.is_some() && next == reading::GET_HISTORY {
+                    SetupCheck::ReadingHistory
+                } else if l.reading.is_some() && next == "kata-get-rules" {
+                    SetupCheck::ReadingRules
+                } else if l.reading.is_some() && next == "get_komi" {
+                    SetupCheck::ReadingKomi
+                } else {
+                    SetupCheck::Ack
+                };
+                let replay = check == SetupCheck::Play;
                 let window = if replay { OVERVIEW_WINDOW } else { 1 };
                 // A non-move waits for everything before it and holds everything after it.
-                if ov.in_flight.len() >= window || ov.in_flight.front().is_some_and(|&(_, r)| !replay || !r) {
+                if ov.in_flight.len() >= window
+                    || ov.in_flight.front().is_some_and(|&(_, earlier)| !replay || earlier != SetupCheck::Play)
+                {
                     return;
                 }
                 let command = ov.pending.pop_front().unwrap();
+                if let Some(reading) = l.reading.as_mut() {
+                    reading.restore_history |= command == reading::KEEP_HISTORY;
+                    l.rules_changed |= command.starts_with("kata-set-rules ");
+                    if command.starts_with("boardsize ") || command.starts_with("rectangular_boardsize ") {
+                        // This temporary board must never be the base of an incremental restore.
+                        self.get_mut(id).unwrap().board = None;
+                    }
+                }
                 let sent = self.send(id, &command, Purpose::Lease);
                 let l = self.lease.as_mut().unwrap();
                 let ov = l.overview.as_mut().unwrap();
                 match sent {
                     Some(n) => {
-                        ov.in_flight.push_back((n, replay));
+                        ov.in_flight.push_back((n, check));
                         l.deadline = Some(now + LEASE_ACK);
                     }
                     None => ov.failed = true,
@@ -4342,6 +4410,11 @@ impl Engines {
                 l.step = LeaseStep::SearchStop(n);
                 l.deadline = Some(now + LEASE_STOP_ACK);
             }
+            None if l.reading.is_some() => {
+                let mut events = Vec::new();
+                self.lease_failed(LeaseFailure::FinalStopError, &mut events);
+                self.pending.append(&mut events);
+            }
             None => {
                 l.step = LeaseStep::Idle;
                 l.deadline = None;
@@ -4368,12 +4441,14 @@ impl Engines {
     /// After the final `stop`: the captured rules when a search changed them, the position the
     /// seat wishes, then `name` to confirm the engine answers in order.
     fn lease_restore(&mut self) {
-        let (id, rules) = {
+        let (id, rules, restore_history, reading) = {
             let l = self.lease.as_ref().unwrap();
-            (l.instance, l.captured_rules.clone().filter(|_| l.rules_changed))
+            (l.instance, l.captured_rules.clone().filter(|_| l.rules_changed),
+                l.reading.as_ref().is_some_and(|reading| reading.restore_history), l.reading.is_some())
         };
+        let mut failed = restore_history && self.send(id, reading::RESTORE_HISTORY, Purpose::Lease).is_none();
         if let Some(r) = rules {
-            self.send(id, &format!("kata-set-rules {r}"), Purpose::Lease);
+            failed |= self.send(id, &format!("kata-set-rules {r}"), Purpose::Lease).is_none();
         }
         let target = self.wish_of(id).map(|(t, _)| t.clone());
         if let (Some(target), Some(inst)) = (target, self.get(id)) {
@@ -4382,11 +4457,12 @@ impl Engines {
             inst.board = Some(board);
             inst.syncing = Some(target.key());
             for c in commands {
-                self.send(id, &c, Purpose::Lease);
+                failed |= self.send(id, &c, Purpose::Lease).is_none();
             }
         }
         let n = self.send(id, "name", Purpose::Lease);
         let l = self.lease.as_mut().unwrap();
+        l.restore_failed |= reading && failed;
         match n {
             Some(n) => {
                 l.step = LeaseStep::Restore(n);
@@ -4417,6 +4493,7 @@ impl Engines {
             lease: l.id,
             failure: Some(failure),
         });
+        if l.retire && !self.seated(l.instance) { self.terminate(l.instance); return; }
         if !failure.unrestores() {
             self.pump_seat(l.instance);
         }
@@ -4429,7 +4506,7 @@ impl Engines {
         l.step = LeaseStep::Idle;
         l.deadline = None;
         let releasing = l.releasing;
-        let result = l.search.take().and_then(|s| lease_result(lease, s, false));
+        let result = l.search.take().filter(|_| !releasing || l.reading.is_none()).and_then(|s| lease_result(lease, s, false));
         match result {
             Some(event) => events.push(event),
             None if releasing => {}
@@ -4451,6 +4528,9 @@ impl Engines {
             Frame::Info { id: n, line } => {
                 let category = self.get(id).map_or(EngineCategory::Go, Instance::category);
                 let l = self.lease.as_mut().unwrap();
+                let reading = l.reading.as_ref();
+                let releasing = l.releasing;
+                let lease = l.id;
                 let finished = l.overview.as_ref().and_then(|o| o.finished.as_ref()).map(|s| s.analyze);
                 // A search 整盘速览 ended by moving on still reports until its stream ends.
                 let s = if analyze == Some(*n) {
@@ -4460,11 +4540,21 @@ impl Engines {
                 } else {
                     return false;
                 };
-                let info = gtp::parse_info(line, Dialect::Kata, category, s.request.size);
-                let total = reported_visits(&info);
-                let accepted = !s.failed && !info.candidates.is_empty();
-                s.last_activity = now;
+                let info = match reading {
+                    Some(reading) => gtp::parse_reading_info(line, s.request.size, reading.perspective.ownership_sign(s.request.to_play)),
+                    None => gtp::parse_info(line, Dialect::Kata, category, s.request.size),
+                };
+                let total = if reading.is_some() { info.root_visits.unwrap_or(0) } else { reported_visits(&info) };
+                let accepted = !s.failed && !info.candidates.is_empty()
+                    && (reading.is_none() || (!releasing && total > 0
+                        && s.best.as_ref().and_then(|last| last.root_visits).is_none_or(|previous| total >= previous)));
+                if reading.is_none() || total > 0 {
+                    s.last_activity = now;
+                }
                 if accepted {
+                    if reading.is_some() && step == LeaseStep::Search {
+                        events.push(RuntimeEvent::LeaseReading { lease, line: info.clone() });
+                    }
                     s.best = Some(info);
                 }
                 let complete = total >= s.target_visits && step == LeaseStep::Search && analyze == Some(*n);
@@ -4516,10 +4606,28 @@ impl Engines {
                             events.push(RuntimeEvent::LeaseSearchFailed { lease: l.id });
                         }
                     }
+                    LeaseStep::Search if analyze == Some(n) && self.lease.as_ref().unwrap().reading.is_some() => {
+                        let l = self.lease.as_mut().unwrap();
+                        l.reading.as_mut().unwrap().stream_ended = true;
+                        let search = l.search.as_mut().unwrap();
+                        search.failed |= !ok || search.best.as_ref().and_then(|b| b.root_visits).unwrap_or(0) < search.target_visits;
+                        // A finite cloud query can finish before the stop reaches the adapter.
+                        // Close out the search with a numbered stop and its receipt either way.
+                        self.lease_stop_search(now);
+                    }
                     LeaseStep::Search if analyze == Some(n) => {
                         // The stream ended without a stop: the request was refused.
                         self.lease.as_mut().unwrap().search.as_mut().unwrap().failed = true;
                         self.lease_search_done(events);
+                    }
+                    LeaseStep::SearchStop(_) if analyze == Some(n) && self.lease.as_ref().unwrap().reading.is_some() => {
+                        let l = self.lease.as_mut().unwrap();
+                        l.search.as_mut().unwrap().failed |= !ok;
+                        let reading = l.reading.as_mut().unwrap();
+                        reading.stream_ended = true;
+                        if reading.stop_acked {
+                            self.lease_search_done(events);
+                        }
                     }
                     LeaseStep::SearchStop(s) if s == n => {
                         // An advance that timed out before its replay was written has no search
@@ -4527,6 +4635,12 @@ impl Engines {
                         if !ok {
                             if let Some(search) = self.lease.as_mut().unwrap().search.as_mut() {
                                 search.failed = true;
+                            }
+                        }
+                        if let Some(reading) = self.lease.as_mut().unwrap().reading.as_mut() {
+                            reading.stop_acked = true;
+                            if !reading.stream_ended {
+                                return true;
                             }
                         }
                         self.lease_search_done(events);
@@ -4549,7 +4663,7 @@ impl Engines {
                                 lease: l.id,
                                 failure: None,
                             });
-                            self.pump_seat(id);
+                            if l.retire && !self.seated(id) { self.terminate(id); } else { self.pump_seat(id); }
                         } else {
                             self.lease_failed(LeaseFailure::RestoreFailed, events);
                         }
@@ -4561,9 +4675,31 @@ impl Engines {
                             .and_then(|l| l.overview.as_ref())
                             .is_some_and(|o| o.in_flight.iter().any(|&(m, _)| m == n)) =>
                     {
-                        let ov = self.lease.as_mut().unwrap().overview.as_mut().unwrap();
-                        ov.in_flight.retain(|&(m, _)| m != n);
+                        let l = self.lease.as_mut().unwrap();
+                        let ov = l.overview.as_mut().unwrap();
+                        let at = ov.in_flight.iter().position(|&(m, _)| m == n).unwrap();
+                        let (_, check) = ov.in_flight.remove(at).unwrap();
                         ov.failed |= !ok;
+                        if check == SetupCheck::ReadingProbe && !ok {
+                            self.instances.iter_mut().find(|i| i.id == id).unwrap().reading_unsupported = true;
+                        }
+                        if ok {
+                            match check {
+                                SetupCheck::ReadingHistory => match text.trim() {
+                                    "true" => {}
+                                    "false" => { ov.pending.pop_front(); }
+                                    _ => ov.failed = true,
+                                },
+                                SetupCheck::ReadingRules => {
+                                    ov.failed |= KataRules::parse(text).as_ref() != l.reading.as_ref().map(|r| &r.rules);
+                                }
+                                SetupCheck::ReadingKomi => {
+                                    let expected = f64::from_bits(ov.prepared.as_ref().unwrap().request.key.komi_bits);
+                                    ov.failed |= text.trim().parse::<f64>().ok() != Some(expected);
+                                }
+                                SetupCheck::Ack | SetupCheck::Play | SetupCheck::ReadingProbe => {}
+                            }
+                        }
                         self.lease_overview_pump(now, events);
                     }
                     LeaseStep::Advance {

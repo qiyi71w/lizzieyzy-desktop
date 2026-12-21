@@ -13,6 +13,7 @@ import { confirmDiscardProblem } from "./confirm";
 import { openCaptureFrame } from "./dialogs";
 import { openProblemPicture, pasteProblemPicture } from "./pictures";
 import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge, unframedTrial } from "./model";
+import { readingBlock } from "./readingPanel";
 import { frameFailureMessage, validateWallDistance, type ProductMessage } from "./validation";
 import "./text";
 import { floatingPanel } from "./floating";
@@ -738,7 +739,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   main.className = "ts-row";
   const phase = capsule("tsumego.phase", "", editPhase, analyzePhase);
   const target = targetBlock();
-  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, trial, badge, komi, studyKomi, target.el, notes);
+  const reading = readingBlock(segment, repaint);
+  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, trial, badge, komi, studyKomi, reading.el, target.el, notes);
 
   // ---- 参数: the 死活围墙 options, then the problem tools of 编题态
   const toPlay = choices("tsumego.toPlay", t("TsumeGoFrame.lblToPlay"), [
@@ -937,6 +939,14 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     setText(studyKomi, locked ? product(locked.key, ...locked.args) : "");
     studyKomi.hidden = !locked;
     target.show(s);
+    reading.show(s);
+    const proof = s.target?.proof?.status;
+    const following = proof === "Alive" || proof === "Dead" || proof === "Seki" ? notes : target.el;
+    if (reading.el.nextElementSibling !== following) {
+      const active = document.activeElement;
+      main.insertBefore(reading.el, following);
+      if (active instanceof HTMLElement && reading.el.contains(active)) active.focus({ preventScroll: true });
+    }
     exportSegment.hidden = !!study;
     const open = optionsOpen();
     setOn(options, open);
@@ -1049,6 +1059,7 @@ export function tsumegoPanelReport() {
   };
   const target = host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) .ts-target-readout');
   const proof = host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) .ts-proof:not([hidden])');
+  const reading = host.querySelector<HTMLElement>('[data-name="tsumego.reading"]:not([hidden])');
   return {
     rect: box(host),
     preview: ui.preview,
@@ -1057,6 +1068,17 @@ export function tsumegoPanelReport() {
     komi: host.querySelector<HTMLElement>('[data-name="tsumego.komi"]:not([hidden])')?.textContent ?? null,
     studyKomi: host.querySelector<HTMLElement>(".ts-study-komi:not([hidden])")?.textContent ?? null,
     reference: host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) [data-name="tsumego.reference"]:not([hidden])')?.innerText ?? null,
+    reading: reading ? {
+      status: reading.querySelector('[data-name="tsumego.reading.status"]')?.textContent ?? "",
+      source: reading.querySelector('[data-name="tsumego.reading.source"]:not([hidden])')?.textContent ?? "",
+      range: reading.querySelector('[data-name="tsumego.reading.range"]')?.textContent ?? "",
+      visits: reading.querySelector('[data-name="tsumego.reading.visits"]:not([hidden])')?.textContent ?? "",
+      candidates: [...reading.querySelectorAll<HTMLElement>('[data-name="tsumego.reading.candidates"] button')].map((button) => ({
+        key: button.dataset.key, text: button.textContent, selected: button.getAttribute("aria-pressed") === "true",
+      })),
+      preview: reading.querySelector('[data-name="tsumego.reading.preview"]:not([hidden]) [data-name="tsumego.reading.sequence"]')?.textContent ?? null,
+      end: reading.querySelector('[data-name="tsumego.reading.preview"]:not([hidden]) [data-name="tsumego.reading.end"]')?.textContent ?? null,
+    } : null,
     target: target ? Array.from(target.children, (line) => line.textContent).filter(Boolean).join("\n") : null,
     proof: proof ? {
       status: proof.querySelector('[data-name="tsumego.proof.status"]')?.textContent ?? "",

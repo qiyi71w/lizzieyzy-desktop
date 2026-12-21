@@ -125,6 +125,10 @@ pub enum TsumegoCommand {
     TryProof { version: String, task: String },
     BrowseProof { version: String, task: String, path: Option<Vec<u16>> },
     TryBranch { version: String, task: String, path: Vec<u16> },
+    ReadPosition { version: String, confirmed: bool },
+    StopReading { version: String },
+    SelectReading { version: String, point: Point },
+    TryReading { version: String, point: Point },
     /// Requests AI reference from the running foreground KataGo for this target position.
     RequestReference { version: String },
     /// Tries a local candidate currently shown for this version and `NodeAnalysisView.engine`.
@@ -281,6 +285,68 @@ pub struct TsumegoAppliedFrameView {
     pub ko_threat_points: Vec<Point>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ReadingStatus {
+    Idle,
+    Busy,
+    Offline,
+    Unsupported,
+    NoMoves,
+    History,
+    Running,
+    Complete,
+    Stopped,
+    Failed,
+    Restoring,
+    Outside,
+    Empty,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ReadingRanking {
+    Ordinary,
+    Target,
+    Multiple,
+    Uncertain,
+    Missing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ReadingEnd {
+    Seven,
+    Short,
+    Pass,
+    Illegal,
+    Outside,
+    Terminal,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ReadingMove {
+    pub point: Point,
+    pub rank: u32,
+    pub visits: u32,
+    pub pv: Vec<Point>,
+    pub end: ReadingEnd,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadingView {
+    pub version: String,
+    pub status: ReadingStatus,
+    pub source: String,
+    pub remote: bool,
+    pub from: Option<Point>,
+    pub to: Option<Point>,
+    pub to_play: Stone,
+    pub visits: u32,
+    pub pass: bool,
+    pub ranking: ReadingRanking,
+    pub candidates: Vec<ReadingMove>,
+    pub selected: Option<ReadingMove>,
+}
+
 /// Projection of an active 死活分析 session (`None` outside 死活分析).
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct TsumegoSessionView {
@@ -304,6 +370,7 @@ pub struct TsumegoSessionView {
     pub study: Option<TsumegoStudyView>,
     /// In 死活围墙: a 局部研究 is kept to come back to (the session left it for 死活围墙).
     pub study_kept: bool,
+    pub reading: Option<ReadingView>,
 }
 
 /// One rectangle chosen in 局部研究, corners inclusive.

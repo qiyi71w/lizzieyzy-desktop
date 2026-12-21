@@ -1,0 +1,96 @@
+import { product, registerProduct } from "../i18n/index.ts";
+import type { ReadingChoice } from "./reading.ts";
+
+export function readingChoiceText(choice: ReadingChoice, coordinate: string): string {
+  const point = choice.label ? `${choice.label}  ${coordinate}` : coordinate;
+  const text = product("readingChoice", point, choice.move.rank + 1, choice.move.visits);
+  return choice.target ? product("readingTargetChoice", text)
+    : choice.label === null ? product("readingPriorChoice", text) : text;
+}
+
+registerProduct({
+  ZhCn: {
+    readingTitle: "AI 读棋", readingStop: "停止读棋", readingAgain: "重新读棋", readingTry: "试下 {0}",
+    readingRange: "题区：{0} 至 {1}", readingWhole: "范围覆盖全盘；只想看局部时可用局部研究。",
+    readingSource: "引擎：{0}", readingRemote: "远程：{0}", readingLimit: "双方限在题区内读前 7 手，目标 1,000 次根访问。",
+    readingVisits: "根访问：{0}", readingIdle: "尚未读棋", readingRunning: "正在读棋", readingComplete: "读棋完成", readingStopped: "已停止读棋",
+    readingBusy: "引擎正忙，空闲后可重新读棋。", readingOffline: "请先连接前台 KataGo。", readingUnsupported: "当前引擎无法确认题区限制、规则或发送去向。",
+    readingNoMoves: "题区内没有合法落点。", readingHistory: "无法还原本局面的完整历史。", readingFailed: "读棋失败或超时。可重新读棋。", readingRestoring: "正在归还引擎，或引擎尚未恢复。",
+    readingOutside: "已试下题区外的手。退回题区内的局面，或切到局部研究。", readingEmpty: "没有可用的题内建议。", readingPass: "引擎建议中有停着。",
+    readingTarget: "按目标比较首手，不代表死活结论。", readingMultiple: "有多个目标，保留引擎原序。", readingUncertain: "目标结果待核，保留引擎原序。", readingMissing: "归属数据不足，保留引擎原序。",
+    readingChoice: "{0} · 原第 {1} · {2} 次访问", readingTargetChoice: "{0} · 目标建议", readingPriorChoice: "{0} · 此前选择", readingListChoice: "AI 读棋 · {0}",
+    readingLine: "预览（{0} 手）：{1}", readingSeven: "已到 7 手预览上限。", readingShort: "引擎只报告了这段变化。", readingEndPass: "下一手为停着。", readingIllegal: "下一手不合法，预览在此结束。", readingEndOutside: "下一手超出题区。", readingTerminal: "变化在此终局。",
+    readingBlockedPreview: "请先结束点选目标或证明回看。",
+    readingConsentTitle: "向远程引擎发送题面？", readingConsentBody: "目的地：{0}\n\n本次会发送棋盘尺寸、棋子、行棋方、规则、贴目、必要手顺、题区及搜索参数。双方限在题区内读前 7 手，目标 1,000 次根访问。\n\n可能产生费用。访问目标不是费用上限，停止也不能撤回数据或保证停止计费。仅授权本次读棋。", readingConsentSend: "发送并读棋",
+  },
+  ZhTw: {
+    readingTitle: "AI 讀棋", readingStop: "停止讀棋", readingAgain: "重新讀棋", readingTry: "試下 {0}",
+    readingRange: "題區：{0} 至 {1}", readingWhole: "範圍涵蓋全盤；只想看局部時可用局部研究。",
+    readingSource: "引擎：{0}", readingRemote: "遠端：{0}", readingLimit: "雙方限在題區內讀前 7 手，目標 1,000 次根節點造訪。",
+    readingVisits: "根節點造訪：{0}", readingIdle: "尚未讀棋", readingRunning: "正在讀棋", readingComplete: "讀棋完成", readingStopped: "已停止讀棋",
+    readingBusy: "引擎忙碌中，閒置後可重新讀棋。", readingOffline: "請先連接前景 KataGo。", readingUnsupported: "目前引擎無法確認題區限制、規則或傳送目的地。",
+    readingNoMoves: "題區內沒有合法落點。", readingHistory: "無法還原此局面的完整歷史。", readingFailed: "讀棋失敗或逾時。可重新讀棋。", readingRestoring: "正在歸還引擎，或引擎尚未恢復。",
+    readingOutside: "已試下題區外的一手。退回題區內的局面，或切到局部研究。", readingEmpty: "沒有可用的題內建議。", readingPass: "引擎建議中有停一手。",
+    readingTarget: "依目標比較首手，不代表死活結論。", readingMultiple: "有多個目標，保留引擎原序。", readingUncertain: "目標結果待確認，保留引擎原序。", readingMissing: "歸屬資料不足，保留引擎原序。",
+    readingChoice: "{0} · 原第 {1} · {2} 次造訪", readingTargetChoice: "{0} · 目標建議", readingPriorChoice: "{0} · 先前選擇", readingListChoice: "AI 讀棋 · {0}",
+    readingLine: "預覽（{0} 手）：{1}", readingSeven: "已到 7 手預覽上限。", readingShort: "引擎只回報了這段變化。", readingEndPass: "下一手為停著。", readingIllegal: "下一手不合法，預覽到此結束。", readingEndOutside: "下一手超出題區。", readingTerminal: "變化在此終局。",
+    readingBlockedPreview: "請先結束點選目標或證明回顧。",
+    readingConsentTitle: "向遠端引擎傳送題面？", readingConsentBody: "目的地：{0}\n\n這次會傳送棋盤尺寸、棋子、行棋方、規則、貼目、必要手順、題區和搜尋參數。雙方限在題區內讀前 7 手，目標 1,000 次根節點造訪。\n\n可能產生費用。造訪目標不是費用上限，停止也不能撤回資料或保證停止計費。只授權這次讀棋。", readingConsentSend: "傳送並讀棋",
+  },
+  EnUs: {
+    readingTitle: "AI Reading", readingStop: "Stop Reading", readingAgain: "Read Again", readingTry: "Try {0}",
+    readingRange: "Problem area: {0} to {1}", readingWhole: "The area covers the whole board. Use Local Study to focus on one area.",
+    readingSource: "Engine: {0}", readingRemote: "Remote: {0}", readingLimit: "Both sides stay in the problem area for 7 moves. Target: 1,000 root visits.",
+    readingVisits: "Root visits: {0}", readingIdle: "Not yet read", readingRunning: "Reading position", readingComplete: "Reading complete", readingStopped: "Reading stopped",
+    readingBusy: "The engine is busy. Read again when it is idle.", readingOffline: "Connect a foreground KataGo engine first.", readingUnsupported: "The engine's search limits, rules or destination could not be verified.",
+    readingNoMoves: "There are no legal placements in the problem area.", readingHistory: "The complete move history could not be restored.", readingFailed: "Reading failed or timed out. You can read again.", readingRestoring: "The engine is being restored or could not be restored.",
+    readingOutside: "The last trial move was outside the problem area. Go back or switch to Local Study.", readingEmpty: "No usable suggestions in the problem area.", readingPass: "The engine suggested a pass.",
+    readingTarget: "First moves compared for the target. This is not a proof.", readingMultiple: "Multiple targets. Keeping the engine's order.", readingUncertain: "The target's outcome is unclear. Keeping the engine's order.", readingMissing: "Not enough ownership data. Keeping the engine's order.",
+    readingChoice: "{0} · Engine rank {1} · {2} visits", readingTargetChoice: "{0} · Target suggestion", readingPriorChoice: "{0} · Previous selection", readingListChoice: "AI Reading · {0}",
+    readingLine: "Preview ({0}): {1}", readingSeven: "Reached the 7-move preview limit.", readingShort: "The engine reported no further moves.", readingEndPass: "The next move is a pass.", readingIllegal: "The next move is illegal.", readingEndOutside: "The next move is outside the problem area.", readingTerminal: "The game ends here.",
+    readingBlockedPreview: "Finish picking a target or close the proof preview first.",
+    readingConsentTitle: "Send the position to a remote engine?", readingConsentBody: "Destination: {0}\n\nThis sends the board size, stones, side to play, rules, komi, required move history, problem area and search parameters. Both sides stay in the area for 7 moves. Target: 1,000 root visits.\n\nCharges may apply. The visit target does not cap charges. Stopping cannot recall sent data or guarantee that billing stops. This authorizes one reading only.", readingConsentSend: "Send and Read",
+  },
+  JaJp: {
+    readingTitle: "AI 読み", readingStop: "読みを停止", readingAgain: "読み直す", readingTry: "{0} を試す",
+    readingRange: "問題範囲：{0} ～ {1}", readingWhole: "範囲は盤全体です。一部だけに絞るには局部研究を使ってください。",
+    readingSource: "エンジン：{0}", readingRemote: "リモート：{0}", readingLimit: "双方とも最初の 7 手を問題範囲に限定。目標はルート 1,000 訪問。",
+    readingVisits: "ルート訪問数：{0}", readingIdle: "未実行", readingRunning: "局面を読んでいます", readingComplete: "読みが完了しました", readingStopped: "読みを停止しました",
+    readingBusy: "エンジンは使用中です。空き次第、読み直せます。", readingOffline: "前面の KataGo エンジンに接続してください。", readingUnsupported: "探索範囲、ルール、または送信先を確認できません。",
+    readingNoMoves: "問題範囲内に合法な着点がありません。", readingHistory: "この局面までの完全な手順を復元できません。", readingFailed: "読みが失敗したか、時間切れになりました。読み直せます。", readingRestoring: "エンジンを復旧中か、復旧できませんでした。",
+    readingOutside: "問題範囲外の手を試しました。局面を戻すか、局部研究に切り替えてください。", readingEmpty: "問題範囲内に表示できる候補がありません。", readingPass: "エンジンが挙げた候補にパスがあります。",
+    readingTarget: "対象に対する初手の比較です。死活の証明ではありません。", readingMultiple: "対象が複数あるため、エンジンの順位を維持します。", readingUncertain: "対象の結果が不明なため、エンジンの順位を維持します。", readingMissing: "地の予測データが足りないため、エンジンの順位を維持します。",
+    readingChoice: "{0} · エンジン順位 {1} · {2} 訪問", readingTargetChoice: "{0} · 対象に対する候補", readingPriorChoice: "{0} · 以前の選択", readingListChoice: "AI 読み · {0}",
+    readingLine: "プレビュー（{0} 手）：{1}", readingSeven: "プレビューの上限（7 手）に達しました。", readingShort: "エンジンからこれ以降の手は報告されていません。", readingEndPass: "次の手はパスです。", readingIllegal: "次の手は着手できません。", readingEndOutside: "次の手は問題範囲外です。", readingTerminal: "ここで終局です。",
+    readingBlockedPreview: "対象の選択を終えるか、証明プレビューを閉じてください。",
+    readingConsentTitle: "局面をリモートエンジンに送信しますか？", readingConsentBody: "送信先：{0}\n\n盤の大きさ、石、手番、ルール、コミ、必要な手順、問題範囲と探索条件を送信します。双方とも最初の 7 手を問題範囲に限定し、ルート 1,000 訪問を目標にします。\n\n料金が発生する場合があります。訪問目標は料金の上限ではありません。停止してもデータは取り消せず、課金が止まる保証もありません。この読みだけを許可します。", readingConsentSend: "送信して読む",
+  },
+  KoKr: {
+    readingTitle: "AI 수읽기", readingStop: "수읽기 중지", readingAgain: "다시 읽기", readingTry: "{0} 시험 착수",
+    readingRange: "문제 영역: {0}~{1}", readingWhole: "바둑판 전체가 영역입니다. 일부만 보려면 국소 연구를 사용하세요.",
+    readingSource: "엔진: {0}", readingRemote: "원격: {0}", readingLimit: "양쪽 모두 처음 7수는 문제 영역 안에서 읽습니다. 목표: 루트 방문 1,000회.",
+    readingVisits: "루트 방문: {0}회", readingIdle: "아직 읽지 않음", readingRunning: "수읽기 중", readingComplete: "수읽기 완료", readingStopped: "수읽기 중지됨",
+    readingBusy: "엔진이 사용 중입니다. 작업이 끝난 뒤 다시 읽을 수 있습니다.", readingOffline: "먼저 전면 KataGo 엔진에 연결하세요.", readingUnsupported: "엔진의 탐색 제한, 규칙 또는 전송 대상을 확인할 수 없습니다.",
+    readingNoMoves: "문제 영역에 둘 수 있는 곳이 없습니다.", readingHistory: "이 국면까지의 전체 수순을 복원할 수 없습니다.", readingFailed: "수읽기에 실패했거나 시간이 초과되었습니다. 다시 읽을 수 있습니다.", readingRestoring: "엔진을 복원하는 중이거나 복원에 실패했습니다.",
+    readingOutside: "문제 영역 밖에 시험 착수했습니다. 이전 국면으로 돌아가거나 국소 연구로 전환하세요.", readingEmpty: "문제 영역 안에 표시할 추천 수가 없습니다.", readingPass: "엔진의 추천 수에 패스가 있습니다.",
+    readingTarget: "대상을 기준으로 첫 수를 비교했습니다. 사활이 증명된 것은 아닙니다.", readingMultiple: "대상이 여러 개라서 엔진 순위를 유지합니다.", readingUncertain: "대상의 결과가 불확실하여 엔진 순위를 유지합니다.", readingMissing: "영역 예측 데이터가 부족하여 엔진 순위를 유지합니다.",
+    readingChoice: "{0} · 엔진 순위 {1} · 방문 {2}회", readingTargetChoice: "{0} · 대상 기준 추천", readingPriorChoice: "{0} · 이전 선택", readingListChoice: "AI 수읽기 · {0}",
+    readingLine: "미리 보기({0}수): {1}", readingSeven: "미리 보기 한도인 7수에 도달했습니다.", readingShort: "엔진이 이후의 수를 보고하지 않았습니다.", readingEndPass: "다음 수는 패스입니다.", readingIllegal: "다음 수는 둘 수 없습니다.", readingEndOutside: "다음 수는 문제 영역 밖입니다.", readingTerminal: "여기서 대국이 끝납니다.",
+    readingBlockedPreview: "대상 선택을 마치거나 증명 미리 보기를 닫으세요.",
+    readingConsentTitle: "이 국면을 원격 엔진으로 보낼까요?", readingConsentBody: "전송 대상: {0}\n\n바둑판 크기, 돌, 둘 차례, 규칙, 덤, 필요한 수순, 문제 영역, 탐색 설정을 보냅니다. 양쪽 모두 처음 7수는 문제 영역으로 제한하고 루트 방문 1,000회를 목표로 합니다.\n\n요금이 부과될 수 있습니다. 방문 목표는 요금 상한이 아닙니다. 중지해도 전송한 데이터를 회수하거나 과금을 멈춘다고 보장할 수 없습니다. 이번 수읽기만 허용합니다.", readingConsentSend: "보내고 읽기",
+  },
+  ThTh: {
+    readingTitle: "อ่านหมากด้วย AI", readingStop: "หยุดอ่านหมาก", readingAgain: "อ่านหมากอีกครั้ง", readingTry: "ลองลง {0}",
+    readingRange: "เขตโจทย์: {0} ถึง {1}", readingWhole: "เขตโจทย์ครอบคลุมทั้งกระดาน หากต้องการดูเฉพาะส่วน ให้ใช้การศึกษาเฉพาะพื้นที่",
+    readingSource: "เอนจิน: {0}", readingRemote: "ปลายทางระยะไกล: {0}", readingLimit: "ทั้งสองฝ่ายอ่าน 7 ตาแรกในเขตโจทย์ เป้าหมายคือเยี่ยมโหนดราก 1,000 ครั้ง",
+    readingVisits: "เยี่ยมโหนดราก {0} ครั้ง", readingIdle: "ยังไม่ได้อ่านหมาก", readingRunning: "กำลังอ่านหมาก", readingComplete: "อ่านหมากเสร็จแล้ว", readingStopped: "หยุดอ่านหมากแล้ว",
+    readingBusy: "เอนจินกำลังทำงาน ลองอ่านอีกครั้งเมื่อว่าง", readingOffline: "เชื่อมต่อเอนจิน KataGo ที่ใช้งานอยู่ก่อน", readingUnsupported: "ยืนยันขอบเขตการค้นหา กติกา หรือปลายทางของเอนจินไม่ได้",
+    readingNoMoves: "ไม่มีจุดที่ลงได้ตามกติกาในเขตโจทย์", readingHistory: "กู้คืนลำดับการเดินทั้งหมดของตำแหน่งนี้ไม่ได้", readingFailed: "อ่านหมากไม่สำเร็จหรือหมดเวลา ลองอ่านอีกครั้งได้", readingRestoring: "กำลังกู้คืนเอนจิน หรือกู้คืนไม่สำเร็จ",
+    readingOutside: "ลองลงหมากนอกเขตโจทย์แล้ว ให้ย้อนกลับหรือเปลี่ยนเป็นการศึกษาเฉพาะพื้นที่", readingEmpty: "ไม่มีตาแนะนำที่ใช้ได้ในเขตโจทย์", readingPass: "เอนจินแนะนำให้ผ่านตา",
+    readingTarget: "เปรียบเทียบตาแรกโดยดูที่กลุ่มเป้าหมาย ไม่ใช่การพิสูจน์เป็นตาย", readingMultiple: "มีหลายกลุ่มเป้าหมาย จึงคงลำดับของเอนจินไว้", readingUncertain: "ผลของกลุ่มเป้าหมายยังไม่ชัดเจน จึงคงลำดับของเอนจินไว้", readingMissing: "ข้อมูลคาดการณ์พื้นที่ไม่พอ จึงคงลำดับของเอนจินไว้",
+    readingChoice: "{0} · อันดับเอนจิน {1} · เยี่ยม {2} ครั้ง", readingTargetChoice: "{0} · แนะนำตามกลุ่มเป้าหมาย", readingPriorChoice: "{0} · ที่เลือกไว้ก่อนหน้า", readingListChoice: "อ่านหมากด้วย AI · {0}",
+    readingLine: "ตัวอย่าง ({0} ตา): {1}", readingSeven: "ถึงขีดจำกัดตัวอย่าง 7 ตาแล้ว", readingShort: "เอนจินไม่ได้รายงานตาถัดไป", readingEndPass: "ตาถัดไปคือผ่านตา", readingIllegal: "ตาถัดไปลงไม่ได้ตามกติกา", readingEndOutside: "ตาถัดไปอยู่นอกเขตโจทย์", readingTerminal: "เกมจบที่ตำแหน่งนี้",
+    readingBlockedPreview: "เลือกกลุ่มเป้าหมายให้เสร็จหรือปิดตัวอย่างการพิสูจน์ก่อน",
+    readingConsentTitle: "ส่งตำแหน่งหมากไปยังเอนจินระยะไกลหรือไม่", readingConsentBody: "ปลายทาง: {0}\n\nระบบจะส่งขนาดกระดาน หมาก ฝ่ายที่มีตาเดิน กติกา โคมิ ลำดับการเดินที่จำเป็น เขตโจทย์ และค่าการค้นหา ทั้งสองฝ่ายจำกัด 7 ตาแรกในเขตโจทย์ โดยตั้งเป้าเยี่ยมโหนดราก 1,000 ครั้ง\n\nอาจมีค่าใช้จ่าย จำนวนครั้งเป้าหมายไม่ใช่เพดานค่าใช้จ่าย การหยุดไม่สามารถเรียกข้อมูลคืนหรือรับประกันว่าจะหยุดคิดเงิน อนุญาตเฉพาะการอ่านครั้งนี้", readingConsentSend: "ส่งและอ่านหมาก",
+  },
+});

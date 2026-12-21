@@ -132,6 +132,46 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ts-reading {
+  display: grid;
+  justify-items: start;
+  flex: 1 1 100%;
+  min-width: 0;
+  gap: 4px;
+  padding-block: 6px;
+  border-block: 1px solid var(--ds-line);
+  overflow-wrap: anywhere;
+  font-size: var(--ds-size-s);
+  font-variant-numeric: tabular-nums;
+}
+.ts-reading-context {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.ts-reading-status { font-weight: 600; }
+.ts-panel button.ts-reading-primary:not(.disabled) {
+  color: var(--ds-accent-text);
+  font-weight: 600;
+}
+.ts-reading-choices, .ts-reading-preview {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 4px;
+}
+.ts-reading-choices { gap: 0; }
+.ts-panel .ts-reading-choices button.tb-pill {
+  min-height: 26px;
+  height: auto;
+  text-align: start;
+  border-radius: 0;
+  border-top: 1px solid var(--ds-line);
+}
+.ts-reading-preview .tb-cap { justify-self: start; }
+
 .ts-target {
   flex: 1 1 100%;
   min-width: 0;

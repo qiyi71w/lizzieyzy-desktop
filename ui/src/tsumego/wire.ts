@@ -1,3 +1,9 @@
+const READING_CONTROL = '[data-key^="tsumego.reading."]';
+
+export function readingToolKey(key: string): boolean {
+  return key.startsWith("tsumego.reading.");
+}
+
 export function currentToolInput(input: ToolInput, token: string, version: number, enabled: boolean) {
   return enabled && !!token && input.kind === "action" && input.token === token && input.version === version;
 }
@@ -16,6 +22,30 @@ export function guardProofPress(panel: HTMLElement, version: () => number | unde
       event.stopImmediatePropagation();
     }
     pressed = undefined;
+  }, true);
+}
+
+/** A live report can reorder the rows, or turn Stop into Read Again, during a press. */
+export function guardReadingPress(panel: HTMLElement, enabled: () => boolean) {
+  let pressed: string | undefined;
+  let readingPress = false;
+  const action = (event: Event) => event.target instanceof Element
+    ? event.target.closest<HTMLElement>(READING_CONTROL) : null;
+  panel.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    const button = action(event);
+    readingPress = !!button;
+    pressed = enabled() ? button?.dataset.action : undefined;
+  }, true);
+  panel.addEventListener("click", event => {
+    const button = action(event);
+    if (!event.detail || (!button && !readingPress)) return;
+    if (!pressed || pressed !== button?.dataset.action || !enabled()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    pressed = undefined;
+    readingPress = false;
   }, true);
 }
 

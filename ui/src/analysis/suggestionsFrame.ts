@@ -10,6 +10,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { appMenuKey } from "../appMenuKey";
 import { holdable } from "../contract/client";
 import { applyTypeSizes, onThemeChange, token } from "../design/theme";
+import { guardReadingPress } from "../tsumego/wire";
 import { GRAPH_FONT } from "../workbench/paint";
 
 /** The primary engine's window and 双引擎模式's secondary engine window (src-tauri). */
@@ -52,6 +53,7 @@ export interface FramePayload {
   actualRow: number;
   /** The separate proof recommendation row, -1 without one. */
   proofRow: number;
+  readingRows?: ({ key: string; action: string; selected: boolean } | null)[];
   /** The 实战 note (AnalysisFrame.actual), which 序号's content width allows for. */
   actualNote: string;
   list: boolean;
@@ -75,6 +77,7 @@ export type FrameAction =
   | { type: "hover"; row: number }
   | { type: "leave" }
   | { type: "click"; row: number; right: boolean }
+  | { type: "reading"; row: number; action: string }
   | { type: "wheel"; down: boolean }
   | { type: "sort"; column: number }
   | { type: "key"; code: string }
@@ -293,6 +296,35 @@ export function bootFrame(): void {
   document.body.append(top, bottom);
 
   let data: FramePayload | null = null;
+  let focusedKey: string | undefined;
+  const focusChoice = (index: number) => {
+    focusedKey = data?.readingRows?.[index]?.key;
+    for (const row of body.rows) row.classList.toggle("reading-focus", row.sectionRowIndex === index);
+    body.rows[index]?.scrollIntoView({ block: "nearest" });
+  };
+  body.addEventListener("focus", () => {
+    const rows = data?.readingRows ?? [];
+    const selected = rows.findIndex((row) => row?.action && row.selected);
+    focusChoice(selected >= 0 ? selected : rows.findIndex((row) => row?.action));
+  });
+  body.addEventListener("keydown", (ev) => {
+    if (appMenuKey(ev) || !["ArrowUp", "ArrowDown", "Home", "End", "Enter", "Space"].includes(ev.code)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const rows = data?.readingRows ?? [];
+    const choices = rows.flatMap((row, i) => row?.action ? [i] : []);
+    if (!choices.length) return;
+    const at = choices.findIndex((i) => rows[i]?.key === focusedKey);
+    if (ev.code === "Enter" || ev.code === "Space") {
+      const row = choices[at];
+      const choice = rows[row];
+      if (choice?.action && !ev.repeat) send({ type: "reading", row, action: choice.action });
+      return;
+    }
+    const last = choices.length - 1;
+    const next = ev.code === "Home" ? 0 : ev.code === "End" ? last : at + (ev.code === "ArrowUp" ? -1 : 1);
+    focusChoice(choices[Math.max(0, Math.min(last, next))]);
+  });
   let layout = -1;
   let preferred: number[] = [];
   let widths: number[] = [];
@@ -370,9 +402,12 @@ export function bootFrame(): void {
     if (ev.target === top) send({ type: "hover", row: -1 });
   });
   top.addEventListener("mouseleave", () => send({ type: "leave" }));
+  guardReadingPress(top, () => true);
   top.addEventListener("click", (ev) => {
     const row = rowAt(ev);
-    if (row >= 0) send({ type: "click", row, right: false });
+    const reading = data?.readingRows?.[row];
+    if (reading?.action) send({ type: "reading", row, action: reading.action });
+    else if (row >= 0 && !reading) send({ type: "click", row, right: false });
   });
   top.addEventListener("auxclick", (ev) => {
     const row = rowAt(ev);
@@ -502,16 +537,30 @@ export function bootFrame(): void {
     });
     while (body.rows.length > data.rows.length) body.deleteRow(body.rows.length - 1);
     const { actualRow, proofRow, headers } = data;
+    if (data.readingRows?.some((row) => row?.action)) body.tabIndex = 0;
+    else body.removeAttribute("tabindex");
     data.rows.forEach((cells, k) => {
       const row = body.rows[k] ?? body.insertRow();
       const actual = k === actualRow;
       const proof = k === proofRow;
       row.classList.toggle("actual", actual);
       row.classList.toggle("proof", proof);
+      const reading = data?.readingRows?.[k];
+      row.classList.toggle("reading", !!reading);
+      row.classList.toggle("reading-focus", !!reading && reading.key === focusedKey);
+      if (reading) {
+        row.dataset.key = reading.key;
+        row.dataset.action = reading.action;
+        row.setAttribute("aria-selected", String(reading.selected));
+      } else {
+        delete row.dataset.key;
+        delete row.dataset.action;
+        row.removeAttribute("aria-selected");
+      }
       while (row.cells.length > cells.length) row.deleteCell(row.cells.length - 1);
       cells.forEach((c, column) => {
         const cell = row.cells[column] ?? row.insertCell();
-        if (column === 0) cell.colSpan = proof ? headers.length : 1;
+        if (column === 0) cell.colSpan = proof || reading ? headers.length : 1;
         // As the main window's list: the actual move's cells in parts (actualParts) with their
         // Java text as a tooltip, the others as they are.
         if (cell.dataset.text !== c.text) {
