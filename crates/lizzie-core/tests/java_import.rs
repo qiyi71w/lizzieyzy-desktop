@@ -1276,7 +1276,7 @@ fn java_keys_without_a_setting_say_why() {
     let java = tmp.path().join("java");
     std::fs::create_dir_all(&java).unwrap();
     let config = json!({
-        "ui": { "first-time-load": false, "use-factor": true, "always-gtp": "sometimes", "use-java-looks": true },
+        "ui": { "first-time-load": false, "use-factor": true, "always-gtp": "sometimes", "use-java-looks": true, "save-kata-estimate-status": true },
         "leelaz": { "engine-settings-list": [], "engine-command": "old-katago gtp" },
     });
     std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
@@ -1290,6 +1290,7 @@ fn java_keys_without_a_setting_say_why() {
     assert_eq!(reason("ui.use-factor"), (ImportStatus::NotMigrated, Some(ImportReason::Obsolete)));
     // Java still uses the Swing look; this product leaves it out by decision.
     assert_eq!(reason("ui.use-java-looks"), (ImportStatus::NotMigrated, Some(ImportReason::NotCarriedOver)));
+    assert_eq!(reason("ui.save-kata-estimate-status"), (ImportStatus::NotMigrated, Some(ImportReason::NotCarriedOver)));
     assert_eq!(reason("ui.first-time-load"), (ImportStatus::NotMigrated, Some(ImportReason::JavaState)));
     assert_eq!(reason("persist:first-time-factor"), (ImportStatus::NotMigrated, Some(ImportReason::JavaState)));
     assert_eq!(
@@ -1866,7 +1867,6 @@ fn remaining_java_display_keys_import_individually_and_persist() {
         ("ui", "initial-max-score-lead", json!(30.5), "initialMaxScoreLead", json!(30.5)),
         ("ui", "use-moves-ownership", json!(false), "useMovesOwnership", json!(false)),
         ("ui", "shortcut-kata-estimate", json!(true), "kataEstimateShortcut", json!(true)),
-        ("ui", "save-kata-estimate-status", json!(true), "kataEstimateSaveStatus", json!(true)),
         ("ui", "show-katago-estimate-big-below", json!(true), "kataEstimateStyle", json!("BigBelow")),
         ("ui", "use-territory-in-score", json!(true), "territoryScoring", json!(true)),
         ("ui", "match-ai-moves", json!(5), "matchAiMoves", json!(5)),

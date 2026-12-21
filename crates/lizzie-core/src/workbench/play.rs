@@ -312,7 +312,6 @@ impl Workbench {
                 op: HawkeyeCommand::GotoRow { .. } | HawkeyeCommand::GotoMove { .. } | HawkeyeCommand::GotoMoveNumber { .. },
             } => Some(CommandResult::Unchanged),
             Command::SwitchEngine { .. }
-            | Command::RetryEngine { .. }
             | Command::CloudActivate { .. }
             | Command::CloudLocal
             | Command::CloudCancel
@@ -456,7 +455,7 @@ impl Workbench {
         // switchEngine when the choice is not the engine in front.
         let in_front = self.engines.foreground().and_then(|f| self.engines.profile_of(f)).map(|p| p.id.as_str());
         if let Some(index) = index.filter(|_| in_front != engine.as_deref()) {
-            self.switch_engine_with(index, false)?;
+            self.switch_engine(index)?;
         }
         let Some(fg) = self.engines.foreground() else {
             return Ok(refused("NewAnaGameDialog.noEngineHint"));
@@ -640,8 +639,6 @@ impl Workbench {
         self.paused = true;
         // `stopAiPlayingAndPolicy` before a game: no pure-network display is left running.
         self.engines.stop_raw_net();
-        // A game does not take up an engine entry's 切换到此引擎时显示Kata形势.
-        self.estimate.auto_open = None;
         if kind == GameKind::Analysis {
             // The engine's side of 自动落子 (`chkAutoPlayBlack/White`).
             self.play.autoplay = true;

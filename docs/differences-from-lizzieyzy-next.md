@@ -94,6 +94,11 @@ Additions that are not part of the newer release's changes:
   `RU` that still names the same rules keeps its text, and rules without a name are written as
   KataGo's rules JSON. See [record rules](records.md#record-rules) and
   [ADR 0008](adr/0008-record-rules-written-to-sgf-ru.md).
+- **Kata Position** (Kata形势) starts as the user last chose it, also with the bottom-bar button
+  or `.`. Java remembers only turning it off in the menu unless **Remember display status**
+  (记忆评估显示状态) is on, and never what the button or `.` did (Java
+  `LizzieFrame.toggleShowKataEstimate`); this client has no such switch, and an import takes
+  Java's saved state without it. See [Kata Position](analysis.md#analysis-information).
 - A lost Zhizi session is reconnected at most three times in a row, 1, 2 and 4 seconds after
   each loss, and a session lost again after that is reported as a start that failed, with the
   engine seat left empty. Java rebuilds the session at once every time it is lost, without a

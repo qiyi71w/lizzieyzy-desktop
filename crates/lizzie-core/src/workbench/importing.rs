@@ -469,7 +469,6 @@ impl Workbench {
         // The imported engine list, start-up choice and Kata形势 take over, as after a start
         // (none starts while the first-use guide is in progress: its end starts them).
         self.estimate = super::information::EstimateSession::starting(self.config.display.kata_estimate);
-        self.apply_estimate();
         // 超级鹰眼 and Kata形势 imported as shown stay off on a record whose 棋类 cannot use them.
         self.end_unavailable_features();
         self.shutdown_engines(EngineScope::All);

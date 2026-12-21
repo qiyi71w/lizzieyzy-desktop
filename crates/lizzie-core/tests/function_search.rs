@@ -36,7 +36,8 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     assert_eq!(function_search::categories().len(), 6);
     let browse = function_search::search("", Language::EnUs);
     // Java's 360 functions less the three approved exceptions the product does not offer, 五子棋无提子规则
-    // (a record's 棋类 here) and the 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
+    // (a record's 棋类 here), 记忆评估显示状态 (Kata形势 is always remembered here) and the
+    // 详细工具栏's eleven, with Java's two interface-style switches replaced by the three 外观模式
     // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
     // the newer Java's three 自定义内容 items, this product's eight 自定义内容 items for controls Java
     // gave no switch, the later upstream's 棋盘坐标 row, the newer Java commit's OGS棋谱, this
@@ -44,14 +45,14 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, 对局与操作's 开局库,
     // 设置's 达到分析限制时提示, the restored 同步 > 棋盘同步工具(简易版), 分析 > 局部研究, and 分析's
     // 打开图片 and 粘贴图片识图.
-    assert_eq!(browse.len(), 383);
+    assert_eq!(browse.len(), 382);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     for id in ["game.local-study", "menu.openTsumegoImage", "menu.pasteTsumegoImage"] {
         assert!(ids.contains(&id), "{id}");
     }
     assert!(browse.iter().all(|m| function_search::categories().contains(&m.category.as_str())));
-    for id in ["share.private-history", "share.public-history", "menu.frameLooks"] {
+    for id in ["share.private-history", "share.public-history", "menu.frameLooks", "menu.kataEstimateSaveState"] {
         assert!(!ids.contains(&id), "{id}");
         assert!(function_search::search(id, Language::EnUs).iter().all(|m| m.id != id), "{id}");
     }

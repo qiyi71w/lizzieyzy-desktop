@@ -38,10 +38,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   and **Config** (配置) rows, **Game type** (棋类), **Command** (命令行) with **Generate** (自动生成) and **Strength
   settings** (棋力设置), **Initial commands** (初始命令), the thread setting), **Board** (棋盘) (**Board
   size** (棋盘大小) on one line, **New-game komi** (新局贴目)), **Loading** (加载) (**Preload**, **Default
-  engine**, **Startup default**, **Show Kata Position when switching to this engine** (切换到此引擎时显示Kata形势)) and
-  **Remote**. **Game type** chooses the entry's engine category (**Go**, **Gomoku**, **Caro**) and
-  says under it where the current one came from (reported by the engine at start-up, chosen by
-  hand, or not identified yet); saving a changed category moves the entry into that group.
+  engine**, **Startup default**) and **Remote**. **Game type** chooses the entry's engine category
+  (**Go**, **Gomoku**, **Caro**) and says under it where the current one came from (reported by the
+  engine at start-up, chosen by hand, or not identified yet); saving a changed category moves the
+  entry into that group.
   **Default engine** marks the entry as the default of its category: each category has one
   default, the marked entry or else the first entry of that category.
   **New-game komi** is the komi a new empty game on this engine starts
@@ -50,22 +50,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   **Fixed** (固定值) keeps the entry's own komi whatever rules are chosen, starting from the value
   shown. New entries follow the rules. Settings saved by earlier versions and engines imported from
   LizzieYzy Next (Java) keep one number per entry: 7.5, the old default, becomes **Follow rules**, any
-  other number a fixed komi. **Show Kata Position when switching to this engine** (off for every
-  entry unless turned on; a duplicate keeps the original's choice) turns **Kata Position**
-  (Kata形势) on (see [Kata Position](analysis.md)), as `.` does, each time the entry becomes the
-  foreground engine: loaded at startup or chosen in the engine menu (also a preloaded one), and
-  also when **Remote Compute** or engine setup switches to an existing entry that has it on (the
-  entries they create start with it off). It acts once the engine is ready and has identified
-  itself as KataGo; for any other engine it does nothing, which is why the switch is offered on
-  every entry. It only turns Kata Position on, never off, and does not change what **Remember
-  display status** (记忆评估显示状态) keeps. It does not act when the same entry starts again after
-  it ran or failed (**Restart current engine** (重启当前引擎), resuming analysis that loads the
-  entry that failed, **Trust new key and retry** (信任新密钥并重试), automatic recovery, or the
-  restart after its command was changed), for the engine a game or an engine match starts with,
-  or for the secondary engine of the dual-engine layout. A Kata Position choice made while the
-  engine is still loading takes
-  precedence: the switch then does nothing for that start. **Duplicate** puts an
-  identical entry right below the selected one,
+  other number a fixed komi. **Duplicate** puts an identical entry right below the selected one,
   named **`<name>` copy** (`<name>` 副本), in the interface language, with the name ready to edit; it
   does not take the default mark. **Duplicate** or **Delete** on an entry from **New from downloaded
   files** that is not saved yet first asks to save it: saving it copies or deletes that
@@ -135,7 +120,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   could not use), in the interface's language where the program words it and with credentials
   masked. Its close box hides it; the next failure, also an immediate one with the same reason,
   shows it again. As in Java, an engine that ended and was not started again is still the current
-  engine: **Restart current engine** starts it again. During an engine game the
+  engine: **Restart current engine** (重启当前引擎) starts it again. During an engine game the
   list's changes are refused with a
   message; the list keeps the saved engines and the page keeps the selection and any draft.
 - Choosing an engine: with **Load at startup** on **Manual**, each start that finds engines and
@@ -406,7 +391,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     shown and edited as before. An entry not identified yet still shows the choice and gets the
     side, as a Go engine does (see below). The hidden controls were checked with a scripted
     KataGomo stand-in for Gomoku and Caro, with a real KataGo as the Go control.
-  - Analysis requests never ask for ownership (**Kata Position** asks a Go engine for
+  - Analysis requests never ask for ownership (**Kata Position** (Kata形势) asks a Go engine for
     it) nor for `rootInfo` or a focus, which KataGomo refuses; any ownership it reports is
     ignored. Its `scoreLead` / `scoreMean` values are not a score: the score of its candidates
     and of the position stays empty. Win rates are the engine's own.
@@ -459,7 +444,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `ssh-known-hosts.json` in the system configuration folder, with the saved passwords (the
   portable program uses the installed program's file, see
   [Data folders](settings-and-data.md#data-folders)); a different key is refused before anything is
-  sent, and the failure dialog shows both SHA-256 fingerprints with **Trust new key and retry**,
+  sent, and the failure dialog shows both SHA-256 fingerprints with **Trust new key and retry** (信任新密钥并重试),
   which trusts only the key shown there and starts the engine again in the seat
   it failed in (in **Double engine mode** a
   secondary engine stays the secondary one). When `ssh-known-hosts.json` exists but cannot be read

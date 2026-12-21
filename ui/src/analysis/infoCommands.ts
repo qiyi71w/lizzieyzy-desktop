@@ -32,7 +32,7 @@ function style(s: EstimateStyle): CommandEntry {
   return { run: () => setDisplay({ kataEstimateStyle: s }), checked: () => display()?.kataEstimateStyle === s };
 }
 
-function flag(key: "kataEstimateSaveStatus" | "useMovesOwnership" | "kataEstimateShortcut"): CommandEntry {
+function flag(key: "useMovesOwnership" | "kataEstimateShortcut"): CommandEntry {
   return { run: () => setDisplay({ [key]: !display()?.[key] } as Partial<DisplaySettings>), checked: () => display()?.[key] ?? false };
 }
 
@@ -42,7 +42,6 @@ Object.assign(COMMANDS, {
   "kataEstimate.Main": mode("Main"),
   "kataEstimate.Sub": mode("Sub"),
   "kataEstimate.Both": mode("Both"),
-  "menu.kataEstimateSaveState": flag("kataEstimateSaveStatus"),
   "menu.kataEstimateByTransparentSmall": style("Small"),
   "kataEstimate.Transparent": style("Transparent"),
   "kataEstimate.TransparentNotOnLive": style("TransparentNotOnLive"),
