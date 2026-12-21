@@ -152,7 +152,7 @@ field restricts the command to that record; omitting it skips the document-ident
 `{"query": "view"}` returns the
 current view without consuming anything the UI receives, and `{"query": "ui"}` returns what the
 window shows (title, focus, open dialogs, status lines, tree scroll, last stone sound, what each
-stone sound plays and the positions of visible controls). The `ui` report never carries what is typed or selected in a
+stone sound and byoyomi sound plays and the positions of visible controls). The `ui` report never carries what is typed or selected in a
 password field or a field marked `data-secret` (**Remote Compute** (远程算力)'s **Verification
 code** (验证码) and **Custom Compute** (自建算力) link fields among them), also while **Show
 password** (显示密码) shows a password as text. In acceptance builds every `ui` report also

@@ -427,14 +427,16 @@ files the program creates (`config.json`, `persist.json`, `ssh-known-hosts.json`
 backup are readable and writable by their owner only, as Java's `config.txt` is: a saved custom
 link or command can carry a credential. A file that is already there keeps its permission bits
 when it is saved again (Java makes it owner-only on every save).
-Stone sound files chosen in **Config** (综合设置) are copied, when the settings are applied, into
-`sounds/` in the configuration folder under a name made from their content (the SHA-256 in hex
-plus `.wav` or `.mp3`), and `config.json` names the copies with the names of the chosen files.
-Files named that way are the program's copies: one no settings name any more is removed. Other
-files put in `sounds/` are copied like any chosen file and never removed. Choosing the original
-file again writes a missing or damaged copy anew, and every sound using that copy plays it again
-without a restart. The stone sound volume and files are this client's own: importing LizzieYzy Next (Java)
-settings and **Help** > **Clear all personal data** (清除所有个人数据) leave them as they are.
+Stone sound and byoyomi sound files chosen in **Config** (综合设置) are copied, when the settings
+are applied, into `sounds/` in the configuration folder under a name made from their content (the
+SHA-256 in hex plus `.wav` or `.mp3`), and `config.json` names the copies with the names of the
+chosen files. Files named that way are the program's copies: one no stone sound or byoyomi sound
+slot (across both byoyomi modes) names any more is removed. Other files put in `sounds/` are copied
+like any chosen file and never removed. Choosing the original file again writes a missing or damaged
+copy anew, and every sound using that copy plays it again without a restart. The stone sound volume
+and files, and the byoyomi sound switch, volume, mode and files, are this client's own: importing
+LizzieYzy Next (Java) settings and **Help** > **Clear all personal data** (清除所有个人数据) leave
+them as they are.
 **Board synchronization tool(Simplified)** (棋盘同步工具(简易版)) runs in `readboard_java/` of the
 local data folder: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when
 its window closes), and its help documents are copied there from the program's copy when they are

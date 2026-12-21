@@ -81,6 +81,7 @@ impl Workbench {
             | Command::ExportRecordTo { .. } | Command::ExportImage { .. } | Command::ExportImageTo { .. }
             | Command::CopyImage { .. } | Command::SetLanguage { .. } | Command::SetOnboarding { .. } | Command::SetPlaySound { .. }
             | Command::SetStoneSounds { .. }
+            | Command::SetByoyomiSounds { .. }
             | Command::SetDisplaySettings { .. } | Command::SetFrameFontSize { .. } | Command::SetBigWinrate { .. }
             | Command::RestoreBuiltInLayout { .. }
             | Command::ToggleIndependentBoard { .. } | Command::CloseIndependentBoard { .. }

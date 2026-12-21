@@ -11,6 +11,7 @@ import { button, footer, groupTitle, input, primaryButton, row, switchRow } from
 import { resourceCommand, resourceView } from "../setup/dialog";
 import { resourceText } from "../setup/setupText";
 import { buildDisplaySettings } from "../display/settingsPage";
+import { buildByoyomiSoundSettings } from "../sound/byoyomiSettingsCard";
 import { buildStoneSoundSettings } from "../sound/settingsCard";
 import { beginPanelDraft } from "../workbench/panelDraft";
 import { tagGameTypeSettings } from "../availability/settingTags";
@@ -230,7 +231,8 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
         const rows = child.classList.contains("ds-row") ? [child] : [...child.querySelectorAll(".ds-row")];
         let hit = false;
         for (const r of rows) {
-          const match = (r.textContent ?? "").toLowerCase().includes(query);
+          const visible = !(r instanceof HTMLElement && r.closest("[hidden]"));
+          const match = visible && (r.textContent ?? "").toLowerCase().includes(query);
           r.classList.toggle("filtered-out", !match);
           hit ||= match;
         }
@@ -328,8 +330,9 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   rightClick.value = edit.showRightMenu ? "menu" : "back";
   selectRow(interaction, "config.interaction.right-click", t("ConfigDialog2.modern.interaction.rightClick"), rightClick.title, rightClick);
   const displayRows = buildDisplaySettings(form, play, { analysis: analysisRows, play: playRows, interaction });
-  // 落子声 (this product's own card) after 鼠标交互与坐标格式.
+  // 落子声 and 读秒声 (this product's own cards) after 鼠标交互与坐标格式.
   const stoneSounds = buildStoneSoundSettings(play);
+  const byoyomiSounds = buildByoyomiSoundSettings(play);
   // 开局库 (仅五子棋) closes the page.
   const openingLibraries = buildOpeningLibrarySettings(play);
   // 高级与性能 (3238-3278): Java order 对局时后台计算, 快速切换, Lizzie 缓存, 空棋盘停止计算, 首次启动智能测速,
@@ -729,8 +732,9 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     if (jumpLast.checked !== now.load_sgf_last && !(await send({ type: "SetLoadSgfLast", enabled: jumpLast.checked }, jumpLast))) return false;
     if (readKomi.checked !== now.read_komi && !(await send({ type: "SetReadKomi", enabled: readKomi.checked }, readKomi))) return false;
     if (!(await displayRows.save(pageSave))) return false;
-    // A refused 落子声 file says why in its row.
+    // A refused 落子声 or 读秒声 file says why in its row.
     if (!(await stoneSounds.save(pageSave))) { showPage("play"); stoneSounds.showRefusal(); return false; }
+    if (!(await byoyomiSounds.save(pageSave))) { showPage("play"); byoyomiSounds.showRefusal(); return false; }
     for (const page of registered) if (!(await page.save(pageSave))) return false;
     if (!(await panels.save(pageSave))) return false;
     // Over the committed tracking settings: the 主题 page may have just saved its outline rows.
@@ -753,6 +757,7 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   const activeSpeedTest = resourceView()?.speedTest;
   if (activeSpeedTest?.running) void resourceCommand({ type: "CancelDownloadSpeedTest", run: activeSpeedTest.run });
   stoneSounds.closed();
+  byoyomiSounds.closed();
   openingLibraries.closed();
   for (const page of registered) page.closed?.();
   if (!handedOver) await release();

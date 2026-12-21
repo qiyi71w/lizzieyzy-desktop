@@ -1,10 +1,11 @@
-//! 落子声 files the user imports in place of the program's own: which files are accepted, and the
-//! copies the settings keep of them. This product's own setting; Java plays fixed files.
+//! 落子声 and 读秒声 files the user imports in place of the program's own: which files are
+//! accepted, and the copies the settings keep of them. This product's own setting; Java plays
+//! fixed files.
 
 use std::path::{Path, PathBuf};
 
 use crate::api::{ApiError, ErrorKind};
-use crate::settings::{self, CustomStoneSound, Storage, StoneSoundSettings};
+use crate::settings::{self, CustomStoneSound, Storage};
 
 /// Largest file accepted. A 3-second sound is far below it in either format.
 pub const MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -45,9 +46,12 @@ impl SoundFormat {
 pub const UNREADABLE: &str = "stoneSoundUnreadable";
 pub const TOO_LARGE: &str = "stoneSoundTooLarge";
 pub const UNSUPPORTED: &str = "stoneSoundUnsupported";
-/// A file chosen for a slot can no longer be read or is not accepted when the settings are
+/// A file chosen for a 落子声 slot can no longer be read or is not accepted when the settings are
 /// saved; the path follows on the next line.
 pub const SAVE_FAILED: &str = "product.stoneSoundSaveFailed";
+/// A file chosen for a 读秒声 slot can no longer be read or is not accepted when the settings are
+/// saved; the path follows on the next line.
+pub const BYOYOMI_SAVE_FAILED: &str = "product.byoyomiSoundSaveFailed";
 
 /// The bytes of the sound file at `path` and its format, or why it is not accepted. Only a regular
 /// file is read, and never past the size limit: a pipe or device could block or never end, and a
@@ -81,9 +85,9 @@ pub fn sounds_dir(storage: &Storage) -> PathBuf {
 /// Points each slot naming a copy kept in another folder's `sounds` at this program's copy of it
 /// ([`crate::storage::moved_copy`]): the copies move with the configuration root, but the
 /// settings name them by absolute path.
-pub(crate) fn follow_moved(storage: &Storage, sounds: &mut StoneSoundSettings) {
+pub(crate) fn follow_moved<'a>(storage: &Storage, slots: impl IntoIterator<Item = &'a mut Option<CustomStoneSound>>) {
     let root = sounds_dir(storage);
-    for slot in [&mut sounds.stone, &mut sounds.dead_stone, &mut sounds.dead_stone_more].into_iter().flatten() {
+    for slot in slots.into_iter().flatten() {
         if let Some(ours) = crate::storage::moved_copy(&root, &slot.path) {
             slot.path = ours;
         }
@@ -137,11 +141,14 @@ pub(crate) enum CaptureError {
 /// Points every slot that names a file other than a kept copy at a copy in the sounds folder,
 /// named by its content; a copy already there with other content is written again. A slot that
 /// names a kept copy stays as it is, present or not.
-pub(crate) fn capture(storage: &Storage, sounds: &mut StoneSoundSettings) -> Result<SoundCopies, CaptureError> {
+pub(crate) fn capture<'a>(
+    storage: &Storage,
+    slots: impl IntoIterator<Item = &'a mut Option<CustomStoneSound>>,
+) -> Result<SoundCopies, CaptureError> {
     use sha2::{Digest, Sha256};
     let root = sounds_dir(storage);
     let mut copies = SoundCopies { files: Vec::new(), created: (!root.exists()).then(|| root.clone()) };
-    for slot in [&mut sounds.stone, &mut sounds.dead_stone, &mut sounds.dead_stone_more].into_iter().flatten() {
+    for slot in slots.into_iter().flatten() {
         let source = PathBuf::from(&slot.path);
         if is_copy(&root, &source) {
             continue;
@@ -161,12 +168,12 @@ pub(crate) fn capture(storage: &Storage, sounds: &mut StoneSoundSettings) -> Res
     Ok(copies)
 }
 
-/// Removes the copies no slot of `sounds` names any more; the user's own files in the folder
-/// stay. Best effort: a copy left behind is only unused space.
-pub(crate) fn prune(storage: &Storage, sounds: &StoneSoundSettings) {
+/// Removes the copies no sound slot (落子声 or 读秒声) names any more; the user's own files in the
+/// folder stay. Best effort: a copy left behind is only unused space.
+pub(crate) fn prune<'a>(storage: &Storage, slots: impl IntoIterator<Item = &'a Option<CustomStoneSound>>) {
     let root = sounds_dir(storage);
     let Ok(entries) = std::fs::read_dir(&root) else { return };
-    let used: Vec<PathBuf> = [&sounds.stone, &sounds.dead_stone, &sounds.dead_stone_more]
+    let used: Vec<PathBuf> = slots
         .into_iter()
         .flatten()
         .map(|slot: &CustomStoneSound| PathBuf::from(&slot.path))

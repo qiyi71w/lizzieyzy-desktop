@@ -302,6 +302,11 @@ pub enum Command {
     SetStoneSounds {
         settings: crate::settings::StoneSoundSettings,
     },
+    /// 综合设置 > 对局与操作 > 读秒声: switch, volume, mode and the imported files. A file outside
+    /// the program's sounds folder is copied there and the settings name the copy.
+    SetByoyomiSounds {
+        settings: crate::settings::ByoyomiSoundSettings,
+    },
     /// Help > "清除所有个人数据" after confirmation.
     ClearPersonalData,
     /// View > "重置界面位置".
@@ -1546,6 +1551,8 @@ pub struct SettingsView {
     pub play_sound: bool,
     /// 落子声 volume and imported files.
     pub stone_sounds: crate::settings::StoneSoundSettings,
+    /// 读秒声 switch, volume, mode and imported files.
+    pub byoyomi_sounds: crate::settings::ByoyomiSoundSettings,
     /// Ask before "保存" overwrites the record's own file (Java `ui.show-replace-file-hint`).
     pub replace_file_hint: bool,
     /// 布局: every layout, its definition and the current one.

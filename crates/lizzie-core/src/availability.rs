@@ -358,6 +358,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::SetOnboardingReopen { .. }
         | C::SetPlaySound { .. }
         | C::SetStoneSounds { .. }
+        | C::SetByoyomiSounds { .. }
         | C::ClearPersonalData
         | C::ResetUiPosition
         | C::OpenLogFolder

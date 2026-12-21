@@ -265,7 +265,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Tools** (标记工具)). A setting that cannot
   be saved is reported in the interface language, with the system's reason on its own line, and
   left unchanged.
-- **Config** (综合设置) > **Play & Controls** (对局与操作) ends with **Stone sounds** (落子声), a group
+- **Config** (综合设置) > **Play & Controls** (对局与操作) includes **Stone sounds** (落子声), a group
   this client adds: **Play sound** (播放落子声) is the same setting as the **Settings** menu item;
   **Volume** (音量) applies to all three stone sounds (100% by default: the files as Java plays
   them); **Move** (普通落子), **Capture** (提子) and **Capture of 3 or more stones** (提三子及以上)
@@ -280,6 +280,22 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   that later cannot be played shows `<name>: can't be played, using the default sound`, and the
   program's own sound plays instead. Java has no such setting: it plays its three files at full
   volume.
+- Immediately below **Stone sounds**, **Byoyomi sounds** (读秒声) configures the countdown sounds
+  played during the last 10 seconds (`9` down to `0`) of byoyomi against an engine, independent of
+  **Stone sounds**: **Play byoyomi sounds** (播放读秒声) turns them on or off (on by default,
+  separate from **Play sound** in the **Settings** menu), **Volume** (0–100%, 100% by default) sets
+  their loudness, and **Replacement mode** (替换方式) switches between **Single sound for all 10
+  seconds** (统一读秒声) and **Per-second sounds** (逐秒自定义). Both modes keep their chosen files
+  when switching; only the active mode plays. In single-sound mode, one **Byoyomi sound** (读秒声) slot
+  replaces all 10 seconds, and **Preview** on the default state plays the last three descending
+  built-in tones (`2`, `1`, `0`). In per-second mode, **Import by second** (按秒替换) offers
+  **Choose files** (批量选择文件) — matching each file name's sole or trailing digit `0`–`9` to the
+  corresponding slot, skipping unmatched, invalid or conflicting names with a summary — and **Reset
+  all** (全部恢复默认), followed by ten rows from **9 s left** (剩余 9 秒) down to **0 s left**
+  (剩余 0 秒), each falling back directly to its built-in tone when unset or unplayable. Custom
+  files follow the same WAV/MP3, 4 MB and 3-second checks as **Stone sounds**; playback uses its own
+  single channel independent of stone sounds so each new second interrupts any previous countdown
+  sound still playing, and turning the switch off stops playback immediately.
 - **Help** > **Diagnostics and Logs** (诊断与日志) shows this client's logs, opens the log
   folder and exports a diagnostics zip. **Diagnostic recording** (诊断记录) and its four modules
   (**Engine**, **GTP Summary** (GTP 摘要), **ReadBoard/Yike** (读盘/弈客), **Network/Remote**

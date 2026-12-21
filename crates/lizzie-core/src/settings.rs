@@ -1529,6 +1529,8 @@ pub struct UiSettings {
     pub play_sound: bool,
     /// 落子声 volume and imported files (this product's own; not in Java).
     pub stone_sounds: StoneSoundSettings,
+    /// 读秒声 switch, volume, mode and imported files (this product's own; not in Java).
+    pub byoyomi_sounds: ByoyomiSoundSettings,
     /// 独立棋局控制面板 was shown when the application last closed and opens again at start (Java
     /// `ui.is-ctrl-opened`, off; not imported). A configuration value as in Java, so 重置界面位置
     /// forgets the panel's bounds but not this.
@@ -1541,13 +1543,14 @@ impl Default for UiSettings {
             language: Language::default(),
             play_sound: true,
             stone_sounds: StoneSoundSettings::default(),
+            byoyomi_sounds: ByoyomiSoundSettings::default(),
             control_panel_open: false,
         }
     }
 }
 
-/// A 落子声 file the user imported in place of the program's own: the copy the settings keep
-/// (or, in an unsaved draft, the chosen file) and the name of the file the user chose.
+/// A 落子声 or 读秒声 file the user imported in place of the program's own: the copy the settings
+/// keep (or, in an unsaved draft, the chosen file) and the name of the file the user chose.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomStoneSound {
@@ -1569,9 +1572,82 @@ pub struct StoneSoundSettings {
     pub dead_stone_more: Option<CustomStoneSound>,
 }
 
+impl StoneSoundSettings {
+    pub(crate) fn slots(&self) -> [&Option<CustomStoneSound>; 3] {
+        [&self.stone, &self.dead_stone, &self.dead_stone_more]
+    }
+
+    pub(crate) fn slots_mut(&mut self) -> [&mut Option<CustomStoneSound>; 3] {
+        [&mut self.stone, &mut self.dead_stone, &mut self.dead_stone_more]
+    }
+}
+
 impl Default for StoneSoundSettings {
     fn default() -> Self {
         StoneSoundSettings { volume: 100, stone: None, dead_stone: None, dead_stone_more: None }
+    }
+}
+
+/// How 读秒声 picks what plays during the last ten seconds (`9` down to `0`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum ByoyomiSoundMode {
+    /// One custom file for all ten seconds, or the program's built-in 10-step tones when unset.
+    #[default]
+    Unified,
+    /// Ten independent slots (`seconds[0]`..=`seconds[9]`), each falling back to its built-in tone.
+    PerSecond,
+}
+
+fn deserialize_byoyomi_seconds<'de, D>(deserializer: D) -> Result<[Option<CustomStoneSound>; 10], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let items: Vec<Option<CustomStoneSound>> = Option::<Vec<Option<CustomStoneSound>>>::deserialize(deserializer)?
+        .unwrap_or_default();
+    let mut seconds: [Option<CustomStoneSound>; 10] = Default::default();
+    for (slot, item) in seconds.iter_mut().zip(items) {
+        *slot = item;
+    }
+    Ok(seconds)
+}
+
+/// 读秒声: switch, volume, replacement mode and imported files for both modes (kept when switching
+/// modes; only the active mode plays).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ByoyomiSoundSettings {
+    /// Whether 读秒声 plays (default on, matching Java).
+    pub enabled: bool,
+    /// Percent, 0–100; default 100 (the files as they are, as Java plays them).
+    pub volume: u8,
+    pub mode: ByoyomiSoundMode,
+    /// The custom file used for all ten seconds in [`ByoyomiSoundMode::Unified`].
+    pub unified: Option<CustomStoneSound>,
+    /// Per-second custom files indexed by remaining seconds (`0`..=`9`) in
+    /// [`ByoyomiSoundMode::PerSecond`].
+    #[serde(deserialize_with = "deserialize_byoyomi_seconds")]
+    pub seconds: [Option<CustomStoneSound>; 10],
+}
+
+impl ByoyomiSoundSettings {
+    pub(crate) fn slots(&self) -> Vec<&Option<CustomStoneSound>> {
+        std::iter::once(&self.unified).chain(self.seconds.iter()).collect()
+    }
+
+    pub(crate) fn slots_mut(&mut self) -> Vec<&mut Option<CustomStoneSound>> {
+        std::iter::once(&mut self.unified).chain(self.seconds.iter_mut()).collect()
+    }
+}
+
+impl Default for ByoyomiSoundSettings {
+    fn default() -> Self {
+        ByoyomiSoundSettings {
+            enabled: true,
+            volume: 100,
+            mode: ByoyomiSoundMode::Unified,
+            unified: None,
+            seconds: Default::default(),
+        }
     }
 }
 

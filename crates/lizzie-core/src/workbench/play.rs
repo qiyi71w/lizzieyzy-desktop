@@ -1445,7 +1445,11 @@ impl Workbench {
         let Some(c) = s.clock.as_mut() else { return false };
         match c.tick() {
             ClockTick::Running => {}
-            ClockTick::Voice(n) => self.play.voices.push(n),
+            ClockTick::Voice(n) => {
+                if self.config.ui.byoyomi_sounds.enabled {
+                    self.play.voices.push(n);
+                }
+            }
             ClockTick::Expired => {
                 let key = if s.human == Stone::Black { "Byoyomi.timeOutBlack" } else { "Byoyomi.timeOutWhite" };
                 let result = format!("{}+T", color_sgf(s.human.opposite()));
@@ -1557,6 +1561,10 @@ impl Workbench {
             self.game_stop();
         }
         self.sync_engine();
+    }
+
+    pub(super) fn clear_byoyomi_voices(&mut self) {
+        self.play.voices.clear();
     }
 
     pub(super) fn take_play_outcome(&mut self) -> (Option<GameOutcomeView>, Vec<GameNotice>, Vec<u8>) {
