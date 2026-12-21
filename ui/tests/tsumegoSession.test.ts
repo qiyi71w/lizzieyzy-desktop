@@ -329,7 +329,7 @@ const PRODUCT_KEYS = [
   "tsumegoTargetPickReplace", "tsumegoTargetPickAdd", "tsumegoTargetChanged", "tsumegoTargetOutside", "tsumegoTargetCaptured",
   "tsumegoOriginalTrial", "tsumegoProofStart", "tsumegoProofStop", "tsumegoProofTry", "tsumegoProofRestart",
   "tsumegoProofDeepen", "tsumegoProofContinue", "tsumegoProofLimit", "tsumegoProofNextLimit",
-  "tsumegoProofConditions", "tsumegoProofProgress", "tsumegoProofRunning", "tsumegoProofAlive", "tsumegoProofDead",
+  "tsumegoProofConditions", "tsumegoProofProgress", "tsumegoProofUnverified", "tsumegoProofRunning", "tsumegoProofAlive", "tsumegoProofDead",
   "tsumegoProofSeki", "tsumegoProofSnapback", "tsumegoProofThreatFirst", "tsumegoProofAdvanced",
   "tsumegoProofThreatBlack", "tsumegoProofThreatWhite", "tsumegoProofThreatHint", "tsumegoProofThreatRange", "tsumegoProofThreatCounts",
   "tsumegoProofNodes", "tsumegoProofDepth", "tsumegoProofBoundary", "tsumegoProofHistory", "tsumegoProofRules",
@@ -386,6 +386,7 @@ test("proof readouts show actual node counts, each offered budget, and threat qu
     assert.equal(productIn(language, "tsumegoProofLimitValue", 10_000), "10,000", language);
     assert.equal(productIn(language, "tsumegoProofLimitValue", 100_000), "100,000", language);
     assert.equal(productIn(language, "tsumegoProofLimitValue", 1_000_000), "1,000,000", language);
+    assert.match(productIn(language, "tsumegoProofConditions", 32), /32/, language);
     assert.match(productIn(language, "tsumegoProofLimit", 10_000), /10,000/, language);
     assert.match(productIn(language, "tsumegoProofDeepen", 100_000), /100,000/, language);
     assert.match(productIn(language, "tsumegoProofContinue", 1_000_000), /1,000,000/, language);

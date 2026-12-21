@@ -145,6 +145,21 @@ impl Board {
         Ok((board, target))
     }
 
+    pub(super) fn fix_first(&mut self, target: &mut Target, point: Point) -> Result<(), Status> {
+        if !self.area.contains(point) || self.path.len() > 4096 {
+            return Err(Status::History);
+        }
+        let next = self.after(&[], point).ok_or(Status::History)?;
+        let kind = NodeKind::Move { color: self.turn, point };
+        target.node = Arc::make_mut(&mut target.record).push_child(target.node, kind);
+        self.path.push(next);
+        self.turn = self.turn.opposite();
+        if !self.area.points().any(|p| self.legal(p)) {
+            return Err(Status::NoMoves);
+        }
+        Ok(())
+    }
+
     fn position(&self) -> &Position {
         self.path.last().unwrap()
     }

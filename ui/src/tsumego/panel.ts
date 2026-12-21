@@ -39,6 +39,8 @@ const PROOF_STATUS: Record<TsumegoProofStatus, string> = {
 };
 
 const PROOF_LIMITS = [10_000, 100_000, 1_000_000] as const;
+const DEFAULT_PROOF_LIMIT = 1_000_000;
+const PROOF_DEPTH: Record<number, number> = { 10_000: 16, 100_000: 24, 1_000_000: 32 };
 type ProofLimit = typeof PROOF_LIMITS[number];
 
 const ui = {
@@ -321,7 +323,6 @@ function targetBlock() {
   conditions.className = "ts-komi";
   conditions.id = "tsumegoProofConditions";
   conditions.dataset.name = "tsumego.proof.conditions";
-  conditions.textContent = product("tsumegoProofConditions");
   const threatCounts = document.createElement("span");
   threatCounts.className = "ts-proof-counts";
   threatCounts.id = "tsumegoProofThreatCounts";
@@ -344,7 +345,7 @@ function targetBlock() {
   toggleAdvanced.append(icon("chevron-down"));
 
   let limitOverride: ProofLimit | null = null;
-  let nextLimit: number = PROOF_LIMITS[0];
+  let nextLimit: number = DEFAULT_PROOF_LIMIT;
   function currentProof(button: HTMLButtonElement): TsumegoTargetView | null {
     const target = current(button);
     const latest = state.view?.tsumego?.target;
@@ -505,8 +506,8 @@ function targetBlock() {
   proofActions.className = "ts-proof-actions";
   proofActions.append(capsule("tsumego.proof.controls", "", proofAction), capsule("tsumego.proof.settingsToggle", "", toggleAdvanced));
   proofActions.append(reviewControls);
-  proofEl.append(proofReadout, threatFirst, snapback, proofActions, preview, threatCounts, conditions, limitOptions, threatHint, threatSettings);
-  el.append(proofEl);
+  proofEl.append(proofReadout, threatFirst, snapback, threatCounts, conditions, proofActions, preview, limitOptions, threatHint, threatSettings);
+  el.prepend(proofEl);
 
   const reference = document.createElement("div");
   reference.className = "ts-proof-actions";
@@ -612,11 +613,12 @@ function targetBlock() {
       proofEl.hidden = !selected;
       if (!selected) return;
       const exhausted = proof?.status === "Nodes" || proof?.status === "Depth";
-      const lastLimit = proof?.limit ?? PROOF_LIMITS[0];
+      const lastLimit = proof?.limit ?? DEFAULT_PROOF_LIMIT;
       const suggestedLimit = exhausted ? PROOF_LIMITS.find((limit) => limit > lastLimit) ?? lastLimit : lastLimit;
       nextLimit = limitOverride ?? suggestedLimit;
-      setText(proofStatus, proof ? product(PROOF_STATUS[proof.status]) : "");
+      setText(proofStatus, product(proof ? PROOF_STATUS[proof.status] : "tsumegoProofUnverified"));
       setText(progress, proof ? product("tsumegoProofProgress", proof.used, proof.limit) : product("tsumegoProofLimit", nextLimit));
+      setText(conditions, product("tsumegoProofConditions", PROOF_DEPTH[proof?.limit ?? nextLimit]));
       threatFirst.hidden = !proof?.threat_first;
       setText(threatFirst, proof?.threat_first ? product("tsumegoProofThreatFirst") : "");
       snapback.hidden = !proof?.snapback;
@@ -741,7 +743,7 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   const phase = capsule("tsumego.phase", "", editPhase, analyzePhase);
   const target = targetBlock();
   const reading = readingBlock(segment, repaint);
-  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, trial, badge, komi, studyKomi, reading.el, target.el, notes);
+  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, trial, badge, komi, studyKomi, reading.head, reading.el, target.el, notes);
 
   // ---- 参数: the 死活围墙 options, then the problem tools of 编题态
   const toPlay = choices("tsumego.toPlay", t("TsumeGoFrame.lblToPlay"), [
@@ -966,11 +968,11 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     target.show(s);
     reading.show(s);
     const proof = s.target?.proof?.status;
-    const following = proof === "Alive" || proof === "Dead" || proof === "Seki" ? notes : target.el;
-    if (reading.el.nextElementSibling !== following) {
+    const following = proof === "Alive" || proof === "Dead" || proof === "Seki" ? reading.el : notes;
+    if (target.el.nextElementSibling !== following) {
       const active = document.activeElement;
-      main.insertBefore(reading.el, following);
-      if (active instanceof HTMLElement && reading.el.contains(active)) active.focus({ preventScroll: true });
+      main.insertBefore(target.el, following);
+      if (active instanceof HTMLElement && target.el.contains(active)) active.focus({ preventScroll: true });
     }
     exportSegment.hidden = !!study;
     const open = optionsOpen();
@@ -1104,11 +1106,16 @@ export function tsumegoPanelReport() {
     studyKomi: host.querySelector<HTMLElement>(".ts-study-komi:not([hidden])")?.textContent ?? null,
     reference: host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) [data-name="tsumego.reference"]:not([hidden])')?.innerText ?? null,
     reading: reading ? {
-      status: reading.querySelector('[data-name="tsumego.reading.status"]')?.textContent ?? "",
-      source: reading.querySelector('[data-name="tsumego.reading.source"]:not([hidden])')?.textContent ?? "",
-      range: reading.querySelector('[data-name="tsumego.reading.range"]')?.textContent ?? "",
-      visits: reading.querySelector('[data-name="tsumego.reading.visits"]:not([hidden])')?.textContent ?? "",
+      status: host.querySelector('[data-name="tsumego.reading.status"]')?.textContent ?? "",
+      source: host.querySelector('[data-name="tsumego.reading.source"]:not([hidden])')?.textContent ?? "",
+      range: host.querySelector('[data-name="tsumego.reading.range"]')?.textContent ?? "",
+      visits: host.querySelector('[data-name="tsumego.reading.visits"]:not([hidden])')?.textContent ?? "",
+      start: host.querySelector('[data-name="tsumego.reading.start"]:not([hidden])')?.textContent ?? null,
+      budget: host.querySelector('[data-name="tsumego.reading.budget"]:not([hidden])')?.textContent ?? null,
       candidates: [...reading.querySelectorAll<HTMLElement>('[data-name="tsumego.reading.candidates"] button')].map((button) => ({
+        key: button.dataset.key, text: button.textContent, selected: button.getAttribute("aria-pressed") === "true",
+      })),
+      replies: [...reading.querySelectorAll<HTMLElement>('[data-name="tsumego.reading.replyChoices"] button')].map((button) => ({
         key: button.dataset.key, text: button.textContent, selected: button.getAttribute("aria-pressed") === "true",
       })),
       preview: reading.querySelector('[data-name="tsumego.reading.preview"]:not([hidden]) [data-name="tsumego.reading.sequence"]')?.textContent ?? null,

@@ -19,6 +19,9 @@ pub(in crate::workbench) struct Reading {
 }
 
 struct Round {
+    // At most one fixed move. The parent is detached from its lease and never has a parent.
+    parent: Option<Box<Round>>,
+    budget: u32,
     deadline: Option<Instant>,
     key: String,
     lease: Option<u64>,
@@ -27,6 +30,50 @@ struct Round {
     target: Target,
     line: Option<InfoLine>,
     selected: Option<ReadingMove>,
+}
+
+impl Round {
+    fn root(&self) -> &Self {
+        self.parent.as_deref().unwrap_or(self)
+    }
+
+    fn selection(&self, candidates: &[ReadingMove]) -> Option<ReadingMove> {
+        self.selected.as_ref().map(|m| {
+            candidates.iter().find(|c| c.point == m.point).unwrap_or(m).clone()
+        })
+    }
+
+    fn project(&self, target: Option<&crate::api::TsumegoTargetView>, view: &mut ReadingView) {
+        view.status = self.status;
+        view.budget = self.budget;
+        view.after_first = self.parent.is_some();
+        if let Some(line) = &self.line {
+            view.visits = count(line.root_visits.unwrap_or_default());
+            self.board.project(line, target.filter(|_| !view.after_first), view);
+        }
+        if let Some(parent) = &self.parent {
+            view.replies = std::mem::take(&mut view.candidates);
+            view.reply = self.selection(&view.replies);
+            for m in view.replies.iter_mut().chain(&mut view.reply) {
+                if m.pv.len() >= 6 {
+                    m.pv.truncate(6);
+                    m.end = crate::api::ReadingEnd::Seven;
+                }
+            }
+            let pass = view.pass;
+            if let Some(line) = &parent.line {
+                parent.board.project(line, target, view);
+            }
+            view.pass = pass;
+        }
+        view.selected = self.root().selection(&view.candidates);
+        if let (Some(first), Some(reply)) = (&mut view.selected, &view.reply) {
+            first.pv.clear();
+            first.pv.push(first.point);
+            first.pv.extend_from_slice(&reply.pv);
+            first.end = reply.end;
+        }
+    }
 }
 
 fn count(n: u64) -> u32 {
@@ -115,7 +162,7 @@ impl Workbench {
             self.doc.record.node(self.cursor).stamp,
             self.rules_revision,
             (&s.frame, self.rules_overridden(), self.play_rules().allow_suicide),
-            id,
+            (id, self.engines.import_epoch()),
             s.origin.komi.to_bits()
         ))
     }
@@ -172,21 +219,17 @@ impl Workbench {
             ranking: Ranking::Ordinary,
             candidates: vec![],
             selected: None,
+            budget: 1000,
+            after_first: false,
+            replies: vec![],
+            reply: None,
         };
         if let Some(round) = self.reading.current.as_ref().filter(|r| r.key == key) {
-            v.status = round.status;
-            if let Some(line) = &round.line {
-                v.visits = count(line.root_visits.unwrap_or_default());
-                let target = self.target_view(s);
-                round
-                    .board
-                    .project(line, target.as_ref().filter(|_| self.cursor == ROOT), &mut v);
-                if !target.is_some_and(|t| t.proof.is_some_and(|p| p.branch.is_some())) {
-                    v.selected = round
-                        .selected
-                        .as_ref()
-                        .map(|m| v.candidates.iter().find(|c| c.point == m.point).unwrap_or(m).clone());
-                }
+            let target = self.target_view(s);
+            round.project(target.as_ref().filter(|_| self.cursor == ROOT), &mut v);
+            if target.is_some_and(|t| t.picking.is_some() || t.proof.is_some_and(|p| p.branch.is_some())) {
+                v.selected = None;
+                v.reply = None;
             }
         } else {
             if let Some((_, status)) = self.reading.refusal.as_ref().filter(|(k, _)| k == &key) {
@@ -223,15 +266,20 @@ impl Workbench {
             .filter(|v| v.version == version)
     }
 
-    pub(super) fn read_position(&mut self, version: &str, confirmed: bool) -> Result<CommandResult, ApiError> {
-        self.start_round(version, confirmed, None)
-    }
-
-    fn start_round(&mut self, version: &str, confirmed: bool, deadline: Option<Instant>) -> Result<CommandResult, ApiError> {
+    pub(super) fn start_round(
+        &mut self,
+        version: &str,
+        confirmed: bool,
+        deadline: Option<Instant>,
+        after_first: bool,
+        budget: u32,
+    ) -> Result<CommandResult, ApiError> {
         let Some(view) = self.current_reading(version) else {
             return Ok(CommandResult::Unchanged);
         };
         if (view.remote && !confirmed)
+            || (after_first && budget == 1000 && view.after_first && view.budget == budget && view.status == Status::Complete)
+            || (after_first && view.selected.is_none())
             || !matches!(
                 view.status,
                 Status::Idle | Status::Stopped | Status::Complete | Status::Failed | Status::Empty
@@ -255,7 +303,12 @@ impl Workbench {
         }
         // Consume this operation's confirmation even when the position cannot be replayed.
         self.reading.generation += 1;
-        let (board, mut target) = match Board::prepare(self, s, area, ko) {
+        let (board, mut target) = match Board::prepare(self, s, area, ko).and_then(|(mut board, mut target)| {
+            if after_first {
+                board.fix_first(&mut target, view.selected.as_ref().unwrap().point)?;
+            }
+            Ok((board, target))
+        }) {
             Ok(prepared) => prepared,
             Err(status) => {
                 self.reading.refusal = Some((key, status));
@@ -276,7 +329,19 @@ impl Workbench {
         target.doc = self.next_doc;
         self.next_doc += 1;
         self.reading.refusal = None;
+        // A combined preview belongs to the reply query, not the first move's own line.
+        let selected = if after_first {
+            view.reply
+        } else {
+            self.reading.current.as_ref().and_then(|r| r.root().selection(&view.candidates))
+        };
+        let parent = after_first.then(|| {
+            let mut previous = self.reading.current.take().unwrap();
+            previous.parent.take().unwrap_or_else(|| Box::new(previous))
+        });
         self.reading.current = Some(Round {
+            parent,
+            budget,
             deadline,
             key,
             lease: Some(lease),
@@ -284,12 +349,13 @@ impl Workbench {
             board,
             target,
             line: None,
-            selected: None,
+            selected,
         });
         Ok(CommandResult::Done)
     }
 
     fn finish_reading(&mut self, status: Status) {
+        self.reading.generation += 1;
         if let Some(r) = &mut self.reading.current {
             r.status = status;
             if let Some(lease) = r.lease.take() {
@@ -311,6 +377,18 @@ impl Workbench {
         Ok(CommandResult::Done)
     }
 
+    pub(super) fn choose_reply(&mut self, version: &str, point: Point) -> Result<CommandResult, ApiError> {
+        let Some(view) = self.current_reading(version).filter(|v| v.selected.is_some()) else {
+            return Ok(CommandResult::Unchanged);
+        };
+        let Some(m) = view.replies.into_iter().chain(view.reply).find(|m| m.point == point) else {
+            return Ok(CommandResult::Unchanged);
+        };
+        self.reading.current.as_mut().unwrap().selected = Some(m);
+        self.reading.generation += 1;
+        Ok(CommandResult::Done)
+    }
+
     pub(super) fn choose_reading(
         &mut self,
         version: &str,
@@ -320,19 +398,39 @@ impl Workbench {
         let Some(v) = self.current_reading(version) else {
             return Ok(CommandResult::Unchanged);
         };
+        let same_first = v.selected.as_ref().is_some_and(|s| s.point == point);
         let Some(m) = v.candidates.into_iter().chain(v.selected).find(|m| m.point == point) else {
             return Ok(CommandResult::Unchanged);
         };
         let target = self.target_view(self.tsumego_session.as_ref().unwrap()).unwrap();
         if target.picking.is_some()
             || target.proof.as_ref().is_some_and(|p| p.branch.is_some())
-            || !self.reading.current.as_ref().is_some_and(|r| r.board.legal(point))
+            || !self.reading.current.as_ref().is_some_and(|r| r.root().board.legal(point))
         {
             return Ok(CommandResult::Unchanged);
         }
-        if play {
-            self.finish_reading(Status::Stopped);
-            return self.try_tsumego_move(&target, point);
+        if v.after_first && !play && same_first {
+            return Ok(CommandResult::Unchanged);
+        }
+        if play || v.after_first {
+            if self.reading.current.as_ref().is_some_and(|r| r.lease.is_some()) {
+                self.finish_reading(Status::Stopped);
+            }
+            let mut round = self.reading.current.take().unwrap();
+            if play {
+                let result = self.try_tsumego_move(&target, point)?;
+                if matches!(result, CommandResult::Done)
+                    && round.parent.take().is_some_and(|p| p.selected.is_some_and(|s| s.point == point))
+                    && round.line.is_some()
+                {
+                    if let Some(key) = self.tsumego_session.as_ref().and_then(|s| self.reading_key(s)) {
+                        round.key = key;
+                        self.reading.current = Some(round);
+                    }
+                }
+                return Ok(result);
+            }
+            self.reading.current = round.parent.map(|p| *p);
         }
         self.reading.current.as_mut().unwrap().selected = Some(m);
         self.reading.generation += 1;
@@ -384,7 +482,7 @@ impl Workbench {
                     })
                     || !self
                         .engines
-                        .lease_reading(lease, &round.target, &points, rules.as_deref())
+                        .lease_reading_at(lease, &round.target, &points, rules.as_deref(), round.budget)
                 {
                     self.finish_reading(Status::Failed);
                 }

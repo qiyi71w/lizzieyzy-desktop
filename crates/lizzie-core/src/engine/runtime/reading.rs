@@ -7,9 +7,13 @@ use super::{color_letter, gtp, play_command, Engines, Instance, InstanceId, Leas
 use crate::engine::rules::KataRules;
 use crate::record::{GameRules, GameType, NodeKind, PlayRules, Point, Position, Stone};
 
-pub(in crate::engine) const VISITS: u64 = 1_000;
+const DEFAULT_VISITS: u32 = 1_000;
 pub(in crate::engine) const DEPTH: u8 = 7;
 pub(in crate::engine) const CLOUD_COMMAND: &str = "lizzie-reading-analyze";
+
+pub(in crate::engine) fn valid_visits(visits: u32) -> bool {
+    matches!(visits, DEFAULT_VISITS | 5_000 | 20_000 | 50_000 | 100_000)
+}
 
 pub(super) fn reserved(command: &str) -> bool {
     command.split_whitespace().any(|word| word.eq_ignore_ascii_case(CLOUD_COMMAND) || word.eq_ignore_ascii_case(CLOUD_PROBE))
@@ -97,6 +101,7 @@ impl Perspective {
 pub(super) struct Reading {
     pub rules: KataRules,
     pub perspective: Perspective,
+    pub progress_visits: u64,
     pub restore_history: bool,
     pub stream_ended: bool,
     pub stop_acked: bool,
@@ -121,9 +126,16 @@ impl Engines {
         })
     }
 
-    /// Run one bounded local reading search, once after `LeaseReady`. Return false without
-    /// writing any position if the history, rules, or geometry cannot be represented exactly.
+    /// Run one bounded reading search at the default 1,000 root visits.
     pub fn lease_reading(&mut self, lease: u64, target: &Target, points: &[Point], rules: Option<&str>) -> bool {
+        self.lease_reading_at(lease, target, points, rules, DEFAULT_VISITS)
+    }
+
+    /// Run one reading search after `LeaseReady` at 1,000, 5,000, 20,000, 50,000, or
+    /// 100,000 root visits. Return false without sending a position for an unsupported budget
+    /// or if the history, rules, or geometry cannot be represented exactly.
+    pub fn lease_reading_at(&mut self, lease: u64, target: &Target, points: &[Point], rules: Option<&str>, visits: u32) -> bool {
+        if !valid_visits(visits) { return false; }
         if self.expire_reading(std::time::Instant::now()) { return false; }
         let Some(l) = self.lease.as_ref().filter(|l| l.reading.is_none() && l.overview.is_none()) else { return false };
         let id = l.instance;
@@ -142,7 +154,7 @@ impl Engines {
         if target.rules.as_ref().is_some_and(|rules| *rules != requested) {
             return false;
         }
-        let Some((mut setup, prepared)) = prepare(inst, target, points, &requested) else { return false };
+        let Some((mut setup, prepared)) = prepare(inst, target, points, &requested, visits) else { return false };
         let rules_changed = requested != captured;
         if rules_changed {
             setup.push_front("kata-get-rules".into());
@@ -159,7 +171,7 @@ impl Engines {
         let l = self.lease.as_mut().unwrap();
         l.reading_permit.get_or_insert_with(ReadingPermit::new);
         l.reading = Some(Reading {
-            rules: requested, perspective, restore_history: false, stream_ended: false, stop_acked: false,
+            rules: requested, perspective, progress_visits: 0, restore_history: false, stream_ended: false, stop_acked: false,
         });
         l.step = LeaseStep::Setup;
         let ov = l.overview.get_or_insert_with(Default::default);
@@ -172,7 +184,7 @@ impl Engines {
     }
 }
 
-fn prepare(inst: &Instance, target: &Target, points: &[Point], rules: &KataRules) -> Option<(VecDeque<String>, Prepared)> {
+fn prepare(inst: &Instance, target: &Target, points: &[Point], rules: &KataRules, visits: u32) -> Option<(VecDeque<String>, Prepared)> {
     let rec = &target.record;
     let size = rec.size;
     if rec.game_type() != GameType::Go || size.width == 0 || size.height == 0
@@ -257,14 +269,14 @@ fn prepare(inst: &Instance, target: &Target, points: &[Point], rules: &KataRules
         .collect::<Vec<_>>().join(",");
     let player = color_letter(to_play);
     let command = if inst.has(CLOUD_COMMAND) {
-        format!("{CLOUD_COMMAND} {player} {region}")
+        format!("{CLOUD_COMMAND} {player} {region} {visits}")
     } else {
         format!("kata-analyze {player} 10 maxmoves {} rootInfo true movesOwnership true allow B {region} {DEPTH} allow W {region} {DEPTH}", area.len() + 1)
     };
     Some((setup, Prepared {
         command,
         request: Request { key: target.key(), to_play, size, started: std::time::Instant::now() },
-        target_visits: VISITS,
+        target_visits: u64::from(visits),
     }))
 }
 

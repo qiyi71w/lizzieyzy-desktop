@@ -1091,7 +1091,7 @@ mod reading_queue_tests {
         at_barrier.recv_timeout(Duration::from_secs(3)).unwrap();
         let permit = ReadingPermit::new();
         io.send_reading("3 set_position W A2", &permit).unwrap();
-        io.send_reading("4 lizzie-reading-analyze B A1,B1", &permit).unwrap();
+        io.send_reading("4 lizzie-reading-analyze B A1,B1 100000", &permit).unwrap();
         permit.revoke();
         io.send("5 stop").unwrap();
         io.send("6 kata-analyze B 50").unwrap();

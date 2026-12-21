@@ -1516,7 +1516,7 @@ fn custom_reading_reaches_the_receiver_with_an_exact_range_budget_and_stop_recei
             "rules": {"ko":"SIMPLE", "scoring":"TERRITORY", "tax":"SEKI", "suicide":false,
                 "hasButton":false, "whiteHandicapBonus":"0", "friendlyPassOk":false},
             "initialPlayer":"B", "initialStones":[["W","A2"]], "moves":[["B","B1"]],
-            "analyzeTurns":[1], "maxVisits":1000, "includeMovesOwnership":true, "reportDuringSearchEvery":0.1,
+            "analyzeTurns":[1], "maxVisits":20000, "includeMovesOwnership":true, "reportDuringSearchEvery":0.1,
             "avoidMoves":[
                 {"player":"B", "moves":["A1","C1","pass"], "untilDepth":7},
                 {"player":"W", "moves":["A1","C1","pass"], "untilDepth":7}
@@ -1524,8 +1524,8 @@ fn custom_reading_reaches_the_receiver_with_an_exact_range_budget_and_stop_recei
             "overrideSettings": {"reportAnalysisWinratesAs":"WHITE", "ignorePreRootHistory":false}
         }));
         write(&mut peer, json!({"id":search["id"], "turnNumber":1, "isDuringSearch":false,
-            "rootInfo":{"currentPlayer":"W", "visits":1000, "winrate":0.6},
-            "moveInfos":[{"move":"B2","visits":999,"pv":["B2","C2","Q20","A2"],"ownership":vec![0.5;6]},
+            "rootInfo":{"currentPlayer":"W", "visits":20000, "winrate":0.6},
+            "moveInfos":[{"move":"B2","visits":19999,"pv":["B2","C2","Q20","A2"],"ownership":vec![0.5;6]},
                 {"move":"C2","isSymmetryOf":"B2","visits":999,"ownership":vec![0.5;7]}]}));
         let stop: Value = serde_json::from_str(&text(&mut peer)).unwrap();
         assert_eq!(stop, json!({"id":"terminate-lz-ws-1", "action":"terminate", "terminateId":"lz-ws-1"}));
@@ -1545,26 +1545,29 @@ fn custom_reading_reaches_the_receiver_with_an_exact_range_budget_and_stop_recei
         "4 set_position W A2", "5 play B B1", "6 lizzie-reading-capability"] { engine.send(command); }
     assert_eq!(stdout_lines(engine.stdout("=6")).last().unwrap(), "=6");
     engine.stdout("");
-    engine.send("7 lizzie-reading-analyze W A2,B2,C2,B1");
+    engine.send("7 lizzie-reading-analyze W A2,B2,C2,B1 9999");
+    engine.stdout("?7 invalid restricted cloud reading position or budget");
+    engine.stdout("");
+    engine.send("8 lizzie-reading-analyze W A2,B2,C2,B1 20000");
     let lines = stdout_lines(engine.stdout(""));
     let events = frames(&lines);
     let line = events.iter().find_map(|event| match event {
-        Frame::Info { id: 7, line } => Some(line), _ => None,
+        Frame::Info { id: 8, line } => Some(line), _ => None,
     }).unwrap();
     let report = parse_info(line, Dialect::Kata, EngineCategory::Go, BoardSize { width: 3, height: 2 });
-    assert_eq!(report.root_visits, Some(1000));
+    assert_eq!(report.root_visits, Some(20_000));
     assert_eq!(report.candidates[0].pv, [Some(Point { x: 1, y: 0 }), Some(Point { x: 2, y: 0 })]);
     assert!(line.contains("pv B2 C2 A0"));
     assert_eq!(report.candidates[0].ownership.as_deref(), Some(&[0.5; 6][..]));
     assert!(report.candidates[1].is_symmetry && report.candidates[1].ownership.is_none());
-    assert!(events.iter().any(|frame| matches!(frame, Frame::Response { id: 7, ok: true, .. })));
-    engine.send("8 stop");
+    assert!(events.iter().any(|frame| matches!(frame, Frame::Response { id: 8, ok: true, .. })));
+    engine.send("9 stop");
     stop_received.recv_timeout(Duration::from_secs(2)).unwrap();
     assert!(matches!(engine.events.try_recv(), Err(mpsc::TryRecvError::Empty)), "unconfirmed remote stop");
     ack.send(()).unwrap();
-    engine.stdout("=8");
-    engine.send("9 kata-analyze W 10");
     engine.stdout("=9");
+    engine.send("10 kata-analyze W 10");
+    engine.stdout("=10");
     engine.stop(); peer.join().unwrap();
 }
 
@@ -1584,7 +1587,7 @@ fn custom_reading_fails_closed_before_sending_a_position_to_an_unsupported_recei
     engine.send("3 play B B1");
     engine.send("4 lizzie-reading-capability");
     engine.stdout("?4 restricted cloud reading is not supported");
-    engine.send("5 lizzie-reading-analyze W A2,B1");
+    engine.send("5 lizzie-reading-analyze W A2,B1 5000");
     engine.stdout("?5 restricted cloud reading is not supported");
     engine.stop(); peer.join().unwrap();
 }

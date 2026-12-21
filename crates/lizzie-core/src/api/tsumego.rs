@@ -126,6 +126,9 @@ pub enum TsumegoCommand {
     BrowseProof { version: String, task: String, path: Option<Vec<u16>> },
     TryBranch { version: String, task: String, path: Vec<u16> },
     ReadPosition { version: String, confirmed: bool },
+    ReadReplies { version: String, confirmed: bool },
+    DeepRead { version: String, confirmed: bool, visits: u32, #[serde(rename = "afterFirst")] after_first: bool },
+    SelectReply { version: String, point: Point },
     StopReading { version: String },
     SetImportReading { version: String, remote: bool, enabled: bool },
     SkipImportReading { version: String },
@@ -348,6 +351,10 @@ pub struct ReadingView {
     pub ranking: ReadingRanking,
     pub candidates: Vec<ReadingMove>,
     pub selected: Option<ReadingMove>,
+    pub budget: u32,
+    pub after_first: bool,
+    pub replies: Vec<ReadingMove>,
+    pub reply: Option<ReadingMove>,
 }
 
 /// Projection of an active 死活分析 session (`None` outside 死活分析).

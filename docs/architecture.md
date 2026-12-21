@@ -84,6 +84,10 @@ bound to the instance and position. A new position invalidates the request befor
 lease is returned. Failed restoration blocks reuse. Reports stay outside the analysis
 cache. The workbench owns the selection and derives previews, rankings and trial eligibility
 from the same report. Changing the target affects the ranking, not the search.
+The workbench retains at most one parent report and one child report. A reply search
+replays the selected move on a copy. Changing that move retires the child lease before
+returning to the parent. An explicit matching trial can promote the child report to the
+new node without a second request. Preview paths never become verification inputs.
 
 An explicit reference request uses the foreground KataGo. Candidate eligibility is a display
 projection: each variation belongs to its first move. The engine's cached statistics keep

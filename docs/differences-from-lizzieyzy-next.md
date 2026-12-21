@@ -144,7 +144,8 @@ Additions that are not part of the newer release's changes:
   [Tsumego frame](play-and-training.md#tsumego-frame).
 - [**AI Reading**](play-and-training.md#tsumego-frame) (AI 读棋) suggests moves on the original
   problem or a trial without adding a wall. Selecting a move previews its line. Only an
-  explicit trial plays it.
+  explicit trial plays it. You can compare replies after a first move, deepen a single
+  position and verify the branch you actually played.
 - Local tsumego verification checks a selected group without an engine. A proved first move
   can start a trial on the original board even when a frame cannot be built.
   The verifier can compare virtual ko budgets and identify snapback and limited seki.

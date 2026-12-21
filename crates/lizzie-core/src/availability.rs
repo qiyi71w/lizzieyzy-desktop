@@ -297,6 +297,9 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | TsumegoCommand::StopProof { .. }
             | TsumegoCommand::TryProof { .. }
             | TsumegoCommand::ReadPosition { .. }
+            | TsumegoCommand::ReadReplies { .. }
+            | TsumegoCommand::DeepRead { .. }
+            | TsumegoCommand::SelectReply { .. }
             | TsumegoCommand::StopReading { .. }
             | TsumegoCommand::SetImportReading { .. }
             | TsumegoCommand::SkipImportReading { .. }

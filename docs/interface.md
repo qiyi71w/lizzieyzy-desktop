@@ -123,6 +123,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   [Local study](play-and-training.md#local-study).
   The verification action below the target changes to a stop control during a search and
   offers a trial when there is a proved first move for the current player.
+  When a proof is available, its conditions and trial move come before AI suggestions.
+  Select a first move to compare replies. Previewing a reply keeps the board at the
+  current position. A trial plays one move. Review and AI previews are mutually exclusive.
   **Review proof** (回看证明) opens the verified replies and terminal reasons in that panel.
   Choose the next node limit under **Advanced** (高级). Both virtual ko budgets remain
   visible when it is collapsed. After reaching the node limit, deepen the search or

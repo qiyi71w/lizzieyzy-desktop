@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ImportReadingView, ReadingMove, ReadingView } from "../src/contract/generated.ts";
 import { product, setLanguage } from "../src/i18n/index.ts";
-import { readingAction, readingActionKey, readingBoardSignature, readingChoices, readingSteps } from "../src/tsumego/reading.ts";
+import { readingAction, readingActionKey, readingBoardSignature, readingChoices, readingReplyChoices, readingRequestKey, readingSelectionKey, readingSteps } from "../src/tsumego/reading.ts";
 import { importReadingSummary, readingChoiceText } from "../src/tsumego/readingText.ts";
 
 Object.assign(globalThis, { document: { documentElement: { lang: "" } } });
@@ -13,7 +13,7 @@ const engine: ReadingMove = { point: { x: 3, y: 3 }, rank: 0, visits: 200, pv: [
 const report: ReadingView = {
   version: "19", status: "Running", toPlay: "Black", remote: false, source: "KataGo", visits: 320,
   from: { x: 0, y: 1 }, to: { x: 5, y: 7 }, candidates: [target, engine], selected: former,
-  pass: false, ranking: "Target",
+  pass: false, ranking: "Target", budget: 1_000, afterFirst: false, replies: [], reply: null,
 };
 
 test("a new target recommendation preserves both original engine rank and the prior selection", () => {
@@ -54,17 +54,51 @@ test("a press can stop across progress reports but cannot turn into a new reques
   assert.notEqual(readingActionKey("19", "TryReading", target.point), readingActionKey("19", "TryReading", engine.point));
 });
 
+test("a reply selection and a prefixed search cannot migrate to another first move", () => {
+  const reading: ReadingView = { ...report, status: "Complete", afterFirst: true, replies: [engine], reply: target };
+  const changed = { ...reading, selected: engine };
+  const staleReply = readingSelectionKey(reading, "SelectReply", engine.point);
+  assert.notEqual(staleReply, readingSelectionKey(changed, "SelectReply", engine.point));
+  const replies = { op: "ReadReplies" } as const;
+  const deepen = { op: "DeepRead", visits: 5_000, afterFirst: true } as const;
+  assert.equal(readingRequestKey(reading, replies), "");
+  assert.notEqual(readingRequestKey({ ...reading, afterFirst: false }, replies),
+    readingRequestKey({ ...changed, afterFirst: false }, replies));
+  const start = readingRequestKey(reading, deepen);
+  assert.notEqual(start, readingRequestKey(reading, { ...deepen, visits: 20_000 }));
+  assert.notEqual(start, readingRequestKey(reading, { ...deepen, afterFirst: false }));
+  assert.equal(readingRequestKey({ ...reading, status: "Running" }, deepen), "");
+  assert.equal(readingRequestKey({ ...reading, selected: null }, replies), "");
+});
+
+test("reply reorder retains the selected coordinate and a changed reply repaints the same first move", () => {
+  const prefix: ReadingView = { ...report, afterFirst: true, replies: [engine], reply: target,
+    selected: { ...former, pv: [former.point, ...target.pv] } };
+  const choices = readingReplyChoices(prefix);
+  assert.deepEqual(choices.map(({ move, label, selected }) => [move.point, label, selected]), [
+    [engine.point, "A", false], [target.point, null, true],
+  ]);
+  const reordered = { ...prefix, replies: [target, engine] };
+  assert.equal(readingReplyChoices(reordered)[0].selected, true);
+  assert.equal(readingBoardSignature(prefix), readingBoardSignature(reordered));
+  const next = { ...reordered, reply: engine, selected: { ...former, pv: [former.point, ...engine.pv] } };
+  assert.notEqual(readingBoardSignature(prefix), readingBoardSignature(next));
+});
+
 test("remote consent identifies the destination, visit target and data sent in every interface language", () => {
   const destination = "KataGo · example.invalid";
   for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
     setLanguage(language);
-    const text = product("readingConsentBody", destination);
-    assert.ok(text.includes(destination), language);
-    assert.match(text, /1,000/, language);
+    const start = product("readingAfterFirst", "C6");
+    const text = product("readingConsentBody", destination, start, product("readingVisitTarget", 50_000));
+    assert.ok(text.includes(destination) && text.includes(start), language);
+    assert.match(text, /50,000/, language);
     assert.equal(text.split("\n\n").length, 3, language);
   }
   setLanguage("EnUs");
-  assert.match(product("readingConsentBody", destination), /board size, stones, side to play, rules, komi, required move history, problem area and search parameters/);
+  const consent = product("readingConsentBody", destination, product("readingCurrent"), product("readingVisitTarget", 1_000));
+  assert.match(consent, /board size, stones, side to play, rules, komi, required move history, problem area and search parameters/);
+  assert.match(consent, /Charges may apply.*does not cap charges/);
 });
 
 test("the import summary distinguishes remote, local and unverified destinations without inferring authorization", () => {

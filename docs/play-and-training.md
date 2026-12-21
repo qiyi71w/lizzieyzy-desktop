@@ -750,7 +750,7 @@ available again.
     the survival proof after capture. Only the first placement in a preview can be tried
     on the current board, and only for the player to move. A pass or a virtual exchange
     has no trial point. The coordinate on an exchange identifies the lifted ko ban.
-  - The panel counts nodes for the current run. The default limit is 10,000. Choose
+  - The panel counts nodes for the current run. The default is 1,000,000 nodes at depth 32. Choose
     10,000, 100,000 or 1,000,000 in **Advanced**. At the node limit, deepen the search
     or continue at the highest setting. If the depth limit is reached, choose a higher
     setting if available, try a move or change targets. After you stop, verification
@@ -809,9 +809,22 @@ available again.
     limit. Confirm the destination and possible cost before each manual remote request. Stopping
     cannot recall a position or guarantee that billing has stopped.
   - Select a candidate to preview its own line. **Try** (试下) plays just its first move
-    in a temporary variation. To explore another position, request a new reading. Selecting
-    a single chain at the problem root can reorder the same results without a new search.
+    in a temporary variation. To compare replies, select a first move and choose
+    **Read Replies** (看应手) for one
+    reading after that move (1,000 visits). Switch among the replies without sending the
+    position again. The preview includes the first move and up to six more moves.
+    Try the first move, then try a reply or play another legal move on the board.
+    Playing does not request another reading. Outside the original rectangle, step back
+    or switch to local study. Selecting a single chain at the problem root can reorder
+    the same results without a new search.
     If the engine cannot reproduce the history, use local verification where available.
+  - In **Deep Analysis** (深入分析), choose the current position or the position after the selected
+    first move. Choose 5,000 (default), 20,000, 50,000 or 100,000 visits. New moves may
+    appear. The engine can pass the target before it stops. Manual searches have no
+    import deadline. Stop reading and local verification independently.
+  - Verification applies to the actual position, not the preview. After you try a first
+    move it considers all legal replies. Once you play a reply, the result covers only
+    that branch. Step back to compare another reply.
   - Select a target and choose **Ask KataGo** (参考 KataGo) to use the running foreground
     KataGo. The panel shows the source and up to three local suggestions. Choose a coordinate
     to try that suggestion, even if the local proof recommends another move. A proven first
@@ -831,10 +844,10 @@ available again.
     **Keep on main board** makes the session's record a new unsaved record: the framed position
     with its trial variations in **Analyze**, the original problem alone in **Edit**; the record
     set aside stays reachable with undo. **Export original problem** saves only the original
-    For a trial started by playing a proved move from **Edit**, keeping or saving the working
-    record includes the trial variations on the original board without a frame. Saving that
-    record leaves any unsaved setup edits pending. Exporting the original omits the trials.
     problem (no frame, no variations) through the system save dialog.
+    If you start a trial from **Edit**, keeping or saving the working record includes
+    actual trial moves on the original board without a frame. Saving that record leaves
+    any unsaved setup edits pending. Previews and proof trees stay out of both files.
   - Leaving a session whose original problem is unsaved asks first: on **Back to game record**,
     and before opening a record (a dropped file included), a new board, switching the game type,
     or starting a game, an engine game or **AI Coach**. **Stay in tsumego analysis** (留在死活分析)

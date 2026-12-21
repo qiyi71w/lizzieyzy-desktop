@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::{EngineInput, Output};
 use crate::engine::gtp;
-use crate::engine::runtime::reading::{exact_komi, CLOUD_COMMAND, CLOUD_PROBE, DEPTH, VISITS};
+use crate::engine::runtime::reading::{exact_komi, valid_visits, CLOUD_COMMAND, CLOUD_PROBE, DEPTH};
 use crate::record::BoardSize;
 use crate::engine::rules::KataRules;
 
@@ -199,13 +199,13 @@ impl Adapter {
                 Ok(())
             }
             CLOUD_COMMAND => {
-                if tokens.len() != 3 || self.active.is_some() || !self.reading_supported {
+                if tokens.len() != 4 || self.active.is_some() || !self.reading_supported {
                     Err("restricted cloud reading is not supported")
-                } else if let Some(payload) = self.reading_query(token(1), token(2), id) {
+                } else if let Some(payload) = self.reading_query(token(1), token(2), token(3), id) {
                     sends.push(payload);
                     return Ok(Action::Send(sends));
                 } else {
-                    Err("invalid restricted cloud reading position")
+                    Err("invalid restricted cloud reading position or budget")
                 }
             }
             "kata-analyze" | "kata-genmove_analyze" | "genmove" => {
@@ -349,7 +349,8 @@ impl Adapter {
         query
     }
 
-    fn reading_query(&mut self, player: &str, region: &str, response_id: &str) -> Option<String> {
+    fn reading_query(&mut self, player: &str, region: &str, visits: &str, response_id: &str) -> Option<String> {
+        let visits = visits.parse::<u32>().ok().filter(|&visits| valid_visits(visits))?;
         let player = match player { "B" => "B", "W" => "W", _ => return None };
         let initial_player = self.moves.first().map(|m| m.color).unwrap_or(player);
         let mut next = initial_player;
@@ -380,7 +381,7 @@ impl Adapter {
             "moves": self.moves.iter().map(|m| [m.color, m.point.as_str()]).collect::<Vec<_>>(),
             "initialPlayer": initial_player, "analyzeTurns": [turn],
             "komi": self.komi, "boardXSize": self.width, "boardYSize": self.height,
-            "maxVisits": VISITS, "includeMovesOwnership": true, "reportDuringSearchEvery": 0.1,
+            "maxVisits": visits, "includeMovesOwnership": true, "reportDuringSearchEvery": 0.1,
             "avoidMoves": [
                 {"player": "B", "moves": forbidden, "untilDepth": DEPTH},
                 {"player": "W", "moves": forbidden, "untilDepth": DEPTH}

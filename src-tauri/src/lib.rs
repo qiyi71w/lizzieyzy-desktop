@@ -2022,6 +2022,8 @@ fn engine_roots() -> Vec<PathBuf> {
 }
 fn permitted_import_source(label: &str, command: &Command) -> bool {
     label == "main" || !matches!(command, Command::Tsumego { op: TsumegoCommand::SetImportReading { .. }
+        | TsumegoCommand::ReadPosition { .. } | TsumegoCommand::ReadReplies { .. }
+        | TsumegoCommand::DeepRead { .. }
         | TsumegoCommand::SkipImportReading { .. } | TsumegoCommand::ImportProblem { .. } })
 }
 
@@ -3387,6 +3389,21 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
 mod dispatch_tests {
     use super::dispatch_reply;
     use lizzie_core::api::{Command, CommandResult, EditCommand, TsumegoCommand};
+
+    #[test]
+    fn only_main_can_confirm_manual_reading() {
+        for op in [
+            TsumegoCommand::ReadReplies { version: String::new(), confirmed: true },
+            TsumegoCommand::DeepRead { version: String::new(), confirmed: true, visits: 5000, after_first: true },
+            TsumegoCommand::ReadPosition { version: String::new(), confirmed: true },
+        ] {
+            let command = Command::Tsumego { op };
+            assert!(super::permitted_import_source("main", &command));
+            for other in ["tsumego-tool", "yike", "engine", "main2"] {
+                assert!(!super::permitted_import_source(other, &command));
+            }
+        }
+    }
 
     #[test]
     fn only_the_main_dispatcher_can_change_import_consent() {

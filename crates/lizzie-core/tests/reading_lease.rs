@@ -150,6 +150,15 @@ impl Receiver {
 
     fn ready_to_read(&mut self, lease: u64, position: &Target) -> u64 {
         assert!(self.runtime.lease_reading(lease, position, &[D2, B2, B3], Some("japanese")));
+        self.finish_reading_setup()
+    }
+
+    fn ready_to_read_at(&mut self, lease: u64, position: &Target, visits: u32) -> u64 {
+        assert!(self.runtime.lease_reading_at(lease, position, &[D2, B2, B3], Some("japanese"), visits));
+        self.finish_reading_setup()
+    }
+
+    fn finish_reading_setup(&mut self) -> u64 {
         self.ack("kata-get-param analysisIgnorePreRootHistory");
         self.ack("kata-set-param analysisIgnorePreRootHistory false");
         self.ack(&format!("kata-set-rules {}", rules("japanese")));
@@ -244,6 +253,89 @@ fn reading_replays_the_position_streams_reports_and_releases_to_the_latest_pause
 }
 
 #[test]
+fn reading_uses_each_exact_root_visit_target_and_accepts_overshoot() {
+    let position = target(1, KO);
+    for visits in [1_000, 5_000, 20_000, 50_000, 100_000] {
+        let mut peer = Receiver::new("1.16.4");
+        let lease = peer.borrow();
+        for invalid in [0, 999, 5_001, 100_001, u32::MAX] {
+            assert!(!peer.runtime.lease_reading_at(lease, &position, &[D2], None, invalid));
+        }
+        assert!(peer.next().is_none(), "invalid budgets must not send setup");
+
+        let n = peer.ready_to_read_at(lease, &position, visits);
+        peer.input(&format!("={n}"));
+        peer.input(&format!("info move D2 visits 20 pv D2 rootInfo visits {}", visits - 1));
+        assert!(peer.next().is_none(), "search stopped below {visits}");
+        let reported = u64::from(visits) + 3;
+        peer.input(&format!("info move D2 visits 20 pv D2 rootInfo visits {reported}"));
+        let budget_stop = peer.expect("stop");
+        peer.input("");
+        peer.reply(budget_stop, true, "");
+        assert!(peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseResult {
+            lease: owner, line, ..
+        } if *owner == lease && line.root_visits == Some(reported))));
+        assert!(peer.next().is_none(), "there must be only one query");
+    }
+}
+
+#[test]
+fn cloud_reading_submits_each_exact_budget_in_one_query() {
+    let commands = format!("{COMMANDS}\nlizzie-reading-capability\nlizzie-reading-analyze");
+    let position = target(1, "(;SZ[5:4]KM[5.5]AB[aa])");
+    for visits in [1_000, 5_000, 20_000, 50_000, 100_000] {
+        let mut peer = Receiver::with_commands("1.16.4", &commands);
+        let lease = peer.borrow();
+        assert!(peer.runtime.lease_reading_at(lease, &position, &[D2], None, visits));
+        for command in ["lizzie-reading-capability", "rectangular_boardsize 5 4", "clear_board",
+            "komi 5.5", "set_position B A4"] { peer.ack(command); }
+        let n = peer.expect(&format!("lizzie-reading-analyze B D2 {visits}"));
+        peer.input(&format!("={n}"));
+        peer.input(&format!("info move D2 visits 20 pv D2 rootInfo visits {visits}"));
+        let budget_stop = peer.expect("stop");
+        peer.input("");
+        peer.reply(budget_stop, true, "");
+        assert!(peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseResult {
+            lease: owner, line, ..
+        } if *owner == lease && line.root_visits == Some(u64::from(visits)))));
+        assert!(peer.next().is_none(), "there must be only one query");
+    }
+}
+
+#[test]
+fn manual_deep_reading_remains_active_past_30_seconds_and_returns_on_stop() {
+    let mut peer = Receiver::new("1.16.4");
+    peer.runtime.want(Some(target(1, "(;SZ[9]KM[7.5];B[aa])")), false);
+    for command in ["boardsize 9", "clear_board", "komi 7.5", "play B A9"] { peer.ack(command); }
+    let lease = peer.borrow();
+    let n = peer.ready_to_read_at(lease, &target(2, KO), 100_000);
+    peer.input(&format!("={n}"));
+    for visits in [1_000, 2_000, 3_000, 4_000, 5_000, 6_000] {
+        peer.now += Duration::from_secs(6);
+        peer.events.extend(peer.runtime.tick(peer.now));
+        peer.input(&format!("info move D2 visits 20 pv D2 B3 rootInfo visits {visits}"));
+        assert!(peer.next().is_none(), "active manual search must not stop before its budget");
+    }
+    assert!(peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseReading {
+        lease: owner, line,
+    } if *owner == lease && line.root_visits == Some(6_000) && line.candidates[0].pv == [Some(D2), Some(B3)])));
+    peer.events.clear();
+
+    peer.runtime.end_lease(lease);
+    let stop = peer.expect("stop");
+    peer.input("info move D2 visits 50000 pv D2 rootInfo visits 100001");
+    peer.input("");
+    peer.reply(stop, true, "");
+    for command in ["stop", "kata-set-param analysisIgnorePreRootHistory true",
+        &format!("kata-set-rules {}", rules("chinese")), "boardsize 9", "clear_board", "komi 7.5",
+        "play B A9", "name"] { peer.ack(command); }
+    assert!(peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseEnded { lease: owner, failure: None } if *owner == lease)));
+    assert!(!peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseReading { .. } | RuntimeEvent::LeaseResult { .. })));
+    assert!(peer.runtime.holds_wish(peer.id));
+    assert!(peer.next().is_none(), "handback preserves pause");
+}
+
+#[test]
 fn reading_rejects_a_ko_only_region_and_unreproducible_history_before_setup() {
     let mut peer = Receiver::new("1.16.4");
     let lease = peer.borrow();
@@ -299,18 +391,21 @@ fn reading_requires_the_engine_to_confirm_effective_komi() {
 }
 
 #[test]
-fn reading_ignores_late_reports_after_a_search_stall() {
+fn deep_reading_ignores_late_reports_after_root_visits_stall() {
     let mut peer = Receiver::new("1.16.4");
     let lease = peer.borrow();
-    let n = peer.ready_to_read(lease, &target(1, KO));
+    let n = peer.ready_to_read_at(lease, &target(1, KO), 20_000);
     peer.input(&format!("={n}"));
     peer.input("info move D2 visits 20 pv D2 rootInfo visits 21");
     assert!(peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseReading { .. })));
+    peer.now += Duration::from_secs(6);
+    peer.input("info move D2 visits 20 pv D2 rootInfo visits 21");
+    assert!(peer.next().is_none());
     peer.events.clear();
-    peer.now += Duration::from_secs(9);
+    peer.now += Duration::from_secs(3);
     peer.events.extend(peer.runtime.tick(peer.now));
     let stop = peer.expect("stop");
-    peer.input("info move D2 visits 1200 pv D2 rootInfo visits 1201");
+    peer.input("info move D2 visits 20100 pv D2 rootInfo visits 20101");
     peer.input("");
     peer.reply(stop, true, "");
     assert!(peer.events.iter().any(|event| matches!(event, RuntimeEvent::LeaseSearchFailed { .. })));

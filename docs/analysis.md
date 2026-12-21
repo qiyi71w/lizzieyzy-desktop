@@ -13,6 +13,9 @@ highest. Ties keep engine order. Ambiguous recaptures, multiple targets or unrel
 ownership keep the entire list in engine order. A different engine first choice stays
 visible. Ownership is not a survival probability. Previews end at a pass, an illegal or
 out-of-range move, the end of the line or seven moves, whichever comes first.
+The seven moves include any first move fixed for a reply search. Replies and trial
+continuations use engine order. Each search uses the same original rectangle for both
+players. A deeper search targets total visits at the chosen position, not additional visits.
 
 For a selected tsumego target, [local verification](play-and-training.md#tsumego-frame)
 checks replies independently of engine visits, ownership and win rate. A local verdict

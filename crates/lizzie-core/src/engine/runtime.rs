@@ -4708,7 +4708,7 @@ impl Engines {
             Frame::Info { id: n, line } => {
                 let category = self.get(id).map_or(EngineCategory::Go, Instance::category);
                 let l = self.lease.as_mut().unwrap();
-                let reading = l.reading.as_ref();
+                let reading = l.reading.as_mut();
                 let releasing = l.releasing;
                 let lease = l.id;
                 let finished = l.overview.as_ref().and_then(|o| o.finished.as_ref()).map(|s| s.analyze);
@@ -4720,7 +4720,7 @@ impl Engines {
                 } else {
                     return false;
                 };
-                let info = match reading {
+                let info = match reading.as_ref() {
                     Some(reading) => gtp::parse_reading_info(line, s.request.size, reading.perspective.ownership_sign(s.request.to_play)),
                     None => gtp::parse_info(line, Dialect::Kata, category, s.request.size),
                 };
@@ -4728,14 +4728,19 @@ impl Engines {
                 let accepted = !s.failed && !info.candidates.is_empty()
                     && (reading.is_none() || (!releasing && total > 0
                         && s.best.as_ref().and_then(|last| last.root_visits).is_none_or(|previous| total >= previous)));
-                if reading.is_none() || total > 0 {
-                    s.last_activity = now;
-                }
                 if accepted {
                     if reading.is_some() && step == LeaseStep::Search {
                         events.push(RuntimeEvent::LeaseReading { lease, line: info.clone() });
                     }
                     s.best = Some(info);
+                }
+                if let Some(reading) = reading {
+                    if total > reading.progress_visits {
+                        reading.progress_visits = total;
+                        s.last_activity = now;
+                    }
+                } else {
+                    s.last_activity = now;
                 }
                 let complete = total >= s.target_visits && step == LeaseStep::Search && analyze == Some(*n);
                 if accepted {
@@ -4938,9 +4943,9 @@ impl Engines {
         }
     }
 
-    /// A lease step that was not answered in time. A search is stalled only after
-    /// `REMOTE_GTP_ANALYZE_STALL_TIMEOUT_MILLIS` without a report; before that its deadline waits
-    /// only what is left of that idle time (`AnalysisEngine.java:1106-1114`).
+    /// A lease step that was not answered in time. A search stalls after
+    /// `REMOTE_GTP_ANALYZE_STALL_TIMEOUT_MILLIS` without activity (an increased root visit
+    /// count for reading); before then, re-arm the deadline for the remaining idle time.
     fn lease_timeout(&mut self, now: Instant, events: &mut Vec<RuntimeEvent>) {
         let l = self.lease.as_mut().unwrap();
         l.deadline = None;

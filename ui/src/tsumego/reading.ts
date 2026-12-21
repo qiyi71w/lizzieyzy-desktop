@@ -29,12 +29,19 @@ export interface ReadingChoice {
 }
 
 export function readingChoices(reading: ReadingView): ReadingChoice[] {
-  const selected = reading.selected;
-  const choices: ReadingChoice[] = reading.candidates.map((move, index) => ({
+  return choicesFor(reading.candidates, reading.selected, reading.ranking === "Target");
+}
+
+export function readingReplyChoices(reading: ReadingView): ReadingChoice[] {
+  return choicesFor(reading.replies, reading.reply, false);
+}
+
+function choicesFor(candidates: ReadingMove[], selected: ReadingMove | null, targetFirst: boolean): ReadingChoice[] {
+  const choices: ReadingChoice[] = candidates.map((move, index) => ({
     move,
     label: String.fromCharCode(65 + index),
     selected: selected !== null && sameReadingPoint(move.point, selected.point),
-    target: index === 0 && reading.ranking === "Target",
+    target: index === 0 && targetFirst,
   }));
   if (selected && !choices.some((choice) => choice.selected)) {
     choices.push({ move: selected, label: null, selected: true, target: false });
@@ -60,6 +67,31 @@ export function readingSteps(pv: Point[]): ReadingStepLabel[] {
 
 export function readingActionKey(version: string, action: string, point?: Point): string {
   return point ? `${version}:${action}:${point.x},${point.y}` : `${version}:${action}`;
+}
+
+export const READING_VISITS = 1_000;
+export const DEEP_VISITS = [5_000, 20_000, 50_000, 100_000] as const;
+
+export type ReadingRequest = { op: "ReadPosition" } | { op: "ReadReplies" } | { op: "DeepRead"; visits: number; afterFirst: boolean };
+
+export function readingStart(request: ReadingRequest): boolean {
+  return request.op === "ReadReplies" || request.op === "DeepRead" && request.afterFirst;
+}
+
+export function readingRequestKey(reading: ReadingView, request: ReadingRequest): string {
+  if (readingAction(reading.status) !== "ReadPosition") return "";
+  if (request.op === "ReadReplies" && reading.afterFirst && reading.budget === READING_VISITS && reading.status === "Complete") return "";
+  const afterFirst = readingStart(request);
+  const point = afterFirst ? reading.selected?.point : undefined;
+  if (afterFirst && !point) return "";
+  const action = request.op === "DeepRead" ? `${request.op}:${request.visits}:${afterFirst}` : request.op;
+  return readingActionKey(reading.version, action, point);
+}
+
+export function readingSelectionKey(reading: ReadingView, op: "SelectReading" | "SelectReply" | "TryReading", point: Point): string {
+  if (op !== "SelectReply") return readingActionKey(reading.version, op, point);
+  const first = reading.selected?.point;
+  return first ? readingActionKey(reading.version, `${op}:${first.x},${first.y}`, point) : "";
 }
 
 /** Drawing state only: visits, source and other text don't repaint the board. */

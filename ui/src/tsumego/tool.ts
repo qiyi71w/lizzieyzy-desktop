@@ -135,6 +135,7 @@ function receive(next: ToolSnapshot): void {
   applying = true;
   try {
     const active = document.activeElement;
+    const focusedKey = active instanceof HTMLElement && panel.contains(active) ? active.dataset.key : undefined;
     const selection = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd, active.selectionDirection] as const : null;
     applyTheme(next);
     if (source) reconcile(panel, source);
@@ -154,11 +155,18 @@ function receive(next: ToolSnapshot): void {
     if (!next.disabled && next.focus !== null) {
       const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
       control?.focus();
-    } else if (active instanceof HTMLElement && active !== document.activeElement && panel.contains(active) && active.getClientRects().length) {
-      // Moving an existing node can blur it in WebKit. Keep its focus and selection in place.
-      active.focus({ preventScroll: true });
-      if (active instanceof HTMLInputElement && selection && selection[0] !== null && selection[1] !== null) {
-        active.setSelectionRange(selection[0], selection[1], selection[2] ?? undefined);
+    } else if (focusedKey && (active !== document.activeElement || !(active as HTMLElement).getClientRects().length)) {
+      // Reordering or removing rows must not strand the keyboard on the document body.
+      const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`);
+      const reply = focusedKey.startsWith("tsumego.reading.reply.");
+      const candidate = focusedKey.startsWith("tsumego.reading.select.");
+      const replies = reply ? panel.querySelector<HTMLElement>('[data-key="tsumego.reading.replies"]') : null;
+      const fallback = replies?.getClientRects().length ? replies : reply || candidate
+        ? panel.querySelector<HTMLElement>('[data-key="tsumego.reading.action"]') : null;
+      const focus = control?.getClientRects().length ? control : fallback?.getClientRects().length ? fallback : null;
+      focus?.focus({ preventScroll: true });
+      if (focus instanceof HTMLInputElement && selection && selection[0] !== null && selection[1] !== null) {
+        focus.setSelectionRange(selection[0], selection[1], selection[2] ?? undefined);
       }
     }
   } finally {

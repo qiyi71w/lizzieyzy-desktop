@@ -94,6 +94,9 @@ fn addresses_record(command: &Command) -> bool {
             | TsumegoCommand::StopProof { .. }
             | TsumegoCommand::TryProof { .. }
             | TsumegoCommand::ReadPosition { .. }
+            | TsumegoCommand::ReadReplies { .. }
+            | TsumegoCommand::DeepRead { .. }
+            | TsumegoCommand::SelectReply { .. }
             | TsumegoCommand::StopReading { .. }
             | TsumegoCommand::SetImportReading { .. }
             | TsumegoCommand::SkipImportReading { .. }

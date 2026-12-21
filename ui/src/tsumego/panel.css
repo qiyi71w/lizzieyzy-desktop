@@ -132,6 +132,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ts-reading-head,
+.ts-reading-deep {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ts-reading-head {
+  flex: 1 1 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--ds-line);
+  font-size: var(--ds-size-s);
+  font-variant-numeric: tabular-nums;
+}
 .ts-reading {
   display: grid;
   justify-items: start;
@@ -139,7 +154,7 @@
   min-width: 0;
   gap: 4px;
   padding-block: 6px;
-  border-block: 1px solid var(--ds-line);
+  border-bottom: 1px solid var(--ds-line);
   overflow-wrap: anywhere;
   font-size: var(--ds-size-s);
   font-variant-numeric: tabular-nums;
@@ -171,6 +186,8 @@
   border-top: 1px solid var(--ds-line);
 }
 .ts-reading-preview .tb-cap { justify-self: start; }
+.ts-reading-deep .tb-label { align-content: center; padding-inline: 8px; }
+.ts-reading-deep .tb-cap { font-variant-numeric: tabular-nums; }
 
 .ts-target {
   flex: 1 1 100%;

@@ -3675,6 +3675,76 @@ fn reading_fixture(sgf: &str) -> (Harness, InstanceId) {
 }
 
 #[test]
+fn reading_switch_retires_the_child_but_leaves_local_proof_running() {
+    let (mut h, fg) = reading_fixture("(;SZ[19]RU[japanese]AB[aa][gg]AW[ba]PL[W])");
+    begin_reading(&mut h, fg);
+    h.feed(fg, "info move C17 visits 900 order 0 pv C17 D18 info move B17 visits 100 order 1 pv B17 rootInfo visits 1000");
+    h.serve_gtp(fg);
+    let version = reading(&mut h).version;
+    h.wb.tsumego(TsumegoCommand::SelectReading { version, point: Point { x: 2, y: 2 } }).unwrap();
+    let version = reading(&mut h).version;
+    h.wb.tsumego(TsumegoCommand::DeepRead { version, confirmed: false, visits: 20_000, after_first: true }).unwrap();
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("D18", 90, 0.45, 0.0));
+    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    let proof = start_proof(&mut h);
+    let job = h.wb.take_proof_job().unwrap();
+    let old = reading(&mut h);
+    let stale = TsumegoCommand::SelectReply { version: old.version.clone(), point: old.replies[0].point };
+    let point = Point { x: 1, y: 2 };
+    h.wb.tsumego(TsumegoCommand::SelectReading { version: old.version, point }).unwrap();
+    h.feed(fg, &info_line("A18", 20_001, 0.45, 0.0));
+    h.serve_gtp(fg);
+    assert_eq!(h.wb.tsumego(stale).unwrap(), CommandResult::Unchanged);
+    let v = reading(&mut h);
+    assert!(v.replies.is_empty() && v.reply.is_none());
+    assert_eq!(v.selected.unwrap().point, point);
+    assert_eq!(target(&mut h).proof, proof.proof);
+    h.wb.finish_proof(job.run(|_, _| {}));
+    assert_eq!(target(&mut h).proof.unwrap().first, Some(Point { x: 0, y: 1 }));
+}
+
+#[test]
+fn reading_replies_follow_only_the_played_prefix() {
+    let (mut h, fg) = reading_fixture("(;SZ[19]RU[japanese]AB[bb][gg]PL[B])");
+    let query = begin_reading(&mut h, fg);
+    h.feed(fg, "info move C18 visits 900 order 0 pv C18 D19 info move B19 visits 100 order 1 pv B19 rootInfo visits 1000");
+    h.serve_gtp(fg);
+    let first = Point { x: 2, y: 1 };
+    let reply = Point { x: 2, y: 2 };
+    let version = reading(&mut h).version;
+    h.wb.tsumego(TsumegoCommand::SelectReading { version, point: first }).unwrap();
+    let version = reading(&mut h).version;
+    h.wb.tsumego(TsumegoCommand::ReadReplies { version, confirmed: false }).unwrap();
+    let child = h.serve_gtp(fg);
+    let bounds = |commands: &[String]| commands.iter().find_map(|c| c.split_once("allow B").map(|s| s.1.to_owned())).unwrap();
+    assert_eq!(bounds(&query), bounds(&child));
+    h.feed(fg, "info move C18 visits 800 order 0 pv C18 info move C17 visits 200 order 1 pv C17 B17 D18 A18 D19 A19 D17 rootInfo visits 1001");
+    h.serve_gtp(fg);
+    let v = reading(&mut h);
+    assert_eq!(v.replies.iter().map(|m| m.point).collect::<Vec<_>>(), [reply]);
+    h.wb.tsumego(TsumegoCommand::SelectReply { version: v.version, point: reply }).unwrap();
+    let v = reading(&mut h);
+    let preview = v.selected.unwrap().pv;
+    assert_eq!(&preview[..2], &[first, reply]);
+    assert_eq!(preview.len(), 7, "{preview:?} {:?}", v.reply);
+    assert!(h.serve_gtp(fg).is_empty());
+    assert_eq!(h.wb.tsumego(TsumegoCommand::ReadReplies {
+        version: v.version.clone(), confirmed: false,
+    }).unwrap(), CommandResult::Unchanged);
+    assert!(h.serve_gtp(fg).is_empty());
+    h.wb.tsumego(TsumegoCommand::TryReading { version: v.version, point: first }).unwrap();
+    h.serve_gtp(fg);
+    let v = reading(&mut h);
+    assert_eq!(v.selected.unwrap().point, reply);
+    assert!(!v.after_first);
+    h.wb.tsumego(TsumegoCommand::TryReading { version: v.version, point: reply }).unwrap();
+    h.serve_gtp(fg);
+    assert!(reading(&mut h).candidates.is_empty());
+    assert_eq!(bounds(&query), bounds(&begin_reading(&mut h, fg)));
+}
+
+#[test]
 fn reading_ranks_the_entire_report_only_at_the_problem_root() {
     use lizzie_core::api::ReadingRanking;
     for (own, other) in [("B", "W"), ("W", "B")] {
@@ -3990,6 +4060,28 @@ fn reading_remote_consent_is_bound_to_one_position_and_engine() {
     h.serve_gtp(fg);
     assert_eq!(reading(&mut h).visits, 1100);
     h.wb.tsumego(consent.clone()).unwrap();
+    assert!(h.serve_gtp(fg).is_empty());
+    let v = reading(&mut h);
+    let point = v.candidates[0].point;
+    h.wb.tsumego(TsumegoCommand::SelectReading { version: v.version, point }).unwrap();
+    let version = reading(&mut h).version;
+    for op in [
+        TsumegoCommand::ReadReplies { version: version.clone(), confirmed: false },
+        TsumegoCommand::DeepRead { version: version.clone(), confirmed: false, visits: 5000, after_first: true },
+        TsumegoCommand::DeepRead { version: version.clone(), confirmed: true, visits: 6000, after_first: false },
+    ] {
+        assert_eq!(h.wb.tsumego(op).unwrap(), CommandResult::Unchanged);
+        assert!(h.serve_gtp(fg).is_empty());
+    }
+    let deep = TsumegoCommand::DeepRead { version, confirmed: true, visits: 5000, after_first: true };
+    h.wb.tsumego(deep.clone()).unwrap();
+    let sent = h.serve_gtp(fg);
+    assert_eq!(sent.iter().filter(|c| c.starts_with("kata-analyze")).count(), 1);
+    assert!(!sent.join(" ").to_lowercase().contains("private"));
+    h.feed(fg, &info_line("C18", 5100, 0.45, 0.0));
+    h.serve_gtp(fg);
+    assert_eq!(reading(&mut h).budget, 5000);
+    h.wb.tsumego(deep).unwrap();
     assert!(h.serve_gtp(fg).is_empty());
     let stale = reading(&mut h).version;
     h.wb.switch_engine(1).unwrap();

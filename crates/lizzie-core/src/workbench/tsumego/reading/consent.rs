@@ -214,7 +214,7 @@ impl Workbench {
             return;
         }
         if let Some(view) = self.tsumego_session.as_ref().and_then(|s| self.reading_view(s)) {
-            let _ = self.start_round(&view.version, true, Some(trigger + LIMIT));
+            let _ = self.start_round(&view.version, true, Some(trigger + LIMIT), false, 1000);
         }
     }
 
