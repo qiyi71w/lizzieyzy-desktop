@@ -7,6 +7,7 @@
 // SetBottomToolbar); a separator drag is a UI draft until the pointer is released.
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { registerViewHandler, run, state } from "../app";
+import { frameMetrics } from "../appearance/state";
 import { COMMANDS, type CommandEntry } from "../commands";
 import type { ArrangeablePanel, BottomToolbar, LayoutPanels, PanelArrangement, PanelSettings, PanelSizes, WorkbenchPanel, WorkbenchView } from "../contract/generated";
 import { commentEditing } from "../editing/comment";
@@ -61,6 +62,7 @@ export function requestFor(v: WorkbenchView, shown: Presentation): LayoutRequest
     commentHeightShare: sizes.commentHeightShare,
     variationGraphShare: sizes.variationGraphShare,
     listLeastWidth: mainTableLeastWidth(),
+    statusLine: Math.round(frameMetrics().type.size * 1.5),
   };
 }
 

@@ -63,6 +63,8 @@ export interface LayoutRequest {
   /** The width the 选点列表 needs to show its columns whole in the current language and faces
    *  (table.ts mainTableLeastWidth); the mode layouts' panel column keeps room for it. */
   listLeastWidth: number;
+  /** The height of one of the status lines at the interface's font size (panels.ts). */
+  statusLine: number;
 }
 
 /** The drag zones and the values a drag maps the pointer through (InFrameLeftoverDragHandles.update). */
@@ -98,6 +100,14 @@ export function workbenchLayout(width: number, height: number, r: LayoutRequest,
   return inFrameLayout(width, height, r, width >= height);
 }
 
+/** The status lines' height: Java's share of the panel (InFrameLayout.java), which holds two lines,
+ *  and one line more for the state under the engine's name; in a low window at least what those two
+ *  take at 9 px (paintStatus) in a card. */
+function statusHeight(width: number, height: number, r: LayoutRequest): number {
+  const share = i(Math.min(width, height) * 0.023) + i(Math.max(width, height) * 0.04);
+  return Math.max(share + r.statusLine, 2 * CARD_INSET + 20);
+}
+
 /** The in-frame layout's board and the two columns beside it (InFrameLayout.java:262-300): what an
  *  arrangement keeps of the Java geometry. The left column ends at the status lines
  *  (`ponderingY`); `statH` is the statistics strip's height. */
@@ -128,7 +138,7 @@ export function inFrame(width: number, height: number, r: LayoutRequest): InFram
   const boardY = i((height - maxSize) / 2);
   const vx = boardX + maxSize + panelMargin;
   let ponderingY = Math.max(0, height);
-  if (r.showStatus) ponderingY = ponderingY - i(maxSize * 0.023) - i(maxBound * 0.04);
+  if (r.showStatus) ponderingY -= statusHeight(width, height, r);
   return {
     maxBound,
     maxSize,
@@ -318,7 +328,6 @@ function dragHandles(r: LayoutRequest, board: Rect, leftColumn: Rect, rightColum
  *  the right edge and the panels share the space on its left, the graph taking the most of it.
  *  Laid out only while the graph shows; the persisted shares belong to the locked layout only. */
 function largeWinrateLayout(width: number, height: number, r: LayoutRequest): Panels {
-  const maxBound = Math.max(width, height);
   const maxSize = Math.max(Math.min(width, height), Math.max(r.cols, r.rows) + 5);
   const boardY = i((height - maxSize) / 2);
   const panelMargin = i(maxSize * 0.02);
@@ -327,7 +336,7 @@ function largeWinrateLayout(width: number, height: number, r: LayoutRequest): Pa
   const panelW = i(spaceW / 2);
   const panelH = i(height / 4);
   let ponderingY = height;
-  if (r.showStatus) ponderingY = ponderingY - i(maxSize * 0.023) - i(maxBound * 0.04);
+  if (r.showStatus) ponderingY -= statusHeight(width, height, r);
   const capy = panelH + 1;
   const caph = i((ponderingY - panelH) * 0.15);
   const staty = capy + caph;
@@ -472,8 +481,7 @@ export function classicFrame(width: number, height: number, r: LayoutRequest): {
   if (r.showVariationGraph) column.push({ id: "tree" });
   if (r.showListPane) column.push({ id: "table" });
   if (r.showComment) column.push({ id: "comment" });
-  // The status lines' height of the in-frame layout (inFrame's ponderingY).
-  if (r.showStatus) column.push({ id: "status", h: i(Math.min(width, height) * 0.023) + i(Math.max(width, height) * 0.04) });
+  if (r.showStatus) column.push({ id: "status", h: statusHeight(width, height, r) });
   const graphInColumn = r.showWinrateGraph && column.every((s) => s.h !== undefined);
   if (graphInColumn) column.splice(column.findIndex((s) => s.id === "stat") + 1, 0, { id: "graph" });
   const columnW = column.length ? panelColumnWidth(height, r) : 0;
@@ -626,10 +634,9 @@ export function floatBoardLayout(width: number, height: number, r: LayoutRequest
   const eighths = i(width / 8) * r.boardPositionProportion;
   let vh = height;
   const vw = noVariation && noListPane && noSubBoard ? width : eighths;
-  const maxSize = Math.min(width, height);
   let ponderingY = height;
   if (r.showStatus) {
-    ponderingY = ponderingY - i(maxSize * 0.023) - i(Math.max(width, height) * 0.04);
+    ponderingY -= statusHeight(width, height, r);
     vh = ponderingY;
   }
   let captured = NONE;

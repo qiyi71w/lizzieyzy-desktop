@@ -10,6 +10,7 @@ export interface WindowInfo {
   label: string;
   visible: boolean | null;
   focused: boolean | null;
+  maximized: boolean | null;
   position: [number, number] | null;
   size: [number, number] | null;
 }

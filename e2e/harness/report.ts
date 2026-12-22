@@ -41,6 +41,9 @@ export interface UiReport {
   tableRowCount: number;
   /** The candidates of the analysis the page last received (visits each). */
   candidates: { order: number; visits: number }[];
+  /** The status lines as drawn: the engine's name, its state, its search speed (null while none is
+   *  drawn) and the hint rows. */
+  statusDrawn: { title: string; state: string | null; speed: string | null; rows: string[][] } | null;
   display: {
     /** What the main board draws: the last move's marker (board point), none at the root;
      *  whether it draws the coordinates, and their labels (null without); the candidates (board

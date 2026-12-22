@@ -2844,6 +2844,15 @@ export type HawkeyePeriod = "Current" | "All" | "Opening" | "Middle" | "End" | "
 
 export type HawkeyePlacement = { x: number, y: number, width: number, height: number, 
 /**
+ * The scale of the screen the bounds were measured on: with it they name one place also where
+ * screens are scaled differently. Files written before this was kept have none.
+ */
+scale: number | null, 
+/**
+ * Files written before this was kept have no such field.
+ */
+maximized: boolean, 
+/**
  * The sort column (`sortnum`).
  */
 sort: number, 

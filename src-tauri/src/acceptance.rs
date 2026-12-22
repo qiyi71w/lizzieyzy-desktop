@@ -207,6 +207,7 @@ fn handle(app: &AppHandle, line: &str) -> Value {
                         "label": label,
                         "visible": w.is_visible().ok(),
                         "focused": w.is_focused().ok(),
+                        "maximized": w.is_maximized().ok(),
                         "position": w.outer_position().ok().map(|p| [p.x, p.y]),
                         "size": w.inner_size().ok().map(|s| [s.width, s.height]),
                     })

@@ -174,11 +174,12 @@ function openPanel(
   el.addEventListener("keyup", (ev) => ev.stopPropagation());
   el.addEventListener("contextmenu", (ev) => ev.stopPropagation());
 
+  const area = layer;
   const place = (x: number, y: number) => {
-    el.style.left = `${Math.max(0, Math.min(x, window.innerWidth - el.offsetWidth))}px`;
-    el.style.top = `${Math.max(0, Math.min(y, window.innerHeight - el.offsetHeight))}px`;
+    el.style.left = `${Math.max(0, Math.min(x, area.clientWidth - el.offsetWidth))}px`;
+    el.style.top = `${Math.max(0, Math.min(y, area.clientHeight - el.offsetHeight))}px`;
   };
-  place(Math.round((window.innerWidth - el.offsetWidth) / 2), Math.round((window.innerHeight - el.offsetHeight) / 2));
+  place(Math.round((area.clientWidth - el.offsetWidth) / 2), Math.round((area.clientHeight - el.offsetHeight) / 2));
   (el.querySelector<HTMLElement>(":is(.hkd-body, .ds-footer) :is(input:not(:disabled), select:not(:disabled), button:not(:disabled))") ?? el).focus();
   bar.addEventListener("mousedown", (ev) => {
     if (ev.button !== 0 || closeButton.contains(ev.target as Node)) return;

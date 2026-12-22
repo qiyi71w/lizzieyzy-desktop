@@ -77,8 +77,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   was. As in Java, bounds that reach past the work area of the screen they overlap most (a window
   left partly off the screen, a screen taken away, a lower resolution or a larger scale) are moved
   onto it and cut to it where larger, so the window and its dialogs show whole; the first start's
-  default size is fitted the same way. The floating boards and the Yike web window, which also
-  draw their own title bar, open fitted the same way, as do the windows a layout places. A window
+  default size is fitted the same way. The floating boards, **Hawk Eye** (超级鹰眼) and the Yike web
+  window, which also draw their own title bar, open fitted the same way, as do the windows a layout
+  places. A window
   drawing its own title bar (the main window, **Online kifu** (在线棋谱), **AI Commentary** (AI 解说)
   and the Yike web window)
   that reaches past its screen's work area when a dialog opens over it is moved back onto it, as
@@ -205,10 +206,16 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     field, the score result and saved records keep the komi as before.
 - The board shows setup stones, moves, passes, captures, comments, SGF markup (TR/SQ/CR/MA/LB),
   next-move rings, player names, the sub board, the variation tree and the empty winrate graph.
-- <a id="main-window-status"></a>The status lines name the engine with its state at the right,
-  `Auto-analyzing` while a record's quick analysis runs, `Analyzing` or `Paused` otherwise, and
-  under them what `Space` does now (`Space: pause` / `Space: resume`; nothing while the quick
-  analysis runs) above the existing hint line. In the captures panel the engine dot moves to the
+- <a id="main-window-status"></a>The status lines name the engine on a line of its own. Under it
+  stand its search speed (`visits/s`) while it analyses and, at the right, its state:
+  `Auto-analyzing` while a record's quick analysis runs, `Analyzing` or `Paused` otherwise. The
+  last line tells what `Space` does now (`Space: pause` / `Space: resume`; nothing while the quick
+  analysis runs) and has the existing hint, on two lines where they do not fit side by side. Their
+  area is one line higher than in Java, more at a larger interface font size. In a
+  low window the lines move closer together, then get smaller (not under 9 px), and a hint line
+  that still has no room is left out; the name, the speed and the state always have their two
+  lines. In a narrow column the speed and the state get smaller, then the state leaves only its
+  dot, then the speed loses its unit. In the captures panel the engine dot moves to the
   **Komi** row with the side to move after it (`Black to play` / `White to play`); the dot, the
   side to move and the komi are centred together, moved aside only as far as needed to clear
   either side's **Accuracy** (吻合度) score, and the rules caption above them is centred on its
@@ -643,7 +650,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (设为主分支), **Clear board**, **Delete**, **Move numbers** (手数), **Coords** (坐标) and **Auto
   play** (on by default), **Open**, **Save**, **Final score** (终局点目), **Candidates** (选点列表),
   **Refresh**, **Try** (试下), **Back to main** (返回主分支) and **Move rating** (落子评价) (off by
-  default), and **Hawk Eye** (超级鹰眼) (off by default only when the top toolbar and its second
+  default), and **Hawk Eye** (off by default only when the top toolbar and its second
   row were both shown at start), and this product's own **Remote Compute** and **Update weights**
   (更新官方权重) (on by default, not part of the import). Each choice is saved at once and
   taken over by the LizzieYzy Next (Java) import. The buttons keep Java's places, except that the

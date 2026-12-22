@@ -25,6 +25,8 @@ export const HAWKEYE_SUB_INPUT_EVENT = "hawkeye-sub-input";
 export interface HawkeyePayload {
   /** The UI language of this session (i18n.setLanguage). */
   language: Language;
+  /** The window's title, in its bar and the system's window list. */
+  title: string;
   /** Java `Lizzie.config.isChinese`: picks the Chinese / English control bounds. */
   chinese: boolean;
   /** 双引擎模式's secondary engine window (MoveListFrame(2)). */
@@ -66,6 +68,8 @@ export interface HawkeyePayload {
   /** badmoves-list-position[0] and the saved 详细列表 widths (empty: Java's preferred widths). */
   sort: number;
   columns: number[];
+  /** The window came back with the application: it shows without taking the keyboard. */
+  restored: boolean;
   /** Lizzie.config.uiFontName / fontName as the main window resolved them (CSS stacks). */
   fonts: { ui: string; info: string };
   /** Config.menuHeight of this session: the lists' row height (MoveListFrame.java table rows). */
