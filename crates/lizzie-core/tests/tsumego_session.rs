@@ -4627,11 +4627,16 @@ fn the_gtp_console_starts_no_search_while_a_problem_is_solved() {
     study_op(&mut h, TsumegoCommand::Enter);
     h.serve_gtp(fg);
     h.serve_gtp(sec);
-    for command in ["kata-analyze B 10", "lz-analyze 10", "kata-raw-nn 0"] {
+    for command in [
+        "kata-analyze B 10", "lz-analyze 10", "kata-raw-nn 0", "kata-search B", "kata-search_cancellable B", "search_debug B",
+        "kata-benchmark 100", "final_score", "time_left b 0 0",
+    ] {
         assert_eq!(h.wb.send_gtp(command).unwrap(), Some("product.tsumegoActionUnavailable"), "{command}");
     }
-    assert_eq!(h.wb.send_gtp("kata-get-param maxVisits").unwrap(), None);
-    assert!(h.serve_gtp(fg).iter().any(|c| c == "kata-get-param maxVisits"));
+    for command in ["kata-get-param maxVisits", "kata-set-param maxVisits 50", "showboard"] {
+        assert_eq!(h.wb.send_gtp(command).unwrap(), None, "{command}");
+        assert!(h.serve_gtp(fg).iter().any(|c| c == command), "{command}");
+    }
     assert!(h.serve_gtp(sec).is_empty(), "the secondary engine rests");
 }
 

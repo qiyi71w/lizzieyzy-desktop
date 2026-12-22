@@ -3486,16 +3486,17 @@ impl Engines {
                     events.push(RuntimeEvent::CustomPda { instance: id });
                 }
                 let current_stream = inst.stream == Some(n);
-                if current_stream && !matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
+                let ponder = matches!(inst.waiting.get(&n), Some(Purpose::Ponder));
+                if current_stream && !ponder {
                     inst.stream = None;
                 }
-                if !ok && current_stream && !matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
+                let reason = text.trim();
+                // A transport learns it from its server, maybe once the stream was opened or ended.
+                let unrestricted = !ok && reason == REGION_REFUSED;
+                if unrestricted || (!ok && current_stream && !ponder) {
                     // The header already released the Analyze fence. A rejected stream must
                     // still be recorded before pumping the same position again.
-                    let reason = text.trim();
-                    if !inst.stream_region.is_empty()
-                        && (reason == REGION_REFUSED || reason.starts_with("Could not parse analyze arguments"))
-                    {
+                    if unrestricted || (!inst.stream_region.is_empty() && reason.starts_with("Could not parse analyze arguments")) {
                         inst.region_refused = true;
                     } else {
                         inst.rejected = inst.request(n).map(|request| request.key);

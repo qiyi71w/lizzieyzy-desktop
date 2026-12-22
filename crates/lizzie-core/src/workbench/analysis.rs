@@ -2214,10 +2214,18 @@ impl Workbench {
     /// GtpConsolePane send. Like Java, `komi <v>` sets the game komi (on a Gomoku record, whose
     /// engines' `komi` is the 和棋归属, the draw bias, rounded and held to −10…+10) and `undo`
     /// steps back in the record; other board-changing commands are refused. While a problem is
-    /// solved so is a search, and the secondary engine is sent nothing.
+    /// solved only commands that ask or set something are taken, as any other may search, and the
+    /// secondary engine is sent nothing.
     pub fn send_gtp(&mut self, command: &str) -> Result<Option<&'static str>, ApiError> {
         let solving = self.tsumego_solving();
-        if solving && command.split_whitespace().next().is_some_and(|w| w.ends_with("analyze") || w == "kata-raw-nn" || w == "heatmap") {
+        let word = command.split_whitespace().next().unwrap_or("");
+        let asks_or_sets = matches!(
+            word,
+            "" | "name" | "version" | "protocol_version" | "list_commands" | "known_command" | "showboard" | "printsgf" | "cputime"
+                | "stop" | "komi" | "undo" | "time_settings" | "kata-time_settings" | "lz-setoption"
+                | "pda" | "getpda" | "dympdacap" | "getdympdacap"
+        ) || ["kata-get-", "kata-set-", "kata-list-"].iter().any(|kind| word.starts_with(kind));
+        if solving && !asks_or_sets {
             return Ok(Some(super::tsumego::TSUMEGO_REFUSED));
         }
         if self.fox_owns_board() || self.fox_holds_engine() {

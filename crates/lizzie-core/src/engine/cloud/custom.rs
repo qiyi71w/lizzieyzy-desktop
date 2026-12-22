@@ -51,6 +51,15 @@ impl Query {
             self.started = true;
         }
     }
+
+    /// Ends its response where it stands.
+    fn close(&self, output: &Output) {
+        if !self.started {
+            ok(output, &self.response_id, "");
+        } else if !self.final_received {
+            stdout(output, "\n");
+        }
+    }
 }
 
 /// Whether the server restricts a search to points, asked the first time a query needs it.
@@ -258,8 +267,8 @@ impl Adapter {
             }
             "stop" | "stop-ponder" => {
                 if self.held.take().is_some() {
-                    let query = self.active.take().expect("a held query is the active one");
-                    ok(output, &query.response_id, "");
+                    self.active.take().expect("a held query is the active one").close(output);
+                    self.answer_settled(output);
                 }
                 let Some(query) = self.active.as_mut() else { ok(output, id, ""); return Ok(Action::None); };
                 query.stop_ids.push(id.into());
@@ -285,11 +294,7 @@ impl Adapter {
     fn end_stream(&mut self, output: &Output) -> Option<String> {
         let query = self.active.take_if(|query| !query.genmove)?;
         let unsent = self.held.take().is_some();
-        if !query.started {
-            ok(output, &query.response_id, "");
-        } else if !query.final_received {
-            stdout(output, "\n");
-        }
+        query.close(output);
         self.answer_settled(output);
         if unsent { return None; }
         if query.stop_ids.is_empty() {
@@ -302,11 +307,13 @@ impl Adapter {
     /// A response for a stopped stream a later command ended: it settles that `stop` once its
     /// final result and matching ack are in, answered at once unless the active query's response
     /// is open. A remote error fails the transport, as Java's `failActiveQuery`; the `stop` is
-    /// never answered with success.
+    /// never answered with success. A refused restriction is no failure: that query never ran.
     fn stopping_response(&mut self, at: usize, id: &str, response: &Value, output: &Output) -> Result<(), ()> {
-        if response.get("error").is_some() { return Err(()); }
         let query = &mut self.stopping[at];
-        if id == format!("terminate-{}", query.id) {
+        if response.get("error").is_some() {
+            if !query.restricted || response["field"] != "avoidMoves" { return Err(()); }
+            query.final_received = true;
+        } else if id == format!("terminate-{}", query.id) {
             if response["action"] != "terminate" || response["terminateId"] != query.id { return Err(()); }
             query.terminate_ack = true;
         } else if response.get("warning").is_some() {
@@ -382,15 +389,26 @@ impl Adapter {
         query
     }
 
+    /// What the last command had to send is written. An analysis stream opens then, also one held
+    /// for the server's version or one the server may still refuse: until it does, the runtime
+    /// can neither stop nor replace it.
     pub(super) fn sent(&mut self, output: &Output) {
-        if self.held.is_some() { return; }
+        let held = self.held.is_some();
         if let Some(query) = self.active.as_mut() {
-            if !query.sent {
-                query.sent = true;
-                // The server can still refuse a restriction: its first answer opens the response.
-                if !query.restricted { query.start(output); }
-            }
+            query.sent |= !held;
+            if !query.started { query.start(output); }
         }
+    }
+
+    /// The active query's restriction is refused: it ends, and later ones are not sent.
+    fn refuse(&mut self, output: &Output) -> Query {
+        self.restricting = Restricting::Refused;
+        let query = self.active.take().expect("a refused query is the active one");
+        if query.started { query.close(output); }
+        error(output, &query.response_id, REGION_REFUSED);
+        self.answer_settled(output);
+        for id in &query.stop_ids { ok(output, id, ""); }
+        query
     }
 
     /// `query_version` waits for its answer.
@@ -407,10 +425,7 @@ impl Adapter {
             return self.held.take();
         }
         self.restricting = Restricting::Refused;
-        if self.held.take().is_some() {
-            let query = self.active.take().expect("a held query is the active one");
-            error(output, &query.response_id, REGION_REFUSED);
-        }
+        if self.held.take().is_some() { self.refuse(output); }
         None
     }
 
@@ -434,13 +449,10 @@ impl Adapter {
         }
         let Some(query) = self.active.as_mut() else { return Err(()); };
         // The restriction itself is refused, or (a warning) would be left out of the search.
-        if query.restricted && !query.started && response["field"] == "avoidMoves"
+        if query.restricted && response["field"] == "avoidMoves"
             && (response.get("error").is_some() || response.get("warning").is_some())
         {
-            let query = self.active.take().unwrap();
-            self.restricting = Restricting::Refused;
-            error(output, &query.response_id, REGION_REFUSED);
-            for id in &query.stop_ids { ok(output, id, ""); }
+            let query = self.refuse(output);
             return Ok(response.get("error").is_none().then(|| terminate(&query.id)));
         }
         if response.get("error").is_some() {
@@ -459,9 +471,6 @@ impl Adapter {
             }
             let partial = response["isDuringSearch"].as_bool().ok_or(())?;
             if query.final_received { return Ok(None); }
-            if !query.started {
-                query.start(output);
-            }
             let line = info_line(&response, self.width * self.height);
             if !line.is_empty() { stdout(output, &format!("{line}\n")); }
             if !partial {

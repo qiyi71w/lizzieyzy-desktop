@@ -1055,13 +1055,14 @@ export function bindTsumegoPanel(onLayout: () => void): void {
 let shownState: string | null = null;
 
 /** Shows, updates or hides the panel for the latest view. A session starting takes the keyboard to
- *  the panel; a session ending, or changing its mode or phase, forgets the panel's notes; leaving
- *  局部研究 puts 框选／追加区域 out. */
+ *  the panel; a session ending, or changing its mode or phase, forgets the panel's notes, except
+ *  that 完成 keeps what its answer said, which may come before this view; leaving 局部研究 puts
+ *  框选／追加区域 out. */
 export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
   if (!host) return;
   const was = shownState;
   shownState = s ? `${s.mode}/${s.phase}` : null;
-  if (was !== shownState) ui.note = null;
+  if (was !== shownState && !(was === "Frame/Editing" && shownState === "Frame/Analyzing")) ui.note = null;
   if (!s?.study) setStudyTool(false);
   if (!s) {
     if (was !== null) floating?.close();

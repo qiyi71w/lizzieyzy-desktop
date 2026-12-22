@@ -1765,6 +1765,37 @@ fn the_helper_gets_no_engine_move_while_a_problem_is_solved() {
 }
 
 #[test]
+fn the_helpers_automatic_moves_wait_while_a_problem_is_solved() {
+    // 自动落子 asked for by the helper in the session, or already on when it starts.
+    for before in [false, true] {
+        let (mut r, h) = synced_problem(if before { &["play>black>0 100 0"] } else { &[] });
+        if !before {
+            r.line(h, "play>black>0 100 0");
+        }
+        r.serve(&|_| None);
+        out(&mut r.wb, r.engine, "info move E16 visits 400 winrate 0.5 scoreLead 0.1 prior 0.2 order 0 pv E16 rootInfo visits 400");
+        let view = r.wb.view(false);
+        assert_eq!(view.position.move_number, 0, "on before: {before}");
+        assert_eq!(view.tsumego.unwrap().analysis, Some(TsumegoAnalysis::Running));
+        assert_eq!(view.analysis.unwrap().candidates.len(), 1);
+    }
+}
+
+#[test]
+fn a_local_study_leaves_the_helper_its_engine_moves() {
+    let mut r = Rig::new();
+    let h = r.open();
+    r.lines(h, &["ready", "start 19 19", "sync", "bothSync"]);
+    r.frame(h, &CORNER);
+    r.wb.tsumego(TsumegoCommand::EnterLocalStudy).unwrap();
+    r.serve(&|_| None);
+    r.line(h, "play>black>5 100 0 gma");
+    r.frame(h, &CORNER);
+    r.serve(&|_| None);
+    assert_eq!(r.held.len(), 1, "{:?}", r.held);
+}
+
+#[test]
 fn the_float_board_shows_a_problems_moves_only_while_the_main_board_does() {
     let (mut r, _) = synced_problem(&[]);
     r.serve(&|_| None);
