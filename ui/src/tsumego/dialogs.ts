@@ -162,9 +162,8 @@ export function closeCaptureFrameIfUnavailable(): void {
   if (captureWindow && gameTypeReason("menu.captureTsumeGo")) closeCaptureFrame();
 }
 
-/** 抓取前隐藏主窗口 as a capture would take it now, and as it is while the user has not chosen
- *  (one picture of the screen: on; one per display: off). */
-function hideMainWindow(): Promise<{ hide: boolean; by_default: boolean }> {
+/** 抓取前隐藏主窗口 as a capture would take it now: on until the user chooses. */
+function hideMainWindow(): Promise<boolean> {
   return invoke("tsumego_capture_hide_main");
 }
 
@@ -186,7 +185,7 @@ export async function openCaptureFrame(): Promise<void> {
     grid.append(el("div", "capture-step", step), picture);
   });
   grid.append(el("div", "capture-note", product("captureGuideAdjust")));
-  const hide = checkbox(product("captureHideMain"), hidden.hide);
+  const hide = checkbox(product("captureHideMain"), hidden);
   hide.input.dataset.key = "capture.hideMain";
   frameHide = hide.input;
   const hint = el("div", "engine-hint", product("captureHideMainTip"));
@@ -220,8 +219,8 @@ const named = (text: string) => text.replace(/\s*[:：]\s*$/, "");
 /** 参数设置 over the instructions window: five IntDocument fields, 灵敏度 and 抓取前隐藏主窗口 as one
  *  group of rows. 确定 saves them all and closes when each number is a whole number in its range;
  *  else it names the first that is not with its range and leaves the window open on that field.
- *  恢复默认 puts the defaults in the fields, and gives 抓取前隐藏主窗口 back to the displays, saved
- *  by 确定 like a typed value. */
+ *  恢复默认 puts the defaults in the fields and turns 抓取前隐藏主窗口 on, saved by 确定 like a
+ *  typed value. */
 async function openCaptureSettings(): Promise<void> {
   const saved = state.view?.settings.tsumego.capture;
   if (!saved) return;
@@ -241,9 +240,9 @@ async function openCaptureSettings(): Promise<void> {
     row(body, names[field], field === "sensitivity" ? product("calibSensitivityTip") : "", fields[field]);
   }
   const chosen = state.view?.settings.tsumego.hideMainWindow ?? null;
-  const hideMain = switchRow(body, product("captureHideMain"), product("captureHideMainTip"), hidden.hide).input;
+  const hideMain = switchRow(body, product("captureHideMain"), product("captureHideMainTip"), hidden).input;
   hideMain.dataset.key = "capture.settingsHideMain";
-  /** Until switched, 抓取前隐藏主窗口 stays as chosen, or follows the displays when never chosen. */
+  /** Until switched, 抓取前隐藏主窗口 stays as chosen, or unchosen. */
   let hideDraft: boolean | null = chosen;
   hideMain.addEventListener("change", () => (hideDraft = hideMain.checked));
   const dialog = formPanel(t("CaptureTsumeGoSettings.title"), body);
@@ -260,7 +259,7 @@ async function openCaptureSettings(): Promise<void> {
     if (hideDraft !== chosen) {
       await run({ type: "SetCaptureHideMainWindow", hide: hideDraft });
       // The instructions window under it shows the new choice.
-      if (frameHide) frameHide.checked = (await hideMainWindow()).hide;
+      if (frameHide) frameHide.checked = await hideMainWindow();
     }
     await dialog.close();
   });
@@ -269,7 +268,7 @@ async function openCaptureSettings(): Promise<void> {
   cancel.dataset.key = "capture.settingsCancel";
   const restore = button(product("captureRestoreDefaults"), () => {
     for (const { field } of CAPTURE_FIELDS) fields[field].value = String(CAPTURE_DEFAULTS[field]);
-    hideMain.checked = hidden.by_default;
+    hideMain.checked = true;
     hideDraft = null;
   });
   restore.dataset.key = "capture.settingsDefaults";

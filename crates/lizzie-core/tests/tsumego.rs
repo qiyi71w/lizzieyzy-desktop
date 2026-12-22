@@ -916,16 +916,12 @@ fn tsumego_frame_settings_load_legacy_without_allow_box_only_and_round_trip() {
 // ---------------------------------------------------------------------------- 抓取前隐藏主窗口
 
 #[test]
-fn hiding_the_main_window_follows_the_pictures_taken_until_chosen_and_the_choice_is_kept() {
+fn the_main_window_hides_until_chosen_otherwise_and_the_choice_is_kept() {
     // Settings saved before the option existed load with no choice made.
     let legacy: TsumegoSettings =
         serde_json::from_str(r#"{"showButton": false, "capture": {"blackOffset": 100}}"#).expect("legacy group loads");
     assert_eq!(legacy.hide_main_window, None);
-    // No choice: hidden when the capture takes one picture (one display, or a Wayland desktop taken
-    // whole), left in view with a picture of each of several displays.
-    assert!(legacy.hides_main_window(1));
-    assert!(!legacy.hides_main_window(2));
-    assert!(!legacy.hides_main_window(3));
+    assert!(legacy.hides_main_window());
 
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = opened(tmp.path(), "(;SZ[19])");
@@ -934,19 +930,18 @@ fn hiding_the_main_window_follows_the_pictures_taken_until_chosen_and_the_choice
         !wb.set_capture_hide_main_window(Some(false)).unwrap(),
         "the same choice changes nothing"
     );
-    // A choice holds whatever the displays, and after a restart.
+    // A choice holds after a restart.
     let mut wb = opened(tmp.path(), "(;SZ[19])");
     assert_eq!(wb.config().tsumego.hide_main_window, Some(false));
-    assert!(!wb.config().tsumego.hides_main_window(1));
+    assert!(!wb.config().tsumego.hides_main_window());
     assert!(wb.set_capture_hide_main_window(Some(true)).unwrap());
     let mut wb = opened(tmp.path(), "(;SZ[19])");
-    assert!(wb.config().tsumego.hides_main_window(3));
-    // 恢复默认: the pictures taken decide again.
+    assert!(wb.config().tsumego.hides_main_window());
+    // 恢复默认: no choice again.
     assert!(wb.set_capture_hide_main_window(None).unwrap());
     let wb = opened(tmp.path(), "(;SZ[19])");
     assert_eq!(wb.config().tsumego.hide_main_window, None);
-    assert!(wb.config().tsumego.hides_main_window(1));
-    assert!(!wb.config().tsumego.hides_main_window(2));
+    assert!(wb.config().tsumego.hides_main_window());
 }
 
 #[test]

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lizzie_core::api::{ApiError, ErrorKind};
-use lizzie_core::settings::{CaptureSettings, Language, TsumegoSettings};
+use lizzie_core::settings::{CaptureSettings, Language};
 use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::tsumego::image::DecodedImage;
 use lizzie_core::tsumego::recognize::{detect_grid, CalibrationGrid, DetectedGrid};
@@ -428,7 +428,7 @@ async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
         .unwrap()
         .config()
         .tsumego
-        .hides_main_window(pictures(displays.len()));
+        .hides_main_window();
     if let Some(main) = app.get_webview_window("main").filter(|_| hide) {
         #[cfg(target_os = "linux")]
         tauri::async_runtime::spawn_blocking(screen::permit)
@@ -655,31 +655,10 @@ pub fn overlay_closing(app: &AppHandle, label: &str) {
     end_from(app, label);
 }
 
-/// 抓取前隐藏主窗口 as a capture would take it now, and as it is until the user chooses.
-#[derive(Serialize)]
-pub struct HideMainWindow {
-    hide: bool,
-    by_default: bool,
-}
-
-/// How many pictures a capture over `displays` displays takes: one of each, or where the desktop
-/// portal takes the screen, one of the whole desktop.
-fn pictures(displays: usize) -> usize {
-    #[cfg(target_os = "linux")]
-    if screen::through_portal() {
-        return 1;
-    }
-    displays
-}
-
+/// 抓取前隐藏主窗口 as a capture would take it now.
 #[tauri::command]
-pub fn tsumego_capture_hide_main(app: AppHandle) -> HideMainWindow {
-    let pictures = pictures(displays(&app).map_or(1, |(d, _)| d.len()));
-    let chosen = app.state::<State>().workbench.lock().unwrap().config().tsumego;
-    HideMainWindow {
-        hide: chosen.hides_main_window(pictures),
-        by_default: TsumegoSettings::default().hides_main_window(pictures),
-    }
+pub fn tsumego_capture_hide_main(app: AppHandle) -> bool {
+    app.state::<State>().workbench.lock().unwrap().config().tsumego.hides_main_window()
 }
 
 #[cfg(test)]

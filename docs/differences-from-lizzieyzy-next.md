@@ -177,8 +177,8 @@ Additions that are not part of the newer release's changes:
   window), and the problem is marked on whichever display shows it, with the same alignment as a
   picture file and right-click a step back; Java covered the primary screen only, re-captured it
   while the pointer moved, and a mistaken click meant starting again. **Hide the main window
-  before capturing** (抓取前隐藏主窗口) chooses whether the main window hides first (by default only
-  with one display, and always on Wayland, where the desktop is one picture), and a hidden window
+  before capturing** (抓取前隐藏主窗口) chooses whether the main window hides first (on by
+  default), and a hidden window
   is waited for only until it has gone, two seconds at most (on Wayland, which does not tell, 0.3
   seconds); Java always minimised it and waited a fixed 600 ms. Escape
   after Shift+T ends the capture without opening the instructions window again. See [Capture

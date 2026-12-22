@@ -909,10 +909,9 @@ available again.
   same reason as **Tsumego frame**, during a game, an engine match, **AI Coach**, **Whole-game deep
   analysis** or on a Gomoku record.
   - **Hide the main window before capturing** (抓取前隐藏主窗口), in the instructions window and in
-    its **Settings** (参数设置), hides the main window first so the problem under it is taken; it
-    comes back when the capture ends. Until switched, it is on with one display and off with
-    several, except on Wayland, where the whole desktop is one picture with the main window in
-    it: there it is on. The capture waits until the window has actually gone (two seconds at most,
+    its **Settings** (参数设置), hides the main window first, so it neither covers the problem nor
+    has its own board taken for it; it comes back when the capture ends. It is on until switched
+    off. The capture waits until the window has actually gone (two seconds at most,
     then it goes ahead; on Wayland, which does not tell, 0.3 seconds for the desktop's closing
     animation), and takes the screen at once when it is not hidden.
   - Each display is taken and frozen: each gets a full-screen window showing its own picture at
