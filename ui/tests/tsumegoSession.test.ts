@@ -332,7 +332,7 @@ const PRODUCT_KEYS = [
   "tsumegoMore", "tsumegoToTrail", "tsumegoVerify", "tsumegoWall", "tsumegoAnother", "tsumegoSave",
   "tsumegoImport", "tsumegoCapture", "tsumegoOpenPicture", "tsumegoPastePicture", "tsumegoEditHint", "tsumegoEditKeeps",
   "tsumegoProofSource",
-  "tsumegoBar", "tsumegoPin", "tsumegoHide", "tsumegoDock", "tsumegoDetach", "tsumegoAutoBlack", "tsumegoAutoWhite",
+  "tsumegoBar", "tsumegoMinimize", "tsumegoAutoBlack", "tsumegoAutoWhite",
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip",
   "tsumegoTargetLabel", "tsumegoTargetNone", "tsumegoTargetSummary", "tsumegoTargetBlack", "tsumegoTargetWhite",
   "tsumegoTargetLiberties", "tsumegoTargetBlackTurn", "tsumegoTargetWhiteTurn", "tsumegoTargetLive", "tsumegoTargetKill",

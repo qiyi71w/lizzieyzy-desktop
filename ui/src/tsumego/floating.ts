@@ -13,15 +13,8 @@ interface ToolReport {
   rect: { x: number; y: number; w: number; h: number };
 }
 
-type Message = ToolInput | { kind: "close" | "detached"; token: string }
+type Message = ToolInput | { kind: "close" | "minimized"; token: string }
   | { kind: "report"; token: string; version: number; report: ToolReport };
-
-let unpinnedHide: (() => void) | null = null;
-
-/** Capture at press time. Recall, pin and session changes supersede a pending click. */
-export function trialDismissal() {
-  return unpinnedHide;
-}
 
 let toolConfirmation: (() => boolean) | undefined;
 
@@ -47,7 +40,12 @@ function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
 }
 
 export interface FloatingPanel {
-  show(reset: boolean, first: string): void;
+  /** A session starts: its own window opens, with the keyboard on `first`. */
+  open(first: string): void;
+  /** Another page of the session: the keyboard goes to `first`, unless the panel is minimized. */
+  turn(first: string): void;
+  /** Brings the panel back from minimized, with the keyboard on `first`. */
+  restore(first: string): void;
   publish(force?: boolean): void;
   close(): void;
   /** Moves the keyboard to a control, wherever the panel is shown. */
@@ -58,17 +56,18 @@ export interface FloatingPanel {
 }
 
 /** The main webview owns the real controls. The tool gets their presentation, never a
- *  workbench or file command. Recheck visibility, identity and modality before activation. */
-export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLButtonElement, hide: HTMLButtonElement, dock: HTMLButtonElement): FloatingPanel {
-  const fallback = overlay(panel, grip);
+ *  workbench or file command. Recheck visibility, identity and modality before activation.
+ *  `leave` ends the session, for every way of closing the panel. */
+export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: HTMLButtonElement, close: HTMLButtonElement, leave: () => void): FloatingPanel {
+  const place = overlay(panel, grip);
   const controls = new Map<string, HTMLElement>();
   for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
   const fields = [...panel.querySelectorAll("input")];
   const drafts = new Set<HTMLInputElement>();
   let token = "";
-  let visible = false;
-  let pinned = true;
-  let docked = true;
+  /** A session runs, whether or not the panel is minimized. */
+  let running = false;
+  let minimized = false;
   let ready = false;
   let opened = false;
   let version = 0;
@@ -83,7 +82,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   let pending = Promise.resolve();
 
   function native(action: string, nonce = token) {
-    return invoke<boolean>("tsumego_tool", { action, nonce, title: product("tsumegoBar") });
+    return invoke("tsumego_tool", { action, nonce, title: product("tsumegoBar") });
   }
 
   // Serialize lifecycle operations. A late open or close must not steal the next session.
@@ -106,20 +105,38 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     if (owner) enqueue(async () => { await native("close", owner); });
   }
 
+  /** Shows the panel over the workbench, without its own window. */
+  function fallback() {
+    if (!running || minimized) return;
+    panel.hidden = false;
+    place();
+    if (focus) controls.get(focus)?.focus();
+  }
+
   function recover() {
     release();
-    dock.hidden = true;
-    if (visible) {
-      panel.hidden = false;
-      fallback();
-      if (focus) controls.get(focus)?.focus();
-    }
+    fallback();
+  }
+
+  const blocked = () => panel.inert || dialogOpen();
+
+  /** The window must say what it shows; while it is away for a reason of ours it need not. */
+  function expectReport() {
+    window.clearTimeout(timeout);
+    if (token && !report && !minimized) timeout = window.setTimeout(() => suspended || document.hidden ? expectReport() : recover(), 8000);
   }
 
   /** Nothing is pointed at in a panel that is away or behind a dialog. */
   function regard(next: Attention) {
     attention = next;
-    attend(visible && !panel.inert && !dialogOpen() ? attention : NO_ATTENTION);
+    attend(running && !minimized && !blocked() ? attention : NO_ATTENTION);
+  }
+
+  function minimizedNow() {
+    minimized = true;
+    report = null;
+    window.clearTimeout(timeout);
+    regard(NO_ATTENTION);
   }
 
   // The panel over the workbench is its own document's; in its own window tool.ts does the same.
@@ -127,7 +144,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   const watch = watchAttention(panel, (next) => { if (!token) regard(next); });
   const press = (button: HTMLElement) => button.click();
   document.addEventListener("pointerdown", (e) => {
-    if (visible && !token) dismissMenu(panel, e.target, press);
+    if (running && !token) dismissMenu(panel, e.target, press);
   }, true);
   // Enter and Space press the focused button, once per press, and go no further (Space would
   // toggle the analysis, Enter start it).
@@ -167,7 +184,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     const session = v?.tsumego;
     const proof = session?.target?.proof;
     const next = v && session ? JSON.stringify([v.document.id, v.document.revision, v.position.node, session,
-      v.engine.foreground?.instance, panel.inert, dialogOpen()],
+      v.engine.foreground?.instance, blocked()],
       function (key, value) {
         return this === proof && key === "used" ? undefined : value;
       }) : "";
@@ -180,16 +197,16 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
 
   guardPress(panel, () => {
     updateContext();
-    return visible && !token && !panel.inert && !dialogOpen() ? version : undefined;
+    return running && !token && !blocked() ? version : undefined;
   });
 
   let suspended = false;
   function visibility(show: boolean, activate: boolean) {
     const owner = token;
     enqueue(async () => {
-      if (owner !== token || !visible || show === suspended) return;
+      if (owner !== token || !running || show === suspended) return;
       await native(show ? "show" : "hide");
-      if (activate && visible && owner === token && !panel.inert && !dialogOpen()) await native("focus");
+      if (activate && running && owner === token && !blocked()) await native("focus");
     });
   }
   let dirty = false;
@@ -212,16 +229,18 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     });
   }
   function publish(force = false) {
-    if (visible && !token) {
+    if (!running || minimized) return;
+    if (!token) {
       follow();
       watch.refresh();
+      return;
     }
-    if (!visible || !token || !ready || !opened) return;
+    if (!ready || !opened) return;
     updateContext();
-    const blocked = panel.inert || dialogOpen();
-    if (blocked !== suspended) {
-      suspended = blocked;
-      visibility(!blocked, false);
+    const away = blocked();
+    if (away !== suspended) {
+      suspended = away;
+      visibility(!away, false);
       regard(attention);
     }
     if (!force && !dirty && !focus) return;
@@ -233,8 +252,9 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     copy.removeAttribute("style");
     const data: ToolSnapshot = {
       token, version, sequence: ++sequence, html: copy.outerHTML, focus,
-      disabled: panel.inert || dialogOpen(),
-      theme: Object.fromEntries([...root.attributes].filter(a => a.name.startsWith("data-")).map(a => [a.name, a.value])),
+      disabled: away,
+      // Whether the main window is maximized says nothing of the panel's own.
+      theme: Object.fromEntries([...root.attributes].filter(a => a.name.startsWith("data-") && a.name !== "data-maximized" && a.name !== "data-fullscreen").map(a => [a.name, a.value])),
       styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
       values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
     };
@@ -243,7 +263,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   }
 
   function reveal() {
-    if (!ready || !opened || !visible) return;
+    if (!ready || !opened || !running) return;
     publish(true);
     if (!suspended) visibility(true, true);
   }
@@ -255,9 +275,12 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
       reveal();
       return;
     }
-    if (!visible) return;
-    if (msg.kind === "close") return conceal();
-    if (msg.kind === "detached") return setDocked(false);
+    if (!running) return;
+    if (msg.kind === "close") {
+      if (!blocked()) leave();
+      return;
+    }
+    if (msg.kind === "minimized") return minimizedNow();
     if (msg.kind === "attention") return regard({ list: msg.list, key: msg.key });
     updateContext();
     if (msg.kind === "report") {
@@ -269,10 +292,10 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     }
     if (msg.kind !== "action") return;
     const view = state.view;
-    if (!view?.tsumego || panel.inert || dialogOpen() || shownRecord() !== view.document.id) return publish(true);
+    if (!view?.tsumego || blocked() || shownRecord() !== view.document.id) return publish(true);
     if (!currentToolInput(msg, token, version, true)) return publish(true);
     const before = toolConfirmation;
-    toolConfirmation = () => currentToolWindow(token, msg.token, visible);
+    toolConfirmation = () => currentToolWindow(token, msg.token, running);
     try {
       fromTool(view, () => activate(msg));
     } finally {
@@ -296,74 +319,11 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     if (msg.event === "key") relayKey(msg);
   }
 
-  function setDocked(value: boolean) {
-    docked = value;
-    dock.textContent = product(value ? "tsumegoDetach" : "tsumegoDock");
-  }
-
-  function updatePin() {
-    pin.setAttribute("aria-pressed", String(pinned));
-    const dismiss = () => { if (unpinnedHide === dismiss) conceal(); };
-    unpinnedHide = !pinned && visible ? dismiss : null;
-  }
-
-  function conceal() {
-    if (!visible) return;
-    visible = false;
-    version++;
+  minimize.addEventListener("click", () => {
+    minimizedNow();
     panel.hidden = true;
-    report = null;
-    regard(NO_ATTENTION);
-    unpinnedHide = null;
-    window.clearTimeout(timeout);
-    const owner = token;
-    if (owner) enqueue(async () => { await native("hide", owner); });
-  }
-
-  function show(reset: boolean, first: string) {
-    visible = true;
-    focus = first;
-    version++;
-    suspended = false;
-    if (reset) {
-      pinned = true;
-      setDocked(true);
-      dock.hidden = false;
-      panel.scrollTop = 0;
-      token = crypto.randomUUID();
-      const owner = token;
-      enqueue(async () => {
-        if (owner !== token) return;
-        const unlisten = await listen<Message>(`tsumego-tool-input:${owner}`, e => receive(e.payload));
-        if (owner !== token) return unlisten();
-        stop = unlisten;
-        const attached = await native("open");
-        if (owner !== token) return;
-        opened = true;
-        setDocked(attached);
-        reveal();
-      });
-    }
-    updatePin();
-    if (!token) return recover();
-    window.clearTimeout(timeout);
-    if (!report) timeout = window.setTimeout(recover, 8000);
-    if (!reset) reveal();
-  }
-
-  pin.addEventListener("click", () => {
-    pinned = !pinned;
-    updatePin();
   });
-  hide.addEventListener("click", conceal);
-  dock.addEventListener("click", () => {
-    const owner = token;
-    enqueue(async () => {
-      if (!owner || owner !== token) return;
-      const attached = await native(docked ? "detach" : "dock");
-      if (owner === token) setDocked(attached);
-    });
-  });
+  close.addEventListener("click", leave);
   // Paint sets ARIA state even when only visits changed. Do not resend identical controls.
   const changed = new MutationObserver((changes) => {
     if (changes.some(c => c.type !== "attributes" || (c.target as Element).getAttribute(c.attributeName!) !== c.oldValue)) publish(true);
@@ -371,8 +331,51 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   changed.observe(panel, { subtree: true, attributeOldValue: true, childList: true, characterData: true });
   changed.observe(document.documentElement, { attributeOldValue: true });
   return {
-    show, publish,
-    close() { conceal(); release(); drafts.clear(); },
+    publish,
+    open(first) {
+      running = true;
+      minimized = suspended = false;
+      focus = first;
+      version++;
+      token = crypto.randomUUID();
+      const owner = token;
+      enqueue(async () => {
+        if (owner !== token) return;
+        const unlisten = await listen<Message>(`tsumego-tool-input:${owner}`, e => receive(e.payload));
+        if (owner !== token) return unlisten();
+        stop = unlisten;
+        await native("open");
+        if (owner !== token) return;
+        opened = true;
+        reveal();
+      });
+      expectReport();
+    },
+    turn(first) {
+      focus = first;
+      version++;
+      if (!token) return fallback();
+      publish(true);
+      if (ready && opened && !suspended) visibility(true, true);
+    },
+    restore(first) {
+      minimized = false;
+      focus = first;
+      version++;
+      if (!token) return fallback();
+      report = null;
+      expectReport();
+      publish(true);
+      enqueue(async () => { await native("restore"); });
+    },
+    close() {
+      running = false;
+      version++;
+      panel.hidden = true;
+      regard(NO_ATTENTION);
+      release();
+      drafts.clear();
+    },
     focus(key: string) {
       if (token) {
         focus = key;
@@ -400,7 +403,7 @@ function overlay(panel: HTMLElement, grip: HTMLElement) {
   }
 
   grip.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest("button")) return;
     e.preventDefault();
     drag = { id: e.pointerId, dx: e.clientX - panel.offsetLeft, dy: e.clientY - panel.offsetTop };
     grip.setPointerCapture(e.pointerId);

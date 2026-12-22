@@ -1,16 +1,30 @@
-//! The workbench-owned solver tool window. The page owns no workbench operations: it can
-//! report scoped input to the main page or ask the window manager to begin a drag.
+//! The panel's own window, owned by the main one. The page owns no workbench operations: it can
+//! report scoped input to the main page and ask for its own window to be moved, minimized, closed
+//! or made as high as its content.
 
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
+use lizzie_core::settings::WindowPlacement;
+use lizzie_core::workbench::Workbench;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use super::{Shared, State as AppState};
+
 pub(super) const LABEL: &str = "tsumego-tool";
 const PAGE: &str = "tsumego-tool.html";
+/// The content's width, and the title bar's height (logical).
 const WIDTH: f64 = 342.0;
+const BAR: f64 = 32.0;
+/// How much of the title bar must lie on a work area (logical) for a kept position to be used.
+const REACH: (f64, f64) = (80.0, 16.0);
+/// A first place inside the main window: in from its right edge, and below its own window bar.
+const INSET: (f64, f64) = (8.0, 40.0);
+/// GTK can report a window it shows again at the screen's corner before it is where it was put.
+const APPEARING: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct Host {
@@ -30,24 +44,16 @@ struct State {
 
 struct Tool {
     token: String,
+    /// The main page shows it: not while a dialog is over the workbench.
     visible: bool,
-    docked: bool,
-    detached: Option<PhysicalPosition<i32>>,
-    #[cfg(target_os = "macos")]
-    owner_position: Option<PhysicalPosition<i32>>,
-}
-
-impl Tool {
-    fn new(token: String) -> Self {
-        Self {
-            token,
-            visible: false,
-            docked: true,
-            detached: None,
-            #[cfg(target_os = "macos")]
-            owner_position: None,
-        }
-    }
+    /// The user minimized it. An owned window has no taskbar button to be minimized to, and X11
+    /// window managers minimize its owner with it, so it is hidden everywhere until asked for.
+    minimized: bool,
+    /// It takes the keyboard once it is on the screen.
+    focus: bool,
+    /// The content's whole height (logical); not shown before it is known.
+    height: Option<f64>,
+    place: Place,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -57,9 +63,20 @@ pub(super) enum Action {
     Show,
     Hide,
     Close,
-    Dock,
-    Detach,
+    /// Gives it the keyboard, unless the user minimized it.
     Focus,
+    /// Brings it back from minimized, with the keyboard.
+    Restore,
+}
+
+/// What the page asks of its own window.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum Request {
+    Drag,
+    Minimize,
+    Close,
+    Height { height: f64 },
 }
 
 /// All local pages normally share app commands. Restrict both ends here, before the command
@@ -68,7 +85,7 @@ pub(super) enum Action {
 fn allows(label: &str, command: &str) -> bool {
     match command {
         "tsumego_tool" => label == "main",
-        "tsumego_tool_input" | "tsumego_tool_drag" => label == LABEL,
+        "tsumego_tool_input" | "tsumego_tool_window" => label == LABEL,
         _ => label != LABEL,
     }
 }
@@ -115,64 +132,130 @@ impl Rect {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct WorkArea {
     bounds: Rect,
-    width: i64,
+    scale: f64,
 }
+
+fn physical(logical: f64, scale: f64) -> i64 { (logical * scale).round() as i64 }
 
 impl WorkArea {
-    fn fit(self, main_height: i64, x: i64, y: i64) -> Rect {
-        let w = self.width.min(self.bounds.w);
-        let h = main_height.min(self.bounds.h).max(1);
-        Rect { x: x.clamp(self.bounds.x, self.bounds.right() - w), y: y.clamp(self.bounds.y, self.bounds.bottom() - h), w, h }
+    fn width(&self) -> i64 { physical(WIDTH, self.scale) }
+    fn title(&self, at: PhysicalPosition<i32>) -> Rect {
+        Rect { x: at.x.into(), y: at.y.into(), w: self.width(), h: physical(BAR, self.scale) }
     }
 }
 
-fn placement(main: Rect, areas: &[WorkArea], detached: Option<PhysicalPosition<i32>>) -> Option<Rect> {
-    if let Some(position) = detached {
-        let (x, y) = (i64::from(position.x), i64::from(position.y));
-        let area = areas.iter().min_by_key(|area| area.bounds.distance(x, y))?;
-        return Some(area.fit(main.h, x, y));
-    }
+/// Right of the main window where a work area has room there, else inside it at the right.
+fn first_place(main: Rect, areas: &[WorkArea]) -> Option<PhysicalPosition<i32>> {
+    let beside = areas.iter().filter(|area| {
+        area.bounds.overlap_y(main) > 0 && main.right() >= area.bounds.x && main.right() + area.width() <= area.bounds.right()
+    }).max_by_key(|area| area.bounds.overlap_y(main));
+    let (x, y) = if let Some(area) = beside {
+        (main.right(), main.y.max(area.bounds.y))
+    } else {
+        let area = areas.iter().max_by_key(|area| (area.bounds.overlap(main), -area.bounds.distance(main.x, main.y)))?;
+        let right = main.right().min(area.bounds.right()) - physical(INSET.0, area.scale);
+        ((right - area.width()).max(area.bounds.x), main.y.max(area.bounds.y) + physical(INSET.1, area.scale))
+    };
+    Some(PhysicalPosition::new(x as i32, y as i32))
+}
 
-    // Either side can be on a different display. Require vertical proximity and enough actual
-    // work-area width at the chosen display's scale, in right/left preference order.
-    for right in [true, false] {
-        let side = |area: &WorkArea| if right { main.right() } else { main.x - area.width };
-        if let Some(area) = areas.iter().filter(|area| {
-            let x = side(area);
-            area.bounds.overlap_y(main) > 0 && x >= area.bounds.x && x + area.width <= area.bounds.right()
-        }).max_by_key(|area| area.bounds.overlap_y(main)) {
-            return Some(area.fit(main.h, side(area), main.y));
+fn reachable(at: PhysicalPosition<i32>, areas: &[WorkArea]) -> bool {
+    areas.iter().any(|area| {
+        let title = area.title(at);
+        title.right().min(area.bounds.right()) - title.x.max(area.bounds.x) >= physical(REACH.0, area.scale)
+            && title.overlap_y(area.bounds) >= physical(REACH.1, area.scale)
+    })
+}
+
+/// Where the window is and belongs, in physical pixels.
+#[derive(Default)]
+struct Place {
+    /// Where the user, or the first opening, put it.
+    home: Option<PhysicalPosition<i32>>,
+    /// It was put wholly above the work area's end, and moves up rather than grow past it.
+    bound: bool,
+    /// Where this program last put it, and where it was before while that move is under way.
+    placed: Option<PhysicalPosition<i32>>,
+    moving_from: Option<PhysicalPosition<i32>>,
+    /// Shown at this time and not yet seen where it was put.
+    appearing: Option<Instant>,
+    size: Option<PhysicalSize<u32>>,
+    areas: Vec<WorkArea>,
+    /// The main window's position: AppKit carries an owned window along with it.
+    owner: Option<PhysicalPosition<i32>>,
+}
+
+impl Place {
+    fn kept(saved: Option<WindowPlacement>) -> Self {
+        Self {
+            home: saved.map(|p| PhysicalPosition::new(p.x, p.y)),
+            size: saved.map(|p| PhysicalSize::new(p.width, p.height)),
+            ..Self::default()
         }
     }
 
-    // No side fits: float over the owner's right edge, still tracking the owner when it moves.
-    let area = areas.iter().max_by_key(|area| (area.bounds.overlap(main), -area.bounds.distance(main.x, main.y)))?;
-    Some(area.fit(main.h, main.right() - area.width, main.y))
-}
+    fn to_keep(&self) -> Option<WindowPlacement> {
+        let (at, size) = (self.placed?, self.size?);
+        Some(WindowPlacement { x: at.x, y: at.y, width: size.width, height: size.height, maximized: false })
+    }
 
-fn fit(main: &WebviewWindow, window: &WebviewWindow, detached: Option<PhysicalPosition<i32>>) -> tauri::Result<()> {
-    let main_rect = Rect::new(main.outer_position()?, main.outer_size()?);
-    let areas: Vec<_> = main.available_monitors()?.iter().filter_map(|monitor| {
-        let work = monitor.work_area();
-        (work.size.width > 0 && work.size.height > 0).then(|| WorkArea {
-            bounds: Rect::new(work.position, work.size),
-            width: (WIDTH * monitor.scale_factor()).round() as i64,
+    fn area(&self, at: PhysicalPosition<i32>) -> Option<WorkArea> {
+        self.areas.iter().copied().min_by_key(|area| {
+            let title = area.title(at);
+            area.bounds.distance(title.x + title.w / 2, title.y + title.h / 2)
         })
-    }).collect();
-    if let Some(bounds) = placement(main_rect, &areas, detached) {
-        let position = bounds.position();
-        let size = PhysicalSize::new(bounds.w as u32, bounds.h as u32);
-        if window.outer_position()? != position {
-            window.set_position(position)?;
-        }
-        if window.inner_size()? != size {
-            window.set_size(size)?;
-        }
     }
-    Ok(())
+
+    fn ends_inside(&self, at: PhysicalPosition<i32>) -> bool {
+        let height = self.size.map_or(0, |size| i64::from(size.height));
+        self.area(at).is_none_or(|area| i64::from(at.y) + height <= area.bounds.bottom())
+    }
+
+    /// The shown window is at `at`: when this program did not put it there, the user did.
+    fn observe(&mut self, at: PhysicalPosition<i32>) {
+        if self.placed == Some(at) { self.appearing = None; }
+        if self.moving_from == Some(at) || self.appearing.is_some_and(|since| since.elapsed() < APPEARING) { return; }
+        (self.moving_from, self.appearing) = (None, None);
+        if self.placed == Some(at) { return; }
+        self.placed = Some(at);
+        self.home = Some(at);
+        self.bound = self.ends_inside(at);
+    }
+
+    /// The bounds for content `height` high (logical), at `scale` or else its work area's. A
+    /// position the displays no longer reach is given up for the first one.
+    fn settle(&mut self, main: Rect, areas: Vec<WorkArea>, scale: Option<f64>, height: f64) -> Option<Rect> {
+        if self.areas != areas {
+            let opening = self.areas.is_empty();
+            self.areas = areas;
+            match self.home.filter(|home| reachable(*home, &self.areas)) {
+                Some(home) => if opening { self.bound = self.ends_inside(home); },
+                None => {
+                    self.home = first_place(main, &self.areas);
+                    self.bound = true;
+                }
+            }
+        }
+        let home = self.home?;
+        let area = self.area(home)?;
+        let scale = scale.unwrap_or(area.scale);
+        let h = ((height * scale).ceil() as i64).clamp(1, area.bounds.h);
+        let mut y = i64::from(home.y);
+        if self.bound { y = y.min(area.bounds.bottom() - h).max(area.bounds.y); }
+        Some(Rect { x: home.x.into(), y, w: physical(WIDTH, scale), h })
+    }
+}
+
+fn work_areas(main: &WebviewWindow, main_rect: Rect) -> tauri::Result<Vec<WorkArea>> {
+    let mut areas: Vec<_> = main.available_monitors()?.iter().filter_map(|monitor| {
+        let work = monitor.work_area();
+        (work.size.width > 0 && work.size.height > 0).then(|| WorkArea { bounds: Rect::new(work.position, work.size), scale: monitor.scale_factor() })
+    }).collect();
+    if areas.is_empty() { areas.push(WorkArea { bounds: main_rect, scale: main.scale_factor()? }); }
+    Ok(areas)
 }
 
 fn local_page(url: &Url, dev: Option<&Url>) -> bool {
@@ -197,7 +280,8 @@ fn create(app: &AppHandle, main: &WebviewWindow, title: String) -> tauri::Result
         .visible(false)
         .focused(false)
         .decorations(false)
-        .resizable(false)
+        // GTK never makes a window that cannot be resized lower than it was created.
+        .resizable(cfg!(target_os = "linux"))
         .minimizable(false)
         .maximizable(false)
         .skip_taskbar(true)
@@ -232,30 +316,57 @@ fn show(main: &WebviewWindow, window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Reconcile actual visibility with user intent, owner visibility and capture. Calls run on the
-/// UI thread, so a close or a newer capture cannot race and reveal an obsolete window.
+/// Reconcile the window with the user's intent, its owner's visibility, capture and its content's
+/// height. Calls run on the UI thread, so a close or a newer capture cannot race and reveal an
+/// obsolete window.
 fn sync(app: &AppHandle) -> tauri::Result<()> {
     let (Some(main), Some(window)) = (app.get_webview_window("main"), app.get_webview_window(LABEL)) else {
         return Ok(());
     };
-    let (wanted, detached) = {
+    let away = main.is_minimized()?;
+    // Windows takes owned windows away with their owner and brings them back without the focus.
+    if cfg!(windows) && away { return Ok(()); }
+    let main_shown = main.is_visible()? && !away;
+    let visible = window.is_visible()?;
+    let (at, inner) = (window.outer_position()?, window.inner_size()?);
+    let scale = if visible { Some(window.scale_factor()?) } else { None };
+    let owner = main.outer_position()?;
+    let main_rect = Rect::new(owner, main.outer_size()?);
+    let areas = work_areas(&main, main_rect)?;
+    // Window calls below can send events, which come back here: not under the lock.
+    let (target, focus) = {
         let host = app.state::<Host>();
         let mut state = host.state.lock().unwrap();
-        let available = !state.exiting && state.capture.is_none();
+        let available = !state.exiting && state.capture.is_none() && main_shown;
         let Some(tool) = state.tool.as_mut() else { return Ok(()); };
-        #[cfg(target_os = "macos")]
-        { tool.owner_position = main.outer_position().ok(); }
-        (available && tool.visible, if tool.docked { None } else { tool.detached })
+        let place = &mut tool.place;
+        let carried = cfg!(target_os = "macos") && place.owner.replace(owner) != Some(owner);
+        let height = tool.height.filter(|_| available && tool.visible && !tool.minimized);
+        let target = height.and_then(|height| {
+            if visible && !carried { place.observe(at); }
+            let bounds = place.settle(main_rect, areas, scale, height)?;
+            let (position, size) = (bounds.position(), PhysicalSize::new(bounds.w as u32, bounds.h as u32));
+            if position != at { place.moving_from = Some(at); }
+            place.placed = Some(position);
+            if !visible { place.appearing = Some(Instant::now()); }
+            // A window manager that keeps its own size is asked once.
+            let resize = place.size.replace(size) != Some(size) || cfg!(windows) || !visible;
+            Some((position, size, resize))
+        });
+        (target, tool.focus)
     };
-    let wanted = wanted && main.is_visible()? && !main.is_minimized()?;
-    let visible = window.is_visible()?;
-    if wanted {
-        fit(&main, &window, detached)?;
-        if !visible {
-            show(&main, &window)?;
-        }
-    } else if visible {
-        window.hide()?;
+    let Some((position, size, resize)) = target else {
+        if visible { window.hide()?; }
+        return Ok(());
+    };
+    // GTK forgets where a hidden window was, and still reports it there.
+    if position != at || !visible { window.set_position(position)?; }
+    if resize && size != inner { window.set_size(size)?; }
+    if !visible { show(&main, &window)?; }
+    // GTK shows it later; its first event comes back here.
+    if focus && window.is_visible()? {
+        window.set_focus()?;
+        if let Some(tool) = app.state::<Host>().state.lock().unwrap().tool.as_mut() { tool.focus = false; }
     }
     Ok(())
 }
@@ -277,11 +388,13 @@ fn valid_token(token: &str) -> bool {
 }
 
 #[tauri::command]
-pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, nonce: Option<String>) -> Result<bool, String> {
+pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, nonce: Option<String>) -> Result<(), String> {
     let host = app.state::<Host>();
     let _serial = host.actions.lock().await;
     if let Action::Close = action {
         let destroyed = on_main(&app, |app| {
+            let shared = app.state::<AppState>();
+            capture(app, &shared, &mut shared.workbench.lock().unwrap());
             let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
             state.tool = None;
@@ -292,76 +405,65 @@ pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, 
             Ok(Some(receive))
         }).await?;
         if let Some(destroyed) = destroyed { destroyed.await.map_err(message)?; }
-        return Ok(true);
+        return Ok(());
     }
     if let Action::Open = action {
-        let nonce = nonce.filter(|token| valid_token(token)).ok_or("invalid tool window nonce")?;
-        let token = nonce.clone();
-        let create_window = on_main(&app, move |app| {
+        let token = nonce.filter(|token| valid_token(token)).ok_or("invalid tool window nonce")?;
+        on_main(&app, move |app| {
+            let saved = app.state::<AppState>().workbench.lock().unwrap().persisted().tsumego_panel;
             let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
             if state.exiting {
                 return Err("workbench is exiting".into());
             }
-            if let Some(tool) = &state.tool {
-                return if tool.token == token { Ok(false) } else { Err("close the previous tool window first".into()) };
+            if state.tool.is_some() {
+                return Err("close the previous tool window first".into());
             }
-            state.tool = Some(Tool::new(token));
-            Ok(true)
+            state.tool = Some(Tool { token, visible: false, minimized: false, focus: false, height: None, place: Place::kept(saved) });
+            Ok(())
         }).await?;
-        if create_window {
-            let window = app.get_webview_window("main").ok_or_else(|| "workbench window is closed".to_owned())
-                .and_then(|main| create(&app, &main, title).map_err(message));
-            return on_main(&app, move |app| {
-                let host = app.state::<Host>();
-                let mut state = host.state.lock().unwrap();
-                match window {
-                    Ok(window) if state.exiting => {
-                        drop(state);
-                        window.destroy().map_err(message)?;
-                        Err("workbench is exiting".into())
-                    }
-                    Ok(_) => Ok(true),
-                    Err(error) => {
-                        state.tool = None;
-                        Err(error)
-                    }
-                }
-            }).await;
-        }
+        let window = app.get_webview_window("main").ok_or_else(|| "workbench window is closed".to_owned())
+            .and_then(|main| create(&app, &main, title).map_err(message));
         return on_main(&app, move |app| {
-            let window = app.get_webview_window(LABEL).ok_or("tool window is closed")?;
-            window.set_title(&title).map_err(message)?;
-            Ok(app.state::<Host>().state.lock().unwrap().tool.as_ref().is_none_or(|tool| tool.docked))
+            let host = app.state::<Host>();
+            let mut state = host.state.lock().unwrap();
+            match window {
+                Ok(window) if state.exiting => {
+                    drop(state);
+                    window.destroy().map_err(message)?;
+                    Err("workbench is exiting".into())
+                }
+                Ok(_) => Ok(()),
+                Err(error) => {
+                    state.tool = None;
+                    Err(error)
+                }
+            }
         }).await;
     }
 
     on_main(&app, move |app| {
-        let window = app.get_webview_window(LABEL);
-        let host = app.state::<Host>();
-        let Some(window) = window else { return Ok(true); };
-        let docked = {
+        let Some(window) = app.get_webview_window(LABEL) else { return Ok(()); };
+        {
+            let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
-            let Some(tool) = state.tool.as_mut() else { return Ok(true); };
+            let Some(tool) = state.tool.as_mut() else { return Ok(()); };
             match action {
                 Action::Show => tool.visible = true,
                 Action::Hide => tool.visible = false,
-                Action::Dock => tool.docked = true,
-                Action::Detach if tool.docked => {
-                    if tool.detached.is_none() {
-                        tool.detached = Some(window.outer_position().map_err(message)?);
-                    }
-                    tool.docked = false;
+                Action::Focus => tool.focus = !tool.minimized,
+                Action::Restore => {
+                    tool.minimized = false;
+                    tool.focus = true;
                 }
-                _ => (),
+                Action::Open | Action::Close => (),
             }
-            tool.docked
-        };
-        sync(app).map_err(message)?;
-        if matches!(action, Action::Focus) && window.is_visible().map_err(message)? {
-            window.set_focus().map_err(message)?;
         }
-        Ok(docked)
+        // A desktop's own shortcut may have minimized it.
+        if matches!(action, Action::Restore) && window.is_minimized().map_err(message)? {
+            window.unminimize().map_err(message)?;
+        }
+        sync(app).map_err(message)
     }).await
 }
 
@@ -417,41 +519,53 @@ pub(super) async fn tsumego_tool_input(app: AppHandle, input: Value) -> Result<O
 }
 
 #[tauri::command]
-pub(super) async fn tsumego_tool_drag(app: AppHandle) -> Result<(), String> {
-    on_main(&app, |app| {
+pub(super) async fn tsumego_tool_window(app: AppHandle, token: String, request: Request) -> Result<(), String> {
+    on_main(&app, move |app| {
         let window = app.get_webview_window(LABEL).ok_or("tool window is closed")?;
-        let position = window.outer_position().map_err(message)?;
-        let notification = {
+        {
             let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
-            if state.capture.is_some() { return Err("the tool window is hidden for capture".into()); }
-            let tool = state.tool.as_mut().filter(|tool| tool.visible).ok_or("tool window is hidden")?;
-            if tool.docked {
-                tool.docked = false;
-                tool.detached = Some(position);
-                Some(tool.token.clone())
-            } else {
-                None
+            let captured = state.capture.is_some();
+            let tool = state.tool.as_mut().ok_or("tool window is closed")?;
+            if tool.token != token { return Err("invalid tool window token".into()); }
+            if let Request::Height { height } = request {
+                if !(height.is_finite() && height > 0.0) { return Err("invalid height".into()); }
+                tool.height = Some(height);
+            } else if captured || !tool.visible || tool.minimized {
+                return Err("tool window is hidden".into());
             }
-        };
-        if let Some(token) = notification {
-            relay(app, &token, json!({"kind": "detached", "token": token})).map_err(message)?;
+            match request {
+                Request::Minimize => {
+                    tool.minimized = true;
+                    tool.focus = false;
+                }
+                Request::Drag => tool.place.appearing = None,
+                Request::Close | Request::Height { .. } => (),
+            }
         }
-        window.start_dragging().map_err(message)
+        match request {
+            Request::Drag => window.start_dragging().map_err(message),
+            Request::Close => {
+                closing(app);
+                Ok(())
+            }
+            Request::Height { .. } => sync(app).map_err(message),
+            Request::Minimize => {
+                sync(app).map_err(message)?;
+                if let Some(main) = app.get_webview_window("main") { main.set_focus().map_err(message)?; }
+                relay(app, &token, json!({"kind": "minimized", "token": token})).map_err(message)
+            }
+        }
     }).await
 }
 
+/// The system's close and the title bar's: the main page leaves the session, or asks first. The
+/// window stays as it is until then.
 pub(super) fn closing(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(LABEL) else { return; };
-    let token = {
-        let host = app.state::<Host>();
-        let mut state = host.state.lock().unwrap();
-        let Some(tool) = state.tool.as_mut() else { return; };
-        tool.visible = false;
-        tool.token.clone()
-    };
-    let _ = window.hide();
-    let _ = relay(app, &token, json!({"kind": "close", "token": token}));
+    let token = app.state::<Host>().state.lock().unwrap().tool.as_ref().map(|tool| tool.token.clone());
+    if let Some(token) = token {
+        let _ = relay(app, &token, json!({"kind": "close", "token": token}));
+    }
 }
 
 pub(super) fn destroyed(app: &AppHandle) {
@@ -463,31 +577,17 @@ pub(super) fn destroyed(app: &AppHandle) {
     }
 }
 
-pub(super) fn owner_changed(app: &AppHandle) {
+/// The main window or this one moved, changed its size, scale or focus.
+pub(super) fn changed(app: &AppHandle) {
     let _ = sync(app);
 }
 
-pub(super) fn moved(app: &AppHandle, position: PhysicalPosition<i32>) {
-    let host = app.state::<Host>();
-    let mut state = host.state.lock().unwrap();
-    if state.capture.is_some() { return; }
-    let Some(tool) = state.tool.as_mut().filter(|tool| !tool.docked && tool.visible) else { return; };
-    // AppKit also sends a child move when its owner moves. Keep the detached origin rather than
-    // recording that automatic displacement; sync uses the saved origin to undo it.
-    #[cfg(target_os = "macos")]
-    if let Some(main) = app.get_webview_window("main") {
-        if main.outer_position().ok() != tool.owner_position {
-            drop(state);
-            owner_changed(app);
-            return;
-        }
-        if let Some(window) = app.get_webview_window(LABEL) {
-            tool.detached = window.outer_position().ok().or(tool.detached);
-        }
-        let _ = position;
-        return;
+/// Keeps where the window is for the next session, when it closes and at exit.
+pub(super) fn capture(app: &AppHandle, shared: &Shared, wb: &mut Workbench) {
+    let place = app.state::<Host>().state.lock().unwrap().tool.as_ref().and_then(|tool| tool.place.to_keep());
+    if let Some(Err(error)) = place.map(|place| wb.record_tsumego_panel(place)) {
+        shared.log.warn(&error.message);
     }
-    tool.detached = Some(position);
 }
 
 pub(super) async fn suspend_for_capture(app: &AppHandle, capture: u64) -> Result<Option<WebviewWindow>, String> {
@@ -505,7 +605,7 @@ pub(super) fn resume_after_capture(app: &AppHandle, capture: u64) {
         if state.capture == Some(capture) {
             state.capture = None;
             drop(state);
-            owner_changed(&handle);
+            changed(&handle);
         }
     });
 }
@@ -530,20 +630,20 @@ mod tests {
         assert!(allows("main", "tsumego_tool"));
         assert!(allows("main", "dispatch_command"));
         assert!(allows(LABEL, "tsumego_tool_input"));
-        assert!(allows(LABEL, "tsumego_tool_drag"));
+        assert!(allows(LABEL, "tsumego_tool_window"));
         for forbidden in ["dispatch_command", "tsumego_tool", "start_tsumego_capture", "read_clipboard_text"] {
             assert!(!allows(LABEL, forbidden));
         }
         for page in ["main", "tsumego-capture-1-0", "control-panel"] {
             assert!(!allows(page, "tsumego_tool_input"));
-            assert!(!allows(page, "tsumego_tool_drag"));
+            assert!(!allows(page, "tsumego_tool_window"));
         }
         assert!(!allows("control-panel", "tsumego_tool"));
     }
 
     #[test]
     fn relay_accepts_controls_but_not_paths_dispatch_or_native_status() {
-        let click = json!({"kind":"action", "token":"session", "version":1, "event":"click", "key":"dock"});
+        let click = json!({"kind":"action", "token":"session", "version":1, "event":"click", "key":"clear"});
         assert_eq!(scoped_input(&click), Some("action"));
         assert_eq!(scoped_input(&json!({"kind":"ready"})), Some("ready"));
         assert_eq!(scoped_input(&json!({"kind":"attention", "token":"session", "list":true, "key":null})), Some("attention"));
@@ -564,25 +664,89 @@ mod tests {
         assert!(!accepts("https://elsewhere.example/tsumego-tool.html"));
     }
 
-    const WORK: WorkArea = WorkArea { bounds: Rect { x: 0, y: 35, w: 1400, h: 865 }, width: 342 };
-
     #[test]
-    fn docks_right_then_left_then_over_owner_without_moving_it() {
-        let main = Rect { x: 100, y: 85, w: 800, h: 650 };
-        assert_eq!(placement(main, &[WORK], None).unwrap().position(), PhysicalPosition::new(900, 85));
-        let main = Rect { x: 400, w: 1000, ..main };
-        assert_eq!(placement(main, &[WORK], None).unwrap().position(), PhysicalPosition::new(58, 85));
-        let main = Rect { x: 0, w: 1400, ..main };
-        assert_eq!(placement(main, &[WORK], None).unwrap().position(), PhysicalPosition::new(1058, 85));
+    fn the_page_may_ask_only_for_its_own_windows_changes() {
+        let read = |value| serde_json::from_value::<Request>(value).ok();
+        assert_eq!(read(json!({"kind":"height", "height":410.5})), Some(Request::Height { height: 410.5 }));
+        assert_eq!(read(json!({"kind":"minimize"})), Some(Request::Minimize));
+        assert_eq!(read(json!({"kind":"restore"})), None);
+        assert_eq!(read(json!({"kind":"open"})), None);
+    }
+
+    const WORK: WorkArea = WorkArea { bounds: Rect { x: 0, y: 35, w: 1400, h: 865 }, scale: 1.0 };
+    const MAIN: Rect = Rect { x: 100, y: 85, w: 800, h: 650 };
+
+    fn at(x: i32, y: i32) -> PhysicalPosition<i32> { PhysicalPosition::new(x, y) }
+
+    fn kept(x: i32, y: i32, height: u32) -> Place {
+        Place::kept(Some(WindowPlacement { x, y, width: 342, height, maximized: false }))
     }
 
     #[test]
-    fn adjacent_display_uses_its_own_width_and_clamps_detached_origin() {
-        let left = WorkArea { bounds: Rect { x: -1200, y: 100, w: 1200, h: 650 }, width: 513 };
-        let main = Rect { x: 0, y: 35, w: 1400, h: 865 };
-        let attached = placement(main, &[WORK, left], None).unwrap();
-        assert_eq!(attached, Rect { x: -513, y: 100, w: 513, h: 650 });
-        let detached = placement(main, &[WORK], Some(PhysicalPosition::new(-120, 10))).unwrap();
-        assert_eq!(detached, Rect { x: 0, y: 35, w: 342, h: 865 });
+    fn first_opens_right_of_the_main_window_or_inside_it_clear_of_its_window_bar() {
+        assert_eq!(first_place(MAIN, &[WORK]), Some(at(900, 85)));
+        assert_eq!(first_place(Rect { x: 400, w: 1000, ..MAIN }, &[WORK]), Some(at(1050, 125)), "never on its left");
+        assert_eq!(first_place(Rect { x: 600, w: 1200, ..MAIN }, &[WORK]), Some(at(1050, 125)), "a main window partly off the screen");
+        // The next display is scaled to 150%: its own width counts.
+        let next = WorkArea { bounds: Rect { x: 1400, y: 0, w: 1200, h: 650 }, scale: 1.5 };
+        let full = Rect { x: 0, y: 35, w: 1400, h: 865 };
+        assert_eq!(first_place(full, &[WORK, next]), Some(at(1400, 35)));
+        let mut place = Place::default();
+        assert_eq!(place.settle(full, vec![WORK, next], None, 400.0), Some(Rect { x: 1400, y: 35, w: 513, h: 600 }));
+    }
+
+    #[test]
+    fn stays_where_it_was_put_whatever_the_main_window_does() {
+        let mut place = Place::default();
+        place.settle(MAIN, vec![WORK], None, 400.0);
+        place.placed = Some(at(900, 85));
+        place.observe(at(40, 300));
+        let moved = Rect { x: 500, y: 200, ..MAIN };
+        assert_eq!(place.settle(moved, vec![WORK], Some(1.0), 400.0), Some(Rect { x: 40, y: 300, w: 342, h: 400 }));
+    }
+
+    #[test]
+    fn grows_with_its_content_inside_the_work_area_and_comes_back_down() {
+        let mut place = kept(40, 400, 400);
+        let mut y_h = |height| place.settle(MAIN, vec![WORK], Some(1.0), height).map(|r| (r.y, r.h));
+        assert_eq!(y_h(400.0), Some((400, 400)));
+        assert_eq!(y_h(600.0), Some((300, 600)), "up, to end with the work area");
+        assert_eq!(y_h(2000.0), Some((35, 865)), "no higher than the work area");
+        assert_eq!(y_h(400.0), Some((400, 400)));
+        // Put partly below the end by the user: it is not pulled back.
+        let mut place = kept(40, 700, 400);
+        assert_eq!(place.settle(MAIN, vec![WORK], Some(1.0), 450.0).map(|r| r.y), Some(700));
+    }
+
+    #[test]
+    fn a_position_no_display_reaches_any_more_counts_as_a_first_opening() {
+        let second = WorkArea { bounds: Rect { x: 1400, y: 0, w: 1200, h: 900 }, scale: 1.0 };
+        let mut place = kept(2000, 100, 400);
+        assert_eq!(place.settle(MAIN, vec![WORK, second], None, 400.0).map(Rect::position), Some(at(2000, 100)));
+        assert_eq!(place.settle(MAIN, vec![WORK], None, 400.0).map(Rect::position), Some(at(900, 85)), "its display was taken away");
+        assert_eq!(kept(100, 5000, 400).settle(MAIN, vec![WORK], None, 400.0).map(Rect::position), Some(at(900, 85)));
+        assert_eq!(kept(1370, 100, 400).settle(MAIN, vec![WORK], None, 400.0).map(Rect::position), Some(at(900, 85)), "only a sliver shows");
+    }
+
+    #[test]
+    fn a_move_still_under_way_is_not_taken_for_the_users() {
+        let mut place = kept(40, 400, 400);
+        place.settle(MAIN, vec![WORK], Some(1.0), 600.0);
+        (place.moving_from, place.placed) = (Some(at(40, 400)), Some(at(40, 300)));
+        place.observe(at(40, 400));
+        place.observe(at(40, 300));
+        assert_eq!(place.settle(MAIN, vec![WORK], Some(1.0), 400.0).map(|r| r.y), Some(400));
+    }
+
+    #[test]
+    fn a_window_reported_elsewhere_as_it_appears_goes_where_it_belongs() {
+        let mut place = kept(40, 400, 400);
+        place.settle(MAIN, vec![WORK], None, 400.0);
+        (place.placed, place.appearing) = (Some(at(40, 400)), Some(Instant::now()));
+        place.observe(at(0, 0));
+        assert_eq!(place.settle(MAIN, vec![WORK], Some(1.0), 400.0).map(Rect::position), Some(at(40, 400)));
+        place.observe(at(40, 400));
+        place.observe(at(90, 300));
+        assert_eq!(place.settle(MAIN, vec![WORK], Some(1.0), 400.0).map(Rect::position), Some(at(90, 300)), "then the user moves it");
     }
 }

@@ -1,13 +1,14 @@
-// The 死活分析 panel as the workbench sees it: its header and window (floating.ts) around the content
-// of the session (content.ts). Moving the panel never rebuilds its controls.
+// The 死活分析 panel as the workbench sees it: its title bar and window (floating.ts) around the
+// content of the session (content.ts). Moving the panel never rebuilds its controls.
 import { state } from "../app";
 import { setStudyTool, studyToolLit } from "../analysis/region";
+import { closesAtStart, windowButton } from "../chrome/windowBar";
 import type { TsumegoSessionView } from "../contract/generated";
-import { icon } from "../design/icons";
 import { product } from "../i18n";
 import { type PanelContent, panelContent } from "./content";
 import { type FloatingPanel, floatingPanel } from "./floating";
-import { box, iconSegment, segment, shell, text, ui } from "./parts";
+import { backToRecord } from "./footer";
+import { box, shell, text, ui } from "./parts";
 import "./panel.css";
 
 let host: HTMLElement | null = null;
@@ -22,13 +23,24 @@ export function tsumegoPreviewShown(): boolean {
 /** Mounts the panel once, retaining focus and drafts across view updates. `boardChanged` repaints
  *  the board for what the panel shows on it. */
 export function bindTsumegoPanel(boardChanged: () => void): void {
-  const title = text("ts-title");
-  title.append(icon("move"), product("tsumegoBar"));
-  const pin = iconSegment("tsumego.pin", "pin", product("tsumegoPin"));
-  const dock = segment("tsumego.dock", product("tsumegoDetach"));
-  const hide = iconSegment("tsumego.hide", "minus", product("tsumegoHide"));
+  const control = (name: "minimize" | "close", key: string, label: string) => {
+    const b = windowButton(name);
+    b.dataset.key = key;
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    return b;
+  };
+  const minimize = control("minimize", "tsumego.minimize", product("tsumegoMinimize"));
+  const close = control("close", "tsumego.close", product("tsumegoBack"));
+  const buttons = box("window-buttons", minimize, close);
+  const bar = box("window-bar ts-bar", text("ts-mark"), text("ts-title", product("tsumegoBar")), buttons);
+  void closesAtStart().then((start) => {
+    if (!start) return;
+    buttons.classList.add("leading");
+    buttons.prepend(close);
+  });
   content = panelContent();
-  const panel = box("ts-panel", box("ts-header", title, pin, dock, hide), ...content.elements);
+  const panel = box("ts-panel", bar, ...content.elements);
   panel.dataset.name = "tsumegoBar";
   panel.setAttribute("role", "group");
   panel.setAttribute("aria-label", product("tsumegoBar"));
@@ -40,7 +52,7 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
     });
   }
   host = panel;
-  const window = floating = floatingPanel(panel, title, pin, hide, dock);
+  const window = floating = floatingPanel(panel, bar, minimize, close, () => void backToRecord());
   shell.repaint = () => {
     const s = state.view?.tsumego;
     if (s) content!.show(s);
@@ -52,10 +64,10 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
 
 let shownState: string | null = null;
 
-/** Shows, updates or hides the panel for the latest view. A session starting takes the keyboard to
- *  the panel; a session ending, or changing its mode or phase, forgets the panel's notes, except
- *  that 完成 keeps what its answer said, which may come before this view; leaving 局部研究 puts
- *  框选／追加区域 out. */
+/** Shows, updates or closes the panel for the latest view. A session starting takes the keyboard to
+ *  the panel, and so does a change of its mode or phase unless the panel is minimized; either, and
+ *  a session ending, forgets the panel's notes, except that 完成 keeps what its answer said, which
+ *  may come before this view; leaving 局部研究 puts 框选／追加区域 out. */
 export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
   if (!content || !floating) return;
   const was = shownState;
@@ -70,16 +82,18 @@ export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
     return;
   }
   content.show(s);
-  if (was !== shownState) floating.show(was === null, content.first(s));
+  if (was === null) floating.open(content.first(s));
+  else if (was !== shownState) floating.turn(content.first(s));
   else floating.publish();
 }
 
-/** Shift+E while a session runs: the keyboard goes to the panel. */
+/** Shift+E and the 死活 button while a session runs: the panel comes back from minimized and takes
+ *  the keyboard. */
 export function focusTsumegoPanel(): void {
   const s = state.view?.tsumego;
   if (!s || !content) return;
   content.show(s);
-  floating?.show(false, content.first(s));
+  floating?.restore(content.first(s));
 }
 
 /** What the acceptance channel reports of the panel: its box, what each part shows, the control

@@ -191,14 +191,24 @@ async function syncFrame(): Promise<void> {
   const root = document.documentElement;
   root.toggleAttribute("data-maximized", maximized);
   root.toggleAttribute("data-fullscreen", fullscreen);
-  for (const [name, button] of buttons) {
-    const glyph: Glyph = name === "maximize" && maximized ? "restore" : name;
-    if (button.dataset.glyph === glyph) continue;
-    button.dataset.glyph = glyph;
-    button.innerHTML = ICON[glyph];
-    button.title = product(LABEL[glyph]);
-    button.setAttribute("aria-label", button.title);
-  }
+  for (const [name, button] of buttons) setGlyph(button, name === "maximize" && maximized ? "restore" : name);
+}
+
+function setGlyph(button: HTMLButtonElement, glyph: Glyph): void {
+  if (button.dataset.glyph === glyph) return;
+  button.dataset.glyph = glyph;
+  button.innerHTML = ICON[glyph];
+  button.title = product(LABEL[glyph]);
+  button.setAttribute("aria-label", button.title);
+}
+
+/** A window button as the bar draws it. */
+export function windowButton(name: WindowButton): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = name;
+  setGlyph(button, name);
+  return button;
 }
 
 /** The window buttons of one side of the bar, in the desktop's order. */
@@ -207,9 +217,7 @@ function windowButtons(names: WindowButton[], leading: boolean): HTMLElement {
   const group = document.createElement("div");
   group.className = leading ? "window-buttons leading" : "window-buttons";
   for (const name of names) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = name;
+    const button = windowButton(name);
     button.tabIndex = -1;
     button.dataset.key = `window.${name}`;
     button.onclick = () => void (name === "minimize" ? window.minimize() : name === "maximize" ? window.toggleMaximize() : window.close());
@@ -217,6 +225,20 @@ function windowButtons(names: WindowButton[], leading: boolean): HTMLElement {
     group.append(button);
   }
   return group;
+}
+
+/** The buttons at the start and at the end of a bar on Linux: GTK's `gtk-decoration-layout`, e.g.
+ *  "appmenu:minimize,maximize,close", has the start's before the colon. Without any known button
+ *  the usual three sit at the end. */
+async function buttonSides(): Promise<[leading: WindowButton[], trailing: WindowButton[]]> {
+  const layout = await invoke<string>("window_button_layout");
+  const [leading = [], trailing = []] = layout.split(":").map((side) => side.split(",").map((name) => name.trim()).filter((name): name is WindowButton => name === "minimize" || name === "maximize" || name === "close"));
+  return leading.length + trailing.length > 0 ? [leading, trailing] : [[], ["minimize", "maximize", "close"]];
+}
+
+/** Whether this desktop closes windows at the start of their bar. */
+export async function closesAtStart(): Promise<boolean> {
+  return os === "mac" || (os === "linux" && (await buttonSides())[0].includes("close"));
 }
 
 /** A window without the system's frame is resized from its own edges: the pointer shows the
@@ -315,14 +337,9 @@ export async function mountWindowBar(host: HTMLElement, { toBottom = true }: Win
   if (os === "windows") host.append(windowButtons(["minimize", "maximize", "close"], false));
   if (os === "linux") {
     document.documentElement.dataset.frame = "own";
-    // GTK's `gtk-decoration-layout`, e.g. "appmenu:minimize,maximize,close": the names before the
-    // colon sit at the bar's start, the others at its end. Without any known button the usual
-    // three sit at the end.
-    const layout = await invoke<string>("window_button_layout");
-    const [leading = [], trailing = []] = layout.split(":").map((side) => side.split(",").map((name) => name.trim()).filter((name): name is WindowButton => name === "minimize" || name === "maximize" || name === "close"));
-    const known = leading.length + trailing.length > 0;
+    const [leading, trailing] = await buttonSides();
     if (leading.length) host.append(windowButtons(leading, true));
-    if (trailing.length || !known) host.append(windowButtons(known ? trailing : ["minimize", "maximize", "close"], false));
+    if (trailing.length) host.append(windowButtons(trailing, false));
     bindResizeEdges(toBottom);
   }
   await syncFrame();

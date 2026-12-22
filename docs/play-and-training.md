@@ -733,16 +733,20 @@ available again.
     points outside the problem and ko threats are never among them. When the engine suggests no
     legal move inside, the panel says so. A proven first move takes precedence for the best-move
     command. Playing on the board is open to every legal point.
-  - The **Tsumego analysis** tool window leaves the board and all workbench panes in place.
-    On desktops that allow placement, it follows the main window on the right, then the left
-    if the right side is full. With no room on either side it floats over the workspace.
-    Drag its title or choose **Detach** (脱离) to move it independently, **Dock** (吸附) to
-    follow the main window again. If the tool cannot open, use the movable panel inside
-    the main window. Close the tool to hide it without ending the session. The pin
-    keeps it visible during trial moves. Unpin it to hide it after playing on the board, or use
-    **Hide panel** (隐藏面板). Press Shift+E to bring it back. Moving, docking or hiding the
-    panel keeps the same search and trial moves. On return the panel shows the latest progress
-    or result. If the search finishes while you hold down the stop button, release it and
+  - The **Tsumego analysis** panel is a window of its own, above the main window but not above
+    other programs. It first opens to the right of the main window, or inside it at the right when
+    there is no room. Drag its title bar to move it: it stays there when the main window moves, and
+    opens there next time, also after a restart. If no screen shows that place any more, or after
+    **Window** > **Reset window positions** (重置界面位置), it opens as the first time. Its height
+    follows what it shows, up to the height of the screen; then the list scrolls and the bottom row
+    stays in sight.
+    **Minimize** (最小化) takes it off the screen; Shift+E or the **Tsumego** button brings it back
+    with the keyboard. It has no taskbar button of its own. Minimizing the main window hides it
+    too, and restoring the main window brings it back unless you had minimized it yourself.
+    Closing it is **Back to game record** (返回原谱). Moving, minimizing and restoring it keep the
+    moves and the running analysis. If the window cannot be opened, the same panel appears inside
+    the main window, where it can be dragged, minimized and closed as well.
+    If a verification finishes while you hold down the stop button, release it and
     click again to try the move or continue searching.
     **Verification and wall** (验证与围墙) opens the second page: the target and its verification,
     then **Add wall** (加围墙) or **Remove wall** (去掉围墙), the attacker **Auto detect** (自动检测)

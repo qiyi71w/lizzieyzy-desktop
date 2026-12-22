@@ -13,7 +13,6 @@ import { deleteWithPrompt, edit, editing } from "./state";
 import { humanSlGameActive } from "../humansl/state";
 import { priorityMenuEntries } from "../engine/customPda";
 import { pressStone } from "../display/clickReview";
-import { trialDismissal } from "../tsumego/floating";
 
 /** What the workbench knows about the board panel. */
 export interface BoardHost {
@@ -216,11 +215,7 @@ function leftPress(detail: number, point: Point | null, onNames: boolean, drag =
 }
 
 function playPoint(point: Point, color: Stone | null): void {
-  const dismiss = state.view?.tsumego && trialDismissal();
-  const move = edit({ op: "Play", point, color });
-  if (dismiss) void move.then((result) => {
-    if (result?.type === "Done") dismiss();
-  });
+  void edit({ op: "Play", point, color });
 }
 
 function rightPress(clientX: number, clientY: number, point: Point | null): void {

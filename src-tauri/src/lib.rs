@@ -2243,6 +2243,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     if let Err(error) = independent::capture(app, &mut wb) { shared.log.warn(&error.message); }
     control_panel::capture(app, shared, &mut wb);
     gtp_console::capture(app, shared, &mut wb);
+    tsumego_tool::capture(app, shared, &mut wb);
     big_winrate::capture(app, shared, &mut wb);
     persist_ui(app, shared, &mut wb);
     wb.shutdown_strength();
@@ -3041,24 +3042,15 @@ pub fn run() {
             WindowEvent::Destroyed if window.label() == tsumego_tool::LABEL => {
                 tsumego_tool::destroyed(window.app_handle());
             }
-            WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
-                if window.label() == "main" => tsumego_tool::owner_changed(window.app_handle()),
-            WindowEvent::Moved(position) if window.label() == tsumego_tool::LABEL => {
-                tsumego_tool::moved(window.app_handle(), *position);
-            }
-            WindowEvent::ScaleFactorChanged { .. } if window.label() == tsumego_tool::LABEL => {
-                tsumego_tool::owner_changed(window.app_handle());
-            }
             WindowEvent::CloseRequested { api, .. } if window.label() == tsumego_tool::LABEL => {
                 api.prevent_close();
                 tsumego_tool::closing(window.app_handle());
             }
-            WindowEvent::Focused(false) if window.label() == "main" => {
-                tsumego_tool::owner_changed(window.app_handle());
-            }
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Focused(false)
+                if matches!(window.label(), "main" | tsumego_tool::LABEL) => tsumego_tool::changed(window.app_handle()),
             #[cfg(not(target_os = "macos"))]
-            WindowEvent::Focused(true) if window.label() == "main" => {
-                tsumego_tool::owner_changed(window.app_handle());
+            WindowEvent::Focused(true) if matches!(window.label(), "main" | tsumego_tool::LABEL) => {
+                tsumego_tool::changed(window.app_handle());
             }
             WindowEvent::Destroyed if window.label() == "commentary" => {
                 let app = window.app_handle();
@@ -3184,8 +3176,8 @@ pub fn run() {
             // Java's frames take the keys once active.
             #[cfg(target_os = "macos")]
             WindowEvent::Focused(true) => {
-                if window.label() == "main" {
-                    tsumego_tool::owner_changed(window.app_handle());
+                if matches!(window.label(), "main" | tsumego_tool::LABEL) {
+                    tsumego_tool::changed(window.app_handle());
                 }
                 if let [page] = window.webviews().as_slice() {
                     let _ = page.set_focus();
@@ -3342,7 +3334,7 @@ macro_rules! command_handler {
             on_top::set_window_on_top,
             tsumego_tool::tsumego_tool,
             tsumego_tool::tsumego_tool_input,
-            tsumego_tool::tsumego_tool_drag,
+            tsumego_tool::tsumego_tool_window,
             tsumego_capture::start_tsumego_capture,
             tsumego_capture::tsumego_capture_overlay,
             tsumego_capture::tsumego_capture_picture,

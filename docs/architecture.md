@@ -44,8 +44,10 @@ The tsumego tool window presents a versioned snapshot of the main window's contr
 relays field edits and control activations rather than issuing workbench commands or choosing
 file paths. The main window checks the tool instance, current document, node, session state
 and modal ownership before applying an action. Updates are full snapshots, so a missed
-intermediate update does not leave a partial panel. Hiding, detaching and docking keep the
-same session; leaving it disposes of the tool. Window geometry stays outside the record.
+intermediate update does not leave a partial panel. The tool window can also ask for its own window
+to be moved, minimized, closed or fitted to its content; closing is passed to the main window, which
+leaves the session. Moving, minimizing and restoring keep the same session; leaving it disposes of
+the tool. Window geometry stays outside the record, in the persist file.
 
 Reversible tsumego analysis sessions live in the core (`Command::Tsumego`, projected via
 `WorkbenchView.tsumego`), independent of Tauri and DOM. Entering a session moves the pre-session

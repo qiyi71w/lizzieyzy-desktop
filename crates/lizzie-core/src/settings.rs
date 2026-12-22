@@ -2600,6 +2600,8 @@ pub struct Persisted {
     /// GTP 控制台 was shown when the application last closed and opens again at start (Java
     /// `persistedUi.gtp-console-opened`, not imported).
     pub gtp_console_open: bool,
+    /// Where the 死活分析 panel's window last was (physical pixels). Its height follows its content.
+    pub tsumego_panel: Option<WindowPlacement>,
 }
 
 /// File locations inside the storage roots ([`crate::storage`]): which files belong to the
