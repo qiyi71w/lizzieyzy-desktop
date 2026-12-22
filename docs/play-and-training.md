@@ -18,7 +18,9 @@ available again.
   Java's **New game (genmove mode)** (新对局(Genmove模式)) and **New game (analyze mode)** (新对局(分析模式))
   dialogs choose the engine, colour, **Continue from the current position** (当前局面续弈), handicap (KataGo may
   choose the points with **Enable free handicap (KataGo only)** (自由让子(仅支持KataGo))), **Komi** (贴目) (starting at the chosen engine's **New-game komi** (新局贴目) from the **Engine list** (引擎列表), see [Engines](engines.md#engine-list-and-engine-options), and again when another engine is chosen), **Limit My Time** (限制我的用时) (**Main
-  time (min)** (保留时间(分)), **Byoyomi (sec)** (读秒(秒)) and **Times** (次数), with Java's countdown voices), the engine's
+  time (min)** (保留时间(分)), **Byoyomi (sec)** (读秒(秒)) and **Times** (次数), with countdown
+  sounds configurable in **Config** (综合设置) > **Play & Controls** (对局与操作) > **Byoyomi sounds**
+  (读秒声)), the engine's
   time (**AI Time Per Move** (AI每手用时), a raw GTP time command, KataGo's **Byoyomi** (读秒制) /
   **Fisher** (加秒制) / **Absolute** (包干制) or the engine's own time; the **Custom Compute** (自建算力)
   engine takes only **AI Time Per Move** or its own time, and a Genmove game or a continued game

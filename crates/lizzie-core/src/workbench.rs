@@ -496,7 +496,10 @@ impl Workbench {
         let appearance = &mut config.appearance;
         crate::appearance::follow_moved_images(&storage, [&mut appearance.custom_board_image, &mut appearance.custom_background_image]);
         crate::appearance::follow_moved_images(&storage, config.appearance_defaults.images_mut());
-        crate::stone_sound::follow_moved(&storage, &mut config.ui.stone_sounds);
+        crate::stone_sound::follow_moved(
+            &storage,
+            config.ui.stone_sounds.slots_mut().into_iter().chain(config.ui.byoyomi_sounds.slots_mut()),
+        );
         config.commentary.preferences = config.commentary.preferences.normalized();
         // The engine list stands grouped by 引擎类别, one default per category, also when the
         // file was written otherwise (by hand, or before categories); a Go-only list keeps its order.
@@ -1367,7 +1370,7 @@ impl Workbench {
         if self.config.ui.stone_sounds == sounds {
             return Ok(false);
         }
-        let copies = crate::stone_sound::capture(&self.storage, &mut sounds).map_err(|e| match e {
+        let copies = crate::stone_sound::capture(&self.storage, sounds.slots_mut()).map_err(|e| match e {
             crate::stone_sound::CaptureError::Source(path) => {
                 ApiError::new(ErrorKind::InvalidArgument, format!("{}\n{path}", crate::stone_sound::SAVE_FAILED))
             }
@@ -1375,8 +1378,40 @@ impl Workbench {
         })?;
         self.commit_config(|c| c.ui.stone_sounds = sounds)?;
         copies.keep();
-        crate::stone_sound::prune(&self.storage, &self.config.ui.stone_sounds);
+        self.prune_sounds();
         Ok(true)
+    }
+
+    /// 读秒声: files outside the sounds folder are copied into it before the settings are written;
+    /// both modes' slots are kept across mode switches, and copies no longer named by either 落子声
+    /// or 读秒声 are removed after.
+    pub fn set_byoyomi_sounds(&mut self, mut sounds: crate::settings::ByoyomiSoundSettings) -> Result<bool, ApiError> {
+        if sounds.volume > 100 {
+            return Err(ApiError::new(ErrorKind::InvalidArgument, "byoyomi sound volume"));
+        }
+        if self.config.ui.byoyomi_sounds == sounds {
+            return Ok(false);
+        }
+        let copies = crate::stone_sound::capture(&self.storage, sounds.slots_mut()).map_err(|e| match e {
+            crate::stone_sound::CaptureError::Source(path) => {
+                ApiError::new(ErrorKind::InvalidArgument, format!("{}\n{path}", crate::stone_sound::BYOYOMI_SAVE_FAILED))
+            }
+            crate::stone_sound::CaptureError::Write(e) => settings_error(SETTINGS_SAVE_FAILED, e),
+        })?;
+        self.commit_config(|c| c.ui.byoyomi_sounds = sounds)?;
+        copies.keep();
+        if !self.config.ui.byoyomi_sounds.enabled {
+            self.clear_byoyomi_voices();
+        }
+        self.prune_sounds();
+        Ok(true)
+    }
+
+    fn prune_sounds(&self) {
+        crate::stone_sound::prune(
+            &self.storage,
+            self.config.ui.stone_sounds.slots().into_iter().chain(self.config.ui.byoyomi_sounds.slots()),
+        );
     }
 
     pub fn set_replace_file_hint(&mut self, enabled: bool) -> Result<bool, ApiError> {
@@ -1633,6 +1668,7 @@ impl Workbench {
                 append_winrate_to_comment: self.config.record.append_winrate_to_comment,
                 play_sound: self.config.ui.play_sound,
                 stone_sounds: self.config.ui.stone_sounds.clone(),
+                byoyomi_sounds: self.config.ui.byoyomi_sounds.clone(),
                 replace_file_hint: self.config.record.show_replace_file_hint,
                 layouts: self.config.layouts.view(),
                 panels: self.config.panels.clone(),

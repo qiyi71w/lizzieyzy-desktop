@@ -230,11 +230,18 @@ export function stoneSoundFile(path: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("stone_sound_file", { path });
 }
 
-/** 落子声 选择文件…: the system chooser titled `title` with a WAV and MP3 filter named `filter`;
- *  null when cancelled. */
+/** 落子声 / 读秒声 选择文件…: the system chooser titled `title` with a WAV and MP3 filter named
+ *  `filter`; null when cancelled. */
 export function chooseStoneSound(title: string, filter: string): Promise<string | null> {
   nativeDialog();
   return invoke<string | null>("stone_sound_choose", { title, filter });
+}
+
+/** 读秒声 批量选择文件…: the system multi-file chooser titled `title` with a WAV and MP3 filter
+ *  named `filter`; empty when cancelled. */
+export function chooseSoundFiles(title: string, filter: string): Promise<string[]> {
+  nativeDialog();
+  return invoke<string[]>("stone_sound_choose_many", { title, filter });
 }
 
 /** 开局库 导入…: the system chooser titled `title` with a text and SGF filter named `filter`; null

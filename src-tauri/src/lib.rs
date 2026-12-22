@@ -939,6 +939,10 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().set_stone_sounds(settings)?;
             Ok(changed(&app, &shared, done))
         }
+        Command::SetByoyomiSounds { settings } => {
+            let done = shared.workbench.lock().unwrap().set_byoyomi_sounds(settings)?;
+            Ok(changed(&app, &shared, done))
+        }
         Command::ClearPersonalData => {
             let done = shared.workbench.lock().unwrap().clear_personal_data()?;
             shared.log.info("personal data cleared");
@@ -3189,6 +3193,7 @@ macro_rules! command_handler {
             appearance::set_window_appearance,
             stone_sound::stone_sound_file,
             stone_sound::stone_sound_choose,
+            stone_sound::stone_sound_choose_many,
             workbench_snapshot,
             search_functions,
             subscribe_workbench,

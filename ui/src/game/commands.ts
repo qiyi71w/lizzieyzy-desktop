@@ -13,6 +13,7 @@ import { product, t } from "../i18n";
 import { openNewAnaGame, openNewGame, openSetAiTime } from "./dialogs";
 import { forbiddenStopText, gomokuEndText } from "./gomokuEnd";
 import { categoryStopText } from "../engine/category";
+import { playByoyomiSound } from "../sound/byoyomiSounds";
 
 function game(op: GameCommand) {
   return run({ type: "Game", op });
@@ -135,8 +136,8 @@ registerViewHandler((view) => {
     else if (o.forbidden) void message(t("Message.title"), forbiddenStopText(o.forbidden, product("gomokuTheEngine")), "warning");
     else void message(t("Message.title"), gomokuEndText(o.result?.startsWith("B") ? "Black" : o.result?.startsWith("W") ? "White" : null, o.draw));
   }
-  // Utils.playByoyomi: assets/sound/<n>.wav; playback failures are ignored.
-  for (const n of view.byoyomi_voices) void new Audio(`/assets/sound/${n}.wav`).play().catch(() => undefined);
+  // Utils.playByoyomi: configured 读秒声 (or built-in assets/sound/<n>.wav) on its own channel.
+  for (const n of view.byoyomi_voices) playByoyomiSound(n, view.settings.byoyomi_sounds);
   const g = view.game;
   if (g && g.id !== candidatesFor) {
     candidatesFor = g.id;

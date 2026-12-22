@@ -984,3 +984,42 @@ fn a_resource_plan_switched_now_is_refused_during_a_game_and_saved_without_switc
     assert_eq!(g.world.ids(), processes);
     assert_eq!(g.phase(), Some(GamePhase::Playing));
 }
+
+#[test]
+fn disabling_byoyomi_sounds_stops_countdown_voices_immediately() {
+    let mut g = Game::new();
+    let timed = GameSettings {
+        limit_my_time: true,
+        my_save_time: 0,
+        my_byoyomi_seconds: 1,
+        my_byoyomi_times: 1,
+        ..genmove_settings(true)
+    };
+    start(&mut g, GameKind::Genmove, timed, None);
+    g.serve(&|_| None);
+    assert_eq!(g.phase(), Some(GamePhase::Playing));
+
+    // Enabled by default: ticking into the last 10 seconds emits countdown voices (9 down to 0).
+    let t0 = Instant::now() + Duration::from_secs(2);
+    g.wb.engine_tick(t0);
+    assert_eq!(g.wb.view(false).byoyomi_voices, vec![9]);
+
+    // Queue one voice, then disable 读秒声 before the view consumes it: the queued voice clears
+    // and further ticks emit no voices.
+    let t1 = t0 + Duration::from_secs(1);
+    g.wb.engine_tick(t1);
+    let off = lizzie_core::settings::ByoyomiSoundSettings { enabled: false, ..Default::default() };
+    assert!(g.wb.set_byoyomi_sounds(off).unwrap());
+    assert!(g.wb.view(false).byoyomi_voices.is_empty());
+
+    let t2 = t1 + Duration::from_secs(1);
+    g.wb.engine_tick(t2);
+    assert!(g.wb.view(false).byoyomi_voices.is_empty());
+
+    // Re-enabling mid-game resumes countdown voices on the next tick.
+    let on = lizzie_core::settings::ByoyomiSoundSettings { enabled: true, ..Default::default() };
+    assert!(g.wb.set_byoyomi_sounds(on).unwrap());
+    let t3 = t2 + Duration::from_secs(1);
+    g.wb.engine_tick(t3);
+    assert_eq!(g.wb.view(false).byoyomi_voices, vec![6]);
+}

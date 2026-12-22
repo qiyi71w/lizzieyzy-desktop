@@ -107,6 +107,7 @@ import "./appearance/commands";
 import "./webBoard";
 import { humanSlDisplay, humanSlGameActive, humanSlSession } from "./humansl/state";
 import { coachInPopover, coachReport, placeCoach, type CoachSlot } from "./humansl/coach";
+import { byoyomiSoundReport } from "./sound/byoyomiSounds";
 import { stoneSoundReport } from "./sound/stoneSounds";
 import {
   aiScoreText,
@@ -2098,6 +2099,8 @@ function uiReport() {
     /** 落子声: what each sound plays (default, loading, imported file, unavailable) and the last
      *  sound started with its source and volume. */
     stoneSounds: stoneSoundReport(),
+    /** 读秒声: each slot's status, request count and the last countdown sound started. */
+    byoyomiSounds: byoyomiSoundReport(),
     recovery: recoveryReport(),
     /** 评论/问题手 panel (T13): page, side, sort, badge, rows and the board's marked move. */
     problems: problemsReport(),

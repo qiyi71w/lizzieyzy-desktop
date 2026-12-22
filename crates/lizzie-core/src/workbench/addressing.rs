@@ -185,6 +185,7 @@ fn addresses_record(command: &Command) -> bool {
         | C::SetOnboardingReopen { .. }
         | C::SetPlaySound { .. }
         | C::SetStoneSounds { .. }
+        | C::SetByoyomiSounds { .. }
         | C::ClearPersonalData
         | C::ResetUiPosition
         | C::OpenLogFolder

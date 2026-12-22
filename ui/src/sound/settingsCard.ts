@@ -22,6 +22,7 @@ import {
   stopPreview,
   type SoundFailure,
 } from "./stoneSounds";
+import { followByoyomiSounds } from "./byoyomiSounds";
 import "./sound.css";
 
 registerProduct({
@@ -170,14 +171,14 @@ const FAILURES: Record<SoundFailure, string> = {
 
 /** The file name at the end of `path`: after its last `/`, on Windows also `\` (a Linux or macOS
  *  name may hold a backslash). */
-function fileName(path: string): string {
+export function soundFileName(path: string): string {
   const cut = os === "windows" ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : path.lastIndexOf("/");
   return path.slice(cut + 1);
 }
 
-/** The file at `path` loaded for 试听, or why it cannot be a 落子声. The length is compared as
- *  decoded and shown rounded up to a tenth, so a refused file never reads as 3.0 s. */
-async function checkSound(path: string): Promise<{ url: string } | { refused: string }> {
+/** The file at `path` loaded for 试听, or why it cannot be a 落子声 or 读秒声. The length is
+ *  compared as decoded and shown rounded up to a tenth, so a refused file never reads as 3.0 s. */
+export async function checkSound(path: string): Promise<{ url: string } | { refused: string }> {
   const loaded = await loadSound(path);
   if (typeof loaded === "string") return { refused: product(FAILURES[loaded]) };
   if (loaded.seconds > MAX_SECONDS) {
@@ -301,13 +302,13 @@ export function buildStoneSoundSettings(host: HTMLElement): {
         return;
       }
       if ("refused" in checked) {
-        rejected = product("stoneSoundRejected", fileName(path), checked.refused);
+        rejected = product("stoneSoundRejected", soundFileName(path), checked.refused);
         show();
         return;
       }
       drop(sound);
       chosen.set(sound, { path, url: checked.url });
-      draft[field] = { path, name: fileName(path) };
+      draft[field] = { path, name: soundFileName(path) };
       rejected = null;
       show();
     };
@@ -355,7 +356,14 @@ export function buildStoneSoundSettings(host: HTMLElement): {
         // The card's own name: the volume and the three sounds are its settings.
         const sent = await saving.send({ type: "SetStoneSounds", settings: draft }, [product("stoneSoundTitle")]);
         if (sent === "failed") return false;
-        if (sent === "saved") followStoneSounds((state.view?.settings ?? now).stone_sounds, renewed);
+        if (sent === "saved") {
+          const latest = state.view?.settings ?? now;
+          const renewedPaths = new Set(
+            [...renewed].map((sound) => customSound(latest.stone_sounds, sound)?.path).filter((path): path is string => !!path),
+          );
+          followStoneSounds(latest.stone_sounds, renewed);
+          if (renewedPaths.size) followByoyomiSounds(latest.byoyomi_sounds, new Set(), renewedPaths);
+        }
       }
       if (closed) return false;
       if (play.input.checked !== (state.view?.settings ?? now).play_sound

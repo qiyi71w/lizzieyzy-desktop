@@ -3,6 +3,9 @@
 // cannot play is marked unavailable and the program's own sound plays instead.
 import { isApiError, stoneSoundFile } from "../contract/client";
 import type { CustomStoneSound, StoneSound, StoneSoundSettings } from "../contract/generated";
+import { claimPreview, stopPreview } from "./previewSlot";
+
+export { claimPreview, stopPreview };
 
 export const STONE_SOUNDS: readonly StoneSound[] = ["Stone", "DeadStone", "DeadStoneMore"];
 
@@ -129,8 +132,15 @@ function set(sound: StoneSound, slot: Slot | null): void {
 /** Follows the committed settings: loads each configured file whose path changed, and each file
  *  a sound in `renewed` uses (its file was just chosen again, so its copy may have been written
  *  anew; other sounds sharing that copy load it again too). */
-export function followStoneSounds(settings: StoneSoundSettings, renewed: ReadonlySet<StoneSound> = new Set()): void {
-  const rewritten = new Set([...renewed].map((sound) => customSound(settings, sound)?.path).filter((path) => !!path));
+export function followStoneSounds(
+  settings: StoneSoundSettings,
+  renewed: ReadonlySet<StoneSound> = new Set(),
+  renewedPaths: ReadonlySet<string> = new Set(),
+): void {
+  const rewritten = new Set([
+    ...renewedPaths,
+    ...[...renewed].map((sound) => customSound(settings, sound)?.path).filter((path): path is string => !!path),
+  ]);
   for (const sound of STONE_SOUNDS) {
     const path = customSound(settings, sound)?.path ?? "";
     const slot = slots.get(sound);
@@ -200,19 +210,12 @@ function start(url: string, volume: number, unplayable?: () => void): () => void
   };
 }
 
-let stopPreviewing: (() => void) | null = null;
-
 /** 试听: plays `url` once at `volume`, stopping the previous preview. It counts toward the two
  *  stone sounds that may overlap, so it stays silent while two play. */
 export function previewSound(url: string, volume: number): void {
   stopPreview();
   if (playing >= 2) return;
-  stopPreviewing = start(url, volume);
-}
-
-export function stopPreview(): void {
-  stopPreviewing?.();
-  stopPreviewing = null;
+  claimPreview(start(url, volume));
 }
 
 /** For acceptance automation: what each sound plays and the last sound started. */

@@ -1,7 +1,9 @@
 //! 落子声 settings through the same committed settings/projection seam as the UI.
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
-use lizzie_core::settings::{CustomStoneSound, Storage, StoneSoundSettings};
+use lizzie_core::settings::{
+    ByoyomiSoundMode, ByoyomiSoundSettings, CustomStoneSound, Storage, StoneSoundSettings,
+};
 use lizzie_core::stone_sound;
 use lizzie_core::workbench::{Workbench, SETTINGS_SAVE_FAILED};
 
@@ -192,4 +194,96 @@ fn a_copy_that_cannot_be_written_is_a_settings_folder_problem() {
     let error = wb.set_stone_sounds(StoneSoundSettings { stone: custom(&outside, "a.wav"), ..Default::default() }).unwrap_err();
     assert!(error.message.starts_with(&format!("{SETTINGS_SAVE_FAILED}\n")), "{}", error.message);
     assert_eq!(wb.view(false).settings.stone_sounds, StoneSoundSettings::default());
+}
+
+#[test]
+fn byoyomi_sounds_share_pool_with_stone_sounds_and_keep_both_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared.wav");
+    let nine = dir.path().join("nine.wav");
+    let zero = dir.path().join("zero.wav");
+    std::fs::write(&shared, wav(10)).unwrap();
+    std::fs::write(&nine, wav(11)).unwrap();
+    std::fs::write(&zero, wav(12)).unwrap();
+    let mut wb = workbench(dir.path());
+    assert_eq!(wb.view(true).settings.byoyomi_sounds, ByoyomiSoundSettings::default());
+
+    // Stone sound and 读秒声 unified slot pick the same file: only one copy in sounds/.
+    wb.set_stone_sounds(StoneSoundSettings { stone: custom(&shared, "shared.wav"), ..Default::default() }).unwrap();
+    let mut seconds: [Option<CustomStoneSound>; 10] = Default::default();
+    seconds[9] = custom(&nine, "nine.wav");
+    seconds[0] = custom(&zero, "zero.wav");
+    let draft = ByoyomiSoundSettings {
+        enabled: true,
+        volume: 65,
+        mode: ByoyomiSoundMode::PerSecond,
+        unified: custom(&shared, "shared.wav"),
+        seconds,
+    };
+    assert!(wb.set_byoyomi_sounds(draft).unwrap());
+    let saved = wb.view(false).settings.byoyomi_sounds;
+    let stone_copy = wb.view(false).settings.stone_sounds.stone.unwrap().path;
+    assert_eq!(saved.unified.as_ref().unwrap().path, stone_copy);
+    assert_eq!(sounds_files(dir.path()).len(), 3);
+
+    // Switching back to Unified keeps the per-second slots and their copies intact.
+    let switched = ByoyomiSoundSettings { mode: ByoyomiSoundMode::Unified, ..saved.clone() };
+    assert!(wb.set_byoyomi_sounds(switched).unwrap());
+    let after_switch = wb.view(false).settings.byoyomi_sounds;
+    assert_eq!(after_switch.mode, ByoyomiSoundMode::Unified);
+    assert_eq!(after_switch.seconds, saved.seconds);
+    assert_eq!(sounds_files(dir.path()).len(), 3);
+
+    // Clearing 落子声 must not prune the copy still named by 读秒声.
+    wb.set_stone_sounds(StoneSoundSettings::default()).unwrap();
+    assert_eq!(sounds_files(dir.path()).len(), 3);
+    assert!(std::path::Path::new(&stone_copy).is_file());
+
+    // Clearing 读秒声 unified leaves only the two per-second copies; clearing all leaves none.
+    wb.set_byoyomi_sounds(ByoyomiSoundSettings { unified: None, ..after_switch.clone() }).unwrap();
+    assert_eq!(sounds_files(dir.path()).len(), 2);
+    assert!(!std::path::Path::new(&stone_copy).exists());
+
+    // Reopen retains per-second copies; clear_personal_data keeps 读秒声 intact.
+    let mut reopened = workbench(dir.path());
+    assert_eq!(reopened.view(true).settings.byoyomi_sounds.seconds, saved.seconds);
+    reopened.clear_personal_data().unwrap();
+    assert_eq!(reopened.view(false).settings.byoyomi_sounds.seconds, saved.seconds);
+    assert_eq!(reopened.view(false).settings.byoyomi_sounds.volume, 65);
+
+    reopened.set_byoyomi_sounds(ByoyomiSoundSettings::default()).unwrap();
+    assert!(sounds_files(dir.path()).is_empty());
+}
+
+#[test]
+fn byoyomi_sounds_refuse_invalid_files_and_volumes_and_tolerate_hand_edited_seconds_length() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("bad.ogg");
+    std::fs::write(&bad, b"OggS\0\x02 nope").unwrap();
+    let good = dir.path().join("ok.wav");
+    std::fs::write(&good, wav(21)).unwrap();
+    let mut wb = workbench(dir.path());
+
+    let mut seconds: [Option<CustomStoneSound>; 10] = Default::default();
+    seconds[3] = custom(&bad, "bad.ogg");
+    let err = wb
+        .set_byoyomi_sounds(ByoyomiSoundSettings {
+            unified: custom(&good, "ok.wav"),
+            seconds,
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert_eq!(err.message, format!("{}\n{}", stone_sound::BYOYOMI_SAVE_FAILED, bad.display()));
+    assert_eq!(wb.view(false).settings.byoyomi_sounds, ByoyomiSoundSettings::default());
+    assert!(sounds_files(dir.path()).is_empty());
+
+    assert!(wb.set_byoyomi_sounds(ByoyomiSoundSettings { volume: 101, ..Default::default() }).is_err());
+
+    // Hand-edited JSON with fewer or more than 10 entries in `seconds` still loads cleanly.
+    let short: ByoyomiSoundSettings =
+        serde_json::from_str(r#"{"enabled":false,"volume":50,"seconds":[{"path":"/a.wav","name":"a.wav"}]}"#).unwrap();
+    assert!(!short.enabled);
+    assert_eq!(short.volume, 50);
+    assert_eq!(short.seconds[0].as_ref().unwrap().name, "a.wav");
+    assert!(short.seconds[1..].iter().all(|s| s.is_none()));
 }
