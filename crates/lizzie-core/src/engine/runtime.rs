@@ -25,6 +25,7 @@ use ts_rs::TS;
 use super::diagnosis::{HostSystem, StartupDiagnosis};
 use super::dialect::{CategoryChoice, EngineCategory, KomiChannel};
 use super::gtp::{self, Dialect, Frame, Framer, InfoLine, LaunchSpec};
+use super::ikatago::Secrets;
 use super::profile::{CustomPdaMode, CustomPdaSettings, EngineProfile};
 use super::raw_net::{self, RawNetMode, RawNetView};
 use super::rules::KataRules;
@@ -644,6 +645,8 @@ struct Worker {
     /// Report stderr as its own event (stdout and stderr stay distinguishable); its exit output
     /// is then its stderr alone.
     separate_stderr: bool,
+    /// What its output may show of an iKataGo password.
+    secrets: Secrets,
     /// The SSH host it runs on (精析设置's 远程引擎).
     remote: Option<SshSettings>,
     /// A consumer read an answer from it ([`Engines::worker_answered`]).
@@ -789,6 +792,8 @@ struct Instance {
     syncing: Option<TargetKey>,
     synced: bool,
     output_tail: VecDeque<String>,
+    /// What its output may show of an iKataGo password.
+    secrets: Secrets,
     /// When the start was asked for (the loading hint's elapsed time).
     started_at: SystemTime,
     /// While starting: the last line it printed on stderr, KataGo's log time stamp removed.
@@ -1676,13 +1681,18 @@ impl Engines {
     /// Every engine process of this runtime starts here, after the checks of
     /// [`Self::launch_refusal`] (Java `configureBundledProcessBuilder`): a refused engine's
     /// process never exists. An iKataGo client gets its saved password in its arguments here
-    /// only; `spec`, kept for messages and logs, keeps the placeholder.
-    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> Result<Box<dyn EngineIo>, LaunchError> {
+    /// only; `spec`, kept for messages and logs, keeps the placeholder. With the process comes
+    /// what of the password its output may show.
+    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> Result<(Box<dyn EngineIo>, Secrets), LaunchError> {
         if let Some(refusal) = self.packaged_refusal(spec) {
             return Err(LaunchError::refused(refusal));
         }
         let spec = super::ikatago::launch_spec(spec, self.ikatago_passwords.as_deref()).map_err(LaunchError::refused)?;
-        self.launcher.launch(id, &spec).map_err(|e| LaunchError::failed(e.to_string()))
+        let secrets = Secrets::of(&spec);
+        match self.launcher.launch(id, &spec) {
+            Ok(io) => Ok((io, secrets)),
+            Err(e) => Err(LaunchError::failed(secrets.mask(&e.to_string()).into_owned())),
+        }
     }
 
     pub fn roots(&self) -> &[PathBuf] {
@@ -2002,7 +2012,7 @@ impl Engines {
         } else {
             "Fox.pdaUnknown"
         };
-        let (io, queued) = match check {
+        let (launched, queued) = match check {
             Some(check) => {
                 self.checks.push(check);
                 (None, Some(Vec::new()))
@@ -2016,6 +2026,7 @@ impl Engines {
                 None,
             ),
         };
+        let (io, secrets) = launched.unzip();
         self.instances.push(Instance {
             id,
             profile: profile.clone(),
@@ -2024,6 +2035,7 @@ impl Engines {
             fox_pda_compatibility,
             b11: matches!(speed, speed_model::SpeedModel::Known(true)),
             io,
+            secrets: secrets.unwrap_or_default(),
             queued,
             phase: Phase::Starting,
             gtp_name: String::new(),
@@ -2145,7 +2157,7 @@ impl Engines {
         if let Some(index) = self.workers.iter().position(|w| w.id == id && w.queued.is_some()) {
             let launched = self.launch(id, &checked.spec);
             match launched {
-                Ok(mut io) => {
+                Ok((mut io, secrets)) => {
                     for line in self.workers[index].queued.take().unwrap_or_default() {
                         if let Err(e) = io.send(&line) {
                             io.terminate(); self.terminate(id);
@@ -2153,6 +2165,7 @@ impl Engines {
                         }
                     }
                     self.workers[index].io = Some(io);
+                    self.workers[index].secrets = secrets;
                     return vec![RuntimeEvent::WorkerReady { instance: id }];
                 }
                 Err(e) => {
@@ -2176,7 +2189,7 @@ impl Engines {
                 self.trace(&name, "--", &format!("launch failed: {}", e.message));
                 vec![self.fail(id, failure)]
             }
-            Ok(mut io) => {
+            Ok((mut io, secrets)) => {
                 inst.launch_threads = launch_threads(&inst.profile.command, &checked.spec);
                 inst.dynamic_pda = checked.spec.katago_setting(DYNAMIC_PDA_SETTING).is_some();
                 inst.fox_pda_compatibility = fox_pda_compatibility;
@@ -2186,6 +2199,7 @@ impl Engines {
                     }
                 }
                 inst.io = Some(io);
+                inst.secrets = secrets;
                 Vec::new()
             }
         }
@@ -3288,9 +3302,11 @@ impl Engines {
         let (name, phase) = (inst.display_name(), inst.phase);
         match input {
             EngineInput::Stderr(line) => {
-                push_tail(&mut inst.output_tail, &line);
+                // Read as printed, shown and kept without the password.
+                let masked = inst.secrets.mask(&line);
+                push_tail(&mut inst.output_tail, &masked);
                 if phase == Phase::Starting {
-                    let shown = without_log_stamp(&line).trim();
+                    let shown = without_log_stamp(&masked).trim();
                     if !shown.is_empty() {
                         inst.tuning |= TUNING_MARKERS.iter().any(|m| shown.contains(m));
                         inst.startup_line = Some(shown.to_string());
@@ -3312,8 +3328,8 @@ impl Engines {
                 }
                 self.finish_raw(id, &mut events);
                 self.summary(id, &line, &mut events);
-                self.trace(&name, "!!", &line);
-                self.console_record(name, phase, ConsoleKind::Error, line);
+                self.trace(&name, "!!", &masked);
+                self.console_record(name, phase, ConsoleKind::Error, masked.into_owned());
             }
             EngineInput::Exited(code) => {
                 let message = match code {
@@ -3352,13 +3368,23 @@ impl Engines {
                     events.push(RuntimeEvent::CustomPda { instance: id });
                 }
                 inst.framer.feed(&line, &mut frames);
+                // Read as printed, shown and kept without the password. An error answer is only
+                // ever told, never read for numbers.
+                let masked = inst.secrets.mask(&line);
+                for f in &mut frames {
+                    if let Frame::Response { ok: false, text, .. } = f {
+                        if let Cow::Owned(told) = inst.secrets.mask(text) {
+                            *text = told;
+                        }
+                    }
+                }
                 let is_info = line.starts_with("info ");
                 if !is_info {
-                    push_tail(&mut inst.output_tail, &line);
+                    push_tail(&mut inst.output_tail, &masked);
                 }
-                self.trace(&name, "<<", &line);
+                self.trace(&name, "<<", &masked);
                 if !is_info && !line.trim().is_empty() {
-                    self.console_record(name, phase, ConsoleKind::Output, line);
+                    self.console_record(name, phase, ConsoleKind::Output, masked.into_owned());
                 }
                 for f in frames {
                     if let Frame::Response { id: n, ok, .. } = &f {
@@ -4811,7 +4837,7 @@ impl Engines {
         let id = self.next_instance;
         self.next_instance += 1;
         self.trace(name, "--", &format!("start {shown}"));
-        let io = self.launch(id, &spec)?;
+        let (io, secrets) = self.launch(id, &spec)?;
         // Java `AnalysisResourceCoordinator` `process-started` (the sanitizer removes secrets).
         self.diagnostics.debug(DiagnosticModule::Engine, || {
             format!("engine event=process-started purpose={name} pid=-1 command={shown}")
@@ -4824,6 +4850,7 @@ impl Engines {
             queued: None,
             report_diagnostics: false,
             separate_stderr: false,
+            secrets,
             remote: ssh.cloned(),
             answered: false,
         });
@@ -4885,7 +4912,7 @@ impl Engines {
         self.checks.push(LaunchCheck { instance: id, command: configured.into(), policy: policy.clone(),
             roots: self.roots.clone(), spec, apple: None, measured: Some(hardware.clone()),
             whole_game: saved.map(|p| p.command.clone()) });
-        self.workers.push(Worker { id, name: "WholeGameAnalysis".into(), io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, remote: None, answered: false });
+        self.workers.push(Worker { id, name: "WholeGameAnalysis".into(), io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, secrets: Secrets::default(), remote: None, answered: false });
         Ok(id)
     }
 
@@ -4915,16 +4942,20 @@ impl Engines {
         let during_startup = !w.answered;
         match input {
             EngineInput::Stdout(line) => {
-                // Answers are JSON objects; anything else it prints there (a loader error before
-                // its first answer, as `AnalysisEngine.read` records) is output like stderr,
-                // unless its consumer keeps the streams apart.
-                if !w.separate_stderr && !line.trim().is_empty() && !line.trim_start().starts_with('{') {
-                    push_tail(&mut w.tail, &line);
+                // Answers are JSON objects, read as printed; anything else it prints there (a
+                // loader error before its first answer, as `AnalysisEngine.read` records) is
+                // output like stderr, unless its consumer keeps the streams apart.
+                let answer = line.trim_start().starts_with('{');
+                let masked = w.secrets.mask(&line);
+                if !w.separate_stderr && !line.trim().is_empty() && !answer {
+                    push_tail(&mut w.tail, &masked);
                 }
-                self.trace(&name, "<<", &line);
+                self.trace(&name, "<<", &masked);
+                let line = if answer { line } else { masked.into_owned() };
                 events.push(RuntimeEvent::WorkerLine { instance: id, line });
             }
             EngineInput::Stderr(line) => {
+                let line = w.secrets.mask(&line).into_owned();
                 push_tail(&mut w.tail, &line);
                 let report = w.report_diagnostics;
                 let separate = w.separate_stderr;
