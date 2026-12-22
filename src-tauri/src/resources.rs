@@ -1735,6 +1735,22 @@ mod tests {
             }
         }
 
+        /// [`short_policy`] with only a transfer without data starting a probe wave and only the
+        /// wave's end changing the source: neither a slow connection nor the transfer's own stall
+        /// limit, which in [`short_policy`] comes before a wave with a silent source has ended.
+        fn wave_only_policy() -> r::AdaptivePolicy {
+            r::AdaptivePolicy {
+                connect_slow_threshold: Duration::from_secs(60),
+                stall_timeout: Duration::from_secs(60),
+                ..short_policy()
+            }
+        }
+
+        /// A wait that nothing ends lasts until the test server gives the silent connection up after
+        /// 10 s. Less than that, and more than the steps below take on a busy computer that is slow
+        /// to flush the partial file to its disk.
+        const HUNG: Duration = Duration::from_secs(8);
+
         fn client(settings: &NetworkSettings, roots: Vec<reqwest::Certificate>, cancel: Arc<AtomicBool>) -> CancelHttpFetch {
             CancelHttpFetch::build_adaptive(settings, roots, cancel).unwrap()
         }
@@ -2015,27 +2031,39 @@ mod tests {
                 ],
                 adaptive: true,
             };
-            let cancel_soon = cancel.clone();
-            let stopper = thread::spawn(move || {
-                thread::sleep(Duration::from_millis(650));
-                cancel_soon.store(true, Ordering::Release);
+            // Cancels once the transfer has stalled and the probe waits for /silent. Neither wait would
+            // end by itself before the server gives the connections up.
+            let policy = r::AdaptivePolicy { probe_timeout: Duration::from_secs(60), ..wave_only_policy() };
+            let (err, cancelled_at) = thread::scope(|scope| {
+                let stopper = scope.spawn(|| {
+                    let started = Instant::now();
+                    while !server.requests().iter().any(|(path, _)| path == "/silent") && started.elapsed() < HUNG {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    cancel.store(true, Ordering::Release);
+                    Instant::now()
+                });
+                let err = r::download_adaptive(
+                    &fetch,
+                    &r::MonotonicClock::new(),
+                    dir.path(),
+                    &spec_for(urls, &data),
+                    &plan,
+                    &policy,
+                    &cancel,
+                    |_| {},
+                    |_| {},
+                )
+                .unwrap_err();
+                (err, stopper.join().unwrap())
             });
-            let started = Instant::now();
-            let err = r::download_adaptive(
-                &fetch,
-                &r::MonotonicClock::new(),
-                dir.path(),
-                &spec_for(urls, &data),
-                &plan,
-                &short_policy(),
-                &cancel,
-                |_| {},
-                |_| {},
-            )
-            .unwrap_err();
-            stopper.join().unwrap();
+            let took = cancelled_at.elapsed();
             assert!(matches!(err, r::ResourceError::Cancelled), "{err:?}");
-            assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
+            assert!(
+                server.requests().iter().any(|(path, _)| path == "/silent"),
+                "the background probe must be waiting when the download is cancelled"
+            );
+            assert!(took < HUNG, "took {took:?} to stop");
             assert_eq!(std::fs::metadata(dir.path().join("katago.zip.part")).unwrap().len(), 90_000);
 
             // Resume continues from retained 90_000 bytes!
@@ -2179,7 +2207,7 @@ mod tests {
             ]);
             let cancel = Arc::new(AtomicBool::new(false));
             let fetch = client(&NetworkSettings::default(), vec![authority()], cancel.clone());
-            let policy = short_policy(); // probe_timeout = 400ms
+            let policy = short_policy();
 
             // (a) Multi-official parallel_probe with [Silent, Good] must finish quickly via Good, not hang!
             let dir_a = tempfile::tempdir().unwrap();
@@ -2222,7 +2250,7 @@ mod tests {
             .expect("parallel_probe must time out Silent candidate and download from Good");
             assert_eq!(std::fs::read(&done_a.path).unwrap(), *data);
             assert!(
-                t0.elapsed() < Duration::from_secs(3),
+                t0.elapsed() < HUNG,
                 "parallel_probe hung on Silent candidate: {:?}",
                 t0.elapsed()
             );
@@ -2263,6 +2291,8 @@ mod tests {
                 ],
                 adaptive: true,
             };
+            let mut silent_timed_out = false;
+            let mut switches = Vec::new();
             let t1 = Instant::now();
             let done_b = r::download_adaptive(
                 &fetch,
@@ -2270,15 +2300,23 @@ mod tests {
                 dir_b.path(),
                 &spec_for(urls_b, &data),
                 &plan_b,
-                &policy,
+                &wave_only_policy(),
                 &cancel,
                 |_| {},
-                |_| {},
+                |event| match event {
+                    r::DownloadEvent::ProbeFailed { source, failure, .. } if source.label == "beta" => {
+                        silent_timed_out = failure == r::SpeedTestFailure::TimedOut;
+                    }
+                    r::DownloadEvent::Switched { notice, .. } => switches.push((notice.to.label, notice.reason)),
+                    _ => {}
+                },
             )
             .expect("background ProbeWave must time out Silent sibling and switch to Good");
             assert_eq!(std::fs::read(&done_b.path).unwrap(), *data);
+            assert!(silent_timed_out, "the wave must report the Silent sibling as timed out");
+            assert_eq!(switches, [("alpha".to_string(), r::DownloadSwitchReason::Stalled)]);
             assert!(
-                t1.elapsed() < Duration::from_secs(3),
+                t1.elapsed() < HUNG,
                 "background ProbeWave hung on Silent sibling: {:?}",
                 t1.elapsed()
             );
@@ -2323,7 +2361,7 @@ mod tests {
             )
             .unwrap_err();
             assert!(
-                t2.elapsed() < Duration::from_secs(3),
+                t2.elapsed() < HUNG,
                 "exhausted [Failed, Silent] hung instead of timing out boundedly: {:?} ({err_c:?})",
                 t2.elapsed()
             );
@@ -2346,7 +2384,7 @@ mod tests {
                 .expect("silent header must time out");
             assert!(matches!(err_d, r::ResourceError::TimedOut(_)), "{err_d:?}");
             assert!(
-                t3.elapsed() < Duration::from_secs(2),
+                t3.elapsed() < HUNG,
                 "direct get hung on Silent headers: {:?}",
                 t3.elapsed()
             );
