@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::analysis::{AnalysisStore, RulesKey, SessionRules};
-use super::editing::Editing;
+use super::editing::{Editing, KeptAnalysis};
 use super::search::SearchFlow;
 use super::{Document, PendingSave, SaveJob, Workbench};
 use crate::api::{
@@ -23,6 +23,7 @@ use crate::api::{
     TsumegoPreviewView, TsumegoProblemTag, TsumegoSessionView,
 };
 use crate::availability::Feature;
+use crate::engine::rules::KataRules;
 use crate::engine::runtime::InstanceId;
 use crate::formats::sgf_write;
 use crate::record::{BoardSize, DocumentEdit, GameRecord, NodeId, Point, Stone, ROOT};
@@ -70,6 +71,8 @@ pub(super) struct OriginSnapshot {
     start_komi: Option<(InstanceId, f64)>,
     draw_bias: i8,
     rules: RulesContext,
+    /// The rules the engines were given ([`Workbench::target_rules`]).
+    target_rules: Option<KataRules>,
     paused: bool,
     limit_stop: Option<(u64, NodeId)>,
     limit_search: Option<(u64, Instant)>,
@@ -809,6 +812,7 @@ impl Workbench {
             komi_changed: self.komi_changed,
             start_komi: self.start_komi.take(),
             draw_bias: self.draw_bias,
+            target_rules: self.target_rules().cloned(),
             rules: self.take_rules_context(),
             paused: self.paused,
             limit_stop: self.limit_stop.take(),
@@ -1585,12 +1589,17 @@ impl Workbench {
             }
         }
 
-        // Push the original pre-session record onto the standard undo stack so UndoEdit can still
-        // recover it. It is another document's record: the two are parted so that nothing analysed
-        // on one can be taken for a node of the other across undo and redo.
-        let mut set_aside = (*origin.doc.record).clone();
-        set_aside.part_from(Arc::make_mut(&mut self.doc.record));
-        self.editing = Editing::with_undo(Arc::new(set_aside), origin.cursor);
+        // The original pre-session record goes onto the standard undo stack so UndoEdit can still
+        // recover it, with the analysis of both engines it had.
+        let analysis = KeptAnalysis {
+            primary: origin.store,
+            secondary: origin.secondary_store,
+            komi: origin.komi,
+            rules: origin.target_rules,
+            rules_revision: origin.rules.rules_revision,
+        };
+        let record = Arc::unwrap_or_clone(origin.doc.record);
+        self.editing = Editing::with_undo(record, origin.cursor, analysis, Arc::make_mut(&mut self.doc.record));
         self.made = Some((prev_doc_id, self.doc.id));
         self.tree_sent_for = None;
         self.sounds.clear();

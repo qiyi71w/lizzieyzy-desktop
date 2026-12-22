@@ -842,9 +842,10 @@ available again.
     the rules chosen, as the engine does, and drops the results of both engines made under the
     earlier rules.
     **Keep on main board** makes the session's record a new unsaved record: the framed position
-    with its trial variations in **Analyze**, the original problem alone in **Edit**; the record
-    set aside stays reachable with undo. **Export original problem** saves only the original
-    problem (no frame, no variations) through the system save dialog.
+    with its trial variations in **Analyze**, the original problem alone in **Edit**; undo
+    brings the record set aside back with the results of both engines, unless its komi or
+    rules no longer match the ones they were made under. **Export original problem** saves only
+    the original problem (no frame, no variations) through the system save dialog.
     If you start a trial from **Edit**, keeping or saving the working record includes
     actual trial moves on the original board without a frame. Saving that record leaves
     any unsaved setup edits pending. Previews and proof trees stay out of both files.

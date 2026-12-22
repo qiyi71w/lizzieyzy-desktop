@@ -631,6 +631,84 @@ fn exit_atomically_restores_record_stamps_komi_rules_pause_region_and_dual_cache
     }
 }
 
+#[test]
+fn undo_after_keeping_brings_the_record_back_with_both_engines_results() {
+    // The rules chosen in the session, and whether the results made before it still count then.
+    for (declared, analysed, chosen, counts) in [
+        (true, false, None, true),
+        (true, true, None, true),
+        (true, true, Some("chinese"), true),
+        (false, true, None, true),
+        (false, true, Some("chinese"), false),
+    ] {
+        let case = format!("declared {declared}, analysed {analysed}, chosen {chosen:?}");
+        let mut h = Harness::new();
+        h.open_sgf(&if declared { RICH_RECORD.to_string() } else { RICH_RECORD.replace("RU[japanese]", "") });
+        let fg = h.start_primary();
+        let sec = h.enable_double_engine();
+        let serve = |h: &mut Harness| {
+            h.serve_gtp(fg);
+            h.serve_gtp(sec);
+            h.serve_gtp(fg)
+        };
+        serve(&mut h);
+        assert!(h.wb.navigate(Navigation::Forward(1)));
+        let junction = h.wb.cursor();
+        let side = h.wb.document().record.node(junction).children[1];
+        for (node, first, second) in [(side, 77, 66), (junction, 120, 85)] {
+            assert!(h.wb.goto_node(node).unwrap());
+            serve(&mut h);
+            h.feed(fg, &info_line("G15", first, 0.44, -1.5));
+            h.feed(sec, &info_line("H15", second, 0.46, -1.1));
+        }
+        assert!(h.wb.toggle_analysis().unwrap());
+        serve(&mut h);
+        let before = h.wb.record_text("LizzieYzy Next");
+        let visits = |h: &mut Harness| {
+            let v = h.wb.view(false);
+            (v.analysis.map_or(0, |a| a.visits), v.secondary.and_then(|s| s.analysis).map_or(0, |a| a.visits))
+        };
+        assert_eq!(visits(&mut h), (120, 85), "{case}");
+
+        study_op(&mut h, TsumegoCommand::Enter);
+        study_op(&mut h, TsumegoCommand::ToggleProblemStone { point: Point { x: 1, y: 1 }, color: Stone::Black });
+        if analysed {
+            study_op(&mut h, TsumegoCommand::StartAnalysis);
+            serve(&mut h);
+            h.feed(fg, &info_line("C15", 999, 0.91, 20.0));
+        }
+        if let Some(rules) = chosen {
+            assert!(matches!(h.wb.set_kata_rules(rules, 5.5, None, false).unwrap(), CommandResult::RulesApplied { .. }));
+            serve(&mut h);
+        }
+        assert_eq!(study_op(&mut h, TsumegoCommand::KeepOnMainBoard), CommandResult::Done);
+        serve(&mut h);
+        let kept = visits(&mut h);
+        let edit = |h: &mut Harness, op| assert_eq!(h.dispatch(Command::Edit { op }), CommandResult::Done, "{case}");
+        edit(&mut h, EditCommand::UndoEdit);
+        h.feed(fg, &info_line("A19", 5000, 0.01, -99.0));
+        serve(&mut h);
+        let undone = visits(&mut h);
+        if !counts {
+            assert!(undone.0 != 120 && undone.1 != 85, "{case}: {undone:?}");
+            continue;
+        }
+        assert_eq!(h.wb.cursor(), junction, "{case}");
+        assert_eq!(undone, (120, 85), "{case}");
+        assert!(h.wb.goto_node(side).unwrap());
+        assert_eq!(visits(&mut h), (77, 66), "{case}");
+        assert!(h.wb.goto_node(junction).unwrap());
+        assert_eq!(h.wb.record_text("LizzieYzy Next"), before, "{case}");
+
+        // Redo shows nothing of the record's analysis on the kept problem, and undo works again.
+        edit(&mut h, EditCommand::RedoEdit);
+        let redone = visits(&mut h);
+        assert!(redone == (0, 0) || redone == kept, "{case}: {redone:?}");
+        edit(&mut h, EditCommand::UndoEdit);
+        assert_eq!(h.wb.record_text("LizzieYzy Next"), before, "{case}");
+    }
+}
+
 // ---------------------------------------------------------------------------- 2. 编题态 editing, pause & preview
 
 #[test]

@@ -430,6 +430,28 @@ impl AnalysisStore {
         self.retain_valid(rec);
     }
 
+    /// Every result moved out with the record it is for, another document's; [`Self::put_back`]
+    /// takes them back with that record.
+    pub(super) fn take_out(&mut self) -> AnalysisStore {
+        let emptied = AnalysisStore { doc: self.doc, coverage: self.coverage, ..AnalysisStore::default() };
+        let taken = std::mem::replace(self, emptied);
+        self.changed();
+        taken
+    }
+
+    /// The results `kept` holds instead of the ones here, for the record opened again.
+    pub(super) fn put_back(&mut self, kept: AnalysisStore) {
+        *self = AnalysisStore { doc: self.doc, coverage: self.coverage, ..kept };
+        self.changed();
+    }
+
+    /// Every node of `rec` took a new stamp for the same position: the results follow.
+    pub(super) fn restamp(&mut self, rec: &GameRecord) {
+        for (&node, (stamp, _, _)) in &mut self.nodes {
+            *stamp = rec.node(node).stamp;
+        }
+    }
+
     /// `clearBestMovesInfomationAfter(start)`: every node's analysis is gone.
     pub(super) fn erase_all(&mut self) {
         self.reset(self.doc);
