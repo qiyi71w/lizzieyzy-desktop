@@ -22,8 +22,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 - The menu bar groups Java's items by purpose, a change from Java's order; every item keeps its
   name, check mark, dialog and key. The engine menu (titled with the foreground engine) lists the
   engines, **Restart current engine** (重启当前引擎) and **Shut down engine** (关闭引擎), then
-  **Set engine rules (KataGo)** (引擎规则(KataGo)) (`Shift+D`), **Set engine parameters** (引擎参数)
-  (`Alt+D`) and **GTP console** (GTP 控制台) (`E`), then **Engine settings** (引擎设置) (`Alt+X`,
+  **Set engine rules (KataGo)** (引擎规则(KataGo)) (`Shift+D`) and **Set engine parameters** (引擎参数)
+  (`Alt+D`), then **Engine settings** (引擎设置) (`Alt+X`,
   Java's **Engine** (引擎)), and last the **Contribute** (跑谱贡献) submenu, shown while
   **Settings** (设置) > **Show contribute menu** (显示跑谱贡献菜单) is ticked. Java's **KataGo auto
   setup** (引擎一键设置) and **Remote Compute** (远程算力) items are not in it: the toolbar's
