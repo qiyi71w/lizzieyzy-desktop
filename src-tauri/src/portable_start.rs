@@ -165,9 +165,11 @@ pub fn portable_start_close(window: tauri::WebviewWindow) -> Result<(), String> 
     window.close().map_err(|e| e.to_string())
 }
 
-/// 从空白开始: records the answer and starts the program.
+/// 从空白开始: records the answer and starts the program. Async, so it runs off the interface
+/// thread: there [`proceed`] would build the main window inside this window's own message, where
+/// WebView2 cannot finish creating it.
 #[tauri::command]
-pub fn portable_start_empty(app: AppHandle) -> Result<(), String> {
+pub async fn portable_start_empty(app: AppHandle) -> Result<(), String> {
     app.state::<FirstStart>().existing.start_empty().map_err(|e| e.to_string())?;
     proceed(&app, Vec::new());
     Ok(())
