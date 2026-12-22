@@ -60,7 +60,6 @@ const ANALYSIS: Fields<NodeAnalysisView> = {
   draw_rate: same,
   komi: same,
   candidates: sameCandidates,
-  ko_threats: sameList(same),
   black: sameShown,
 };
 

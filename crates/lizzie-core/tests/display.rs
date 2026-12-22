@@ -325,7 +325,6 @@ fn candidate(at: &str, order: u32, visits: u64, winrate: f64, score: Option<f64>
 /// A position's analysis: side to move, best win rate and score, candidates (first is best).
 fn analysis(node: NodeId, to_play: Stone, candidates: Vec<CandidateView>) -> NodeAnalysisView {
     NodeAnalysisView {
-        ko_threats: Vec::new(),
         node,
         engine: "test".into(),
         to_play,

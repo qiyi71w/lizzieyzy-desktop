@@ -1,21 +1,19 @@
-const READING_CONTROL = '[data-key^="tsumego.reading."], [data-key^="tsumego.importReading."]';
+/** Buttons whose meaning goes with the position or the state they were pressed in. */
+const GUARDED = '[data-key="tsumego.proof.action"], [data-key="tsumego.analysis"], [data-key^="tsumego.play."]';
 
-export function currentReadingWindow(token: string, sender: string, visible: boolean): boolean {
+export function currentToolWindow(token: string, sender: string, visible: boolean): boolean {
   return visible && !!token && sender === token;
-}
-
-export function readingToolKey(key: string): boolean {
-  return key.startsWith("tsumego.reading.") || key.startsWith("tsumego.importReading.");
 }
 
 export function currentToolInput(input: ToolInput, token: string, version: number, enabled: boolean) {
   return enabled && !!token && input.kind === "action" && input.token === token && input.version === version;
 }
 
-/** Stop, resume and trial share one button. Progress alone keeps the same version. */
-export function guardProofPress(panel: HTMLElement, version: () => number | undefined) {
+/** A press counts only when the panel still shows what it was made on: stop, resume and trial share
+ *  a button, and a suggested move belongs to its position. Progress alone keeps the same version. */
+export function guardPress(panel: HTMLElement, version: () => number | undefined) {
   let pressed: number | undefined;
-  const action = (event: Event) => event.target instanceof Element && event.target.closest('[data-key="tsumego.proof.action"]');
+  const action = (event: Event) => event.target instanceof Element && event.target.closest(GUARDED);
   panel.addEventListener("pointerdown", event => {
     if (event.button === 0) pressed = action(event) ? version() : undefined;
   }, true);
@@ -26,30 +24,6 @@ export function guardProofPress(panel: HTMLElement, version: () => number | unde
       event.stopImmediatePropagation();
     }
     pressed = undefined;
-  }, true);
-}
-
-/** A live report can reorder the rows, or turn Stop into Read Again, during a press. */
-export function guardReadingPress(panel: HTMLElement, enabled: () => boolean) {
-  let pressed: string | undefined;
-  let readingPress = false;
-  const action = (event: Event) => event.target instanceof Element
-    ? event.target.closest<HTMLElement>(READING_CONTROL) : null;
-  panel.addEventListener("pointerdown", event => {
-    if (event.button !== 0) return;
-    const button = action(event);
-    readingPress = !!button;
-    pressed = enabled() ? button?.dataset.action : undefined;
-  }, true);
-  panel.addEventListener("click", event => {
-    const button = action(event);
-    if (!event.detail || (!button && !readingPress)) return;
-    if (!pressed || pressed !== button?.dataset.action || !enabled()) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
-    pressed = undefined;
-    readingPress = false;
   }, true);
 }
 

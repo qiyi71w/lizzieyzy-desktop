@@ -52,13 +52,19 @@ Reversible tsumego analysis sessions live in the core (`Command::Tsumego`, proje
 document, cursor, komi, komi-changed flag, session rules context, pause state, search region and
 primary/secondary analysis stores into an atomic snapshot and allocates fresh session document ids,
 so returning to the original record restores every node stamp and cached engine result without
-loss. Inside the session, the pure problem position is kept separate from tsumego frame parameters
-across explicit editing (live frame preview, engines paused by default) and
-analysis (derived framed record with frame komi and optional box-only `allow` search region
-covering the problem interior and placed ko-threat points) phases. The workbench projects
-legal interior candidates and simulated ko threats separately for each engine at the analysed
-node. Only interior candidates receive display ranks; stored analysis, root statistics and
-search permissions stay intact. Session entry is refused during
+loss. Inside the session, the pure problem position is kept separate from tsumego frame parameters.
+A problem is either played on or edited (`TsumegoPhase`). Editing sets the trial aside whole
+(document, cursor, komi, wall, target and both analysis stores) and finishing puts it back unless
+the stones or the side to play changed. The wall is a derived record with its own komi.
+
+The foreground engine analyses the shown position through the ordinary analysis path. The session
+contributes a search region per position, which the runtime marks as required: an engine instance
+that is not known to keep both players to it, by its dialect, version and transport, or that
+refuses it, is not asked to analyse, and the projection says why. A custom cloud service gets
+the region as `avoidMoves` for both players after it reported a version that applies it. The
+workbench projects at most three legal interior candidates from the current report; the board,
+list, previews and commands all read that projection, while stored analysis and root statistics
+stay intact. Session entry is refused during
 active games, engine matches, AI Coach sessions, whole-game analysis and on Gomoku records;
 cross-action triggers (opening a record, starting a new board, switching game type, or starting a
 game, engine match or AI Coach session) guard unsaved problem edits with a confirmation result or
@@ -74,29 +80,9 @@ nor temporary study komi participates in the target projection. The search range
 trial moves, not the flood used to count liberties. A mismatch suspends the projection until
 the user returns to a corresponding position.
 
-Manual and automatic reading share a single foreground lease. A confirmed picture can
-start one timed request. Verified local launches use a saved preference; remote grants
-are bound to the live connection. A skip cancels that problem only. Revocation invalidates
-queued writes and returns an active lease without changing normal synchronization.
-A separate request replays only setup and
-moves, with original komi, rules and bilateral geometric limits. Manual remote confirmation is
-bound to the instance and position. A new position invalidates the request before the
-lease is returned. Failed restoration blocks reuse. Reports stay outside the analysis
-cache. The workbench owns the selection and derives previews, rankings and trial eligibility
-from the same report. Changing the target affects the ranking, not the search.
-The workbench retains at most one parent report and one child report. A reply search
-replays the selected move on a copy. Changing that move retires the child lease before
-returning to the parent. An explicit matching trial can promote the child report to the
-new node without a second request. Preview paths never become verification inputs.
-
-An explicit reference request uses the foreground KataGo. Candidate eligibility is a display
-projection: each variation belongs to its first move. The engine's cached statistics keep
-their original meaning. The proof supplies a separate default move; an explicit suggestion
-trial checks the current target and engine result again before playing.
-
 [Local proof](adr/0015-tsumego-proof.md) runs on an immutable input outside the workbench
 lock. The desktop coalesces progress; the workbench accepts replies for the current request
-and position only. A pure trial uses the analyzing phase without an applied frame. Its moves
+and position only. A trial's moves
 belong to the temporary document, not the setup or the pre-session record.
 Paired ko exchanges belong to the proof tree only. Replay checks the remaining budget,
 next player and lifted ban. Mutual life requires separate survival strategies after each fill.

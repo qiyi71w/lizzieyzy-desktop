@@ -4,7 +4,7 @@
 // (mouseOverCoordinate, through the board's hover) and each table's clickOrder / selectedorder.
 // Values come from the core projections; nothing is converted by side here.
 import { invoke } from "@tauri-apps/api/core";
-import { navigate, run, state } from "../app";
+import { navigate, state } from "../app";
 import type { CandidateView, HistoryPoint, Navigation, Point, ShownValues, WorkbenchView } from "../contract/generated";
 import { product, t } from "../i18n";
 import { frameCoordinate, playouts, themeFonts } from "../workbench/paint";
@@ -16,9 +16,6 @@ import { replayLength, stopReplayOf } from "../display/replay";
 import { changeFromBest, lossLevel, withChange } from "../workbench/wording";
 import { drawRateName } from "./drawRate";
 import { proofFirst } from "../tsumego/model";
-import { readingActionKey, readingChoices, readingPreviewBlocked, type ReadingChoice } from "../tsumego/reading";
-import { readingChoiceText } from "../tsumego/readingText";
-import { guardReadingPress } from "../tsumego/wire";
 
 /** One row of a table model (`data2`), as Java's MoveData. */
 interface AnalysisRow {
@@ -48,16 +45,10 @@ interface AnalysisRow {
 }
 
 type ProofRow = { proof: true; point: Point; actual: false };
-type ReadingRow = { reading: ReadingChoice; version: string; locked: boolean; point: Point; actual: false };
-type TableRow = AnalysisRow | ProofRow | ReadingRow;
+type TableRow = AnalysisRow | ProofRow;
 
 function analysisRow(row: TableRow): row is AnalysisRow {
-  return !("proof" in row || "reading" in row);
-}
-
-function readingRowText(row: ReadingRow, v: WorkbenchView): string {
-  const point = frameCoordinate(row.point, v.settings.display.coordinateStyle, v.document.size.width, v.document.size.height);
-  return product("readingListChoice", readingChoiceText(row.reading, point));
+  return !("proof" in row);
 }
 
 /** The 独立选点列表 windows: the primary engine's (AnalysisFrame index 1) and, in 双引擎模式, the
@@ -229,15 +220,7 @@ function buildRows(v: WorkbenchView, table: Table): TableRow[] {
   if (v.tsumego?.mode === "Frame") {
     // A played continuation is not a problem recommendation.
     const proof = table === "sub" ? null : proofFirst(v.tsumego);
-    const reading = table === "sub" ? null : v.tsumego.reading;
-    const locked = reading !== null && readingPreviewBlocked(v.tsumego);
-    const special: TableRow[] = proof ? [{ proof: true, point: proof, actual: false }] : [];
-    if (reading) {
-      for (const choice of readingChoices(reading)) {
-        special.push({ reading: choice, version: reading.version, locked, point: choice.move.point, actual: false });
-      }
-    }
-    return special.length ? special.concat(rows) : rows;
+    return proof ? [{ proof: true, point: proof, actual: false }, ...rows] : rows;
   }
   const next = frame && !v.settings.display.frameShowNext ? null : nextMove(v, table === "sub" ? v.secondary?.history ?? [] : v.history);
   if (!next || !rows.length) return rows;
@@ -273,8 +256,10 @@ function buildRows(v: WorkbenchView, table: Table): TableRow[] {
   return rows;
 }
 
-/** MoveData.getAllocationVisits over the model, inserted rows included. */
-const totalAllocation = (rows: TableRow[]) => rows.reduce((s, r) => s + (analysisRow(r) ? r.allocation : 0), 0);
+/** What 占比 is a share of: MoveData.getAllocationVisits over the model, inserted rows included. A
+ *  problem lists only some of the engine's moves, whose shares are of the whole report. */
+const totalAllocation = (v: WorkbenchView, rows: TableRow[]) =>
+  v.tsumego?.mode === "Frame" && v.analysis ? v.analysis.visits : rows.reduce((s, r) => s + (analysisRow(r) ? r.allocation : 0), 0);
 
 function orderLabel(r: AnalysisRow, frame: boolean): string {
   if (r.order === -100) return t("AnalysisFrame.actual");
@@ -301,10 +286,6 @@ function colourCells(v: WorkbenchView, table: Table, rows: TableRow[], cells: st
   const d = v.settings.display;
   actualLevel[table] = null;
   return rows.map((r, k) => {
-    if ("reading" in r) {
-      const selected = r.reading.selected && !r.locked;
-      return [{ text: cells[k][0], fg: selected ? "var(--ds-accent-text)" : "", bg: selected ? "var(--ds-accent-soft)" : "", bar: null }];
-    }
     const isSelect = samePoint(r.point, suggestionClick) && ("proof" in r) === suggestionIsProof;
     const isChanged = isSelect && selection[table].selected >= 0 && selection[table].selected !== k;
     let fg = "proof" in r ? "var(--ds-accent-text)" : "", bg = "";
@@ -328,7 +309,7 @@ function colourCells(v: WorkbenchView, table: Table, rows: TableRow[], cells: st
  *  variation and highlights its point; clicking the clicked point again clears both. */
 function leftClick(table: Table, row: number) {
   const r = (table === "main" ? mainRows : frames[table].rows)[row];
-  if (!r || "reading" in r) return;
+  if (!r) return;
   // boardRenderer.startNormalBoard: the whole variation again.
   branches.clear();
   if (!r.point) return touched();
@@ -357,7 +338,7 @@ function leftClick(table: Table, row: number) {
  *  board for it (LizzieFrame.isMouseOversub has no caller). */
 function rightClick(table: Table, row: number) {
   const r = (table === "main" ? mainRows : frames[table].rows)[row];
-  if (!r?.point || "reading" in r) return;
+  if (!r?.point) return;
   const s = selection[table];
   if (s.selected !== row) {
     suggestionClick = r.point;
@@ -508,7 +489,6 @@ export function frameHover(v: WorkbenchView, id: FrameId, row: number): void {
     }
     return;
   }
-  if ("reading" in r) return;
   const proof = "proof" in r;
   if (!r.point || (s.selected >= 0 && samePoint(r.point, suggestionClick) && proof === suggestionIsProof)) return;
   s.selected = row;
@@ -531,16 +511,6 @@ export function frameLeave(v: WorkbenchView, id: FrameId): void {
 export function frameClick(id: FrameId, row: number, right: boolean): void {
   if (right) rightClick(id, row);
   else leftClick(id, row);
-}
-
-export function selectReadingRow(id: Table, row: number, action: string): void {
-  const r = (id === "main" ? mainRows : frames[id].rows)[row];
-  const session = state.view?.tsumego;
-  if (!r || !("reading" in r) || r.locked || !session || readingPreviewBlocked(session) || r.version !== session.reading?.version) return;
-  const { version, point } = r;
-  if (action === readingActionKey(version, "SelectReading", point)) {
-    void run({ type: "Tsumego", op: { op: "SelectReading", version, point } });
-  }
 }
 
 export function frameWheel(id: FrameId, down: boolean): void {
@@ -693,12 +663,9 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
       report();
     }, (column) => (column === 0 ? content.fit[0] : Infinity));
     const rowAt = (ev: MouseEvent) => (ev.target as HTMLElement).closest<HTMLTableRowElement>("tbody tr")?.sectionRowIndex ?? -1;
-    guardReadingPress(body, () => true);
     body.addEventListener("click", (ev) => {
       const row = rowAt(ev);
-      const action = body.rows[row]?.dataset.action;
-      if (action) selectReadingRow("main", row, action);
-      else if (row >= 0) leftClick("main", row);
+      if (row >= 0) leftClick("main", row);
     });
     body.addEventListener("auxclick", (ev) => {
       const row = rowAt(ev);
@@ -725,13 +692,12 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
     report();
   }
   const all = buildRows(v, "main");
-  const total = totalAllocation(all);
+  const total = totalAllocation(v, all);
   const firstAnalysis = all.findIndex(analysisRow);
   mainRows = firstAnalysis < 0 ? all : all.slice(0, 20 + firstAnalysis);
   const changes = mainRows.map((r) => rowChanges(r, hasScore && analysisRow(r) && r.shown.score_lead !== null));
   mainCells = mainRows.map((r, k) => {
     if ("proof" in r) return [`${product("tsumegoProofSource")} · ${frameCoordinate(r.point, v.settings.display.coordinateStyle, v.document.size.width, v.document.size.height)}`];
-    if ("reading" in r) return [readingRowText(r, v)];
     const cells = [
       orderLabel(r, false),
       withChange(r.shown.winrate, changes[k].winrate),
@@ -757,21 +723,10 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
     row.classList.toggle("actual", r.actual);
     const proof = "proof" in r;
     row.classList.toggle("proof", proof);
-    const reading = "reading" in r;
-    row.classList.toggle("reading", reading);
-    if (reading) {
-      row.dataset.key = `tsumego.reading.list.${r.point.x}.${r.point.y}`;
-      row.dataset.action = r.locked ? "" : readingActionKey(r.version, "SelectReading", r.point);
-      row.setAttribute("aria-selected", String(r.reading.selected && !r.locked));
-    } else {
-      delete row.dataset.key;
-      delete row.dataset.action;
-      row.removeAttribute("aria-selected");
-    }
     while (row.cells.length > cells.length) row.deleteCell(row.cells.length - 1);
     cells.forEach((c, column) => {
       const cell = row.cells[column] ?? row.insertCell();
-      if (column === 0) cell.colSpan = proof || reading ? columns : 1;
+      if (column === 0) cell.colSpan = proof ? columns : 1;
       if (cell.dataset.text !== c.text) {
         cell.dataset.text = c.text;
         cell.replaceChildren(...(r.actual ? actualParts(c.text, column === 0) : [c.text]));
@@ -789,11 +744,7 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
 export function mainTableSignature(v: WorkbenchView): string {
   const d = v.settings.display;
   const proof = proofFirst(v.tsumego);
-  const session = v.tsumego;
-  const reading = session?.reading;
-  const readingSig = session && reading ? JSON.stringify([reading.version, reading.ranking, reading.candidates, reading.selected, readingPreviewBlocked(session)],
-    (key, value) => key === "pv" || key === "end" ? undefined : value) : "";
-  return `${revision}:${d.winLossThresholds.join(",")}:${d.scoreLossThresholds.join(",")}:${v.tsumego?.mode === "Frame"}:${proof?.x},${proof?.y}:${proof || reading ? d.coordinateStyle : ""}:${readingSig}`;
+  return `${revision}:${d.winLossThresholds.join(",")}:${d.scoreLossThresholds.join(",")}:${v.tsumego?.mode === "Frame"}:${proof?.x},${proof?.y}:${proof ? d.coordinateStyle : ""}`;
 }
 
 // ------------------------------------------------------------------ 独立选点列表 rows
@@ -841,12 +792,11 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
     ? (key(b) ?? -Infinity) - (key(a) ?? -Infinity) || 0
     : Number(analysisRow(a)) - Number(analysisRow(b)));
   frames[id].rows = rows;
-  const total = totalAllocation(rows);
+  const total = totalAllocation(v, rows);
   const { width, height } = v.document.size;
   const changes = rows.map((r) => rowChanges(r, nine && analysisRow(r) && r.sideToMove.score_lead !== null));
   const cells = (frames[id].cells = rows.map((r, k) => {
     if ("proof" in r) return [`${product("tsumegoProofSource")} · ${frameCoordinate(r.point, d.coordinateStyle, width, height)}`];
-    if ("reading" in r) return [readingRowText(r, v)];
     const cells = [
       orderLabel(r, true),
       frameCoordinate(r.point, d.coordinateStyle, width, height),
@@ -901,11 +851,6 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
     rows: colourCells(v, id, rows, cells, 5, changes),
     actualRow: rows.findIndex((r) => r.actual),
     proofRow: rows.findIndex((r) => "proof" in r),
-    readingRows: id === "frame" && v.tsumego?.reading ? rows.map((r) => "reading" in r ? {
-      key: `tsumego.reading.list.${r.point.x}.${r.point.y}`,
-      action: r.locked ? "" : readingActionKey(r.version, "SelectReading", r.point),
-      selected: r.reading.selected && !r.locked,
-    } : null) : undefined,
     actualNote: t("AnalysisFrame.actual"),
     list: d.bestMovesList,
     graph: d.bestMovesGraph,

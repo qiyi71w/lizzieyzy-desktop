@@ -309,7 +309,6 @@ pub(crate) fn load(
     let (score_lead, draw_rate) = if gomoku { (None, summary.score_lead) } else { (summary.score_lead, None) };
     Some(Payload {
         view: NodeAnalysisView {
-            ko_threats: Vec::new(),
             node,
             engine: summary.engine,
             to_play,
@@ -470,7 +469,6 @@ mod tests {
     #[test]
     fn an_engine_name_with_spaces_keeps_the_header_readable() {
         let view = NodeAnalysisView {
-            ko_threats: Vec::new(),
             node: 0,
             engine: "Flash analysis".into(),
             to_play: Stone::Black,

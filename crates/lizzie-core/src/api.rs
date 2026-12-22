@@ -1262,16 +1262,17 @@ pub enum CommandResult {
         generated_config: Option<String>,
         unchecked_config: Option<String>,
     },
-    /// 死活题 could not frame the position and left the record unchanged.
+    /// 死活围墙 does not fit the problem: what was in place stays, or a problem just changed in
+    /// 改题 goes on without the wall it had.
     TsumegoNotFramed { reason: TsumegoFrameFailure },
     /// Structured outcome of entering 死活分析 ([`TsumegoCommand::Enter`]).
     TsumegoEntered { outcome: TsumegoEnterOutcome },
-    /// 死活分析 applied a frame from pure 原题面 (`StartAnalysis` or `SetFrameSettings` in 分析态).
+    /// 死活分析 put the problem inside a wall, or changed the one it has.
     TsumegoFrameApplied {
         attacker: Stone,
         komi: f64,
         no_room: Vec<Stone>,
-        /// True when rebuilding the frame in 分析态 reset previously played trial variations.
+        /// True when trial moves went with the board they were played on.
         variations_reset: bool,
     },
     /// Leaving 死活分析 (via `Exit` or a cross-action trigger) requires user confirmation because
@@ -1285,9 +1286,9 @@ pub enum CommandResult {
     /// 局部研究 → 死活围墙 without a chosen region on a position no frame fits as a whole: a
     /// local region has to be chosen first.
     TsumegoStudyNeedsRegion,
-    /// 切换先手 started 局部研究 again from its start position; `variations_reset` when trial
-    /// moves went with it.
-    TsumegoStudyRestarted { variations_reset: bool },
+    /// 试下 of the problem, or 局部研究 after 切换先手, began again from its start position;
+    /// `variations_reset` when trial moves went with it.
+    TsumegoRestarted { variations_reset: bool },
     /// 平衡贴目 locked `komi` (the lead it was computed from was already there or just arrived).
     TsumegoKomiBalanced { komi: f64 },
     /// Answer to [`Command::ClickReview`]; `None` when no move on the current line, the current
@@ -2051,8 +2052,6 @@ pub struct WorkbenchView {
     pub human_sl_continuation: Option<HumanSlContinuation>,
     /// Active 死活分析 reversible session projection (`None` outside 死活分析).
     pub tsumego: Option<TsumegoSessionView>,
-    #[serde(rename = "importReading")]
-    pub import_reading: ImportReadingView,
     /// 读秒 countdown voices to play (`sound/<n>.wav`), once each.
     pub byoyomi_voices: Vec<u8>,
     /// The session rules could not be applied to an engine taking part; ask whether to analyse
@@ -3025,8 +3024,6 @@ pub struct NodeAnalysisView {
     pub komi: f64,
     /// In `order`.
     pub candidates: Vec<CandidateView>,
-    /// Legal simulated ko threats in engine order, separate from framed problem moves.
-    pub ko_threats: Vec<String>,
     /// Black's numbers as the statistics panel and the title show them (the lead with the komi
     /// under 盘面); set by the view projection.
     pub black: crate::viewpoint::ShownValues,

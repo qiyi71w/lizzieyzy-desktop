@@ -370,11 +370,6 @@ fn zhizi_uses_the_namespace_its_socket_url_names() {
     let mut engine = Running::zhizi(format!("{url}/zhizi-ns"));
     engine.send("1 name");
     let events = engine.stdout("=1 KataGo");
-    let destination = engine.io.as_ref().unwrap().connected_import_route().unwrap();
-    assert!(destination.starts_with(&format!("Zhizi · {} · #", url.trim_start_matches("ws://"))));
-    for secret in ["zhizi-ns", "fixture-account", "private-socket-token"] {
-        assert!(!destination.contains(secret));
-    }
     assert!(!events.iter().any(|event| matches!(event, EngineInput::Stdout(line) if line.contains("not this session"))));
     engine.stop(); peer.join().unwrap();
 }
@@ -578,7 +573,6 @@ fn established_disconnect_requests_one_reconstruction_not_a_hidden_reconnect() {
         Ok(SocketCredentials { socket_url: url.clone(), token: "secret".into() })
     }));
     engine.until(|event| matches!(event, EngineInput::CloudRecovery { .. }));
-    assert!(engine.io.as_ref().unwrap().connected_import_route().is_none());
     assert_eq!(*calls.lock().unwrap(), 1);
     assert!(engine.events.recv_timeout(Duration::from_millis(100)).is_err());
     engine.stop(); peer.join().unwrap();
@@ -1503,91 +1497,146 @@ fn an_analysis_engine_on_an_ssh_host_keeps_its_own_process_beside_a_cloud_foregr
 }
 
 #[test]
-fn custom_reading_reaches_the_receiver_with_an_exact_range_budget_and_stop_receipt() {
-    let (ack, ack_requested) = mpsc::channel();
-    let (received, stop_received) = mpsc::channel();
+fn custom_restricted_analysis_reaches_the_server_for_both_players_at_the_requested_depth() {
     let (url, peer) = server(move |mut peer| {
         let probe: Value = serde_json::from_str(&text(&mut peer)).unwrap();
-        assert_eq!(probe, json!({"id":"lz-reading-capability-6", "action":"query_version"}));
+        assert_eq!(probe["action"], "query_version", "the position waits for the server's version");
         write(&mut peer, json!({"id":probe["id"], "action":"query_version", "version":"1.16.4"}));
-        let search: Value = serde_json::from_str(&text(&mut peer)).unwrap();
-        assert_eq!(search, json!({
-            "id":"lz-ws-1", "boardXSize":3, "boardYSize":2, "komi":5.5,
-            "rules": {"ko":"SIMPLE", "scoring":"TERRITORY", "tax":"SEKI", "suicide":false,
-                "hasButton":false, "whiteHandicapBonus":"0", "friendlyPassOk":false},
-            "initialPlayer":"B", "initialStones":[["W","A2"]], "moves":[["B","B1"]],
-            "analyzeTurns":[1], "maxVisits":20000, "includeMovesOwnership":true, "reportDuringSearchEvery":0.1,
-            "avoidMoves":[
-                {"player":"B", "moves":["A1","C1","pass"], "untilDepth":7},
-                {"player":"W", "moves":["A1","C1","pass"], "untilDepth":7}
-            ],
-            "overrideSettings": {"reportAnalysisWinratesAs":"WHITE", "ignorePreRootHistory":false}
-        }));
-        write(&mut peer, json!({"id":search["id"], "turnNumber":1, "isDuringSearch":false,
-            "rootInfo":{"currentPlayer":"W", "visits":20000, "winrate":0.6},
-            "moveInfos":[{"move":"B2","visits":19999,"pv":["B2","C2","Q20","A2"],"ownership":vec![0.5;6]},
-                {"move":"C2","isSymmetryOf":"B2","visits":999,"ownership":vec![0.5;7]}]}));
-        let stop: Value = serde_json::from_str(&text(&mut peer)).unwrap();
-        assert_eq!(stop, json!({"id":"terminate-lz-ws-1", "action":"terminate", "terminateId":"lz-ws-1"}));
-        received.send(()).unwrap();
-        ack_requested.recv_timeout(Duration::from_secs(2)).unwrap();
-        write(&mut peer, stop);
-        let ordinary: Value = serde_json::from_str(&text(&mut peer)).unwrap();
-        assert_eq!(ordinary["maxVisits"], 10_000_000);
-        assert_eq!(ordinary["includePolicy"], true);
-        assert!(ordinary.get("allowMoves").is_none() && ordinary.get("avoidMoves").is_none());
-        assert!(ordinary["overrideSettings"].get("ignorePreRootHistory").is_none());
-        write(&mut peer, json!({"id":ordinary["id"], "isDuringSearch":false, "moveInfos":[]}));
+        let restricted = |query: &Value, avoided: Value, depth: u32| {
+            assert_eq!(query["moves"], json!([["B", "B1"]]));
+            assert_eq!(query["avoidMoves"], json!([
+                {"player":"B", "moves":avoided, "untilDepth":depth},
+                {"player":"W", "moves":avoided, "untilDepth":depth}
+            ]));
+        };
+        let report = |query: &Value| json!({"id":query["id"], "isDuringSearch":true,
+            "rootInfo":{"visits":9}, "moveInfos":[{"move":"B2","visits":8,"pv":["B2"]}]});
+        let first: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        restricted(&first, json!(["A1", "C1", "pass"]), 7);
+        write(&mut peer, report(&first));
+        assert_eq!(serde_json::from_str::<Value>(&text(&mut peer)).unwrap()["action"], "terminate");
+        // Accepted once: the next one is sent without asking again.
+        let second: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        restricted(&second, json!(["B2", "C2", "A1", "B1", "C1", "pass"]), 999);
+        write(&mut peer, report(&second));
+        assert_eq!(serde_json::from_str::<Value>(&text(&mut peer)).unwrap()["action"], "terminate");
+        let free: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        assert!(free.get("avoidMoves").is_none(), "{free}");
         let _ = peer.read();
     });
     let mut engine = Running::custom(url);
-    for command in ["1 rectangular_boardsize 3 2", "2 komi 5.5", "3 kata-set-rules japanese",
-        "4 set_position W A2", "5 play B B1", "6 lizzie-reading-capability"] { engine.send(command); }
-    assert_eq!(stdout_lines(engine.stdout("=6")).last().unwrap(), "=6");
-    engine.stdout("");
-    engine.send("7 lizzie-reading-analyze W A2,B2,C2,B1 9999");
-    engine.stdout("?7 invalid restricted cloud reading position or budget");
-    engine.stdout("");
-    engine.send("8 lizzie-reading-analyze W A2,B2,C2,B1 20000");
-    let lines = stdout_lines(engine.stdout(""));
-    let events = frames(&lines);
-    let line = events.iter().find_map(|event| match event {
-        Frame::Info { id: 8, line } => Some(line), _ => None,
-    }).unwrap();
-    let report = parse_info(line, Dialect::Kata, EngineCategory::Go, BoardSize { width: 3, height: 2 });
-    assert_eq!(report.root_visits, Some(20_000));
-    assert_eq!(report.candidates[0].pv, [Some(Point { x: 1, y: 0 }), Some(Point { x: 2, y: 0 })]);
-    assert!(line.contains("pv B2 C2 A0"));
-    assert_eq!(report.candidates[0].ownership.as_deref(), Some(&[0.5; 6][..]));
-    assert!(report.candidates[1].is_symmetry && report.candidates[1].ownership.is_none());
-    assert!(events.iter().any(|frame| matches!(frame, Frame::Response { id: 8, ok: true, .. })));
-    engine.send("9 stop");
-    stop_received.recv_timeout(Duration::from_secs(2)).unwrap();
-    assert!(matches!(engine.events.try_recv(), Err(mpsc::TryRecvError::Empty)), "unconfirmed remote stop");
-    ack.send(()).unwrap();
-    engine.stdout("=9");
-    engine.send("10 kata-analyze W 10");
-    engine.stdout("=10");
+    for command in ["1 rectangular_boardsize 3 2", "2 set_position W A2", "3 play B B1",
+        "4 kata-analyze W 10 allow B A2,B2,C2,B1 7 allow W A2,B2,C2,B1 7"] { engine.send(command); }
+    engine.stdout("=4");
+    engine.send("5 kata-analyze W 10 allow B A2 999 allow W A2 999");
+    engine.stdout("=5");
+    engine.send("6 kata-analyze W 10");
+    engine.stdout("=6");
     engine.stop(); peer.join().unwrap();
 }
 
 #[test]
-fn custom_reading_fails_closed_before_sending_a_position_to_an_unsupported_receiver() {
-    let (url, peer) = server(move |mut peer| {
-        let probe: Value = serde_json::from_str(&text(&mut peer)).unwrap();
-        assert_eq!(probe, json!({"id":"lz-reading-capability-4", "action":"query_version"}));
-        write(&mut peer, json!({"id":probe["id"], "action":"query_version", "version":"1.15.3"}));
-        while let Ok(message) = peer.read() {
-            assert!(!message.is_text(), "an unsupported receiver must not get the position: {message:?}");
+fn custom_restricted_analysis_is_refused_when_the_server_cannot_keep_to_it() {
+    let refusals = [
+        json!({"action":"query_version", "version":"1.7.0"}),
+        json!({"error":"unknown action"}),
+        // The version would do, but the field itself is left out of the search.
+        json!({"action":"query_version", "version":"1.16.4"}),
+    ];
+    for (at, mut told) in refusals.into_iter().enumerate() {
+        let (url, peer) = server(move |mut peer| {
+            let probe: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+            assert_eq!(probe["action"], "query_version");
+            told["id"] = probe["id"].clone();
+            write(&mut peer, told);
+            if at == 2 {
+                let query: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+                assert!(query.get("avoidMoves").is_some());
+                write(&mut peer, json!({"id":query["id"], "field":"avoidMoves", "warning":"Unexpected or unused field"}));
+                assert_eq!(serde_json::from_str::<Value>(&text(&mut peer)).unwrap()["terminateId"], query["id"]);
+            }
+            // Nothing but the analysis of the whole board asked for afterwards.
+            let free: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+            assert!(free.get("avoidMoves").is_none() && free["komi"] == 0.5, "{free}");
+            let _ = peer.read();
+        });
+        let mut engine = Running::custom(url);
+        engine.send("1 boardsize 9");
+        engine.send("2 kata-analyze B 10 allow B A2,B1 7 allow W A2,B1 7");
+        engine.stdout("?2 restricted analysis is not supported");
+        engine.send("3 kata-analyze B 10 allow B A2,B1 7 allow W A2,B1 7");
+        engine.stdout("?3 restricted analysis is not supported");
+        engine.send("4 komi 0.5");
+        engine.send("5 kata-analyze B 10");
+        engine.stdout("=5");
+        engine.stop(); peer.join().unwrap();
+    }
+}
+
+/// The points a query leaves both players on a 9×9 board, and for how many moves.
+fn left_to_play(query: &Value) -> Option<(Vec<Point>, u64)> {
+    let entries = query.get("avoidMoves")?.as_array().unwrap();
+    let side = |player: &str| {
+        let entry = entries.iter().find(|entry| entry["player"] == player).unwrap();
+        let avoided: Vec<&str> = entry["moves"].as_array().unwrap().iter().map(|m| m.as_str().unwrap()).collect();
+        let size = BoardSize { width: 9, height: 9 };
+        let left = (0..9).flat_map(|y| (0..9).map(move |x| Point { x, y }))
+            .filter(|&p| !avoided.contains(&lizzie_core::engine::gtp::vertex(size, p).as_str())).collect::<Vec<_>>();
+        (left, entry["untilDepth"].as_u64().unwrap())
+    };
+    let black = side("B");
+    assert_eq!(black, side("W"));
+    Some(black)
+}
+
+fn rectangle(columns: std::ops::Range<u16>, rows: std::ops::Range<u16>) -> Vec<Point> {
+    rows.flat_map(|y| columns.clone().map(move |x| Point { x, y })).collect()
+}
+
+#[test]
+fn problems_and_local_studies_reach_a_custom_server_with_their_points_and_depth() {
+    use lizzie_core::api::{TsumegoAnalysis, TsumegoCommand};
+    for version in ["1.16.4", "1.7.0"] {
+        let able = version == "1.16.4";
+        let peer = workbench::peer(move |v: &Value| match v["action"].as_str() {
+            Some("query_version") => vec![json!({"id":v["id"], "action":"query_version", "version":version})],
+            Some(_) => workbench::terminate_only(v),
+            None => vec![json!({"id":v["id"], "isDuringSearch":true, "rootInfo":{"visits":9},
+                "moveInfos":[{"move":"B9","visits":8,"winrate":0.5,"pv":["B9"]}]})],
+        });
+        let mut b = workbench::bench();
+        b.open("(;SZ[9]AW[da][ab][bb][cb][db]AB[ea][eb][ac][bc][cc][dc][ec]PL[B];B[ba])");
+        b.activate_custom(&peer.url);
+        let limit = Duration::from_secs(10);
+        assert!(b.pump_until(limit, |wb| workbench::ready(wb) && !peer.queries().is_empty()));
+        let state = |wb: &mut lizzie_core::workbench::Workbench| wb.view(false).tsumego.unwrap().analysis.unwrap();
+
+        let before = peer.queries().len();
+        b.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        if able {
+            assert!(b.pump_until(limit, |wb| wb.view(false).analysis.is_some()));
+            assert_eq!(state(&mut b.wb), TsumegoAnalysis::Running);
+            assert_eq!(left_to_play(peer.queries().last().unwrap()), Some((rectangle(0..5, 0..3), 7)));
+        } else {
+            assert!(b.pump_until(limit, |wb| state(wb) == TsumegoAnalysis::Unrestricted));
+            // A wall without 仅限框内搜索 needs no limit.
+            b.wb.tsumego(TsumegoCommand::SetWall { on: true }).unwrap();
+            assert!(b.pump_until(limit, |_| peer.queries().len() > before));
+            assert_eq!(left_to_play(&peer.queries()[before]), None);
+            assert_eq!(peer.queries().len(), before + 1);
         }
-    });
-    let mut engine = Running::custom(url);
-    engine.send("1 boardsize 9");
-    engine.send("2 set_position W A2");
-    engine.send("3 play B B1");
-    engine.send("4 lizzie-reading-capability");
-    engine.stdout("?4 restricted cloud reading is not supported");
-    engine.send("5 lizzie-reading-analyze W A2,B1 5000");
-    engine.stdout("?5 restricted cloud reading is not supported");
-    engine.stop(); peer.join().unwrap();
+        b.wb.tsumego(TsumegoCommand::Exit { discard: None }).unwrap();
+
+        b.wb.tsumego(TsumegoCommand::EnterLocalStudy).unwrap();
+        let (from, to) = (Point { x: 0, y: 0 }, Point { x: 3, y: 1 });
+        b.wb.tsumego(TsumegoCommand::AddStudyRegion { from, to }).unwrap();
+        b.wb.tsumego(TsumegoCommand::SetStudyDepth { depth: 4 }).unwrap();
+        if able {
+            let region = Some((rectangle(0..4, 0..2), 4));
+            assert!(b.pump_until(limit, |_| left_to_play(peer.queries().last().unwrap()) == region));
+        } else {
+            assert_eq!(state(&mut b.wb), TsumegoAnalysis::Unrestricted);
+        }
+        b.finish();
+    }
 }

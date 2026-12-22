@@ -1,6 +1,6 @@
 // 抓取死活题's instructions (CaptureTsumeGoFrame.java) and its 参数设置 (CaptureTsumeGoSettings.java),
 // both with this product's 抓取前隐藏主窗口, and LizzieFrame.startCaptureTsumeGo. Rust owns the
-// saved settings and reads the captured problem, which goes into 死活分析's 编题态 (commands.ts);
+// saved settings and reads the captured problem, which 死活分析 then plays on (commands.ts);
 // these windows hold only their drafts.
 import { invoke } from "@tauri-apps/api/core";
 import { run, shownRecord, state } from "../app";
@@ -29,7 +29,7 @@ registerProduct({
     captureGuideCorner: "第 1 步：点击题目区域一角的交叉点。",
     captureGuideDiagonal: "第 2 步：点击斜对角紧挨着的交叉点，定出格子大小和题目方向。",
     captureGuideExtent: "第 3 步：移到题目区域的对角，网格与棋盘线对齐后点击。",
-    captureGuideAdjust: "第 4 步：拖动四角的方块让网格线压住棋盘线，再点「导入题面」或按 Enter。题目进入死活分析的编题，可以先核对、修改棋子。",
+    captureGuideAdjust: "第 4 步：拖动四角的方块让网格线压住棋盘线，再点「导入题面」或按 Enter。导入后可以直接试下；棋子认错了，点「改题」修改。",
   },
   ZhTw: {
     tsumegoCaptureStartFailed: "未能開始抓取死活題。",
@@ -38,7 +38,7 @@ registerProduct({
     captureGuideCorner: "第 1 步：點擊題目區域一角的交叉點。",
     captureGuideDiagonal: "第 2 步：點擊斜對角緊鄰的交叉點，定出格子大小和題目方向。",
     captureGuideExtent: "第 3 步：移到題目區域的對角，網格與棋盤線對齊後點擊。",
-    captureGuideAdjust: "第 4 步：拖動四角的方塊讓網格線壓住棋盤線，再點「匯入題面」或按 Enter。題目進入死活分析的編題，可以先核對、修改棋子。",
+    captureGuideAdjust: "第 4 步：拖動四角的方塊讓網格線壓住棋盤線，再點「匯入題面」或按 Enter。匯入後可以直接試下；棋子認錯了，點「改題」修改。",
   },
   EnUs: {
     tsumegoCaptureStartFailed: "Could not start capturing a tsumego.",
@@ -47,7 +47,7 @@ registerProduct({
     captureGuideCorner: "Step 1: Click the intersection at one corner of the problem area.",
     captureGuideDiagonal: "Step 2: Click the next intersection diagonally, which sets the square size and the problem's direction.",
     captureGuideExtent: "Step 3: Move to the opposite corner of the problem area and click when the grid lines up.",
-    captureGuideAdjust: "Step 4: Drag the corner squares until the grid lies on the board's lines, then click Import problem or press Enter. The problem opens in tsumego analysis to edit, so you can check and fix its stones first.",
+    captureGuideAdjust: "Step 4: Drag the corner squares until the grid lies on the board's lines, then click Import problem or press Enter. You can play on the problem right away. If a stone was read wrong, choose Edit problem to fix it.",
   },
   JaJp: {
     tsumegoCaptureStartFailed: "詰碁のキャプチャーを開始できませんでした。",
@@ -56,7 +56,7 @@ registerProduct({
     captureGuideCorner: "手順 1：問題範囲の隅にある交点をクリックします。",
     captureGuideDiagonal: "手順 2：斜め隣の交点をクリックして、マスの大きさと問題の向きを決めます。",
     captureGuideExtent: "手順 3：問題範囲の反対の隅まで動かし、格子が線に合ったらクリックします。",
-    captureGuideAdjust: "手順 4：四隅の四角をドラッグして格子を盤の線に重ね、「問題図に取り込む」をクリックするか Enter を押します。問題図は詰碁解析の編集で開くので、先に石を確かめて直せます。",
+    captureGuideAdjust: "手順 4：四隅の四角をドラッグして格子を盤の線に重ね、「問題図に取り込む」をクリックするか Enter を押します。取り込むとすぐに試し打ちできます。石が違っていたら「問題図を編集」で直してください。",
   },
   KoKr: {
     tsumegoCaptureStartFailed: "사활 화면 캡처를 시작하지 못했습니다.",
@@ -65,7 +65,7 @@ registerProduct({
     captureGuideCorner: "1단계: 문제 영역 한쪽 귀의 교차점을 클릭합니다.",
     captureGuideDiagonal: "2단계: 대각선으로 바로 옆 교차점을 클릭해 칸 크기와 문제 방향을 정합니다.",
     captureGuideExtent: "3단계: 문제 영역의 반대쪽 귀로 옮겨 격자가 선에 맞으면 클릭합니다.",
-    captureGuideAdjust: "4단계: 네 귀의 사각형을 끌어 격자를 바둑판 선에 맞춘 뒤 '문제로 가져오기'를 클릭하거나 Enter를 누릅니다. 문제는 사활 분석의 편집으로 열리므로 먼저 돌을 확인하고 고칠 수 있습니다.",
+    captureGuideAdjust: "4단계: 네 귀의 사각형을 끌어 격자를 바둑판 선에 맞춘 뒤 '문제로 가져오기'를 클릭하거나 Enter를 누릅니다. 가져오면 바로 시험 착수할 수 있습니다. 돌이 잘못 인식되었으면 '문제 편집'에서 고치세요.",
   },
   ThTh: {
     tsumegoCaptureStartFailed: "เริ่มจับสึเมโกะไม่ได้",
@@ -74,7 +74,7 @@ registerProduct({
     captureGuideCorner: "ขั้นที่ 1: คลิกจุดตัดที่มุมหนึ่งของพื้นที่โจทย์",
     captureGuideDiagonal: "ขั้นที่ 2: คลิกจุดตัดถัดไปในแนวทแยง เพื่อกำหนดขนาดช่องและทิศของโจทย์",
     captureGuideExtent: "ขั้นที่ 3: เลื่อนไปมุมตรงข้ามของพื้นที่โจทย์ แล้วคลิกเมื่อตารางตรงกับเส้น",
-    captureGuideAdjust: "ขั้นที่ 4: ลากสี่เหลี่ยมที่มุมให้ตารางทับเส้นกระดาน แล้วคลิก \"นำเข้าโจทย์\" หรือกด Enter โจทย์จะเปิดในส่วนแก้โจทย์ของวิเคราะห์สึเมโกะ จึงตรวจและแก้หมากได้ก่อน",
+    captureGuideAdjust: "ขั้นที่ 4: ลากสี่เหลี่ยมที่มุมให้ตารางทับเส้นกระดาน แล้วคลิก \"นำเข้าโจทย์\" หรือกด Enter นำเข้าแล้วทดลองเดินได้ทันที หากอ่านหมากผิด ให้เลือก \"แก้โจทย์\" เพื่อแก้ไข",
   },
 });
 

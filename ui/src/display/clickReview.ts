@@ -101,7 +101,6 @@ export function reviewScene(scene: BoardScene): BoardScene | null {
     stones: r.stones,
     lastAction: r.last_action,
     toPlay: r.to_play,
-    analysisToPlay: r.to_play,
     snapshot: r.snapshot,
     marks: [],
     nextMoves: [],

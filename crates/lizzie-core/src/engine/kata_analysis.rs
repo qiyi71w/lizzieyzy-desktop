@@ -159,7 +159,6 @@ pub fn parse(text: &str, size: crate::record::BoardSize) -> Response {
                 })
                 .unwrap_or_default();
             Some(CandidateLine {
-                pv_error: None,
                 point,
                 visits,
                 allocation_visits: m.get("edgeVisits").and_then(Value::as_u64).unwrap_or(visits),

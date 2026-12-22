@@ -585,17 +585,6 @@ impl KataRules {
         }
     }
 
-    /// A reading may transmit only known, typed rule fields. Reject extensions rather
-    /// than silently dropping one that could change the position's meaning.
-    pub(crate) fn reading_safe(&self) -> bool {
-        self.0.len() == REQUIRED.len()
-            && matches!(self.field("ko").and_then(Value::as_str), Some("SIMPLE" | "POSITIONAL" | "SITUATIONAL"))
-            && matches!(self.field("scoring").and_then(Value::as_str), Some("AREA" | "TERRITORY"))
-            && matches!(self.field("tax").and_then(Value::as_str), Some("NONE" | "SEKI" | "ALL"))
-            && matches!(self.field("whiteHandicapBonus").and_then(Value::as_str), Some("0" | "N" | "N-1"))
-            && ["hasButton", "suicide", "friendlyPassOk"].iter().all(|k| self.field(k).is_some_and(Value::is_boolean))
-    }
-
     /// All seven fields KataGo needs are present (`hasRequiredFields`).
     pub fn has_required_fields(&self) -> bool {
         REQUIRED.iter().all(|k| self.0.get(*k).is_some_and(|v| !v.is_null()))

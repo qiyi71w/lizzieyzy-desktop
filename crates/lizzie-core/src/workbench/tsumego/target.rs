@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use crate::api::{TsumegoPick, TsumegoTargetStatus as Status, TsumegoTargetView};
 use crate::record::{GameRules, NodeKind, Position};
 use crate::tsumego::solver::{self, Ko, Problem};
-use crate::tsumego::TsumegoToPlay;
 
 #[derive(Default)]
 pub(super) struct Selection {
@@ -57,6 +56,10 @@ impl Selection {
             changed: self.changed || self.color.is_some(),
             ..Self::setup()
         };
+    }
+
+    pub(super) fn stop_picking(&mut self) {
+        self.picking = None;
     }
 }
 
@@ -112,27 +115,7 @@ impl Workbench {
             .is_some_and(|s| s.mode == TsumegoMode::Frame && s.target.picking.is_some())
     }
 
-    pub(super) fn problem_turn(s: &TsumegoSession) -> Stone {
-        match s.frame.to_play {
-            TsumegoToPlay::Keep => s.problem.to_play,
-            TsumegoToPlay::Black => Stone::Black,
-            TsumegoToPlay::White => Stone::White,
-        }
-    }
-
     pub(super) fn target_version(&self, s: &TsumegoSession) -> String {
-        self.position_version(s, self.play_rules().allow_suicide)
-    }
-
-    // An explicit search must survive the initial engine sync to the requested rules.
-    // Keep UI commands and proof ownership on the actual, confirmed rules above.
-    pub(super) fn reference_version(&self, s: &TsumegoSession) -> String {
-        let suicide = self.target_rules().and_then(|rules| rules.field("suicide"))
-            .and_then(serde_json::Value::as_bool).unwrap_or_else(|| self.play_rules().allow_suicide);
-        self.position_version(s, suicide)
-    }
-
-    fn position_version(&self, s: &TsumegoSession, suicide: bool) -> String {
         format!(
             "{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{}",
             s.id,
@@ -142,14 +125,14 @@ impl Workbench {
             self.doc.record.node(self.cursor).stamp,
             self.rules_revision,
             self.rules_overridden(),
-            suicide,
+            self.play_rules().allow_suicide,
             s.frame,
             s.target.generation
         )
     }
 
     pub(super) fn target_view(&self, s: &TsumegoSession) -> Option<TsumegoTargetView> {
-        if s.mode != TsumegoMode::Frame {
+        if !s.trying() {
             return None;
         }
         let (from, to) = range(s);
@@ -166,30 +149,25 @@ impl Workbench {
             anchors: target.anchors.iter().map(|a| a.point).collect(),
             stones: Vec::new(),
             liberties: Vec::new(),
-            to_play: Self::problem_turn(s),
+            to_play: self.doc.record.node(self.cursor).to_play,
             black_threats: s.proof_threats[0],
             white_threats: s.proof_threats[1],
         };
-        if s.phase == TsumegoPhase::Analyzing || target.color.is_some() {
-            if let Some((pos, live, born, _)) = self.replay_target(s, &view) {
-                if born != target.anchors.len() {
-                    // At least one selected move is absent on this branch. Keep the selection
-                    // in the session so returning to its continuation restores it.
-                    view.status = Status::Changed;
-                    view.anchors.clear();
-                    view.color = None;
-                } else if live.is_empty() && target.color.is_some() {
-                    view.status = Status::Captured;
-                } else if !live.is_empty() {
-                    view.anchors.clone_from(&live);
-                    mark(&mut view, &pos, live);
-                }
-            } else {
-                view.status = Status::Outside;
+        if let Some((pos, live, born, _)) = self.replay_target(s, &view) {
+            if born != target.anchors.len() {
+                // At least one selected move is absent on this branch. Keep the selection
+                // in the session so returning to its continuation restores it.
+                view.status = Status::Changed;
+                view.anchors.clear();
+                view.color = None;
+            } else if live.is_empty() && target.color.is_some() {
+                view.status = Status::Captured;
+            } else if !live.is_empty() {
+                view.anchors.clone_from(&live);
+                mark(&mut view, &pos, live);
             }
-        }
-        if s.phase == TsumegoPhase::Analyzing {
-            view.to_play = self.doc.record.node(self.cursor).to_play;
+        } else {
+            view.status = Status::Outside;
         }
         Some(view)
     }
@@ -205,9 +183,7 @@ impl Workbench {
             if framed.stones != frame.root_stones || record.node(ROOT).to_play != frame.to_play {
                 return None;
             }
-        } else if s.phase == TsumegoPhase::Analyzing
-            && (framed.stones != s.problem.stones || record.node(ROOT).to_play != Self::problem_turn(s))
-        {
+        } else if framed.stones != s.problem.stones || record.node(ROOT).to_play != s.problem.to_play {
             return None;
         }
         let mut pos = Position::new(s.problem.size);
@@ -247,9 +223,9 @@ impl Workbench {
             }
         }
         if superko {
-            history.insert(key(&pos, Self::problem_turn(s)));
+            history.insert(key(&pos, s.problem.to_play));
         }
-        let mut turn = Self::problem_turn(s);
+        let mut turn = s.problem.to_play;
         for id in record.path_to(self.cursor).into_iter().filter(|&n| n != ROOT) {
             let node = record.node(id);
             if non_alternating_action(node.kind, node.to_play, turn) {
@@ -354,7 +330,7 @@ impl Workbench {
         };
         if let Some((record, cursor)) = &s.target.source {
             // The solver infers the side to play in each prior position by parity.
-            if ko == Ko::Situational && record.node(*cursor).to_play != Self::problem_turn(s) {
+            if ko == Ko::Situational && record.node(*cursor).to_play != s.problem.to_play {
                 return None;
             }
             append(record, *cursor, record.start_position(), false)?;
@@ -380,20 +356,17 @@ impl Workbench {
     }
 
     pub(super) fn set_proof_threats(&mut self, version: &str, black: u8, white: u8) -> Result<CommandResult, ApiError> {
-        let Some(session) = self.tsumego_session.as_ref() else {
-            return Ok(CommandResult::Unchanged);
-        };
-        if session.mode != TsumegoMode::Frame || version != self.target_version(session) {
+        if self.current_target(version).is_none() {
             return Ok(CommandResult::Unchanged);
         }
         if black > 9 || white > 9 {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "proof threats must be 0 to 9"));
         }
         let threats = [black, white];
+        let session = self.tsumego_session.as_mut().unwrap();
         if session.proof_threats == threats {
             return Ok(CommandResult::Unchanged);
         }
-        let session = self.tsumego_session.as_mut().unwrap();
         session.proof_threats = threats;
         session.target.generation += 1;
         self.reconcile_proof();

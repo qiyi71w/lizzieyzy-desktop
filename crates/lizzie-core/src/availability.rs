@@ -296,18 +296,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | TsumegoCommand::SetProofThreats { .. }
             | TsumegoCommand::StopProof { .. }
             | TsumegoCommand::TryProof { .. }
-            | TsumegoCommand::ReadPosition { .. }
-            | TsumegoCommand::ReadReplies { .. }
-            | TsumegoCommand::DeepRead { .. }
-            | TsumegoCommand::SelectReply { .. }
-            | TsumegoCommand::StopReading { .. }
-            | TsumegoCommand::SetImportReading { .. }
-            | TsumegoCommand::SkipImportReading { .. }
-            | TsumegoCommand::ImportProblem { .. }
-            | TsumegoCommand::SelectReading { .. }
-            | TsumegoCommand::TryReading { .. }
-            | TsumegoCommand::RequestReference { .. }
-            | TsumegoCommand::TryReference { .. }
+            | TsumegoCommand::PlayCandidate { .. }
             | TsumegoCommand::BrowseProof { .. }
             | TsumegoCommand::TryBranch { .. }
             | TsumegoCommand::ClearTarget { .. }
@@ -322,8 +311,9 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | TsumegoCommand::AlignProblem { .. }
             | TsumegoCommand::NudgeProblem { .. }
             | TsumegoCommand::SetFrameSettings { .. }
-            | TsumegoCommand::StartAnalysis
-            | TsumegoCommand::SwitchToEditing
+            | TsumegoCommand::SetWall { .. }
+            | TsumegoCommand::EditProblem
+            | TsumegoCommand::FinishProblem
             | TsumegoCommand::KeepOnMainBoard
             | TsumegoCommand::ExportProblemSgf { .. }
             | TsumegoCommand::ExportProblemSgfTo { .. }

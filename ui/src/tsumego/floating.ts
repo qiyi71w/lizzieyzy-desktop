@@ -1,10 +1,9 @@
-import { guardProofPress, guardReadingPress, readingToolKey } from "./wire";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { product } from "../i18n";
-import { currentReadingWindow, currentToolInput, type ToolInput, type ToolSnapshot } from "./wire";
+import { currentToolInput, currentToolWindow, guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 
 interface ToolReport {
   controls: unknown[];
@@ -104,13 +103,13 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
 
   function updateContext() {
     const v = state.view;
-    // Progress repaints through the observer. Reading controls carry their own action identity.
+    // Progress repaints through the observer.
     const session = v?.tsumego;
     const proof = session?.target?.proof;
     const next = v && session ? JSON.stringify([v.document.id, v.document.revision, v.position.node, session,
       v.engine.foreground?.instance, panel.inert, dialogOpen()],
       function (key, value) {
-        return (this === proof && key === "used") || (this === session && key === "reading") ? undefined : value;
+        return this === proof && key === "used" ? undefined : value;
       }) : "";
     if (next !== context) {
       context = next;
@@ -119,11 +118,10 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     }
   }
 
-  guardProofPress(panel, () => {
+  guardPress(panel, () => {
     updateContext();
     return visible && !token && !panel.inert && !dialogOpen() ? version : undefined;
   });
-  guardReadingPress(panel, () => visible && !token && !panel.inert && !dialogOpen());
 
   let suspended = false;
   function visibility(show: boolean, activate: boolean) {
@@ -190,9 +188,9 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     if (msg.kind !== "action") return;
     const view = state.view;
     if (!view?.tsumego || panel.inert || dialogOpen() || shownRecord() !== view.document.id) return publish(true);
-    if (!readingToolKey(msg.key) && !currentToolInput(msg, token, version, true)) return publish(true);
+    if (!currentToolInput(msg, token, version, true)) return publish(true);
     const before = toolConfirmation;
-    toolConfirmation = () => currentReadingWindow(token, msg.token, visible);
+    toolConfirmation = () => currentToolWindow(token, msg.token, visible);
     try {
       fromTool(view, () => activate(msg));
     } finally {
@@ -202,10 +200,9 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   }
 
   function activate(msg: Extract<ToolInput, { kind: "action" }>) {
-    // Proof choices are mounted on demand, unlike the permanent controls above.
+    // Proof choices and suggested moves are mounted on demand, unlike the permanent controls above.
     const target = controls.get(msg.key) ?? panel.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(msg.key)}"]`);
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
-    if (readingToolKey(msg.key) && (msg.event !== "click" || !msg.value || msg.value !== target?.dataset.action)) return;
     const field = controls.get(msg.field ?? msg.key);
     if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
       field.value = msg.value;

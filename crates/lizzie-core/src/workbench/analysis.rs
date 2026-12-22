@@ -549,7 +549,6 @@ pub(super) fn node_analysis(
     let visits = line.candidates.iter().map(|c| c.visits).sum();
     let ownership = line.ownership.map(|o| black_ownership(o, to_play));
     let view = NodeAnalysisView {
-        ko_threats: Vec::new(),
         node,
         engine,
         to_play,
@@ -745,12 +744,17 @@ impl Workbench {
         match &self.session_rules {
             SessionRules::Unspecified => true,
             _ if self.rules_overridden() => true,
-            SessionRules::Valid { rules, .. } => [Some(fg), secondary]
-                .into_iter()
-                .flatten()
+            SessionRules::Valid { rules, .. } => self
+                .analysing_engines(fg, secondary)
                 .all(|id| self.engines.rules_outcome(id, rules, self.rules_revision) == RulesOutcome::Confirmed),
             SessionRules::Invalid { .. } => false,
         }
+    }
+
+    /// The engines of a rules key that analyse now: a problem being solved leaves the secondary
+    /// one out.
+    fn analysing_engines(&self, fg: InstanceId, secondary: Option<InstanceId>) -> impl Iterator<Item = InstanceId> {
+        [Some(fg), secondary.filter(|_| !self.tsumego_solving())].into_iter().flatten()
     }
 
     /// Asks once per (rules target, engines) when the declared rules cannot be applied
@@ -772,7 +776,7 @@ impl Workbench {
         let (declared, target_key, failure, engine) = match &self.session_rules {
             SessionRules::Invalid { raw } => (Some(raw.clone()), None, "INVALID_DECLARATION", fg),
             SessionRules::Valid { raw, rules, .. } => {
-                let failed = [Some(fg), secondary].into_iter().flatten().find_map(|id| {
+                let failed = self.analysing_engines(fg, secondary).find_map(|id| {
                     match self.engines.rules_outcome(id, rules, self.rules_revision) {
                         RulesOutcome::Failed(f) => Some((id, f)),
                         _ => None,
@@ -1038,8 +1042,6 @@ impl Workbench {
     /// neither engine analyses, in every mode. A waiting analysis engine warm-up decides again on
     /// the changed state.
     pub(super) fn sync_engine(&mut self) {
-        self.reconcile_reading();
-        self.clear_stale_tsumego_reference();
         self.sync_engine_wishes();
         self.settle_new_game_rules();
         self.settle_awaited_engine_rules();
@@ -1082,24 +1084,11 @@ impl Workbench {
         if self.side_hold.is_some_and(|l| l != here) {
             self.side_hold = None;
         }
-        // Setup and problem editing keep both engines idle, apart from an explicitly scoped
-        // foreground reference of the unframed original.
+        // Setup and problem editing keep both engines idle.
         if self.setup_mode() || self.tsumego_editing() {
             self.sync_search(false);
             self.engines.want_secondary(None, false);
-            let reference = self.scoped_reference_target().cloned();
-            let analyse = reference.is_some()
-                && self.limit_stop.is_none()
-                && !hold
-                && !self.benchmark_running()
-                && !self.quick_holds_foreground()
-                && self.reference_rules_confirmed();
-            if reference.is_none() && self.tsumego_editing() {
-                // AI 读棋 and 本机验证 need the engine on the record's rules, also one started here.
-                self.engines.want_rules(self.analysis_target());
-            } else {
-                self.engines.want(reference, analyse);
-            }
+            self.engines.want(None, false);
             return;
         }
         // 批量分析 analyses its own record with the foreground engine (the user's pause stops it,
@@ -1145,29 +1134,24 @@ impl Workbench {
             && !self.batch_holds_foreground()
             && !gma_holds
             && !self.category_mismatch(self.engines.foreground());
-        let reference = self.active_tsumego_reference();
-        let reference_search = free && self.limit_stop.is_none() && reference.is_some() && self.reference_rules_confirmed();
-        let foreground_only = reference.is_some_and(|reference| reference.foreground_only);
-        let scoped = reference.and_then(|reference| reference.scoped_target.clone());
-        let ordinary = free && self.side_hold.is_none() && self.rules_permit_analysis();
+        // A problem is analysed by the foreground engine alone, within what 试下 keeps to.
+        let solving = self.tsumego_solving();
+        let searchable = self.sync_trial_region();
+        let ordinary = free && searchable && self.side_hold.is_none() && self.rules_permit_analysis();
         let analyse = ordinary && !self.paused && self.limit_stop.is_none();
         // Turning Kata形势 on searches this position for its estimate even while the user's
         // pause or a limit stops the analysis; the search stops again once it has arrived.
-        let fetch = self.estimate_fetch_here() && ordinary && !self.engines.raw_net_active();
+        let fetch = self.estimate_fetch_here() && ordinary && !solving && !self.engines.raw_net_active();
         let target = self.analysis_target();
-        self.sync_search(analyse || reference_search);
-        if self.double_engine() {
+        self.sync_search(analyse);
+        if self.double_engine() && !solving {
             // The secondary engine of another 引擎类别 alone stops.
             let secondary = self.secondary_limit_stop.is_none() && !self.category_mismatch(self.engines.secondary());
-            self.engines.want_secondary(Some(target.clone()), analyse && secondary && !foreground_only);
+            self.engines.want_secondary(Some(target.clone()), analyse && secondary);
         } else {
             self.engines.want_secondary(None, false);
         }
-        if let Some(scoped) = scoped {
-            self.engines.want(Some(scoped), reference_search || fetch);
-        } else {
-            self.engines.want(Some(target), analyse || fetch || reference_search);
-        }
+        self.engines.want(Some(target), analyse || fetch);
         self.check_rules_prompt();
     }
 
@@ -1434,7 +1418,7 @@ impl Workbench {
         self.quick_engine_changed();
         self.auto_analysis_abandon();
         if let Some(fg) = fg {
-            self.engines.retire(fg);
+            self.engines.terminate(fg);
         }
         let Some(index) = self.config.engine.index_of(&id) else {
             return Ok(true);
@@ -1462,7 +1446,7 @@ impl Workbench {
             self.quick_engine_changed();
         }
         for id in &targets {
-            self.engines.retire(*id);
+            self.engines.terminate(*id);
         }
         self.drain_engine_events();
         !targets.is_empty()
@@ -1630,11 +1614,6 @@ impl Workbench {
             }
             return Ok(false);
         }
-        if self.active_tsumego_reference().is_some() && (self.tsumego_editing() || self.paused) {
-            self.clear_tsumego_reference();
-            self.sync_engine();
-            return Ok(true);
-        }
         if self.setup_mode() || self.tsumego_editing() {
             return Ok(false);
         }
@@ -1645,7 +1624,6 @@ impl Workbench {
         if let Some(key) = self.mismatch_key(self.engines.foreground()) {
             return Err(ApiError::new(ErrorKind::Unavailable, key));
         }
-        self.clear_tsumego_reference();
         self.paused = running;
         if !running && self.benchmark_running() {
             self.stop_benchmark();
@@ -1720,12 +1698,13 @@ impl Workbench {
     }
 
     /// Ordinary analysis, the one 分析 黑 / 白 decides about: not a game, an engine match, AI
-    /// 陪练 or any 自动分析 run (`isPlayingAgainstLeelaz`, `isAutoAna`).
+    /// 陪练, a problem being solved or any 自动分析 run (`isPlayingAgainstLeelaz`, `isAutoAna`).
     fn side_choice_applies(&self) -> bool {
         self.play_analyse().is_none()
             && self.match_analyse().is_none()
             && self.human_sl_analyse().is_none()
             && !self.auto_analysis_running()
+            && !self.tsumego_solving()
     }
 
     /// Before the user's move or browsing step lands on `node`: running ordinary analysis waits
@@ -1806,7 +1785,6 @@ impl Workbench {
     /// and the saved record, then the current move is refreshed ([`Self::refresh_current_move`]).
     pub fn clear_analysis_info(&mut self, scope: AnalysisScope) {
         let cursor = self.cursor;
-        self.set_scoped_reference_result(None, None);
         for store in self.cleared_stores() {
             match scope {
                 AnalysisScope::All => store.erase_all(),
@@ -2476,12 +2454,11 @@ impl Workbench {
     /// search's stall time counts from the last output read, and the training companion's answers
     /// are taken as arriving then.
     pub fn engine_input_at(&mut self, instance: InstanceId, input: EngineInput, now: std::time::Instant) -> bool {
-        let expired = self.expire_import(now);
         let events = self.engines.input(instance, input, now);
         let changed = self.engine_events(events, now);
         // A remote compute switch completes with its board sync ([`RuntimeEvent::Synced`]).
         self.cloud_activation_settle();
-        changed || expired
+        changed
     }
 
     /// Engine starts waiting for an artifact fingerprint check, each handed out once. The
@@ -2515,7 +2492,6 @@ impl Workbench {
     pub fn engine_timer(&self) -> Option<std::time::Instant> {
         [
             self.engines.next_tick(),
-            self.import_timer(),
             self.fox_deadline(),
             self.quick_deadline(),
             self.whole_game_deadline(),
@@ -2537,7 +2513,6 @@ impl Workbench {
     /// Advances engine protocol timers and quick analysis; the platform calls it at
     /// [`Self::engine_timer`]. Returns whether the view changed.
     pub fn engine_tick(&mut self, now: std::time::Instant) -> bool {
-        let import = self.import_tick(now);
         let events = self.engines.tick(now);
         let engines = self.engine_events(events, now);
         let quick = self.quick_tick(now);
@@ -2552,7 +2527,7 @@ impl Workbench {
         let web_trial = self.web_trial_tick(now);
         let fox = self.fox_tick(now);
         let online = self.online_tick(now);
-        import | engines | quick | whole | tracking | play | matches | human_sl | strength | contribution | readboard | web_trial | fox | online
+        engines | quick | whole | tracking | play | matches | human_sl | strength | contribution | readboard | web_trial | fox | online
     }
 
     /// Handles runtime events produced by operations outside engine output.
@@ -2580,7 +2555,6 @@ impl Workbench {
                 .and_then(|ev| self.play_event(ev))
                 .and_then(|ev| self.human_sl_event(ev, now))
                 .and_then(|ev| self.strength_event(ev))
-                .and_then(|ev| self.reading_event(ev))
                 .and_then(|ev| self.quick_event(ev))
                 .and_then(|ev| self.flash_event(ev))
                 .and_then(|ev| self.whole_game_event(ev))
@@ -2649,30 +2623,6 @@ impl Workbench {
                     let secondary = Some(instance) == self.engines.secondary();
                     if !secondary && Some(instance) != self.engines.foreground() {
                         continue;
-                    }
-                    if doc != self.doc.id && !secondary {
-                        let target = self.scoped_reference_target().filter(|target| {
-                            doc == target.doc && node == target.node && stamp == target.record.node(node).stamp
-                                && to_play == target.record.node(node).to_play && komi == target.komi
-                                && rules_rev == target.rules_rev
-                        });
-                        if let Some(target) = target {
-                            if let Some((mut result, ownership)) = node_analysis(node, to_play, komi, engine_name, line) {
-                                let limit = self.config.engine.analysis.limit_branch_length;
-                                fill_pv_captures(&mut result, &target.record, node, limit);
-                                let visits = result.visits;
-                                self.restart_proven(instance);
-                                self.engines.analysis_progress_accepted(instance, visits);
-                                if ownership.is_some() {
-                                    self.estimate_fetched((self.doc.id, node), instance);
-                                }
-                                self.set_scoped_reference_result(Some(result), ownership);
-                                if self.limit_stop.is_none() {
-                                    self.check_limits(visits, elapsed);
-                                }
-                            }
-                            continue;
-                        }
                     }
                     // A Gomoku record's results belong to the 和棋归属 they were searched with.
                     let session_bias = self.draw_bias;
@@ -2748,7 +2698,7 @@ impl Workbench {
                     };
                     let rec = &self.doc.record;
                     let cache = self.config.engine.analysis.enable_lizzie_cache;
-                    let frame_session = self.tsumego_active() && !self.tsumego_studying();
+                    let frame_session = self.tsumego_solving();
                     let store = if secondary {
                         &mut self.secondary_store
                     } else {
@@ -2769,7 +2719,7 @@ impl Workbench {
                         store.adopt_ownership(rec, node, &result, ownership);
                     }
                     let running = node == self.cursor
-                        && (!self.paused || !secondary && self.active_tsumego_reference().is_some())
+                        && !self.paused
                         && !self.setup_mode()
                         && !self.tsumego_editing()
                         && self.limit_stop.is_none()
@@ -2980,10 +2930,7 @@ impl Workbench {
             })
         });
         let (lease, unrestored) = self.lease_view();
-        let analysing = self.scoped_reference_target().map_or_else(
-            || self.engines.analysing(self.doc.id, self.cursor),
-            |target| self.engines.analysing(target.doc, target.node),
-        );
+        let analysing = self.engines.analysing(self.doc.id, self.cursor);
         EngineView {
             engines,
             foreground,
@@ -3106,23 +3053,16 @@ impl Workbench {
             }
             return Some(result);
         }
-        if let Some(reference) = self.active_tsumego_reference() {
-            if let Some((target, result)) = reference.scoped_target.as_ref().zip(reference.analysis.as_ref()) {
-                if !self.engines.foreground_rejected(target.doc, target.node) {
-                    let mut shown = self.shown_analysis_value(result);
-                    self.project_frame_moves(self.cursor, &mut shown);
-                    return Some(shown);
-                }
-            }
-        }
-        if self.tsumego_editing() {
-            return None;
-        }
-        if self.tsumego_active() && !self.tsumego_studying() {
-            let source = self.store.nodes.get(&self.cursor).and_then(|(_, _, source)| *source)?;
-            if self.engines.foreground() != Some(source)
-                || self.engines.foreground_rejected(self.doc.id, self.cursor)
-            {
+        if let Some(session) = self.tsumego_active().then(|| self.tsumego_analysis()) {
+            use crate::api::TsumegoAnalysis as A;
+            let shown = match session {
+                None | Some(A::Unrestricted) => false,
+                Some(A::Running | A::Stopped | A::Limit | A::Busy) => true,
+                Some(_) => !self.tsumego_solving(),
+            };
+            // A result of an engine that is no longer in front says nothing about this one's.
+            let source = || self.store.nodes.get(&self.cursor).and_then(|(_, _, source)| *source);
+            if !shown || (self.tsumego_solving() && source() != self.engines.foreground()) {
                 return None;
             }
         }
@@ -3137,7 +3077,7 @@ impl Workbench {
     pub(super) fn shown_analysis_at(&self, store: &AnalysisStore, node: NodeId) -> Option<NodeAnalysisView> {
         let s = store.get(&self.doc.record, node)?;
         let mut shown = self.shown_analysis_value(s);
-        self.project_frame_moves(node, &mut shown);
+        self.project_trial_moves(node, &mut shown);
         Some(shown)
     }
 
@@ -3172,7 +3112,6 @@ impl Workbench {
             })
             .collect();
         NodeAnalysisView {
-            ko_threats: Vec::new(),
             node: s.node,
             engine: s.engine.clone(),
             to_play: s.to_play,

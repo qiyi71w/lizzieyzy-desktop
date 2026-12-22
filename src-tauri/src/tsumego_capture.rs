@@ -4,7 +4,7 @@
 //! be marked on whichever display shows it. 抓取前隐藏主窗口 hides the main window first; the
 //! capture then waits only until the window has left the screen, at most [`HIDE_LIMIT`].
 //! Finishing the calibration on any overlay reports the problem to the main window, which enters
-//! it into 死活分析's 编题态.
+//! it into 死活分析.
 //! Finishing, Escape or closing any overlay ends the whole capture: every overlay goes and the
 //! main window comes back with the focus. The solver tool window stays out of the picture and
 //! returns only if it is still wanted when the capture ends.

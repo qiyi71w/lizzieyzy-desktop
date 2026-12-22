@@ -13,7 +13,7 @@ import { COMMANDS, setDisplay, type CommandEntry } from "../commands";
 import type { DisplaySettings, Format, WorkbenchView } from "../contract/generated";
 import { t } from "../i18n";
 import { FRAME_DATA_EVENT, FRAME_INPUT_EVENT, FRAME_LABEL, SUB_FRAME_INPUT_EVENT, SUB_FRAME_LABEL, type FrameInput, type FramePayload } from "./suggestionsFrame";
-import { FRAME_WIDTHS, frameClick, frameHover, frameLeave, frameNine, framePayload, frameSortBy, frameWheel, resetFrame, selectReadingRow, type FrameId } from "./table";
+import { FRAME_WIDTHS, frameClick, frameHover, frameLeave, frameNine, framePayload, frameSortBy, frameWheel, resetFrame, type FrameId } from "./table";
 
 /** The frame's own close box (src-tauri SUGGESTIONS_CLOSED_EVENT): either window closes both. */
 const FRAME_CLOSED_EVENT = "suggestions-frame-closed";
@@ -171,9 +171,6 @@ function frameInput(id: FrameId, input: FrameInput): void {
       break;
     case "click":
       frameClick(id, input.row, input.right);
-      break;
-    case "reading":
-      selectReadingRow(id, input.row, input.action);
       break;
     case "wheel":
       frameWheel(id, input.down);

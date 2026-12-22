@@ -1278,7 +1278,6 @@ impl Workbench {
         };
         let visits = analysis.candidates.iter().map(|candidate| candidate.visits).sum();
         let mut view = NodeAnalysisView {
-            ko_threats: Vec::new(),
             node: at,
             engine: engine.clone(),
             to_play: analysis.to_play,

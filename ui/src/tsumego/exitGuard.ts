@@ -19,11 +19,11 @@ export interface ExitGuardIo {
  *  The answer is the action's own once it ran; a declined or outdated question answers the core's
  *  `TsumegoNeedsDiscardConfirmation`, which tells callers that nothing happened. 返回原谱
  *  (`TsumegoCommand::Exit`), the switch to 局部研究 (`SwitchMode`) and a capture or picture
- *  replacing 原题面 (`CheckImport`, `EnterCaptured`, `ImportProblem`) ask in their own words
+ *  replacing 原题面 (`CheckImport`, `EnterCaptured`) ask in their own words
  *  (panel.ts, pictures.ts), so they are passed through. */
 export async function dispatchLeavingTsumego(command: Command, record: number | null, io: ExitGuardIo): Promise<CommandResult> {
   const result = await io.dispatch(command, record);
-  const ownQuestion = command.type === "Tsumego" && ["Exit", "SwitchMode", "CheckImport", "EnterCaptured", "ImportProblem"].includes(command.op.op);
+  const ownQuestion = command.type === "Tsumego" && ["Exit", "SwitchMode", "CheckImport", "EnterCaptured"].includes(command.op.op);
   if (result.type !== "TsumegoNeedsDiscardConfirmation" || ownQuestion) return result;
   if (!(await io.confirmLeave(command, result.mode))) return result;
   const exit = await io.dispatch({ type: "Tsumego", op: { op: "Exit", discard: result.problem } }, null);

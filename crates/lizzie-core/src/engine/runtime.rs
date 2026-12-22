@@ -35,14 +35,14 @@ use crate::resources::Catalog;
 
 mod game;
 mod fox;
-mod import_source;
-pub(super) use import_source::socket_route;
-pub(super) mod reading;
 mod speed_model;
 pub use game::GenmoveReply;
 pub use speed_model::{ModelIdentity, ModelLookup};
 
 pub type InstanceId = u64;
+
+/// How a transport refuses an analysis whose region its engine cannot be given.
+pub(super) const REGION_REFUSED: &str = "restricted analysis is not supported";
 
 /// What a process produced.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,88 +64,11 @@ pub enum EngineInput {
 pub trait EngineIo: Send {
     /// Writes one line; must not block on a slow reader.
     fn send(&mut self, line: &str) -> std::io::Result<()>;
-    /// Asynchronous adapters carry this permit through each queue until transport handoff.
-    #[doc(hidden)]
-    fn send_reading(&mut self, line: &str, permit: &ReadingPermit) -> std::io::Result<()> {
-        if permit.allows() { self.send(line) } else { Ok(()) }
-    }
-    /// Provenance supplied by the process adapter, not by the engine's identification.
-    #[doc(hidden)]
-    fn verified_import_local(&self) -> bool { false }
-    /// Zhizi selects its connected endpoint through the token resolver after launch.
-    #[doc(hidden)]
-    fn connected_import_route(&self) -> Option<String> { None }
     /// Only a result admitted by its consumer proves progress (not merely received output).
     fn analysis_progress_accepted(&mut self, _total: u64) {}
     /// Ends the process: `quit`, then a forced kill if it has not exited in time. Returns at
     /// once.
     fn terminate(self: Box<Self>);
-}
-
-/// The lease and its queued writes share a permit that cannot be reopened once revoked.
-#[derive(Clone)]
-pub struct ReadingPermit(Arc<ReadingPermitState>);
-
-struct ReadingPermitState {
-    revoked: tokio::sync::watch::Sender<bool>,
-    deadline: std::sync::OnceLock<Instant>,
-}
-
-impl ReadingPermit {
-    pub(super) fn new() -> Self {
-        Self(Arc::new(ReadingPermitState {
-            revoked: tokio::sync::watch::Sender::new(false),
-            deadline: std::sync::OnceLock::new(),
-        }))
-    }
-
-    fn deadline(&self) -> Option<Instant> { self.0.deadline.get().copied() }
-
-    pub(super) fn revoke(&self) {
-        self.0.revoked.send_if_modified(|revoked| !std::mem::replace(revoked, true));
-    }
-
-    #[doc(hidden)]
-    pub fn allows(&self) -> bool {
-        !*self.0.revoked.borrow() && self.deadline().is_none_or(|deadline| Instant::now() < deadline)
-    }
-
-    /// Claim a nonblocking handoff against revocation. Never call the sink or block here:
-    /// the workbench revokes the permit while holding its runtime lock.
-    pub(super) fn handoff<T>(&self, send: impl FnOnce() -> T) -> Option<T> {
-        let revoked = self.0.revoked.borrow();
-        if *revoked || self.deadline().is_some_and(|deadline| Instant::now() >= deadline) {
-            return None;
-        }
-        let result = send();
-        drop(revoked);
-        Some(result)
-    }
-
-    pub(super) async fn revoked(&self) {
-        let mut revoked = self.0.revoked.subscribe();
-        if let Some(deadline) = self.deadline() {
-            tokio::select! {
-                _ = revoked.wait_for(|revoked| *revoked) => {},
-                _ = tokio::time::sleep_until(deadline.into()) => {},
-            }
-        } else {
-            let _ = revoked.wait_for(|revoked| *revoked).await;
-        }
-    }
-}
-
-pub(super) struct QueuedGtp {
-    pub line: String,
-    pub permit: Option<ReadingPermit>,
-}
-
-impl QueuedGtp {
-    pub(super) fn new(line: &str, permit: Option<&ReadingPermit>) -> Self {
-        Self { line: line.into(), permit: permit.cloned() }
-    }
-
-    pub(super) fn allows(&self) -> bool { self.permit.as_ref().is_none_or(ReadingPermit::allows) }
 }
 
 /// Starts engine processes. The real launcher spawns OS processes; tests use a controlled one.
@@ -506,8 +429,6 @@ pub enum RuntimeEvent {
     Synced { instance: InstanceId },
     /// The borrowed foreground engine stopped and its rules were captured: searches may start.
     LeaseReady { lease: u64 },
-    /// An intermediate report for the specialized, borrowed local-reading search only.
-    LeaseReading { lease: u64, line: InfoLine },
     /// A finite search of the borrowed engine reached its visits, for the position it was made
     /// for.
     LeaseResult {
@@ -638,7 +559,7 @@ enum LeaseStep {
     /// `kata-get-rules`, kept for giving the engine back.
     Capture(u64),
     Idle,
-    /// A fenced position setup; search starts only once everything was accepted.
+    /// 整盘速览's position being set up; its search is written once all of it is answered.
     Setup,
     /// A finite search in flight.
     Search,
@@ -670,15 +591,12 @@ struct LeaseSearch {
     last_activity: Instant,
 }
 
-/// A search written once its position is set up.
+/// A search 整盘速览 writes once its position is set up.
 struct Prepared {
     command: String,
     request: Request,
     target_visits: u64,
 }
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SetupCheck { Ack, Play, ReadingProbe, ReadingHistory, ReadingRules, ReadingKomi }
 
 /// 整盘速览's protocol on a borrowed 智子 engine (Java `usesManualZhiziOverview`).
 #[derive(Default)]
@@ -686,8 +604,8 @@ struct Overview {
     /// Setup not written yet for the search being prepared, and that search.
     pending: VecDeque<String>,
     prepared: Option<Prepared>,
-    /// Setup written and not answered yet: GTP id and what its response establishes.
-    in_flight: VecDeque<(u64, SetupCheck)>,
+    /// Setup written and not answered yet: GTP id and whether it replays a move.
+    in_flight: VecDeque<(u64, bool)>,
     /// A setup command was refused or could not be written: the search is not written.
     failed: bool,
     /// The position the search in flight may advance to instead of stopping.
@@ -712,16 +630,7 @@ struct Lease {
     releasing: bool,
     restore_failed: bool,
     search: Option<LeaseSearch>,
-    reading: Option<reading::Reading>,
-    reading_permit: Option<ReadingPermit>,
-    retire: bool,
     overview: Option<Overview>,
-}
-
-impl Drop for Lease {
-    fn drop(&mut self) {
-        if let Some(permit) = &self.reading_permit { permit.revoke(); }
-    }
 }
 
 /// A KataGo analysis process (`katago analysis`): JSON lines in and out, no GTP.
@@ -841,15 +750,13 @@ struct Instance {
     /// while its [`ModelLookup`] is outstanding.
     b11: bool,
     io: Option<Box<dyn EngineIo>>,
-    import_source: import_source::ImportSource,
     /// Lines written before the process exists (its launch waits for a [`LaunchCheck`]).
     queued: Option<Vec<String>>,
     phase: Phase,
     gtp_name: String,
     version: String,
-    /// Known launch perspective for per-move ownership in a specialized reading report.
-    reading_perspective: reading::Perspective,
-    reading_unsupported: bool,
+    /// This engine refused a region it was sent.
+    region_refused: bool,
     kind: EngineKind,
     no_analyze: bool,
     commands: Vec<String>,
@@ -1201,6 +1108,16 @@ pub enum FocusCapability {
     Failed,
 }
 
+/// Whether an engine's analysis can be kept to any set of points for both colours and a given
+/// number of moves ([`SearchRegion`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionCapability {
+    /// Its version says nothing.
+    Unknown,
+    Supported,
+    Unsupported,
+}
+
 /// 强制计算区域 (`LizzieFrame.allowcoords` / `avoidcoords`): the foreground engine's analysis
 /// only considers (`allow`) or never considers (`avoid`) these points for both colours, up to
 /// `until_move` moves deep (Java sends at least 1).
@@ -1209,6 +1126,9 @@ pub struct SearchRegion {
     pub allow: bool,
     pub points: Vec<Point>,
     pub until_move: u32,
+    /// The analysis is wrong without it: an engine that cannot be kept to it does not analyse.
+    /// Another region is left out for such an engine.
+    pub required: bool,
 }
 
 /// 选点重点研究: extra search directed into `points` (`focus … 0.5`), for one instance and one
@@ -1252,7 +1172,6 @@ pub struct Engines {
     model_lookups: Vec<ModelLookup>,
     next_instance: InstanceId,
     foreground: Option<InstanceId>,
-    import_epoch: u64,
     /// The entry of the engine that took the foreground seat last, kept after it ended.
     last_foreground_profile: Option<String>,
     /// The foreground engine that failed, while nothing took its seat since (Java's primary
@@ -1261,8 +1180,6 @@ pub struct Engines {
     /// Failures of the foreground seat so far: the number of the latest ([`FailedSeat::number`]).
     seat_failures: u64,
     wish: Option<(Target, bool)>,
-    /// Without a wish: what the idle foreground engine takes the rules of ([`Self::want_rules`]).
-    idle_rules: Option<Target>,
     /// 双引擎模式's secondary engine (Java `Lizzie.leelaz2`): never the foreground engine. It
     /// holds the position of its own wish; results name their instance, so they are never taken
     /// for the foreground engine's.
@@ -1362,6 +1279,23 @@ impl Instance {
         self.kind == EngineKind::KataGo && self.category().is_go() && v.len() == 2 && (v[0] > 1 || v[1] > 10)
     }
 
+    /// Whether the analysis command keeps to a region. KataGo before 1.6 reads `allow` and
+    /// ignores it, Leela Zero before 0.17 drops the arguments: neither says so.
+    fn region_capability(&self) -> RegionCapability {
+        let first = match self.dialect() {
+            _ if self.region_refused => return RegionCapability::Unsupported,
+            Some(Dialect::Kata) => (1, 6),
+            Some(Dialect::Leela | Dialect::Sai) => (0, 17),
+            _ => return RegionCapability::Unsupported,
+        };
+        let mut numbers = self.version.split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse::<u32>().ok());
+        match numbers.next().zip(numbers.next()) {
+            Some(version) if version >= first => RegionCapability::Supported,
+            Some(_) => RegionCapability::Unsupported,
+            None => RegionCapability::Unknown,
+        }
+    }
+
     /// `supportRootInfo`: KataGo 1.16.4 and later report `rootInfo`. KataGomo refuses the
     /// argument whatever version it reports.
     fn supports_root_info(&self) -> bool {
@@ -1424,12 +1358,10 @@ impl Engines {
             model_lookups: Vec::new(),
             next_instance: 1,
             foreground: None,
-            import_epoch: 0,
             last_foreground_profile: None,
             failed_foreground: None,
             seat_failures: 0,
             wish: None,
-            idle_rules: None,
             secondary: None,
             secondary_wish: None,
             interval_centisec: 10,
@@ -1466,27 +1398,6 @@ impl Engines {
 
     pub fn foreground(&self) -> Option<InstanceId> {
         self.foreground
-    }
-
-    /// `None` is unidentified, empty is verified direct local, otherwise a sanitized remote label.
-    pub(crate) fn import_route(&self, id: InstanceId) -> Option<String> {
-        let inst = self.get(id)?;
-        let io = inst.io.as_ref()?;
-        match &inst.import_source {
-            import_source::ImportSource::Direct => io.verified_import_local().then(String::new),
-            import_source::ImportSource::Zhizi => io.connected_import_route(),
-            import_source::ImportSource::Remote(route) => Some(route.clone()),
-            import_source::ImportSource::Unknown => None,
-        }
-    }
-
-    pub(crate) fn import_epoch(&self) -> u64 { self.import_epoch }
-
-    fn replace_foreground(&mut self, id: Option<InstanceId>) {
-        if self.foreground != id {
-            self.foreground = id;
-            self.import_epoch += 1;
-        }
     }
 
     /// The entry of the engine that took the foreground seat last, also once it ended.
@@ -1555,7 +1466,7 @@ impl Engines {
     }
 
     pub fn instance_of(&self, profile_id: &str) -> Option<InstanceId> {
-        self.instances.iter().find(|i| i.profile.id == profile_id && !self.retiring(i.id)).map(|i| i.id)
+        self.instances.iter().find(|i| i.profile.id == profile_id).map(|i| i.id)
     }
 
     pub fn profile_of(&self, id: InstanceId) -> Option<&EngineProfile> {
@@ -1566,14 +1477,13 @@ impl Engines {
     pub fn running(&self) -> Vec<(InstanceId, String, Phase)> {
         self.instances
             .iter()
-            .filter(|i| !self.retiring(i.id))
             .map(|i| (i.id, i.profile.id.clone(), i.phase))
             .collect()
     }
 
     /// Every running instance: its profile and phase, borrowed.
     pub fn running_profiles(&self) -> impl Iterator<Item = (InstanceId, &EngineProfile, Phase)> {
-        self.instances.iter().filter(|i| !self.retiring(i.id)).map(|i| (i.id, &i.profile, i.phase))
+        self.instances.iter().map(|i| (i.id, &i.profile, i.phase))
     }
 
     pub fn phase(&self, id: InstanceId) -> Option<Phase> {
@@ -1701,6 +1611,11 @@ impl Engines {
     /// What instance `id`'s start-up probe found about `focus`.
     pub fn focus_capability(&self, id: InstanceId) -> FocusCapability {
         self.get(id).map_or(FocusCapability::Unknown, |i| i.focus)
+    }
+
+    /// Whether instance `id`'s analysis can be kept to a region.
+    pub fn region_capability(&self, id: InstanceId) -> RegionCapability {
+        self.get(id).map_or(RegionCapability::Unknown, Instance::region_capability)
     }
 
     /// The focus points instance `id`'s current analysis stream was accepted with.
@@ -1898,7 +1813,7 @@ impl Engines {
             names.dedup();
             names
         };
-        if let Some(region) = &self.region {
+        if let Some(region) = self.region.as_ref().filter(|_| !inst.region_refused) {
             let list = names(&region.points);
             if !list.is_empty() && !matches!(inst.dialect(), None | Some(Dialect::Leela011)) {
                 let kind = if region.allow { "allow" } else { "avoid" };
@@ -2110,12 +2025,10 @@ impl Engines {
             b11: matches!(speed, speed_model::SpeedModel::Known(true)),
             io,
             queued,
-            import_source: import_source::ImportSource::from_launch(&spec),
             phase: Phase::Starting,
             gtp_name: String::new(),
             version: String::new(),
-            reading_perspective: reading::Perspective::from_launch(&spec),
-            reading_unsupported: false,
+            region_refused: false,
             kind: EngineKind::Other,
             no_analyze: false,
             commands: Vec::new(),
@@ -2266,8 +2179,6 @@ impl Engines {
             Ok(mut io) => {
                 inst.launch_threads = launch_threads(&inst.profile.command, &checked.spec);
                 inst.dynamic_pda = checked.spec.katago_setting(DYNAMIC_PDA_SETTING).is_some();
-                inst.reading_perspective = reading::Perspective::from_launch(&checked.spec);
-                inst.import_source = import_source::ImportSource::from_launch(&checked.spec);
                 inst.fox_pda_compatibility = fox_pda_compatibility;
                 for line in inst.queued.take().unwrap_or_default() {
                     if io.send(&line).is_err() {
@@ -2292,7 +2203,7 @@ impl Engines {
             self.secondary = None;
             self.secondary_wish = None;
         }
-        self.replace_foreground(id);
+        self.foreground = id;
         if let Some(id) = id {
             self.failed_foreground = None;
             if let Some(i) = self.get(id) {
@@ -2316,12 +2227,7 @@ impl Engines {
 
     fn seat(&mut self, previous: Option<InstanceId>, id: Option<InstanceId>, keep_previous: bool) {
         if let Some(p) = previous {
-            if let Some(l) = self.lease.as_mut().filter(|l| l.instance == p && l.reading_permit.is_some()) {
-                // Drain the numbered stop on its original transport before disconnecting.
-                l.retire = !keep_previous;
-                let lease = l.id;
-                self.end_lease(lease);
-            } else if keep_previous {
+            if keep_previous {
                 self.stop_stream(p);
             } else {
                 self.terminate(p);
@@ -2357,24 +2263,6 @@ impl Engines {
         RuntimeEvent::Failed(failure)
     }
 
-    fn retiring(&self, id: InstanceId) -> bool {
-        self.lease.as_ref().is_some_and(|l| l.instance == id && l.retire)
-    }
-
-    /// A user restart or close drops the seat immediately, but keeps the old
-    /// transport private to the reading lease until its stop is acknowledged.
-    pub(crate) fn retire(&mut self, id: InstanceId) {
-        if let Some(l) = self.lease.as_mut().filter(|l| l.instance == id && l.reading_permit.is_some()) {
-            l.retire = true;
-            let lease = l.id;
-            if self.foreground == Some(id) { self.replace_foreground(None); }
-            if self.secondary == Some(id) { self.secondary = None; }
-            self.end_lease(lease);
-        } else {
-            self.terminate(id);
-        }
-    }
-
     /// Ends one instance (an engine or an analysis process). Its later output is ignored; a seat
     /// it held is empty, and a lease of it ends as [`LeaseFailure::TransportClosed`] (reported by
     /// [`take_events`](Self::take_events)).
@@ -2398,7 +2286,7 @@ impl Engines {
         };
         let mut inst = self.instances.remove(at);
         if self.foreground == Some(id) {
-            self.replace_foreground(None);
+            self.foreground = None;
         }
         if self.secondary == Some(id) {
             self.secondary = None;
@@ -2406,7 +2294,6 @@ impl Engines {
         }
         self.game_instance_ended(id);
         if let Some(lease) = self.lease.take_if(|l| l.instance == id) {
-            if let Some(permit) = &lease.reading_permit { permit.revoke(); }
             self.pending.push(RuntimeEvent::LeaseEnded {
                 lease: lease.id,
                 failure: Some(LeaseFailure::TransportClosed),
@@ -2442,19 +2329,6 @@ impl Engines {
     /// What the foreground engine should do: hold `target` (synced even while not analysing, so
     /// a switch completes) and analyse it when `analyse`. `None` stops and leaves the board.
     pub fn want(&mut self, target: Option<Target>, analyse: bool) {
-        self.idle_rules = None;
-        self.rest(target, analyse);
-    }
-
-    /// Stops the foreground engine and leaves its board, as [`Self::want`] with `None`, but keeps
-    /// it on the rules of `target`: an engine that starts meanwhile has its own. No position is
-    /// set up for them.
-    pub fn want_rules(&mut self, target: Target) {
-        self.idle_rules = Some(target);
-        self.rest(None, false);
-    }
-
-    fn rest(&mut self, target: Option<Target>, analyse: bool) {
         let wish = target.map(|t| (t, analyse));
         Self::rewish(
             self.foreground
@@ -2549,8 +2423,12 @@ impl Engines {
         true
     }
 
+    pub fn raw_net_mode(&self) -> RawNetMode {
+        self.foreground.and_then(|id| self.get(id)).map_or(RawNetMode::Off, |i| i.raw_mode)
+    }
+
     pub fn raw_net_active(&self) -> bool {
-        self.foreground.and_then(|id| self.get(id)).is_some_and(|i| i.raw_mode != RawNetMode::Off)
+        self.raw_net_mode() != RawNetMode::Off
     }
 
     /// The foreground engine's pure-network answer for `target`.
@@ -2584,7 +2462,6 @@ impl Engines {
             self.due(self.foreground),
             self.due(self.secondary),
             self.lease.as_ref().and_then(|l| l.deadline),
-            self.active_reading_deadline(),
             self.game_deadline(),
             self.instances.iter().flat_map(|i| i.thread_requests.values().map(|r| r.deadline)).min(),
         ]
@@ -2616,7 +2493,7 @@ impl Engines {
                 });
             }
         }
-        if !self.expire_reading(now) && self.lease.as_ref().and_then(|l| l.deadline).is_some_and(|d| now >= d) {
+        if self.lease.as_ref().and_then(|l| l.deadline).is_some_and(|d| now >= d) {
             self.lease_timeout(now, &mut events);
         }
         self.game_timeout(now, &mut events);
@@ -2661,11 +2538,6 @@ impl Engines {
         match self.wish_of(id).cloned() {
             None => {
                 self.stop_stream(id);
-                // Without a known board, rules after a refused position would set one up.
-                let settled = self.get(id).is_some_and(|i| i.board.is_some() || i.rejected.is_none());
-                if let Some(target) = self.idle_rules.clone().filter(|_| settled && self.foreground == Some(id)) {
-                    self.request_rules(id, &target);
-                }
             }
             Some((target, analyse)) => {
                 let key = target.key();
@@ -2688,6 +2560,10 @@ impl Engines {
                     let started = same_search.filter(|_| commands.is_empty()).map(|r| r.started);
                     let dialect = inst.dialect();
                     let root_info = inst.supports_root_info();
+                    // An analysis that has to keep to a region is not made without it.
+                    let permitted = self.foreground != Some(id)
+                        || !self.region.as_ref().is_some_and(|r| r.required)
+                        || (!args.region.is_empty() && inst.region_capability() == RegionCapability::Supported);
                     if commands.is_empty() {
                         self.get_mut(id).unwrap().synced = true;
                     } else {
@@ -2727,7 +2603,7 @@ impl Engines {
                         if inst.next_id > first_new { inst.fence = Some(inst.next_id - 1); }
                         return;
                     }
-                    match (analyse, dialect) {
+                    match (analyse && permitted, dialect) {
                         (true, Some(d)) if !streaming_here => {
                             let to_play = target.record.node(target.node).to_play;
                             let color = if to_play == Stone::Black { "B" } else { "W" };
@@ -2817,21 +2693,8 @@ impl Engines {
     /// Writes a numbered command. A non-analysis command ends the current stream, except
     /// Leela 0.11 cycle commands, whose table retains the original request owner.
     fn send(&mut self, id: InstanceId, command: &str, purpose: Purpose) -> Option<u64> {
-        self.send_numbered(id, command, purpose, false)
-    }
-
-    fn send_lease_position(&mut self, id: InstanceId, command: &str) -> Option<u64> {
-        self.send_numbered(id, command, Purpose::Lease, true)
-    }
-
-    fn send_numbered(&mut self, id: InstanceId, command: &str, purpose: Purpose, guard_reading: bool) -> Option<u64> {
-        if !matches!(purpose, Purpose::Lease) && reading::reserved(command) { return None; }
-        let permit = if guard_reading { self.lease.as_ref().and_then(|l| l.reading_permit.as_ref()) } else { None };
-        if permit.is_some_and(|permit| !permit.allows()) { return None; }
         let summary = self.diagnostics.records(DiagnosticModule::GtpSummary);
-        let inst = self.instances.iter_mut().find(|i| i.id == id)?;
-        // Only a ready, launched instance can run a reading lease.
-        if permit.is_some() && inst.queued.is_some() { return None; }
+        let inst = self.get_mut(id)?;
         let n = inst.next_id;
         inst.next_id += 1;
         if !matches!(purpose, Purpose::Analyze | Purpose::Ponder | Purpose::Probe) {
@@ -2839,14 +2702,13 @@ impl Engines {
             inst.ponder_due = None;
         }
         let line = format!("{n} {command}");
-        let ok = match (inst.queued.as_mut(), inst.io.as_mut(), permit) {
-            (Some(queue), _, None) => {
+        let ok = match (inst.queued.as_mut(), inst.io.as_mut()) {
+            (Some(queue), _) => {
                 queue.push(line.clone());
                 true
             }
-            (None, Some(io), Some(permit)) => io.send_reading(&line, permit).is_ok(),
-            (None, Some(io), None) => io.send(&line).is_ok(),
-            _ => false,
+            (None, Some(io)) => io.send(&line).is_ok(),
+            (None, None) => false,
         };
         inst.waiting.insert(n, purpose);
         let command_name = command.split_whitespace().next().unwrap_or_default().to_string();
@@ -2928,10 +2790,6 @@ impl Engines {
         let Some(fg) = self.foreground.filter(|&f| self.get(f).is_some()) else {
             return Err(UserCommandError::NoEngine);
         };
-        if reading::reserved(command) || self.lease.as_ref().is_some_and(|l| l.reading.is_some()
-            && (l.instance == fg || (mirror && self.secondary == Some(l.instance)))) {
-            return Err(UserCommandError::ChangesBoard);
-        }
         let word = command.split_whitespace().next().unwrap_or("");
         if BOARD_COMMANDS.contains(&word) {
             return Err(UserCommandError::ChangesBoard);
@@ -3579,7 +3437,6 @@ impl Engines {
     }
 
     fn frame(&mut self, id: InstanceId, frame: Frame, now: Instant, events: &mut Vec<RuntimeEvent>) {
-        if self.lease.as_ref().is_some_and(|l| l.instance == id) { self.expire_reading(now); }
         if self.lease.as_ref().is_some_and(|l| l.instance == id) && self.lease_frame(&frame, now, events) {
             return;
         }
@@ -3631,7 +3488,14 @@ impl Engines {
                 if !ok && current_stream && !matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
                     // The header already released the Analyze fence. A rejected stream must
                     // still be recorded before pumping the same position again.
-                    inst.rejected = inst.request(n).map(|request| request.key);
+                    let reason = text.trim();
+                    if !inst.stream_region.is_empty()
+                        && (reason == REGION_REFUSED || reason.starts_with("Could not parse analyze arguments"))
+                    {
+                        inst.region_refused = true;
+                    } else {
+                        inst.rejected = inst.request(n).map(|request| request.key);
+                    }
                     inst.requests.retain(|(request, _)| *request != n);
                     events.push(RuntimeEvent::Synced { instance: id });
                 }
@@ -4084,36 +3948,9 @@ impl Engines {
             releasing: false,
             restore_failed: false,
             search: None,
-            reading: None,
-            reading_permit: None,
-            retire: false,
             overview: None,
         });
         Ok(lease)
-    }
-
-    /// Install the import deadline before releasing the lock taken to borrow the engine.
-    /// Manual reading uses the same revocation guard but has no absolute deadline.
-    pub(crate) fn limit_reading(&mut self, lease: u64, deadline: Instant) {
-        if let Some(l) = self.lease.as_mut().filter(|l| l.id == lease && !l.releasing) {
-            let permit = l.reading_permit.get_or_insert_with(ReadingPermit::new);
-            let _ = permit.0.deadline.set(deadline);
-            self.expire_reading(Instant::now());
-        }
-    }
-
-    fn active_reading_deadline(&self) -> Option<Instant> {
-        self.lease.as_ref().filter(|l| !l.releasing)?.reading_permit.as_ref()?.deadline()
-    }
-
-    fn expire_reading(&mut self, now: Instant) -> bool {
-        let now = now.max(Instant::now());
-        if self.active_reading_deadline().is_some_and(|deadline| now >= deadline) {
-            self.end_lease_at(self.lease.as_ref().unwrap().id, now);
-            true
-        } else {
-            false
-        }
     }
 
     /// Whether lease `lease` is still out (neither given back nor lost).
@@ -4165,7 +4002,7 @@ impl Engines {
         let Some(category) = self.get(id).map(Instance::category) else { return false };
         let rules = rules.filter(|_| category.is_go());
         // Rules are changed only when the engine's own can be put back.
-        if !self.lease_idle(lease) || self.lease.as_ref().unwrap().reading.is_some()
+        if !self.lease_idle(lease)
             || (rules.is_some() && self.lease.as_ref().is_some_and(|l| l.captured_rules.is_none()))
         {
             return false;
@@ -4219,7 +4056,7 @@ impl Engines {
         };
         let Some(category) = self.get(id).map(Instance::category) else { return false };
         let rules = rules.filter(|_| category.is_go());
-        if !self.lease_idle(lease) || self.lease.as_ref().unwrap().reading.is_some()
+        if !self.lease_idle(lease)
             || (rules.is_some() && self.lease.as_ref().is_some_and(|l| l.captured_rules.is_none()))
         {
             return false;
@@ -4284,7 +4121,7 @@ impl Engines {
         if let Some(ov) = self
             .lease
             .as_mut()
-            .filter(|l| l.id == lease && !l.releasing && l.reading.is_none())
+            .filter(|l| l.id == lease && !l.releasing)
             .and_then(|l| l.overview.as_mut())
         {
             ov.follow = follow;
@@ -4300,7 +4137,7 @@ impl Engines {
         if let Some(ov) = self
             .lease
             .as_mut()
-            .filter(|l| l.id == lease && !l.releasing && l.reading.is_none())
+            .filter(|l| l.id == lease && !l.releasing)
             .and_then(|l| l.overview.as_mut())
         {
             ov.follow = None;
@@ -4315,7 +4152,6 @@ impl Engines {
     /// the attempt once nothing is in flight.
     fn lease_overview_pump(&mut self, now: Instant, events: &mut Vec<RuntimeEvent>) {
         loop {
-            if self.expire_reading(now) { return; }
             let l = self.lease.as_mut().unwrap();
             let (lease, id, releasing) = (l.id, l.instance, l.releasing);
             let ov = l.overview.as_mut().unwrap();
@@ -4334,7 +4170,7 @@ impl Engines {
                 }
                 l.step = LeaseStep::Idle;
                 l.deadline = None;
-                if unknown && l.reading.is_none() {
+                if unknown {
                     if let Some(inst) = self.get_mut(id) {
                         inst.board = None;
                     }
@@ -4347,42 +4183,19 @@ impl Engines {
                 return;
             }
             if let Some(next) = ov.pending.front() {
-                let check = if next.starts_with("play ") {
-                    SetupCheck::Play
-                } else if l.reading.is_some() && next == reading::CLOUD_PROBE {
-                    SetupCheck::ReadingProbe
-                } else if l.reading.is_some() && next == reading::GET_HISTORY {
-                    SetupCheck::ReadingHistory
-                } else if l.reading.is_some() && next == "kata-get-rules" {
-                    SetupCheck::ReadingRules
-                } else if l.reading.is_some() && next == "get_komi" {
-                    SetupCheck::ReadingKomi
-                } else {
-                    SetupCheck::Ack
-                };
-                let replay = check == SetupCheck::Play;
+                let replay = next.starts_with("play ");
                 let window = if replay { OVERVIEW_WINDOW } else { 1 };
                 // A non-move waits for everything before it and holds everything after it.
-                if ov.in_flight.len() >= window
-                    || ov.in_flight.front().is_some_and(|&(_, earlier)| !replay || earlier != SetupCheck::Play)
-                {
+                if ov.in_flight.len() >= window || ov.in_flight.front().is_some_and(|&(_, r)| !replay || !r) {
                     return;
                 }
                 let command = ov.pending.pop_front().unwrap();
-                if let Some(reading) = l.reading.as_mut() {
-                    reading.restore_history |= command == reading::KEEP_HISTORY;
-                    l.rules_changed |= command.starts_with("kata-set-rules ");
-                    if command.starts_with("boardsize ") || command.starts_with("rectangular_boardsize ") {
-                        // This temporary board must never be the base of an incremental restore.
-                        self.get_mut(id).unwrap().board = None;
-                    }
-                }
-                let sent = self.send_lease_position(id, &command);
+                let sent = self.send(id, &command, Purpose::Lease);
                 let l = self.lease.as_mut().unwrap();
                 let ov = l.overview.as_mut().unwrap();
                 match sent {
                     Some(n) => {
-                        ov.in_flight.push_back((n, check));
+                        ov.in_flight.push_back((n, replay));
                         l.deadline = Some(now + LEASE_ACK);
                     }
                     None => ov.failed = true,
@@ -4393,7 +4206,7 @@ impl Engines {
                 return;
             }
             let Some(prepared) = ov.prepared.take() else { return };
-            let sent = self.send_lease_position(id, &prepared.command);
+            let sent = self.send(id, &prepared.command, Purpose::Lease);
             let l = self.lease.as_mut().unwrap();
             let Some(n) = sent else {
                 l.overview.as_mut().unwrap().failed = true;
@@ -4563,21 +4376,13 @@ impl Engines {
     /// the captured rules, the seat's position and `name`; [`RuntimeEvent::LeaseEnded`] tells
     /// how it went.
     pub fn end_lease(&mut self, lease: u64) {
-        self.end_lease_at(lease, Instant::now());
-    }
-
-    fn end_lease_at(&mut self, lease: u64, now: Instant) {
         let Some(l) = self.lease.as_mut().filter(|l| l.id == lease && !l.releasing) else {
             return;
         };
         l.releasing = true;
-        if let Some(permit) = &l.reading_permit { permit.revoke(); }
         match l.step {
-            LeaseStep::Idle => self.lease_final_stop_at(now),
-            LeaseStep::Search => self.lease_stop_search(now),
-            // Skipped adapter writes produce no response. The same transport's ordered stop
-            // fences whatever did leave the queue before the revocation.
-            LeaseStep::Setup if l.reading.is_some() => self.lease_final_stop_at(now),
+            LeaseStep::Idle => self.lease_final_stop(),
+            LeaseStep::Search => self.lease_stop_search(Instant::now()),
             // The step in flight continues the release when answered.
             _ => {}
         }
@@ -4593,11 +4398,6 @@ impl Engines {
                 l.step = LeaseStep::SearchStop(n);
                 l.deadline = Some(now + LEASE_STOP_ACK);
             }
-            None if l.reading.is_some() => {
-                let mut events = Vec::new();
-                self.lease_failed(LeaseFailure::FinalStopError, &mut events);
-                self.pending.append(&mut events);
-            }
             None => {
                 l.step = LeaseStep::Idle;
                 l.deadline = None;
@@ -4606,16 +4406,12 @@ impl Engines {
     }
 
     fn lease_final_stop(&mut self) {
-        self.lease_final_stop_at(Instant::now());
-    }
-
-    fn lease_final_stop_at(&mut self, now: Instant) {
         let id = self.lease.as_ref().unwrap().instance;
         match self.send(id, "stop", Purpose::Lease) {
             Some(n) => {
                 let l = self.lease.as_mut().unwrap();
                 l.step = LeaseStep::FinalStop(n);
-                l.deadline = Some(now + LEASE_ACK);
+                l.deadline = Some(Instant::now() + LEASE_ACK);
             }
             None => {
                 let mut events = Vec::new();
@@ -4628,14 +4424,12 @@ impl Engines {
     /// After the final `stop`: the captured rules when a search changed them, the position the
     /// seat wishes, then `name` to confirm the engine answers in order.
     fn lease_restore(&mut self) {
-        let (id, rules, restore_history, reading) = {
+        let (id, rules) = {
             let l = self.lease.as_ref().unwrap();
-            (l.instance, l.captured_rules.clone().filter(|_| l.rules_changed),
-                l.reading.as_ref().is_some_and(|reading| reading.restore_history), l.reading.is_some())
+            (l.instance, l.captured_rules.clone().filter(|_| l.rules_changed))
         };
-        let mut failed = restore_history && self.send(id, reading::RESTORE_HISTORY, Purpose::Lease).is_none();
         if let Some(r) = rules {
-            failed |= self.send(id, &format!("kata-set-rules {r}"), Purpose::Lease).is_none();
+            self.send(id, &format!("kata-set-rules {r}"), Purpose::Lease);
         }
         let target = self.wish_of(id).map(|(t, _)| t.clone());
         if let (Some(target), Some(inst)) = (target, self.get(id)) {
@@ -4644,12 +4438,11 @@ impl Engines {
             inst.board = Some(board);
             inst.syncing = Some(target.key());
             for c in commands {
-                failed |= self.send(id, &c, Purpose::Lease).is_none();
+                self.send(id, &c, Purpose::Lease);
             }
         }
         let n = self.send(id, "name", Purpose::Lease);
         let l = self.lease.as_mut().unwrap();
-        l.restore_failed |= reading && failed;
         match n {
             Some(n) => {
                 l.step = LeaseStep::Restore(n);
@@ -4668,11 +4461,11 @@ impl Engines {
     /// the engine unrestored: it follows no wish until restarted.
     fn lease_failed(&mut self, failure: LeaseFailure, events: &mut Vec<RuntimeEvent>) {
         let Some(l) = self.lease.take() else { return };
-        if let Some(permit) = &l.reading_permit { permit.revoke(); }
-        self.clear_lease_waiting(l.instance);
-        if let Some(inst) = self.get_mut(l.instance).filter(|_| failure.unrestores()) {
-            inst.unrestored = Some(failure);
-            inst.stream = None;
+        if failure.unrestores() {
+            if let Some(inst) = self.get_mut(l.instance) {
+                inst.unrestored = Some(failure);
+                inst.stream = None;
+            }
         }
         let name = self.display_name(l.instance).unwrap_or_default();
         self.trace(&name, "--", &format!("lease {} failed: {failure:?}", l.id));
@@ -4680,23 +4473,8 @@ impl Engines {
             lease: l.id,
             failure: Some(failure),
         });
-        if l.retire && !self.seated(l.instance) { self.terminate(l.instance); return; }
         if !failure.unrestores() {
             self.pump_seat(l.instance);
-        }
-    }
-
-    fn clear_lease_waiting(&mut self, id: InstanceId) {
-        if let Some(inst) = self.get_mut(id) {
-            let sent = &mut inst.sent;
-            inst.waiting.retain(|id, purpose| {
-                if matches!(purpose, Purpose::Lease) {
-                    sent.remove(id);
-                    false
-                } else {
-                    true
-                }
-            });
         }
     }
 
@@ -4707,7 +4485,7 @@ impl Engines {
         l.step = LeaseStep::Idle;
         l.deadline = None;
         let releasing = l.releasing;
-        let result = l.search.take().filter(|_| !releasing || l.reading.is_none()).and_then(|s| lease_result(lease, s, false));
+        let result = l.search.take().and_then(|s| lease_result(lease, s, false));
         match result {
             Some(event) => events.push(event),
             None if releasing => {}
@@ -4729,9 +4507,6 @@ impl Engines {
             Frame::Info { id: n, line } => {
                 let category = self.get(id).map_or(EngineCategory::Go, Instance::category);
                 let l = self.lease.as_mut().unwrap();
-                let reading = l.reading.as_mut();
-                let releasing = l.releasing;
-                let lease = l.id;
                 let finished = l.overview.as_ref().and_then(|o| o.finished.as_ref()).map(|s| s.analyze);
                 // A search 整盘速览 ended by moving on still reports until its stream ends.
                 let s = if analyze == Some(*n) {
@@ -4741,27 +4516,12 @@ impl Engines {
                 } else {
                     return false;
                 };
-                let info = match reading.as_ref() {
-                    Some(reading) => gtp::parse_reading_info(line, s.request.size, reading.perspective.ownership_sign(s.request.to_play)),
-                    None => gtp::parse_info(line, Dialect::Kata, category, s.request.size),
-                };
-                let total = if reading.is_some() { info.root_visits.unwrap_or(0) } else { reported_visits(&info) };
-                let accepted = !s.failed && !info.candidates.is_empty()
-                    && (reading.is_none() || (!releasing && total > 0
-                        && s.best.as_ref().and_then(|last| last.root_visits).is_none_or(|previous| total >= previous)));
+                let info = gtp::parse_info(line, Dialect::Kata, category, s.request.size);
+                let total = reported_visits(&info);
+                let accepted = !s.failed && !info.candidates.is_empty();
+                s.last_activity = now;
                 if accepted {
-                    if reading.is_some() && step == LeaseStep::Search {
-                        events.push(RuntimeEvent::LeaseReading { lease, line: info.clone() });
-                    }
                     s.best = Some(info);
-                }
-                if let Some(reading) = reading {
-                    if total > reading.progress_visits {
-                        reading.progress_visits = total;
-                        s.last_activity = now;
-                    }
-                } else {
-                    s.last_activity = now;
                 }
                 let complete = total >= s.target_visits && step == LeaseStep::Search && analyze == Some(*n);
                 if accepted {
@@ -4812,28 +4572,10 @@ impl Engines {
                             events.push(RuntimeEvent::LeaseSearchFailed { lease: l.id });
                         }
                     }
-                    LeaseStep::Search if analyze == Some(n) && self.lease.as_ref().unwrap().reading.is_some() => {
-                        let l = self.lease.as_mut().unwrap();
-                        l.reading.as_mut().unwrap().stream_ended = true;
-                        let search = l.search.as_mut().unwrap();
-                        search.failed |= !ok || search.best.as_ref().and_then(|b| b.root_visits).unwrap_or(0) < search.target_visits;
-                        // A finite cloud query can finish before the stop reaches the adapter.
-                        // Close out the search with a numbered stop and its receipt either way.
-                        self.lease_stop_search(now);
-                    }
                     LeaseStep::Search if analyze == Some(n) => {
                         // The stream ended without a stop: the request was refused.
                         self.lease.as_mut().unwrap().search.as_mut().unwrap().failed = true;
                         self.lease_search_done(events);
-                    }
-                    LeaseStep::SearchStop(_) if analyze == Some(n) && self.lease.as_ref().unwrap().reading.is_some() => {
-                        let l = self.lease.as_mut().unwrap();
-                        l.search.as_mut().unwrap().failed |= !ok;
-                        let reading = l.reading.as_mut().unwrap();
-                        reading.stream_ended = true;
-                        if reading.stop_acked {
-                            self.lease_search_done(events);
-                        }
                     }
                     LeaseStep::SearchStop(s) if s == n => {
                         // An advance that timed out before its replay was written has no search
@@ -4841,13 +4583,6 @@ impl Engines {
                         if !ok {
                             if let Some(search) = self.lease.as_mut().unwrap().search.as_mut() {
                                 search.failed = true;
-                            }
-                        }
-                        let l = self.lease.as_mut().unwrap();
-                        if let Some(reading) = l.reading.as_mut() {
-                            reading.stop_acked = true;
-                            if !l.releasing && !reading.stream_ended {
-                                return true;
                             }
                         }
                         self.lease_search_done(events);
@@ -4862,7 +4597,6 @@ impl Engines {
                     LeaseStep::Restore(s) if s == n => {
                         if ok && !self.lease.as_ref().unwrap().restore_failed {
                             let l = self.lease.take().unwrap();
-                            self.clear_lease_waiting(id);
                             if let Some(inst) = self.get_mut(id) {
                                 inst.synced = inst.board.is_some();
                                 inst.syncing = None;
@@ -4871,7 +4605,7 @@ impl Engines {
                                 lease: l.id,
                                 failure: None,
                             });
-                            if l.retire && !self.seated(id) { self.terminate(id); } else { self.pump_seat(id); }
+                            self.pump_seat(id);
                         } else {
                             self.lease_failed(LeaseFailure::RestoreFailed, events);
                         }
@@ -4883,31 +4617,9 @@ impl Engines {
                             .and_then(|l| l.overview.as_ref())
                             .is_some_and(|o| o.in_flight.iter().any(|&(m, _)| m == n)) =>
                     {
-                        let l = self.lease.as_mut().unwrap();
-                        let ov = l.overview.as_mut().unwrap();
-                        let at = ov.in_flight.iter().position(|&(m, _)| m == n).unwrap();
-                        let (_, check) = ov.in_flight.remove(at).unwrap();
+                        let ov = self.lease.as_mut().unwrap().overview.as_mut().unwrap();
+                        ov.in_flight.retain(|&(m, _)| m != n);
                         ov.failed |= !ok;
-                        if check == SetupCheck::ReadingProbe && !ok {
-                            self.instances.iter_mut().find(|i| i.id == id).unwrap().reading_unsupported = true;
-                        }
-                        if ok {
-                            match check {
-                                SetupCheck::ReadingHistory => match text.trim() {
-                                    "true" => {}
-                                    "false" => { ov.pending.pop_front(); }
-                                    _ => ov.failed = true,
-                                },
-                                SetupCheck::ReadingRules => {
-                                    ov.failed |= KataRules::parse(text).as_ref() != l.reading.as_ref().map(|r| &r.rules);
-                                }
-                                SetupCheck::ReadingKomi => {
-                                    let expected = f64::from_bits(ov.prepared.as_ref().unwrap().request.key.komi_bits);
-                                    ov.failed |= text.trim().parse::<f64>().ok() != Some(expected);
-                                }
-                                SetupCheck::Ack | SetupCheck::Play | SetupCheck::ReadingProbe => {}
-                            }
-                        }
                         self.lease_overview_pump(now, events);
                     }
                     LeaseStep::Advance {
@@ -4964,9 +4676,9 @@ impl Engines {
         }
     }
 
-    /// A lease step that was not answered in time. A search stalls after
-    /// `REMOTE_GTP_ANALYZE_STALL_TIMEOUT_MILLIS` without activity (an increased root visit
-    /// count for reading); before then, re-arm the deadline for the remaining idle time.
+    /// A lease step that was not answered in time. A search is stalled only after
+    /// `REMOTE_GTP_ANALYZE_STALL_TIMEOUT_MILLIS` without a report; before that its deadline waits
+    /// only what is left of that idle time (`AnalysisEngine.java:1106-1114`).
     fn lease_timeout(&mut self, now: Instant, events: &mut Vec<RuntimeEvent>) {
         let l = self.lease.as_mut().unwrap();
         l.deadline = None;
@@ -4999,7 +4711,6 @@ impl Engines {
             }
             // The setup was not answered: what the engine holds is unknown.
             LeaseStep::Setup => {
-                if let Some(permit) = &l.reading_permit { permit.revoke(); }
                 let ov = l.overview.as_mut().unwrap();
                 ov.in_flight.clear();
                 ov.failed = true;

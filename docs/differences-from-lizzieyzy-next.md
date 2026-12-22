@@ -142,24 +142,25 @@ Additions that are not part of the newer release's changes:
   missing room for a placed threat; and frame komi is balanced to a half-integer from the exact
   outside area difference (kept within ±150). See
   [Tsumego frame](play-and-training.md#tsumego-frame).
-- [**AI Reading**](play-and-training.md#tsumego-frame) (AI 读棋) suggests moves on the original
-  problem or a trial without adding a wall. Selecting a move previews its line. Only an
-  explicit trial plays it. You can compare replies after a first move, deepen a single
-  position and verify the branch you actually played.
+- A [tsumego](play-and-training.md#tsumego-frame) needs no frame: moves are played on the problem
+  itself while the engine analyses each position with both players' first moves kept near it, and
+  the wall is an option. With an engine that cannot be kept to those points, the panel says so
+  instead of analysing.
 - Local tsumego verification checks a selected group without an engine. A proved first move
-  can start a trial on the original board even when a frame cannot be built.
+  can be tried even when a frame cannot be built.
   The verifier can compare virtual ko budgets and identify snapback and limited seki.
 - **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) tool window. The board and
   bottom toolbar keep their space. Closing the tool hides it without ending the session. In
   Java, the centred **Tsumego frame** dialog covered the board and its **Confirm**
-  replaced the open record. The problem is edited on the board (left click Black, right click
-  White) with a translucent preview of the frame, Enter analyses it, and **Back to game record**
+  replaced the open record. A local position is played on and analysed at once, its stones can be
+  corrected on the board in **Edit problem** (改题; left click Black, right click White), a wall is
+  added and removed in the panel, and **Back to game record**
   (返回原谱) restores the record set aside with its engine results; leaving with an unsaved
   original problem asks first. Shift+E on stones that reach all four edges starts a **Local study**
   (局部研究) of the real position instead of doing nothing: the engine's search is confined to
   dragged areas, with a move depth and a locked **Balance komi** (平衡贴目) that the record never
-  keeps. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session for
-  checking instead of opening the frame dialog. See
+  keeps. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session
+  instead of opening the frame dialog. See
   [Tsumego frame](play-and-training.md#tsumego-frame) and
   [Local study](play-and-training.md#local-study).
 - **Capture Tsumego** reads stones against the board's own colour measured in the marked grid,
@@ -168,7 +169,7 @@ Additions that are not part of the newer release's changes:
   and a problem taller than it is wide keeps its bottom rows. **Settings** (参数设置) checks each
   value against the range its label gives and stays open on a wrong one (Java saved nothing and
   closed), and offers **Restore defaults** (恢复默认). **Open tsumego picture** (打开图片) and
-  **Paste tsumego picture** (粘贴图片识图), with Ctrl+V / Cmd+V in **Edit** (编题), read a problem from a
+  **Paste tsumego picture** (粘贴图片识图), with Ctrl+V / Cmd+V in **Edit problem**, read a problem from a
   picture file or the clipboard, which Java could not; the grid is found in the picture or marked
   with three clicks, then adjusted with corner handles and a magnifier. See
   [problem pictures](play-and-training.md#tsumego-pictures).

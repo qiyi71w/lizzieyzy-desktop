@@ -281,7 +281,7 @@ export function pressBoard(point: Point | null, button: number, detail: number, 
     else if (button === 0 && onNames) toggleNameWinrates();
     return false;
   }
-  // 死活分析's 编题态: a left press puts a black stone, a right press a white one; pressing a stone of
+  // 死活分析's 改题: a left press puts a black stone, a right press a white one; pressing a stone of
   // that colour removes it, one of the other colour turns it (the core's ToggleProblemStone).
   if (state.view.tsumego?.phase === "Editing") {
     if (point) void run({ type: "Tsumego", op: { op: "ToggleProblemStone", point, color: button === 2 ? "White" : "Black" } });
@@ -480,15 +480,7 @@ export function handleEditKey(e: KeyboardEvent): boolean {
       if (e.altKey) return false;
       const moves = host?.previewMoves();
       if (!moves) command("menu.playBestMove");
-      else {
-        const v = state.view;
-        if (v?.tsumego?.mode === "Frame" && v.tsumego.phase === "Editing") {
-          // The visible reference is an explicit choice, but editing only permits trying its first move.
-          const point = moves[0];
-          const target = v.tsumego.target;
-          if (point && target && v.analysis) void run({ type: "Tsumego", op: { op: "TryReference", version: target.version, engine: v.analysis.engine, point } });
-        } else void edit({ op: "PlayVariation", moves });
-      }
+      else void edit({ op: "PlayVariation", moves });
       return true;
     }
     case "KeyI":

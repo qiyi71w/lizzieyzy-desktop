@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use super::super::analysis::AnalysisStore;
 use super::super::{Document, Workbench};
-use super::{build_preview, frame_options, refused, session_frame, RulesContext, TsumegoProblem, TsumegoSession};
+use super::{frame_options, refused, session_frame, RulesContext, TsumegoProblem, TsumegoSession};
 use crate::api::{
     ApiError, CommandResult, ErrorKind, RegionCommand, TsumegoBalanceUnavailable, TsumegoMode, TsumegoPhase,
     TsumegoProblemTag, TsumegoStudyRegion, TsumegoStudyView,
@@ -332,7 +332,6 @@ impl Workbench {
         self.tsumego_session = Some(TsumegoSession {
             target: Default::default(),
             proof_threats: [0; 2],
-            reference: None,
             id: self.doc.id,
             origin,
             mode: TsumegoMode::LocalStudy,
@@ -341,6 +340,7 @@ impl Workbench {
             frame,
             preview: None,
             applied: None,
+            trial: None,
             study: Some(LocalStudy::new(start, self.default_study_depth())),
             kept_study: None,
             record_position: true,
@@ -355,18 +355,8 @@ impl Workbench {
         self.install_session_document(record, komi, komi_changed);
         self.cursor = start;
         self.study_mut().unwrap().start_node = start;
-        self.resume_study_analysis();
+        self.resume_session_analysis();
         self.apply_study_region();
-    }
-
-    /// The study analyses: the user's pause and any limit stop end.
-    fn resume_study_analysis(&mut self) {
-        self.paused = false;
-        self.limit_stop = None;
-        self.limit_search = None;
-        self.secondary_limit_stop = None;
-        self.side_hold = None;
-        self.empty_board_resumed = None;
     }
 
     /// Hands the study's regions and depth to the engine (no region: the whole board).
@@ -397,7 +387,7 @@ impl Workbench {
         };
         self.study_mut().unwrap().regions.push(region);
         // Choosing a region asks for analysis, as 强制计算区域 does.
-        self.resume_study_analysis();
+        self.resume_session_analysis();
         self.apply_study_region();
         Ok(CommandResult::Done)
     }
@@ -476,7 +466,7 @@ impl Workbench {
         self.cursor = start;
         self.study_mut().unwrap().start_node = start;
         self.apply_study_region();
-        Ok(CommandResult::TsumegoStudyRestarted { variations_reset })
+        Ok(CommandResult::TsumegoRestarted { variations_reset })
     }
 
     // ------------------------------------------------------------------ 平衡贴目
@@ -516,7 +506,7 @@ impl Workbench {
             }
         }
         self.engines.stop_raw_net();
-        self.resume_study_analysis();
+        self.resume_session_analysis();
         self.sync_engine();
         Ok(CommandResult::Done)
     }
@@ -654,14 +644,9 @@ impl Workbench {
             dirty: session.problem.dirty,
             revision: session.problem.revision + 1,
         };
-        let origin_komi = session.origin.komi;
         self.tsumego_park_study();
         let session = self.tsumego_session.as_mut().unwrap();
-        session.preview = Some(build_preview(&problem, &session.frame));
         session.mode = TsumegoMode::Frame;
-        session.phase = TsumegoPhase::Editing;
-        session.applied = None;
-        let record = problem.to_record(origin_komi);
         session.problem = problem;
         let kept = session.kept_study.as_ref().unwrap();
         session.target = if kept.study.regions.is_empty() {
@@ -669,9 +654,7 @@ impl Workbench {
         } else {
             Default::default()
         };
-        self.clear_session_region();
-        self.install_session_document(record, origin_komi, false);
-        self.sync_engine();
+        self.begin_problem();
         Ok(CommandResult::Done)
     }
 
@@ -709,6 +692,7 @@ impl Workbench {
         session.phase = TsumegoPhase::Analyzing;
         session.preview = None;
         session.applied = None;
+        session.trial = None;
         if let Some(kept) = session.kept_study.take() {
             // Back to the study as it was left, with its 原题面 (whatever replaced it was
             // discarded) and the frame settings fitted to its board again.

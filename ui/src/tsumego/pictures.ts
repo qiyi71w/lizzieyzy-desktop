@@ -1,14 +1,15 @@
 // 打开图片 and 粘贴图片识图: a problem picture from a file or the clipboard is checked and held by
 // the core (src-tauri tsumego_image.rs), its grid calibrated on the calibration layer, and the
-// stones read there enter 死活分析's 编题态 like a screen capture's: outside a session as a new
-// one on the record shown, inside one in place of 原题面 (the record it will restore is kept).
-// What would refuse 死活分析 refuses the picture before anything is read; unsaved 原题面 is asked
-// about before the calibration starts, and again on entry when it was edited after that answer.
+// stones read there become 死活分析's problem like a screen capture's, played on at once: outside a
+// session in a new one on the record shown, inside one in place of 原题面 (the record it will
+// restore is kept). What would refuse 死活分析 refuses the picture before anything is read; unsaved
+// 原题面 is asked about before the calibration starts, and again on entry when it was edited after
+// that answer.
 // One picture comes in at a time: the core holds one.
 import { invoke } from "@tauri-apps/api/core";
 import { pasteRecord, run, shownRecord, state } from "../app";
 import type { CalibrationGrid, CaptureSettings, CapturedProblem, PictureLoad, TsumegoProblemTag } from "../contract/generated";
-import { message, options } from "../dialogs";
+import { message } from "../dialogs";
 import { errorText } from "../errorText";
 import { product, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
@@ -16,7 +17,6 @@ import { calibrate, rgbaPicture, type PictureSource } from "./calibration/view";
 import { editingPaste, readClipboard, rejectionMessage, tooLarge, type ClipboardContent } from "./calibration/source";
 import { confirmDiscardProblem } from "./confirm";
 import { currentToolConfirmation } from "./floating";
-import { importReadingSummary } from "./readingText";
 import "./calibration/text";
 
 /** The held picture, as the calibration layer reads it. */
@@ -45,27 +45,13 @@ export async function checkReplace(record: number | null, kind: Replacing): Prom
   return null;
 }
 
-/** Freeze the reading decision before asking; a second discard question never renews it. */
+/** Enters a captured or calibrated problem. */
 export async function enterProblem(problem: CapturedProblem, record: number | null, discard: TsumegoProblemTag | null, kind: Replacing, current?: () => boolean): Promise<void> {
-  const route = state.view?.importReading;
-  if (!route || current?.() === false) return;
-  const reading = problem.stones.some(stone => stone === 1 || stone === 2) ? route : { ...route, automatic: false };
-
-  const { version } = reading;
-  const remote = reading.automatic && !!reading.destination;
-  const choices: [string, string][] = [[product(reading.automatic ? "importReadingRead" : "calibDone"), "tsumego.importReading.confirm"]];
-  if (remote) choices.push([product("importReadingSkip"), "tsumego.importReading.skip"]);
-  choices.push([product("cancel"), "tsumego.importReading.cancel"]);
-  const choice = await options(product("importReadingTitle"), importReadingSummary(reading), choices, 0, remote ? "warning" : "info");
-  const skip = remote && choice === 1;
-  if ((choice !== 0 && !skip) || current?.() === false) return;
-  const op = { op: "ImportProblem", problem, discard, version, skip } as const;
-  let r = await run({ type: "Tsumego", op }, record);
-  if (r?.type === "TsumegoNeedsDiscardConfirmation") {
-    if (current?.() === false || !(await confirmDiscardProblem(kind, r.mode)) || current?.() === false) return;
-    r = await run({ type: "Tsumego", op: { ...op, discard: r.problem } }, record);
-  }
-  if (r?.type === "Unchanged") await message(t("Message.title"), product("importReadingStale"), "warning");
+  if (current?.() === false) return;
+  const r = await run({ type: "Tsumego", op: { op: "EnterCaptured", problem, discard } }, record);
+  if (r?.type !== "TsumegoNeedsDiscardConfirmation" || current?.() === false) return;
+  if (!(await confirmDiscardProblem(kind, r.mode)) || current?.() === false) return;
+  await run({ type: "Tsumego", op: { op: "EnterCaptured", problem, discard: r.problem } }, record);
 }
 
 let importing = false;
@@ -81,7 +67,7 @@ async function oneAtATime(flow: () => Promise<void>): Promise<void> {
   }
 }
 
-/** A picture the core loaded (or refused) is calibrated and its problem entered into 编题态. */
+/** A picture the core loaded (or refused) is calibrated and its problem entered. */
 async function calibrateLoaded(loaded: PictureLoad, record: number | null, current?: () => boolean): Promise<void> {
   try {
     if (loaded.type === "Cancelled" || current?.() === false) return;
@@ -168,7 +154,7 @@ export function pasteProblemPicture(): Promise<void> {
   });
 }
 
-/** Ctrl+V / Cmd+V in 死活围墙's 编题态 (`editingPaste`): a picture is calibrated, a game record is
+/** Ctrl+V / Cmd+V in 改题 (`editingPaste`): a picture is calibrated, a game record is
  *  pasted as everywhere else, or a note says there is no picture and the session stays. */
 export function pasteInEditing(): Promise<void> {
   const current = currentToolConfirmation();

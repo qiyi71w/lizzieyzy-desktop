@@ -8,8 +8,7 @@ import type { Command, CommandResult, TsumegoMode, TsumegoPreviewView, TsumegoSe
 import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
-import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frameKomi, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, studyKomiBadge } from "../src/tsumego/model.ts";
-import { analysisSide, frozenFrameMoves, proofFirst } from "../src/tsumego/model.ts";
+import { autoAttacker, balanceRefusal, enterRefusal, frameGhost, frozenFrameMoves, noteOutlived, proofFirst, readStudyDepth, readStudyKomi, sessionNotes, studyKomiBadge } from "../src/tsumego/model.ts";
 import type { NodeAnalysisView } from "../src/contract/generated.ts";
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
@@ -31,13 +30,15 @@ const READY: TsumegoPreviewView = {
 
 function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
   return {
+    analysis: "Running",
+    nothing_to_offer: false,
     mode: "Frame",
-    phase: "Editing",
+    phase: "Analyzing",
     board_size: { width: 2, height: 2 },
     problem_to_play: "Black",
     problem_stone_count: 1,
     problem_dirty: false,
-    frame: { toPlay: "Keep", attacker: "Auto", koThreat: "Both", wallDistance: 2, allowBoxOnly: false },
+    frame: { attacker: "Auto", koThreat: "Both", wallDistance: 2, allowBoxOnly: false },
     wall_distance_min: 1,
     wall_distance_max: 16,
     preview: READY,
@@ -47,54 +48,57 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
     study: null,
     study_kept: false,
     target: null,
-    reading: null,
     ...patch,
   };
 }
 
-const ANALYZING = session({
-  phase: "Analyzing",
+const WALLED = session({
   preview: null,
   applied: { attacker: "Black", to_play: "White", komi: 3.5, no_room: ["White"], allow_box_only: false, problem_points: [], ko_threat_points: [] },
 });
+const editing = (stones: number) => session({ phase: "Editing", analysis: null, problem_stone_count: stones });
 
-test("the frame preview shows only in 编题态, while 围墙预览 is on and a frame can be built", () => {
+test("the wall preview shows only in 试下 without a wall, while it is on and a wall can be built", () => {
   assert.deepEqual(frameGhost(session(), true), { stones: READY.ghost_stones, koThreats: READY.ko_threat_points });
   assert.equal(frameGhost(session(), false), null);
-  assert.equal(frameGhost(session({ preview: { status: "EmptyBoard" } }), true), null);
-  assert.equal(frameGhost(ANALYZING, true), null);
+  assert.equal(frameGhost(editing(1), true), null);
+  assert.equal(frameGhost(session({ preview: { status: "AllEdgesTouched", attacker: "Black" } }), true), null);
+  assert.equal(frameGhost(WALLED, true), null);
   assert.equal(frameGhost(null, true), null);
 });
 
-test("the bar says why no frame can be built and which side's ko threats found no room, nothing when it builds", () => {
-  assert.deepEqual(sessionNotes(session()), []);
-  assert.deepEqual(sessionNotes(session({ preview: { status: "EmptyBoard" } })), [{ key: "tsumegoEmptyProblem", args: [] }]);
-  assert.deepEqual(sessionNotes(session({ preview: { status: "AllEdgesTouched", attacker: "Black" } })), [{ key: "tsumegoAllEdgesTouched", args: [] }]);
-  assert.deepEqual(sessionNotes(session({ preview: { status: "InvalidWallDistance", min: 1, max: 6 } })), [{ key: "tsumegoWallDistanceRange", args: [1, 6] }]);
-  assert.deepEqual(sessionNotes(session({ preview: { status: "InvalidWallDistance", min: 1, max: 0 } })), [{ key: "tsumegoBoardTooSmall", args: [] }]);
-  assert.deepEqual(sessionNotes(session({ preview: { ...READY, no_room: ["White", "Black"] } as TsumegoPreviewView })), [
-    { key: "tsumegoNoRoomWhite", args: [] },
-    { key: "tsumegoNoRoomBlack", args: [] },
-  ]);
-  assert.deepEqual(sessionNotes(ANALYZING), [{ key: "tsumegoNoRoomWhite", args: [] }]);
+test("the panel says what 完成 needs, that the engine offers nothing, and which side's ko threats found no room", () => {
+  assert.deepEqual(sessionNotes(editing(0), false), [{ key: "tsumegoEmptyProblem", args: [] }]);
+  assert.deepEqual(sessionNotes(editing(1), true), []);
+  assert.deepEqual(sessionNotes(session({ nothing_to_offer: true }), false), [{ key: "tsumegoNoLocal", args: [] }]);
+  assert.deepEqual(sessionNotes(WALLED, false), [{ key: "tsumegoNoRoomWhite", args: [] }]);
 });
 
-test("自动检测 shows the attacker it resolved to, in 编题态 from the preview and in 分析态 from the frame in use", () => {
-  assert.equal(autoAttacker(session()), "White");
-  assert.equal(autoAttacker(session({ preview: { status: "AllEdgesTouched", attacker: "Black" } })), "Black");
-  assert.equal(autoAttacker(session({ preview: { status: "EmptyBoard" } })), null);
-  assert.equal(autoAttacker(ANALYZING), "Black");
-  assert.equal(autoAttacker(session({ frame: { ...session().frame, attacker: "Black" } })), null);
-  assert.equal(frameKomi(session()), -12.5);
-  assert.equal(frameKomi(ANALYZING), 3.5);
-  assert.equal(frameKomi(session({ preview: { status: "EmptyBoard" } })), null);
+test("why no wall fits is said only while the wall is previewed", () => {
+  const cases: [TsumegoPreviewView, { key: string; args: unknown[] }[]][] = [
+    [READY, []],
+    [{ status: "AllEdgesTouched", attacker: "Black" }, [{ key: "tsumegoAllEdgesTouched", args: [] }]],
+    [{ status: "InvalidWallDistance", min: 1, max: 6 }, [{ key: "tsumegoWallDistanceRange", args: [1, 6] }]],
+    [{ status: "InvalidWallDistance", min: 1, max: 0 }, [{ key: "tsumegoBoardTooSmall", args: [] }]],
+    [{ ...READY, no_room: ["White", "Black"] }, [{ key: "tsumegoNoRoomWhite", args: [] }, { key: "tsumegoNoRoomBlack", args: [] }]],
+  ];
+  for (const [preview, notes] of cases) {
+    assert.deepEqual(sessionNotes(session({ preview }), true), notes);
+    assert.deepEqual(sessionNotes(session({ preview }), false), []);
+  }
+});
+
+test("自动检测 shows the attacker it resolved to for the wall in place", () => {
+  assert.equal(autoAttacker(WALLED), "Black");
+  assert.equal(autoAttacker(session()), null);
+  assert.equal(autoAttacker({ ...WALLED, frame: { ...WALLED.frame, attacker: "Black" } }), null);
 });
 
 test("死活题 on a board too small for any frame says so in every language; every other position enters", () => {
   const tooSmall = enterRefusal({ kind: "BoardTooSmall", min: 1, max: 0 });
   assert.deepEqual(tooSmall, { key: "tsumegoBoardTooSmall", args: [] });
   assert.equal(enterRefusal({ kind: "EditingEmpty" }), null);
-  assert.equal(enterRefusal({ kind: "EditingLocal" }), null);
+  assert.equal(enterRefusal({ kind: "Trial" }), null);
   // Stones on all four edges: 局部研究, whose bar shows how to mark a region.
   assert.equal(enterRefusal({ kind: "LocalStudy" }), null);
   for (const language of LANGUAGES) assert.notEqual(productIn(language, tooSmall!.key), tooSmall!.key, `${tooSmall!.key} in ${language}`);
@@ -111,27 +115,19 @@ const STUDY: TsumegoStudyView = {
   balance_unavailable: null,
 };
 
-test("局部研究 guides the first region, then says nothing; 死活围墙's frame notes have no place in it", () => {
-  const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", phase: "Analyzing", preview: null, study: { ...STUDY, ...study } });
-  assert.deepEqual(sessionNotes(studying({})), [{ key: "tsumegoStudyHint", args: [] }]);
-  assert.deepEqual(sessionNotes(studying({ regions: [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }] })), []);
+const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", preview: null, study: { ...STUDY, ...study } });
+const REGIONS = [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }];
+
+test("局部研究 guides the first region, then says nothing", () => {
+  assert.deepEqual(sessionNotes(studying({}), true), [{ key: "tsumegoStudyHint", args: [] }]);
+  assert.deepEqual(sessionNotes(studying({ regions: REGIONS }), true), []);
 });
 
-test("a refused 分析 or mode switch leaves its note only while the session still gives that reason", () => {
-  const empty = { key: "tsumegoEmptyProblem", args: [] };
-  // 分析 on an empty 原题面: the note stays while the preview says the same, and goes once stones
-  // make the frame build or the preview gives another reason.
-  assert.equal(noteOutlived(empty, session({ preview: { status: "EmptyBoard" } })), false);
-  assert.equal(noteOutlived(empty, session()), true);
-  assert.equal(noteOutlived(empty, session({ preview: { status: "InvalidWallDistance", min: 2, max: 1 } })), true);
-  // A frame refused while analysing is the answer to that action: it stays until the next.
-  assert.equal(noteOutlived({ key: "tsumegoWallDistanceRange", args: [2, 6] }, ANALYZING), false);
-  // 请先框选 stays until the study has an area; other notes (a rebuilt frame) are not about state.
+test("请先框选 stays until the study has an area; the answer to another action stays until the next", () => {
   const needs = { key: "tsumegoStudyNeedsRegion", args: [] };
-  const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", phase: "Analyzing", preview: null, study: { ...STUDY, ...study } });
   assert.equal(noteOutlived(needs, studying({})), false);
-  assert.equal(noteOutlived(needs, studying({ regions: [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }] })), true);
-  assert.equal(noteOutlived({ key: "tsumegoVariationsReset", args: [] }, session()), false);
+  assert.equal(noteOutlived(needs, studying({ regions: REGIONS })), true);
+  assert.equal(noteOutlived({ key: "tsumegoTrialCleared", args: [] }, session()), false);
 });
 
 test("a locked 平衡贴目 shows beside the game komi, the game komi shows nothing", () => {
@@ -266,9 +262,7 @@ test("returning, switching mode, and importing a replacement keep their own disc
   // Switching to 局部研究 asks its own question and never leaves the session.
   const study: Command = { type: "Tsumego", op: { op: "SwitchMode", mode: "LocalStudy", discard: null } };
   assert.equal((await dispatchLeavingTsumego(study, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
-  const importProblem: Command = { type: "Tsumego", op: {
-    op: "ImportProblem", problem: { direction: 1, width: 2, height: 2, stones: [1, 0, 0, 0] }, discard: null, version: "7", skip: true,
-  } };
+  const importProblem: Command = { type: "Tsumego", op: { op: "EnterCaptured", problem: { direction: 1, width: 2, height: 2, stones: [1, 0, 0, 0] }, discard: null } };
   assert.equal((await dispatchLeavingTsumego(importProblem, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
   assert.equal(asked, 0);
   assert.deepEqual(sent, [ACTIONS[1][1], back, study, importProblem]);
@@ -282,7 +276,7 @@ test("a shrinking frame list keeps the surviving variation and clears even a cla
   const held = frozenFrameMoves(original, update)!;
   assert.deepEqual(held.candidates[0].pv, [a, b]);
   assert.equal(held.candidates[1], undefined);
-  const empty = frozenFrameMoves(held, { ...update, candidates: [], ko_threats: ["D1"] })!;
+  const empty = frozenFrameMoves(held, { ...update, candidates: [] })!;
   assert.equal(empty.candidates[0], undefined);
   assert.deepEqual(frozenFrameMoves(empty, update)?.candidates[0].pv, update.candidates[0].pv);
   // The same point with no current PV must not revive the frozen continuation.
@@ -305,29 +299,19 @@ test("an unframed proof exposes its own first point, but not during a retarget o
   assert.equal(proofFirst(session({ mode: "LocalStudy", target })), null);
 });
 
-test("the chosen reference turn overrides the recorded setup turn only while editing a problem", () => {
-  const editing = session();
-  const target: NonNullable<TsumegoSessionView["target"]> = {
-    version: "white-to-play", status: "Ready", picking: null, color: "Black",
-    from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, to_play: "White",
-    anchors: [{ x: 0, y: 0 }], stones: [{ x: 0, y: 0 }], liberties: [{ x: 0, y: 1 }],
-    black_threats: 0, white_threats: 0, proof: null,
-  };
-  assert.equal(analysisSide({ ...editing, target }, editing.problem_to_play), "White");
-  assert.equal(analysisSide({ ...ANALYZING, target }, "Black"), "Black");
-});
-
 const PRODUCT_KEYS = [
-  "tsumegoMainEngine", "tsumegoSubEngine", "tsumegoNoLocal", "tsumegoOutsideKo",
+  "tsumegoEdit", "tsumegoFinish", "tsumegoFinishTip", "tsumegoStart", "tsumegoStop", "tsumegoStartEngine",
+  "tsumegoRunning", "tsumegoStopped", "tsumegoLimit", "tsumegoStarting", "tsumegoNoEngine", "tsumegoFailed", "tsumegoRejected",
+  "tsumegoUnsuitable", "tsumegoRules", "tsumegoUnrestricted", "tsumegoStudyUnrestricted", "tsumegoNoMoves", "tsumegoBusy",
+  "tsumegoCandidates", "tsumegoNoLocal", "tsumegoTry", "tsumegoWallAdd", "tsumegoWallRemove", "tsumegoTrialCleared",
   "tsumegoProofSource",
-  "tsumegoAsk", "tsumegoSource", "tsumegoOffline", "tsumegoError", "tsumegoWaiting", "tsumegoTry",
-  "tsumegoBar", "tsumegoPin", "tsumegoHide", "tsumegoDock", "tsumegoDetach", "tsumegoPhaseEdit", "tsumegoPhaseAnalyze", "tsumegoStartAnalysisTip", "tsumegoAutoBlack", "tsumegoAutoWhite",
+  "tsumegoBar", "tsumegoPin", "tsumegoHide", "tsumegoDock", "tsumegoDetach", "tsumegoAutoBlack", "tsumegoAutoWhite",
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip", "tsumegoParameters",
   "tsumegoTargetLabel", "tsumegoTargetNone", "tsumegoTargetSummary", "tsumegoTargetBlack", "tsumegoTargetWhite",
   "tsumegoTargetLiberties", "tsumegoTargetBlackTurn", "tsumegoTargetWhiteTurn", "tsumegoTargetLive", "tsumegoTargetKill",
   "tsumegoTargetMultiple", "tsumegoTargetSelect", "tsumegoTargetReplace", "tsumegoTargetAdd", "tsumegoTargetCancel", "tsumegoTargetClear",
   "tsumegoTargetPickReplace", "tsumegoTargetPickAdd", "tsumegoTargetChanged", "tsumegoTargetOutside", "tsumegoTargetCaptured",
-  "tsumegoOriginalTrial", "tsumegoProofStart", "tsumegoProofStop", "tsumegoProofTry", "tsumegoProofRestart",
+  "tsumegoProofStart", "tsumegoProofStop", "tsumegoProofTry", "tsumegoProofRestart",
   "tsumegoProofDeepen", "tsumegoProofContinue", "tsumegoProofLimit", "tsumegoProofNextLimit",
   "tsumegoProofConditions", "tsumegoProofProgress", "tsumegoProofUnverified", "tsumegoProofRunning", "tsumegoProofAlive", "tsumegoProofDead",
   "tsumegoProofSeki", "tsumegoProofSnapback", "tsumegoProofThreatFirst", "tsumegoProofAdvanced",
@@ -350,7 +334,7 @@ const PRODUCT_KEYS = [
   "tsumegoDiscardOnCaptureInStudy", "tsumegoActionUnavailable",
 ];
 const JAVA_KEYS = [
-  "TsumeGoFrame.lblToPlay", "TsumeGoFrame.rdoKeepOn", "TsumeGoFrame.rdoBlackToPlay", "TsumeGoFrame.rdoWhiteToPlay",
+  "TsumeGoFrame.rdoBlackToPlay", "TsumeGoFrame.rdoWhiteToPlay",
   "TsumeGoFrame.lblAttacker", "TsumeGoFrame.rdoAutoDetect", "TsumeGoFrame.rdoBlackAttack", "TsumeGoFrame.rdoWhiteAttack",
   "TsumeGoFrame.lblKoThreat", "TsumeGoFrame.rdoKoBoth", "TsumeGoFrame.rdoKoAttacker", "TsumeGoFrame.rdoKoDefender",
   "TsumeGoFrame.rdoKoNone", "TsumeGoFrame.lblWallDistance", "TsumeGoFrame.btnCapture",
@@ -394,15 +378,9 @@ test("proof readouts show actual node counts, each offered budget, and threat qu
     assert.match(threats, /\b2\b/, language);
     assert.match(threats, /\b7\b/, language);
     assert.match(productIn(language, "tsumegoProofTry", "D17"), /\bD17\b/, language);
+    assert.match(productIn(language, "tsumegoTry", "C17"), /C17/, language);
     assert.match(productIn(language, "tsumegoProofTrial", "C14"), /C14/, language);
     assert.match(productIn(language, "tsumegoProofExchange", "B8", 3), /B8.*3/, language);
-  }
-});
-
-test("reference readouts keep the source name and trial coordinate in all six languages", () => {
-  for (const language of LANGUAGES) {
-    assert.match(productIn(language, "tsumegoSource", "KataGo Test"), /KataGo Test/, language);
-    assert.match(productIn(language, "tsumegoTry", "C17"), /C17/, language);
   }
 });
 

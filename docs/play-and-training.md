@@ -690,12 +690,36 @@ available again.
 
 - <a id="tsumego-frame"></a>**Tsumego frame** (死活题; **Analyze** > **Tsumego frame**, Shift+E,
   the top toolbar's **Tsumego** (死活) button, function search) starts a **Tsumego analysis**
-  (死活分析) session on the shown position: an empty board starts an empty problem, a local shape
-  becomes the original problem (原题面). The open record is set aside untouched, with its cursor,
-  komi and engine results. A position whose stones reach all four edges starts the session in
-  [**Local study**](#local-study) (局部研究) instead; a board too small for a frame starts no session and
-  says why in a message. While editing, the engine stays paused until you ask for suggestions.
-  This uses the running foreground KataGo. Press Space to stop the request and keep editing.
+  (死活分析) session on the shown position. A local shape becomes the original problem (原题面):
+  click the board to play moves in turn, and the running foreground engine analyses every position
+  you reach. An empty board opens **Edit problem** (改题) to place the stones first. The open record
+  is set aside untouched, with its cursor, komi and engine results. A position whose stones reach
+  all four edges starts the session in [**Local study**](#local-study) (局部研究) instead; a board
+  too small for a frame starts no session and says why in a message.
+  - Only the foreground engine analyses a problem; none is started, switched or downloaded for
+    you. Playing, stepping back or changing variation moves the analysis to the new position.
+    **Stop** (停止) / **Start** (开始) in the panel, Space and the bottom toolbar's **Analyze**
+    button are the same switch. Moves do not resume a stopped analysis; it starts again
+    when you start it, import another problem or finish **Edit problem**. The ordinary time and
+    visit limits stop only the position they are reached on. When there is no analysis the
+    panel says why: no engine running (with **Start engine** (启动引擎)), an engine starting or
+    failed, rules the engine has not confirmed, or a search it cannot restrict.
+  - Without a wall, both players' first seven moves of a search stay in the calculation range:
+    the box around the problem's stones and the moves played up to the shown position, one line
+    wider, without the empty areas that touch one colour only and reach outside the box. A move
+    elsewhere is still played and widens the range, and stepping back narrows it again. With a
+    wall, **Search inside frame only** (仅限框内搜索) keeps the whole search to the points inside
+    the wall and its ko threats; with that option off the whole walled board is searched.
+  - Keeping both players to a set of points takes KataGo 1.6 or later, or Leela Zero or SAI 0.17
+    or later; a custom cloud service must report KataGo 1.8 or later. With another engine, or one
+    that refuses the restriction, the panel says so and nothing is analysed. Such an engine still
+    works with a wall and **Search inside frame only** off.
+  - The panel lists up to three of the engine's legal moves inside the problem, in its order, each
+    with its share of the visits of all the moves the engine reported. Click one to play it. The
+    board, the candidate list, previews and the best-move command use the same moves; passes,
+    points outside the problem and ko threats are never among them. When the engine suggests no
+    legal move inside, the panel says so. A proven first move takes precedence for the best-move
+    command. Playing on the board is open to every legal point.
   - The **Tsumego analysis** tool window leaves the board and all workbench panes in place.
     On desktops that allow placement, it follows the main window on the right, then the left
     if the right side is full. With no room on either side it floats over the workspace.
@@ -707,23 +731,35 @@ available again.
     panel keeps the same search and trial moves. On return the panel shows the latest progress
     or result. If the search finishes while you hold down the stop button, release it and
     click again to try the move or continue searching.
-    The panel holds the mode switch **Tsumego frame** (死活围墙) / **Local
-    study**, then in the frame **Edit** (编题) / **Analyze** (分析), the attacker **Auto detect**
-    (自动检测) resolved (for example `Auto (Black attacks)`), the frame komi, **Options** (参数),
+    The panel holds the mode switch **Tsumego** (死活题) / **Local study**, then for a problem
+    **Problem to play** (题面先手), **Edit problem**, **Add wall** (加围墙) or **Remove wall**
+    (去掉围墙), the attacker **Auto detect** (自动检测) resolved for the wall in place (for example
+    `Auto (Black attacks)`) and its komi, the engine's state and suggestions, **Options** (参数),
     notes, **Back to game record** (返回原谱), **Keep on main board** (保留到主棋盘),
     **Save as SGF** (另存为 SGF) and **Export original problem** (仅导出原题面). **Options** opens
-    the controls for **To Play** (先手方), **Attacker** (进攻方), **Add Ko Threat** (添加劫材),
-    **Wall Distance** (墙面间距), **Search inside frame only** (仅限框内搜索) and, in **Edit**,
-    **Frame preview** (围墙预览). Editing tools remain visible even with **Options** closed:
-    **Problem to play** (题面先手, the original
-    problem's own side to play, which **To Play**'s **Keep on** (继承) takes and the exported or
-    kept problem keeps), **Clear problem** (清空题面), **Position** (位置) with five anchors,
-    one-line moves and the problem sources **Capture** (屏幕抓取), **Open tsumego picture** and
-    **Paste tsumego picture**. **Options** opens by default from a 900×600 main window.
-    Scroll inside the panel in short windows. Every control is reached
-    with Tab; Space or Enter presses it. A **Wall Distance** still being typed counts when
-    **Analyze** or another option is pressed; out of range, it is marked and nothing changes.
-  - In either phase, choose **Select target** (选择目标) and click a stone to mark its connected
+    the controls for **Attacker** (进攻方), **Add Ko Threat** (添加劫材), **Wall Distance**
+    (墙面间距), **Search inside frame only** and, without a wall, **Frame preview** (围墙预览). It
+    opens by default from a 900×600 main window. Scroll inside the panel in short windows. Every
+    control is reached with Tab; Space or Enter presses it. A **Wall Distance** still being typed
+    counts when **Add wall** or another option is pressed; out of range, it is marked and nothing
+    changes.
+  - **Problem to play** is the problem's only side to play: the wall, the verification, the engine
+    and the exported or kept problem all take it. Changing it starts the trial again.
+  - In **Edit problem**, left click places Black, right click places White, clicking a stone of the
+    same colour removes it and clicking the other colour replaces it. The panel offers **Clear
+    problem** (清空题面), **Position** (位置) with five anchors, one-line moves and the problem
+    sources **Capture** (屏幕抓取), **Open tsumego picture** and **Paste tsumego picture**. Nothing
+    is analysed meanwhile. **Done** (完成) or Enter returns to the trial: with the stones and the
+    side to play as they were, the trial moves and the shown position are kept; otherwise the
+    trial starts again and the panel says so. A problem without stones cannot be finished.
+  - **Add wall** builds the frame around the original problem and **Remove wall** takes it away. A
+    running analysis goes on with the new board, a stopped one stays stopped. Both clear the
+    trial variations, as does changing a frame option with the wall in place (the panel says so);
+    **Search inside frame only** alone keeps them. **Frame preview** draws the wall, outside
+    territory and ko threats the frame would add as translucent stones (ko threats marked with a
+    square). Notes in the panel, not dialogs, say when stones reach all four edges at this wall
+    distance, a side's ko threats have no room, or **Wall Distance** is out of range.
+  - Choose **Select target** (选择目标) and click a stone to mark its connected
     group. While picking, right click or **Cancel picking** (取消点选) cancels. **Replace target**
     (更换目标) leaves the turn and frame attacker alone. **Add target** (追加目标) accepts a separate
     group of the same colour: the defender needs to save at least one, the attacker must kill all.
@@ -758,20 +794,8 @@ available again.
   - Try a move or step back on the board and verify again. The solver can reuse work
     for that position and move history. Changing the problem, target, turn, rules or
     ko threat budgets discards unfinished work. Leaving the session also clears it.
-  - Try a proved first move when the side to play has one. From editing this starts a
-    variation on the original board without adding a wall. Return to editing for frame
-    settings. From a framed position
-    the move must also work on that board. Returning to the original record drops the trial.
-  - In **Edit**, left click places Black, right click places White, clicking a stone of the same
-    colour removes it and clicking the other colour replaces it. **Frame preview** draws the wall,
-    outside territory and ko threats the frame would add as translucent stones (ko threats
-    marked with a square) and follows every change. Notes in the panel, not dialogs, say when the
-    problem is empty, its stones reach all four edges at this wall distance, a side's ko threats
-    have no room, or **Wall Distance** is out of range.
-  - Enter or **Analyze** builds the frame and analyses it: moves alternate again and variations
-    can be tried. Changing a frame option rebuilds the frame and clears the trial variations (the
-    panel says so); **Search inside frame only** alone keeps them. **Edit** goes back to the
-    original problem.
+  - Try a proved first move when the side to play has one. With a wall in place the move must also
+    work on that board. Returning to the original record drops the trial.
   - **Auto detect** identifies the outer surrounding side (attacker) and inner surrounded
     side (defender) from the stones' open-side outer contour, bounding-box enclosure, and outward
     distribution relative to the problem's corner/edge/center anchor—rather than comparing stone
@@ -789,74 +813,26 @@ available again.
     half-integer within ±150, negated when White attacks, and is sent to the engine. The frame
     options are remembered, `allowBoxOnly` included (default `false`; older settings files without
     it load with `false`).
-  - Confirming a nonempty picture from a file, the clipboard or a screen capture can
-    start one reading in **Edit**. Check the destination before importing. By default
-    only a ready foreground KataGo running directly from a verified catalog executable
-    qualifies. With an unrecognized binary or a wrapper, use the manual controls.
-    The panel remembers your local preference. Correcting stones, moving
-    the problem or changing turns replaces a local reading after 300 ms without edits.
-    Stopping pauses these updates until you read again or import the next problem.
-  - Remote automatic reading is off by default. Enable it for the current connection
-    to send the board, turn, rules, komi, necessary moves, region and search parameters
-    starting with the next import. You can skip one problem without revoking permission.
-    Edits need a manual reread. Switching engines or reconnecting ends permission.
-    Automatic readings stop after 30 seconds including setup. These controls do not
-    change normal engine synchronization.
-  - In **Edit** or a trial without a wall, choose **AI Reading** (AI 读棋) to ask the
-    current foreground KataGo about this position. You can start without a target. Both
-    players search inside the displayed rectangle for seven moves. The engine uses the
-    original komi and real stones. The goal is 1,000 reported root visits, not a spending
-    limit. Confirm the destination and possible cost before each manual remote request. Stopping
-    cannot recall a position or guarantee that billing has stopped.
-  - Select a candidate to preview its own line. **Try** (试下) plays just its first move
-    in a temporary variation. To compare replies, select a first move and choose
-    **Read Replies** (看应手) for one
-    reading after that move (1,000 visits). Switch among the replies without sending the
-    position again. The preview includes the first move and up to six more moves.
-    Try the first move, then try a reply or play another legal move on the board.
-    Playing does not request another reading. Outside the original rectangle, step back
-    or switch to local study. Selecting a single chain at the problem root can reorder
-    the same results without a new search.
-    If the engine cannot reproduce the history, use local verification where available.
-  - In **Deep Analysis** (深入分析), choose the current position or the position after the selected
-    first move. Choose 5,000 (default), 20,000, 50,000 or 100,000 visits. New moves may
-    appear. The engine can pass the target before it stops. Manual searches have no
-    import deadline. Stop reading and local verification independently.
-  - Verification applies to the actual position, not the preview. After you try a first
-    move it considers all legal replies. Once you play a reply, the result covers only
-    that branch. Step back to compare another reply.
-  - Select a target and choose **Ask KataGo** (参考 KataGo) to use the running foreground
-    KataGo. The panel shows the source and up to three local suggestions. Choose a coordinate
-    to try that suggestion, even if the local proof recommends another move. A proven first
-    move takes precedence for the default best move. You can verify offline while the engine
-    is unavailable or has yet to return any moves.
-  - In a framed problem, the board, candidate list, previews and best-move command use only
-    legal moves inside the problem. The panel lists outside ko threats separately for each engine.
-    If the engine suggests no legal move inside, the panel says so. Without a proven move
-    the best-move command then plays nothing, even with unrestricted search. A recorded continuation
-    cannot override the engine preview. A frozen sub-board preview clears when its move is
-    no longer suggested. In local study, moves in added areas remain candidates.
   - **Back to game record** restores the set-aside record with its cursor, komi and engine results.
     If the rules were changed during the session, a record that declares its rules sends them to
     KataGo again. A record that declares none, or is analysed with **Use engine's rules**, keeps
     the rules chosen, as the engine does, and drops the results of both engines made under the
     earlier rules.
-    **Keep on main board** makes the session's record a new unsaved record: the framed position
-    with its trial variations in **Analyze**, the original problem alone in **Edit**; undo
+    **Keep on main board** makes the session's record a new unsaved record: the shown board, with
+    the wall when there is one, and its trial variations, or the original problem alone in **Edit
+    problem**; undo
     brings the record set aside back with the results of both engines, unless its komi or
     rules no longer match the ones they were made under. **Export original problem** saves only
-    the original problem (no frame, no variations) through the system save dialog.
-    If you start a trial from **Edit**, keeping or saving the working record includes
-    actual trial moves on the original board without a frame. Saving that record leaves
-    any unsaved setup edits pending. Previews and proof trees stay out of both files.
+    the original problem (no frame, no variations) through the system save dialog. Previews and
+    proof trees stay out of both files.
   - Leaving a session whose original problem is unsaved asks first: on **Back to game record**,
     and before opening a record (a dropped file included), a new board, switching the game type,
     or starting a game, an engine game or **AI Coach**. **Stay in tsumego analysis** (留在死活分析)
     is the default and drops the action; discarding leaves the session and continues the
     action. The answer applies to the problem asked about: if it changed meanwhile (the question
-    was answered in another window), nothing is dropped. A problem saved in **Edit** or with
-    **Export original problem** leaves without a question; saving the framed record in **Analyze**
-    does not save the original problem.
+    was answered in another window), nothing is dropped. A problem saved with **Export original
+    problem**, or as the session's record while there is no wall, leaves without a question; saving
+    a record with a wall does not save the original problem.
   - Sessions are refused during a game, an engine match, **AI Coach** or **Whole-game deep
     analysis**.
 - <a id="local-study"></a>**Local study** (局部研究; **Analyze** > **Local study**, function search,
@@ -892,10 +868,11 @@ available again.
   - **Start to play** (起点先手) **Black** (黑先) / **White** (白先) restarts the study from its start
     with that side to play; trial variations are cleared (the panel says so) and the record is
     unchanged.
-  - **Isolate as tsumego** (隔离为纯净死活题), or **Tsumego frame** in the mode switch, takes the
-    stones inside the marked areas into the frame's **Edit** as the original problem. With no area,
-    a position a frame fits is taken whole, and stones on all four edges say `Mark a local area
-    first, then switch to the tsumego frame.` in the panel. **Local study** in the mode switch returns
+  - **Isolate as tsumego** (隔离为纯净死活题), or **Tsumego** in the mode switch, takes the
+    stones inside the marked areas out as an original problem to play on; without stones it opens
+    **Edit problem**. With no area, a position a frame fits is taken whole, and stones on all four
+    edges say `Mark a local area first, then switch to Tsumego.` in the panel. **Local study** in
+    the mode switch returns
     to the study as it was (areas, move depth, locked komi, side to play, trial variations and
     engine results), asking first when the original problem was edited and is unsaved. A session
     started on an empty board or a captured problem studies that original problem instead.
@@ -904,7 +881,7 @@ available again.
   **Capture** (屏幕抓取), Shift+T): reads a problem shown by any other program. **Analyze** >
   **Capture tsumego** shows the instructions first: the grid is found on the screen or marked by
   three clicks (pictured), then the corner squares align it and **Import problem** (导入题面) or Enter
-  opens the import confirmation. **Start** (开始抓取) or Shift+T there, and Shift+T on the
+  imports it. **Start** (开始抓取) or Shift+T there, and Shift+T on the
   workbench, start the capture straight away. It is refused before the screen is taken, with the
   same reason as **Tsumego frame**, during a game, an engine match, **AI Coach**, **Whole-game deep
   analysis** or on a Gomoku record.
@@ -927,7 +904,7 @@ available again.
   - Enter or **Import problem** on any display, Escape or **Cancel** (取消), or closing
     any of the windows ends the capture on every display, brings the main window back with the
     focus and leaves the instructions closed. After confirmation the stones become the original problem of a
-    **Tsumego analysis** session in **Edit** exactly as for a picture file below, and a running
+    **Tsumego analysis** session, played on at once exactly as for a picture file below, and a running
     session keeps the record it set aside first.
   - The client takes the pictures itself: GDI on Windows, Core Graphics on macOS (needs System
     Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
@@ -942,7 +919,7 @@ available again.
   analysis** panel, function search) reads a problem from a PNG, JPEG, WebP or BMP file picked in
   the system's file dialog; **Paste tsumego picture** (粘贴图片识图; the same places) reads the
   picture on the clipboard, and with none there a note says to copy one first and nothing else
-  happens. In **Edit**, Ctrl+V (Cmd+V on macOS) does the same when the clipboard holds a picture,
+  happens. In **Edit problem**, Ctrl+V (Cmd+V on macOS) does the same when the clipboard holds a picture,
   pastes a game record as everywhere else when it holds text (or when the window may not read
   the clipboard itself), and with neither shows the same note and stays in the session. A picture
   on the clipboard that does not arrive, or for **Paste tsumego picture** a clipboard the window
@@ -962,12 +939,11 @@ available again.
     a step (from a found grid, to marking by hand). The stones read show as yellow (black) and
     magenta (white) dots and follow every change, with **Sensitivity** in the layer's bar; the
     value set there is kept for the next picture. **Start over** (重新标定) marks again, Escape or
-    **Cancel** (取消) closes, and Enter or **Import problem** (导入题面) opens the import question.
-    Check the destination, confirm, skip remote reading for this problem, or cancel to keep
-    the current problem. Skipping leaves the connection permission in place.
-  - The stones become the original problem of a **Tsumego analysis** session in **Edit**, in the
+    **Cancel** (取消) closes, and Enter or **Import problem** (导入题面) imports the problem.
+  - The stones become the original problem of a **Tsumego analysis** session, in the
     board corner they came from (on a square board as wide as the longer side when the board is
-    smaller), ready to correct, place with **Position** and analyse. Outside a session this starts
+    smaller), Black to play. The session goes straight to playing and analysing; choose **Edit
+    problem** to correct a stone or the side to play. Outside a session this starts
     one on the shown record, refused like **Tsumego frame** during a game, an engine match, **AI
     Coach**, **Whole-game deep analysis** or on a Gomoku record. Inside a session the picture
     replaces the original problem, asking first when it is unsaved; the record set aside when the

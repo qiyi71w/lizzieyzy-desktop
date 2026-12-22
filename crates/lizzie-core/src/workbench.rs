@@ -464,7 +464,6 @@ pub struct Workbench {
     /// Reversible 死活分析 session (isolated from the pre-session record and caches).
     tsumego_session: Option<tsumego::TsumegoSession>,
     proof: tsumego::Verification,
-    reading: tsumego::Reading,
 }
 
 impl Workbench {
@@ -670,7 +669,6 @@ impl Workbench {
             update: update::UpdateFlow::default(),
             tsumego_session: None,
             proof: Default::default(),
-            reading: Default::default(),
         }
     }
 
@@ -1535,7 +1533,6 @@ impl Workbench {
     /// sound) are handed over here.
     pub fn view(&mut self, full: bool) -> WorkbenchView {
         self.reconcile_proof();
-        self.reconcile_reading();
         self.refresh_commentary_view();
         self.chosen_rule_set.refresh(&self.config.engine);
         self.refresh_strength_tail();
@@ -1748,7 +1745,6 @@ impl Workbench {
             contribution_notices: Vec::new(),
             human_sl_continuation: None,
             tsumego: self.tsumego_view(),
-            import_reading: self.import_reading_view(),
             byoyomi_voices: Vec::new(),
         }
     }

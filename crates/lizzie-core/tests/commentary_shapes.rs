@@ -228,7 +228,6 @@ fn replayed(game: &str, candidate: &str) -> Position {
     let rec = sgf::read(game).unwrap();
     let candidate = point(candidate);
     let analysis = NodeAnalysisView {
-        ko_threats: Vec::new(),
         node: ROOT,
         engine: "test".into(),
         to_play: Stone::Black,

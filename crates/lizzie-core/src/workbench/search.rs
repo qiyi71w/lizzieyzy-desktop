@@ -52,6 +52,8 @@ struct Region {
     /// Session-scoped move-depth override (e.g. 死活分析 box-only search or 局部研究 depth) that
     /// does not modify the user's global `config.region` defaults.
     override_until: Option<u32>,
+    /// The session's analysis means nothing without it ([`SearchRegion::required`]).
+    required: bool,
 }
 
 /// What tracked points are bound to (`TrackingAnalysisController.Context`).
@@ -249,6 +251,7 @@ impl Workbench {
                 .first_until
                 .or(r.override_until)
                 .unwrap_or_else(|| self.config.region.until_move(r.allow)),
+            required: r.required,
         });
 
         let context = self.tracking_context();
@@ -312,6 +315,7 @@ impl Workbench {
             interrupted: false,
             first_until,
             override_until: None,
+            required: false,
         };
         let points_of = |wb: &Self, allow: bool| -> Vec<Point> {
             wb.search
@@ -439,8 +443,28 @@ impl Workbench {
             interrupted: false,
             first_until: None,
             override_until: until_move,
+            required: true,
         });
         self.store.invalidate_all();
+    }
+
+    /// What 试下 keeps to at the shown position, both sides for the given number of moves. It
+    /// belongs to the position, so each keeps its results while another is shown.
+    pub(super) fn set_trial_region(&mut self, region: Option<(Vec<Point>, u32)>) {
+        let anchor = self.position_key();
+        self.search.region = region.map(|(points, until)| Region {
+            allow: true,
+            points,
+            anchor,
+            interrupted: false,
+            first_until: None,
+            override_until: Some(until),
+            required: true,
+        });
+    }
+
+    pub(super) fn region_required(&self) -> bool {
+        self.search.region.as_ref().is_some_and(|r| r.required)
     }
 
     /// Clears the active session's search region (used inside 死活分析 without affecting the
@@ -481,7 +505,7 @@ impl Workbench {
             && !self.double_engine()
             && !self.engines.raw_net_active()
             && !self.setup_mode()
-            && !self.tsumego_editing()
+            && !self.tsumego_solving()
     }
 
     /// The user's pause, a time or visit limit's stop, or 分析 黑／白 for the side to move keeps
@@ -644,14 +668,11 @@ impl Workbench {
     // -------------------------------------------------------------------- projection
 
     pub(super) fn region_view(&self) -> RegionView {
+        // 计算范围 is not a region the user chose.
+        let region = self.search.region.as_ref().filter(|_| !self.tsumego_solving() || self.has_applied_frame());
         RegionView {
-            allow: self.search.region.as_ref().is_none_or(|r| r.allow),
-            points: self
-                .search
-                .region
-                .as_ref()
-                .map(|r| r.points.clone())
-                .unwrap_or_default(),
+            allow: region.is_none_or(|r| r.allow),
+            points: region.map(|r| r.points.clone()).unwrap_or_default(),
             keep_forcing: self.search.keep_forcing,
         }
     }

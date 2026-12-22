@@ -3,19 +3,8 @@
 Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
-[**AI Reading**](play-and-training.md#tsumego-frame) (AI 读棋) expands the original stones’
-bounding box by two lines and clips it to the board and problem range. Captured points
-remain in the search area. The list takes up to three distinct visited legal moves in
-engine order, excluding symmetry copies. At the problem root, a selected chain lets the
-workbench compare all received candidates by mean ownership of the resulting chain,
-including connections, from the player to move’s perspective. A settled capture scores
-highest. Ties keep engine order. Ambiguous recaptures, multiple targets or unreliable
-ownership keep the entire list in engine order. A different engine first choice stays
-visible. Ownership is not a survival probability. Previews end at a pass, an illegal or
-out-of-range move, the end of the line or seven moves, whichever comes first.
-The seven moves include any first move fixed for a reply search. Replies and trial
-continuations use engine order. Each search uses the same original rectangle for both
-players. A deeper search targets total visits at the chosen position, not additional visits.
+For a [tsumego](play-and-training.md#tsumego-frame) the engine's search is kept to the problem's
+calculation range, and only its legal moves inside the problem become candidates.
 
 For a selected tsumego target, [local verification](play-and-training.md#tsumego-frame)
 checks replies independently of engine visits, ownership and win rate. A local verdict
@@ -419,7 +408,8 @@ record's saved analysis is unchanged.
   calculation region** (设置强制计算区域) / **Set a region to exclude from analysis** (设置强制不计算区域) lights its button and
   the next drag on the board selects the intersections inside the rectangle (Alt+drag always selects
   a calculation region; Alt+click clears an existing region, like **Clear region** (清除强制区域)). The
-  foreground KataGo request then carries `allow`/`avoid` for both colours; the depth comes from each
+  foreground KataGo request then carries `allow`/`avoid` for both colours (`avoidMoves` with
+  `untilDepth` to a custom cloud service); the depth comes from each
   button's popup (**Limit variation all moves** (限制整个搜索过程) 999, **Limit variation first move**
   (仅限制第一手) 1, or **Limit variation moves** (自定义限制手数), saved as `select-*-moves`). The board shades
   the region. A toolbar or Alt selection stays for later positions until cleared; a right-click

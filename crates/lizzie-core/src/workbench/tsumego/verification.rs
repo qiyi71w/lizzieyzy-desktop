@@ -118,7 +118,7 @@ impl Workbench {
             if !self
                 .tsumego_session
                 .as_ref()
-                .is_some_and(|s| s.mode == TsumegoMode::Frame && request.version == self.target_version(s))
+                .is_some_and(|s| s.trying() && request.version == self.target_version(s))
             {
                 self.proof.current = None;
             }
@@ -396,15 +396,6 @@ impl Workbench {
     ) -> Result<CommandResult, ApiError> {
         if view.picking.is_some() || !self.trial_matches(view, point) {
             return Ok(CommandResult::Unchanged);
-        }
-        if self.tsumego_editing() {
-            // Start an ordinary variation on the pure board. Do not construct a wall,
-            // change analysis settings or promote this move into the setup.
-            let s = self.tsumego_session.as_mut().unwrap();
-            let komi = s.origin.komi;
-            let record = s.problem.record_for_turn(komi, view.to_play);
-            s.phase = TsumegoPhase::Analyzing;
-            self.install_session_document(record, komi, false);
         }
         // Ordinary alternating play may follow a main variation by point alone.
         let result = self.edit(EditCommand::Play {

@@ -33,9 +33,6 @@ impl Workbench {
     /// Commit account-owned fields. Only catalog refresh supplies its original saved args;
     /// compare-before-write keeps a later provider activation's launch parameters intact.
     pub fn cloud_account_settings(&mut self, settings: &CloudSettings, catalog_args_if_unchanged: Option<&str>) -> Result<(), ApiError> {
-        if self.config.cloud.identifier != settings.identifier {
-            self.invalidate_cloud_import();
-        }
         self.commit_config(|c| {
             c.cloud.identifier = settings.identifier.clone();
             c.cloud.remember_token = settings.remember_token;

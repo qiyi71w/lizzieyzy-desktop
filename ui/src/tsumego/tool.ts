@@ -1,7 +1,6 @@
-import { guardProofPress, guardReadingPress, readingToolKey } from "./wire";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { ToolInput, ToolSnapshot } from "./wire";
+import { guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
 import "../design/icons.css";
 import "../design/capsule.css";
@@ -19,7 +18,6 @@ const attributes: Record<string, true> = {
   readonly: true, tabindex: true, inputmode: true, min: true, max: true, step: true,
   autocomplete: true, spellcheck: true,
   "data-key": true, "data-name": true, "data-icon": true, "data-function": true,
-  "data-action": true,
 };
 const svgAttributes: Record<string, true> = {
   class: true, "data-icon": true, "aria-hidden": true, viewBox: true, focusable: true, d: true,
@@ -158,11 +156,8 @@ function receive(next: ToolSnapshot): void {
     } else if (focusedKey && (active !== document.activeElement || !(active as HTMLElement).getClientRects().length)) {
       // Reordering or removing rows must not strand the keyboard on the document body.
       const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`);
-      const reply = focusedKey.startsWith("tsumego.reading.reply.");
-      const candidate = focusedKey.startsWith("tsumego.reading.select.");
-      const replies = reply ? panel.querySelector<HTMLElement>('[data-key="tsumego.reading.replies"]') : null;
-      const fallback = replies?.getClientRects().length ? replies : reply || candidate
-        ? panel.querySelector<HTMLElement>('[data-key="tsumego.reading.action"]') : null;
+      // A suggested move goes with its position.
+      const fallback = focusedKey.startsWith("tsumego.play.") ? panel.querySelector<HTMLElement>('[data-key="tsumego.analysis"]') : null;
       const focus = control?.getClientRects().length ? control : fallback?.getClientRects().length ? fallback : null;
       focus?.focus({ preventScroll: true });
       if (focus instanceof HTMLInputElement && selection && selection[0] !== null && selection[1] !== null) {
@@ -235,12 +230,7 @@ function clickAt(target: EventTarget | null): HTMLElement | null {
 
 function click(control: HTMLElement): void {
   const active = fieldAt(document.activeElement) ?? fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null);
-  const key = control.dataset.key!;
-  if (readingToolKey(key)) {
-    if (control.dataset.action) send({ key, event: "click", value: control.dataset.action });
-  } else {
-    send({ key, event: "click", field: active?.dataset.key, value: active?.value });
-  }
+  send({ key: control.dataset.key!, event: "click", field: active?.dataset.key, value: active?.value });
 }
 
 function step(field: HTMLInputElement, up: boolean): void {
@@ -266,8 +256,7 @@ panel.addEventListener("change", (event) => {
   const field = fieldAt(event.target);
   if (field) commit(field);
 });
-guardProofPress(panel, () => connected && !snapshot?.disabled ? snapshot?.version : undefined);
-guardReadingPress(panel, () => connected && !snapshot?.disabled);
+guardPress(panel, () => connected && !snapshot?.disabled ? snapshot?.version : undefined);
 panel.addEventListener("mousedown", (event) => {
   if (clickAt(event.target) || snapshot?.disabled || !connected) event.preventDefault();
 });

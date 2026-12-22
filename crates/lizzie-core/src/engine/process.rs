@@ -12,7 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::gtp::LaunchSpec;
-use super::runtime::{EngineInput, EngineIo, InstanceId, Launcher, QueuedGtp, ReadingPermit};
+use super::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use super::ssh::SshConnector;
 use super::cloud::CloudConnector;
 
@@ -79,7 +79,7 @@ impl ProcessWaiter {
     }
 }
 enum Write_ {
-    Line(QueuedGtp),
+    Line(String),
     Quit,
 }
 
@@ -88,7 +88,6 @@ struct ProcessIo {
     child: Arc<Mutex<Child>>,
     endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
     ended: bool,
-    verified_import_local: bool,
 }
 
 fn read_lines(stream: impl Read, mut each: impl FnMut(String)) {
@@ -108,87 +107,6 @@ fn read_lines(stream: impl Read, mut each: impl FnMut(String)) {
     }
 }
 
-#[cfg(unix)]
-fn write_reading(stdin: &mut std::process::ChildStdin, mut line: String, permit: ReadingPermit) -> std::io::Result<()> {
-    use std::os::fd::AsRawFd;
-    let fd = stdin.as_raw_fd();
-    // The writer thread owns the pipe. Do not hold the permit across a blocking write, or
-    // let a full pipe keep a revoked line pending in the kernel waiting for space.
-    let status = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-    if status == -1 || unsafe { libc::fcntl(fd, libc::F_SETFL, status | libc::O_NONBLOCK) } == -1 {
-        return Err(std::io::Error::last_os_error());
-    }
-    line.push('\n');
-    let bytes = line.as_bytes();
-    let written = loop {
-        match permit.handoff(|| stdin.write(bytes)) {
-            None => break Ok(None),
-            Some(Ok(0)) => break Err(std::io::ErrorKind::WriteZero.into()),
-            Some(Ok(n)) => break Ok(Some(n)),
-            Some(Err(error)) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
-            Some(Err(error)) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Some(Err(error)) => break Err(error),
-        }
-    };
-    if unsafe { libc::fcntl(fd, libc::F_SETFL, status) } == -1 { return Err(std::io::Error::last_os_error()); }
-    if let Some(n) = written? { stdin.write_all(&bytes[n..])?; }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn write_reading(stdin: &mut std::process::ChildStdin, mut line: String, permit: ReadingPermit) -> std::io::Result<()> {
-    line.push('\n');
-    if let Some(result) = permit.handoff(|| stdin.write_all(line.as_bytes())) { result?; }
-    Ok(())
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
-fn trusted_executable(path: &std::path::Path) -> bool {
-    use crate::resources::Catalog;
-    use std::sync::LazyLock;
-    static CATALOG: LazyLock<Catalog> = LazyLock::new(|| Catalog::embedded().expect("embedded resource catalog"));
-    let Ok(metadata) = path.metadata() else { return false; };
-    let candidates = || CATALOG.assets.values().filter(|asset| asset.executable_size_bytes == metadata.len());
-    metadata.is_file() && candidates().next().is_some()
-        && super::tuning::sha256(path).is_ok_and(|sha| candidates().any(|asset| asset.executable_sha256 == sha))
-}
-
-#[cfg(target_os = "linux")]
-fn verified_linux_image(program: Option<&std::fs::Metadata>, pid: u32) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    // The kernel pins the actual executable while it is running. Matching the explicitly
-    // configured file as well rules out a script/interpreter or a PATH-based wrapper.
-    let image = std::path::PathBuf::from(format!("/proc/{pid}/exe"));
-    program.is_some_and(|program| image.metadata().is_ok_and(|live| {
-        program.ino() == live.ino() && program.dev() == live.dev() && trusted_executable(&image)
-    }))
-}
-
-#[cfg(windows)]
-fn pinned_windows_executable(path: &std::path::Path) -> Option<(std::path::PathBuf, std::fs::File)> {
-    use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
-    // Use an exact executable path and deny file substitution or writes until CreateProcess
-    // has opened the authenticated image. Never attest PATH or shell/batch launches.
-    if !path.is_absolute() || !path.extension().and_then(std::ffi::OsStr::to_str).is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) { return None; }
-    let path = path.canonicalize().ok()?;
-    let handle = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path).ok()?;
-    trusted_executable(&path).then_some((path, handle))
-}
-
-#[cfg(target_os = "macos")]
-fn verified_mac_image(expected: Option<std::fs::Metadata>, pid: u32) -> bool {
-    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
-    let Some(expected) = expected else { return false };
-    let mut path = [0u8; 4096];
-    // SAFETY: proc_pidpath receives a writable buffer and its actual size.
-    let n = unsafe { libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
-    if n <= 0 || n as usize >= path.len() { return false; }
-    let image = std::path::Path::new(std::ffi::OsStr::from_bytes(&path[..n as usize]));
-    image.metadata().is_ok_and(|live| live.dev() == expected.dev() && live.ino() == expected.ino())
-        && trusted_executable(image)
-}
-
 impl Launcher for ProcessLauncher {
     fn launch(&self, instance: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
         if let Some(launch) = &spec.cloud {
@@ -203,16 +121,7 @@ impl Launcher for ProcessLauncher {
                 None => Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "remote engines are not available")),
             };
         }
-        let program = std::path::Path::new(&spec.program);
-        #[cfg(target_os = "macos")]
-        let expected_mac = program.is_absolute().then(|| program.metadata().ok()).flatten();
-        #[cfg(target_os = "linux")]
-        let expected = program.is_absolute().then(|| program.metadata().ok()).flatten();
-        #[cfg(windows)]
-        let pinned = pinned_windows_executable(program);
-        #[cfg(windows)]
-        let program = pinned.as_ref().map_or(program, |(path, _)| path.as_path());
-        let mut cmd = Command::new(program);
+        let mut cmd = Command::new(&spec.program);
         cmd.args(&spec.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -235,14 +144,6 @@ impl Launcher for ProcessLauncher {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
         let mut child = cmd.spawn()?;
-        #[cfg(target_os = "linux")]
-        let verified_import_local = verified_linux_image(expected.as_ref(), child.id());
-        #[cfg(windows)]
-        let verified_import_local = pinned.is_some();
-        #[cfg(target_os = "macos")]
-        let verified_import_local = verified_mac_image(expected_mac, child.id());
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-        let verified_import_local = false;
         let mut stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
@@ -253,11 +154,7 @@ impl Launcher for ProcessLauncher {
             .spawn(move || {
                 for msg in rx {
                     let line = match msg {
-                        Write_::Line(QueuedGtp { line, permit: Some(permit) }) => {
-                            if write_reading(&mut stdin, line, permit).is_err() { return; }
-                            continue;
-                        }
-                        Write_::Line(QueuedGtp { line, permit: None }) => line,
+                        Write_::Line(l) => l,
                         Write_::Quit => "quit".to_string(),
                     };
                     let quit = line == "quit";
@@ -299,7 +196,6 @@ impl Launcher for ProcessLauncher {
             child,
             endings: self.endings.clone(),
             ended: false,
-            verified_import_local,
         }))
     }
 }
@@ -338,25 +234,13 @@ impl ProcessIo {
 
 impl EngineIo for ProcessIo {
     fn send(&mut self, line: &str) -> std::io::Result<()> {
-        self.enqueue(line, None)
+        self.tx
+            .send(Write_::Line(line.to_string()))
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "engine input closed"))
     }
-
-    fn send_reading(&mut self, line: &str, permit: &ReadingPermit) -> std::io::Result<()> {
-        self.enqueue(line, Some(permit))
-    }
-
-    fn verified_import_local(&self) -> bool { self.verified_import_local }
 
     fn terminate(mut self: Box<Self>) {
         self.end();
-    }
-}
-
-impl ProcessIo {
-    fn enqueue(&self, line: &str, permit: Option<&ReadingPermit>) -> std::io::Result<()> {
-        self.tx
-            .send(Write_::Line(QueuedGtp::new(line, permit)))
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "engine input closed"))
     }
 }
 

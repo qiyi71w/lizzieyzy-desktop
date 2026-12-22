@@ -4091,7 +4091,7 @@ fn humansl_java_levels_and_paces_import_as_java_reads_them() {
 #[test]
 fn tsumego_choices_capture_thresholds_and_button_import_like_java_reads_them() {
     use lizzie_core::settings::{CaptureSettings, TsumegoFrameSettings};
-    use lizzie_core::tsumego::{TsumegoAttacker, TsumegoKoThreat, TsumegoToPlay};
+    use lizzie_core::tsumego::{TsumegoAttacker, TsumegoKoThreat};
     let tmp = tempfile::tempdir().unwrap();
     let java = tmp.path().join("java");
     std::fs::create_dir_all(&java).unwrap();
@@ -4115,7 +4115,6 @@ fn tsumego_choices_capture_thresholds_and_button_import_like_java_reads_them() {
     assert_eq!(
         t.frame,
         TsumegoFrameSettings {
-            to_play: TsumegoToPlay::White,
             attacker: TsumegoAttacker::Auto,
             ko_threat: TsumegoKoThreat::None,
             wall_distance: 5,

@@ -3,15 +3,6 @@
 import type { NodeAnalysisView, Point, Stone, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView } from "../contract/generated.ts";
 import { frameFailureMessage, type ProductMessage } from "./validation.ts";
 
-/** Editing keeps the recorded turn intact; analysis and proof use the chosen turn. */
-export function analysisSide(session: TsumegoSessionView | null, recorded: Stone): Stone {
-  return session?.mode === "Frame" && session.phase === "Editing" ? session.target?.to_play ?? recorded : recorded;
-}
-
-export function unframedTrial(session: TsumegoSessionView | null | undefined): boolean {
-  return session?.mode === "Frame" && session.phase === "Analyzing" && session.applied === null;
-}
-
 /** A proved first point from the current Frame projection, independent of the engine. */
 export function proofFirst(session: TsumegoSessionView | null): Point | null {
   const target = session?.mode === "Frame" ? session.target : null;
@@ -34,16 +25,17 @@ export function frozenFrameMoves(frozen: NodeAnalysisView | null, current: NodeA
   return { ...current, candidates };
 }
 
-/** The 死活围墙 drawn translucently over 原题面 in 编题态: the stones the frame would add (wall,
+/** The 死活围墙 drawn translucently over a problem without one: the stones it would add (wall,
  *  territory and ko threats), row-major like the position, and which of them are ko threats. */
 export interface FrameGhost {
   stones: (Stone | null)[];
   koThreats: Point[];
 }
 
-/** The frame preview to draw: only in 编题态, with 围墙预览 on and a frame that can be built. */
+/** The frame preview to draw: only in 试下 without a wall, with 围墙预览 on and a frame that can be
+ *  built. */
 export function frameGhost(session: TsumegoSessionView | null, shown: boolean): FrameGhost | null {
-  const preview = session?.phase === "Editing" ? session.preview : null;
+  const preview = session?.phase === "Analyzing" ? session.preview : null;
   if (!shown || preview?.status !== "Ready") return null;
   return { stones: preview.ghost_stones, koThreats: preview.ko_threat_points };
 }
@@ -51,63 +43,48 @@ export function frameGhost(session: TsumegoSessionView | null, shown: boolean): 
 const noRoom = (sides: Stone[]): ProductMessage[] =>
   sides.map((side) => ({ key: side === "Black" ? "tsumegoNoRoomBlack" : "tsumegoNoRoomWhite", args: [] }));
 
-/** The bar's non-blocking notes for the session as it stands: why no frame can be built from
- *  原题面 (an empty problem, all four edges reached, a wall distance out of range), or a ko threat
- *  side the frame found no room for; in 局部研究 with no region yet, how to mark one. Empty when
- *  the frame builds as asked or the study has its regions. */
-export function sessionNotes(session: TsumegoSessionView): ProductMessage[] {
+/** The bar's non-blocking notes for the session as it stands: in 改题 how to place the first stone,
+ *  which 完成 needs; in 试下 that the engine offers no move, a ko threat side the wall found no room
+ *  for, or, with 围墙预览 on (`previewing`), why there is no wall to draw; in 局部研究 with no region
+ *  yet, how to mark one. */
+export function sessionNotes(session: TsumegoSessionView, previewing: boolean): ProductMessage[] {
   if (session.study) return session.study.regions.length ? [] : [{ key: "tsumegoStudyHint", args: [] }];
-  if (session.phase === "Analyzing") return noRoom(session.applied?.no_room ?? []);
-  const preview = session.preview;
+  if (session.phase === "Editing") return session.problem_stone_count ? [] : [{ key: "tsumegoEmptyProblem", args: [] }];
+  const notes: ProductMessage[] = session.nothing_to_offer ? [{ key: "tsumegoNoLocal", args: [] }] : [];
+  if (session.applied) return notes.concat(noRoom(session.applied.no_room));
+  const preview = previewing ? session.preview : null;
   switch (preview?.status) {
     case "Ready":
-      return noRoom(preview.no_room);
-    case "EmptyBoard":
-      return [frameFailureMessage({ type: "EmptyBoard" })];
+      return notes.concat(noRoom(preview.no_room));
     case "AllEdgesTouched":
-      return [frameFailureMessage({ type: "AllEdgesTouched" })];
+      return notes.concat(frameFailureMessage({ type: "AllEdgesTouched" }));
     case "InvalidWallDistance":
-      return [frameFailureMessage({ type: "InvalidWallDistance", min: preview.min, max: preview.max })];
+      return notes.concat(frameFailureMessage({ type: "InvalidWallDistance", min: preview.min, max: preview.max }));
     default:
-      return [];
+      return notes;
   }
 }
 
-/** The keys of a frame refused for 原题面 ([`frameFailureMessage`]). */
-const FRAME_FAILURES: Record<string, true> = { tsumegoEmptyProblem: true, tsumegoAllEdgesTouched: true, tsumegoBoardTooSmall: true, tsumegoWallDistanceRange: true };
-
 /** Whether a note the bar keeps from a refused action no longer holds for `session`: 请先框选 once
- *  the study has an area, a frame refused for 原题面 once 编题态's preview no longer gives that
- *  reason (a frame refused while analysing stays until the next action). */
+ *  the study has an area. */
 export function noteOutlived(note: ProductMessage, session: TsumegoSessionView): boolean {
-  if (note.key === "tsumegoStudyNeedsRegion") return (session.study?.regions.length ?? 0) > 0;
-  if (!FRAME_FAILURES[note.key] || session.study || session.phase !== "Editing") return false;
-  return !sessionNotes(session).some((n) => n.key === note.key);
+  return note.key === "tsumegoStudyNeedsRegion" && (session.study?.regions.length ?? 0) > 0;
 }
 
-/** The attacker 自动检测 resolved to, for the 自动（黑攻） badge; null with a chosen attacker or
- *  while no frame is resolved. */
+/** The attacker 自动检测 resolved to for the wall in place, for the 自动（黑攻） badge; null with a
+ *  chosen attacker or without a wall. */
 export function autoAttacker(session: TsumegoSessionView): Stone | null {
-  if (session.frame.attacker !== "Auto") return null;
-  if (session.phase === "Analyzing") return session.applied?.attacker ?? null;
-  const preview = session.preview;
-  return preview?.status === "Ready" || preview?.status === "AllEdgesTouched" ? preview.attacker : null;
-}
-
-/** The 围墙贴目 of the frame in use (分析态) or about to be built (编题态); null without a frame. */
-export function frameKomi(session: TsumegoSessionView): number | null {
-  if (session.phase === "Analyzing") return session.applied?.komi ?? null;
-  return session.preview?.status === "Ready" ? session.preview.komi : null;
+  return session.frame.attacker === "Auto" ? session.applied?.attacker ?? null : null;
 }
 
 /** What 死活题 (Shift+E, the menu, the toolbar button) says instead of entering 死活分析; null when
- *  the outcome entered a session (编题态, or 局部研究 on a position the frame cannot take whole). */
+ *  the outcome entered a session. */
 export function enterRefusal(outcome: TsumegoEnterOutcome): ProductMessage | null {
   switch (outcome.kind) {
     case "BoardTooSmall":
       return frameFailureMessage({ type: "InvalidWallDistance", min: outcome.min, max: outcome.max });
     case "EditingEmpty":
-    case "EditingLocal":
+    case "Trial":
     case "LocalStudy":
       return null;
   }

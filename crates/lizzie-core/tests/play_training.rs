@@ -517,9 +517,9 @@ fn tsumego_waits_for_the_game_and_its_komi_reaches_the_restored_engine() {
 
     assert_eq!(
         b.run(enter),
-        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::Trial }
     );
-    let applied = b.run(Command::Tsumego { op: TsumegoCommand::StartAnalysis });
+    let applied = b.run(Command::Tsumego { op: TsumegoCommand::SetWall { on: true } });
     let CommandResult::TsumegoFrameApplied { komi, .. } = applied else { panic!("{applied:?}") };
     assert_eq!(b.wb.document().record.info.komi, komi);
     assert!(komi != 7.5, "the frame sets its own komi: {komi}");

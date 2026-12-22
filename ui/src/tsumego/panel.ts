@@ -1,27 +1,43 @@
 // Session commands and controls share a single projection; moving the panel never rebuilds them.
-import { run, saveRecordAs, saveStamp, shownRecord, state } from "../app";
+import { run, saveRecordAs, saveStamp, state } from "../app";
 import type { ProofBranch, ProofStep } from "../contract/generated";
-import type { CommandResult, Point, Stone, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoProofStatus, TsumegoSessionView, TsumegoTargetView } from "../contract/generated";
+import type { BoardSize, CommandResult, Point, Stone, TsumegoAnalysis, TsumegoAnchor, TsumegoCommand, TsumegoFrameSettings, TsumegoMode, TsumegoProofStatus, TsumegoSessionView, TsumegoTargetView } from "../contract/generated";
 import { setStudyTool, studyToolLit } from "../analysis/region";
-import { confirm, options as optionDialog } from "../dialogs";
+import { confirm } from "../dialogs";
 import { icon, type IconName } from "../design/icons";
 import { stepper } from "../design/stepper";
-import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
+import { openEngineSettings } from "../setup/dialog";
 import { coordinateLabels } from "../workbench/paint";
 import { confirmDiscardProblem } from "./confirm";
 import { openCaptureFrame } from "./dialogs";
 import { openProblemPicture, pasteProblemPicture } from "./pictures";
-import { autoAttacker, balanceRefusal, frameKomi, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge, unframedTrial } from "./model";
-import { readingActionKey } from "./reading";
-import { readingBlock } from "./readingPanel";
+import { autoAttacker, balanceRefusal, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, noteOutlived, readStudyDepth, readStudyKomi, sessionNotes, STUDY_DEPTHS, studyKomiBadge } from "./model";
 import { frameFailureMessage, validateWallDistance, type ProductMessage } from "./validation";
 import "./text";
-import { currentToolConfirmation, floatingPanel } from "./floating";
+import { floatingPanel } from "./floating";
 import "./panel.css";
 
 /** Notes that guide rather than warn. */
-const GUIDES: Record<string, true> = { tsumegoNoLocal: true, tsumegoOutsideKo: true, tsumegoEmptyProblem: true, tsumegoVariationsReset: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true };
+const GUIDES: Record<string, true> = { tsumegoNoLocal: true, tsumegoEmptyProblem: true, tsumegoTrialCleared: true, tsumegoVariationsReset: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true };
+
+const ANALYSIS: Record<TsumegoAnalysis, string> = {
+  Running: "tsumegoRunning",
+  Stopped: "tsumegoStopped",
+  Limit: "tsumegoLimit",
+  Starting: "tsumegoStarting",
+  NoEngine: "tsumegoNoEngine",
+  Failed: "tsumegoFailed",
+  Rejected: "tsumegoRejected",
+  Unsuitable: "tsumegoUnsuitable",
+  Rules: "tsumegoRules",
+  Unrestricted: "tsumegoUnrestricted",
+  NoMoves: "tsumegoNoMoves",
+  Busy: "tsumegoBusy",
+};
+
+/** The states 开始／停止 changes; the others need another engine, other rules or another position. */
+const SWITCHABLE: Partial<Record<TsumegoAnalysis, true>> = { Running: true, Stopped: true, Limit: true, Starting: true, NoEngine: true, Failed: true };
 
 const PROOF_STATUS: Record<TsumegoProofStatus, string> = {
   Running: "tsumegoProofRunning",
@@ -44,8 +60,8 @@ const PROOF_DEPTH: Record<number, number> = { 10_000: 16, 100_000: 24, 1_000_000
 type ProofLimit = typeof PROOF_LIMITS[number];
 
 const ui = {
-  /** 围墙预览: the frame drawn over 原题面 in 编题态. */
-  preview: true,
+  /** 围墙预览: the wall drawn over a problem without one. */
+  preview: false,
   /** 参数 open or closed by the user; null follows the window (open from 900×600). */
   options: null as boolean | null,
   /** What the last action of the panel said (a rebuilt frame, a refused setting) until the next. */
@@ -145,44 +161,53 @@ function choices<T extends string>(key: string, label: string, options: [T, stri
   };
 }
 
-/** The settings the core answered for, with `patch` over them; the reply shows in the notes. A
- *  墙面间距 typed but not yet entered goes with them, or stops them when it is out of range.
- *  Whether the core took them: false when they were refused or could not be saved. */
+/** Sends a change to the problem or its wall, and notes why there is no wall or, as `cleared`,
+ *  that the trial moves went. */
+async function change(op: TsumegoCommand, cleared = "tsumegoTrialCleared"): Promise<CommandResult | null> {
+  ui.note = null;
+  const r = await send(op);
+  if (r?.type === "TsumegoNotFramed") ui.note = frameFailureMessage(r.reason);
+  else if ((r?.type === "TsumegoFrameApplied" || r?.type === "TsumegoRestarted") && r.variations_reset) ui.note = { key: cleared, args: [] };
+  repaint();
+  return r;
+}
+
+/** The settings the core answered for, with `patch` over them. A 墙面间距 typed but not yet entered
+ *  goes with them, or stops them when it is out of range. Whether the core took them: false when
+ *  they were refused or could not be saved. */
 async function setFrame(patch: Partial<TsumegoFrameSettings>): Promise<boolean> {
   const s = state.view?.tsumego;
-  if (!s || unframedTrial(s)) return false;
+  if (!s) return false;
   const wall = readWall();
   if (!wall.ok) {
     ui.note = wall.note;
     repaint();
     return false;
   }
-  ui.note = null;
   const typed = wall.value === null ? {} : { wallDistance: wall.value };
-  const r = await send({ op: "SetFrameSettings", settings: { ...s.frame, ...typed, ...patch } });
-  if (r?.type === "TsumegoFrameApplied") ui.note = r.variations_reset ? { key: "tsumegoVariationsReset", args: [] } : null;
-  else if (r?.type === "TsumegoNotFramed") ui.note = frameFailureMessage(r.reason);
-  repaint();
+  const r = await change({ op: "SetFrameSettings", settings: { ...s.frame, ...typed, ...patch } }, "tsumegoVariationsReset");
   return r !== null && r.type !== "Refused";
 }
 
-/** 分析 (or Enter in 编题态): the frame is built from 原题面 and the engine analyses it; moves
- *  alternate again, as after Java's 确定. A 墙面间距 still being typed is taken first; out of
- *  range, or not taken (refused, or its save failed), nothing starts. */
-export async function startTsumegoAnalysis(): Promise<void> {
-  if (unframedTrial(state.view?.tsumego)) return;
-  const wall = readWall();
-  if (!wall.ok) {
-    ui.note = wall.note;
-    repaint();
-    return;
+/** 加围墙／去掉围墙. A 墙面间距 still being typed is taken first; out of range, or not taken, no
+ *  wall is built. */
+async function toggleWall(): Promise<void> {
+  const on = !state.view?.tsumego?.applied;
+  if (on) {
+    const wall = readWall();
+    if (!wall.ok) {
+      ui.note = wall.note;
+      repaint();
+      return;
+    }
+    if (wall.value !== null && !(await setFrame({ wallDistance: wall.value }))) return;
   }
-  if (wall.value !== null && !(await setFrame({ wallDistance: wall.value }))) return;
-  ui.note = null;
-  const r = await send({ op: "StartAnalysis" });
-  if (r?.type === "TsumegoFrameApplied") choosePlacement("alternate", false);
-  else if (r?.type === "TsumegoNotFramed") ui.note = frameFailureMessage(r.reason);
-  repaint();
+  await change({ op: "SetWall", on });
+}
+
+/** 完成 (or Enter in 改题). An empty problem stays in 改题, where a note says what it needs. */
+export async function finishTsumegoEditing(): Promise<void> {
+  if (state.view?.tsumego?.problem_stone_count) await change({ op: "FinishProblem" });
 }
 
 async function backToRecord(): Promise<void> {
@@ -197,8 +222,8 @@ async function exportProblem(): Promise<void> {
   }
 }
 
-/** The mode switch: 局部研究 → 死活围墙 isolates the regions (or takes a position a frame fits,
- *  else says to mark a region first); 死活围墙 → 局部研究 goes back to the study or the record's
+/** The mode switch: 局部研究 → 死活题 isolates the regions (or takes a position a frame fits,
+ *  else says to mark a region first); 死活题 → 局部研究 goes back to the study or the record's
  *  position, asking first when that drops unsaved 原题面. */
 export async function switchTsumegoMode(mode: TsumegoMode): Promise<void> {
   if (state.view?.tsumego?.mode === mode) return;
@@ -206,14 +231,6 @@ export async function switchTsumegoMode(mode: TsumegoMode): Promise<void> {
   let r = await send({ op: "SwitchMode", mode, discard: null });
   if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("study", r.mode))) r = await send({ op: "SwitchMode", mode, discard: r.problem });
   if (r?.type === "TsumegoStudyNeedsRegion") ui.note = { key: "tsumegoStudyNeedsRegion", args: [] };
-  repaint();
-}
-
-/** 切换先手: the study starts again with the other side to play. */
-async function flipStudyToPlay(): Promise<void> {
-  ui.note = null;
-  const r = await send({ op: "FlipStudyToPlay" });
-  if (r?.type === "TsumegoStudyRestarted" && r.variations_reset) ui.note = { key: "tsumegoStudyRestarted", args: [] };
   repaint();
 }
 
@@ -254,6 +271,94 @@ function studyField(key: string, label: string, read: (raw: string) => { ok: tru
 }
 
 const optionsOpen = () => ui.options ?? (window.innerWidth >= 900 && window.innerHeight >= 600);
+
+let pointLabels: { key: string; cols: string[]; rows: string[] } | undefined;
+
+/** Names points as the board's own labels do; `key` changes with the names. */
+function pointNames({ width, height }: BoardSize) {
+  const style = state.view?.settings.display.coordinateStyle ?? "Normal";
+  const key = `${style}/${width}/${height}`;
+  if (pointLabels?.key !== key) pointLabels = { key, ...coordinateLabels(style, width, height) };
+  const { cols, rows } = pointLabels;
+  return { key, name: ({ x, y }: Point) => /^\d/.test(cols[x]) ? `(${cols[x]}, ${rows[y]})` : `${cols[x]}${rows[y]}` };
+}
+
+/** The engine's state with 开始／停止, and in 试下 the moves it offers. */
+function analysisBlock() {
+  const el = document.createElement("div");
+  el.className = "ts-analysis";
+  el.dataset.name = "tsumego.analysis";
+  const status = document.createElement("span");
+  status.className = "ts-analysis-status";
+  status.dataset.name = "tsumego.analysis.status";
+  status.setAttribute("role", "status");
+  const toggle = segment("tsumego.analysis", "", async () => {
+    const analysis = state.view?.tsumego?.analysis;
+    if (!analysis || !SWITCHABLE[analysis]) return;
+    const r = await run({ type: "ToggleAnalysis" });
+    // No engine starts by default: one is chosen or added there.
+    if (r?.type === "Unchanged" && (analysis === "NoEngine" || analysis === "Failed")) await openEngineSettings("engines");
+  });
+  const head = document.createElement("div");
+  head.className = "ts-analysis-head";
+  head.append(status, capsule("tsumego.analysis.controls", "", toggle));
+  const moves = capsule("tsumego.candidates", product("tsumegoCandidates"));
+  el.append(head, moves);
+
+  /** The offered moves of the position `version` names, kept through changes of rank. */
+  const buttons = new Map<string, HTMLButtonElement>();
+  let version = "";
+  function candidate(point: Point): HTMLButtonElement {
+    const key = `tsumego.play.${point.x}.${point.y}`;
+    let button = buttons.get(key);
+    if (!button) {
+      const at = version;
+      button = segment(key, "", () => {
+        const target = state.view?.tsumego?.target;
+        if (target?.version === at && !target.picking) void send({ op: "PlayCandidate", version: at, point });
+      });
+      buttons.set(key, button);
+    }
+    return button;
+  }
+  return {
+    el,
+    toggle,
+    show(s: TsumegoSessionView): void {
+      const { analysis: now, target } = s;
+      el.hidden = now === null;
+      if (now) {
+        setText(status, product(now === "Unrestricted" && s.study ? "tsumegoStudyUnrestricted" : ANALYSIS[now]));
+        const off = now === "NoEngine" || now === "Failed";
+        const stopped = now === "Stopped" || now === "Limit" || !!state.view?.engine.paused;
+        setText(toggle, product(off ? "tsumegoStartEngine" : stopped ? "tsumegoStart" : "tsumegoStop"));
+        greyed(toggle, !SWITCHABLE[now]);
+      }
+      if (version !== (target?.version ?? "")) {
+        version = target?.version ?? "";
+        buttons.clear();
+      }
+      // Only a problem has a target to name the position by; the core already kept what 试下 offers.
+      const analysis = target ? state.view?.analysis : null;
+      const { name } = pointNames(s.board_size);
+      const offered = (analysis?.candidates ?? []).flatMap(({ point, visits }) => {
+        if (!point) return [];
+        const button = candidate(point);
+        const share = analysis!.visits ? (visits / analysis!.visits) * 100 : 0;
+        setText(button, `${name(point)} ${share.toFixed(1)}%`);
+        button.title = product("tsumegoTry", name(point));
+        greyed(button, !!target?.picking);
+        return [button];
+      });
+      moves.hidden = !offered.length;
+      if (moves.children.length === offered.length && offered.every((button, i) => moves.children[i] === button)) return;
+      const focused = document.activeElement;
+      const held = focused instanceof HTMLElement && moves.contains(focused) ? focused : null;
+      moves.replaceChildren(...offered);
+      if (held) (moves.contains(held) ? held : toggle).focus({ preventScroll: true });
+    },
+  };
+}
 
 /** The target block is always in view when parameters are collapsed. Its controls are mounted once
  *  so the detached panel can keep keyboard focus across board updates. */
@@ -509,56 +614,6 @@ function targetBlock() {
   proofEl.append(proofReadout, threatFirst, snapback, threatCounts, conditions, proofActions, preview, limitOptions, threatHint, threatSettings);
   el.prepend(proofEl);
 
-  const reference = document.createElement("div");
-  reference.className = "ts-proof-actions";
-  reference.dataset.name = "tsumego.reference";
-  const source = document.createElement("span");
-  source.className = "ts-note";
-  const ask = segment("tsumego.ask", product("tsumegoAsk"), () => {
-    const target = current(ask);
-    if (target) void send({ op: "RequestReference", version: target.version });
-  });
-  const suggestions = document.createElement("div");
-  suggestions.className = "ts-proof-actions";
-  reference.append(capsule("tsumego.request", "", ask), source, suggestions);
-  el.append(reference);
-
-  // A rank can change while a tool-window click is in flight. Keep the control
-  // identity bound to a process and intersection, independent of visits and order.
-  let lastChoices = "";
-  function showReference(target: TsumegoTargetView, coord: (p: Point) => string): void {
-    const view = state.view!;
-    const engine = view.engine;
-    const fg = engine.foreground;
-    const failed = engine.down || engine.unrestored || view.tsumego?.reference_error;
-    // The first request supplies the position to sync; it only needs a ready process.
-    const available = !failed && fg?.katago && fg.can_analyse && engine.engines[fg.index]?.state === "Ready" && !engine.mismatch;
-    const analysis = available && view.analysis?.engine === fg.name && view.analysis.node === view.position.node && view.analysis.to_play === target.to_play
-      ? view.analysis : null;
-    const blocked = !!target.picking || threatsPending || proofPending;
-    greyed(ask, !available || blocked);
-    // AI 读棋 lists its suggestions itself: none from the ordinary analysis is no news beside them.
-    const waiting = view.tsumego?.reading?.candidates.length ? "" : product("tsumegoWaiting");
-    setText(source, failed ? product("tsumegoError") : !available ? product("tsumegoOffline")
-      : !analysis ? waiting : product("tsumegoSource", fg.name));
-    const moves = analysis?.candidates.slice(0, 3).flatMap(c => c.point ? [c.point] : []) ?? [];
-    const key = JSON.stringify([target.version, fg?.instance, analysis?.engine, moves, moves.map(coord), blocked]);
-    if (key === lastChoices) return;
-    lastChoices = key;
-    suggestions.replaceChildren();
-    if (!analysis || !fg) return;
-    for (const point of moves) {
-      const id = `tsumego.try.${fg.instance}.${point.x}.${point.y}`;
-      const button = segment(id, product("tsumegoTry", coord(point)), () => {
-        if (!current(button) || !suggestions.contains(button)) return;
-        void send({ op: "TryReference", version: target.version, engine: analysis.engine, point });
-      });
-      greyed(button, blocked);
-      suggestions.append(capsule(`${id}.choice`, "", button));
-    }
-  }
-
-  let coordinates: { key: string; cols: string[]; rows: string[] } | undefined;
   return {
     el,
     show(s: TsumegoSessionView): void {
@@ -572,7 +627,6 @@ function targetBlock() {
       const { picking, color, anchors, status: condition, to_play: toPlay, proof, black_threats: black, white_threats: white } = target;
       const ready = condition === "Ready";
       const selected = ready && color !== null;
-      reference.hidden = !selected;
       const running = proof?.status === "Running";
       const proved = proof?.status === "Alive" || proof?.status === "Dead" || proof?.status === "Seki";
       const branch = proof?.branch;
@@ -586,13 +640,7 @@ function targetBlock() {
       let firstCoordinate = "";
       let title = product("tsumegoTargetNone");
       if (color !== null && anchors.length) {
-        const style = state.view?.settings.display.coordinateStyle ?? "Normal";
-        const { width, height } = s.board_size;
-        const key = `${style}/${width}/${height}`;
-        if (coordinates?.key !== key) coordinates = { key, ...coordinateLabels(style, width, height) };
-        const { cols, rows } = coordinates;
-        const coord = ({ x, y }: Point) => /^\d/.test(cols[x]) ? `(${cols[x]}, ${rows[y]})` : `${cols[x]}${rows[y]}`;
-        if (selected) showReference(target, coord);
+        const { key, name: coord } = pointNames(s.board_size);
         title = product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), anchors.map(coord).join(", "));
         if (first) firstCoordinate = coord(first);
         if (branch) showBranch(branch, coord, `${key}:${proof.task}`);
@@ -701,15 +749,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   header.append(title, pin, dock, hide);
   const frameMode = segment("tsumego.mode.frame", product("tsumegoModeFrame"), () => void switchTsumegoMode("Frame"));
   const studyMode = segment("tsumego.mode.study", product("tsumegoModeStudy"), () => void switchTsumegoMode("LocalStudy"));
-  const editPhase = segment("tsumego.phase.edit", product("tsumegoPhaseEdit"), () => {
-    ui.note = null;
-    void send({ op: "SwitchToEditing" });
-  });
-  const analyzePhase = segment("tsumego.phase.analyze", product("tsumegoPhaseAnalyze"), () => void startTsumegoAnalysis());
-  const trial = document.createElement("span");
-  trial.className = "ts-badge";
-  trial.dataset.name = "tsumego.originalTrial";
-  trial.textContent = product("tsumegoOriginalTrial");
+  const edit = segment("tsumego.edit", "", () => void (state.view?.tsumego?.phase === "Editing" ? finishTsumegoEditing() : change({ op: "EditProblem" })));
+  const wallSwitch = segment("tsumego.wallSwitch", "", () => void toggleWall());
   const badge = document.createElement("span");
   badge.className = "ts-badge";
   badge.dataset.name = "tsumego.attacker";
@@ -742,17 +783,18 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   actions.append(leave, save);
   const main = document.createElement("div");
   main.className = "ts-row";
-  const phase = capsule("tsumego.phase", "", editPhase, analyzePhase);
-  const target = targetBlock();
-  const reading = readingBlock(segment, repaint);
-  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), phase, trial, badge, komi, studyKomi, reading.head, reading.el, target.el, notes);
-
-  // ---- 参数: the 死活围墙 options, then the problem tools of 编题态
-  const toPlay = choices("tsumego.toPlay", t("TsumeGoFrame.lblToPlay"), [
-    ["Keep", t("TsumeGoFrame.rdoKeepOn")],
+  const phase = capsule("tsumego.phase", "", edit);
+  const walling = capsule("tsumego.walling", "", wallSwitch);
+  // 原题面's own side to play: the wall, the verification and the engine all take it.
+  const problemSide = choices("tsumego.problemToPlay", product("tsumegoProblemToPlay"), [
     ["Black", t("TsumeGoFrame.rdoBlackToPlay")],
     ["White", t("TsumeGoFrame.rdoWhiteToPlay")],
-  ], (toPlay) => void setFrame({ toPlay }));
+  ], (color: Stone) => void change({ op: "SetProblemToPlay", color }));
+  const target = targetBlock();
+  const analysis = analysisBlock();
+  main.append(capsule("tsumego.mode", product("tsumegoMode"), frameMode, studyMode), problemSide.el, phase, walling, badge, komi, studyKomi, analysis.el, target.el, notes);
+
+  // ---- 参数: the 死活围墙 options, then the problem tools of 改题
   const attacker = choices("tsumego.attacker", t("TsumeGoFrame.lblAttacker"), [
     ["Auto", t("TsumeGoFrame.rdoAutoDetect")],
     ["Black", t("TsumeGoFrame.rdoBlackAttack")],
@@ -806,33 +848,9 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     repaint();
     layoutChanged();
   }, product("tsumegoPreviewTip"));
-  const importToggle = (remote: boolean) => {
-    const label = product(remote ? "importReadingRemote" : "importReadingLocal");
-    const control = segment(`tsumego.importReading.${remote ? "remote" : "local"}`, label, () => void toggle());
-    async function toggle(): Promise<void> {
-      const reading = state.view?.importReading;
-      if (!reading || control.getAttribute("aria-disabled") === "true") return;
-      const { version, destination } = reading;
-      const enabled = !(remote ? reading.remote : reading.local);
-      if (control.dataset.action !== readingActionKey(version, String(enabled))) return;
-      const record = shownRecord();
-      const current = currentToolConfirmation();
-      if (remote && enabled) {
-        if (!destination || (await optionDialog(product("importReadingRemoteTitle"), product("importReadingRemoteConsent", destination), [
-          [product("importReadingRemoteAllow"), "tsumego.importReading.allowRemote"],
-          [product("cancel"), "tsumego.importReading.cancelRemote"],
-        ], 1)) !== 0 || current?.() === false) return;
-      }
-      await run({ type: "Tsumego", op: { op: "SetImportReading", version, remote, enabled } }, record);
-    }
-    return control;
-  };
-  const localImport = importToggle(false);
-  const remoteImport = importToggle(true);
   const frameOptions = document.createElement("span");
   frameOptions.className = "ts-group";
-  frameOptions.append(toPlay.el, attacker.el, koThreat.el, capsule("tsumego.wallDistance", wallName, wallGroup), capsule("tsumego.toggles", "", boxOnly, preview));
-  frameOptions.append(capsule("tsumego.importReading", "", localImport, remoteImport));
+  frameOptions.append(attacker.el, koThreat.el, capsule("tsumego.wallDistance", wallName, wallGroup), capsule("tsumego.toggles", "", boxOnly, preview));
 
   const clear = segment("tsumego.clear", product("tsumegoClearProblem"), () => void send({ op: "ClearProblem" }));
   clear.classList.add("danger");
@@ -859,14 +877,9 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     segment("tsumego.capture", t("TsumeGoFrame.btnCapture"), openCaptureFrame),
     segment("tsumego.openPicture", t("Menu.openTsumegoImage"), () => void openProblemPicture()),
     segment("tsumego.pastePicture", t("Menu.pasteTsumegoImage"), () => void pasteProblemPicture()));
-  // 原题面's own side to play (what 先手方 继承 takes, and what 仅导出原题面 and 保留到主棋盘 keep).
-  const problemSide = choices("tsumego.problemToPlay", product("tsumegoProblemToPlay"), [
-    ["Black", t("TsumeGoFrame.rdoBlackToPlay")],
-    ["White", t("TsumeGoFrame.rdoWhiteToPlay")],
-  ], (color: Stone) => void send({ op: "SetProblemToPlay", color }));
   const problemTools = document.createElement("span");
   problemTools.className = "ts-group";
-  problemTools.append(problemSide.el, capsule("tsumego.clearCap", "", clear), align, shift, sources);
+  problemTools.append(capsule("tsumego.clearCap", "", clear), align, shift, sources);
 
   // ---- 局部研究's controls, in place of 死活围墙's
   const regionTool = segment("tsumego.regionTool", product("tsumegoRegionTool"), () => {
@@ -911,7 +924,7 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     ["Black", t("TsumeGoFrame.rdoBlackToPlay")],
     ["White", t("TsumeGoFrame.rdoWhiteToPlay")],
   ], (color: Stone) => {
-    if (color !== state.view?.tsumego?.study?.to_play) void flipStudyToPlay();
+    if (color !== state.view?.tsumego?.study?.to_play) void change({ op: "FlipStudyToPlay" }, "tsumegoStudyRestarted");
   });
   startToPlay.el.title = product("tsumegoStartToPlayTip");
   const isolate = segment("tsumego.isolate", product("tsumegoIsolate"), () => void switchTsumegoMode("Frame"), product("tsumegoIsolateTip"));
@@ -929,7 +942,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   second.className = "ts-row";
   second.id = "tsumegoOptions";
   second.append(frameOptions, studyTools);
-  main.append(problemTools, capsule("tsumego.optionsToggle", "", options));
+  const optionsToggle = capsule("tsumego.optionsToggle", "", options);
+  main.append(problemTools, optionsToggle);
   panel.append(header, main, second, actions);
   document.getElementById("bottombar")!.before(panel);
   host = panel;
@@ -948,30 +962,29 @@ export function bindTsumegoPanel(onLayout: () => void): void {
   paint = (s) => {
     const editing = s.phase === "Editing";
     const study = s.study;
-    const originalTrial = unframedTrial(s);
-    firstKey = (s.study ? studyMode : s.phase === "Editing" ? analyzePhase : editPhase).dataset.key!;
+    firstKey = (study ? studyMode : editing ? edit : analysis.toggle).dataset.key!;
     setOn(frameMode, !study);
     setOn(studyMode, !!study);
-    phase.hidden = !!study;
-    setOn(editPhase, editing);
-    analyzePhase.hidden = originalTrial;
-    trial.hidden = !originalTrial;
-    setOn(analyzePhase, !editing);
-    analyzePhase.title = editing ? product("tsumegoStartAnalysisTip") : "";
-    const resolved: Stone | null = study ? null : autoAttacker(s);
+    problemSide.el.hidden = phase.hidden = !!study;
+    setText(edit, product(editing ? "tsumegoFinish" : "tsumegoEdit"));
+    edit.title = editing ? product("tsumegoFinishTip") : "";
+    edit.classList.toggle("ts-proof-primary", editing);
+    greyed(edit, editing && !s.problem_stone_count);
+    walling.hidden = editing || !!study;
+    setText(wallSwitch, product(s.applied ? "tsumegoWallRemove" : "tsumegoWallAdd"));
+    const resolved = autoAttacker(s);
     setText(badge, resolved ? product(resolved === "Black" ? "tsumegoAutoBlack" : "tsumegoAutoWhite") : "");
     badge.hidden = !resolved;
-    const k = study ? null : frameKomi(s);
-    setText(komi, k === null ? "" : product("tsumegoFrameKomi", String(k)));
-    komi.hidden = k === null;
+    setText(komi, s.applied ? product("tsumegoFrameKomi", String(s.applied.komi)) : "");
+    komi.hidden = !s.applied;
     const locked = study ? studyKomiBadge(study, s.origin_komi) : null;
     setText(studyKomi, locked ? product(locked.key, ...locked.args) : "");
     studyKomi.hidden = !locked;
+    analysis.show(s);
     target.show(s);
-    reading.show(s);
     const proof = s.target?.proof?.status;
-    // A proved result goes above the whole reading, whose state and buttons stay together.
-    const following = proof === "Alive" || proof === "Dead" || proof === "Seki" ? reading.head : notes;
+    // A proved result goes above the engine's suggestions.
+    const following = proof === "Alive" || proof === "Dead" || proof === "Seki" ? analysis.el : notes;
     if (target.el.nextElementSibling !== following) {
       const active = document.activeElement;
       main.insertBefore(target.el, following);
@@ -981,21 +994,10 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     const open = optionsOpen();
     setOn(options, open);
     options.setAttribute("aria-expanded", String(open));
-    options.hidden = originalTrial;
-    second.hidden = originalTrial || !open;
+    optionsToggle.hidden = editing;
+    second.hidden = editing || !open;
     frameOptions.hidden = !!study;
-    const importReading = state.view?.importReading;
-    if (importReading) {
-      const { local, remote, destination, version } = importReading;
-      setOn(localImport, local);
-      setOn(remoteImport, remote);
-      localImport.dataset.action = readingActionKey(version, String(!local));
-      remoteImport.dataset.action = remote || destination ? readingActionKey(version, String(!remote)) : "";
-      greyed(remoteImport, !remote && !destination);
-      remoteImport.title = remote || destination ? "" : product("importReadingRemoteUnavailable");
-    }
     studyTools.hidden = !study;
-    toPlay.set(s.frame.toPlay);
     problemSide.set(s.problem_to_play);
     attacker.set(s.frame.attacker);
     koThreat.set(s.frame.koThreat);
@@ -1004,8 +1006,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     if (document.activeElement !== wall && !floating?.editing(wall) && !wall.classList.contains("invalid")) wall.value = String(s.frame.wallDistance);
     setOn(boxOnly, s.frame.allowBoxOnly);
     setOn(preview, ui.preview);
-    preview.hidden = !editing;
-    problemTools.hidden = !editing || !!study;
+    preview.hidden = !!s.applied;
+    problemTools.hidden = !editing;
     if (study) {
       setOn(regionTool, studyToolLit());
       // Greyed segments stay in the Tab order (aria-disabled) and do nothing when pressed.
@@ -1029,18 +1031,7 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     // 墙面间距 out of range keeps its own note while the field is marked.
     const draftNote = wall.classList.contains("invalid") && (ui.note?.key === "tsumegoWallDistanceRange" || ui.note?.key === "tsumegoBoardTooSmall");
     if (ui.note && !draftNote && noteOutlived(ui.note, s)) ui.note = null;
-    const shown = sessionNotes(s);
-    if (s.applied || s.target?.status === "Ready" && s.target.color && s.mode === "Frame") {
-      const secondary = state.view?.secondary;
-      const addAnalysis = (analysis: NonNullable<typeof state.view>["analysis"] | undefined, label: string) => {
-        if (!analysis) return;
-        const args = [label];
-        if (!analysis.candidates.length) shown.push({ key: "tsumegoNoLocal", args });
-        if (analysis.ko_threats.length) shown.push({ key: "tsumegoOutsideKo", args: [label, analysis.ko_threats.join(", ")] });
-      };
-      addAnalysis(state.view?.analysis, secondary ? product("tsumegoMainEngine") : "");
-      if (secondary) addAnalysis(secondary.analysis, product("tsumegoSubEngine"));
-    }
+    const shown = sessionNotes(s, ui.preview);
     if (ui.note && !shown.some((n) => n.key === ui.note!.key)) shown.push(ui.note);
     const text = JSON.stringify(shown);
     if (text !== notesShown) {
@@ -1064,8 +1055,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
 let shownState: string | null = null;
 
 /** Shows, updates or hides the panel for the latest view. A session starting takes the keyboard to
- *  the panel (Enter then starts the analysis); a session ending, or changing its mode or phase,
- *  forgets the panel's notes; leaving 局部研究 puts 框选／追加区域 out. */
+ *  the panel; a session ending, or changing its mode or phase, forgets the panel's notes; leaving
+ *  局部研究 puts 框选／追加区域 out. */
 export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
   if (!host) return;
   const was = shownState;
@@ -1099,30 +1090,18 @@ export function tsumegoPanelReport() {
   };
   const target = host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) .ts-target-readout');
   const proof = host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) .ts-proof:not([hidden])');
-  const reading = host.querySelector<HTMLElement>('[data-name="tsumego.reading"]:not([hidden])');
+  const analysis = host.querySelector<HTMLElement>('[data-name="tsumego.analysis"]:not([hidden])');
   return {
     rect: box(host),
     preview: ui.preview,
-    optionsOpen: !unframedTrial(state.view?.tsumego) && optionsOpen(),
+    optionsOpen: state.view?.tsumego?.phase !== "Editing" && optionsOpen(),
     badge: host.querySelector<HTMLElement>('.ts-badge[data-name="tsumego.attacker"]:not([hidden])')?.textContent ?? null,
     komi: host.querySelector<HTMLElement>('[data-name="tsumego.komi"]:not([hidden])')?.textContent ?? null,
     studyKomi: host.querySelector<HTMLElement>(".ts-study-komi:not([hidden])")?.textContent ?? null,
-    reference: host.querySelector<HTMLElement>('[data-name="tsumego.target"]:not([hidden]) [data-name="tsumego.reference"]:not([hidden])')?.innerText ?? null,
-    reading: reading ? {
-      status: host.querySelector('[data-name="tsumego.reading.status"]')?.textContent ?? "",
-      source: host.querySelector('[data-name="tsumego.reading.source"]:not([hidden])')?.textContent ?? "",
-      range: host.querySelector('[data-name="tsumego.reading.range"]')?.textContent ?? "",
-      visits: host.querySelector('[data-name="tsumego.reading.visits"]:not([hidden])')?.textContent ?? "",
-      start: host.querySelector('[data-name="tsumego.reading.start"]:not([hidden])')?.textContent ?? null,
-      budget: host.querySelector('[data-name="tsumego.reading.budget"]:not([hidden])')?.textContent ?? null,
-      candidates: [...reading.querySelectorAll<HTMLElement>('[data-name="tsumego.reading.candidates"] button')].map((button) => ({
-        key: button.dataset.key, text: button.textContent, selected: button.getAttribute("aria-pressed") === "true",
-      })),
-      replies: [...reading.querySelectorAll<HTMLElement>('[data-name="tsumego.reading.replyChoices"] button')].map((button) => ({
-        key: button.dataset.key, text: button.textContent, selected: button.getAttribute("aria-pressed") === "true",
-      })),
-      preview: reading.querySelector('[data-name="tsumego.reading.preview"]:not([hidden]) [data-name="tsumego.reading.sequence"]')?.textContent ?? null,
-      end: reading.querySelector('[data-name="tsumego.reading.preview"]:not([hidden]) [data-name="tsumego.reading.end"]')?.textContent ?? null,
+    analysis: analysis ? {
+      status: analysis.querySelector('[data-name="tsumego.analysis.status"]')?.textContent ?? "",
+      action: analysis.querySelector('[data-key="tsumego.analysis"]')?.textContent ?? "",
+      candidates: [...analysis.querySelectorAll<HTMLElement>('[data-key^="tsumego.play."]')].map((button) => ({ key: button.dataset.key, text: button.textContent })),
     } : null,
     target: target ? Array.from(target.children, (line) => line.textContent).filter(Boolean).join("\n") : null,
     proof: proof ? {

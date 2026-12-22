@@ -1,5 +1,5 @@
 // Where a problem picture comes from and what may stop it, without the DOM or Tauri: the
-// clipboard's content as 粘贴图片识图 and Ctrl+V / Cmd+V in 编题态 read it, the words for a picture
+// clipboard's content as 粘贴图片识图 and Ctrl+V / Cmd+V in 改题 read it, the words for a picture
 // the core refused, and 抓取死活题 参数设置's ranges and defaults (the core's CaptureSettings).
 import { CAPTURE_SETTING_RANGES } from "../../contract/generated.ts";
 import type { CaptureSettings, ImageRejection, TsumegoSessionView } from "../../contract/generated.ts";
@@ -41,7 +41,7 @@ export async function readClipboard(read: () => Promise<ClipboardItems>): Promis
   return { kind: offered ? "unreadable" : "empty" };
 }
 
-/** What Ctrl+V / Cmd+V in 死活围墙's 编题态 does with the clipboard: calibrates its picture; pastes
+/** What Ctrl+V / Cmd+V in 改题 does with the clipboard: calibrates its picture; pastes
  *  a game record when it holds text, or when the window may not read it (the record paste reads the
  *  clipboard itself); otherwise leaves a note. */
 export function editingPaste(content: ClipboardContent): "picture" | "record" | "note" {
@@ -57,7 +57,7 @@ export function editingPaste(content: ClipboardContent): "picture" | "record" | 
   }
 }
 
-/** Whether Ctrl+V / Cmd+V reads a problem picture: in 死活围墙's 编题态. */
+/** Whether Ctrl+V / Cmd+V reads a problem picture: in 改题. */
 export function pastesPictures(session: TsumegoSessionView | null | undefined): boolean {
   return session?.mode === "Frame" && session.phase === "Editing";
 }

@@ -53,10 +53,6 @@ body {
   overflow-wrap: anywhere;
 }
 /* The focused header rings itself inside its cell. */
-#top tbody:focus-visible .reading-focus td {
-  outline: 2px solid var(--ds-ring);
-  outline-offset: -2px;
-}
 #top th:focus-visible {
   outline-offset: -2px;
 }
@@ -67,13 +63,6 @@ body {
 #top tr.proof td {
   font-weight: 600;
 }
-#top tr.reading td {
-  padding-block: 3px;
-  text-align: start;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-#top tr.reading[data-action]:not([data-action=""]) td { cursor: pointer; }
 /* The actual move's row shows all its figures: its rank with a smaller 实战 note under it, each
    value with its change after it in smaller type (actualParts). A figure cell too narrow for both
    breaks between them, and only there. */

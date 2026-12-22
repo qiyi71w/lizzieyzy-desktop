@@ -686,7 +686,6 @@ impl AutoPlaySettings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TsumegoSettings {
-    pub local_import_reading: bool,
     /// The 死活题 dialog's last confirmed choices.
     pub frame: TsumegoFrameSettings,
     /// 抓取死活题's 参数设置.
@@ -701,7 +700,6 @@ pub struct TsumegoSettings {
 impl Default for TsumegoSettings {
     fn default() -> Self {
         Self {
-            local_import_reading: true,
             frame: TsumegoFrameSettings::default(),
             capture: CaptureSettings::default(),
             show_button: true,
@@ -719,12 +717,11 @@ impl TsumegoSettings {
     }
 }
 
-/// The 死活题 dialog (`tsume-go-to-play` 1, `tsume-go-attaker` 1, `tsume-go-ko-threat` 1,
-/// `tsume-go-wall-distance` 1) plus the modern `allow_box_only` option (default `false`).
+/// 死活围墙's parameters (`tsume-go-attaker` 1, `tsume-go-ko-threat` 1, `tsume-go-wall-distance`
+/// 1) plus the modern `allow_box_only` option (default `false`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TsumegoFrameSettings {
-    pub to_play: crate::tsumego::TsumegoToPlay,
     pub attacker: crate::tsumego::TsumegoAttacker,
     pub ko_threat: crate::tsumego::TsumegoKoThreat,
     /// 墙面间距: empty lines between the problem stones and the enclosing wall (`>= 1`).
@@ -736,7 +733,6 @@ pub struct TsumegoFrameSettings {
 impl Default for TsumegoFrameSettings {
     fn default() -> Self {
         Self {
-            to_play: Default::default(),
             attacker: Default::default(),
             ko_threat: Default::default(),
             wall_distance: 1,

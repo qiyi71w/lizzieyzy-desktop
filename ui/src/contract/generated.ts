@@ -206,9 +206,9 @@ copy_engines: boolean, } | { "type": "CancelJavaImportCopy" } | { "type": "Resou
 
 export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: CloudReply, } | { "type": "CloudError", failure: CloudFailure, } | { "type": "CloudUrl", url: string, } | { "type": "CloudSwitch", profile: string, after: number, } | { "type": "ParametersRevised", after: number, } | { "type": "RulesApplied", after: number, instance: number, } | { "type": "Strength", report: StrengthReport, context: StrengthContext, phases: StrengthPhases, } | { "type": "StrengthPhases", phases: StrengthPhases, } | { "type": "CommentaryModels", models: Array<string>, } | { "type": "SshPassword", state: SshPasswordState, } | { "type": "ContributionPassword", state: SshPasswordState, } | { "type": "ContributionSavedEngines", candidates: Array<SavedEngineCandidate>, } | { "type": "OpeningLibraryNeedsRule" } | { "type": "OpeningLibraryRejected", problem: OpeningProblem, } | { "type": "ContributionQualification", qualification: ContributionQualification, } | { "type": "StrengthImportFailed", detail: string, } | { "type": "WholeGameEstimate", millis: number | null, } | { "type": "Unchanged" } | { "type": "OpenStarted", ticket: number, } | { "type": "NeedsConfirmation" } | { "type": "NeedsEditConfirmation", target: EditTarget, } | { "type": "NeedsBatchStop" } | { "type": "Exported", path: string, } | { "type": "ExportFailed", path: string, detail: string, } | { "type": "Refused", message_key: string, } | { "type": "SaveStarted", ticket: number, } | { "type": "SearchThreads", ticket: number, } | { "type": "NeedsReplaceConfirmation", document: number, file_name: string, } | { "type": "NeedsOverwriteConfirmation", path: string, } | { "type": "NeedsExportOverwriteConfirmation", kind: ExportKind, path: string, } | { "type": "NeedsImageOverwriteConfirmation", path: string, } | { "type": "FolderChosen", path: string, } | { "type": "FileChosen", path: string, } | { "type": "QuickLinkProgramChosen", program: QuickLinkProgram, } | { "type": "JavaImportPreview", preview: ImportPreviewView, } | { "type": "JavaImportFailed", failure: ImportFailure, } | { "type": "JavaImported", report: ImportReportView, } | { "type": "Resource", result: ResourceResult, } | { "type": "Tuning", result: TuningResult, } | { "type": "AnalysisCommand", command: string, generated_config: string | null, unchecked_config: string | null, } | { "type": "TsumegoNotFramed", reason: TsumegoFrameFailure, } | { "type": "TsumegoEntered", outcome: TsumegoEnterOutcome, } | { "type": "TsumegoFrameApplied", attacker: Stone, komi: number, no_room: Array<Stone>, 
 /**
- * True when rebuilding the frame in 分析态 reset previously played trial variations.
+ * True when trial moves went with the board they were played on.
  */
-variations_reset: boolean, } | { "type": "TsumegoNeedsDiscardConfirmation", problem: TsumegoProblemTag, mode: TsumegoMode, } | { "type": "NeedsTsumegoProblemOverwriteConfirmation", path: string, } | { "type": "TsumegoStudyNeedsRegion" } | { "type": "TsumegoStudyRestarted", variations_reset: boolean, } | { "type": "TsumegoKomiBalanced", komi: number, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, };
+variations_reset: boolean, } | { "type": "TsumegoNeedsDiscardConfirmation", problem: TsumegoProblemTag, mode: TsumegoMode, } | { "type": "NeedsTsumegoProblemOverwriteConfirmation", path: string, } | { "type": "TsumegoStudyNeedsRegion" } | { "type": "TsumegoRestarted", variations_reset: boolean, } | { "type": "TsumegoKomiBalanced", komi: number, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, };
 
 export type CommandReply = { result: CommandResult, 
 /**
@@ -772,10 +772,6 @@ draw_rate: number | null, komi: number,
  */
 candidates: Array<CandidateView>, 
 /**
- * Legal simulated ko threats in engine order, separate from framed problem moves.
- */
-ko_threats: Array<string>, 
-/**
  * Black's numbers as the statistics panel and the title show them (the lead with the komi
  * under 盘面); set by the view projection.
  */
@@ -1132,7 +1128,7 @@ contribution_notices: Array<ContributionNotice>, human_sl_continuation: HumanSlC
 /**
  * Active 死活分析 reversible session projection (`None` outside 死活分析).
  */
-tsumego: TsumegoSessionView | null, importReading: ImportReadingView, 
+tsumego: TsumegoSessionView | null, 
 /**
  * 读秒 countdown voices to play (`sound/<n>.wav`), once each.
  */
@@ -4402,7 +4398,7 @@ showOutline: boolean,
  */
 outlineOpacity: number, };
 
-export type TsumegoSettings = { localImportReading: boolean, 
+export type TsumegoSettings = { 
 /**
  * The 死活题 dialog's last confirmed choices.
  */
@@ -4421,7 +4417,7 @@ showButton: boolean,
  */
 hideMainWindow: boolean | null, };
 
-export type TsumegoFrameSettings = { toPlay: TsumegoToPlay, attacker: TsumegoAttacker, koThreat: TsumegoKoThreat, 
+export type TsumegoFrameSettings = { attacker: TsumegoAttacker, koThreat: TsumegoKoThreat, 
 /**
  * 墙面间距: empty lines between the problem stones and the enclosing wall (`>= 1`).
  */
@@ -4457,8 +4453,6 @@ grayOffset: number,
  */
 sensitivity: number, };
 
-export type TsumegoToPlay = "Keep" | "Black" | "White";
-
 export type TsumegoAttacker = "Auto" | "Black" | "White";
 
 export type TsumegoKoThreat = "Both" | "Attacker" | "Defender" | "None";
@@ -4471,9 +4465,9 @@ export type TsumegoPhase = "Editing" | "Analyzing";
 
 export type TsumegoAnchor = "TopLeft" | "TopRight" | "BottomLeft" | "BottomRight" | "Center";
 
-export type TsumegoCommand = { "op": "SetProofThreats", version: string, black: number, white: number, } | { "op": "StartProof", version: string, task: string, limit: number, } | { "op": "StopProof", version: string, task: string, } | { "op": "TryProof", version: string, task: string, } | { "op": "BrowseProof", version: string, task: string, path: Array<number> | null, } | { "op": "TryBranch", version: string, task: string, path: Array<number>, } | { "op": "ReadPosition", version: string, confirmed: boolean, } | { "op": "ReadReplies", version: string, confirmed: boolean, } | { "op": "DeepRead", version: string, confirmed: boolean, visits: number, afterFirst: boolean, } | { "op": "SelectReply", version: string, point: Point, } | { "op": "StopReading", version: string, } | { "op": "SetImportReading", version: string, remote: boolean, enabled: boolean, } | { "op": "SkipImportReading", version: string, } | { "op": "ImportProblem", problem: CapturedProblem, discard: TsumegoProblemTag | null, version: string, skip: boolean, } | { "op": "SelectReading", version: string, point: Point, } | { "op": "TryReading", version: string, point: Point, } | { "op": "RequestReference", version: string, } | { "op": "TryReference", version: string, engine: string, point: Point, } | { "op": "PickTarget", picking: TsumegoPick | null, version: string, } | { "op": "SelectTarget", point: Point, version: string, } | { "op": "ClearTarget", version: string, } | { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "StartAnalysis" } | { "op": "SwitchToEditing" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
+export type TsumegoCommand = { "op": "SetProofThreats", version: string, black: number, white: number, } | { "op": "StartProof", version: string, task: string, limit: number, } | { "op": "StopProof", version: string, task: string, } | { "op": "TryProof", version: string, task: string, } | { "op": "BrowseProof", version: string, task: string, path: Array<number> | null, } | { "op": "TryBranch", version: string, task: string, path: Array<number>, } | { "op": "PlayCandidate", version: string, point: Point, } | { "op": "PickTarget", picking: TsumegoPick | null, version: string, } | { "op": "SelectTarget", point: Point, version: string, } | { "op": "ClearTarget", version: string, } | { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "SetWall", on: boolean, } | { "op": "EditProblem" } | { "op": "FinishProblem" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
 
-export type TsumegoEnterOutcome = { "kind": "EditingEmpty" } | { "kind": "EditingLocal" } | { "kind": "LocalStudy" } | { "kind": "BoardTooSmall", min: number, max: number, };
+export type TsumegoEnterOutcome = { "kind": "EditingEmpty" } | { "kind": "Trial" } | { "kind": "LocalStudy" } | { "kind": "BoardTooSmall", min: number, max: number, };
 
 export type TsumegoPick = "Replace" | "Add";
 
@@ -4491,21 +4485,7 @@ export type ProofNodeKind = "Witness" | "Replies" | "Captured" | "TwoEyes" | "Se
 
 export type ProofBranch = { path: Array<number>, trail: Array<ProofStep>, kind: ProofNodeKind, choices: Array<ProofStep>, trial: Point | null, };
 
-export type ReadingView = { version: string, status: ReadingStatus, source: string, remote: boolean, from: Point | null, to: Point | null, toPlay: Stone, visits: number, pass: boolean, ranking: ReadingRanking, candidates: Array<ReadingMove>, selected: ReadingMove | null, budget: number, afterFirst: boolean, replies: Array<ReadingMove>, reply: ReadingMove | null, };
-
-export type ReadingStatus = "Idle" | "Busy" | "Offline" | "Unsupported" | "NoMoves" | "History" | "Running" | "Complete" | "Stopped" | "Failed" | "Restoring" | "Outside" | "Empty";
-
-export type ReadingRanking = "Ordinary" | "Target" | "Multiple" | "Uncertain" | "Missing";
-
-export type ReadingEnd = "Seven" | "Short" | "Pass" | "Illegal" | "Outside" | "Terminal";
-
-export type ReadingMove = { point: Point, rank: number, visits: number, pv: Array<Point>, end: ReadingEnd, };
-
-export type ImportReadingView = { version: string, local: boolean, remote: boolean, 
-/**
- * None for an unknown route, empty for verified local, otherwise a safe destination.
- */
-destination: string | null, automatic: boolean, canSkip: boolean, changed: boolean, };
+export type TsumegoAnalysis = "Running" | "Stopped" | "Limit" | "Starting" | "NoEngine" | "Failed" | "Rejected" | "Unsuitable" | "Rules" | "Unrestricted" | "NoMoves" | "Busy";
 
 export type TsumegoPreviewView = { "status": "Ready", 
 /**
@@ -4518,7 +4498,7 @@ ghost_stones: Array<Stone | null>,
  */
 attacker: Stone, 
 /**
- * Effective side to play after applying `frame.to_play`.
+ * The side to play.
  */
 to_play: Stone, 
 /**
@@ -4542,9 +4522,21 @@ export type TsumegoAppliedFrameView = { attacker: Stone, to_play: Stone, komi: n
 
 export type TsumegoSessionView = { target: TsumegoTargetView | null, 
 /**
- * The foreground engine failed or could not analyse the current reference position.
+ * None in 改题.
  */
-reference_error: boolean, mode: TsumegoMode, phase: TsumegoPhase, board_size: BoardSize, problem_to_play: Stone, problem_stone_count: number, problem_dirty: boolean, frame: TsumegoFrameSettings, wall_distance_min: number, wall_distance_max: number, preview: TsumegoPreviewView | null, applied: TsumegoAppliedFrameView | null, has_variations: boolean, origin_komi: number, 
+analysis: TsumegoAnalysis | null, 
+/**
+ * 试下: the engine reported on the shown position, but no move that can be offered.
+ */
+nothing_to_offer: boolean, mode: TsumegoMode, phase: TsumegoPhase, board_size: BoardSize, problem_to_play: Stone, problem_stone_count: number, problem_dirty: boolean, frame: TsumegoFrameSettings, wall_distance_min: number, wall_distance_max: number, 
+/**
+ * In a problem without a wall.
+ */
+preview: TsumegoPreviewView | null, applied: TsumegoAppliedFrameView | null, 
+/**
+ * Trial moves were played (in 改题: they wait).
+ */
+has_variations: boolean, origin_komi: number, 
 /**
  * 局部研究 as it stands (in [`TsumegoMode::LocalStudy`]).
  */
@@ -4552,7 +4544,7 @@ study: TsumegoStudyView | null,
 /**
  * In 死活围墙: a 局部研究 is kept to come back to (the session left it for 死活围墙).
  */
-study_kept: boolean, reading: ReadingView | null, };
+study_kept: boolean, };
 
 export type TsumegoProblemTag = { session: number, revision: number, };
 

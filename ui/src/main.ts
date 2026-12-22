@@ -91,8 +91,7 @@ import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
 import { bindTsumegoPanel, tsumegoPanelReport, tsumegoPreviewShown } from "./tsumego/panel";
 import { calibrationReport } from "./tsumego/calibration/view";
-import { analysisSide, frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
-import { readingBoardSignature, readingPreviewBlocked } from "./tsumego/reading";
+import { frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
 import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
 import { recoveryReport } from "./recovery/panel";
@@ -407,7 +406,7 @@ function mainGeom(v: WorkbenchView, r: Rect): BoardGeom {
  *  and 鼠标悬停显示变化图 are on; 纯网络 and 显示策略网络 (T) show no variation
  *  (BoardRenderer.java:1639-1644), so R has nothing to replay either. */
 function hoverAllowed(v: WorkbenchView): boolean {
-  return (v.whole_game.show_results || candidatesShownFor(analysisSide(v.tsumego, v.position.to_play))) && (v.whole_game.show_results || v.settings.display.suggestionVariations) && v.rawNet === null && !boardUi.policy && !v.score;
+  return (v.whole_game.show_results || candidatesShownFor(v.position.to_play)) && (v.whole_game.show_results || v.settings.display.suggestionVariations) && v.rawNet === null && !boardUi.policy && !v.score;
 }
 
 /** The 下一手 详细 point while it shows (isShowingNextMoveBlunder): hovering it previews the actual
@@ -538,7 +537,7 @@ function subBoardScene(v: WorkbenchView, scene: BoardScene, analysis: NodeAnalys
     cols: scene.cols,
     rows: scene.rows,
     stones: v.position.stones,
-    toPlay: scene.analysisToPlay,
+    toPlay: scene.toPlay,
     mode,
     analysis,
     heat: v.analysis,
@@ -1333,7 +1332,6 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
   const firstChild = firstChildId === undefined ? undefined : state.nodes.get(firstChildId);
   const suppress = humanSlDisplay(v) === "Suppress";
   const toPlay = at ? at.to_play : pos.to_play;
-  const analysisToPlay = at ? at.to_play : analysisSide(v.tsumego, toPlay);
   const analysis = at ? at.analysis : v.analysis;
   const board = at ? at.board : v.board;
   return {
@@ -1342,7 +1340,6 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     stones: at ? at.stones : pos.stones,
     lastAction: at ? at.last_action : pos.last_action,
     toPlay,
-    analysisToPlay,
     marks: pos.marks,
     nextMoves: pos.next_moves,
     nextMainMove: firstChild && !firstChild.pass && (firstChild.kind === "Black" || firstChild.kind === "White")
@@ -1365,7 +1362,7 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     suggestionLimit: v.settings.engine.analysis.limitMaxSuggestion,
     unlimited: keptPoints(analysis),
     // 纯网络 in a 分析模式 game draws the candidates on the engine's turn (BoardRenderer.java:399-412).
-    candidatesShown: v.whole_game.show_results || candidatesShownFor(analysisToPlay) || (v.game?.kind === "Analysis" && v.game.pure_net && toPlay !== v.game.human),
+    candidatesShown: v.whole_game.show_results || candidatesShownFor(toPlay) || (v.game?.kind === "Analysis" && v.game.pure_net && toPlay !== v.game.human),
     policy: boardUi.policy && !suppress,
     rawNetOn: v.rawNet !== null && !suppress,
     // A result for another position is never shown.
@@ -1531,7 +1528,7 @@ function render() {
   stageCards = stage;
   const size = `${W}x${H}:${look}`;
   // Edits change a node's position, marks or side to play in place: the revision moves on.
-  const docSig = `${v.document.id}:${v.document.revision}:${pos.node}:${pos.to_play}:${analysisSide(v.tsumego, pos.to_play)}`;
+  const docSig = `${v.document.id}:${v.document.revision}:${pos.node}:${pos.to_play}`;
   const background = `${size}:${mode}:${JSON.stringify(stage)}`;
   showStage(background, look, W, H, stage);
   for (const id of PANEL_IDS) {
@@ -1571,21 +1568,15 @@ function render() {
   if (changed("targetCursor", picking ? "picking" : "")) {
     $("board").style.cursor = $("board2").style.cursor = picking ? "crosshair" : "";
   }
-  const reading = v.tsumego && !readingPreviewBlocked(v.tsumego) ? v.tsumego.reading : null;
   const base = boardScene(v, !picking && hoverAllowed(v) ? hoveredCandidate : null, picking ? null : hoveredVariation(v)?.preview ?? null);
-  // A selected reading annotates the current position, not the regular hover variation.
-  // A proof hover still takes precedence. Shortcut targets are calculated separately.
-  const proofHover = !!base.preview?.proofSide;
-  // 死活分析's 编题态 shows the frame it would build over 原题面 (围墙预览).
+  // 死活分析's 试下 shows the wall it could add over 原题面 (围墙预览).
   const scene = (picking ? null : reviewScene(base)) ?? {
     ...base,
-    preview: reading?.selected && !proofHover ? null : base.preview,
     moveRect: picking ? null : moveRect(v, "main"),
     coach: humanSlGameActive(v) ? humanSlSession(v)!.feedback?.marks ?? null : null,
     frame: frameGhost(v.tsumego, tsumegoPreviewShown()),
     target,
     proofFirst: proofFirst(v.tsumego),
-    reading: proofHover ? null : reading,
   };
   const reviewSig = JSON.stringify(clickReviewReport());
   // 试下 changes which move numbers show without changing the position (tryPlay at the last move).
@@ -1598,7 +1589,7 @@ function render() {
   const namesSig = `${scene.names}:${scene.nameWinrates?.black ?? ""}:${scene.labels.scale}:${scene.labels.bold}`;
   const frameSig = scene.frame ? JSON.stringify(v.tsumego?.frame) : "";
   const targetSig = scene.target && scene.target.status !== "Outside" ? JSON.stringify(scene.target) : "";
-  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${frameSig}:${targetSig}:${readingBoardSignature(scene.reading ?? null)}`)) {
+  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${frameSig}:${targetSig}`)) {
     const g = prepare($("board"), P.board);
     const geo = mainGeom(v, P.board);
     boardReport = paintBoard(g, geo, P.board, scene);
@@ -1923,7 +1914,7 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
   const scene: BoardScene = left.review ? left : {
     ...left,
     display: v.settings.display,
-    candidatesShown: candidatesShownFor(left.analysisToPlay),
+    candidatesShown: candidatesShownFor(left.toPlay),
     analysis: s?.analysis ?? null,
     // Move numbers belong to the position; without a secondary view nothing else is drawn.
     overlay: s?.board ?? { move_numbers: v.board.move_numbers, ranks: [], rank_corner: false, ranks_after_numbers: false, next_move: null, info_order_sample: v.board.info_order_sample },

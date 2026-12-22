@@ -7,13 +7,14 @@ use fancy_regex::Regex;
 use serde_json::{json, Value};
 
 use super::{EngineInput, Output};
-use crate::engine::gtp;
-use crate::engine::runtime::reading::{exact_komi, valid_visits, CLOUD_COMMAND, CLOUD_PROBE, DEPTH};
-use crate::record::BoardSize;
 use crate::engine::rules::KataRules;
+use crate::engine::runtime::REGION_REFUSED;
 
 const COMMANDS: &str = "protocol_version\nname\nversion\nlist_commands\nboardsize\nrectangular_boardsize\nkomi\nkata-get-rules\nkata-get-param\nkata-set-param\nkata-set-rules\nclear_board\nset_position\nloadsgf\nplay\nundo\nkata-analyze\nkata-genmove_analyze\ngenmove\nkata-list_time_settings\nkata-time_settings\nstop\nquit";
 const MAX_VISITS: f64 = (1u64 << 50) as f64;
+/// The first KataGo whose analysis engine tells its version; `avoidMoves` is older than that.
+const RESTRICTING_VERSION: (u32, u32) = (1, 8);
+const VERSION_QUERY: &str = "lz-version";
 
 pub(super) enum Action {
     None,
@@ -29,7 +30,8 @@ struct Query {
     sequence: u64,
     id: String,
     response_id: String,
-    reading_turn: Option<usize>,
+    /// Carries `avoidMoves` the server has to honour.
+    restricted: bool,
     genmove: bool,
     /// `kata-genmove_analyze`: answered like KataGo, an analysis stream ending in `play <move>`.
     analyze: bool,
@@ -39,6 +41,26 @@ struct Query {
     final_received: bool,
     stop_ids: Vec<String>,
     terminate_ack: bool,
+}
+
+impl Query {
+    /// Opens the GTP response of an analysis stream; a plain move is answered when it is known.
+    fn start(&mut self, output: &Output) {
+        if !self.genmove || self.analyze {
+            stdout(output, &format!("={}\n", self.response_id));
+            self.started = true;
+        }
+    }
+}
+
+/// Whether the server restricts a search to points, asked the first time a query needs it.
+#[derive(Clone, Copy, PartialEq)]
+enum Restricting {
+    Unknown,
+    /// Its version says so; the first restricted query still has to be accepted.
+    Claimed,
+    Accepted,
+    Refused,
 }
 
 pub(super) struct Adapter {
@@ -55,8 +77,11 @@ pub(super) struct Adapter {
     noise: f64,
     sequence: u64,
     active: Option<Query>,
-    reading_supported: bool,
-    reading_probe: Option<(String, String)>,
+    restricting: Restricting,
+    /// `query_version` was asked and is not answered yet.
+    asking: bool,
+    /// The active query, not written yet: it waits for that answer.
+    held: Option<String>,
     /// Analysis streams a later command ended while an explicit `stop` of theirs waits for the
     /// final result and the matching terminate ack (Java `completeStoppedQueryIfReady`).
     stopping: Vec<Query>,
@@ -73,7 +98,7 @@ impl Default for Adapter {
             initial_stones: Vec::new(), moves: Vec::new(), initial_player: None,
             max_time: 1e20, max_visits: 256, advantage: 0.0, noise: 0.04,
             sequence: 0, active: None, stopping: Vec::new(), settled: Vec::new(),
-            reading_supported: false, reading_probe: None,
+            restricting: Restricting::Unknown, asking: false, held: None,
         }
     }
 }
@@ -128,7 +153,7 @@ impl Adapter {
             "name" => { body = "KataGo".into(); Ok(()) }
             "protocol_version" => { body = "2".into(); Ok(()) }
             "version" => { body = "1.16.4".into(); Ok(()) }
-            "list_commands" => { body = format!("{COMMANDS}\n{CLOUD_PROBE}\n{CLOUD_COMMAND}"); Ok(()) }
+            "list_commands" => { body = COMMANDS.into(); Ok(()) }
             "kata-list_time_settings" => { body = "none".into(); Ok(()) }
             "boardsize" | "rectangular_boardsize" => {
                 let width = token(1).parse::<i64>().unwrap_or(19).max(1);
@@ -189,25 +214,6 @@ impl Adapter {
             }
             "undo" => { self.moves.pop(); Ok(()) }
             "kata-raw-nn" => Err("kata-raw-nn unsupported by websocket analysis adapter"),
-            CLOUD_PROBE if tokens.len() == 1 && !id.is_empty() && self.active.is_none() => {
-                if !self.reading_supported {
-                    let probe_id = format!("lz-reading-capability-{id}");
-                    sends.push(json!({"id": probe_id, "action": "query_version"}).to_string());
-                    self.reading_probe = Some((probe_id, id.into()));
-                    return Ok(Action::Send(sends));
-                }
-                Ok(())
-            }
-            CLOUD_COMMAND => {
-                if tokens.len() != 4 || self.active.is_some() || !self.reading_supported {
-                    Err("restricted cloud reading is not supported")
-                } else if let Some(payload) = self.reading_query(token(1), token(2), token(3), id) {
-                    sends.push(payload);
-                    return Ok(Action::Send(sends));
-                } else {
-                    Err("invalid restricted cloud reading position or budget")
-                }
-            }
             "kata-analyze" | "kata-genmove_analyze" | "genmove" => {
                 if self.active.is_some() {
                     Err("another websocket analysis query is still active")
@@ -215,25 +221,47 @@ impl Adapter {
                     // Analysis queries have no focus field: say so rather than search without it.
                     Err("unknown analyze option focus")
                 } else {
-                    let genmove = name != "kata-analyze";
-                    let player = color(token(1)).unwrap_or_else(|| self.next_player());
-                    let interval_index = if color(token(1)).is_some() { 2 } else { 1 };
-                    let interval = token(interval_index).parse::<i32>().unwrap_or(50).max(10);
-                    let ownership = command.to_ascii_lowercase().contains("ownership true");
-                    self.sequence += 1;
-                    let query_id = format!("lz-ws-{}", self.sequence);
-                    let payload = self.build_query(&query_id, genmove, player, interval, ownership);
-                    self.active = Some(Query {
-                        sequence: self.sequence, id: query_id, response_id: id.into(), genmove,
-                        reading_turn: None,
-                        analyze: name == "kata-genmove_analyze", color: player, sent: false, started: false,
-                        final_received: false, stop_ids: Vec::new(), terminate_ack: false,
-                    });
-                    sends.push(payload.to_string());
-                    return Ok(Action::Send(sends));
+                    let avoid = match restrictions(&tokens, self.width, self.height) {
+                        Ok(Some(_)) if self.restricting == Restricting::Refused => Err(REGION_REFUSED),
+                        parsed => parsed,
+                    };
+                    match avoid {
+                        Err(message) => Err(message),
+                        Ok(avoid) => {
+                            let genmove = name != "kata-analyze";
+                            let player = color(token(1)).unwrap_or_else(|| self.next_player());
+                            let interval_index = if color(token(1)).is_some() { 2 } else { 1 };
+                            let interval = token(interval_index).parse::<i32>().unwrap_or(50).max(10);
+                            let ownership = command.to_ascii_lowercase().contains("ownership true");
+                            self.sequence += 1;
+                            let query_id = format!("lz-ws-{}", self.sequence);
+                            let mut payload = self.build_query(&query_id, genmove, player, interval, ownership);
+                            let restricted = avoid.is_some();
+                            if let Some(avoid) = avoid { payload["avoidMoves"] = avoid; }
+                            self.active = Some(Query {
+                                sequence: self.sequence, id: query_id, response_id: id.into(), genmove, restricted,
+                                analyze: name == "kata-genmove_analyze", color: player, sent: false, started: false,
+                                final_received: false, stop_ids: Vec::new(), terminate_ack: false,
+                            });
+                            if restricted && self.restricting == Restricting::Unknown {
+                                self.held = Some(payload.to_string());
+                                if !self.asking {
+                                    self.asking = true;
+                                    sends.push(json!({"id": VERSION_QUERY, "action": "query_version"}).to_string());
+                                }
+                            } else {
+                                sends.push(payload.to_string());
+                            }
+                            return Ok(Action::Send(sends));
+                        }
+                    }
                 }
             }
             "stop" | "stop-ponder" => {
+                if self.held.take().is_some() {
+                    let query = self.active.take().expect("a held query is the active one");
+                    ok(output, &query.response_id, "");
+                }
                 let Some(query) = self.active.as_mut() else { ok(output, id, ""); return Ok(Action::None); };
                 query.stop_ids.push(id.into());
                 if query.stop_ids.len() == 1 {
@@ -257,8 +285,14 @@ impl Adapter {
     /// query is not a stream and keeps running.
     fn end_stream(&mut self, output: &Output) -> Option<String> {
         let query = self.active.take_if(|query| !query.genmove)?;
-        if query.started && !query.final_received { stdout(output, "\n"); }
+        let unsent = self.held.take().is_some();
+        if !query.started {
+            ok(output, &query.response_id, "");
+        } else if !query.final_received {
+            stdout(output, "\n");
+        }
         self.answer_settled(output);
+        if unsent { return None; }
         if query.stop_ids.is_empty() {
             return Some(terminate(&query.id));
         }
@@ -349,95 +383,68 @@ impl Adapter {
         query
     }
 
-    fn reading_query(&mut self, player: &str, region: &str, visits: &str, response_id: &str) -> Option<String> {
-        let visits = visits.parse::<u32>().ok().filter(|&visits| valid_visits(visits))?;
-        let player = match player { "B" => "B", "W" => "W", _ => return None };
-        let initial_player = self.moves.first().map(|m| m.color).unwrap_or(player);
-        let mut next = initial_player;
-        for mv in &self.moves {
-            if mv.color != next { return None; }
-            next = if next == "B" { "W" } else { "B" };
-        }
-        if next != player || !exact_komi(self.komi)
-            || self.width == 0 || self.height == 0 || self.width > 25 || self.height > 25
-        {
-            return None;
-        }
-        let allowed = region.split(',').map(|point| coordinates(point, self.width, self.height)).collect::<Option<HashSet<_>>>()?;
-        if allowed.is_empty() { return None; }
-        // KataGo analysis accepts just one allowMoves entry. The exact complement, including
-        // pass, expresses both colors with avoidMoves, without filtering currently occupied points.
-        let forbidden: Vec<String> = (0..self.height).flat_map(|y| (0..self.width).map(move |x| (x, y)))
-            .filter(|xy| !allowed.contains(xy))
-            .map(|(x, y)| vertex(x, y, self.width, self.height))
-            .chain(std::iter::once("pass".into())).collect();
-        let turn = self.moves.len();
-        let sequence = self.sequence + 1;
-        let id = format!("lz-ws-{sequence}");
-        let payload = json!({
-            "id": id,
-            "rules": serde_json::from_str::<Value>(&self.rules).ok()?,
-            "initialStones": self.initial_stones.iter().map(|m| [m.color, m.point.as_str()]).collect::<Vec<_>>(),
-            "moves": self.moves.iter().map(|m| [m.color, m.point.as_str()]).collect::<Vec<_>>(),
-            "initialPlayer": initial_player, "analyzeTurns": [turn],
-            "komi": self.komi, "boardXSize": self.width, "boardYSize": self.height,
-            "maxVisits": visits, "includeMovesOwnership": true, "reportDuringSearchEvery": 0.1,
-            "avoidMoves": [
-                {"player": "B", "moves": forbidden, "untilDepth": DEPTH},
-                {"player": "W", "moves": forbidden, "untilDepth": DEPTH}
-            ],
-            "overrideSettings": {"ignorePreRootHistory": false, "reportAnalysisWinratesAs": if player == "B" { "BLACK" } else { "WHITE" }},
-        });
-        self.sequence = sequence;
-        self.active = Some(Query {
-            sequence, id, response_id: response_id.into(), genmove: false, reading_turn: Some(turn),
-            analyze: false, color: player, sent: false, started: false, final_received: false,
-            stop_ids: Vec::new(), terminate_ack: false,
-        });
-        Some(payload.to_string())
-    }
-
-    /// The guarded frame never reached the socket. Forget provisional state so a later stop
-    /// cannot terminate a non-existent query or wait for its response during handback.
-    pub(super) fn discard_unsent_reading(&mut self) {
-        self.active.take_if(|query| !query.sent && query.reading_turn.is_some());
-        self.reading_probe = None;
-    }
-
     pub(super) fn sent(&mut self, output: &Output) {
+        if self.held.is_some() { return; }
+        let claimed = self.restricting == Restricting::Claimed;
         if let Some(query) = self.active.as_mut() {
             if !query.sent {
                 query.sent = true;
-                if !query.genmove || query.analyze {
-                    stdout(output, &format!("={}\n", query.response_id));
-                    query.started = true;
-                }
+                // The server can still refuse the restriction: its first answer opens the response.
+                if !(query.restricted && claimed) { query.start(output); }
             }
         }
     }
 
-    pub(super) fn response(&mut self, text: &str, output: &Output) -> Result<(), ()> {
+    /// `query_version` waits for its answer.
+    pub(super) fn asking(&self) -> bool {
+        self.asking
+    }
+
+    /// The server's answer about restricting a search, `None` when it gave none in time. Returns
+    /// the query that waited for it, to be written now; a server that cannot restrict refuses it.
+    pub(super) fn restricting_told(&mut self, version: Option<&str>, output: &Output) -> Option<String> {
+        self.asking = false;
+        if version.and_then(major_minor).is_some_and(|version| version >= RESTRICTING_VERSION) {
+            self.restricting = Restricting::Claimed;
+            return self.held.take();
+        }
+        self.restricting = Restricting::Refused;
+        if self.held.take().is_some() {
+            let query = self.active.take().expect("a held query is the active one");
+            error(output, &query.response_id, REGION_REFUSED);
+        }
+        None
+    }
+
+    /// Takes one message of the server. Returns a payload to write next.
+    pub(super) fn response(&mut self, text: &str, output: &Output) -> Result<Option<String>, ()> {
         let response: Value = serde_json::from_str(text).map_err(|_| ())?;
         if !response.is_object() { return Err(()); }
         let id = response["id"].as_str().unwrap_or("");
-        if id.starts_with("lz-reading-capability-") {
-            let Some((_, response_id)) = self.reading_probe.take_if(|(probe, _)| probe == id) else { return Ok(()); };
-            self.reading_supported = response.get("error").is_none() && response.get("warning").is_none()
-                && response["action"] == "query_version"
-                && response["version"].as_str().is_some_and(supports_reading_version);
-            if self.reading_supported { ok(output, &response_id, ""); }
-            else { error(output, &response_id, "restricted cloud reading is not supported"); }
-            return Ok(());
+        if id == VERSION_QUERY {
+            if !self.asking { return Ok(None); }
+            let version = response["version"].as_str().filter(|_| response.get("error").is_none());
+            return Ok(self.restricting_told(version, output));
         }
         let sequence = id.strip_prefix("terminate-").unwrap_or(id).strip_prefix("lz-ws-").and_then(|id| id.parse::<u64>().ok());
         if let Some(at) = self.stopping.iter().position(|query| Some(query.sequence) == sequence) {
-            return self.stopping_response(at, id, &response, output);
+            return self.stopping_response(at, id, &response, output).map(|()| None);
         }
         // Every other response from an old query is inert, including its late warning, error and stop ack.
         if sequence.is_some_and(|sequence| sequence > 0 && sequence <= self.sequence && self.active.as_ref().is_none_or(|active| sequence < active.sequence)) {
-            return Ok(());
+            return Ok(None);
         }
         let Some(query) = self.active.as_mut() else { return Err(()); };
+        // The restriction itself is refused, or (a warning) would be left out of the search.
+        if query.restricted && !query.started && response["field"] == "avoidMoves"
+            && (response.get("error").is_some() || response.get("warning").is_some())
+        {
+            let query = self.active.take().unwrap();
+            self.restricting = Restricting::Refused;
+            error(output, &query.response_id, REGION_REFUSED);
+            for id in &query.stop_ids { ok(output, id, ""); }
+            return Ok(response.get("error").is_none().then(|| terminate(&query.id)));
+        }
         if response.get("error").is_some() {
             if !query.started { error(output, &query.response_id, "custom cloud rejected analysis query"); }
             self.active = None;
@@ -448,23 +455,17 @@ impl Adapter {
             query.terminate_ack = true;
         } else {
             if id != query.id || !query.sent { return Err(()); }
-            if query.final_received { return Ok(()); }
-            let no_results = query.reading_turn.is_some() && response["noResults"] == true;
-            if let Some(turn) = query.reading_turn {
-                if response.get("warning").is_some() || response["turnNumber"].as_u64() != Some(turn as u64)
-                    || (!no_results && response["rootInfo"]["currentPlayer"].as_str() != Some(query.color))
-                {
-                    return Err(());
-                }
-            }
             if response.get("warning").is_some() {
                 output.emit(EngineInput::Stderr("Custom cloud analysis warning".into()));
-                return Ok(());
+                return Ok(None);
             }
             let partial = response["isDuringSearch"].as_bool().ok_or(())?;
-            if no_results && (partial || query.stop_ids.is_empty()) { return Err(()); }
-            let size = BoardSize { width: self.width as u16, height: self.height as u16 };
-            let line = info_line(&response, self.width * self.height, query.reading_turn.map(|_| size));
+            if query.final_received { return Ok(None); }
+            if !query.started {
+                if query.restricted { self.restricting = Restricting::Accepted; }
+                query.start(output);
+            }
+            let line = info_line(&response, self.width * self.height);
             if !line.is_empty() { stdout(output, &format!("{line}\n")); }
             if !partial {
                 if query.genmove {
@@ -484,13 +485,12 @@ impl Adapter {
         if query.final_received {
             // Its response is complete: `stop`s settled meanwhile come first.
             for id in self.settled.drain(..) { ok(output, &id, ""); }
-            let stopped = !query.stop_ids.is_empty() && query.terminate_ack;
-            if stopped || (query.reading_turn.is_none() && query.stop_ids.is_empty()) {
+            if query.stop_ids.is_empty() || query.terminate_ack {
                 for id in &query.stop_ids { ok(output, id, ""); }
                 self.active = None;
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     fn set_position(&mut self, tokens: &[&str]) -> Result<(), &'static str> {
@@ -557,6 +557,39 @@ fn vertex(x: usize, y: usize, width: usize, height: usize) -> String {
     }
 }
 
+/// The `allow` and `avoid` arguments of an analyze command as the query's `avoidMoves`: for each
+/// player the points it must not play before the depth asked for. The complement (with the pass)
+/// says what `allow` does for both players in every version.
+fn restrictions(tokens: &[&str], width: usize, height: usize) -> Result<Option<Value>, &'static str> {
+    const INVALID: &str = "invalid analyze region";
+    let mut entries = Vec::new();
+    let mut at = 1;
+    while at < tokens.len() {
+        let allow = tokens[at].eq_ignore_ascii_case("allow");
+        if !allow && !tokens[at].eq_ignore_ascii_case("avoid") {
+            at += 1;
+            continue;
+        }
+        let [player, points, depth] = tokens.get(at + 1..at + 4).ok_or(INVALID)? else { return Err(INVALID) };
+        let player = color(player).ok_or(INVALID)?;
+        let depth = depth.parse::<u32>().ok().filter(|&depth| depth > 0).ok_or(INVALID)?;
+        let mut named = HashSet::new();
+        let mut pass = false;
+        for point in points.split(',') {
+            if point.eq_ignore_ascii_case("pass") { pass = true; }
+            else { named.insert(coordinates(&point.to_ascii_uppercase(), width, height).ok_or(INVALID)?); }
+        }
+        let moves: Vec<String> = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)))
+            .filter(|xy| named.contains(xy) != allow)
+            .map(|(x, y)| vertex(x, y, width, height))
+            .chain((pass != allow).then(|| "pass".into()))
+            .collect();
+        entries.push(json!({"player": player, "moves": moves, "untilDepth": depth}));
+        at += 4;
+    }
+    Ok((!entries.is_empty()).then_some(Value::Array(entries)))
+}
+
 fn coordinates(point: &str, width: usize, height: usize) -> Option<(usize, usize)> {
     if let Some(tuple) = point.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
         let (x, y) = tuple.split_once(',')?;
@@ -607,25 +640,19 @@ fn append_array(line: &mut String, value: &Value, tag: &str, limit: usize) {
     }
 }
 
-fn supports_reading_version(version: &str) -> bool {
-    let mut parts = version.trim_start_matches('v').split(['.', '-']);
-    let parsed = (
-        parts.next().and_then(|part| part.parse::<u32>().ok()),
-        parts.next().and_then(|part| part.parse::<u32>().ok()),
-        parts.next().and_then(|part| part.parse::<u32>().ok()),
-    );
-    matches!(parsed, (Some(major), Some(minor), Some(patch)) if (major, minor, patch) >= (1, 16, 4))
+/// The first two numbers of a KataGo version (`1.16.4`, `v1.8.0`).
+fn major_minor(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.trim_start_matches('v').split(['.', '-', '+']).map(|part| part.parse().ok());
+    Some((parts.next()??, parts.next()??))
 }
 
-fn info_line(response: &Value, points: usize, reading: Option<BoardSize>) -> String {
+fn info_line(response: &Value, points: usize) -> String {
     let mut line = String::new();
     if let Some(moves) = response["moveInfos"].as_array() {
         for (order, info) in moves.iter().enumerate().filter(|(_, info)| info.is_object()) {
-            let point = info["move"].as_str();
-            if reading.is_some_and(|size| !point.is_some_and(|p| vertex_token(size, p))) { continue; }
             if !line.is_empty() { line.push(' '); }
             line.push_str("info move ");
-            line.push_str(point.unwrap_or("pass"));
+            line.push_str(info["move"].as_str().unwrap_or("pass"));
             line.push_str(&format!(" visits {}", info["visits"].as_u64().unwrap_or(0)));
             if let Some(visits) = info["edgeVisits"].as_u64() { line.push_str(&format!(" edgeVisits {visits}")); }
             if info.get("isSymmetryOf").is_some() { line.push_str(" isSymmetryOf true"); }
@@ -634,33 +661,9 @@ fn info_line(response: &Value, points: usize, reading: Option<BoardSize>) -> Str
             }
             append_number(&mut line, info, if info.get("scoreLead").is_some() { "scoreLead" } else { "scoreMean" }, "scoreLead");
             line.push_str(&format!(" order {}", info["order"].as_u64().unwrap_or(order as u64)));
-            if let Some(size) = reading {
-                if let Some(pv) = info["pv"].as_array().filter(|pv| !pv.is_empty()) {
-                    line.push_str(" pv");
-                    for step in pv {
-                        let token = step.as_str().unwrap_or("");
-                        if !vertex_token(size, token) {
-                            // Carry only the stop reason, never arbitrary server text, into GTP.
-                            line.push_str(match gtp::pv_error(token) {
-                                gtp::PvError::Outside => " A0",
-                                gtp::PvError::Illegal => " invalid",
-                                gtp::PvError::Terminal => " resign",
-                            });
-                            break;
-                        }
-                        line.push(' '); line.push_str(token);
-                    }
-                }
-                if info["ownership"].as_array().is_some_and(|v| v.len() == points
-                    && v.iter().all(|v| v.as_f64().is_some_and(|x| (-1.0..=1.0).contains(&x))))
-                {
-                    append_array(&mut line, &info["ownership"], "movesOwnership", points);
-                }
-            } else {
-                append_array(&mut line, &info["pv"], "pv", usize::MAX);
-                append_array(&mut line, &info["pvVisits"], "pvVisits", usize::MAX);
-                append_array(&mut line, &info["ownership"], "movesOwnership", points);
-            }
+            append_array(&mut line, &info["pv"], "pv", usize::MAX);
+            append_array(&mut line, &info["pvVisits"], "pvVisits", usize::MAX);
+            append_array(&mut line, &info["ownership"], "movesOwnership", points);
         }
     }
     if response["rootInfo"].is_object() {
@@ -673,10 +676,6 @@ fn info_line(response: &Value, points: usize, reading: Option<BoardSize>) -> Str
             } else { append_number(&mut line, &response["rootInfo"], field, field); }
         }
     }
-    if reading.is_none() && !line.is_empty() { append_array(&mut line, &response["ownership"], "ownership", points); }
+    if !line.is_empty() { append_array(&mut line, &response["ownership"], "ownership", points); }
     line
-}
-
-fn vertex_token(size: BoardSize, point: &str) -> bool {
-    !point.contains(char::is_whitespace) && gtp::parse_vertex(size, point).is_ok()
 }

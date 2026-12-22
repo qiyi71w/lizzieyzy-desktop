@@ -21,6 +21,7 @@
 pub mod capture;
 pub mod solver;
 pub mod image;
+pub mod range;
 pub mod recognize;
 
 use serde::{Deserialize, Serialize};
@@ -41,16 +42,6 @@ pub const MAX_FRAME_KOMI: f64 = 150.0;
 /// Boards smaller than 4 lines on both sides return `<= 0`, meaning no wall distance is valid.
 pub fn max_wall_distance(size: BoardSize) -> i32 {
     i32::from(size.width.max(size.height)) - 3
-}
-
-/// 先手方 (`tsume-go-to-play`: 1 继承, 2 黑先, 3 白先).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub enum TsumegoToPlay {
-    /// The side to play of the position stays.
-    #[default]
-    Keep,
-    Black,
-    White,
 }
 
 /// 进攻方 (`tsume-go-attaker`: 1 自动检测, 2 黑方, 3 白方).
@@ -85,7 +76,6 @@ impl TsumegoKoThreat {
 /// Parameters for building a 死活围墙.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameOptions {
-    pub to_play: TsumegoToPlay,
     pub attacker: TsumegoAttacker,
     pub ko_threat: TsumegoKoThreat,
     /// 墙面间距: empty lines between the problem's stones and the enclosing wall (`>= 1`).
@@ -183,12 +173,7 @@ pub fn build_frame(
         return FrameOutcome::EmptyBoard;
     };
 
-    let effective_black_to_play = match options.to_play {
-        TsumegoToPlay::Keep => black_to_play,
-        TsumegoToPlay::Black => true,
-        TsumegoToPlay::White => false,
-    };
-    let fallback_attacker = if effective_black_to_play {
+    let fallback_attacker = if black_to_play {
         Stone::Black
     } else {
         Stone::White
@@ -205,7 +190,7 @@ pub fn build_frame(
         size,
         stones,
         side,
-        effective_black_to_play,
+        black_to_play,
         bounds,
         orientation,
         options.ko_threat,

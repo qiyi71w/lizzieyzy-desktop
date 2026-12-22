@@ -15,7 +15,6 @@ import type {
   NodeAnalysisView,
   Point,
   RawNetView,
-  ReadingView,
   RegionView,
   ScoreView,
   Stone,
@@ -36,7 +35,6 @@ import { drawRateChange, ELLIPSIS, gamePanel, lead as leadOf, nameEnds, NAME_LIM
 import { drawRateName, drawRateText } from "../analysis/drawRate";
 import { RecentCache } from "./recentCache";
 import type { FrameGhost } from "../tsumego/model";
-import { readingChoices, readingSteps, sameReadingPoint, type ReadingStepLabel } from "../tsumego/reading";
 
 const COLS = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
 const COLS_WITH_I = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -262,8 +260,6 @@ export interface BoardScene {
   stones: (Stone | null)[];
   lastAction: LastAction | null;
   toPlay: Stone;
-  /** The analysis input can have a different turn from the recorded setup. */
-  analysisToPlay: Stone;
   marks: Mark[];
   nextMoves: Point[];
   /** Actual first child only; a pass/setup first child has no point even if later branches do. */
@@ -329,14 +325,12 @@ export interface BoardScene {
   review: "ranks" | "last" | null;
   /** AI 陪练's hint and 看 AI 推荐 marks (main board only; BoardRenderer.coachMarks). */
   coach: CoachMarks | null;
-  /** 死活分析's 围墙预览 over 原题面 in 编题态 (main board only). */
+  /** 死活分析's 围墙预览 over 原题面 in 试下 (main board only). */
   frame: FrameGhost | null;
   /** The real scope and strings of the current 死活分析 position (main board only). */
   target: TsumegoTargetView | null;
   /** The proof recommendation, separate from the engine's candidate ranking. */
   proofFirst?: Point | null;
-  /** Scoped reading annotations, independent of ordinary suggestions and move numbers. */
-  reading?: ReadingView | null;
 }
 
 /** What the main board drew, for the acceptance probe. */
@@ -395,11 +389,6 @@ export interface BoardReport {
   /** Inclusive scope and the target markers actually drawn on the board. */
   target: { from: Point; to: Point; stones: Point[]; liberties: Point[] } | null;
   proofFirst: Point | null;
-  reading: {
-    range: { from: Point; to: Point } | null;
-    candidates: { point: Point; label: string }[];
-    steps: ReadingStepLabel[];
-  } | null;
 }
 
 export const images: Record<string, HTMLImageElement> = {};
@@ -1479,7 +1468,7 @@ function drawPreviewStones(g: CanvasRenderingContext2D, preview: Preview, px: (p
   }
 }
 
-/** 死活分析's 围墙预览 in 编题态: the stones the frame would add on the points 原题面 leaves empty,
+/** 死活分析's 围墙预览 in 试下: the stones the frame would add on the points 原题面 leaves empty,
  *  in the theme's stones at 40 % opacity, so 原题面 (drawn solid) stands out; each ko threat among
  *  them carries a hollow square in the other colour, as a square mark does. */
 function drawFrameGhost(g: CanvasRenderingContext2D, ghost: FrameGhost, stones: (Stone | null)[], cols: number, px: (p: number) => number, py: (p: number) => number, r: number): BoardReport["frame"] {
@@ -1710,7 +1699,7 @@ function orderBadge(g: CanvasRenderingContext2D, x: number, y: number, order: nu
 
 /** drawOrder's colour choice: the white badge while White plays (blackToPlay false). */
 function whiteBadges(s: BoardScene): boolean {
-  return s.display.whiteSuggestionOrderWhite && s.analysisToPlay === "White";
+  return s.display.whiteSuggestionOrderWhite && s.toPlay === "White";
 }
 
 /** BoardRenderer.drawStringFor3row: Java's width-limited font, baseline on y. */
@@ -1916,7 +1905,7 @@ function drawCandidateLabels(g: CanvasRenderingContext2D, geo: BoardGeom, shown:
       strokeCircle(g, x, y, r + 1, (r + 1) / 11);
       if (hideHoverInfo) continue;
     }
-    let normal = d.whiteSuggestionWhite && s.analysisToPlay === "White" ? "#fff" : "#000";
+    let normal = d.whiteSuggestionWhite && s.toPlay === "White" ? "#fff" : "#000";
     if (branch) normal = hoverStoneBlack ? "#fff" : "#000";
     // Config.bestColor, the reverse of best-move-color (BoardRenderer.java:2686-2689).
     const maxColor = k === 0 ? look.bestColor : fraction > 0.375 ? "#f00" : "rgb(100,255,235)";
@@ -2156,7 +2145,6 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     frame: null,
     target: null,
     proofFirst: null,
-    reading: null,
   };
   // drawWoodenBoard (BoardRenderer.java:3620-3651): a custom board image gets a (0,0,0,50) wash.
   Object.assign(surface, { x: ox, y: oy, size: geo.size, image: look.board, custom: look.customBoard });
@@ -2226,7 +2214,7 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
   else if (layer) report.estimate = { style: layer.style, source: layer.source };
   if (layer && below) drawOwnership(g, layer.ownership, s.stones, cols, layer.style, X, Y, sq, true);
   const variation = s.preview;
-  const preview = variation ? playVariation(s.stones, variation.proofSide ?? s.analysisToPlay, cols,
+  const preview = variation ? playVariation(s.stones, variation.proofSide ?? s.toPlay, cols,
     variation.proofSide && d.removeDeadInVariation
       ? { ...variation, pv_captures: [proofCaptures(s.stones, cols, variation.pv[0]!, variation.proofSide)] }
       : variation,
@@ -2334,65 +2322,11 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
   if (s.target && s.target.status !== "Outside" && layers.stones) {
     report.target = drawTsumegoTarget(g, s.target, geo, X, Y, stones);
   }
-  if (s.reading && layers.stones) {
-    report.reading = drawReading(g, s.reading, s.proofFirst, geo, X, Y, (p) => !!stones[p.y * cols + p.x]);
-  }
   if (s.proofFirst && layers.stones && (!branch || s.preview?.proofSide)) {
     drawProofRing(g, X(s.proofFirst.x), Y(s.proofFirst.y), r);
     report.proofFirst = s.proofFirst;
   }
   return report;
-}
-
-function drawReading(g: CanvasRenderingContext2D, reading: ReadingView, proof: Point | null | undefined, geo: BoardGeom,
-  X: (x: number) => number, Y: (y: number) => number, occupied: (point: Point) => boolean): NonNullable<BoardReport["reading"]> {
-  const dx = geo.square, dy = geo.squareY ?? dx;
-  const stepSize = Math.min(dx, dy);
-  const range = reading.from && reading.to ? { from: reading.from, to: reading.to } : null;
-  g.save();
-  if (range) {
-    const { from, to } = range;
-    const box = [X(from.x) - dx * 0.48, Y(from.y) - dy * 0.48,
-      (to.x - from.x + 0.96) * dx, (to.y - from.y + 0.96) * dy] as const;
-    g.strokeStyle = "rgba(0,0,0,0.45)";
-    g.lineWidth = 1;
-    g.strokeRect(...box);
-    g.strokeStyle = "#fff";
-    g.setLineDash([4, 4]);
-    g.strokeRect(...box);
-    g.setLineDash([]);
-  }
-  const steps = reading.selected ? readingSteps(reading.selected.pv) : [];
-  function marker(text: string, x: number, y: number, r: number, sequence: boolean) {
-    const font = Math.max(7, r * 1.25);
-    g.font = `600 ${font}px system-ui, sans-serif`;
-    const width = Math.max(r * 2, Math.min(stepSize * 0.8, g.measureText(text).width + font * 0.55));
-    g.beginPath();
-    g.roundRect(x - width / 2, y - r, width, r * 2, sequence ? r : r * 0.3);
-    g.fillStyle = sequence ? "#241f16" : "#fff";
-    g.fill();
-    g.lineWidth = 1;
-    g.strokeStyle = sequence ? "#fff" : "#241f16";
-    g.stroke();
-    g.fillStyle = g.strokeStyle;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(text, x, y, width - 2);
-  }
-  for (const { point, numbers } of steps) {
-    const offset = occupied(point) || (proof && sameReadingPoint(point, proof)) ? stepSize * 0.32 : 0;
-    marker(numbers.join("/"), X(point.x) - offset, Y(point.y) + offset, stepSize * (offset ? 0.18 : 0.26), true);
-  }
-  const candidates: NonNullable<BoardReport["reading"]>["candidates"] = [];
-  for (const { move: { point }, label } of readingChoices(reading)) {
-    if (!label) continue;
-    const overlaps = (proof && sameReadingPoint(point, proof)) || steps.some((step) => sameReadingPoint(step.point, point));
-    const offset = overlaps ? stepSize * 0.29 : 0;
-    marker(label, X(point.x) + offset, Y(point.y) - offset, stepSize * (overlaps ? 0.16 : 0.25), false);
-    candidates.push({ point, label });
-  }
-  g.restore();
-  return { range, candidates, steps };
 }
 
 /** CoachBoardMarks.paint, over the stones: the hint's area as a soft rounded square in the coach

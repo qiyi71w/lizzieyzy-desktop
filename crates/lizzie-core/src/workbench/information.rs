@@ -236,8 +236,8 @@ impl Workbench {
         let fetching = self.estimate.fetch.is_some_and(|(doc, node, _)| (doc, node) == (self.doc.id, self.cursor));
         let ownership = self.estimate.state.shown.then(|| {
             // The previous position's estimate until this one has its own (`preEstimateArray`).
-            self.active_tsumego_reference().and_then(|reference| reference.ownership.as_ref())
-                .or_else(|| self.store.ownership(rec, self.cursor))
+            self.store
+                .ownership(rec, self.cursor)
                 .or_else(|| rec.parent(self.cursor).filter(|_| !fetching).and_then(|p| self.store.ownership(rec, p)))
                 .cloned()
         });

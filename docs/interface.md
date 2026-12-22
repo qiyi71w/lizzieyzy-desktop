@@ -117,15 +117,13 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 - The **Tsumego analysis** (死活分析) floating panel is different: each of its controls is
   its own `Tab` stop, and `Enter` or `Space` presses the focused one; that holds for the **Local
   study** (局部研究) controls too, where greyed controls stay reachable and do nothing, except
-  **Balance komi** (平衡贴目), which says why. Elsewhere `Enter` starts the analysis while the
-  problem is edited. See
+  **Balance komi** (平衡贴目), which says why. Elsewhere `Space` starts and stops the analysis, and
+  `Enter` finishes **Edit problem** (改题). See
   [Tsumego frame](play-and-training.md#tsumego-frame) and
   [Local study](play-and-training.md#local-study).
   The verification action below the target changes to a stop control during a search and
   offers a trial when there is a proved first move for the current player.
-  When a proof is available, its conditions and trial move come before AI suggestions.
-  Select a first move to compare replies. Previewing a reply keeps the board at the
-  current position. A trial plays one move. Review and AI previews are mutually exclusive.
+  When a proof is available, its conditions and trial move come before the engine's suggestions.
   **Review proof** (回看证明) opens the verified replies and terminal reasons in that panel.
   Choose the next node limit under **Advanced** (高级). Both virtual ko budgets remain
   visible when it is collapsed. After reaching the node limit, deepen the search or
