@@ -1261,6 +1261,8 @@ pub struct Engines {
     /// Failures of the foreground seat so far: the number of the latest ([`FailedSeat::number`]).
     seat_failures: u64,
     wish: Option<(Target, bool)>,
+    /// Without a wish: what the idle foreground engine takes the rules of ([`Self::want_rules`]).
+    idle_rules: Option<Target>,
     /// 双引擎模式's secondary engine (Java `Lizzie.leelaz2`): never the foreground engine. It
     /// holds the position of its own wish; results name their instance, so they are never taken
     /// for the foreground engine's.
@@ -1427,6 +1429,7 @@ impl Engines {
             failed_foreground: None,
             seat_failures: 0,
             wish: None,
+            idle_rules: None,
             secondary: None,
             secondary_wish: None,
             interval_centisec: 10,
@@ -2439,6 +2442,19 @@ impl Engines {
     /// What the foreground engine should do: hold `target` (synced even while not analysing, so
     /// a switch completes) and analyse it when `analyse`. `None` stops and leaves the board.
     pub fn want(&mut self, target: Option<Target>, analyse: bool) {
+        self.idle_rules = None;
+        self.rest(target, analyse);
+    }
+
+    /// Stops the foreground engine and leaves its board, as [`Self::want`] with `None`, but keeps
+    /// it on the rules of `target`: an engine that starts meanwhile has its own. No position is
+    /// set up for them.
+    pub fn want_rules(&mut self, target: Target) {
+        self.idle_rules = Some(target);
+        self.rest(None, false);
+    }
+
+    fn rest(&mut self, target: Option<Target>, analyse: bool) {
         let wish = target.map(|t| (t, analyse));
         Self::rewish(
             self.foreground
@@ -2645,6 +2661,11 @@ impl Engines {
         match self.wish_of(id).cloned() {
             None => {
                 self.stop_stream(id);
+                // Without a known board, rules after a refused position would set one up.
+                let settled = self.get(id).is_some_and(|i| i.board.is_some() || i.rejected.is_none());
+                if let Some(target) = self.idle_rules.clone().filter(|_| settled && self.foreground == Some(id)) {
+                    self.request_rules(id, &target);
+                }
             }
             Some((target, analyse)) => {
                 let key = target.key();

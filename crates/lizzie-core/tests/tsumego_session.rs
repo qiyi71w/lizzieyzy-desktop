@@ -4231,6 +4231,21 @@ fn reading_restart_and_shutdown_drain_the_previous_instance() {
 }
 
 #[test]
+fn reading_works_on_an_engine_started_with_other_rules_while_editing() {
+    let (mut h, _) = reading_fixture("(;SZ[19]RU[japanese]AB[bb])");
+    assert_eq!(reading(&mut h).status, ReadingStatus::Idle);
+    assert!(h.wb.restart_engine().unwrap());
+    let fg = *h.world.launched().last().unwrap();
+    h.world.set_rules(fg, KATA_RULES.replace("\"suicide\":false", "\"suicide\":true"));
+    let sent = h.serve_gtp(fg);
+    assert!(sent.iter().any(|c| c.starts_with("kata-set-rules")), "{sent:?}");
+    // Editing sends the engine no position and no search of one.
+    assert!(!sent.iter().any(|c| c.starts_with("set_position") || c.starts_with("play ") || c.contains("allow")), "{sent:?}");
+    assert_eq!(reading(&mut h).status, ReadingStatus::Idle);
+    assert!(begin_reading(&mut h, fg).iter().any(|c| c.starts_with("kata-analyze")));
+}
+
+#[test]
 fn reading_control_is_reserved() {
     let (mut h, _) = reading_fixture("(;SZ[19]RU[japanese]AB[bb])");
     for cmd in ["lizzie-reading-capability", "lizzie-reading-analyze B A1,B1", "LIZZIE-READING-ANALYZE B B2"] {

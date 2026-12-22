@@ -1072,7 +1072,12 @@ impl Workbench {
                 && !self.benchmark_running()
                 && !self.quick_holds_foreground()
                 && self.reference_rules_confirmed();
-            self.engines.want(reference, analyse);
+            if reference.is_none() && self.tsumego_editing() {
+                // AI 读棋 and 本机验证 need the engine on the record's rules, also one started here.
+                self.engines.want_rules(self.analysis_target());
+            } else {
+                self.engines.want(reference, analyse);
+            }
             return;
         }
         // 批量分析 analyses its own record with the foreground engine (the user's pause stops it,
