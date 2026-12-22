@@ -392,7 +392,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - The program speaks to a Go engine exactly as before. A Gomoku or Caro engine is spoken to as
   KataGomo expects:
   - Rules: it never gets KataGo rules (`kata-set-rules`), not even the start-up rules the KataGo
-    rules panel applies at every start; KataGomo would reset its own settings with them.
+    rules panel applies at every start: KataGomo has no such rules and refuses the whole command,
+    keeping its own settings (checked with real Gomoku and Caro builds).
     A Gomoku engine gets the open record's rule as `freestyle`, `standard` or `renju` when it
     starts and whenever the record's rule changes; these change only the basic rule. A Caro engine
     gets no rule command. While the record is a Caro record, a Gomoku engine is not given a rule.
