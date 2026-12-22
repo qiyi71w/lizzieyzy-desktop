@@ -27,9 +27,12 @@ scenario("hawkeye and GTP console windows show the engine's data", { engine: tru
   const hawkeyeControl = (key: string, maximized: boolean) =>
     s.until(`the hawkeye window ${maximized ? "maximized" : "at its normal size"} with ${key}`, async () => {
       const window = await hawkeyeWindow();
-      const target = (await s.ui()).hawkeye.primary?.report?.targets.find((t) => t.key === key);
-      // The window buttons are at the bar's right end: elsewhere, the report is of the size before.
-      const settled = !!window?.size && (!key.startsWith("window.") || Math.abs(window.size[0] - (target?.x ?? 0)) < 150);
+      const targets = (await s.ui()).hawkeye.primary?.report?.targets;
+      const target = targets?.find((t) => t.key === key);
+      // The close button is at the bar's right end: elsewhere, the report is of the size before,
+      // as the first one is, made while the window was hidden.
+      const close = targets?.find((t) => t.key === "window.close");
+      const settled = !!window?.size && !!close && Math.abs(window.size[0] - close.x) < 150;
       return window?.maximized === maximized && settled && target;
     });
   const openHawkeye = async () => {
