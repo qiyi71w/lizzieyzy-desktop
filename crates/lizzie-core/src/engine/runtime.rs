@@ -3573,7 +3573,7 @@ impl Engines {
                             .parse::<u32>()
                             .ok()
                             .filter(|v| (1..=1024).contains(v))
-                            .ok_or_else(|| format!("Invalid KataGo numSearchThreads response: {payload}"))
+                            .ok_or_else(|| format!("Invalid KataGo numSearchThreads response: {}", inst.secrets.mask(payload)))
                     };
                     if let Ok(threads) = result {
                         inst.threads_confirmed = Some(threads);
@@ -3589,9 +3589,9 @@ impl Engines {
                             return;
                         }
                         (inst.kind, inst.no_analyze) = classify(&text);
-                        inst.gtp_name = text;
+                        inst.gtp_name = inst.secrets.mask(&text).into_owned();
                     }
-                    Some(Purpose::Version) => inst.version = text,
+                    Some(Purpose::Version) => inst.version = inst.secrets.mask(&text).into_owned(),
                     Some(Purpose::FocusProbe) => {
                         let args = inst.focus_probe.take().map(|(_, a)| a).unwrap_or_default();
                         let payload = text.trim();
