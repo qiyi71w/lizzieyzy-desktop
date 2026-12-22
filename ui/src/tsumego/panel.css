@@ -62,15 +62,6 @@
   min-height: var(--ds-cap-h);
 }
 
-/* Native buttons as capsule segments: the toolbar segment's look, not the dialog button's. */
-.ts-panel button.tb-pill,
-.ts-panel button.tb-icon {
-  height: auto;
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  background-image: none;
-}
 .ts-panel button.tb-pill {
   padding: 3px 8px;
 }
