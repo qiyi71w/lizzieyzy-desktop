@@ -316,6 +316,16 @@ fn show(main: &WebviewWindow, window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Where a window is seen. The outer bounds on Windows count borders around an undecorated window
+/// that nobody sees.
+fn seen(window: &WebviewWindow) -> tauri::Result<Rect> {
+    Ok(if cfg!(windows) {
+        Rect::new(window.inner_position()?, window.inner_size()?)
+    } else {
+        Rect::new(window.outer_position()?, window.outer_size()?)
+    })
+}
+
 /// Reconcile the window with the user's intent, its owner's visibility, capture and its content's
 /// height. Calls run on the UI thread, so a close or a newer capture cannot race and reveal an
 /// obsolete window.
@@ -328,10 +338,10 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
     if cfg!(windows) && away { return Ok(()); }
     let main_shown = main.is_visible()? && !away;
     let visible = window.is_visible()?;
-    let (at, inner) = (window.outer_position()?, window.inner_size()?);
+    let (outer, at, inner) = (window.outer_position()?, seen(&window)?.position(), window.inner_size()?);
     let scale = if visible { Some(window.scale_factor()?) } else { None };
-    let owner = main.outer_position()?;
-    let main_rect = Rect::new(owner, main.outer_size()?);
+    let main_rect = seen(&main)?;
+    let owner = main_rect.position();
     let areas = work_areas(&main, main_rect)?;
     // Window calls below can send events, which come back here: not under the lock.
     let (target, focus) = {
@@ -360,7 +370,9 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     };
     // GTK forgets where a hidden window was, and still reports it there.
-    if position != at || !visible { window.set_position(position)?; }
+    if position != at || !visible {
+        window.set_position(PhysicalPosition::new(outer.x + position.x - at.x, outer.y + position.y - at.y))?;
+    }
     if resize && size != inner { window.set_size(size)?; }
     if !visible { show(&main, &window)?; }
     // GTK shows it later; its first event comes back here.
