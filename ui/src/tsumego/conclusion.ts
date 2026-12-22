@@ -26,7 +26,8 @@ export function conclusionBlock(): Part {
       const { name } = pointNames(board_size);
       const group = product("tsumegoTargetSummary", product(target.color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), target.anchors.map(name).join(", "));
       setText(result, `${group} · ${product(PROOF_STATUS[proof.status])}`);
-      const first = proof.threat_first ? null : proof.first;
+      // The core takes the proved move only while no reply of the proof is open (回看证明).
+      const first = proof.threat_first || proof.branch ? null : proof.first;
       playing.hidden = !first;
       if (first) setText(play, product("tsumegoProofTry", name(first)));
     },

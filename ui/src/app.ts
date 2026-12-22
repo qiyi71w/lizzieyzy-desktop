@@ -44,7 +44,7 @@ export const state = {
   view: null as WorkbenchView | null,
   nodes: new Map<number, TreeNodeView>(),
   root: 0,
-  /** Nodes on the current line: root to current, then first children to the line end. */
+  /** Nodes on the current line: from the root through the current one to the core's `line_end`. */
   line: new Set<number>(),
   /** Node count of the main line (first children from the root). */
   mainLineNodes: 1,
@@ -69,6 +69,12 @@ export function registerViewHandler(handler: (view: WorkbenchView) => void): () 
   return () => void viewHandlers.delete(handler);
 }
 
+/** The node after `node` on the current line: in 试下 the selected line's, whichever child that is;
+ *  elsewhere the first child. */
+export function nextOnLine(node: number): number | undefined {
+  return state.nodes.get(node)?.children.find((n) => state.line.has(n));
+}
+
 /** Applies a published view; stale ones (lower `seq`) are ignored. */
 export function apply(view: WorkbenchView): void {
   if (state.view && view.seq <= state.view.seq) return;
@@ -81,11 +87,7 @@ export function apply(view: WorkbenchView): void {
   }
   if (view.human_sl_levels) state.humanSlLevels = view.human_sl_levels;
   const line = new Set(view.position.path);
-  for (let n: number | undefined = view.position.node; n !== undefined && n !== view.position.line_end; ) {
-    n = state.nodes.get(n)?.children[0];
-    if (n !== undefined) line.add(n);
-  }
-  line.add(view.position.line_end);
+  for (let n: number | null = view.position.line_end; n !== null && !line.has(n); n = state.nodes.get(n)?.parent ?? null) line.add(n);
   state.line = line;
   state.view = view;
   const outcome = view.open_outcome;

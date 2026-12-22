@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { type Attention, dismissMenu, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
 import { guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
+import "../design/stage.css";
 import "../design/icons.css";
 import "../design/capsule.css";
 import "./panel.css";

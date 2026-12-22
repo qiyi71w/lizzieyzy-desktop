@@ -127,7 +127,7 @@ export function graphStep(ctx: GuideContext): Step {
     canvas.height = Math.round(h * dpr);
     const g = canvas.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    paintGraph(g, { x: 0, y: 0, w, h }, { ...game, current: CURRENT, display, hover: null, suppressed: false, engineGame: null, panelShown: false, legend: false });
+    paintGraph(g, { x: 0, y: 0, w, h }, { ...game, current: CURRENT, end: MOVES, display, hover: null, suppressed: false, engineGame: null, panelShown: false, legend: false });
     const colors = graphLineColors();
     winrateName.swatch.style.background = colors.winrate;
     scoreName.swatch.style.background = colors.score;

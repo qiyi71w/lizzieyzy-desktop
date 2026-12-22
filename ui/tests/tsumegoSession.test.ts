@@ -76,12 +76,13 @@ test("where the suggested moves would be stands why there are none", () => {
   assert.equal(reason({ analysis: "Unrestricted", nothing_to_offer: true }), "tsumegoUnrestricted");
 });
 
-test("rows pointed at keep their places: new figures, no play for a move no longer offered, a new move below", () => {
-  const at = (x: number, visits = 0) => ({ point: { x, y: 0 }, visits });
-  const shown = [at(1).point, at(2).point];
-  assert.deepEqual(candidateRows(shown, [at(2, 9), at(1, 5)], false).map((r) => r.point.x), [2, 1]);
-  assert.deepEqual(candidateRows(shown, [at(2, 9), at(1, 5)], true).map((r) => [r.point.x, r.offer?.visits]), [[1, 5], [2, 9]]);
-  assert.deepEqual(candidateRows(shown, [at(3, 9), at(1, 5), at(4, 1)], true).map((r) => [r.point.x, r.offer?.visits]), [[1, 5], [2, undefined], [3, 9]]);
+test("rows pointed at keep their places and lines: new figures, no play for a move no longer offered, a new move below", () => {
+  const at = (x: number, visits: number, line = "old") => ({ point: { x, y: 0 }, visits, line });
+  const rows = (offers: ReturnType<typeof at>[], held: boolean) =>
+    candidateRows(candidateRows([], [at(1, 3), at(2, 2)], false), offers, held).map((r) => [r.line.point.x, r.offer?.visits, r.line.line]);
+  assert.deepEqual(rows([at(2, 9, "new"), at(1, 5, "new")], false), [[2, 9, "new"], [1, 5, "new"]]);
+  assert.deepEqual(rows([at(2, 9, "new"), at(1, 5, "new")], true), [[1, 5, "old"], [2, 9, "old"]]);
+  assert.deepEqual(rows([at(3, 9, "new"), at(1, 5, "new"), at(4, 1, "new")], true), [[1, 5, "old"], [2, undefined, "old"], [3, 9, "new"]]);
 });
 
 test("the wall section says which side's ko threats found no room", () => {

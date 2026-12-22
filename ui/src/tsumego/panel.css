@@ -168,8 +168,8 @@
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.ts-stone.black { background: #1c1a17; color: #fff; }
-.ts-stone.white { background: #fff; color: #1c1a17; }
+.ts-stone.black { border-color: var(--ws-stone-black-edge); background: var(--ws-stone-black); color: var(--ws-on-black); }
+.ts-stone.white { border-color: var(--ws-stone-white-edge); background: var(--ws-stone-white); color: var(--ws-on-white); }
 .ts-coord { font-variant-numeric: tabular-nums; }
 .ts-others {
   display: flex;
@@ -187,8 +187,19 @@
   padding: 10px 4px;
   border-top: 1px solid var(--ds-line);
 }
-.ts-candidates { display: grid; gap: 4px; }
+.ts-candidates { position: relative; display: grid; gap: 4px; }
 .ts-candidates > .ts-heading, .ts-candidates > .ts-notes { padding: 0 6px; }
+/* Rows held under the pointer with none left to play: beside a long 手顺, which would give way to
+   the reason and move them, it stands over the way to the second page until the list is left. */
+.ts-trail.long ~ .ts-next .ts-moves:not([hidden]) + .ts-notes:not(:empty) {
+  position: absolute;
+  z-index: 1;
+  inset: 100% 0 auto;
+  align-content: start;
+  min-height: calc(var(--ds-cap-h) + 20px);
+  padding-top: 4px;
+  background: var(--ds-panel);
+}
 /* The rows' room is kept while the next ones are on their way. */
 .ts-candidates.waiting { min-height: calc(3 * var(--ds-cap-h) + 24px); align-content: start; }
 .ts-moves { display: grid; }

@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { apply, copyRecord, exportRecord, navigate, pasteRecord, run, saveRecord, saveRecordAs, state, subscribe, unavailable } from "./app";
+import { apply, copyRecord, exportRecord, navigate, nextOnLine, pasteRecord, run, saveRecord, saveRecordAs, state, subscribe, unavailable } from "./app";
 import { COMMANDS } from "./commands";
 import { buildBottomBar, layoutBottomBar } from "./chrome/bottombar";
 import { buildMenubar, menuOpen } from "./chrome/menubar";
@@ -89,7 +89,7 @@ import { clockText, handleGameKey } from "./game/commands";
 import { handleMatchKey } from "./match/commands";
 import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
-import { panelPreviewMove } from "./tsumego/candidates";
+import { panelPreview } from "./tsumego/candidates";
 import { bindTsumegoPanel, tsumegoPanelReport, tsumegoPreviewShown } from "./tsumego/panel";
 import { calibrationReport } from "./tsumego/calibration/view";
 import { frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
@@ -428,7 +428,7 @@ function hoveredVariation(v: WorkbenchView, right = false): { target: ReplayTarg
     if (v.tsumego.target?.picking) return null;
   }
   // The suggestion pointed at in 死活分析's panel comes before the board's own hover.
-  const listed = right ? null : panelPreviewMove();
+  const listed = right ? null : panelPreview();
   if (!right && !listed && hoveredPoint === PROOF_MOVE) {
     const point = proofFirst(v.tsumego);
     if (!point || !hoverAllowed(v)) return null;
@@ -442,9 +442,11 @@ function hoveredVariation(v: WorkbenchView, right = false): { target: ReplayTarg
   const hovered = right ? hoveredCandidate2 : hoveredCandidate;
   const candidates = analysis?.candidates ?? [];
   const nextPoint = hovered === -1 && !listed ? nextMoveTarget(v, overlay) : null;
-  const c = listed ? candidates.find(({ point }) => point?.x === listed.x && point.y === listed.y)
+  const c = listed ? candidates.find(({ point }) => point?.x === listed.point?.x && point?.y === listed.point?.y)
     : hoverAllowed(v) && !nextPoint ? candidates.find((c) => c.order === hovered) : undefined;
-  if (c && v.tsumego?.mode === "Frame" && !c.pv.length) {
+  // A row of the panel keeps its line while it is pointed at, and the board shows that one.
+  const line = c && listed ? listed : c;
+  if (line && v.tsumego?.mode === "Frame" && !line.pv.length) {
     if (right) hoverFrozen2 = null;
     else hoverFrozen = null;
     return null;
@@ -456,10 +458,10 @@ function hoveredVariation(v: WorkbenchView, right = false): { target: ReplayTarg
     else hoverFrozen = null;
     return null;
   }
-  const source = nextPoint ? { pv: info!.pv, pv_captures: info!.pv_captures, pv_visits: info!.pv_visits } : { pv: c!.pv, pv_captures: c!.pv_captures, pv_visits: c!.pv_visits };
+  const source = nextPoint ? { pv: info!.pv, pv_captures: info!.pv_captures, pv_visits: info!.pv_visits } : { pv: line!.pv, pv_captures: line!.pv_captures, pv_visits: line!.pv_visits };
   const key = `${v.document.id}:${v.position.node}:${right ? "right:" : ""}${nextPoint ? "next" : ""}${point.x},${point.y}${v.tsumego?.mode === "Frame" ? `:${v.tsumego.target?.version ?? ""}` : ""}`;
   const before = right ? hoverFrozen2 : hoverFrozen;
-  const frozen = !v.settings.display.noRefreshOnMouse || before?.key !== key ? { key, ...source } : before;
+  const frozen = listed || !v.settings.display.noRefreshOnMouse || before?.key !== key ? { key, ...source } : before;
   if (right) hoverFrozen2 = frozen;
   else hoverFrozen = frozen;
   const { pv, pv_captures, pv_visits } = frozen;
@@ -578,7 +580,7 @@ function commentDistance(forward: boolean): number {
   let node = state.view ? state.nodes.get(state.view.position.node) : undefined;
   let moves = 0;
   while (node) {
-    const id = forward ? node.children[0] : node.parent;
+    const id = forward ? nextOnLine(node.id) : node.parent;
     const step = id === undefined || id === null ? undefined : state.nodes.get(id);
     if (!step) break;
     moves++;
@@ -918,7 +920,7 @@ function bindPointer() {
         const now = state.view;
         // LizzieFrame.java:10374-10377: no graph navigation while an AI 陪练 session exists.
         if (!now || now.document.id !== q.document || now.human_sl) continue;
-        const node = graphDestination(state.nodes, now.position.node, q.node, q.withinBranch);
+        const node = graphDestination(state.nodes, now.position.node, now.position.line_end, q.node, q.withinBranch);
         if (node !== null) await run({ type: "GotoNode", node });
       }
     } finally { navigatingGraph = false; }
@@ -1332,7 +1334,7 @@ const STATUS_KEYS: Record<AnalysisStatus, string> = {
 function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVariation | null, at: FloatSceneView | null = null): BoardScene {
   const pos = v.position;
   const { width: cols, height: rows } = v.document.size;
-  const firstChildId = state.nodes.get(pos.node)?.children[0];
+  const firstChildId = nextOnLine(pos.node);
   const firstChild = firstChildId === undefined ? undefined : state.nodes.get(firstChildId);
   const suppress = humanSlDisplay(v) === "Suppress";
   const toPlay = at ? at.to_play : pos.to_play;
@@ -1532,7 +1534,7 @@ function render() {
   stageCards = stage;
   const size = `${W}x${H}:${look}`;
   // Edits change a node's position, marks or side to play in place: the revision moves on.
-  const docSig = `${v.document.id}:${v.document.revision}:${pos.node}:${pos.to_play}`;
+  const docSig = `${v.document.id}:${v.document.revision}:${pos.node}:${pos.line_end}:${pos.to_play}`;
   const background = `${size}:${mode}:${JSON.stringify(stage)}`;
   showStage(background, look, W, H, stage);
   for (const id of PANEL_IDS) {
@@ -1585,7 +1587,7 @@ function render() {
   const reviewSig = JSON.stringify(clickReviewReport());
   // 试下 changes which move numbers show without changing the position (tryPlay at the last move).
   const ui = `${boardUi.showBlack}:${boardUi.showWhite}:${boardUi.policy}:${v.game?.id ?? ""}:${v.game?.play_mode ?? ""}:${training ?? ""}:${v.editing.trying}`;
-  const previewSig = scene.preview ? `${scene.preview.order}:${scene.preview.length}:${scene.preview.pv.length}:${panelPreviewMove() ? JSON.stringify(scene.preview.pv) : ""}` : "";
+  const previewSig = scene.preview ? `${scene.preview.order}:${scene.preview.length}:${scene.preview.pv.length}:${panelPreview() ? JSON.stringify(scene.preview.pv) : ""}` : "";
   const scoreSig = v.score ? JSON.stringify(v.score) : "";
   const searchSig = JSON.stringify([v.region, scene.selecting, v.focus, v.settings.tracking, scene.priority]);
   // The board draws nothing of the stage: only its size and appearance (and the mode) repaint it.
@@ -1690,11 +1692,12 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   // rates drawn (paintStat leaves them out where they do not fit, the bar alone remaining). While
   // it shows them, it reads the current move's values and the graph leaves them out.
   const panelShown = P.shown.stat && P.stat.w >= 10 && P.stat.h >= 5 && !(statReport?.winratesLeftOut ?? false);
-  if (P.shown.graph && changed("graph", `${at(P.graph)}:${docSig}:${pos.line_end}:${historyRevision}:${graphSettings}:${graphHover}:${playMode}:${engineSig}:${panelShown}`)) {
+  if (P.shown.graph && changed("graph", `${at(P.graph)}:${docSig}:${historyRevision}:${graphSettings}:${graphHover}:${playMode}:${engineSig}:${panelShown}`)) {
     // WinrateGraph suppressGraphContent: nothing plotted in play mode.
     const painted = paintGraph(prepare($("graph"), P.graph), P.graph, {
       nodes: state.nodes,
       current: pos.node,
+      end: pos.line_end,
       history: playMode ? new Map() : historyByNode,
       display: graphDisplay,
       hover: playMode ? null : graphHover,

@@ -4,7 +4,7 @@
 // (mouseOverCoordinate, through the board's hover) and each table's clickOrder / selectedorder.
 // Values come from the core projections; nothing is converted by side here.
 import { invoke } from "@tauri-apps/api/core";
-import { navigate, state } from "../app";
+import { navigate, nextOnLine, state } from "../app";
 import type { CandidateView, HistoryPoint, Navigation, Point, ShownValues, WorkbenchView } from "../contract/generated";
 import { product, t } from "../i18n";
 import { frameCoordinate, playouts, themeFonts } from "../workbench/paint";
@@ -177,10 +177,10 @@ export function resetFrame(id: FrameId, closing: boolean): void {
 
 // ------------------------------------------------------------------ rows
 
-/** The first child when it is a placed move (hasRealMoveCoordinates), with its analysis from
- *  `history` (the secondary engine's for the 副引擎 list). */
+/** The next node of the current line when it is a placed move (hasRealMoveCoordinates), with its
+ *  analysis from `history` (the secondary engine's for the 副引擎 list). */
 function nextMove(v: WorkbenchView, history: HistoryPoint[]): { point: Point; analysis: HistoryPoint | null } | null {
-  const id = state.nodes.get(v.position.node)?.children[0];
+  const id = nextOnLine(v.position.node);
   const child = id === undefined ? undefined : state.nodes.get(id);
   const point = v.position.next_moves[0];
   if (!child || child.pass || (child.kind !== "Black" && child.kind !== "White") || !point) return null;

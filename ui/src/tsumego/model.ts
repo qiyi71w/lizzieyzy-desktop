@@ -107,14 +107,21 @@ export const CONTINUATION = 7;
 
 const ROWS = 3;
 
+/** A row: what the engine offers there now, null when it no longer does (it cannot be played), and
+ *  the offer whose continuation the row writes out. */
+export interface CandidateRow<T> {
+  offer: T | null;
+  line: T;
+}
+
 /** The rows of suggested moves. While the list is `held` by the pointer or the keyboard, those
- *  shown stay in place with the engine's new figures, one no longer offered without them (it cannot
- *  be played), and a new move only takes a free place below. Otherwise they are the engine's. */
-export function candidateRows<T extends { point: Point }>(shown: Point[], offers: T[], held: boolean): { point: Point; offer: T | null }[] {
-  if (!held) return offers.map((offer) => ({ point: offer.point, offer }));
-  const rows = shown.map((point) => ({ point, offer: offers.find((o) => samePoint(o.point, point)) ?? null }));
+ *  shown keep their places and lines with the engine's new figures, and a new move only takes a free
+ *  place below. Otherwise they are the engine's. */
+export function candidateRows<T extends { point: Point }>(shown: CandidateRow<T>[], offers: T[], held: boolean): CandidateRow<T>[] {
+  if (!held) return offers.map((offer) => ({ offer, line: offer }));
+  const rows = shown.map(({ line }) => ({ line, offer: offers.find((o) => samePoint(o.point, line.point)) ?? null }));
   for (const offer of offers) {
-    if (rows.length < ROWS && !rows.some((r) => samePoint(r.point, offer.point))) rows.push({ point: offer.point, offer });
+    if (rows.length < ROWS && !rows.some((r) => samePoint(r.line.point, offer.point))) rows.push({ offer, line: offer });
   }
   return rows;
 }

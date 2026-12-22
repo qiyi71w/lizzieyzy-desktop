@@ -1,18 +1,20 @@
 // Whose turn it is and the moves the engine offers there. The core decides which moves those are
-// and in what order; while the pointer or the keyboard is in the list its rows keep their places.
+// and in what order; while the pointer or the keyboard is in the list its rows keep their places
+// and lines.
 import { state } from "../app";
-import type { Point } from "../contract/generated";
+import type { CandidateView, Point } from "../contract/generated";
 import { product } from "../i18n";
 import { type Attention, focusedControl, NO_ATTENTION, restoreFocus } from "./interact";
-import { analysisReason, candidateRows, CONTINUATION, samePoint } from "./model";
+import { analysisReason, type CandidateRow, candidateRows, CONTINUATION, samePoint } from "./model";
 import { box, button, greyed, noteList, type Part, pointNames, send, setText, shell, text } from "./parts";
 
 let attention = NO_ATTENTION;
-let previewed: Point | null = null;
+type Offer = CandidateView & { point: Point };
+let previewed: Offer | null = null;
 
-/** The suggested move under the pointer or the keyboard in the panel, whose continuation the main
- *  board numbers. */
-export function panelPreviewMove(): Point | null {
+/** The suggested move under the pointer or the keyboard in the panel, with the continuation its
+ *  row writes out: the main board numbers it. */
+export function panelPreview(): CandidateView | null {
   return previewed;
 }
 
@@ -53,7 +55,7 @@ export function candidateBlock(): Part {
   /** The rows of the position `version` names, kept through changes of rank. */
   const rows = new Map<string, Row>();
   let version = "";
-  let places: Point[] = [];
+  let shown: CandidateRow<Offer>[] = [];
 
   function row(point: Point): Row {
     const key = keyOf(point);
@@ -82,19 +84,19 @@ export function candidateBlock(): Part {
       if (version !== (target?.version ?? "")) {
         version = target?.version ?? "";
         rows.clear();
-        places = [];
+        shown = [];
       }
       const analysis = target ? state.view?.analysis ?? null : null;
-      const offers = (analysis?.candidates ?? []).flatMap((c) => (c.point ? [{ ...c, point: c.point }] : []));
-      const shown = candidateRows(places, offers, attention.list);
-      places = shown.map(({ point }) => point);
+      const offers = (analysis?.candidates ?? []).filter((c): c is Offer => !!c.point);
+      shown = candidateRows(shown, offers, attention.list);
       // Every move already played here is on the line ahead or beside it.
       const ahead = trail?.steps[trail.shown];
       const played = ahead ? [ahead.played, ...ahead.others] : [];
       const { name } = pointNames(s.board_size);
       const before = previewed;
-      previewed = shown.find(({ point, offer }) => offer && !target?.picking && attention.key === keyOf(point))?.point ?? null;
-      const next = shown.map(({ point, offer }, i) => {
+      previewed = shown.find(({ line, offer }) => offer && !target?.picking && attention.key === keyOf(line.point))?.line ?? null;
+      const next = shown.map(({ line, offer }, i) => {
+        const { point } = line;
         const r = row(point);
         const off = !offer || !!target?.picking;
         setText(r.letter, String.fromCharCode(65 + i));
@@ -102,7 +104,7 @@ export function candidateBlock(): Part {
         setText(r.coord, name(point));
         setText(r.share, offer && analysis ? `${(analysis.visits ? (offer.visits / analysis.visits) * 100 : 0).toFixed(1)}%` : "–");
         r.tried.hidden = !played.some((m) => m.point && samePoint(m.point, point) && m.color === state.view?.position.to_play);
-        setText(r.line, (offer?.pv ?? []).slice(1, CONTINUATION).map((p) => (p ? name(p) : product("tsumegoProofPass"))).join(" → "));
+        setText(r.line, line.pv.slice(1, CONTINUATION).map((p) => (p ? name(p) : product("tsumegoProofPass"))).join(" → "));
         greyed(r.el, off);
         return r.el;
       });
@@ -112,11 +114,12 @@ export function candidateBlock(): Part {
         restoreFocus(el.closest<HTMLElement>(".ts-panel") ?? el, held);
       }
       list.hidden = !next.length;
-      const why = next.length ? null : analysisReason(s);
+      // Held rows may stay with none of them left to play: the reason stands beside them.
+      const why = shown.some(({ offer }) => offer) ? null : analysisReason(s);
       reason.show(why ? [why] : []);
       // The room of the rows is kept while the next ones are on their way.
       el.classList.toggle("waiting", s.analysis === "Running");
-      if (before?.x !== previewed?.x || before?.y !== previewed?.y) shell.boardChanged();
+      if (before !== previewed) shell.boardChanged();
     },
   };
 }
