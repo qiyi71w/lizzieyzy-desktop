@@ -132,9 +132,9 @@
 }
 
 /* A screen capture (calib-screen): the bar and the step's guide float together over the frozen
-   picture (the dock), centred at the top or, when the work comes under them, at the bottom with
-   the bar at the edge. Only the bar takes the pointer: around it and through the guide it reaches
-   the picture, wherever the dock has to stay. */
+   picture (the dock), centred at the top or, when the grid comes under them or the bar is dragged
+   there, at the bottom with the bar at the edge. Only the bar takes the pointer: around it and
+   through the guide it reaches the picture, wherever the dock has to stay. */
 .calib-dock {
   position: absolute;
   left: 50%;
@@ -150,6 +150,9 @@
 }
 .calib-dock > .calib-bar {
   pointer-events: auto;
+  cursor: move;
+}
+.calib-dock .tb-cap {
   cursor: default;
 }
 .calib-dock[data-edge="bottom"] {

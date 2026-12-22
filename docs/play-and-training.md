@@ -920,8 +920,10 @@ available again.
     board grid** (标定棋盘) below, on whichever display shows it: found automatically when the
     display shows a regular grid, otherwise by three clicks, then adjusted by the corner squares,
     with the magnifier, **Sensitivity** (灵敏度) and right-click a step back. The bar and the step's
-    guide float at the top of the screen and move to the other edge while the grid or the pointer
-    is under them and that edge is clear; clicks pass through the guide to the picture.
+    guide float at the top of the screen and stay there while points are marked; to reach a point
+    under them, drag the bar to the other edge. Once the grid is set they move to the other edge
+    when it, or the corner being dragged, comes under them and that edge is clear. Clicks pass
+    through the guide to the picture.
   - Enter or **Import problem** on any display, Escape or **Cancel** (取消), or closing
     any of the windows ends the capture on every display, brings the main window back with the
     focus and leaves the instructions closed. After confirmation the stones become the original problem of a
