@@ -1042,6 +1042,7 @@ impl Workbench {
     /// neither engine analyses, in every mode. A waiting analysis engine warm-up decides again on
     /// the changed state.
     pub(super) fn sync_engine(&mut self) {
+        self.follow_trail();
         self.sync_engine_wishes();
         self.settle_new_game_rules();
         self.settle_awaited_engine_rules();
@@ -3182,8 +3183,8 @@ impl Workbench {
     /// The current line (root to the line end) and, off the trunk, the rest of the main trunk.
     pub(super) fn graph_nodes(&self) -> Vec<NodeId> {
         let rec = &self.doc.record;
-        let mut nodes = rec.path_to(rec.line_end(self.cursor));
-        if !rec.is_main_trunk(self.cursor) {
+        let mut nodes = self.trail().unwrap_or_else(|| rec.path_to(rec.line_end(self.cursor)));
+        if !rec.is_main_trunk(nodes[nodes.len() - 1]) {
             let mut line = nodes.clone();
             line.sort_unstable();
             let trunk = rec.path_to(rec.line_end(ROOT));

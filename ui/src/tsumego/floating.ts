@@ -3,6 +3,8 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { product } from "../i18n";
+import { attend } from "./candidates";
+import { type Attention, dismissMenu, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
 import { currentToolInput, currentToolWindow, guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 
 interface ToolReport {
@@ -44,9 +46,20 @@ function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
   document.dispatchEvent(new KeyboardEvent("keydown", { code, key, ctrlKey, metaKey, shiftKey, cancelable: true }));
 }
 
+export interface FloatingPanel {
+  show(reset: boolean, first: string): void;
+  publish(force?: boolean): void;
+  close(): void;
+  /** Moves the keyboard to a control, wherever the panel is shown. */
+  focus(key: string): void;
+  /** Whether `field` holds text typed in the panel's own window and not yet entered. */
+  editing(field: HTMLInputElement): boolean;
+  report(): ToolReport | null;
+}
+
 /** The main webview owns the real controls. The tool gets their presentation, never a
  *  workbench or file command. Recheck visibility, identity and modality before activation. */
-export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLButtonElement, hide: HTMLButtonElement, dock: HTMLButtonElement) {
+export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLButtonElement, hide: HTMLButtonElement, dock: HTMLButtonElement): FloatingPanel {
   const fallback = overlay(panel, grip);
   const controls = new Map<string, HTMLElement>();
   for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
@@ -65,6 +78,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   let stop: (() => void) | undefined;
   let timeout = 0;
   let focus: string | null = null;
+  /** What the pointer or the keyboard is on, as the window showing the panel last said. */
+  let attention = NO_ATTENTION;
   let pending = Promise.resolve();
 
   function native(action: string, nonce = token) {
@@ -101,6 +116,51 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     }
   }
 
+  /** Nothing is pointed at in a panel that is away or behind a dialog. */
+  function regard(next: Attention) {
+    attention = next;
+    attend(visible && !panel.inert && !dialogOpen() ? attention : NO_ATTENTION);
+  }
+
+  // The panel over the workbench is its own document's; in its own window tool.ts does the same.
+  const follow = trailFollower(panel);
+  const watch = watchAttention(panel, (next) => { if (!token) regard(next); });
+  const press = (button: HTMLElement) => button.click();
+  document.addEventListener("pointerdown", (e) => {
+    if (visible && !token) dismissMenu(panel, e.target, press);
+  }, true);
+  // Enter and Space press the focused button, once per press, and go no further (Space would
+  // toggle the analysis, Enter start it).
+  panel.addEventListener("keydown", (e) => {
+    if (menuKey(panel, e, press)) {
+      e.stopPropagation();
+      e.preventDefault();
+      return;
+    }
+    const b = e.target;
+    if (!(b instanceof HTMLButtonElement) || (e.key !== "Enter" && e.key !== " ") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (!e.repeat && !b.disabled) b.click();
+    // A hidden focused button no longer receives auto-repeat. Keep this press local.
+    if (panel.hidden && !e.repeat) {
+      const swallow = (next: KeyboardEvent) => {
+        if (next.code === e.code && next.repeat) {
+          next.stopImmediatePropagation();
+          next.preventDefault();
+        }
+      };
+      const release = () => {
+        document.removeEventListener("keydown", swallow, true);
+        document.removeEventListener("keyup", release, true);
+        window.removeEventListener("blur", release);
+      };
+      document.addEventListener("keydown", swallow, true);
+      document.addEventListener("keyup", release, true);
+      window.addEventListener("blur", release);
+    }
+  });
+
   function updateContext() {
     const v = state.view;
     // Progress repaints through the observer.
@@ -133,13 +193,36 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     });
   }
   let dirty = false;
+  // One snapshot at a time: a later one overtaking would drop the focus the earlier one gives.
+  let sending = false;
+  let waiting: ToolSnapshot | null = null;
+  function post(data: ToolSnapshot) {
+    if (sending) {
+      waiting = { ...data, focus: data.focus ?? (waiting?.token === data.token ? waiting.focus : null) };
+      return;
+    }
+    sending = true;
+    void emitTo("tsumego-tool", `tsumego-tool-data:${data.token}`, data).catch(() => {
+      if (token === data.token) recover();
+    }).finally(() => {
+      sending = false;
+      const next = waiting;
+      waiting = null;
+      if (next && next.token === token) post(next);
+    });
+  }
   function publish(force = false) {
+    if (visible && !token) {
+      follow();
+      watch.refresh();
+    }
     if (!visible || !token || !ready || !opened) return;
     updateContext();
     const blocked = panel.inert || dialogOpen();
     if (blocked !== suspended) {
       suspended = blocked;
       visibility(!blocked, false);
+      regard(attention);
     }
     if (!force && !dirty && !focus) return;
     dirty = false;
@@ -156,9 +239,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
       values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
     };
     focus = null;
-    void emitTo("tsumego-tool", `tsumego-tool-data:${token}`, data).catch(() => {
-      if (token === data.token) recover();
-    });
+    post(data);
   }
 
   function reveal() {
@@ -177,6 +258,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     if (!visible) return;
     if (msg.kind === "close") return conceal();
     if (msg.kind === "detached") return setDocked(false);
+    if (msg.kind === "attention") return regard({ list: msg.list, key: msg.key });
     updateContext();
     if (msg.kind === "report") {
       if (msg.version === version) {
@@ -231,6 +313,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
     version++;
     panel.hidden = true;
     report = null;
+    regard(NO_ATTENTION);
     unpinnedHide = null;
     window.clearTimeout(timeout);
     const owner = token;
@@ -290,6 +373,12 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, pin: HTMLBu
   return {
     show, publish,
     close() { conceal(); release(); drafts.clear(); },
+    focus(key: string) {
+      if (token) {
+        focus = key;
+        publish(true);
+      } else panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    },
     editing: (field: HTMLInputElement) => drafts.has(field),
     report: () => report,
   };

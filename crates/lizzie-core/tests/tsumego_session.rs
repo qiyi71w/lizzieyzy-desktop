@@ -4452,6 +4452,82 @@ fn a_limit_stops_only_the_position_it_was_reached_in() {
     assert_eq!(analysis_state(&mut h), TsumegoAnalysis::Running);
 }
 
+/// 手顺 as the panel lists it: the moves of the selected line, a pass as `-`, each with its 另试
+/// in brackets, and `*` after the shown one (first of all for the problem itself).
+fn trail(h: &mut Harness) -> String {
+    let view = h.wb.view(false);
+    let trail = view.tsumego.unwrap().trail.expect("试下");
+    let size = view.document.size;
+    let name = |m: &TsumegoTrailMove| m.point.map_or("-".into(), |p| gtp::vertex(size, p));
+    let mut text = String::from(if trail.shown == 0 { "*" } else { "" });
+    for (i, step) in trail.steps.iter().enumerate() {
+        let others: Vec<_> = step.others.iter().map(name).collect();
+        let others = if others.is_empty() { String::new() } else { format!("({})", others.join(" ")) };
+        text += &format!(" {}{others}{}", name(&step.played), if trail.shown as usize == i + 1 { "*" } else { "" });
+    }
+    text.trim_start().into()
+}
+
+#[test]
+fn going_back_keeps_the_later_moves_and_another_move_becomes_the_line() {
+    // No engine runs: the moves are the session's own.
+    let mut h = Harness::new();
+    h.open_sgf(&format!("(;SZ[9]{CORNER})"));
+    study_op(&mut h, TsumegoCommand::Enter);
+    assert_eq!(analysis_state(&mut h), TsumegoAnalysis::NoEngine);
+    assert_eq!(trail(&mut h), "*");
+    play(&mut h, 1, 0);
+    play(&mut h, 0, 0);
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::Pass }), CommandResult::Done);
+    assert_eq!(trail(&mut h), "B9 A9 -*");
+    assert!(h.wb.navigate(Navigation::Back(2)));
+    assert_eq!(trail(&mut h), "B9* A9 -");
+
+    // Another answer midway: the earlier ones wait beside it.
+    play(&mut h, 6, 6);
+    play(&mut h, 7, 7);
+    assert_eq!(trail(&mut h), "B9 G3(A9) H2*");
+    // Browsing forward goes along the line in use, not the record's first variation.
+    for (nav, shown) in [
+        (Navigation::First, "* B9 G3(A9) H2"),
+        (Navigation::Forward(2), "B9 G3(A9)* H2"),
+        (Navigation::Back(1), "B9* G3(A9) H2"),
+        (Navigation::Last, "B9 G3(A9) H2*"),
+    ] {
+        assert!(h.wb.navigate(nav));
+        assert_eq!(trail(&mut h), shown);
+    }
+    assert!(h.wb.goto_move_number(1) && h.wb.goto_move_number(3));
+    assert_eq!(trail(&mut h), "B9 G3(A9) H2*");
+    assert!(h.wb.navigate(Navigation::Back(2)));
+    let line_end = h.wb.view(false).position.line_end;
+
+    // 另试 goes to that move, with what followed it; a second first move is found from the problem.
+    let other = h.wb.view(false).tsumego.unwrap().trail.unwrap().steps[1].others[0].node;
+    assert!(h.wb.goto_node(other).unwrap());
+    assert_eq!(trail(&mut h), "B9 A9(G3)* -");
+    assert!(h.wb.goto_node(line_end).unwrap());
+    assert_eq!(trail(&mut h), "B9 G3(A9) H2*");
+    assert!(h.wb.navigate(Navigation::First));
+    play(&mut h, 0, 0);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(trail(&mut h), "* A9(B9)");
+    assert_eq!(h.wb.view(false).position.next_moves, [Point { x: 0, y: 0 }, Point { x: 1, y: 0 }], "the board marks the line's own next move first");
+
+    // 改题 without a change brings the line back with the position.
+    study_op(&mut h, TsumegoCommand::EditProblem);
+    assert_eq!(h.wb.view(false).tsumego.unwrap().trail, None);
+    study_op(&mut h, TsumegoCommand::FinishProblem);
+    assert_eq!(trail(&mut h), "* A9(B9)");
+
+    // A deleted move takes its line with it.
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    h.dispatch(Command::Edit { op: EditCommand::DeleteMoveNoHint });
+    assert_eq!(trail(&mut h), "* B9 A9(G3) -");
+    study_op(&mut h, TsumegoCommand::SetProblemToPlay { color: Stone::White });
+    assert_eq!(trail(&mut h), "*");
+}
+
 #[test]
 fn finishing_an_edit_keeps_the_moves_only_when_the_problem_is_what_it_was() {
     let (mut h, fg, _) = trying("9", CORNER);

@@ -1192,7 +1192,7 @@ impl Workbench {
 
     pub fn navigate(&mut self, nav: Navigation) -> bool {
         if self.match_active() || !self.fox_can_browse() { return false; }
-        let target = browse::navigate(&self.doc.record, self.cursor, nav);
+        let target = self.trail_step(nav).unwrap_or_else(|| browse::navigate(&self.doc.record, self.cursor, nav));
         self.browse_to(target)
     }
 
@@ -1213,7 +1213,9 @@ impl Workbench {
         if number == 0 {
             return false;
         }
-        let target = browse::goto_move_number(&self.doc.record, self.cursor, number);
+        let target = self
+            .trail_move_number(number)
+            .unwrap_or_else(|| browse::goto_move_number(&self.doc.record, self.cursor, number));
         self.browse_to(target)
     }
 
@@ -1788,6 +1790,12 @@ impl Workbench {
         let pos = rec.position(self.cursor);
         let last_action = last_action(node.kind);
         let forbidden_points = rec.rules().forbidden_points(&pos, node.to_play);
+        let mut next_moves = next_moves(rec, self.cursor);
+        // 试下 goes on along the selected line, whichever child that is.
+        let ahead = self.trail_step(Navigation::Forward(1)).and_then(|n| self::last_action(rec.node(n).kind)?.point);
+        if let Some(i) = next_moves.iter().position(|&point| Some(point) == ahead) {
+            next_moves[..=i].rotate_right(1);
+        }
         PositionView {
             document: self.doc.id,
             node: self.cursor,
@@ -1803,9 +1811,11 @@ impl Workbench {
             user_comment: crate::commentary::codec::remove_blocks(&node.comment),
             ai_commentary: crate::commentary::codec::extract(&node.comment),
             path: rec.path_to(self.cursor),
-            line_end: browse::navigate(rec, self.cursor, Navigation::Last),
+            line_end: self
+                .trail_step(Navigation::Last)
+                .unwrap_or_else(|| browse::navigate(rec, self.cursor, Navigation::Last)),
             main_trunk: rec.is_main_trunk(self.cursor),
-            next_moves: next_moves(rec, self.cursor),
+            next_moves,
             next_color: node.children.iter().find_map(|&c| match rec.node(c).kind {
                 NodeKind::Move { color, .. } => Some(color),
                 _ => None,

@@ -1,27 +1,26 @@
-/* Only the recovery surface floats over the main workbench. */
+/* The panel fills its own window (tool.css); only the recovery surface floats over the workbench.
+   Header, status and bottom row stay in sight, the page between them takes the room left. */
 :root { --ts-width: min(342px, 65vw); }
 .ts-panel {
   position: fixed;
   z-index: 5;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   width: var(--ts-width);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scroll-padding-top: calc(var(--ds-cap-h) + 16px);
+  overflow: hidden;
   border-radius: var(--ds-radius-menu);
   background: var(--ds-panel);
   box-shadow: var(--ds-shadow-pop);
 }
 .ts-panel[hidden], .ts-panel [hidden], .ts-notes:empty { display: none; }
-.ts-header, .ts-title, .ts-row, .ts-group, .ts-actions {
+.ts-header, .ts-title, .ts-group, .ts-status, .ts-head, .ts-foot, .ts-foot-end {
   display: flex;
   align-items: center;
   min-width: 0;
 }
 .ts-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  flex: none;
   padding: 5px 8px;
   background: var(--ds-chrome);
 }
@@ -35,15 +34,236 @@
 }
 .ts-title:active { cursor: grabbing; }
 .ts-title .icon { flex: none; color: var(--ds-text-2); }
-.ts-row, .ts-actions {
-  padding: 10px;
+
+/* The engine's name and state beside 开始／停止. */
+.ts-status {
+  flex: none;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
   border-top: 1px solid var(--ds-line);
 }
-.ts-row, .ts-group, .ts-actions {
+.ts-status-text {
+  position: relative;
+  padding-left: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ts-status .tb-cap { flex: none; max-width: 60%; }
+/* Before the first line, however many the state takes. */
+.ts-dot {
+  position: absolute;
+  left: 0;
+  top: calc(0.7em - 3px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ds-text-off);
+}
+.ts-status.live .ts-dot { background: var(--ds-accent); }
+.ts-engine { font-weight: 600; }
+.ts-engine:empty { display: none; }
+.ts-state { color: var(--ds-text-2); }
+
+.ts-page {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--ds-line);
+}
+.ts-scroll {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ts-scroll > * { flex: none; }
+.ts-head {
+  flex: none;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ds-line);
+}
+.ts-section {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 10px;
+}
+.ts-section + .ts-section { border-top: 1px solid var(--ds-line); }
+.ts-heading { font-weight: 600; }
+.ts-group {
   flex-wrap: wrap;
   gap: 8px;
 }
-.ts-panel .tb-pill, .ts-panel .tb-label, .ts-panel .ts-badge, .ts-panel .ts-komi {
+.ts-hint, .ts-note { color: var(--ds-text-2); }
+
+/* 手顺: the problem stays on top while its moves scroll under it. A long line gives way to the
+   suggested moves below it, down to three rows and the edge of the next. */
+.ts-trail {
+  position: relative;
+  padding-bottom: 4px;
+}
+.ts-scroll > .ts-trail.long {
+  flex: 0 1 auto;
+  min-height: calc(3.5 * var(--ds-cap-h) + 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ts-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: var(--ds-cap-h);
+  padding: 0 10px 0 4px;
+}
+.ts-step-problem {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 6px;
+  background: var(--ds-panel);
+}
+.ts-step-problem > .tb-cap { margin-left: auto; }
+.ts-step.current:not(.ts-step-problem) { background: var(--ds-accent-soft); }
+.ts-step.current .ts-goto { color: var(--ds-accent-text); font-weight: 600; }
+.ts-panel button:is(.ts-goto, .ts-move, .ts-item) {
+  height: auto;
+  border: 0;
+  border-radius: var(--ds-radius-s);
+  background: transparent;
+  color: var(--ds-text);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ts-panel button:is(.ts-goto, .ts-move, .ts-item):hover { background: var(--ds-hover); }
+.ts-panel button:is(.ts-goto, .ts-move, .ts-item):active { background: var(--ds-pressed); }
+.ts-panel button.ts-goto {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(var(--ds-cap-h) - 4px);
+  padding: 0 6px;
+}
+.ts-stone {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: 10px;
+  font-size: var(--ds-size-s);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.ts-stone.black { background: #1c1a17; color: #fff; }
+.ts-stone.white { background: #fff; color: #1c1a17; }
+.ts-coord { font-variant-numeric: tabular-nums; }
+.ts-others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* Whose turn, a proved result, then the suggested moves. */
+.ts-next {
+  display: grid;
+  gap: 8px;
+  padding: 10px 4px;
+  border-top: 1px solid var(--ds-line);
+}
+.ts-candidates { display: grid; gap: 4px; }
+.ts-candidates > .ts-heading, .ts-candidates > .ts-notes { padding: 0 6px; }
+/* The rows' room is kept while the next ones are on their way. */
+.ts-candidates.waiting { min-height: calc(3 * var(--ds-cap-h) + 24px); align-content: start; }
+.ts-moves { display: grid; }
+.ts-panel button.ts-move {
+  display: grid;
+  grid-template-columns: 18px minmax(4ch, max-content) 6ch minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 8px;
+  min-height: var(--ds-cap-h);
+  padding: 4px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.ts-letter {
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-sunken);
+  color: var(--ds-text-2);
+  text-align: center;
+  font-size: var(--ds-size-s);
+  font-weight: 600;
+}
+.ts-letter.first { background: var(--ds-accent); color: var(--ds-on-accent); }
+.ts-move > .ts-coord { font-weight: 600; }
+.ts-share { text-align: end; }
+.ts-rest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.ts-line { color: var(--ds-text-2); font-size: var(--ds-size-s); }
+.ts-panel button.ts-move.disabled { background: transparent; }
+.ts-panel button.ts-move.disabled :is(.ts-coord, .ts-share, .ts-line) { color: var(--ds-text-off); }
+.ts-panel button.ts-move.disabled .ts-letter.first { background: var(--ds-sunken); color: var(--ds-text-2); }
+.ts-conclusion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 6px;
+  padding: 6px 8px;
+  border-radius: var(--ds-radius-s);
+  background: var(--ds-success-soft);
+  color: var(--ds-success-text);
+}
+.ts-conclusion > .icon { flex: none; width: 14px; height: 14px; }
+.ts-conclusion-text { flex: 1 1 auto; max-width: calc(100% - 20px); overflow-wrap: anywhere; font-weight: 600; }
+.ts-more { padding: 0 10px 10px; }
+
+/* The bottom row and its menus, which open upwards over the page. */
+.ts-foot {
+  position: relative;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--ds-line);
+}
+.ts-foot-end { flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.ts-popup {
+  position: absolute;
+  z-index: 2;
+  right: 10px;
+  bottom: calc(100% + 4px);
+  display: grid;
+  max-width: calc(100% - 20px);
+  padding: 4px;
+  border-radius: var(--ds-radius-menu);
+  background: var(--ds-popup);
+  box-shadow: var(--ds-shadow-pop);
+}
+.ts-panel button.ts-item { min-height: var(--ds-cap-h); padding: 4px 12px; }
+
+.ts-panel .tb-pill, .ts-panel .tb-label, .ts-panel .ts-badge, .ts-panel .ts-label {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -61,7 +281,6 @@
 .ts-panel .tb-cap > * {
   min-height: var(--ds-cap-h);
 }
-
 .ts-panel button.tb-pill {
   padding: 3px 8px;
 }
@@ -87,11 +306,14 @@
   color: var(--ds-text-off);
   background-color: transparent;
 }
-/* 参数's chevron turns while the options group is open. */
+.ts-panel button.ts-primary:not(.disabled) {
+  color: var(--ds-accent-text);
+  font-weight: 600;
+}
+/* A menu's or 高级's chevron turns while it is open. */
 .ts-panel button[aria-expanded] > .icon {
   width: 12px;
   height: 12px;
-  margin-left: 4px;
   color: currentColor;
 }
 .ts-panel button[aria-expanded="true"] > .icon {
@@ -106,47 +328,22 @@
   width: calc(6ch + 8px);
 }
 
-/* The attacker 自动检测 resolved to: a neutral status tag; the 围墙贴目 as a label. */
+/* A neutral status tag, and a quiet label. */
 .ts-badge {
   padding: 1px 6px;
   border-radius: var(--ds-radius-s);
   background: var(--ds-sunken);
   color: var(--ds-text-2);
   font-size: var(--ds-size-s);
-}
-.ts-study-komi {
   font-variant-numeric: tabular-nums;
 }
-.ts-komi {
+.ts-label {
   color: var(--ds-text-3);
   font-size: var(--ds-size-s);
   font-variant-numeric: tabular-nums;
 }
 
-/* The engine's state beside 开始／停止, then the moves it offers. */
-.ts-analysis {
-  display: grid;
-  justify-items: start;
-  flex: 1 1 100%;
-  min-width: 0;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-}
-.ts-analysis-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-}
-.ts-analysis-status {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-weight: 600;
-}
-
 .ts-target {
-  flex: 1 1 100%;
   min-width: 0;
   display: grid;
   justify-items: start;
@@ -174,8 +371,8 @@
   width: 100%;
   min-width: 0;
   gap: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ds-line);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--ds-line);
 }
 .ts-proof-preview {
   display: grid;
@@ -198,12 +395,6 @@
   overflow-wrap: anywhere;
 }
 .ts-proof-status { font-weight: 600; }
-.ts-proof-counts {
-  color: var(--ds-text-2);
-  font-size: var(--ds-size-s);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
 .ts-proof [data-name="tsumego.proof.limit"] {
   font-variant-numeric: tabular-nums;
 }
@@ -216,22 +407,15 @@
 }
 .ts-proof-threats .warning { flex-basis: 100%; }
 .ts-proof-threats .tb-input:read-only { color: var(--ds-text-off); }
-.ts-panel button.ts-proof-primary:not(.disabled) {
-  color: var(--ds-accent-text);
-  font-weight: 600;
-}
 
-/* The notes take the room the controls leave and wrap there; a warning is a status tag. */
+/* Notes wrap in the width they stand in; a warning is a status tag. */
 .ts-notes {
-  flex: 1 1 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
+  flex: none;
+  display: grid;
+  gap: 4px;
   min-width: 0;
 }
-.ts-note {
-  color: var(--ds-text-2);
-}
+.ts-panel > .ts-notes { padding: 0 10px 8px; }
 .ts-note.warning {
   padding: 1px 8px;
   border-radius: var(--ds-radius-s);

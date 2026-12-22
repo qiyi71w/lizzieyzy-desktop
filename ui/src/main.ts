@@ -89,6 +89,7 @@ import { clockText, handleGameKey } from "./game/commands";
 import { handleMatchKey } from "./match/commands";
 import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
+import { panelPreviewMove } from "./tsumego/candidates";
 import { bindTsumegoPanel, tsumegoPanelReport, tsumegoPreviewShown } from "./tsumego/panel";
 import { calibrationReport } from "./tsumego/calibration/view";
 import { frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
@@ -426,7 +427,9 @@ function hoveredVariation(v: WorkbenchView, right = false): { target: ReplayTarg
     if (projectedView !== v) projectAnalysis(v);
     if (v.tsumego.target?.picking) return null;
   }
-  if (!right && hoveredPoint === PROOF_MOVE) {
+  // The suggestion pointed at in 死活分析's panel comes before the board's own hover.
+  const listed = right ? null : panelPreviewMove();
+  if (!right && !listed && hoveredPoint === PROOF_MOVE) {
     const point = proofFirst(v.tsumego);
     if (!point || !hoverAllowed(v)) return null;
     const t = v.tsumego!.target!;
@@ -438,8 +441,9 @@ function hoveredVariation(v: WorkbenchView, right = false): { target: ReplayTarg
   const overlay = right ? v.secondary?.board ?? null : v.board;
   const hovered = right ? hoveredCandidate2 : hoveredCandidate;
   const candidates = analysis?.candidates ?? [];
-  const nextPoint = hovered === -1 ? nextMoveTarget(v, overlay) : null;
-  const c = hoverAllowed(v) && !nextPoint ? candidates.find((c) => c.order === hovered) : undefined;
+  const nextPoint = hovered === -1 && !listed ? nextMoveTarget(v, overlay) : null;
+  const c = listed ? candidates.find(({ point }) => point?.x === listed.x && point.y === listed.y)
+    : hoverAllowed(v) && !nextPoint ? candidates.find((c) => c.order === hovered) : undefined;
   if (c && v.tsumego?.mode === "Frame" && !c.pv.length) {
     if (right) hoverFrozen2 = null;
     else hoverFrozen = null;
@@ -464,7 +468,7 @@ function hoveredVariation(v: WorkbenchView, right = false): { target: ReplayTarg
   const target = { key, steps };
   const replayed = replayLength(key) ?? tableBranchLength(key) ?? autoReplayLength(key, steps);
   const order = nextPoint ? -1 : c!.order;
-  if (c && replayed === null && !v.settings.display.autoReplayBranch) {
+  if (c && !listed && replayed === null && !v.settings.display.autoReplayBranch) {
     // BoardRenderer.java:1669-1677: the actual next move and a 优先分析此点 point always preview.
     const next = v.position.next_moves[0];
     const priority = !right && v.engine.priority_points.some((p) => p.x === point.x && p.y === point.y);
@@ -1581,7 +1585,7 @@ function render() {
   const reviewSig = JSON.stringify(clickReviewReport());
   // 试下 changes which move numbers show without changing the position (tryPlay at the last move).
   const ui = `${boardUi.showBlack}:${boardUi.showWhite}:${boardUi.policy}:${v.game?.id ?? ""}:${v.game?.play_mode ?? ""}:${training ?? ""}:${v.editing.trying}`;
-  const previewSig = scene.preview ? `${scene.preview.order}:${scene.preview.length}:${scene.preview.pv.length}` : "";
+  const previewSig = scene.preview ? `${scene.preview.order}:${scene.preview.length}:${scene.preview.pv.length}:${panelPreviewMove() ? JSON.stringify(scene.preview.pv) : ""}` : "";
   const scoreSig = v.score ? JSON.stringify(v.score) : "";
   const searchSig = JSON.stringify([v.region, scene.selecting, v.focus, v.settings.tracking, scene.priority]);
   // The board draws nothing of the stage: only its size and appearance (and the mode) repaint it.

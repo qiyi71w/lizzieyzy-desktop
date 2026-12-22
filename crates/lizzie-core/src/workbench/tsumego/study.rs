@@ -341,6 +341,7 @@ impl Workbench {
             frame,
             preview: None,
             applied: None,
+            line: ROOT,
             trial: None,
             study: Some(LocalStudy::new(start, self.default_study_depth())),
             kept_study: None,

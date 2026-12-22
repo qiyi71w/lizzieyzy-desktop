@@ -36,6 +36,7 @@ use crate::tsumego::{build_frame, max_wall_distance, Frame, FrameOptions, FrameO
 
 mod study;
 mod target;
+mod trail;
 mod trial;
 mod verification;
 pub use verification::{ProofJob, ProofReply};
@@ -247,6 +248,7 @@ struct KeptTrial {
     applied: Option<AppliedFrame>,
     doc: Document,
     cursor: NodeId,
+    line: NodeId,
     komi: f64,
     komi_changed: bool,
     rules_revision: u64,
@@ -268,6 +270,8 @@ pub(super) struct TsumegoSession {
     /// What a wall around 原题面 would be, while there is none.
     preview: Option<TsumegoPreviewView>,
     applied: Option<AppliedFrame>,
+    /// In 试下: the end of the selected line ([`Workbench::trail`]).
+    line: NodeId,
     /// In 改题: the 试下 it was opened from.
     trial: Option<Box<KeptTrial>>,
     /// 局部研究, while it is the session's mode.
@@ -456,6 +460,7 @@ impl Workbench {
         Some(TsumegoSessionView {
             target: self.target_view(session),
             analysis: self.tsumego_analysis(),
+            trail: self.trail_view(),
             nothing_to_offer: session.trying() && self.current_analysis().is_some_and(|a| a.candidates.is_empty()),
             mode: session.mode,
             phase: session.phase,
@@ -924,6 +929,7 @@ impl Workbench {
             problem,
             frame,
             applied: None,
+            line: ROOT,
             trial: None,
             study: None,
             kept_study: None,
@@ -1245,6 +1251,7 @@ impl Workbench {
             applied: session.applied.take(),
             doc: self.doc.clone(),
             cursor: self.cursor,
+            line: session.line,
             komi: self.komi,
             komi_changed: self.komi_changed,
             rules_revision,
@@ -1285,6 +1292,7 @@ impl Workbench {
         session.target = kept.target;
         session.preview = kept.preview;
         session.applied = kept.applied;
+        session.line = kept.line;
         let prev = self.doc.id;
         self.doc = kept.doc;
         self.cursor = kept.cursor;
@@ -1445,6 +1453,9 @@ impl Workbench {
             origin_name: None,
         };
         self.cursor = ROOT;
+        if let Some(session) = &mut self.tsumego_session {
+            session.line = ROOT;
+        }
         self.komi = komi;
         self.komi_changed = komi_changed;
         self.sounds.clear();

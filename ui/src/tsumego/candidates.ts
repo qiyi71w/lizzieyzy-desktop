@@ -1,0 +1,122 @@
+// Whose turn it is and the moves the engine offers there. The core decides which moves those are
+// and in what order; while the pointer or the keyboard is in the list its rows keep their places.
+import { state } from "../app";
+import type { Point } from "../contract/generated";
+import { product } from "../i18n";
+import { type Attention, focusedControl, NO_ATTENTION, restoreFocus } from "./interact";
+import { analysisReason, candidateRows, CONTINUATION, samePoint } from "./model";
+import { box, button, greyed, noteList, type Part, pointNames, send, setText, shell, text } from "./parts";
+
+let attention = NO_ATTENTION;
+let previewed: Point | null = null;
+
+/** The suggested move under the pointer or the keyboard in the panel, whose continuation the main
+ *  board numbers. */
+export function panelPreviewMove(): Point | null {
+  return previewed;
+}
+
+/** What the pointer or the keyboard is on in the panel, wherever the panel stands. */
+export function attend(next: Attention): void {
+  if (next.list === attention.list && next.key === attention.key) return;
+  attention = next;
+  if (!next.key && previewed) {
+    previewed = null;
+    shell.boardChanged();
+  }
+  shell.repaint();
+}
+
+const keyOf = (p: Point) => `tsumego.play.${p.x}.${p.y}`;
+
+interface Row {
+  el: HTMLButtonElement;
+  letter: HTMLElement;
+  coord: HTMLElement;
+  share: HTMLElement;
+  tried: HTMLElement;
+  line: HTMLElement;
+}
+
+export function candidateBlock(): Part {
+  const turn = box("ts-heading");
+  turn.setAttribute("role", "heading");
+  turn.setAttribute("aria-level", "2");
+  turn.dataset.name = "tsumego.turn";
+  const list = box("ts-moves");
+  list.dataset.name = "tsumego.candidates";
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", product("tsumegoCandidates"));
+  const reason = noteList("tsumego.reason");
+  const el = box("ts-candidates", turn, list, reason.el);
+
+  /** The rows of the position `version` names, kept through changes of rank. */
+  const rows = new Map<string, Row>();
+  let version = "";
+  let places: Point[] = [];
+
+  function row(point: Point): Row {
+    const key = keyOf(point);
+    const known = rows.get(key);
+    if (known) return known;
+    const at = version;
+    const b = button(key, "ts-move", () => {
+      const target = state.view?.tsumego?.target;
+      if (b.getAttribute("aria-disabled") !== "true" && target?.version === at) void send({ op: "PlayCandidate", version: at, point });
+    });
+    const [letter, coord, share, tried, line] = ["ts-letter", "ts-coord", "ts-share", "ts-badge", "ts-line"].map((c) => text(c));
+    tried.textContent = product("tsumegoTried");
+    const rest = text("ts-rest");
+    rest.append(tried, line);
+    b.append(letter, coord, share, rest);
+    const made = { el: b, letter, coord, share, tried, line };
+    rows.set(key, made);
+    return made;
+  }
+
+  return {
+    el,
+    show(s) {
+      const { target, trail } = s;
+      setText(turn, product(state.view?.position.to_play === "White" ? "tsumegoTurnWhite" : "tsumegoTurnBlack"));
+      if (version !== (target?.version ?? "")) {
+        version = target?.version ?? "";
+        rows.clear();
+        places = [];
+      }
+      const analysis = target ? state.view?.analysis ?? null : null;
+      const offers = (analysis?.candidates ?? []).flatMap((c) => (c.point ? [{ ...c, point: c.point }] : []));
+      const shown = candidateRows(places, offers, attention.list);
+      places = shown.map(({ point }) => point);
+      // Every move already played here is on the line ahead or beside it.
+      const ahead = trail?.steps[trail.shown];
+      const played = ahead ? [ahead.played, ...ahead.others] : [];
+      const { name } = pointNames(s.board_size);
+      const before = previewed;
+      previewed = shown.find(({ point, offer }) => offer && !target?.picking && attention.key === keyOf(point))?.point ?? null;
+      const next = shown.map(({ point, offer }, i) => {
+        const r = row(point);
+        const off = !offer || !!target?.picking;
+        setText(r.letter, String.fromCharCode(65 + i));
+        r.letter.classList.toggle("first", i === 0);
+        setText(r.coord, name(point));
+        setText(r.share, offer && analysis ? `${(analysis.visits ? (offer.visits / analysis.visits) * 100 : 0).toFixed(1)}%` : "–");
+        r.tried.hidden = !played.some((m) => m.point && samePoint(m.point, point) && m.color === state.view?.position.to_play);
+        setText(r.line, (offer?.pv ?? []).slice(1, CONTINUATION).map((p) => (p ? name(p) : product("tsumegoProofPass"))).join(" → "));
+        greyed(r.el, off);
+        return r.el;
+      });
+      if (list.children.length !== next.length || next.some((e, i) => list.children[i] !== e)) {
+        const held = focusedControl(list);
+        list.replaceChildren(...next);
+        restoreFocus(el.closest<HTMLElement>(".ts-panel") ?? el, held);
+      }
+      list.hidden = !next.length;
+      const why = next.length ? null : analysisReason(s);
+      reason.show(why ? [why] : []);
+      // The room of the rows is kept while the next ones are on their way.
+      el.classList.toggle("waiting", s.analysis === "Running");
+      if (before?.x !== previewed?.x || before?.y !== previewed?.y) shell.boardChanged();
+    },
+  };
+}

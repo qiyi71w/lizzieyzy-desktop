@@ -1,0 +1,98 @@
+// The bottom row, always in sight: 返回原谱, then 换一题 and 保存 as menus opening over the panel, or
+// 完成 in 改题.
+import { run, saveRecordAs, saveStamp, state } from "../app";
+import { confirm } from "../dialogs";
+import { icon } from "../design/icons";
+import { product, t } from "../i18n";
+import { confirmDiscardProblem } from "./confirm";
+import { finishTsumegoEditing, SOURCES } from "./edit";
+import { box, button, capsule, greyed, type Part, segment, send, shell, ui } from "./parts";
+
+async function backToRecord(): Promise<void> {
+  const r = await send({ op: "Exit", discard: null });
+  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("back", r.mode))) await send({ op: "Exit", discard: r.problem });
+}
+
+async function exportProblem(): Promise<void> {
+  const r = await send({ op: "ExportProblemSgf", suggested_name: `${product("tsumegoProblemFile")}_${saveStamp()}` });
+  if (r?.type === "NeedsTsumegoProblemOverwriteConfirmation" && (await confirm(t("LizzieFrame.warning"), t("LizzieFrame.prompt.sgfExists")))) {
+    await send({ op: "ExportProblemSgfTo", path: r.path });
+  }
+}
+
+interface MenuItem {
+  key: string;
+  label: string;
+  title?: string;
+  act: () => void;
+}
+
+/** A menu of the bottom row, opening upwards inside the panel. Opening it takes the keyboard to its
+ *  first item, choosing gives it back to the button. */
+function menu(name: string, label: string, items: MenuItem[]) {
+  const key = `tsumego.menu.${name}`;
+  const opener = segment(key, label, () => {
+    const open = ui.menu !== name;
+    ui.menu = open ? name : null;
+    shell.repaint();
+    shell.focus(open ? items[0].key : key);
+  });
+  opener.append(icon("chevron-up"));
+  opener.setAttribute("aria-haspopup", "menu");
+  const popup = box("ts-popup");
+  popup.setAttribute("role", "menu");
+  popup.setAttribute("aria-label", label);
+  const rows = items.map((item) => {
+    const row = button(item.key, "ts-item", () => {
+      ui.menu = null;
+      shell.repaint();
+      shell.focus(key);
+      item.act();
+    });
+    row.textContent = item.label;
+    if (item.title) row.title = item.title;
+    row.setAttribute("role", "menuitem");
+    popup.append(row);
+    return row;
+  });
+  const el = document.createElement("span");
+  el.className = "ts-menu";
+  el.append(capsule(`${key}.cap`, "", opener), popup);
+  return {
+    el,
+    rows,
+    show(): void {
+      const open = ui.menu === name;
+      popup.hidden = !open;
+      opener.setAttribute("aria-expanded", String(open));
+    },
+  };
+}
+
+export function footer(): Part {
+  const back = capsule("tsumego.leave", "", segment("tsumego.back", product("tsumegoBack"), () => void backToRecord()));
+  const finish = segment("tsumego.finish", product("tsumegoFinish"), () => void finishTsumegoEditing(), product("tsumegoFinishTip"));
+  finish.classList.add("ts-primary");
+  const finishing = capsule("tsumego.finishCap", "", finish);
+  const problem = menu("problem", product("tsumegoAnother"), SOURCES.map(([key, name, act]) => ({ key: `tsumego.menu.problem.${key}`, label: product(name), act })));
+  const save = menu("save", product("tsumegoSave"), [
+    { key: "tsumego.keep", label: product("tsumegoKeep"), act: () => void run({ type: "Tsumego", op: { op: "KeepOnMainBoard" } }) },
+    { key: "tsumego.saveAs", label: product("tsumegoSaveAs"), act: () => void saveRecordAs() },
+    { key: "tsumego.exportProblem", label: product("tsumegoExportProblem"), title: product("tsumegoExportProblemTip"), act: () => void exportProblem() },
+  ]);
+  const el = box("ts-foot", back, box("ts-foot-end", problem.el, save.el, finishing));
+  return {
+    el,
+    show(s) {
+      const editing = s.phase === "Editing";
+      finishing.hidden = !editing;
+      greyed(finish, !s.problem_stone_count);
+      problem.el.hidden = editing || !!s.study;
+      save.el.hidden = editing;
+      // 局部研究 has no problem of its own to export.
+      save.rows[2].hidden = !!state.view?.tsumego?.study;
+      problem.show();
+      save.show();
+    },
+  };
+}

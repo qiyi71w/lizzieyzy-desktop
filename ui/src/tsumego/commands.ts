@@ -12,10 +12,12 @@ import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
 import { pastesPictures } from "./calibration/source";
-import { finishTsumegoEditing, focusTsumegoPanel, refreshTsumegoPanel, switchTsumegoMode } from "./panel";
+import { finishTsumegoEditing } from "./edit";
+import { focusTsumegoPanel, refreshTsumegoPanel } from "./panel";
 import { captureCurrent, captureDiscard, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal } from "./model";
 import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
+import { studyFromProblem } from "./study";
 
 /** 死活题: enters 死活分析 on the shown position (a local shape: 试下, analysing; an empty board: 改题;
  *  stones on all four edges: 局部研究, whose panel says how to mark a region). A board too small for
@@ -34,7 +36,7 @@ async function enterTsumego(): Promise<void> {
  *  already studying takes the keyboard to its panel. */
 async function enterLocalStudy(): Promise<void> {
   const session = state.view?.tsumego;
-  if (session?.mode === "Frame") await switchTsumegoMode("LocalStudy");
+  if (session?.mode === "Frame") await studyFromProblem();
   else if (session) focusTsumegoPanel();
   else await run({ type: "Tsumego", op: { op: "EnterLocalStudy" } });
 }

@@ -1,6 +1,6 @@
-// What the 死活分析 bar and the board show of the session projection (`WorkbenchView.tsumego`):
-// pure functions of the core's view, so the bar, the board painter and the tests read one meaning.
-import type { NodeAnalysisView, Point, Stone, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView } from "../contract/generated.ts";
+// What the 死活分析 panel and the board show of the session projection (`WorkbenchView.tsumego`):
+// pure functions of the core's view, so the panel, the board painter and the tests read one meaning.
+import type { NodeAnalysisView, Point, Stone, TsumegoAnalysis, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView } from "../contract/generated.ts";
 import { frameFailureMessage, type ProductMessage } from "./validation.ts";
 
 /** A proved first point from the current Frame projection, independent of the engine. */
@@ -43,35 +43,88 @@ export function frameGhost(session: TsumegoSessionView | null, shown: boolean): 
 const noRoom = (sides: Stone[]): ProductMessage[] =>
   sides.map((side) => ({ key: side === "Black" ? "tsumegoNoRoomBlack" : "tsumegoNoRoomWhite", args: [] }));
 
-/** The bar's non-blocking notes for the session as it stands: in 改题 how to place the first stone,
- *  which 完成 needs; in 试下 that the engine offers no move, a ko threat side the wall found no room
- *  for, or, with 围墙预览 on (`previewing`), why there is no wall to draw; in 局部研究 with no region
- *  yet, how to mark one, and with one, that the second engine cannot be kept to it. */
-export function sessionNotes(session: TsumegoSessionView, previewing: boolean): ProductMessage[] {
-  if (session.study) {
-    if (!session.study.regions.length) return [{ key: "tsumegoStudyHint", args: [] }];
-    return session.study.secondary_unrestricted ? [{ key: "tsumegoStudySecondaryUnrestricted", args: [] }] : [];
-  }
-  if (session.phase === "Editing") return session.problem_stone_count ? [] : [{ key: "tsumegoEmptyProblem", args: [] }];
-  const notes: ProductMessage[] = session.nothing_to_offer ? [{ key: "tsumegoNoLocal", args: [] }] : [];
-  if (session.applied) return notes.concat(noRoom(session.applied.no_room));
+/** What the wall section says of the wall in place, or with 围墙预览 on (`previewing`) of the one it
+ *  would add: a side whose ko threats found no room, or why there is no wall. */
+export function wallNotes(session: TsumegoSessionView, previewing: boolean): ProductMessage[] {
+  if (session.applied) return noRoom(session.applied.no_room);
   const preview = previewing ? session.preview : null;
   switch (preview?.status) {
     case "Ready":
-      return notes.concat(noRoom(preview.no_room));
+      return noRoom(preview.no_room);
     case "AllEdgesTouched":
-      return notes.concat(frameFailureMessage({ type: "AllEdgesTouched" }));
+      return [frameFailureMessage({ type: "AllEdgesTouched" })];
     case "InvalidWallDistance":
-      return notes.concat(frameFailureMessage({ type: "InvalidWallDistance", min: preview.min, max: preview.max }));
+      return [frameFailureMessage({ type: "InvalidWallDistance", min: preview.min, max: preview.max })];
     default:
-      return notes;
+      return [];
   }
 }
 
-/** Whether a note the bar keeps from a refused action no longer holds for `session`: 请先框选 once
- *  the study has an area. */
-export function noteOutlived(note: ProductMessage, session: TsumegoSessionView): boolean {
-  return note.key === "tsumegoStudyNeedsRegion" && (session.study?.regions.length ?? 0) > 0;
+/** In 局部研究 why nothing is analysed, else how to mark the first region, or that the second
+ *  engine cannot be kept to the marked ones. */
+export function studyNotes(session: TsumegoSessionView, study: TsumegoStudyView): ProductMessage[] {
+  const stopped = NOT_ANALYSED[session.analysis ?? "Running"];
+  const notes: ProductMessage[] = stopped ? [{ key: session.analysis === "Unrestricted" ? "tsumegoStudyUnrestricted" : stopped, args: [] }] : [];
+  if (!study.regions.length) notes.push({ key: "tsumegoStudyHint", args: [] });
+  else if (study.secondary_unrestricted) notes.push({ key: "tsumegoStudySecondaryUnrestricted", args: [] });
+  return notes;
+}
+
+/** The states in which the engine does not analyse and 开始 would not change it. */
+const NOT_ANALYSED: Partial<Record<TsumegoAnalysis, string>> = {
+  Rejected: "tsumegoRejected",
+  Unsuitable: "tsumegoUnsuitable",
+  Rules: "tsumegoRules",
+  Unrestricted: "tsumegoUnrestricted",
+  NoMoves: "tsumegoNoMoves",
+  Busy: "tsumegoBusy",
+};
+
+/** Why 试下 lists no suggested move, in the list's place. */
+export function analysisReason(session: TsumegoSessionView): ProductMessage | null {
+  const { analysis } = session;
+  if (!analysis) return null;
+  const stopped = NOT_ANALYSED[analysis];
+  if (stopped) return { key: stopped, args: [] };
+  if (session.nothing_to_offer) return { key: "tsumegoNoLocal", args: [] };
+  switch (analysis) {
+    case "NoEngine":
+    case "Failed":
+      return { key: "tsumegoWithoutEngine", args: [] };
+    case "Starting":
+      return { key: "tsumegoEngineFirst", args: [] };
+    case "Running":
+      return { key: "tsumegoWaiting", args: [] };
+    default:
+      return { key: "tsumegoPressStart", args: [] };
+  }
+}
+
+export const samePoint = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y;
+
+/** How many moves of a suggestion the panel writes out, its first included. */
+export const CONTINUATION = 7;
+
+const ROWS = 3;
+
+/** The rows of suggested moves. While the list is `held` by the pointer or the keyboard, those
+ *  shown stay in place with the engine's new figures, one no longer offered without them (it cannot
+ *  be played), and a new move only takes a free place below. Otherwise they are the engine's. */
+export function candidateRows<T extends { point: Point }>(shown: Point[], offers: T[], held: boolean): { point: Point; offer: T | null }[] {
+  if (!held) return offers.map((offer) => ({ point: offer.point, offer }));
+  const rows = shown.map((point) => ({ point, offer: offers.find((o) => samePoint(o.point, point)) ?? null }));
+  for (const offer of offers) {
+    if (rows.length < ROWS && !rows.some((r) => samePoint(r.point, offer.point))) rows.push({ point: offer.point, offer });
+  }
+  return rows;
+}
+
+/** Whether what the last action said no longer holds for `session`: 请先框选 once the study has an
+ *  area, 试下已清除 once a move is played on the line it was `cleared` from. The answer to an action
+ *  comes before the view that shows its effect. */
+export function noteOutlived(note: ProductMessage, session: TsumegoSessionView, cleared = false): boolean {
+  if (note.key === "tsumegoStudyNeedsRegion") return (session.study?.regions.length ?? 0) > 0;
+  return cleared && (note.key === "tsumegoTrialCleared" || note.key === "tsumegoVariationsReset") && !!session.trail?.steps.length;
 }
 
 /** The attacker 自动检测 resolved to for the wall in place, for the 自动（黑攻） badge; null with a

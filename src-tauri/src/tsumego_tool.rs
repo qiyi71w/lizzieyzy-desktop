@@ -384,6 +384,9 @@ fn scoped_input(input: &Value) -> Option<&str> {
             && fields.get("key").is_some_and(Value::is_string)
             && ["field", "value"].iter().all(|name| fields.get(*name).is_none_or(Value::is_string))
             && ["shift", "ctrl", "alt", "meta"].iter().all(|name| fields.get(*name).is_none_or(Value::is_boolean)) => Some(kind),
+        "attention" if allowed(&["kind", "token", "list", "key"])
+            && fields.get("list").is_some_and(Value::is_boolean)
+            && fields.get("key").is_some_and(|key| key.is_null() || key.is_string()) => Some(kind),
         "report" if versioned()
             && allowed(&["kind", "token", "version", "report"])
             && fields.get("report").is_some_and(Value::is_object) => Some(kind),
@@ -543,6 +546,7 @@ mod tests {
         let click = json!({"kind":"action", "token":"session", "version":1, "event":"click", "key":"dock"});
         assert_eq!(scoped_input(&click), Some("action"));
         assert_eq!(scoped_input(&json!({"kind":"ready"})), Some("ready"));
+        assert_eq!(scoped_input(&json!({"kind":"attention", "token":"session", "list":true, "key":null})), Some("attention"));
         assert_eq!(scoped_input(&json!({"kind":"close", "token":"session"})), None);
         assert_eq!(scoped_input(&json!({"kind":"dispatch", "token":"session", "command":"open"})), None);
         let mut file = click;

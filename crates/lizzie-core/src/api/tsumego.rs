@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::record::{BoardSize, Point, Stone};
+use crate::record::{BoardSize, NodeId, Point, Stone};
 use crate::settings::TsumegoFrameSettings;
 use crate::tsumego::capture::CapturedProblem;
 
@@ -306,12 +306,38 @@ pub enum TsumegoAnalysis {
     Busy,
 }
 
+/// A move played in 试下.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct TsumegoTrailMove {
+    pub node: NodeId,
+    pub color: Stone,
+    /// `None` for a pass.
+    pub point: Option<Point>,
+}
+
+/// One move of the selected line, and what else was played in its place (另试).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct TsumegoTrailStep {
+    pub played: TsumegoTrailMove,
+    pub others: Vec<TsumegoTrailMove>,
+}
+
+/// 手顺: the whole selected line of 试下, the moves after the shown position included.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+pub struct TsumegoTrailView {
+    pub steps: Vec<TsumegoTrailStep>,
+    /// How many of `steps` the shown position has; 0 shows the problem.
+    pub shown: u32,
+}
+
 /// Projection of an active 死活分析 session (`None` outside 死活分析).
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct TsumegoSessionView {
     pub target: Option<TsumegoTargetView>,
     /// None in 改题.
     pub analysis: Option<TsumegoAnalysis>,
+    /// In 试下.
+    pub trail: Option<TsumegoTrailView>,
     /// 试下: the engine reported on the shown position, but no move that can be offered.
     pub nothing_to_offer: bool,
     pub mode: TsumegoMode,

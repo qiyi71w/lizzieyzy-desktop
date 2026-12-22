@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { type Attention, dismissMenu, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
 import { guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
 import "../design/icons.css";
@@ -123,6 +124,7 @@ function receive(next: ToolSnapshot): void {
   }
 
   const newVersion = snapshot === null || next.token !== snapshot.token || next.version !== snapshot.version;
+  const resumed = !connected;
   if (!connected || newVersion) dirty = new WeakMap();
   if (!connected || newVersion || next.disabled !== snapshot?.disabled) lastReport = "";
   window.clearTimeout(retryTimer);
@@ -133,7 +135,7 @@ function receive(next: ToolSnapshot): void {
   applying = true;
   try {
     const active = document.activeElement;
-    const focusedKey = active instanceof HTMLElement && panel.contains(active) ? active.dataset.key : undefined;
+    const held = focusedControl(panel);
     const selection = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd, active.selectionDirection] as const : null;
     applyTheme(next);
     if (source) reconcile(panel, source);
@@ -153,13 +155,10 @@ function receive(next: ToolSnapshot): void {
     if (!next.disabled && next.focus !== null) {
       const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
       control?.focus();
-    } else if (focusedKey && (active !== document.activeElement || !(active as HTMLElement).getClientRects().length)) {
+    } else {
       // Reordering or removing rows must not strand the keyboard on the document body.
-      const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`);
-      // A suggested move goes with its position.
-      const fallback = focusedKey.startsWith("tsumego.play.") ? panel.querySelector<HTMLElement>('[data-key="tsumego.analysis"]') : null;
-      const focus = control?.getClientRects().length ? control : fallback?.getClientRects().length ? fallback : null;
-      focus?.focus({ preventScroll: true });
+      restoreFocus(panel, held);
+      const focus = document.activeElement;
       if (focus instanceof HTMLInputElement && selection && selection[0] !== null && selection[1] !== null) {
         focus.setSelectionRange(selection[0], selection[1], selection[2] ?? undefined);
       }
@@ -167,6 +166,10 @@ function receive(next: ToolSnapshot): void {
   } finally {
     applying = false;
   }
+  followTrail();
+  attention.refresh();
+  // The main window forgets what is pointed at while this one is away.
+  if (resumed || next.focus !== null) attend(attention.current());
   queueReport();
 }
 
@@ -220,6 +223,16 @@ function send(action: Omit<Extract<ToolInput, { kind: "action" }>, "kind" | "tok
   void invoke("tsumego_tool_input", { input }).catch(disconnected);
 }
 
+/** Tells the main window what the pointer or the keyboard is on. It outlives a version: the rows
+ *  may change under a resting pointer. */
+function attend(next: Attention): void {
+  if (!snapshot || !connected) return;
+  const input: ToolInput = { kind: "attention", token: snapshot.token, ...next };
+  void invoke("tsumego_tool_input", { input }).catch(disconnected);
+}
+const attention = watchAttention(panel, attend);
+const followTrail = trailFollower(panel);
+
 function fieldAt(target: EventTarget | null): HTMLInputElement | null {
   return target instanceof HTMLInputElement && target.dataset.key && !target.disabled && !target.readOnly ? target : null;
 }
@@ -264,6 +277,7 @@ panel.addEventListener("click", (event) => {
   const control = clickAt(event.target);
   if (control) click(control);
 });
+panel.addEventListener("pointerdown", (event) => { dismissMenu(panel, event.target, click); }, true);
 panel.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest(".ts-title")) return;
   event.preventDefault();
@@ -277,7 +291,12 @@ panel.addEventListener("wheel", (event) => {
 }, { passive: false });
 
 window.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.isComposing || event.key === "Tab") return;
+  if (event.defaultPrevented || event.isComposing) return;
+  if (connected && !snapshot?.disabled && menuKey(panel, event, click)) {
+    event.preventDefault();
+    return;
+  }
+  if (event.key === "Tab") return;
   if (!connected || snapshot?.disabled) {
     event.preventDefault();
     return;
@@ -348,12 +367,18 @@ function queueReport(): void {
   });
 }
 
-panel.addEventListener("scroll", queueReport, { passive: true });
+panel.addEventListener("scroll", queueReport, { capture: true, passive: true });
 panel.addEventListener("focusin", queueReport);
 panel.addEventListener("focusout", queueReport);
-window.addEventListener("resize", queueReport);
+window.addEventListener("resize", () => {
+  followTrail();
+  queueReport();
+});
 window.addEventListener("focus", queueReport);
-window.addEventListener("blur", queueReport);
+window.addEventListener("blur", () => {
+  dismissMenu(panel, null, click);
+  queueReport();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   lastReport = "";

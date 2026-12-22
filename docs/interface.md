@@ -118,12 +118,13 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   its own `Tab` stop, and `Enter` or `Space` presses the focused one; that holds for the **Local
   study** (局部研究) controls too, where greyed controls stay reachable and do nothing, except
   **Balance komi** (平衡贴目), which says why. Elsewhere `Space` starts and stops the analysis, and
-  `Enter` finishes **Edit problem** (改题). See
+  `Enter` finishes **Edit problem** (改题). In an open menu of its bottom row the arrow keys move
+  and `Esc` closes it. See
   [Tsumego frame](play-and-training.md#tsumego-frame) and
   [Local study](play-and-training.md#local-study).
   The verification action below the target changes to a stop control during a search and
   offers a trial when there is a proved first move for the current player.
-  When a proof is available, its conditions and trial move come before the engine's suggestions.
+  A proved result and its trial move also stand above the engine's suggestions on the first page.
   **Review proof** (回看证明) opens the verified replies and terminal reasons in that panel.
   Choose the next node limit under **Advanced** (高级). Both virtual ko budgets remain
   visible when it is collapsed. After reaching the node limit, deepen the search or

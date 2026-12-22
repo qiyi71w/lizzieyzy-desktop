@@ -4526,6 +4526,10 @@ export type TsumegoSessionView = { target: TsumegoTargetView | null,
  */
 analysis: TsumegoAnalysis | null, 
 /**
+ * In 试下.
+ */
+trail: TsumegoTrailView | null, 
+/**
  * 试下: the engine reported on the shown position, but no move that can be offered.
  */
 nothing_to_offer: boolean, mode: TsumegoMode, phase: TsumegoPhase, board_size: BoardSize, problem_to_play: Stone, problem_stone_count: number, problem_dirty: boolean, frame: TsumegoFrameSettings, wall_distance_min: number, wall_distance_max: number, 
@@ -4547,6 +4551,20 @@ study: TsumegoStudyView | null,
 study_kept: boolean, };
 
 export type TsumegoProblemTag = { session: number, revision: number, };
+
+export type TsumegoTrailMove = { node: number, color: Stone, 
+/**
+ * `None` for a pass.
+ */
+point: Point | null, };
+
+export type TsumegoTrailStep = { played: TsumegoTrailMove, others: Array<TsumegoTrailMove>, };
+
+export type TsumegoTrailView = { steps: Array<TsumegoTrailStep>, 
+/**
+ * How many of `steps` the shown position has; 0 shows the problem.
+ */
+shown: number, };
 
 export type TsumegoStudyRegion = { from: Point, to: Point, };
 

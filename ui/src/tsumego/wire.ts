@@ -1,5 +1,5 @@
 /** Buttons whose meaning goes with the position or the state they were pressed in. */
-const GUARDED = '[data-key="tsumego.proof.action"], [data-key="tsumego.analysis"], [data-key^="tsumego.play."]';
+const GUARDED = '[data-key="tsumego.proof.action"], [data-key="tsumego.conclusion.play"], [data-key="tsumego.analysis"], [data-key^="tsumego.play."]';
 
 export function currentToolWindow(token: string, sender: string, visible: boolean): boolean {
   return visible && !!token && sender === token;
@@ -52,4 +52,9 @@ export type ToolInput = { kind: "ready"; token?: string } | {
   ctrl?: boolean;
   alt?: boolean;
   meta?: boolean;
+} | {
+  kind: "attention";
+  token: string;
+  list: boolean;
+  key: string | null;
 };
