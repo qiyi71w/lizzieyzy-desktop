@@ -739,7 +739,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## GTP console and logs
 
-- GTP console (`E`; also the engine menu's **GTP console**, the function search,
+- GTP console (`E`; also **Window** (窗口) > **Panel** (面板) > **GTP console**, the function search,
   **Contribute**'s **Full Console** (完整控制台) and the analysis progress window's **GTP console**)
   shows the engine traffic and sends commands. It is a window of its own (system title
   bar, resizable, owned by the main window, so it minimizes with it and closes with the program)

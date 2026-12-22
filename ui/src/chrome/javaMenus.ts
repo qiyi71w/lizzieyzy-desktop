@@ -4,7 +4,7 @@
 // this product groups them. Each item keeps Java's text, check state and action; the menus they sit
 // in are this product's:
 // - the engine menu holds everything about engines: after Java's engine list, restart and close,
-//   设置's 引擎规则 / 引擎参数, 显示 > 面板's Gtp控制台, 设置's 引擎设置 (Java's 引擎(Alt+X), renamed),
+//   设置's 引擎规则 / 引擎参数, 设置's 引擎设置 (Java's 引擎(Alt+X), renamed),
 //   and the 跑谱贡献 menu as its last submenu (shown as 设置 > 显示跑谱贡献菜单 says). Java's
 //   引擎一键设置 and 远程算力 items are left out: the toolbar's 引擎设置, the bottom bar's 远程算力 and
 //   function search open those pages of the 引擎设置 window;
@@ -809,6 +809,11 @@ export const JAVA_MENUS: TopMenu[] = [
       "t": "check",
       "key": "Menu.statusPanel",
       "id": "menu.statusPanel"
+     },
+     {
+      "t": "check",
+      "key": "Menu.gtpPanel",
+      "id": "menu.gtpPanel"
      },
      {
       "t": "check",
@@ -2116,11 +2121,6 @@ export const JAVA_MENUS: TopMenu[] = [
     "t": "item",
     "key": "Menu.engineParameters",
     "id": "engine.parameters"
-   },
-   {
-    "t": "check",
-    "key": "Menu.gtpPanel",
-    "id": "menu.gtpPanel"
    },
    {
     "t": "sep"

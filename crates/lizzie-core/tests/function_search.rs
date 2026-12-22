@@ -70,9 +70,10 @@ fn representative_functions_lead_to_their_java_destinations() {
     fn comprehensive(page: &'static str, title: &'static str) -> Vec<&'static str> {
         vec!["Menu.settings", "Menu.comprehensiveSettings", page, title]
     }
-    let cases: [(&str, FunctionTarget, Option<SettingsSection>, Vec<&str>); 8] = [
+    let cases: [(&str, FunctionTarget, Option<SettingsSection>, Vec<&str>); 9] = [
         ("weights.download", Window, None,
             vec!["FunctionSearch.path.engineMenu", "Menu.engineSettings", "AutoSetup.navWeights", "AutoSetup.officialWeightTab"]),
+        ("menu.gtpPanel", Setting, None, vec!["Menu.window", "Menu.panel", "Menu.gtpPanel"]),
         ("game.komi", Setting, None, vec!["Menu.game", "Menu.setInfo", "GameInfoDialog.komi"]),
         ("sync.board", Window, None, vec!["Menu.sync", "Menu.readBoard"]),
         ("menu.webBoardToggle", Action, None, vec!["Menu.sync", "Menu.webBoard", "Menu.webBoardStart"]),

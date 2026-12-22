@@ -1,6 +1,6 @@
 // Two windows of their own: 分析 > 超级鹰眼 opens the hawkeye window, whose 简易列表 lists the
-// analysed move once the engine's analysis arrives; Y pressed in that window closes it. 引擎 >
-// Gtp控制台 opens the GTP console; a command typed into it and sent with Return is answered in the
+// analysed move once the engine's analysis arrives; Y pressed in that window closes it. 窗口 >
+// 面板 > GTP 控制台 opens the GTP console; a command typed into it and sent with Return is answered in the
 // console, and the engine's log has the command. Structure only: no analysis value is asserted.
 
 import { clickBoard, pageShowsCurrent } from "../harness/board.ts";
@@ -39,7 +39,8 @@ scenario("hawkeye and GTP console windows show the engine's data", { engine: tru
     return o.view.hawkeye === null && o.ui.hawkeye.primary === null && !(await s.windows()).some((w) => w.label === HAWKEYE);
   });
 
-  await s.input.click("Menu.noEngine");
+  await s.input.click("Menu.window");
+  await s.input.click("Menu.panel");
   await s.input.click("Menu.gtpPanel");
   const field = await s.until("the GTP console open with its command field", async () => {
     const open = (await s.windows()).some((w) => w.label === CONSOLE && w.visible);
