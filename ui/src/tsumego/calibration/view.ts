@@ -526,10 +526,11 @@ export async function calibrate(
   };
 
   /** Over a screen picture the bar moves to the other edge when the finished grid comes under it,
-   *  or the corner being dragged. While points are marked it stays: a pointer coming near may be on
-   *  its way to the bar's buttons, and the grid of the last step follows the pointer. */
+   *  or the corner being dragged, unless the user has placed it. While points are marked it stays: a
+   *  pointer coming near may be on its way to the bar's buttons, and the grid of the last step
+   *  follows the pointer. */
   const placeDock = (toStage: (p: Pixel) => Pixel) => {
-    if (state.step !== "adjust" || !state.grid || moving) return;
+    if (state.step !== "adjust" || !state.grid || placed) return;
     const { width, height } = fit.stage;
     const w = dock.offsetWidth;
     const h = dock.offsetHeight;
@@ -545,22 +546,31 @@ export async function calibrate(
     edge = next;
     dock.dataset.edge = edge;
   };
-  // A point under the bar: the bar is dragged to the other edge by anything on it but a control.
-  let moving = false;
+  // Anything on the bar but a control drags it, to reach a point under it; it stays where it is
+  // dropped. The guide keeps to its side towards the middle of the screen, so both stay in view.
+  let placed = false;
+  let grab: Pixel | null = null;
   if (screen) {
     bar.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || (e.target as Element).closest(".tb-cap")) return;
-      moving = true;
+      const at = bar.getBoundingClientRect();
+      grab = [e.clientX - at.left, e.clientY - at.top];
       bar.setPointerCapture(e.pointerId);
     });
     bar.addEventListener("pointermove", (e) => {
-      if (moving) setEdge(e.clientY - fit.stage.top < fit.stage.height / 2 ? "top" : "bottom");
+      if (!grab) return;
+      placed = true;
+      const { left, top, width, height } = fit.stage;
+      const w = bar.offsetWidth;
+      const h = bar.offsetHeight;
+      const x = Math.max(0, Math.min(e.clientX - grab[0] - left, width - w));
+      const y = Math.max(0, Math.min(e.clientY - grab[1] - top, height - h));
+      setEdge(y + h / 2 < height / 2 ? "top" : "bottom");
+      dock.style.left = `${x + w / 2}px`;
+      dock.style.top = edge === "top" ? `${y}px` : "auto";
+      dock.style.bottom = edge === "bottom" ? `${height - y - h}px` : "auto";
     });
-    const drop = () => {
-      if (!moving) return;
-      moving = false;
-      repaint();
-    };
+    const drop = () => (grab = null);
     bar.addEventListener("pointerup", drop);
     bar.addEventListener("pointercancel", drop);
   }
