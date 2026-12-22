@@ -306,8 +306,9 @@ impl Workbench {
     }
 
     /// `canArmReadBoardGma`, Web 试下 included also once its engine died (Leelaz.java:15165-15177).
+    /// 死活分析 has the engine for its own board.
     pub(in crate::workbench) fn gma_can_arm(&self) -> bool {
-        if self.web_trial_active() {
+        if self.web_trial_active() || self.tsumego_active() {
             return false;
         }
         let Some(fg) = self.engines.foreground() else { return true };
@@ -468,7 +469,8 @@ impl Workbench {
     }
 
     /// `scheduleReadBoardGmaIfNeeded`: asks for this colour's move when it is its turn on a
-    /// synced, trusted board and the engine can do it.
+    /// synced, trusted board and the engine can do it. An arming made before 死活分析 waits for
+    /// its end.
     pub(in crate::workbench) fn gma_schedule(&mut self, facts: GmaFacts) {
         let Some(armed) = self.readboard.gma.armed else { return };
         let gma = &self.readboard.gma;
@@ -478,6 +480,7 @@ impl Workbench {
             || gma.ponder_off.is_some()
             || facts.failed_move_waits
             || gma.awaiting_synced_board
+            || self.tsumego_active()
         {
             return;
         }

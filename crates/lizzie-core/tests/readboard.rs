@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use lizzie_core::api::{
     BatchMode, Command, CommandResult, EditCommand, GameCommand, GameKind, ImportStatus, ImportTarget, LeaseAvailabilityView, OnlineJob,
-    OpenSource, PageReport, PonderingNoticeDecision, ReadBoardCommand, ReadBoardNotice,
+    OpenSource, PageReport, PonderingNoticeDecision, ReadBoardCommand, ReadBoardNotice, TsumegoAnalysis, TsumegoCommand, TsumegoPhase,
 };
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
@@ -1728,4 +1728,53 @@ fn the_recorded_simplified_tool_session_syncs_both_ways_and_plays_its_auto_moves
     );
     assert!(!r.wb.view(false).position.snapshot, "no frame rebuilt the position");
     assert_eq!(r.helpers.sent_to(h), sent);
+}
+
+// ------------------------------------------------------------------------ 死活分析
+
+/// A corner synced both ways and entered as a problem.
+fn synced_problem(before: &[&str]) -> (Rig, HelperId) {
+    let mut r = Rig::new();
+    let h = r.open();
+    r.lines(h, &["ready", "start 19 19", "sync", "bothSync", "inboard 100 100 400 400 0"]);
+    r.lines(h, before);
+    r.frame(h, &CORNER);
+    r.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    assert_eq!(r.wb.view(false).tsumego.unwrap().phase, TsumegoPhase::Analyzing);
+    (r, h)
+}
+
+const CORNER: [(usize, usize, u8); 4] = [(2, 2, 1), (3, 2, 1), (2, 3, 2), (3, 3, 2)];
+
+#[test]
+fn the_helper_gets_no_engine_move_while_a_problem_is_solved() {
+    // Armed in the session, or before it for the side whose turn comes only with the problem.
+    for before in [false, true] {
+        let (mut r, h) = synced_problem(if before { &["play>white>5 100 0 gma"] } else { &[] });
+        r.serve(&|_| None);
+        if before {
+            r.wb.tsumego(TsumegoCommand::SetProblemToPlay { color: Stone::White }).unwrap();
+        } else {
+            r.line(h, "play>black>5 100 0 gma");
+        }
+        r.frame(h, &CORNER);
+        let sent = r.serve(&|_| None);
+        assert!(r.held.is_empty() && !sent.iter().any(|c| c.starts_with("kata-set-param")), "{before:?}: {sent:?}");
+        assert_eq!(r.wb.view(false).tsumego.unwrap().analysis, Some(TsumegoAnalysis::Running));
+    }
+}
+
+#[test]
+fn the_float_board_shows_a_problems_moves_only_while_the_main_board_does() {
+    let (mut r, _) = synced_problem(&[]);
+    r.serve(&|_| None);
+    out(&mut r.wb, r.engine, "info move E16 visits 40 winrate 0.5 scoreLead 0.1 prior 0.2 order 0 pv E16 rootInfo visits 40");
+    let shown = |r: &mut Rig| {
+        let view = r.wb.view(false);
+        let float = view.readboard.float_board.and_then(|f| f.scene).expect("the float board shows");
+        (view.analysis.map(|a| a.candidates.len()), float.analysis.map(|a| a.candidates.len()))
+    };
+    assert_eq!(shown(&mut r), (Some(1), Some(1)));
+    r.wb.engine_input(r.engine, EngineInput::Exited(Some(1)));
+    assert_eq!(shown(&mut r), (None, None));
 }

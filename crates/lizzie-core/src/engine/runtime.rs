@@ -2193,7 +2193,8 @@ impl Engines {
 
     /// Makes `id` (or nothing) the foreground engine. The previous foreground engine stops
     /// analysing; it keeps running when `keep_previous` (fast engine change) and is ended
-    /// otherwise. An instance taken from the secondary seat leaves it.
+    /// otherwise. An instance taken from the secondary seat leaves it. The new one gets the
+    /// position and analyses at the next [`want`](Self::want), which knows its rules and limits.
     pub fn set_foreground(&mut self, id: Option<InstanceId>, keep_previous: bool) {
         let previous = self.foreground;
         if previous == id {
@@ -2204,6 +2205,9 @@ impl Engines {
             self.secondary_wish = None;
         }
         self.foreground = id;
+        if let Some((_, analyse)) = &mut self.wish {
+            *analyse = false;
+        }
         if let Some(id) = id {
             self.failed_foreground = None;
             if let Some(i) = self.get(id) {

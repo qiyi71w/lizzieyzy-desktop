@@ -1044,7 +1044,7 @@ impl Workbench {
             to_play: n.to_play,
             snapshot: n.kind == NodeKind::Snapshot,
             next_moves: super::next_moves(rec, node),
-            analysis: self.shown_analysis_at(&self.store, node),
+            analysis: if self.session_shows(node) { self.shown_analysis_at(&self.store, node) } else { None },
             board: self.overlay_at(&self.store, node),
             ownership: ownership.flatten(),
         }

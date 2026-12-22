@@ -188,15 +188,11 @@ impl TsumegoProblem {
 
     /// Builds a pure standalone [`GameRecord`] containing only 原题面 stones and side to play.
     fn to_record(&self, komi: f64) -> GameRecord {
-        self.record_for_turn(komi, self.to_play)
-    }
-
-    fn record_for_turn(&self, komi: f64, to_play: Stone) -> GameRecord {
         let mut record = GameRecord::empty(self.size, komi);
         record
             .apply(&DocumentEdit::ReplaceWithPosition {
                 stones: self.stones.clone(),
-                to_play,
+                to_play: self.to_play,
             })
             .expect("pure tsumego problem fits its own board size");
         record

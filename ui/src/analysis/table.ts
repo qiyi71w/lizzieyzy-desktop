@@ -827,6 +827,8 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
   const bars: FrameBar[] = [];
   if (best.length) {
     const allocation = best.reduce((s, c) => s + c.allocation_visits, 0);
+    // A problem's few moves have their shares of the whole report, as in the table above.
+    const whole = v.tsumego?.mode === "Frame" ? analysis!.visits : allocation;
     const maxAllocation = Math.max(...best.map((c) => c.allocation_visits));
     const maxVisits = Math.max(...best.map((c) => c.visits));
     let spread = 0;
@@ -839,7 +841,7 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
     for (const c of best)
       bars.push({
         ratio: maxAllocation > 0 ? c.allocation_visits / maxAllocation : 0,
-        text: `${(allocation > 0 ? (c.allocation_visits / allocation) * 100 : 0).toFixed(2)}%`,
+        text: `${(whole > 0 ? (c.allocation_visits / whole) * 100 : 0).toFixed(2)}%`,
       });
   }
   return {

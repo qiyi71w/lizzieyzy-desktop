@@ -57,9 +57,8 @@ impl Query {
 #[derive(Clone, Copy, PartialEq)]
 enum Restricting {
     Unknown,
-    /// Its version says so; the first restricted query still has to be accepted.
+    /// Its version says so; it can still refuse a query.
     Claimed,
-    Accepted,
     Refused,
 }
 
@@ -385,12 +384,11 @@ impl Adapter {
 
     pub(super) fn sent(&mut self, output: &Output) {
         if self.held.is_some() { return; }
-        let claimed = self.restricting == Restricting::Claimed;
         if let Some(query) = self.active.as_mut() {
             if !query.sent {
                 query.sent = true;
-                // The server can still refuse the restriction: its first answer opens the response.
-                if !(query.restricted && claimed) { query.start(output); }
+                // The server can still refuse a restriction: its first answer opens the response.
+                if !query.restricted { query.start(output); }
             }
         }
     }
@@ -462,7 +460,6 @@ impl Adapter {
             let partial = response["isDuringSearch"].as_bool().ok_or(())?;
             if query.final_received { return Ok(None); }
             if !query.started {
-                if query.restricted { self.restricting = Restricting::Accepted; }
                 query.start(output);
             }
             let line = info_line(&response, self.width * self.height);

@@ -4497,7 +4497,7 @@ fn the_list_a_click_and_the_best_move_offer_the_same_three_moves() {
     };
     // A point outside leads and a pass follows; then four moves in the problem.
     h.feed(fg, "info move J1 visits 500 winrate 0.9 order 0 pv J1 D7 info move pass visits 90 winrate 0.5 order 1 pv pass \
-        info move D7 visits 80 winrate 0.7 order 2 pv D7 C8 J1 E8 info move C8 visits 60 winrate 0.6 order 3 pv C8 \
+        info move D7 visits 80 edgeVisits 30 winrate 0.7 order 2 pv D7 C8 J1 E8 info move C8 visits 60 winrate 0.6 order 3 pv C8 \
         info move E8 visits 40 winrate 0.5 order 4 pv E8 info move B7 visits 20 winrate 0.4 order 5 pv B7 rootInfo visits 800");
     let view = h.wb.view(false);
     assert!(!view.tsumego.unwrap().nothing_to_offer);
@@ -4509,6 +4509,8 @@ fn the_list_a_click_and_the_best_move_offer_the_same_three_moves() {
     );
     assert_eq!(analysis.candidates[0].pv, [Some(best), Some(second)], "the line ends where it leaves the problem");
     assert_eq!(analysis.visits, 790, "shares are of everything the engine reported");
+    assert!(analysis.candidates.iter().all(|c| c.allocation_visits == c.visits), "one share everywhere");
+    assert!(analysis.candidates.iter().all(|c| c.kept), "no display limit hides an offered move");
     for (x, y) in [(8, 8), (1, 2)] {
         assert_eq!(click(&mut h, x, y), CommandResult::Unchanged);
     }
@@ -4593,4 +4595,67 @@ fn a_users_search_region_waits_for_the_session_to_end() {
         CommandResult::Refused { message_key: "product.tsumegoActionUnavailable".into() }
     );
     assert!(!starts_analysis(&h.serve_gtp(fg)));
+}
+
+#[test]
+fn an_offered_move_is_played_in_the_side_to_plays_color_beside_an_older_variation() {
+    let point = Point { x: 3, y: 2 };
+    for best in [false, true] {
+        let (mut h, fg, _) = trying("9", OPEN);
+        h.wb.edit(EditCommand::Play { point, color: Some(Stone::White) }).unwrap();
+        assert!(h.wb.navigate(Navigation::Back(1)));
+        h.serve_gtp(fg);
+        h.feed(fg, "info move D7 visits 80 winrate 0.7 order 0 pv D7 rootInfo visits 80");
+        let play = if best {
+            Command::Edit { op: EditCommand::PlayBestMove }
+        } else {
+            Command::Tsumego { op: TsumegoCommand::PlayCandidate { version: target(&mut h).version, point } }
+        };
+        assert_eq!(h.dispatch(play), CommandResult::Done);
+        assert_eq!(h.wb.view(false).position.stones[21], Some(Stone::Black), "best move: {best}");
+        assert!(h.wb.navigate(Navigation::Back(1)));
+        assert_eq!(h.wb.view(false).position.next_moves.len(), 2, "the older variation stays");
+    }
+}
+
+#[test]
+fn the_gtp_console_starts_no_search_while_a_problem_is_solved() {
+    let mut h = Harness::new();
+    h.open_sgf(&format!("(;SZ[9]{CORNER})"));
+    let fg = h.start_primary();
+    let sec = h.enable_double_engine();
+    study_op(&mut h, TsumegoCommand::Enter);
+    h.serve_gtp(fg);
+    h.serve_gtp(sec);
+    for command in ["kata-analyze B 10", "lz-analyze 10", "kata-raw-nn 0"] {
+        assert_eq!(h.wb.send_gtp(command).unwrap(), Some("product.tsumegoActionUnavailable"), "{command}");
+    }
+    assert_eq!(h.wb.send_gtp("kata-get-param maxVisits").unwrap(), None);
+    assert!(h.serve_gtp(fg).iter().any(|c| c == "kata-get-param maxVisits"));
+    assert!(h.serve_gtp(sec).is_empty(), "the secondary engine rests");
+}
+
+#[test]
+fn a_running_engine_taken_in_a_trial_reports_nothing_before_the_rules() {
+    let mut h = Harness::new();
+    let mut settings = h.wb.config().engine.analysis.clone();
+    settings.fast_engine_change = true;
+    h.wb.set_analysis_settings(settings).unwrap();
+    let fg = h.start_primary();
+    h.engine_name = "Leela Zero";
+    h.wb.switch_engine(1).unwrap();
+    let leela = *h.world.launched().last().unwrap();
+    h.serve_gtp(leela);
+    h.engine_name = "KataGo";
+    h.wb.switch_engine(0).unwrap();
+    h.serve_gtp(fg);
+    try_problem(&mut h, fg, "9", CORNER);
+    assert_eq!(analysis_state(&mut h), TsumegoAnalysis::Running);
+    h.serve_gtp(leela);
+    h.wb.switch_engine(1).unwrap();
+    let sent = h.serve_gtp(leela);
+    h.feed(leela, "info move A9 visits 50 winrate 5000 order 0 pv A9");
+    assert_eq!(analysis_state(&mut h), TsumegoAnalysis::Rules);
+    assert!(h.wb.view(false).analysis.is_none());
+    assert!(!starts_analysis(&sent), "{sent:?}");
 }

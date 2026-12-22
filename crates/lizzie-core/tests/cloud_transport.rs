@@ -1573,6 +1573,34 @@ fn custom_restricted_analysis_is_refused_when_the_server_cannot_keep_to_it() {
     }
 }
 
+#[test]
+fn custom_restriction_accepted_once_can_still_be_refused() {
+    let (url, peer) = server(move |mut peer| {
+        let probe: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        write(&mut peer, json!({"id":probe["id"], "action":"query_version", "version":"1.16.4"}));
+        let report = |query: &Value| json!({"id":query["id"], "isDuringSearch":true,
+            "rootInfo":{"visits":9}, "moveInfos":[{"move":"B2","visits":8,"pv":["B2"]}]});
+        let first: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        write(&mut peer, report(&first));
+        assert_eq!(serde_json::from_str::<Value>(&text(&mut peer)).unwrap()["action"], "terminate");
+        let second: Value = serde_json::from_str(&text(&mut peer)).unwrap();
+        assert!(second.get("avoidMoves").is_some());
+        write(&mut peer, json!({"id":second["id"], "field":"avoidMoves", "warning":"Unexpected or unused field"}));
+        write(&mut peer, report(&second));
+        assert_eq!(serde_json::from_str::<Value>(&text(&mut peer)).unwrap()["terminateId"], second["id"]);
+        let _ = peer.read();
+    });
+    let mut engine = Running::custom(url);
+    engine.send("1 boardsize 9");
+    engine.send("2 kata-analyze B 10 allow B A2,B1 7 allow W A2,B1 7");
+    engine.stdout("=2");
+    engine.send("3 kata-analyze B 10 allow B A2 7 allow W A2 7");
+    engine.stdout("?3 restricted analysis is not supported");
+    engine.send("4 kata-analyze B 10 allow B A2 7 allow W A2 7");
+    engine.stdout("?4 restricted analysis is not supported");
+    engine.stop(); peer.join().unwrap();
+}
+
 /// The points a query leaves both players on a 9×9 board, and for how many moves.
 fn left_to_play(query: &Value) -> Option<(Vec<Point>, u64)> {
     let entries = query.get("avoidMoves")?.as_array().unwrap();

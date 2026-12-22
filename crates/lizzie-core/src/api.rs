@@ -2344,8 +2344,8 @@ pub enum ImportTarget {
     StrengthPhaseBounds,
     /// The model directories of `strength-models` (棋力评估 导入模型).
     StrengthModels,
-    /// 死活题: `ui.tsume-go-to-play`, `tsume-go-attaker`, `tsume-go-ko-threat`,
-    /// `tsume-go-wall-distance`, `show-tsume-go-menu`.
+    /// 死活题: `ui.tsume-go-attaker`, `tsume-go-ko-threat`, `tsume-go-wall-distance`,
+    /// `show-tsume-go-menu`.
     Tsumego,
     /// 抓取死活题 参数设置: `ui.capture-black-offset`, `capture-black-percent`,
     /// `capture-white-offset`, `capture-white-percent`, `capture-gray-percent`.

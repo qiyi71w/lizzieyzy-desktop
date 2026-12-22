@@ -185,8 +185,8 @@ impl Workbench {
     }
 
     /// Keeps the first [`OFFERED`] moves 试下 can offer at `node` among the engine's, in its
-    /// order, each with its continuation as far as that stays among them. `visits` stays the
-    /// report's, which their shares are of.
+    /// order, each with its continuation as far as that stays among them. All of them are shown,
+    /// whatever 最大候选点数 says, and each one's share is its visits of the report's `visits`.
     pub(in crate::workbench) fn project_trial_moves(&self, node: NodeId, shown: &mut NodeAnalysisView) {
         let Some(moves) = self.trial_moves(node) else { return };
         let mut offered: Vec<Point> = Vec::with_capacity(OFFERED);
@@ -196,6 +196,8 @@ impl Workbench {
                 return false;
             }
             c.order = offered.len() as u32;
+            c.kept = true;
+            c.allocation_visits = c.visits;
             offered.push(point);
             // A variation belongs to its first move. Never promote a later ply.
             let line = if c.pv.first() == Some(&Some(point)) {
@@ -220,7 +222,14 @@ impl Workbench {
         if !current || !self.current_analysis().is_some_and(|a| a.candidates.iter().any(|c| c.point == Some(point))) {
             return Ok(CommandResult::Unchanged);
         }
-        self.edit(EditCommand::Play { point, color: None })
+        self.play_offered(point)
+    }
+
+    /// Plays an offered move for the side it was offered to: without a colour the record would
+    /// follow an older variation at the point, whichever side played it.
+    fn play_offered(&mut self, point: Point) -> Result<CommandResult, ApiError> {
+        let color = Some(self.doc.record.node(self.cursor).to_play);
+        self.edit(EditCommand::Play { point, color })
     }
 
     /// 落最佳一手: the proven first move, else the first candidate.
@@ -233,7 +242,7 @@ impl Workbench {
             return self.try_tsumego_move(&view, point);
         }
         match self.current_analysis().and_then(|a| a.candidates.first()?.point) {
-            Some(point) => self.edit(EditCommand::Play { point, color: None }),
+            Some(point) => self.play_offered(point),
             None => Ok(CommandResult::Unchanged),
         }
     }

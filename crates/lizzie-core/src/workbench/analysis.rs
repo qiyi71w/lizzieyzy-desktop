@@ -2213,8 +2213,13 @@ impl Workbench {
 
     /// GtpConsolePane send. Like Java, `komi <v>` sets the game komi (on a Gomoku record, whose
     /// engines' `komi` is the 和棋归属, the draw bias, rounded and held to −10…+10) and `undo`
-    /// steps back in the record; other board-changing commands are refused.
+    /// steps back in the record; other board-changing commands are refused. While a problem is
+    /// solved so is a search, and the secondary engine is sent nothing.
     pub fn send_gtp(&mut self, command: &str) -> Result<Option<&'static str>, ApiError> {
+        let solving = self.tsumego_solving();
+        if solving && command.split_whitespace().next().is_some_and(|w| w.ends_with("analyze") || w == "kata-raw-nn" || w == "heatmap") {
+            return Ok(Some(super::tsumego::TSUMEGO_REFUSED));
+        }
         if self.fox_owns_board() || self.fox_holds_engine() {
             let words: Vec<_> = command.split_whitespace().collect();
             if let ["kata-set-param", "playoutDoublingAdvantage", value] = words.as_slice() {
@@ -2243,7 +2248,7 @@ impl Workbench {
             }
             _ => {}
         }
-        match self.engines.send_user(command, self.double_engine()) {
+        match self.engines.send_user(command, self.double_engine() && !solving) {
             Ok(()) => Ok(None),
             Err(UserCommandError::Empty) => Ok(Some("")),
             Err(UserCommandError::NoEngine) => Ok(Some("LizzieFrame.setParamNoEngineHint")),
@@ -3053,20 +3058,28 @@ impl Workbench {
             }
             return Some(result);
         }
-        if let Some(session) = self.tsumego_active().then(|| self.tsumego_analysis()) {
-            use crate::api::TsumegoAnalysis as A;
-            let shown = match session {
-                None | Some(A::Unrestricted) => false,
-                Some(A::Running | A::Stopped | A::Limit | A::Busy) => true,
-                Some(_) => !self.tsumego_solving(),
-            };
-            // A result of an engine that is no longer in front says nothing about this one's.
-            let source = || self.store.nodes.get(&self.cursor).and_then(|(_, _, source)| *source);
-            if !shown || (self.tsumego_solving() && source() != self.engines.foreground()) {
-                return None;
-            }
+        if !self.session_shows(self.cursor) {
+            return None;
         }
         self.shown_analysis(&self.store)
+    }
+
+    /// Whether the foreground engine's result for `node` is shown: always outside 死活分析, whose
+    /// problems show none while this engine may not analyse them.
+    pub(super) fn session_shows(&self, node: NodeId) -> bool {
+        use crate::api::TsumegoAnalysis as A;
+        if !self.tsumego_active() {
+            return true;
+        }
+        let solving = self.tsumego_solving();
+        let shown = match self.tsumego_analysis() {
+            None | Some(A::Unrestricted) => false,
+            Some(A::Running | A::Stopped | A::Limit | A::Busy) => true,
+            Some(_) => !solving,
+        };
+        // A result of an engine that is no longer in front says nothing about this one's.
+        let source = || self.store.nodes.get(&node).and_then(|(_, _, source)| *source);
+        shown && (!solving || source() == self.engines.foreground())
     }
 
     /// `store`'s result for the current node as the displays show it.

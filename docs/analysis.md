@@ -3,8 +3,9 @@
 Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
-For a [tsumego](play-and-training.md#tsumego-frame) the engine's search is kept to the problem's
-calculation range, and only its legal moves inside the problem become candidates.
+For a [tsumego](play-and-training.md#tsumego-frame) only the engine's legal moves inside the
+problem become candidates. Without a wall both players' first seven moves of the search are kept
+to the calculation range; with one, the search covers the walled board or only the points inside.
 
 For a selected tsumego target, [local verification](play-and-training.md#tsumego-frame)
 checks replies independently of engine visits, ownership and win rate. A local verdict

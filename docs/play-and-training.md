@@ -703,7 +703,9 @@ available again.
     when you start it, import another problem or finish **Edit problem**. The ordinary time and
     visit limits stop only the position they are reached on. When there is no analysis the
     panel says why: no engine running (with **Start engine** (启动引擎)), an engine starting or
-    failed, rules the engine has not confirmed, or a search it cannot restrict.
+    failed, rules the engine has not confirmed, or a search it cannot restrict. While a problem is
+    open the GTP console takes no analysis command, and the board synchronization tool gets no
+    engine move.
   - Without a wall, both players' first seven moves of a search stay in the calculation range:
     the box around the problem's stones and the moves played up to the shown position, one line
     wider, without the empty areas that touch one colour only and reach outside the box. A move
