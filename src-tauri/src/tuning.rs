@@ -275,9 +275,9 @@ fn picked(builder: FileDialogBuilder<Wry>) -> Option<String> {
         .and_then(|p| p.into_path().ok())
         .map(|p| p.to_string_lossy().into_owned())
 }
-/// The filter of KataGo weight choosers.
+/// The filter of KataGo and KataGomo weight choosers.
 fn weight_filter(builder: FileDialogBuilder<Wry>) -> FileDialogBuilder<Wry> {
-    builder.add_filter("*.bin.gz / *.txt.gz", &["gz"])
+    builder.add_filter("*.bin.gz / *.txt.gz / *.onnx", &["gz", "onnx"])
 }
 /// The filter of KataGo config choosers.
 fn config_filter(builder: FileDialogBuilder<Wry>) -> FileDialogBuilder<Wry> {
@@ -444,7 +444,7 @@ pub async fn dispatch(
             };
             let q = |s: &str| format!("\"{}\"", s);
             let command = match engine_type.as_str() {
-                "KataGo" => {
+                "KataGo" | "KataGomo" => {
                     let weight = chooser(&app, owner).set_title(&text.weight);
                     let Some(model) = picked(weight_filter(weight)) else {
                         return result(TuningResult::Cancelled);

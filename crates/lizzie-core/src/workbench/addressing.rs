@@ -207,6 +207,7 @@ fn addresses_record(command: &Command) -> bool {
         | C::RestartSecondaryEngine
         | C::ShutdownSecondaryEngine
         | C::SaveEngineSettings { .. }
+        | C::SetEngineCategoryOrder { .. }
         | C::SetAnalysisSettings { .. }
         | C::SaveInitSettings { .. }
         | C::SaveStartupRules { .. }

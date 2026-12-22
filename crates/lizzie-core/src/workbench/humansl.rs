@@ -1588,6 +1588,7 @@ impl Workbench {
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. }
             | Command::SendGtpCommand { .. }
             | Command::SaveAnalysisEngineSettings { .. }
             | Command::SetEditSettings { .. }

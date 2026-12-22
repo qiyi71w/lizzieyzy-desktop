@@ -97,7 +97,7 @@ struct Bench {
     /// Every command each process received, in order.
     sent: HashMap<InstanceId, Vec<String>>,
     streams: Vec<InstanceId>,
-    /// `kata-get-rules` answers by program (KataGomo's by default).
+    /// `kata-get-rules` answers by program (KataGo's for a Go entry, else KataGomo's by default).
     rules: HashMap<String, &'static str>,
     /// The program whose start-up stops after its `kata-get-rules` answer (its category is known,
     /// it is not ready yet) until [`Bench::resume`].
@@ -123,6 +123,11 @@ impl Bench {
             Box::new(Launch(world.clone())),
             vec![],
         );
+        let rules = profiles
+            .iter()
+            .filter(|p| p.category.is_some_and(|c| c.category.is_go()))
+            .map(|p| (format!("/opt/{}", p.id), KATAGO_RULES))
+            .collect();
         wb.set_auto_quick_analyze(false).unwrap();
         wb.save_engine_settings(profiles, EngineStartup::Default).unwrap();
         let mut b = Bench {
@@ -131,7 +136,7 @@ impl Bench {
             held: Vec::new(),
             sent: HashMap::new(),
             streams: Vec::new(),
-            rules: HashMap::new(),
+            rules,
             stall: None,
             stalled: None,
             backlog: Vec::new(),
@@ -996,9 +1001,6 @@ fn regrouped_meanwhile(config: &std::path::Path) -> Bench {
     }
     let small = EngineProfile { name: "KataGo 13".into(), ..katago("small") };
     let mut b = Bench::new(vec![with_config(katago("go")), with_config(unidentified("new", "KataGomo new")), with_config(small)]);
-    for go in ["/opt/go", "/opt/small"] {
-        b.rules.insert(go.into(), KATAGO_RULES);
-    }
     b.open(GO_RECORD);
     assert_eq!(entry_names(&b), ["KataGo", "KataGomo new", "KataGo 13"]);
     // 「KataGomo new」 starts and reports a Gomoku engine: the list regroups.

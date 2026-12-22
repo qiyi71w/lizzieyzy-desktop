@@ -503,7 +503,7 @@ impl Workbench {
         config.commentary.preferences = config.commentary.preferences.normalized();
         // The engine list stands grouped by 引擎类别, one default per category, also when the
         // file was written otherwise (by hand, or before categories); a Go-only list keeps its order.
-        crate::engine::profile::EngineSettings::group(&mut config.engine.engines);
+        crate::engine::profile::EngineSettings::group(&mut config.engine.engines, config.engine.category_order);
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
         config.appearance.theme = crate::appearance::listed_name(&config.appearance.theme).to_string();
         // Java themes an earlier version imported as "<name> (LizzieYzy Next)" are named for the

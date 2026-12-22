@@ -797,7 +797,7 @@ async fn choose(app: &AppHandle, kind: &str, start: Option<PathBuf>) -> Result<O
     tauri::async_runtime::spawn_blocking(move || {
         let mut b = dialog.file();
         b = match kind.as_str() {
-            // Weight import also takes KataGomo's .onnx; HumanSL models and a local KataGo's weight stay gzip.
+            // KataGo's ONNX Runtime and TensorRT builds and KataGomo also read .onnx; HumanSL models stay gzip.
             "import-weight" => b.add_filter("*.bin.gz / *.txt.gz / *.onnx", &["gz", "onnx"]),
             "weight" => b.add_filter("*.bin.gz / *.txt.gz", &["gz"]),
             "package" => b.add_filter("*.zip", &["zip"]),
@@ -868,7 +868,7 @@ async fn complete_local_choice(
         return Ok(None);
     }
     if c.weight.is_none() {
-        c.weight = choose(app, "weight", parent).await?;
+        c.weight = choose(app, "import-weight", parent).await?;
     }
     if c.weight.is_none() {
         return Ok(None);

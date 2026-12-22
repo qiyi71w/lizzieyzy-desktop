@@ -201,8 +201,8 @@ impl Workbench {
     }
 
     /// Game engine `id`, ready, turned out to be of another 引擎类别 than the record needs (its
-    /// entry was not identified when the game was chosen, so it counted as Go): what stops the
-    /// game before anything is asked of it.
+    /// entry fitted when the game was chosen: not identified yet, so it counted as Go, or known
+    /// by an earlier start's report): what stops the game before anything is asked of it.
     pub(super) fn category_stop(&self, id: InstanceId) -> Option<CategoryStopView> {
         let record = EngineCategory::of_record(&self.doc.record);
         let engine = self.known_category(id).filter(|&c| c != record)?;
@@ -318,6 +318,7 @@ impl Workbench {
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. }
             | Command::SetKomi { .. }
             | Command::SetKataRules { .. }
             | Command::SendGtpCommand { .. }

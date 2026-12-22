@@ -1252,7 +1252,7 @@ impl Workbench {
             if make_default {
                 EngineSettings::make_default(&mut c.engine.engines, index);
             }
-            EngineSettings::group(&mut c.engine.engines);
+            EngineSettings::group(&mut c.engine.engines, c.engine.category_order);
         })?;
         let index = self.config.engine.index_of(&profile_id).unwrap_or(index);
         self.resources.plan = None;

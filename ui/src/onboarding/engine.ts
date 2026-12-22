@@ -4,7 +4,7 @@
 // (引擎设置's 选择已有 KataGo, then its 确认引擎配置), a downloaded package (引擎包's 导入引擎包…, then
 // 使用此配置…) or nothing for now.
 import { state } from "../app";
-import type { EngineProfile, InstalledPackage, WorkbenchView } from "../contract/generated";
+import type { InstalledPackage, WorkbenchView } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";
 import { product } from "../i18n";
 import { tagged } from "../setup/card";
@@ -33,12 +33,6 @@ export function engineSettingsPath(): string {
   return `${product("obEngineMenu")} > ${product("engineSettingsTitle")}`;
 }
 
-/** The engine the core starts as the default (`EngineSettings::default_index`): the one marked
- *  default, else the first; null without engines. 引擎 and 完成 both name this one. */
-export function defaultEngine(engines: readonly EngineProfile[]): number | null {
-  return engines.length ? Math.max(0, engines.findIndex((e) => e.isDefault)) : null;
-}
-
 /** Whether engine `index` starts, as far as this session knows: ready, starting, failed (the
  *  foreground seat's last failure), or not checked (never started here; remote engines are not
  *  started just to find out). */
@@ -63,7 +57,7 @@ function engineList(host: HTMLElement, ctx: GuideContext, view: WorkbenchView, c
     tags.append(engineStatus(view, k));
     row(host, engines[k].name, view.engine.engines[k]?.command ?? "", tags).classList.add("ob-engine");
   };
-  const first = defaultEngine(engines)!;
+  const first = view.settings.engine.startup_default!;
   groupTitle(host, product("obEngineDefault"));
   line(first);
   if (engines.length > 1) {
@@ -121,7 +115,7 @@ export function engineStep(ctx: GuideContext): Step {
     const r = resourceView();
     const offer = recommendedDownload();
     const chain = downloadState();
-    const shape = JSON.stringify([engines.map((e) => [e.name, e.isDefault]), view.engine.engines.map((e) => [e.command, e.state]), view.engine.foreground?.index, view.engine.foreground?.ready, view.engine.down?.index,
+    const shape = JSON.stringify([engines.map((e) => e.name), view.settings.engine.startup_default, view.engine.engines.map((e) => [e.command, e.state]), view.engine.foreground?.index, view.engine.foreground?.ready, view.engine.down?.index,
       "reason" in offer ? offer.reason : [offer.asset.id, offer.model.id, offer.size], chain?.phase, chain?.reason, r?.chosenEngine, r?.verification?.status, r?.verificationExecutable, pending?.task, importedPackage?.executable, setupBusy(), ctx.imported(), chosen]);
     if (shape === drawn) return;
     drawn = shape;

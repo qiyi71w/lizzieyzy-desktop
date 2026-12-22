@@ -18,8 +18,8 @@ use lizzie_core::api::{EditCommand, FlashTarget, ZhiziConnection};
 use lizzie_core::cloud::{Catalog, CloudSettings, Provider};
 use lizzie_core::engine::cloud::{CloudConnector, CloudStartFailure, SocketCredentials};
 use lizzie_core::engine::runtime::DownReason;
-use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
-use lizzie_core::engine::profile::EngineProfile;
+use lizzie_core::engine::dialect::{CategoryChoice, CategoryOrder, CategorySource, EngineCategory};
+use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::record::GomokuRule;
 use lizzie_core::workbench::Workbench;
 use serde_json::{json, Value};
@@ -309,6 +309,24 @@ const RENJU_15: &str = "(;GM[4]FF[4]RU[Gomoku Renju]SZ[15];B[hh];W[hi];B[ih])";
 const FREESTYLE_17: &str = "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[17];B[ii];W[ij])";
 const CARO_15: &str = "(;GM[4]FF[4]RU[Caro]SZ[15];B[hh];W[hi])";
 const GO_19: &str = "(;SZ[19];B[pd];W[dd])";
+
+/// 一键启用 makes the 智子 entry the last engine, also with another category's default engine ahead
+/// of it in the list.
+#[test]
+fn the_activated_entry_is_the_last_engine_wherever_its_group_stands() {
+    let s = service();
+    let mut b = s.bench();
+    let user = |category| Some(CategoryChoice { category, source: CategorySource::User });
+    let gomoku = EngineProfile { id: "gomo".into(), is_default: true, category: user(EngineCategory::Gomoku), ..EngineProfile::default() };
+    b.wb.save_engine_settings(vec![gomoku], EngineStartup::Empty).unwrap();
+    b.wb.set_engine_category_order(CategoryOrder::new(&[EngineCategory::Gomoku])).unwrap();
+    b.open(GO_19);
+    activate(&mut b, "10b512t");
+    let settings = &b.wb.config().engine;
+    assert_eq!(settings.engines[0].id, "gomo");
+    assert_eq!(settings.last_engine, Some(zhizi_entry(&b.wb).id));
+    b.finish();
+}
 
 /// A Gomoku weight starts the service's Gomoku engine with that weight, and the entry is a
 /// Gomoku engine: it gets the record's rule command, never KataGo rules, and analyses.

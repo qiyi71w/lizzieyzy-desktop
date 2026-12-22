@@ -1,5 +1,5 @@
 // 引擎类别 in the interface (GLOSSARY.md 引擎类别, 默认引擎): the category names the engine list groups
-// its entries under and its 棋类 choice offers, where an entry's category came from, 棋类不符 (the
+// its entries under and its 棋类 choice offers, how an entry's category is decided, 棋类不符 (the
 // record and the foreground engine are of different categories: the analysis is paused) and the
 // notice an empty record gives when it follows a newly chosen engine into its category.
 import { registerViewHandler, state } from "../app";
@@ -10,11 +10,11 @@ import { canPlay, firstPlayable, recordCategory } from "./gameCategory";
 
 registerProduct({
   ZhCn: {
-    categoryBasicrule: "引擎启动时报告 basicrule",
-    categorySixwinrule: "引擎启动时报告 sixwinrule",
-    categoryRules: "引擎启动时报告的规则里没有五子棋字段",
+    categoryAuto: "自动识别",
+    categoryDetected: "已识别为{0}，每次启动时按引擎报告更新",
     categoryUser: "手动选择，引擎报告的结果不会覆盖它",
-    categoryUnknown: "尚未识别：引擎下次启动时按它报告的规则识别",
+    categoryUnknown: "尚未识别，引擎启动后确定",
+    categoryUnknownTag: "未识别",
     engineDefaultSub: "{0}的默认引擎，每个棋类一个",
     startupDefault: "启动默认引擎",
     startupDefaultHint: "启动方式为“默认引擎”时优先加载这一项。未指定时使用围棋默认引擎。",
@@ -39,11 +39,11 @@ registerProduct({
     analysisRulesRefused: "分析引擎不接受本棋谱的规则，可能与棋类不符。请在「{0}」里换用相符的分析引擎。",
   },
   ZhTw: {
-    categoryBasicrule: "引擎啟動時回報 basicrule",
-    categorySixwinrule: "引擎啟動時回報 sixwinrule",
-    categoryRules: "引擎啟動時回報的規則裡沒有五子棋欄位",
+    categoryAuto: "自動識別",
+    categoryDetected: "已識別為{0}，每次啟動時依引擎回報更新",
     categoryUser: "手動選擇，引擎回報的結果不會覆蓋它",
-    categoryUnknown: "尚未識別：引擎下次啟動時依它回報的規則識別",
+    categoryUnknown: "尚未識別，引擎啟動後確定",
+    categoryUnknownTag: "未識別",
     engineDefaultSub: "{0}的預設引擎，每個棋類一個",
     startupDefault: "啟動預設引擎",
     startupDefaultHint: "啟動方式為「預設引擎」時優先載入這一項。未指定時使用圍棋預設引擎。",
@@ -68,11 +68,11 @@ registerProduct({
     analysisRulesRefused: "分析引擎不接受本棋譜的規則，可能與棋類不符。請在「{0}」裡改用相符的分析引擎。",
   },
   EnUs: {
-    categoryBasicrule: "The engine reported basicrule at startup",
-    categorySixwinrule: "The engine reported sixwinrule at startup",
-    categoryRules: "The rules the engine reported at startup have no Gomoku fields",
+    categoryAuto: "Auto-detect",
+    categoryDetected: "Identified as {0}; updated each time the engine starts",
     categoryUser: "Chosen by you; what the engine reports won't replace it",
-    categoryUnknown: "Not identified yet: the engine's next start identifies it from the rules it reports",
+    categoryUnknown: "Not identified yet; set once the engine starts",
+    categoryUnknownTag: "Not identified",
     engineDefaultSub: "The default {0} engine; each game type has one",
     startupDefault: "Startup default",
     startupDefaultHint: "Default engine mode loads this engine at startup. If none is selected, it loads the Go default.",
@@ -97,11 +97,11 @@ registerProduct({
     analysisRulesRefused: "The analysis engine doesn't accept this record's rules; it may be for another game type. Choose a matching analysis engine in “{0}”.",
   },
   JaJp: {
-    categoryBasicrule: "起動時にエンジンが basicrule を報告",
-    categorySixwinrule: "起動時にエンジンが sixwinrule を報告",
-    categoryRules: "起動時にエンジンが報告したルールに五目並べの項目がありません",
+    categoryAuto: "自動識別",
+    categoryDetected: "{0}と識別済み（エンジンの起動ごとに更新）",
     categoryUser: "手動で選択（エンジンの報告では上書きされません）",
-    categoryUnknown: "未識別：次回の起動時にエンジンが報告するルールで識別します",
+    categoryUnknown: "未識別（エンジンの起動後に決まります）",
+    categoryUnknownTag: "未識別",
     engineDefaultSub: "{0}のデフォルトエンジン（種類ごとに 1 つ）",
     startupDefault: "起動時の既定エンジン",
     startupDefaultHint: "起動時に既定のエンジンを使う場合、このエンジンを読み込みます。未指定なら囲碁の既定値を使います。",
@@ -126,11 +126,11 @@ registerProduct({
     analysisRulesRefused: "解析エンジンがこの棋譜のルールを受け付けません。棋譜の種類に合っていない可能性があります。「{0}」で合う解析エンジンに変更してください。",
   },
   KoKr: {
-    categoryBasicrule: "시작할 때 엔진이 basicrule을 보고함",
-    categorySixwinrule: "시작할 때 엔진이 sixwinrule을 보고함",
-    categoryRules: "시작할 때 엔진이 보고한 규칙에 오목 항목이 없음",
+    categoryAuto: "자동 식별",
+    categoryDetected: "{0}(으)로 식별됨. 엔진을 시작할 때마다 갱신",
     categoryUser: "직접 선택함(엔진이 보고해도 바뀌지 않음)",
-    categoryUnknown: "아직 식별되지 않음: 다음에 엔진이 시작할 때 보고하는 규칙으로 식별합니다",
+    categoryUnknown: "아직 식별되지 않음. 엔진을 시작하면 정해짐",
+    categoryUnknownTag: "미식별",
     engineDefaultSub: "{0} 기본 엔진. 게임 종류마다 하나",
     startupDefault: "시작 기본 엔진",
     startupDefaultHint: "시작 시 기본 엔진을 불러올 때 이 엔진을 사용합니다. 지정하지 않으면 바둑 기본 엔진을 사용합니다.",
@@ -155,11 +155,11 @@ registerProduct({
     analysisRulesRefused: "분석 엔진이 이 기보의 룰을 받아들이지 않습니다. 게임 종류가 맞지 않을 수 있습니다. 「{0}」에서 맞는 분석 엔진으로 바꾸세요.",
   },
   ThTh: {
-    categoryBasicrule: "เอนจินรายงาน basicrule ตอนเริ่มทำงาน",
-    categorySixwinrule: "เอนจินรายงาน sixwinrule ตอนเริ่มทำงาน",
-    categoryRules: "กฎที่เอนจินรายงานตอนเริ่มทำงานไม่มีช่องของโกะโมกุ",
+    categoryAuto: "อัตโนมัติ",
+    categoryDetected: "ระบุเป็น{0}แล้ว อัปเดตทุกครั้งที่เอนจินเริ่มทำงาน",
     categoryUser: "เลือกเอง ผลที่เอนจินรายงานจะไม่เขียนทับ",
-    categoryUnknown: "ยังไม่ได้ระบุ: เมื่อเอนจินเริ่มทำงานครั้งถัดไปจะระบุจากกฎที่รายงาน",
+    categoryUnknown: "ยังไม่ได้ระบุ จะกำหนดเมื่อเอนจินเริ่มทำงาน",
+    categoryUnknownTag: "ยังไม่ระบุ",
     engineDefaultSub: "เอนจินเริ่มต้นของ{0} มีได้ประเภทละหนึ่งตัว",
     startupDefault: "เอนจินเริ่มต้นเมื่อเปิดโปรแกรม",
     startupDefaultHint: "โหมดเอนจินเริ่มต้นจะโหลดเอนจินนี้เมื่อเปิดโปรแกรม หากไม่ได้เลือก จะใช้เอนจินเริ่มต้นของโกะ",
@@ -185,7 +185,7 @@ registerProduct({
   },
 });
 
-/** The categories in the engine list's order (its groups). */
+/** The categories in the usual order of the engine list's groups. */
 export const ENGINE_CATEGORIES: readonly EngineCategory[] = ["Go", "Gomoku", "Caro"];
 
 /** An entry's category: Go while it has none (it is spoken to as Go until identified). */
@@ -198,10 +198,11 @@ export function categoryName(category: EngineCategory): string {
   return product(category === "Go" ? "gameGo" : category === "Gomoku" ? "gameGomoku" : "ruleCaro");
 }
 
-/** Where an entry's category came from, or that it has none yet. */
+/** How an entry's category is decided, or that it has none yet. */
 export function categoryNote(choice: CategoryChoice | undefined): string {
   if (!choice) return product("categoryUnknown");
-  return product({ User: "categoryUser", Sixwinrule: "categorySixwinrule", Basicrule: "categoryBasicrule", Rules: "categoryRules", Weight: "categoryWeight" }[choice.source]);
+  if (choice.source === "User") return product("categoryUser");
+  return choice.source === "Weight" ? product("categoryWeight") : product("categoryDetected", categoryName(choice.category));
 }
 
 /** Why 继续分析 is unavailable: 棋类不符 (or 智子模型不适用) holds the analysis. */

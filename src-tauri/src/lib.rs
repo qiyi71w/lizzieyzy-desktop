@@ -1075,6 +1075,10 @@ async fn run_command(
             let done = shared.workbench.lock().unwrap().shutdown_secondary_engine();
             Ok(changed(&app, &shared, done))
         }
+        Command::SetEngineCategoryOrder { order } => {
+            let done = shared.workbench.lock().unwrap().set_engine_category_order(order)?;
+            Ok(changed(&app, &shared, done))
+        }
         Command::SaveEngineSettings { engines, startup } => {
             let done = shared
                 .workbench

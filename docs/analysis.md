@@ -566,7 +566,8 @@ record's saved analysis is unchanged.
   - Automatic quick analysis shows the reason on the card above the status panel, with a
     **Deep analysis settings** link, and does not try again until another record is opened,
     **Deep analysis settings**, the lightweight model or the foreground engine changes, an engine
-    entry's game-type category is changed in **Engine settings** (引擎设置), or a LizzieYzy Next
+    entry's game-type category is changed in **Engine settings** (引擎设置) or by what its engine
+    reports when it starts, or a LizzieYzy Next
     (Java) settings import clears the analysis command's engine-entry link (even with no foreground
     engine running). **Flash
     analysis** and **Batch deep analysis** show it where the failed request was reported, once
