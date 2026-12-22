@@ -605,6 +605,9 @@ impl Workbench {
 
     /// 局部研究 → 死活围墙 (and 隔离为纯净死活题); see [`crate::api::TsumegoCommand::SwitchMode`].
     pub(super) fn tsumego_study_to_frame(&mut self) -> Result<CommandResult, ApiError> {
+        if let Some(refusal) = self.tsumego_engine_moving() {
+            return Ok(refusal);
+        }
         let study = self.study().expect("active local study");
         let record = &self.doc.record;
         let size = record.size;

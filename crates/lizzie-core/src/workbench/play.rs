@@ -1298,6 +1298,11 @@ impl Workbench {
         }
     }
 
+    /// The engine is choosing the move [`Self::manual_engine_move`] asked it for.
+    pub(super) fn manual_move_pending(&self) -> bool {
+        self.play.manual.is_some()
+    }
+
     /// Alt+, (`LizzieFrame.genmove`): the engine plays the side to move once, outside a game.
     fn manual_engine_move(&mut self) -> CommandResult {
         if self.game_active() || self.play.manual.is_some() {

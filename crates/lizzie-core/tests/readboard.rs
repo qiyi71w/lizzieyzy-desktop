@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use lizzie_core::api::{
     BatchMode, Command, CommandResult, EditCommand, GameCommand, GameKind, ImportStatus, ImportTarget, LeaseAvailabilityView, OnlineJob,
-    OpenSource, PageReport, PonderingNoticeDecision, ReadBoardCommand, ReadBoardNotice, TsumegoAnalysis, TsumegoCommand, TsumegoPhase,
+    OpenSource, PageReport, PonderingNoticeDecision, ReadBoardCommand, ReadBoardNotice, TsumegoAnalysis, TsumegoCommand, TsumegoMode, TsumegoPhase,
 };
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
@@ -25,6 +25,7 @@ use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::record::{NodeKind, Point, Stone, ROOT};
 use lizzie_core::settings::{AutoAnalysisSettings, GameSettings, Onboarding, Storage};
+use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::web_board::parse_client_message;
 use lizzie_core::workbench::Workbench;
 
@@ -1793,6 +1794,91 @@ fn a_local_study_leaves_the_helper_its_engine_moves() {
     r.frame(h, &CORNER);
     r.serve(&|_| None);
     assert_eq!(r.held.len(), 1, "{:?}", r.held);
+}
+
+/// The corner synced both ways with GMA asking for Black's move, `held` its first unanswered
+/// command.
+fn helper_hand(r: &mut Rig, held: &'static str) -> HelperId {
+    let h = r.open();
+    r.lines(h, &["ready", "start 19 19", "sync", "bothSync", "inboard 100 100 400 400 0"]);
+    r.frame(h, &CORNER);
+    r.serve(&|_| None);
+    ask_hand(r, h, held);
+    h
+}
+
+fn ask_hand(r: &mut Rig, h: HelperId, held: &'static str) {
+    r.line(h, "play>black>5 100 0 gma");
+    r.frame(h, &CORNER);
+    r.serve(&|c| c.starts_with(held).then(|| "HOLD".to_string()));
+    assert_eq!(r.held.len(), 1, "{:?}", r.held);
+    assert!(r.held[0].1.starts_with(held), "{:?}", r.held);
+}
+
+/// The held command is answered, and the hand's move with it.
+fn play_hand(r: &mut Rig) {
+    while !r.held.is_empty() {
+        let (id, command) = r.held.remove(0);
+        if command.starts_with("kata-genmove_analyze") {
+            out(&mut r.wb, r.engine, &format!("={id}"));
+            out(&mut r.wb, r.engine, "play E16");
+            out(&mut r.wb, r.engine, "");
+        } else {
+            r.reply(&id, "false");
+        }
+        r.serve(&|_| None);
+    }
+}
+
+fn captured_corner() -> TsumegoCommand {
+    let mut stones = vec![0; 16];
+    for (x, y, code) in CORNER {
+        stones[y * 4 + x] = code;
+    }
+    TsumegoCommand::EnterCaptured {
+        problem: CapturedProblem { width: 4, height: 4, direction: 1, stones },
+        discard: None,
+    }
+}
+
+#[test]
+fn a_problem_waits_for_the_helpers_engine_move_in_flight() {
+    let waits = CommandResult::Refused { message_key: "product.tsumegoEngineMoving".into() };
+    for held in ["kata-get-param", "kata-genmove_analyze"] {
+        let mut r = Rig::new();
+        helper_hand(&mut r, held);
+        for op in [TsumegoCommand::Enter, TsumegoCommand::EnterLocalStudy, TsumegoCommand::CheckImport, captured_corner()] {
+            assert_eq!(r.wb.tsumego(op).unwrap(), waits, "{held}");
+        }
+        assert!(r.wb.view(false).tsumego.is_none());
+        play_hand(&mut r);
+        assert_eq!(r.main_line().last(), Some(&(Stone::Black, p(4, 3))), "the record got the move asked for it");
+        assert!(matches!(r.wb.tsumego(TsumegoCommand::Enter).unwrap(), CommandResult::TsumegoEntered { .. }));
+        r.serve(&|_| None);
+        let view = r.wb.view(false);
+        assert_eq!((view.position.move_number, view.tsumego.unwrap().analysis), (0, Some(TsumegoAnalysis::Running)));
+    }
+}
+
+#[test]
+fn a_study_becomes_a_problem_only_after_the_helpers_engine_move() {
+    for captured in [false, true] {
+        let mut r = Rig::new();
+        let h = r.open();
+        r.lines(h, &["ready", "start 19 19", "sync", "bothSync"]);
+        r.frame(h, &CORNER);
+        r.wb.tsumego(TsumegoCommand::EnterLocalStudy).unwrap();
+        r.serve(&|_| None);
+        ask_hand(&mut r, h, "kata-get-param");
+        let to_problem = || if captured { captured_corner() } else { TsumegoCommand::SwitchMode { mode: TsumegoMode::Frame, discard: None } };
+        let waits = CommandResult::Refused { message_key: "product.tsumegoEngineMoving".into() };
+        assert_eq!(r.wb.tsumego(TsumegoCommand::CheckImport).unwrap(), waits);
+        assert_eq!(r.wb.tsumego(to_problem()).unwrap(), waits);
+        assert_eq!(r.wb.view(false).tsumego.unwrap().mode, TsumegoMode::LocalStudy);
+        play_hand(&mut r);
+        assert_eq!(r.wb.tsumego(to_problem()).unwrap(), CommandResult::Done);
+        assert_eq!(r.wb.view(false).tsumego.unwrap().mode, TsumegoMode::Frame);
+    }
 }
 
 #[test]

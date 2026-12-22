@@ -4641,6 +4641,30 @@ fn the_gtp_console_starts_no_search_while_a_problem_is_solved() {
 }
 
 #[test]
+fn the_engine_plays_no_move_of_its_own_into_a_problem() {
+    let engine_move = || Command::Game { op: GameCommand::EngineMove };
+    // Asked for on the record: the problem waits for it.
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.open_sgf(&format!("(;SZ[9]{OPEN})"));
+    h.serve_gtp(fg);
+    assert_eq!(h.dispatch(engine_move()), CommandResult::Done);
+    assert_eq!(
+        study_op(&mut h, TsumegoCommand::Enter),
+        CommandResult::Refused { message_key: "product.tsumegoEngineMoving".into() }
+    );
+    assert!(h.serve_gtp(fg).iter().any(|c| c.starts_with("genmove")));
+    h.serve_gtp(fg);
+    assert_eq!(h.wb.view(false).position.move_number, 1, "the record got it");
+    assert!(matches!(study_op(&mut h, TsumegoCommand::Enter), CommandResult::TsumegoEntered { .. }));
+    h.serve_gtp(fg);
+    // Asked for in the problem: refused, and the analysis goes on.
+    assert_eq!(h.dispatch(engine_move()), CommandResult::Refused { message_key: "product.tsumegoActionUnavailable".into() });
+    assert!(!h.serve_gtp(fg).iter().any(|c| c.starts_with("genmove")));
+    assert_eq!(analysis_state(&mut h), TsumegoAnalysis::Running);
+}
+
+#[test]
 fn a_running_engine_taken_in_a_trial_reports_nothing_before_the_rules() {
     let mut h = Harness::new();
     let mut settings = h.wb.config().engine.analysis.clone();

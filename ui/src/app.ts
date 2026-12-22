@@ -218,6 +218,8 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           // What 死活分析 refuses while it runs (返回原谱 or 保留到主棋盘 first).
           "product.tsumegoActionUnavailable": product("tsumegoActionUnavailable"),
           "product.tsumegoEmptyProblem": product("tsumegoEmptyProblem"),
+          // 死活分析 waits for the move the engine is choosing for the record.
+          "product.tsumegoEngineMoving": product("tsumegoEngineMoving"),
           // 局部研究's 平衡贴目 without an engine that gives a score lead.
           "product.tsumegoBalanceNoEngine": product("tsumegoBalanceNoEngine"),
           "product.tsumegoBalanceNotKataGo": product("tsumegoBalanceNotKataGo"),

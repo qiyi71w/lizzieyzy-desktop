@@ -175,6 +175,7 @@ registerProduct({
     tsumegoDiscardOnLeaveInStudy: "原题面还没有保存。继续这个操作会退出死活分析，题面将无法找回。",
     tsumegoDiscardOnCaptureInStudy: "原题面还没有保存，抓取的题目会替换它，替换后无法找回。",
     tsumegoActionUnavailable: "死活分析进行中，不能使用这项功能。请先选择「返回原谱」或「保留到主棋盘」。",
+    tsumegoEngineMoving: "引擎正在下这一手，请等它落子后再试。",
   },
   ZhTw: {
     tsumegoBar: "死活分析",
@@ -347,6 +348,7 @@ registerProduct({
     tsumegoDiscardOnLeaveInStudy: "原題面還沒有儲存。繼續這個操作會退出死活分析，題面將無法找回。",
     tsumegoDiscardOnCaptureInStudy: "原題面還沒有儲存，抓取的題目會取代它，取代後無法找回。",
     tsumegoActionUnavailable: "死活分析進行中，無法使用這項功能。請先選擇「返回原譜」或「保留到主棋盤」。",
+    tsumegoEngineMoving: "引擎正在下這一手，請等它落子後再試。",
   },
   EnUs: {
     tsumegoBar: "Tsumego analysis",
@@ -519,6 +521,7 @@ registerProduct({
     tsumegoDiscardOnLeaveInStudy: "The original problem hasn't been saved. Continuing leaves tsumego analysis, and the problem can't be recovered.",
     tsumegoDiscardOnCaptureInStudy: "The original problem hasn't been saved. The captured problem replaces it, and it can't be recovered.",
     tsumegoActionUnavailable: "This isn't available during tsumego analysis. Choose Back to game record or Keep on main board first.",
+    tsumegoEngineMoving: "The engine is choosing a move. Try again once it has played.",
   },
   JaJp: {
     tsumegoBar: "詰碁解析",
@@ -691,6 +694,7 @@ registerProduct({
     tsumegoDiscardOnLeaveInStudy: "元の問題図はまだ保存されていません。この操作を続けると詰碁解析を終了し、問題図は復元できません。",
     tsumegoDiscardOnCaptureInStudy: "元の問題図はまだ保存されていません。取り込んだ問題図に置き換わり、復元できません。",
     tsumegoActionUnavailable: "詰碁解析中はこの操作を使えません。先に「元の棋譜に戻る」か「メイン碁盤に残す」を選んでください。",
+    tsumegoEngineMoving: "エンジンが着手を考えています。着手が終わってから、もう一度お試しください。",
   },
   KoKr: {
     tsumegoBar: "사활 분석",
@@ -863,6 +867,7 @@ registerProduct({
     tsumegoDiscardOnLeaveInStudy: "원래 문제가 아직 저장되지 않았습니다. 이 작업을 계속하면 사활 분석이 끝나고 문제를 되찾을 수 없습니다.",
     tsumegoDiscardOnCaptureInStudy: "원래 문제가 아직 저장되지 않았습니다. 캡처한 문제로 바뀌며 되찾을 수 없습니다.",
     tsumegoActionUnavailable: "사활 분석 중에는 이 기능을 사용할 수 없습니다. 먼저 '원래 기보로 돌아가기' 또는 '주 바둑판에 남기기'를 선택하세요.",
+    tsumegoEngineMoving: "엔진이 둘 수를 고르고 있습니다. 엔진이 둔 뒤 다시 시도하세요.",
   },
   ThTh: {
     tsumegoBar: "วิเคราะห์สึเมโกะ",
@@ -1035,5 +1040,6 @@ registerProduct({
     tsumegoDiscardOnLeaveInStudy: "โจทย์เดิมยังไม่ได้บันทึก หากทำต่อ จะออกจากการวิเคราะห์สึเมโกะและกู้โจทย์คืนไม่ได้",
     tsumegoDiscardOnCaptureInStudy: "โจทย์เดิมยังไม่ได้บันทึก โจทย์ที่จับภาพมาจะแทนที่และกู้โจทย์เดิมคืนไม่ได้",
     tsumegoActionUnavailable: "ใช้ฟังก์ชันนี้ระหว่างการวิเคราะห์สึเมโกะไม่ได้ โปรดเลือก \"กลับไปบันทึกหมากเดิม\" หรือ \"เก็บไว้บนกระดานหลัก\" ก่อน",
+    tsumegoEngineMoving: "เอนจินกำลังเลือกตาเดิน โปรดลองอีกครั้งหลังเอนจินลงหมากแล้ว",
   },
 });

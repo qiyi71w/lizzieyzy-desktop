@@ -567,13 +567,14 @@ impl Workbench {
                 | Command::Tracking { .. }
                 | Command::SetPriorityPoint { .. }
                 | Command::ClearPriorityPoints
+                | Command::Game { op: GameCommand::EngineMove }
                 | Command::SetKomi { .. } => {
                     return Some(CommandResult::Unchanged);
                 }
                 _ => {}
             }
         }
-        // 试下 itself decides what is searched at the shown position.
+        // 试下 itself decides what is searched at the shown position, and its moves are the user's.
         if session.trying()
             && matches!(
                 command,
@@ -583,6 +584,7 @@ impl Workbench {
                     | Command::ClearPriorityPoints
                     | Command::ToggleRawNet
                     | Command::StopRawNet
+                    | Command::Game { op: GameCommand::EngineMove }
             )
         {
             return Some(refused(TSUMEGO_REFUSED));
@@ -599,6 +601,13 @@ impl Workbench {
             }
         }
         None
+    }
+
+    /// The engine is choosing a move for the shown record (one the board sync helper or the user
+    /// asked for): another position put in its place now would get that move, or be searched
+    /// without its limits. No such move starts while a problem is solved.
+    pub(super) fn tsumego_engine_moving(&self) -> Option<CommandResult> {
+        (self.readboard.gma.reserved() || self.manual_move_pending()).then(|| refused("product.tsumegoEngineMoving"))
     }
 
     /// Entry mutual-exclusion guard shared by direct `Workbench::tsumego` callers and `game_gate`.
@@ -627,7 +636,7 @@ impl Workbench {
         if self.flash_active() || self.flash_releasing() || self.batch_engaged() || self.auto_analysis_active() {
             return Some(refused("AutoAnalyze.conflict"));
         }
-        None
+        self.tsumego_engine_moving()
     }
 
     // ------------------------------------------------------------------ command entry
@@ -673,8 +682,9 @@ impl Workbench {
             TsumegoCommand::Enter => self.tsumego_enter(),
             TsumegoCommand::EnterLocalStudy => self.tsumego_enter_local_study(),
             TsumegoCommand::CheckImport => Ok(match self.tsumego_session.as_ref() {
-                Some(session) if session.problem.dirty => session.discard_question(),
-                Some(_) => CommandResult::Done,
+                Some(session) => self.tsumego_engine_moving().unwrap_or_else(|| {
+                    if session.problem.dirty { session.discard_question() } else { CommandResult::Done }
+                }),
                 None => self.tsumego_entry_refusal().unwrap_or(CommandResult::Done),
             }),
             TsumegoCommand::EnterCaptured { problem, discard } => self.tsumego_enter_captured(problem, discard),
@@ -985,6 +995,9 @@ impl Workbench {
             || captured.stones.len() != usize::from(bw) * usize::from(bh)
         {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "captured problem"));
+        }
+        if let Some(refusal) = self.tsumego_session.as_ref().and_then(|_| self.tsumego_engine_moving()) {
+            return Ok(refusal);
         }
         match self.tsumego_session.as_ref() {
             // Unsaved 原题面 goes only on an answer about it as it is now: an answer given before

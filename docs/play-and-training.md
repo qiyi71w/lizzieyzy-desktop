@@ -836,7 +836,10 @@ available again.
     problem**, or as the session's record while there is no wall, leaves without a question; saving
     a record with a wall does not save the original problem.
   - Sessions are refused during a game, an engine match, **AI Coach** or **Whole-game deep
-    analysis**.
+    analysis**. While the engine is choosing a move for the board sync tool or for the user (`Alt+,`),
+    neither a problem nor **Local study** opens, and a running study does not switch to a problem:
+    `The engine is choosing a move. Try again once it has played.` A problem being solved takes no
+    engine move.
 - <a id="local-study"></a>**Local study** (局部研究; **Analyze** > **Local study**, function search,
   the **Tsumego analysis** panel's mode switch, or Shift+E and the **Tsumego** button on stones that
   reach all four edges) studies a local fight of a real game: every stone, capture and the game
