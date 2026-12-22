@@ -373,10 +373,14 @@ impl Workbench {
     }
 
     /// The study's regions or depth changed. What the second engine found under the ones before
-    /// is no result of these, and the engine may not analyse with them at all: it goes at once.
+    /// is no result of these, and the engine may not analyse with them at all: it goes at once,
+    /// and what a stopped search still reports is not taken.
     fn change_study_region(&mut self) {
         if self.region_required() || !self.study().expect("active local study").regions.is_empty() {
             self.secondary_store.erase_all();
+            if let Some(secondary) = self.engines.secondary() {
+                self.engines.forget_stopped_searches(secondary);
+            }
         }
         self.apply_study_region();
     }

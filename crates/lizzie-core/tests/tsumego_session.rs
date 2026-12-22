@@ -4707,6 +4707,14 @@ fn both_engines_of_a_local_study_keep_to_its_areas() {
             h.feed(sec, "info move A19 visits 5 winrate 5000 order 0 pv A19");
             let shown = h.wb.view(false).secondary.unwrap().analysis.unwrap();
             assert_eq!((shown.visits, shown.candidates[0].point), (5, Some(Point { x: 0, y: 0 })));
+            // What a search stopped before the areas went still sends is not the whole board's.
+            assert!(h.wb.toggle_analysis().unwrap());
+            study_op(&mut h, TsumegoCommand::ClearStudyRegions);
+            h.feed(sec, "info move A19 visits 9 winrate 5000 order 0 pv A19");
+            assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "a late line of the areas");
+            study_op(&mut h, area.clone());
+            h.serve_gtp(fg);
+            h.serve_gtp(sec);
         } else {
             assert!(searches.is_empty() && !sent.is_empty(), "its search ends: {sent:?}");
             assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "nor is the whole board's result shown");

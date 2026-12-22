@@ -1226,7 +1226,7 @@ pub struct Engines {
 impl Instance {
     fn display_name(&self) -> String {
         if self.profile.name.is_empty() {
-            self.gtp_name.clone()
+            self.secrets.mask(&self.gtp_name).into_owned()
         } else {
             self.profile.name.clone()
         }
@@ -1507,9 +1507,19 @@ impl Engines {
         }
     }
 
-    /// GTP `name` and `version` answers and the kind decided from them.
+    /// GTP `name` and `version` answers, passwords masked, and the kind decided from them.
     pub fn identity(&self, id: InstanceId) -> Option<(String, String, EngineKind)> {
-        self.get(id).map(|i| (i.gtp_name.clone(), i.version.clone(), i.kind))
+        self.get(id).map(|i| {
+            (i.secrets.mask(&i.gtp_name).into_owned(), i.secrets.mask(&i.version).into_owned(), i.kind)
+        })
+    }
+
+    /// The stopped searches of `id` report no more: lines still on their way are dropped.
+    pub fn forget_stopped_searches(&mut self, id: InstanceId) {
+        if let Some(inst) = self.get_mut(id) {
+            let running = inst.stream;
+            inst.requests.retain(|(n, _)| Some(*n) == running);
+        }
     }
 
     pub fn display_name(&self, id: InstanceId) -> Option<String> {
@@ -3591,9 +3601,9 @@ impl Engines {
                             return;
                         }
                         (inst.kind, inst.no_analyze) = classify(&text);
-                        inst.gtp_name = inst.secrets.mask(&text).into_owned();
+                        inst.gtp_name = text;
                     }
-                    Some(Purpose::Version) => inst.version = inst.secrets.mask(&text).into_owned(),
+                    Some(Purpose::Version) => inst.version = text,
                     Some(Purpose::FocusProbe) => {
                         let args = inst.focus_probe.take().map(|(_, a)| a).unwrap_or_default();
                         let payload = text.trim();
