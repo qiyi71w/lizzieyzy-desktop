@@ -862,7 +862,8 @@ available again.
     example Leela Zero before 0.17) stops analysing: the right board shows no candidates and the
     panel says `The sub engine can't keep its search inside the marked areas, so its analysis
     stopped. Choose another sub engine, or clear the areas.` Clearing the areas starts it again.
-    **Show raw net** (纯网络) is not a search and shows the whole board's on both boards.
+    **Show raw net** (纯网络) is not a search: it shows the whole board's on both boards, except on
+    a right board whose engine stopped this way.
   - **Move depth** (手数深度) `1`, `4`, `8`, `999` or a typed whole number from 1 to 999 sets how
     many moves the areas bind, for this study only. It starts at the calculation region's depth.
   - **Balance komi** (平衡贴目) sets komi from KataGo's score lead of the shown position, rounded to

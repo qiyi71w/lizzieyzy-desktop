@@ -4711,6 +4711,14 @@ fn both_engines_of_a_local_study_keep_to_its_areas() {
             assert!(searches.is_empty() && !sent.is_empty(), "its search ends: {sent:?}");
             assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "nor is the whole board's result shown");
             assert!(!h.wb.view(false).engine.secondary.unwrap().analysing);
+            assert!(h.wb.toggle_raw_net());
+            let view = h.wb.view(false);
+            assert!(view.raw_net.is_some());
+            assert!(view.secondary.unwrap().raw_net.is_none(), "nor its pure network");
+            assert!(!h.serve_gtp(sec).iter().any(|c| c == "heatmap"));
+            assert!(h.wb.stop_raw_net());
+            h.serve_gtp(fg);
+            h.serve_gtp(sec);
         }
 
         study_op(&mut h, TsumegoCommand::ClearStudyRegions);

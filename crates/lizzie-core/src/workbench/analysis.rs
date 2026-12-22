@@ -3157,8 +3157,9 @@ impl Workbench {
             return None;
         }
         let rec = &self.doc.record;
+        let unrestricted = self.secondary_unrestricted();
         let none = AnalysisStore::default();
-        let store = if self.secondary_unrestricted() { &none } else { &self.secondary_store };
+        let store = if unrestricted { &none } else { &self.secondary_store };
         let ownership = self.estimate.state.shown.then(|| {
             store
                 .ownership(rec, self.cursor)
@@ -3171,6 +3172,7 @@ impl Workbench {
             raw_net: self
                 .engines
                 .secondary()
+                .filter(|_| !unrestricted)
                 .and_then(|s| self.engines.raw_net_view_of(s, &self.analysis_target())),
             ownership: ownership.flatten(),
             history: self.history_of(store),

@@ -2601,7 +2601,9 @@ impl Engines {
                         self.stop_stream(id);
                         let inst = self.get(id).unwrap();
                         let revision = inst.raw_revision;
-                        if analyse && inst.raw_requested != Some((key, revision)) {
+                        // The right board shows nothing of an engine that cannot keep to the region.
+                        let shown = permitted || self.foreground == Some(id);
+                        if analyse && shown && inst.raw_requested != Some((key, revision)) {
                             let request = Request {
                                 key, to_play: target.record.node(target.node).to_play,
                                 size: target.record.size, started: Instant::now(),
