@@ -798,7 +798,8 @@ mod tests {
     fn a_password_the_client_prints_reaches_neither_the_benchmark_output_nor_a_refused_answer() {
         let dir = tempfile::tempdir().unwrap();
         let program = fake_client(dir.path());
-        std::fs::write(&program, "#!/bin/sh\necho \"failed with password: $6 : refused\" >&2\nprintf '?1 login with %s refused\\n\\n' \"$6\"\n").unwrap();
+        let prints = "echo \"failed with password: $6 : refused\" >&2\nprintf '?1 login with %s refused\\n\\n' \"$6\"\n";
+        std::fs::write(&program, format!("#!/bin/sh\n{prints}")).unwrap();
         let passwords = Adapter::new(Store::memory("tuning-print-test", Some(Vault::default())));
         passwords.scan_write("Alice", "a, tailZ");
         let spec = LaunchSpec {
@@ -809,6 +810,8 @@ mod tests {
         let mut shown = Vec::new();
         collect(&spec, Some(&*passwords), &AtomicBool::new(false), Duration::from_secs(10), |line| shown.push(line.to_string())).unwrap();
         assert!(shown.iter().filter(|l| l.contains("refused")).count() == 2 && !shown.concat().contains("tailZ"), "{shown:?}");
+        // Asked, it reads the request before it answers and ends.
+        std::fs::write(&program, format!("#!/bin/sh\nread -r _\n{prints}")).unwrap();
         let answer = gtp_config::Session::request(&mut GtpSession::open(&spec, &*passwords).unwrap(), "name").unwrap_err();
         assert!(answer.contains("refused") && !answer.contains("tailZ"), "{answer}");
     }
