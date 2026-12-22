@@ -73,6 +73,12 @@ impl EngineProfile {
         self.is_remote() || super::ssh::is_external_ssh(&self.command)
     }
 
+    /// Whether it names an engine to start: an entry added empty and not filled in yet does not
+    /// (a 远程算力 entry has no command of its own).
+    pub fn can_start(&self) -> bool {
+        self.cloud.is_some() || !self.command.trim().is_empty()
+    }
+
     /// Its 引擎类别: Go while it has none (an entry not identified yet is spoken to as Go).
     pub fn engine_category(&self) -> EngineCategory {
         self.category.map_or(EngineCategory::Go, |c| c.category)
@@ -301,11 +307,12 @@ pub struct EngineSettings {
 
 impl EngineSettings {
     /// The 默认引擎 of `category`: its entry marked default, else its first entry; `None` when the
-    /// category has no entry.
+    /// category has no entry. Entries that name no engine yet ([`EngineProfile::can_start`]) do
+    /// not count.
     pub fn default_index_of(&self, category: EngineCategory) -> Option<usize> {
         let mut first = None;
         for (i, e) in self.engines.iter().enumerate() {
-            if e.engine_category() == category {
+            if e.engine_category() == category && e.can_start() {
                 if e.is_default {
                     return Some(i);
                 }
@@ -316,28 +323,31 @@ impl EngineSettings {
     }
 
     /// The 默认引擎 a record of `category` uses: that category's, else the Go category's, else the
-    /// first entry (a catalog without a Go entry still loads one).
+    /// first entry that can start (a catalog without a Go entry still loads one), else the first.
     pub fn default_index_for(&self, category: EngineCategory) -> Option<usize> {
         self.default_index_of(category)
             .or_else(|| self.default_index_of(EngineCategory::Go))
+            .or_else(|| self.engines.iter().position(EngineProfile::can_start))
             .or_else(|| (!self.engines.is_empty()).then_some(0))
     }
 
     /// The Go category's 默认引擎 (the one default engine before engine categories; existing and
-    /// imported defaults are Go entries), else the first entry.
+    /// imported defaults are Go entries), else as [`Self::default_index_for`].
     pub fn default_index(&self) -> Option<usize> {
         self.default_index_for(EngineCategory::Go)
     }
 
-    /// The entry 默认引擎 loads at start-up: the 启动默认引擎, else (also for older settings) the Go
+    /// The entry 默认引擎 names for start-up: the 启动默认引擎, else (also for older settings) the Go
     /// default.
     pub fn startup_default_index(&self) -> Option<usize> {
         self.engines.iter().position(|e| e.startup_default).or_else(|| self.default_index())
     }
 
+    /// The entry to load at start-up. One the user did not choose is left alone while it names no
+    /// engine yet.
     pub fn startup_index(&self) -> Option<usize> {
         match self.startup {
-            EngineStartup::Default => self.startup_default_index(),
+            EngineStartup::Default => self.startup_default_index().filter(|&i| self.engines[i].startup_default || self.engines[i].can_start()),
             EngineStartup::Last => {
                 let id = self.last_engine.as_deref()?;
                 self.engines.iter().position(|e| e.id == id)

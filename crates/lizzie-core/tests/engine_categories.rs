@@ -172,6 +172,7 @@ fn record(wb: &Workbench) -> (GameType, Option<GomokuRule>, u16, u16, usize) {
 fn each_category_has_its_own_default_engine() {
     let entry = |id: &str, category: Option<EngineCategory>, is_default: bool| EngineProfile {
         id: id.into(),
+        command: format!("/opt/{id} gtp"),
         is_default,
         category: category.map(|category| CategoryChoice { category, source: CategorySource::User }),
         ..EngineProfile::default()
@@ -259,6 +260,41 @@ fn startup_default_is_independent_of_exit_category_and_last_engine() {
         assert_eq!(settings.engines[0].name, "KataGomo", "the Gomoku group is first");
         assert_eq!(settings.engines[settings.startup_default.unwrap() as usize].name, name, "{entries}");
     }
+}
+
+#[test]
+fn an_entry_without_a_command_is_no_default_engine() {
+    let start = |entries: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(dir.path(), &format!(r#"{{"engine":{{"engines":[{entries}]}}}}"#));
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world);
+        wb.start_engines();
+        (dir, world, wb)
+    };
+    let gomo = r#"{"id":"gomo","name":"KataGomo","command":"/opt/katagomo gtp","isDefault":true,"category":{"category":"Gomoku","source":"Basicrule"}}"#;
+    let go = r#"{"id":"go","name":"KataGo","command":"/opt/katago gtp"}"#;
+    // An entry added empty counts as Go, and the first one of a list is marked default.
+    for blank in [r#"{"id":"new","command":""}"#, r#"{"id":"new","command":" ","isDefault":true}"#] {
+        for (others, expected) in [(gomo.to_owned(), KATAGOMO), (format!("{go},{gomo}"), KATAGO)] {
+            let (_d, world, wb) = start(&format!("{blank},{others}"));
+            assert_eq!(world.started(), [expected], "{blank},{others}");
+            let v = wb.inspect();
+            assert!(v.engine.down.is_none(), "no failed load");
+            assert_eq!(v.settings.engine.startup_default, Some(1), "the settings name the entry that loads");
+        }
+        let (_d, world, mut wb) = start(blank);
+        assert!(world.started().is_empty());
+        assert!(wb.inspect().engine.down.is_none(), "nothing is loaded, so nothing failed");
+        assert_eq!(wb.inspect().settings.engine.startup_default, Some(0));
+        // 继续分析 asks for an engine: it says what is wrong with the only one there is.
+        let _ = wb.toggle_analysis();
+        assert!(wb.inspect().engine.down.is_some());
+    }
+    // The entry chosen by hand is not replaced behind the user's back.
+    let (_d, world, wb) = start(&format!(r#"{{"id":"new","command":"","startupDefault":true}},{go}"#));
+    assert!(world.started().is_empty());
+    assert!(wb.inspect().engine.down.is_some());
 }
 
 #[test]

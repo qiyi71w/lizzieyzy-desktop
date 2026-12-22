@@ -59,7 +59,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   below takes the same formats. Whether an engine reads `.onnx` depends on its build: KataGo's ONNX
   Runtime and TensorRT builds do from 1.18.0; its other builds fail to start with one.
   **Default engine** marks the entry as the default of its category: each category has one
-  default, the marked entry or else the first entry of that category.
+  default, the marked entry or else the first entry of that category. An entry with no command yet
+  is passed over.
   **New-game komi** is the komi a new empty game on this engine starts
   with: **Follow rules** (跟随规则) shows, not editable, the komi of the classic rules chosen in the
   [rules panel](analysis.md#rules-panel) (7.5 when none is chosen) and names them under the row;
@@ -362,7 +363,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   Turn it on for one entry and save the changes to replace the previous choice. This does not
   change the defaults used for game records. With no startup choice (including after deleting
   that entry or upgrading from an earlier version), the program loads the Go default, or the
-  first entry if there is no Go engine. **Last engine** uses the last engine instead.
+  first entry if there is no Go engine; entries with no command yet are passed over, and when no
+  entry has one, nothing is loaded. **Last engine** uses the last engine instead.
 - Game type mismatch: when the open record is not empty and the running engine's category is not
   the record's game type (a Go engine on a Gomoku record, a Caro engine on a Go record, and so
   on), the analysis pauses and the record stays as it is. The card above the status panel says
