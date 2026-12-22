@@ -278,8 +278,11 @@ impl Secrets {
         let mut texts: Vec<String> = Vec::new();
         if let Some(remote) = &launched.remote {
             let command = remote.command.as_str();
-            // The host's shell takes any whitespace between arguments.
-            if command.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'')).any(is_ikatago_program) {
+            // As the program recognises it, and as the host's shell, which takes any whitespace
+            // between arguments.
+            if gtp::command_tokens(command).iter().any(|t| is_ikatago_program(&t.value))
+                || command.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'')).any(is_ikatago_program)
+            {
                 for (at, option) in command.match_indices(PASSWORD) {
                     let rest = &command[at + option.len()..];
                     if let Some(value) = rest.strip_prefix(|c: char| c == '=' || c.is_whitespace()) {

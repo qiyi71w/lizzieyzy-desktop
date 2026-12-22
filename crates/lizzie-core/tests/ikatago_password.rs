@@ -502,9 +502,11 @@ fn a_remote_ikatago_entry_runs_with_its_saved_password_or_is_refused_before_conn
 #[test]
 fn a_password_a_remote_client_prints_is_masked_as_the_host_shell_gave_it() {
     let secret = "a$b, tailZ";
-    // Saved, and written for the host's shell with tabs, which starts as written.
+    // Saved, also with the program's name quoted in part, and written for the host's shell with
+    // tabs, which starts as written.
     for saved in [
         format!("~/ikatago --platform colab --username \"Alice\" --password \"{PLACEHOLDER}\""),
+        format!("~/ika\"tago\" --platform colab --username \"Alice\" --password \"{PLACEHOLDER}\""),
         "~/ikatago\t--platform\tcolab\t--username\tAlice\t--password\t\"a\\$b, tailZ\"".to_string(),
     ] {
         let dir = tempfile::tempdir().unwrap();
