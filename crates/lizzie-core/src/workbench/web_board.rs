@@ -417,7 +417,8 @@ impl Workbench {
             | Command::ShutdownEngines {
                 scope: EngineScope::Current | EngineScope::All,
             }
-            | Command::SaveEngineSettings { .. } => refused(ENGINE_EXCLUSIVE),
+            | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. } => refused(ENGINE_EXCLUSIVE),
             // The secondary engine's restart and replacement need Java's lifecycle reservation as
             // well (`reStartEngine2`, `switchEngine(index, false)`) and get its notice; the
             // operations check again for requests that do not pass here

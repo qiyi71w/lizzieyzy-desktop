@@ -415,8 +415,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   with a password or key, the other remembered credentials, the program folder, replacements,
   the saved games — with the engine table folded under **Engine details** (引擎明细); the report
   after the import is the Help dialog's), **Engine** (the
-  engines there are, the default one being the one marked, else the first, as the engine starts
-  it; each tagged as starting correctly, failed to start or not checked, the last for one this
+  engines there are, the default one being the one **Load at startup** (程序启动时自动加载) >
+  **Default engine** (默认引擎) loads (the entry marked **Startup default** (启动默认引擎), else the Go
+  default); each tagged as starting correctly, failed to start or not checked, the last for one this
   session never started — remote engines are not started to find out — and the commands shown
   with their credentials masked; or this computer and four ways to get one: download the
   recommended package and weight, an existing KataGo, a downloaded package, or later; while this

@@ -411,7 +411,10 @@ the defaults. Known limitation: an earlier version of this client reads a `confi
 a later one in this way when the later one stores a setting in a form it does not know (an engine
 entry's **New-game komi** (新局贴目) is one); after going back to the later version, renaming that
 backup to `config.json` restores the settings. Some values of the wrong kind fall back on their own instead, keeping the rest of
-the file and making no backup: `engine.ruleSet` (then no rule set is chosen), **OGS game
+the file and making no backup: `engine.ruleSet` (then no rule set is chosen), `engine.categoryOrder`
+(the order of the engine list's groups: names it does not know or repeats are skipped and missing
+groups follow at the end; when it is absent or no list the order is Go, Gomoku, Caro; an earlier
+version ignores it, shows that order, and drops the setting when it saves), **OGS game
 records** (OGS棋谱)'s **After opening a game, this window** (打开棋谱后此窗口) (then **Fox kifu**
 (野狐棋谱)'s choice applies) and the entries of its **Recent searches** (近期搜索) that are not text.
 A file that cannot be read (a link whose file is away included), or whose content

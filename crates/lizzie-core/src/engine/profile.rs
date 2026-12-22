@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::dialect::EngineCategory;
+use super::dialect::{CategoryChoice, CategoryOrder, EngineCategory};
 use super::rules::RuleSet;
 use super::runtime::LeelaOption;
 use crate::record::Stone;
@@ -29,12 +29,12 @@ pub struct EngineProfile {
     pub is_default: bool,
     /// Explicit global choice for Default startup, independent of category defaults.
     pub startup_default: bool,
-    /// 引擎类别 (围棋 / 五子棋 / Caro) and where it came from: written when the engine's first start
-    /// identifies it (its `kata-get-rules` answer), never over a category already set; `None`
-    /// until then, while the engine is spoken to as a Go engine.
+    /// 引擎类别 (围棋 / 五子棋 / Caro) and where it came from: the user's choice, or what the engine
+    /// reported when it last started (its `kata-get-rules` answer; every start renews it, 自动识别).
+    /// `None` until the first start, while the engine is spoken to as a Go engine.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub category: Option<super::dialect::CategoryChoice>,
+    pub category: Option<CategoryChoice>,
     /// Written by engine resource setup: this client's resource store owns the command, as long
     /// as the command is still the one it wrote (Java `BundledKataGoProfile`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -76,6 +76,22 @@ impl EngineProfile {
     /// Its 引擎类别: Go while it has none (an entry not identified yet is spoken to as Go).
     pub fn engine_category(&self) -> EngineCategory {
         self.category.map_or(EngineCategory::Go, |c| c.category)
+    }
+
+    /// 自动识别: whether its engine's report decides its 引擎类别 (not the user, nor a 智子 weight).
+    pub fn takes_reported_category(&self) -> bool {
+        self.category.is_none_or(|c| c.source.is_reported())
+    }
+
+    /// Gives it the 引擎类别 `choice`. A board size that is the old category's default becomes the
+    /// new one's; a size chosen otherwise stays.
+    pub fn set_category(&mut self, choice: CategoryChoice) {
+        let old = self.engine_category().default_board();
+        self.category = Some(choice);
+        if (self.width, self.height) == (old, old) {
+            let new = choice.category.default_board();
+            (self.width, self.height) = (new, new);
+        }
     }
 }
 
@@ -246,6 +262,8 @@ fn stored_rule_set<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Stri
 #[serde(default, rename_all = "camelCase")]
 pub struct EngineSettings {
     pub engines: Vec<EngineProfile>,
+    /// The order of the list's groups ([`Self::group`]).
+    pub category_order: CategoryOrder,
     pub startup: EngineStartup,
     /// Id of the engine used last (`last-engine`).
     pub last_engine: Option<String>,
@@ -311,10 +329,15 @@ impl EngineSettings {
         self.default_index_for(EngineCategory::Go)
     }
 
-    /// Without an explicit startup choice, use the Go default (also for older settings).
+    /// The entry 默认引擎 loads at start-up: the 启动默认引擎, else (also for older settings) the Go
+    /// default.
+    pub fn startup_default_index(&self) -> Option<usize> {
+        self.engines.iter().position(|e| e.startup_default).or_else(|| self.default_index())
+    }
+
     pub fn startup_index(&self) -> Option<usize> {
         match self.startup {
-            EngineStartup::Default => self.engines.iter().position(|e| e.startup_default).or_else(|| self.default_index()),
+            EngineStartup::Default => self.startup_default_index(),
             EngineStartup::Last => {
                 let id = self.last_engine.as_deref()?;
                 self.engines.iter().position(|e| e.id == id)
@@ -338,10 +361,10 @@ impl EngineSettings {
         }
     }
 
-    /// The catalog grouped by 引擎类别 (Go, Gomoku, Caro), each group in its own order, with one
-    /// default mark per category at most (the first one of each stays).
-    pub fn group(engines: &mut [EngineProfile]) {
-        engines.sort_by_key(EngineProfile::engine_category);
+    /// The catalog grouped by 引擎类别 in `order`, each group in its own order, with one default
+    /// mark per category at most (the first one of each stays).
+    pub fn group(engines: &mut [EngineProfile], order: CategoryOrder) {
+        engines.sort_by_key(|e| order.rank(e.engine_category()));
         let mut marked = Vec::with_capacity(3);
         let mut startup_marked = false;
         for e in engines.iter_mut() {

@@ -397,6 +397,11 @@ pub enum Command {
         engines: Vec<EngineProfile>,
         startup: EngineStartup,
     },
+    /// Engine list: its groups (by 引擎类别) in this order.
+    SetEngineCategoryOrder {
+        #[ts(as = "Vec<crate::engine::dialect::EngineCategory>")]
+        order: crate::engine::dialect::CategoryOrder,
+    },
     /// Analysis limits / interval (settings dialog, engine page).
     SetAnalysisSettings {
         settings: AnalysisSettings,
@@ -912,7 +917,8 @@ pub enum GameEnd {
     /// The black engine chose a 禁手点 of a 有禁手 record: nothing was played, no result written.
     ForbiddenMove,
     /// The engine, once ready, was found to be of another 引擎类别 than the record needs (its entry
-    /// was not identified when the game began): nothing was asked of it, no result written.
+    /// was not identified when the game began, or known as of the record's category): nothing was
+    /// asked of it, no result written.
     CategoryMismatch,
 }
 
@@ -1760,6 +1766,11 @@ pub enum UnrestoredReason {
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct EngineSettingsView {
     pub engines: Vec<EngineProfile>,
+    /// The order of the list's groups, every 引擎类别 once.
+    #[ts(as = "Vec<crate::engine::dialect::EngineCategory>")]
+    pub category_order: crate::engine::dialect::CategoryOrder,
+    /// The entry 默认引擎 loads at start-up, as an index into `engines`; null without engines.
+    pub startup_default: Option<u32>,
     pub startup: EngineStartup,
     pub analysis: AnalysisSettings,
     /// `kata-rules` as saved (JSON or preset name; empty = the engine's own).

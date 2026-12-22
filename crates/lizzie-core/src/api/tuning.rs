@@ -29,8 +29,9 @@ pub enum TuningCommand {
         engine_id: String,
         configuration: GtpConfiguration,
     },
-    /// Scan helper chooser; engine_type is KataGo, LeelaZero, ikatago or other. `analysis`: a
-    /// KataGo analysis engine line (`analysis … -quit-without-waiting`, 精析设置 > 自动生成).
+    /// Scan helper chooser; engine_type is KataGo, KataGomo, LeelaZero, ikatago or other.
+    /// `analysis`: a KataGo analysis engine line (`analysis … -quit-without-waiting`, 精析设置 >
+    /// 自动生成).
     Scan {
         engine_type: String,
         analysis: bool,

@@ -1716,6 +1716,7 @@ impl Workbench {
             | Command::RestartSecondaryEngine
             | Command::ShutdownSecondaryEngine
             | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. }
             | Command::StartFlashAnalysis { .. }
             | Command::RedoFlashAnalysis
             | Command::StartAutoAnalysis { .. }

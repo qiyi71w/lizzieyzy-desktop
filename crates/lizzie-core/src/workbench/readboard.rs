@@ -527,6 +527,7 @@ impl Workbench {
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. }
             | Command::SendGtpCommand { .. }
             | Command::Tuning { op: TuningCommand::StartBenchmark { .. } }
                 if gma.reserved() =>

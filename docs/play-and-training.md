@@ -237,10 +237,10 @@ available again.
     record) can be chosen; the others are greyed out with their category, and a note under the box
     says why. An engine whose category is not known yet counts as a Go engine. Starting with an
     engine of another category (also by **Continue** or a key) is refused with a message. An
-    engine not identified yet that turns out, once started, to be of another category than the
-    record (on any record, Go included) plays nothing: the game or engine game (and its batch)
-    stops before it is asked anything, without a result, and a message names the engine and both
-    categories.
+    engine that turns out, once started, to be of another category than the record (on any
+    record, Go included; it was not identified yet, or reports another category than at its last
+    start) plays nothing: the game or engine game (and its batch) stops before it is asked
+    anything, without a result, and a message names the engine and both categories.
   - Settings: there is no komi, handicap or match rules; **Draw bias** (和棋归属) takes the
     **Komi** row and is the same session value as the toolbar's and the **Gomoku rule** (五子棋规则)
     panel's. The engines get the record's rule and the draw bias through their Gomoku commands

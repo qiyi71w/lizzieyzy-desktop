@@ -382,6 +382,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::RestartSecondaryEngine
         | C::ShutdownSecondaryEngine
         | C::SaveEngineSettings { .. }
+        | C::SetEngineCategoryOrder { .. }
         | C::SetAnalysisSettings { .. }
         | C::SaveInitSettings { .. }
         | C::SetKomi { .. }

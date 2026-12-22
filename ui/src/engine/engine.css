@@ -528,17 +528,25 @@
   padding: 10px 12px;
   color: var(--ds-text-3);
 }
-/* A category's title above its entries, a table header (DESIGN.md Tables). */
+/* A category's title above its entries, a table header (DESIGN.md Tables); beside another group it
+   has a grip in the entries' grip column. */
 .engine-list-group {
-  padding: 6px 10px 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 3px 10px;
   border-bottom: 1px solid var(--ds-line);
   background: var(--ds-sunken);
   color: var(--ds-text-2);
   font-size: var(--ds-size-s);
   font-weight: 600;
 }
-/* The grip: pressed and dragged at once. While an entry is dragged it fades and a 2px line with a
-   dot at each end marks where it lands (DESIGN.md: the layout editor's insertion line). */
+.engine-list-group:has(> .engine-list-grip) {
+  padding-left: 4px;
+}
+/* The grip: pressed and dragged at once. While an entry or a group is dragged it fades and a 2px
+   line with a dot at each end marks where it lands (DESIGN.md: the layout editor's insertion line). */
 .engine-list-grip {
   display: inline-grid;
   place-items: center;
@@ -557,7 +565,8 @@
   width: 14px;
   height: 14px;
 }
-.engine-list-item.dragging {
+.engine-list-item.dragging,
+.engine-list-group.dragging {
   opacity: 0.55;
 }
 .engine-list-dragging,
@@ -969,12 +978,17 @@
   color: var(--ds-text-3);
 }
 
-/* 选择引擎类型 (GetEngineLine): the prompt, the types in the footer. */
+/* 选择引擎类型 (GetEngineLine): the prompt, the types in the footer, on more lines where the window
+   is narrower than all of them. */
 .engine-scan {
   min-width: 360px;
 }
 .engine-scan > p {
   margin: 0;
+}
+.engine-scan .ds-footer-end {
+  flex: 0 1 auto;
+  justify-content: flex-end;
 }
 /* 选择平台: 平台, 用户名, 密码 as one group. */
 .engine-scan-credentials {

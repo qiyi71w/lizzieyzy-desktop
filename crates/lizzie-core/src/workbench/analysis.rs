@@ -26,7 +26,7 @@ use crate::browse::Navigation;
 use crate::display::{self, BoardOverlayView};
 use crate::cloud::WeightScope;
 use crate::engine::cloud::CloudProvider;
-use crate::engine::dialect::{CategoryChoice, EngineCategory};
+use crate::engine::dialect::{CategoryChoice, CategoryOrder, EngineCategory};
 use crate::engine::gtp::InfoLine;
 use crate::engine::profile::{new_profile_id, AnalysisSettings, EngineProfile, EngineSettings, EngineStartup};
 use crate::engine::rules::{KataRules, Recognition, RuleSet};
@@ -1796,27 +1796,32 @@ impl Workbench {
         changed
     }
 
-    /// The engine of entry `profile` reported its 引擎类别 on its first start: the entry keeps it
-    /// unless it has one already (the user's choice is never replaced), and a Gomoku or Caro entry
-    /// still at the default 19×19 becomes 15×15. The entry moves to its category's group.
+    /// The engine of entry `profile` reported its 引擎类别 when it started: under 自动识别 the entry
+    /// takes it (the user's choice is never replaced), with the board size that goes with it
+    /// ([`EngineProfile::set_category`]), and moves to its category's group.
     ///
     /// The settings file is written once the engine is ready (or failed, or the application
     /// exits), not here: the report arrives while the engine is still starting, and a write here
     /// (which waits for the disk) would hold back the engine's start-up sync behind it.
     fn engine_category_reported(&mut self, profile: &str, choice: CategoryChoice) {
-        let Some(i) = self.config.engine.engines.iter().position(|p| p.id == profile && p.category.is_none()) else {
+        let engine = &mut self.config.engine;
+        let Some(entry) = engine.engines.iter_mut().find(|p| p.id == profile && p.takes_reported_category()) else {
             return;
         };
-        let entry = &mut self.config.engine.engines[i];
-        entry.category = Some(choice);
-        if !choice.category.is_go() && (entry.width, entry.height) == (19, 19) {
-            (entry.width, entry.height) = (15, 15);
+        if entry.category == Some(choice) {
+            return;
         }
-        EngineSettings::group(&mut self.config.engine.engines);
+        let known = entry.category.is_some();
+        entry.set_category(choice);
+        EngineSettings::group(&mut engine.engines, engine.category_order);
         self.config_unsaved.set(true);
         // Its engine is spoken to in its category from now on: whether it may analyse the open
         // record is decided before it is ready to.
         self.sync_engine();
+        // What the entry's earlier category decided for the analysis engine is judged again.
+        if known {
+            self.quick_category_changed();
+        }
     }
 
     /// Writes the settings when they hold a change not written yet (an engine's reported
@@ -2308,11 +2313,13 @@ impl Workbench {
         self.save_engine_settings_with_cloud(engines, startup, None)
     }
 
+    /// `cloud`: 远程算力's settings saved with the catalog and the entry (by id) it gives the
+    /// foreground seat to.
     pub(super) fn save_engine_settings_with_cloud(
         &mut self,
         mut engines: Vec<EngineProfile>,
         startup: EngineStartup,
-        cloud: Option<crate::cloud::CloudSettings>,
+        cloud: Option<(crate::cloud::CloudSettings, String)>,
     ) -> Result<bool, ApiError> {
         for i in 0..engines.len() {
             if engines[i].id.is_empty() {
@@ -2323,7 +2330,7 @@ impl Workbench {
         let paths = self.actual_paths();
         engines.iter_mut().for_each(|engine| paths.engine(engine));
         // Grouped by 引擎类别, one default per category.
-        EngineSettings::group(&mut engines);
+        EngineSettings::group(&mut engines, self.config.engine.category_order);
         let old = self.config.engine.engines.clone();
         if old == engines && self.config.engine.startup == startup && cloud.is_none() {
             return Ok(false);
@@ -2335,9 +2342,9 @@ impl Workbench {
         self.commit_config(|c| {
             c.engine.engines = list;
             c.engine.startup = startup;
-            if let Some(cloud) = cloud {
+            if let Some((cloud, seated)) = cloud {
                 c.cloud = cloud;
-                c.engine.last_engine = c.engine.engines.iter().find(|p| p.is_default).map(|p| p.id.clone());
+                c.engine.last_engine = Some(seated);
             } else if let Some(id) = current {
                 c.engine.last_engine = Some(id);
             }
@@ -2390,6 +2397,18 @@ impl Workbench {
         }
         // A record held for an entry that is another engine now is tried with the engines as saved.
         self.quick_start_untied();
+        Ok(true)
+    }
+
+    /// The engine list's groups take the order `order`; the entries keep theirs within each.
+    pub fn set_engine_category_order(&mut self, order: CategoryOrder) -> Result<bool, ApiError> {
+        if self.config.engine.category_order == order {
+            return Ok(false);
+        }
+        self.commit_config(|c| {
+            c.engine.category_order = order;
+            EngineSettings::group(&mut c.engine.engines, order);
+        })?;
         Ok(true)
     }
 
@@ -2959,6 +2978,8 @@ impl Workbench {
         let chosen = self.chosen_rule_set();
         EngineSettingsView {
             engines: s.engines.clone(),
+            category_order: s.category_order,
+            startup_default: s.startup_default_index().map(|i| i as u32),
             startup: s.startup,
             analysis: s.analysis.clone(),
             kata_rules: s.kata_rules.clone(),

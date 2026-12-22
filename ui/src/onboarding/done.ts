@@ -5,7 +5,7 @@ import { state } from "../app";
 import type { WorkbenchView } from "../contract/generated";
 import { product, t } from "../i18n";
 import { downloadState } from "./download";
-import { defaultEngine, engineSettingsPath } from "./engine";
+import { engineSettingsPath } from "./engine";
 import { graphPath } from "./graph";
 import { reopenPath } from "./guide";
 import { boardSummary } from "./looks";
@@ -19,8 +19,8 @@ function engineLine(view: WorkbenchView): string {
   const chain = downloadState();
   if (chain && chain.phase === "failed") return `${product("obDownloadFailed", chain.reason)}\n${product("obDownloadRetry", engineSettingsPath())}`;
   if (chain && chain.phase !== "done") return product("obDownloadRunning", chain.packageName, chain.modelName);
-  const engines = view.settings.engine.engines;
-  return engines[defaultEngine(engines) ?? -1]?.name ?? product("obNoEngine");
+  const { engines, startup_default } = view.settings.engine;
+  return engines[startup_default ?? -1]?.name ?? product("obNoEngine");
 }
 
 function graphLine(view: WorkbenchView): string {
