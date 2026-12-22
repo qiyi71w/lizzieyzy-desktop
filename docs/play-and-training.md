@@ -784,8 +784,10 @@ available again.
     saving any one counts as alive; only capturing all of them counts as dead.
   - The selection follows the trial. Groups that become connected count as one. A captured group
     loses its mark and has it again when you step back; an immediate snapback that takes the
-    capturing stone also restores it. After a move outside the problem, step back to verify.
-    After editing the problem, choose again.
+    capturing stone also restores it. Where a selected stone is not played yet, the others keep
+    their marks and the panel asks you to go to a move that has it. The other color can be
+    selected only after every selected group is dropped, each where it is on the board.
+    After a move outside the problem, step back to verify. After editing the problem, choose again.
   - While the engine cannot analyse the shown board (none runs, it failed to start, its rules are
     not confirmed, or it cannot keep to the points the search needs), the verification stands on
     the first page, under the engine's line. An analysis you stopped, one that is starting or one
@@ -795,13 +797,16 @@ available again.
     Verification supports simple ko (the default), positional and situational superko, without
     suicide. A fresh setup starts a new history. Record history and trial passes count. The
     verification and the engine's analysis run side by side, and stopping one leaves the other.
-  - The result stands on both pages with the side to play, and belongs to the shown position: a
-    move withdraws it. When nothing is proved it says **Undecided** (未确定), why, and what to do
+  - The result stands on both pages with the side to play and what it assumes: nothing changes
+    outside the dashed box, and the ko threats given to each side. It belongs to the shown
+    position: a move withdraws it. When nothing is proved it says **Undecided** (未确定), why, and what to do
     next. Stopping or reaching a limit never means that a group is dead. Hard problems often stay
     undecided.
   - With groups selected, **Black ko threats** (黑方劫材) and **White ko threats** (白方劫材) take
-    0–9 each. A change withdraws the result; verify again. Each threat buys one forced outside
-    answer, lifting the immediate ko ban. These exchanges have no board coordinates. Neither the
+    0–9 each. A change withdraws the result; verify again. A valid number still being typed counts
+    when you press another button of the verification or go to a page without it. A wrong one is
+    marked, and dropped when you go. Each threat buys one forced outside answer, lifting the
+    immediate ko ban. These exchanges have no board coordinates. Neither the
     wall's stones nor threats in the real game are counted.
   - Verified seki requires a closed two-group fight with one shared liberty and one private
     liberty each. Both sides must survive every attack after punishing a fill. Other forms
@@ -812,7 +817,7 @@ available again.
     the survival proof after capture. Only the first placement in a preview can be tried
     on the current board, and only for the player to move. A pass or a virtual exchange
     has no trial point. The coordinate on an exchange identifies the lifted ko ban.
-  - While a verification runs, the panel counts its nodes. **Search limit** (计算上限) is 1,000,000
+  - While a verification runs, the second page counts its nodes. **Search limit** (计算上限) is 1,000,000
     nodes unless you choose 10,000 or 100,000; the depth is 32. After the limit is reached the
     button goes on with a higher one, or continues at the highest. A stopped verification waits
     for you to continue. Each run gets its own limit.

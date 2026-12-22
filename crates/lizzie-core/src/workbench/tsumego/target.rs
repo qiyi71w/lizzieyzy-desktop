@@ -180,31 +180,35 @@ impl Workbench {
             version,
             picking: target.picking,
             status: if target.changed { Status::Changed } else { Status::Ready },
-            color: target.color,
-            anchors: target.anchors.iter().map(|a| a.point).collect(),
+            color: None,
+            anchors: target.anchors.iter().filter(|a| self.reachable(a)).map(|a| a.point).collect(),
             stones: Vec::new(),
             liberties: Vec::new(),
             to_play: self.doc.record.node(self.cursor).to_play,
             black_threats: s.proof_threats[0],
             white_threats: s.proof_threats[1],
         };
+        let selected = view.anchors.len();
+        view.color = target.color.filter(|_| selected > 0);
         if let Some(Replay { position, live, born, .. }) = self.replay_target(s, &view) {
-            if born != target.anchors.len() {
+            mark(&mut view, &position, &live);
+            if born != selected {
                 // At least one selected move is absent on this branch. Keep the selection
                 // in the session so returning to its continuation restores it.
                 view.status = Status::Unplayed;
-                view.anchors.clear();
-                view.color = None;
-            } else if live.is_empty() && target.color.is_some() {
+            } else if live.is_empty() && selected > 0 {
                 view.status = Status::Captured;
-                view.anchors.clear();
-            } else if !live.is_empty() {
-                mark(&mut view, &position, &live);
             }
         } else {
             view.status = Status::Outside;
         }
         Some(view)
+    }
+
+    /// Whether the chain can stand on some line of the trial: the trial stone it is known by may
+    /// have gone with its moves.
+    fn reachable(&self, anchor: &Anchor) -> bool {
+        anchor.birth.is_none_or(|(doc, stamp)| doc == self.doc.id && self.doc.record.nodes().any(|(_, n)| n.stamp == stamp))
     }
 
     pub(super) fn replay_target(
@@ -298,7 +302,7 @@ impl Workbench {
                     });
                     lost.clear();
                     live.retain(|&(i, p)| {
-                        let survives = next.at(p) == view.color;
+                        let survives = next.at(p) == s.target.color;
                         if !survives {
                             lost.push((i, p));
                         }
@@ -321,7 +325,7 @@ impl Workbench {
         // selected group while it could still return on the very next move.
         let pending = before.as_ref().zip(last_capture).is_some_and(|(prior, capture)| {
             !lost.is_empty() && prior.stones.iter().enumerate().any(|(i, &stone)| {
-                if stone != view.color || pos.stones[i].is_some() { return false; }
+                if stone != s.target.color || pos.stones[i].is_some() { return false; }
                 let width = usize::from(pos.size.width);
                 let reply = Point { x: (i % width) as u16, y: (i / width) as u16 };
                 GameRules::Go.try_play(&pos, Some(&prior.stones), turn, reply, self.play_rules()).is_some_and(|next| {
@@ -427,13 +431,13 @@ impl Workbench {
         Ok(CommandResult::Done)
     }
 
-    /// Selects the chain at `point`, or drops it when it is selected. Where none of the earlier
-    /// selection is on the board, it makes way for the new one.
+    /// Selects the chain at `point`, or drops it when it is selected. Chains which this position
+    /// does not show stay selected, and with them the colour.
     pub(super) fn select_target(&mut self, version: &str, point: Point) -> Result<CommandResult, ApiError> {
         let Some(view) = self.current_target(version).filter(|v| v.picking) else {
             return Ok(CommandResult::Unchanged);
         };
-        let Some(Replay { position, mut live, .. }) = self.tsumego_session.as_ref().and_then(|s| self.replay_target(s, &view)) else {
+        let Some(Replay { position, live, .. }) = self.tsumego_session.as_ref().and_then(|s| self.replay_target(s, &view)) else {
             return Ok(CommandResult::Unchanged);
         };
         if !position.size.contains(point) {
@@ -445,32 +449,20 @@ impl Workbench {
                 None => CommandResult::Unchanged,
             });
         };
-        let marked = !view.anchors.is_empty();
-        if marked && view.color != Some(color) {
+        if view.color.is_some_and(|c| c != color) {
             return Ok(CommandResult::TsumegoTargetRefused { reason: Refusal::OtherColor });
         }
         let stones = chain(&position, point);
-        let anchor = self.anchor(&stones);
-        let target = &mut self.tsumego_session.as_mut().unwrap().target;
-        if !marked {
-            target.anchors.clear();
-            live.clear();
-        }
-        let (dropped, kept): (Vec<_>, Vec<_>) = live.into_iter().partition(|(_, p)| stones.contains(p));
-        if dropped.is_empty() {
-            target.anchors.push(anchor);
-        } else if kept.is_empty() {
-            target.anchors.clear();
-        } else {
-            let mut at = 0..;
-            target.anchors.retain(|_| {
-                let i = at.next();
-                !dropped.iter().any(|&(d, _)| Some(d) == i)
-            });
-        }
+        let dropped: Vec<usize> = live.into_iter().filter(|(_, p)| stones.contains(p)).map(|(i, _)| i).collect();
+        let added = dropped.is_empty().then(|| self.anchor(&stones));
+        let mut target = std::mem::take(&mut self.tsumego_session.as_mut().unwrap().target);
+        let mut at = 0..;
+        target.anchors.retain(|a| !at.next().is_some_and(|i| dropped.contains(&i)) && self.reachable(a));
+        target.anchors.extend(added);
         target.color = (!target.anchors.is_empty()).then_some(color);
         target.changed = false;
         target.generation += 1;
+        self.tsumego_session.as_mut().unwrap().target = target;
         self.reconcile_proof();
         Ok(CommandResult::Done)
     }

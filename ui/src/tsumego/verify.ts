@@ -1,12 +1,12 @@
 // 验证死活: the groups chosen on the board, the search on this computer with its limits, and the
 // proof browsed and tried. It runs beside the engine and needs none. One set of controls stands on
 // whichever page shows it.
-import { state } from "../app";
-import type { Point, ProofBranch, ProofStep, TsumegoCommand, TsumegoTargetRefusal, TsumegoTargetView } from "../contract/generated";
+import { registerViewHandler, state } from "../app";
+import type { Point, ProofBranch, ProofStep, TsumegoCommand, TsumegoSessionView, TsumegoTargetRefusal, TsumegoTargetView } from "../contract/generated";
 import { stepper } from "../design/stepper";
 import { product } from "../i18n";
-import { proofResult } from "./model";
-import { box, capsule, caption, greyed, type Part, pointNames, section, segment, send, setOn, setText, shell, text } from "./parts";
+import { openBranch, proofAction, proofResult } from "./model";
+import { box, capsule, caption, greyed, type Part, pointNames, section, segment, send, setOn, setText, shell, text, ui } from "./parts";
 
 const PROOF_LIMITS = [10_000, 100_000, 1_000_000] as const;
 type ProofLimit = typeof PROOF_LIMITS[number];
@@ -14,13 +14,45 @@ type ProofLimit = typeof PROOF_LIMITS[number];
 /** Why the last click of 选棋块 changed nothing, while the selection it was made on stands. */
 let refused: { reason: TsumegoTargetRefusal; version: string } | null = null;
 
-/** 选棋块: a click on the board at `point`. */
-export async function clickTarget(point: Point): Promise<void> {
-  const version = state.view?.tsumego?.target?.version;
+/** The version the last click led to, and those the board showed on the way there. */
+let clicked: { now: string; before: string[] } | null = null;
+let clicks: Promise<void> = Promise.resolve();
+
+/** 选棋块: a click at `point` on a board that showed version `seen`. Quick clicks come before the
+ *  view of the one before: each waits for it and counts on the selection it left. */
+export function clickTarget(point: Point, seen = state.view?.tsumego?.target?.version): void {
+  if (seen) clicks = clicks.then(() => click(point, seen));
+}
+
+async function click(point: Point, seen: string): Promise<void> {
+  const from = state.view;
+  const version = from?.tsumego?.target?.version;
   if (!version) return;
+  const before = clicked?.now === version ? clicked.before : [];
+  if (seen !== version && !before.includes(seen)) return;
   const r = await send({ op: "SelectTarget", point, version });
   refused = r?.type === "TsumegoTargetRefused" ? { reason: r.reason, version } : null;
+  if (r?.type === "Done") {
+    await targetLeaves(version);
+    const now = state.view?.tsumego?.target?.version;
+    const here = state.view?.document.id === from.document.id && state.view.position.node === from.position.node;
+    clicked = now && here ? { now, before: [...before, version] } : null;
+  }
   shell.repaint();
+}
+
+/** Resolves once the shown target is no longer `version`. */
+function targetLeaves(version: string): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  if (state.view?.tsumego?.target?.version !== version) resolve();
+  else {
+    const stop = registerViewHandler((view) => {
+      if (view.tsumego?.target?.version === version) return;
+      stop();
+      resolve();
+    });
+  }
+  return promise;
 }
 
 /** 选好了, a right click or Escape: ends 选棋块 with what is selected. Whether it was on. */
@@ -34,9 +66,13 @@ export function endPicking(): boolean {
 export interface VerifyPart extends Part {
   /** Where the second page puts the conclusion. */
   result: HTMLElement;
-  /** Takes a ko-threat allowance still being typed. Whether there was one: it changes what the
-   *  shown proof was made for, so the press that brought it here does no more. */
+  /** Takes a ko-threat allowance still being typed, or shows what is wrong with it. Whether there
+   *  was one: it changes what the shown proof was made for, so the press that brought it here does
+   *  no more. */
   settle(): boolean;
+  /** The page shown for `s` has no verification: a valid allowance still being typed is taken,
+   *  another is dropped with its field. */
+  leave(s: TsumegoSessionView): void;
 }
 
 let made: VerifyPart | undefined;
@@ -131,16 +167,22 @@ function make(): VerifyPart {
       input.classList.toggle("invalid", invalid);
       input.setAttribute("aria-invalid", String(invalid));
     };
+    /** The typed allowance; null when it is none. */
+    const typed = () => {
+      const raw = input.value.trim();
+      return /^[0-9]$/.test(raw) ? Number(raw) : null;
+    };
     return {
       el: capsule(`${input.dataset.key}.field`, "", group),
+      key: input.dataset.key,
       invalid: () => input.classList.contains("invalid"),
       differs: (value: number) => input.value.trim() !== String(value),
-      /** The typed allowance; null, marked, when it is none. */
+      typed,
+      /** As `typed`, and marks the field when it is none. */
       read(): number | null {
-        const raw = input.value.trim();
-        const valid = /^[0-9]$/.test(raw);
-        mark(!valid);
-        return valid ? Number(raw) : null;
+        const value = typed();
+        mark(value === null);
+        return value;
       },
       show(value: number, reset: boolean) {
         input.readOnly = threatsPending;
@@ -154,28 +196,46 @@ function make(): VerifyPart {
   const blackThreats = threatField("black", product("tsumegoProofThreatBlack"));
   const whiteThreats = threatField("white", product("tsumegoProofThreatWhite"));
 
-  async function applyThreats(): Promise<void> {
+  async function applyThreats(told = false): Promise<void> {
     const target = shown;
     if (!target?.color || threatsPending) return;
     const black = blackThreats.read();
     const white = whiteThreats.read();
-    if (black !== null && white !== null && (black !== target.black_threats || white !== target.white_threats)) {
-      threatsPending = true;
-      shell.repaint();
-      try {
-        await send({ op: "SetProofThreats", version: target.version, black, white });
-      } finally {
-        threatsPending = false;
-      }
-    }
+    if (black !== null && white !== null) await takeThreats(target, black, white, told);
     shell.repaint();
+  }
+  /** With `told` the panel says that the result went, for a press that was made for another end. */
+  async function takeThreats(target: TsumegoTargetView, black: number, white: number, told: boolean): Promise<void> {
+    if (black === target.black_threats && white === target.white_threats) return;
+    threatsPending = true;
+    shell.repaint();
+    try {
+      const r = await send({ op: "SetProofThreats", version: target.version, black, white });
+      if (told && r?.type === "Done") ui.note = { key: "tsumegoProofThreatsTaken", args: [black, white] };
+    } finally {
+      threatsPending = false;
+    }
   }
   // Buttons keep the field's focus, so a press may come before its change.
   function settle(): boolean {
     if (threatsPending) return true;
     if (!shown?.color || (!blackThreats.differs(shown.black_threats) && !whiteThreats.differs(shown.white_threats))) return false;
-    void applyThreats();
+    void applyThreats(!!shown.proof);
+    const wrong = [blackThreats, whiteThreats].find((field) => field.invalid());
+    if (wrong) shell.focus(wrong.key!);
     return true;
+  }
+  function leave({ target }: TsumegoSessionView): void {
+    const black = blackThreats.typed();
+    const white = whiteThreats.typed();
+    const same = !!target?.color && target.version === shown?.version;
+    const changed = same && (black !== target.black_threats || white !== target.white_threats);
+    shown = target;
+    if (!target) return;
+    blackThreats.show(target.black_threats, true);
+    whiteThreats.show(target.white_threats, true);
+    // A repaint comes back here: only a change may ask for one.
+    if (changed && !threatsPending && black !== null && white !== null) void takeThreats(target, black, white, !!target.proof).then(shell.repaint);
   }
 
   // ---- 回看证明
@@ -214,15 +274,15 @@ function make(): VerifyPart {
   let proofPending = false;
   const action = segment("tsumego.proof.action", "", async () => {
     const target = current(action);
-    if (!target || proofPending) return;
+    const act = target && proofAction(target);
+    if (!act || proofPending) return;
     const { version, proof } = target;
     const task = proof?.task ?? "";
     let command: TsumegoCommand;
-    if (proof?.status === "Running") command = { op: "StopProof", version, task };
+    if (act.op === "StopProof") command = { op: act.op, version, task };
     else if (settle()) return;
-    else if (!proof?.branch) command = { op: "StartProof", version, task, limit: nextLimit };
-    else if (proof.branch.trial) command = { op: "TryBranch", version, task, path: proof.branch.path };
-    else return;
+    else if (act.op === "TryBranch") command = { op: act.op, version, task, path: act.path };
+    else command = { op: "StartProof", version, task, limit: nextLimit };
     proofPending = true;
     shell.repaint();
     try {
@@ -247,6 +307,7 @@ function make(): VerifyPart {
     el: section(product("tsumegoVerify"), el),
     result,
     settle,
+    leave,
     show(s): void {
       const before = shown;
       const target = shown = s.target;
@@ -255,14 +316,16 @@ function make(): VerifyPart {
       const { picking, color, status: standing, proof, black_threats: black, white_threats: white } = target;
       const count = target.anchors.length;
       const selected = standing === "Ready" && count > 0;
+      const marked = count > 0 && standing !== "Outside";
 
-      setText(summary, selected ? product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), count, target.stones.length)
+      setText(summary, marked ? product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), count, target.stones.length)
         : standing === "Ready" && !picking ? product("tsumegoTargetNone") : "");
       setText(rule, selected && count > 1 ? product("tsumegoTargetMultiple") : "");
       setText(status, standing === "Ready" ? "" : product(`tsumegoTarget${standing}`));
       setText(hint, picking ? product("tsumegoTargetPick") : "");
-      setText(refusal, picking && refused?.version === target.version ? product(refused.reason === "Wall" ? "tsumegoTargetWall" : "tsumegoTargetOtherColor") : "");
-      setText(choose, product(selected ? "tsumegoTargetChange" : "tsumegoTargetSelect"));
+      setText(refusal, picking && refused?.version === target.version ? product(refused.reason === "Wall" ? "tsumegoTargetWall"
+        : standing === "Ready" ? "tsumegoTargetOtherColor" : "tsumegoTargetOtherColorAway") : "");
+      setText(choose, product(color ? "tsumegoTargetChange" : "tsumegoTargetSelect"));
       greyed(choose, standing === "Outside");
       greyed(done, !picking);
       chooseCap.hidden = picking;
@@ -273,23 +336,24 @@ function make(): VerifyPart {
       }
 
       const searching = proof?.status === "Running";
-      const proved = proofResult(target)?.proved ?? false;
-      const branch = picking ? null : proof?.branch;
+      const outcome = proofResult(target);
+      const proved = outcome?.proved ?? false;
+      const branch = openBranch(target);
+      const act = proofAction(target);
       running.hidden = !searching;
       setText(proofStatus, searching ? product("tsumegoProofRunning") : "");
-      setText(progress, searching ? product("tsumegoProofProgress", proof.used, proof.limit) : "");
+      // The node count is the second page's alone.
+      setText(progress, searching && ui.second ? product("tsumegoProofProgress", proof.used, proof.limit) : "");
       reviewCap.hidden = !proved || picking;
       setText(review, product(branch ? "tsumegoProofClose" : "tsumegoProofReview"));
       back.hidden = !branch?.path.length;
       preview.hidden = !branch;
-      let trial = "";
-      if (branch) {
-        const { key, name } = pointNames(s.board_size);
-        showBranch(branch, name, `${key}:${proof!.task}`);
-        if (branch.trial) trial = name(branch.trial);
-      }
+      const { key, name } = pointNames(s.board_size);
+      if (branch) showBranch(branch, name, `${key}:${proof!.task}`);
 
       settings.hidden = !selected;
+      // The conclusion on the same page says it.
+      conditions.hidden = !!outcome;
       const last = proof?.limit ?? chosen;
       const exhausted = proof?.status === "Nodes" || proof?.status === "Depth";
       nextLimit = override ?? (exhausted ? PROOF_LIMITS.find((limit) => limit > last) ?? last : last);
@@ -303,9 +367,9 @@ function make(): VerifyPart {
       range.hidden = !blackThreats.invalid() && !whiteThreats.invalid();
       threatHint.hidden = !black && !white;
 
-      actionCap.hidden = !selected || (proved && !trial);
-      setText(action, trial ? product("tsumegoProofTrial", trial)
-        : searching ? product("tsumegoProofStop")
+      actionCap.hidden = !act;
+      setText(action, act?.op === "TryBranch" ? product("tsumegoProofTrial", name(act.point))
+        : act?.op === "StopProof" ? product("tsumegoProofStop")
         : exhausted && nextLimit > last ? product("tsumegoProofDeepen", nextLimit)
         : proof?.status === "Nodes" || proof?.status === "Stopped" ? product("tsumegoProofContinue")
         : product(proof ? "tsumegoProofRestart" : "tsumegoProofStart"));

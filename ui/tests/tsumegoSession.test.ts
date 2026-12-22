@@ -8,7 +8,7 @@ import type { Command, CommandResult, TsumegoAnalysis, TsumegoMode, TsumegoPrevi
 import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
-import { analysisReason, autoAttacker, balanceRefusal, candidateRows, enterRefusal, frameGhost, frozenFrameMoves, noteOutlived, proofFirst, proofResult, readStudyDepth, readStudyKomi, studyKomiBadge, studyNotes, verifiesFirst, wallNotes } from "../src/tsumego/model.ts";
+import { analysisReason, autoAttacker, balanceRefusal, candidateRows, enterRefusal, frameGhost, frozenFrameMoves, noteOutlived, proofAction, proofFirst, proofResult, readStudyDepth, readStudyKomi, studyKomiBadge, studyNotes, verifiesFirst, wallNotes } from "../src/tsumego/model.ts";
 import type { NodeAnalysisView } from "../src/contract/generated.ts";
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
@@ -332,12 +332,35 @@ test("only a proof says alive or dead; every other end says undecided and what t
   assert.equal(ended("Running"), null);
   assert.equal(proofResult({ ...PROVED, picking: true }), null);
   assert.equal(proofResult({ ...PROVED, status: "Captured" }), null);
-  const undecided = { ZhCn: "未确定：", ZhTw: "未確定：", EnUs: "Undecided: ", JaJp: "未確定：", KoKr: "미확정: ", ThTh: "ยังไม่ทราบผล: " };
+  const undecided = { ZhCn: "先，未确定：", ZhTw: "先，未確定：", EnUs: " to play, undecided: ", JaJp: "番、未確定：", KoKr: " 차례, 미확정: ", ThTh: "เดิน ยังไม่ทราบผล: " };
   for (const status of ["Nodes", "Depth", "Boundary", "History", "Rules", "Unsettled", "Stopped", "Failed"] as const) {
     const end = ended(status, 2)!;
     assert.equal(end.proved, false, status);
-    for (const language of LANGUAGES) assert.ok(productIn(language, end.key).startsWith(undecided[language]), `${status} in ${language}: ${productIn(language, end.key)}`);
+    for (const language of LANGUAGES) for (const turn of ["tsumegoTargetBlackTurn", "tsumegoTargetWhiteTurn"]) {
+      const side = productIn(language, turn);
+      const said = productIn(language, end.key, side, "");
+      assert.ok(said.startsWith(side) && said.includes(undecided[language]), `${status} in ${language}: ${said}`);
+    }
   }
+});
+
+test("the verification's button does what it says of a browsed proof, and choosing groups puts the branch aside", () => {
+  const at = (trial: typeof FIRST | null, picking = false) =>
+    proofAction({ ...PROVED, picking, proof: { ...PROVED.proof!, branch: { path: [0], trail: [], kind: "Replies", choices: [], trial } } });
+  assert.equal(proofAction(PROVED), null);
+  assert.deepEqual(at(FIRST), { op: "TryBranch", path: [0], point: FIRST });
+  assert.equal(at(null), null);
+  assert.deepEqual(at(FIRST, true), { op: "StartProof" });
+  assert.deepEqual(at(null, true), { op: "StartProof" });
+  assert.deepEqual(proofAction({ ...PROVED, picking: true, proof: { ...PROVED.proof!, status: "Running" } }), { op: "StopProof" });
+  assert.equal(proofAction({ ...PROVED, status: "Unplayed", proof: null }), null);
+});
+
+test("the request to verify again stays until that begins with the ko threats it names", () => {
+  const note = { key: "tsumegoProofThreatsTaken", args: [2, 0] };
+  assert.equal(noteOutlived(note, session({ target: PROVED })), false);
+  assert.equal(noteOutlived(note, session({ target: { ...PROVED, black_threats: 2, proof: null } })), false);
+  assert.equal(noteOutlived(note, session({ target: { ...PROVED, black_threats: 2 } })), true);
 });
 
 test("the verification stands on the first page only while no engine can analyse the shown board", () => {
@@ -365,14 +388,14 @@ const PRODUCT_KEYS = [
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip",
   "tsumegoTargetNone", "tsumegoTargetSummary", "tsumegoTargetBlack", "tsumegoTargetWhite",
   "tsumegoTargetBlackTurn", "tsumegoTargetWhiteTurn", "tsumegoTargetMultiple", "tsumegoTargetSelect", "tsumegoTargetChange",
-  "tsumegoTargetDone", "tsumegoTargetPick", "tsumegoTargetOtherColor", "tsumegoTargetWall",
+  "tsumegoTargetDone", "tsumegoTargetPick", "tsumegoTargetOtherColor", "tsumegoTargetOtherColorAway", "tsumegoTargetWall",
   "tsumegoTargetChanged", "tsumegoTargetUnplayed", "tsumegoTargetOutside", "tsumegoTargetCaptured",
   "tsumegoProofStart", "tsumegoProofStop", "tsumegoProofTry", "tsumegoProofRestart",
   "tsumegoProofDeepen", "tsumegoProofContinue", "tsumegoProofNextLimit",
   "tsumegoProofConditions", "tsumegoProofProgress", "tsumegoProofRunning",
   "tsumegoProofAlive", "tsumegoProofAliveMany", "tsumegoProofDead", "tsumegoProofDeadMany",
   "tsumegoProofSeki", "tsumegoProofSnapback", "tsumegoProofThreatFirst",
-  "tsumegoProofThreatBlack", "tsumegoProofThreatWhite", "tsumegoProofThreatHint", "tsumegoProofThreatRange", "tsumegoProofThreatCounts",
+  "tsumegoProofThreatBlack", "tsumegoProofThreatWhite", "tsumegoProofThreatHint", "tsumegoProofThreatRange", "tsumegoProofPremise", "tsumegoProofThreatsTaken",
   "tsumegoProofNodes", "tsumegoProofDepth", "tsumegoProofBoundary", "tsumegoProofHistory", "tsumegoProofRules",
   "tsumegoProofUnsettled", "tsumegoProofStopped", "tsumegoProofFailed",
   "tsumegoClearProblem", "tsumegoPosition", "tsumegoTopLeft", "tsumegoTopRight", "tsumegoBottomLeft", "tsumegoBottomRight",
@@ -428,7 +451,7 @@ test("proof readouts show actual node counts, each offered budget, and threat qu
     assert.equal(productIn(language, "tsumegoProofLimitValue", 100_000), "100,000", language);
     assert.equal(productIn(language, "tsumegoProofLimitValue", 1_000_000), "1,000,000", language);
     assert.match(productIn(language, "tsumegoProofDeepen", 100_000), /100,000/, language);
-    const threats = productIn(language, "tsumegoProofThreatCounts", 2, 7);
+    const threats = productIn(language, "tsumegoProofPremise", 2, 7);
     assert.match(threats, /\b2\b/, language);
     assert.match(threats, /\b7\b/, language);
     assert.match(productIn(language, "tsumegoProofTry", "D17"), /\bD17\b/, language);

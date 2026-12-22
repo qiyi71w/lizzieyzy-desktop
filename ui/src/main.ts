@@ -1886,13 +1886,14 @@ function independentInput(input: IndependentInput): void {
       pointerAt(null);
       break;
     case "press":
-      if (input.targetVersion !== (picking ? v.tsumego?.target?.version : undefined)) return;
+      // The window may still show the selection before the last click; clickTarget tells.
+      if (!!input.targetVersion !== !!picking) return;
       // leftClickInScoreMode: while scoring a left press marks the point and nothing else runs.
       if (v.score && !picking) {
         if (input.button === 0 && input.point) scorePoint(input.point);
         return;
       }
-      floatSelecting = pressBoard(input.point, input.button, input.detail, input.alt, input.sx - clientOrigin.x, input.sy - clientOrigin.y, input.onNames);
+      floatSelecting = pressBoard(input.point, input.button, input.detail, input.alt, input.sx - clientOrigin.x, input.sy - clientOrigin.y, input.onNames, input.targetVersion);
       break;
     case "select":
       // The window reports every selection press; only one that started a selection moves it.

@@ -20,7 +20,7 @@ function make(): Part {
     e.dataset.name = `tsumego.conclusion.${name}`;
     return e;
   };
-  const threats = detail("threats");
+  const premise = detail("premise");
   const threatFirst = detail("threatFirst");
   const snapback = detail("snapback");
   const play = segment("tsumego.conclusion.play", "", () => {
@@ -29,7 +29,7 @@ function make(): Part {
   play.classList.add("ts-primary");
   const playing = capsule("tsumego.conclusion.controls", "", play);
   let mark = icon("check");
-  const el = box("ts-conclusion", mark, result, threats, threatFirst, snapback, playing);
+  const el = box("ts-conclusion", mark, result, premise, threatFirst, snapback, playing);
   el.dataset.name = "tsumego.conclusion";
   return {
     el,
@@ -49,8 +49,7 @@ function make(): Part {
       }
       setText(result, product(outcome.key, product(target.to_play === "Black" ? "tsumegoTargetBlackTurn" : "tsumegoTargetWhiteTurn"),
         product(target.color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite")));
-      const { black_threats: black, white_threats: white } = target;
-      setText(threats, black || white ? product("tsumegoProofThreatCounts", black, white) : "");
+      setText(premise, product("tsumegoProofPremise", target.black_threats, target.white_threats));
       setText(threatFirst, proof.threat_first ? product("tsumegoProofThreatFirst") : "");
       setText(snapback, proof.snapback ? product("tsumegoProofSnapback") : "");
       // The core takes the proved move only while no reply of the proof is open (回看证明).

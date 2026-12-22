@@ -1,6 +1,6 @@
 // What the 死活分析 panel and the board show of the session projection (`WorkbenchView.tsumego`):
 // pure functions of the core's view, so the panel, the board painter and the tests read one meaning.
-import type { NodeAnalysisView, Point, Stone, TsumegoAnalysis, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView, TsumegoTargetView } from "../contract/generated.ts";
+import type { NodeAnalysisView, Point, ProofBranch, Stone, TsumegoAnalysis, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView, TsumegoTargetView } from "../contract/generated.ts";
 import { frameFailureMessage, type ProductMessage } from "./validation.ts";
 
 /** A proved first point from the current Frame projection, independent of the engine. */
@@ -25,6 +25,20 @@ export function proofResult(target: TsumegoTargetView): { proved: boolean; key: 
     default:
       return { proved: false, key: `tsumegoProof${proof.status}` };
   }
+}
+
+/** The branch of 回看证明 on show; 选棋块 puts it aside. */
+export function openBranch({ picking, proof }: TsumegoTargetView): ProofBranch | null {
+  return picking ? null : proof?.branch ?? null;
+}
+
+/** What the verification's button does, and so what it says; null while it has nothing to do. */
+export function proofAction(target: TsumegoTargetView): { op: "StartProof" | "StopProof" } | { op: "TryBranch"; path: number[]; point: Point } | null {
+  if (target.status !== "Ready" || !target.anchors.length) return null;
+  if (target.proof?.status === "Running") return { op: "StopProof" };
+  const branch = openBranch(target);
+  if (branch) return branch.trial && { op: "TryBranch", path: branch.path, point: branch.trial };
+  return proofResult(target)?.proved ? null : { op: "StartProof" };
 }
 
 /** The states in which no engine analyses the shown board and none is on its way to. */
@@ -156,10 +170,14 @@ export function candidateRows<T extends { point: Point }>(shown: CandidateRow<T>
 }
 
 /** Whether what the last action said no longer holds for `session`: 请先框选 once the study has an
- *  area, 试下已清除 once a move is played on the line it was `cleared` from. The answer to an action
- *  comes before the view that shows its effect. */
+ *  area, 试下已清除 once a move is played on the line it was `cleared` from, 请重新验证 once that began
+ *  with the ko threats it names. The answer to an action comes before the view that shows its effect. */
 export function noteOutlived(note: ProductMessage, session: TsumegoSessionView, cleared = false): boolean {
   if (note.key === "tsumegoStudyNeedsRegion") return (session.study?.regions.length ?? 0) > 0;
+  if (note.key === "tsumegoProofThreatsTaken") {
+    const target = session.target;
+    return !target || (!!target.proof && target.black_threats === note.args[0] && target.white_threats === note.args[1]);
+  }
   return cleared && (note.key === "tsumegoTrialCleared" || note.key === "tsumegoVariationsReset") && !!session.trail?.steps.length;
 }
 

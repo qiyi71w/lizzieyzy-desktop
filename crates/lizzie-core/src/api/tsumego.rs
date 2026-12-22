@@ -50,7 +50,8 @@ pub enum TsumegoTargetStatus {
     Ready,
     /// 原题面 or its first player changed; the selection went.
     Changed,
-    /// A selected stone is not played yet on this line; the selection waits there.
+    /// A selected stone is not played yet on this line; the selection waits there. The chains
+    /// that are on the board keep their marks.
     Unplayed,
     /// The position does not come from 原题面 by moves inside the range.
     Outside,
@@ -120,7 +121,8 @@ pub struct TsumegoTargetView {
     pub to: Point,
     pub to_play: Stone,
     pub color: Option<Stone>,
-    /// One stone of each selected chain.
+    /// One stone of each selected chain on the shown position; `color` holds while any chain is
+    /// selected, shown here or not.
     pub anchors: Vec<Point>,
     pub stones: Vec<Point>,
     pub liberties: Vec<Point>,

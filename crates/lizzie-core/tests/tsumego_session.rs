@@ -4242,14 +4242,19 @@ fn picking_owns_play_and_different_trial_branches_do_not_inherit_targets() {
     pick(&mut h, trial);
     assert!(h.wb.navigate(Navigation::Back(1)));
     assert_eq!(target(&mut h).status, TsumegoTargetStatus::Unplayed);
-    assert!(target(&mut h).anchors.is_empty());
+    assert_eq!(target(&mut h).anchors, [anchor]);
     assert!(h.wb.navigate(Navigation::Forward(1)));
     assert_eq!(target(&mut h).anchors, [anchor, trial]);
+    let there = h.wb.view(false).position.node;
     assert!(h.wb.navigate(Navigation::Back(1)));
     play(&mut h, 3, 1);
     assert_eq!(target(&mut h).status, TsumegoTargetStatus::Unplayed);
     assert!(h.wb.navigate(Navigation::Back(1)));
-    pick_only(&mut h, anchor);
+    assert!(h.wb.goto_node(there).unwrap());
+    picking(&mut h, true);
+    click(&mut h, trial.x, trial.y);
+    picking(&mut h, false);
+    assert!(h.wb.navigate(Navigation::Back(1)));
     for change in [StoneChange::Delete, StoneChange::Switch, StoneChange::MoveTo { point: Point { x: 1, y: 1 } }] {
         h.dispatch(Command::Edit { op: EditCommand::EditStone { point: anchor, change } });
         assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
@@ -4340,6 +4345,53 @@ fn two_selected_chains_live_with_one_and_die_only_together() {
     assert_eq!(h.wb.tsumego(TsumegoCommand::TryProof { version: v, task: proof.task }).unwrap(), CommandResult::Done);
     assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 1));
     assert_eq!(finish_proof(&mut h).status, Dead);
+}
+
+#[test]
+fn a_selected_trial_chain_keeps_its_colour_where_it_is_not_played_yet() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]AB[aa][ab]AW[ea]PL[B])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, Point { x: 0, y: 0 });
+    play(&mut h, 2, 0);
+    pick(&mut h, Point { x: 2, y: 0 });
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    picking(&mut h, true);
+    let refused = CommandResult::TsumegoTargetRefused { reason: TsumegoTargetRefusal::OtherColor };
+    assert_eq!(click(&mut h, 4, 0), refused);
+    // The chain of 原题面 keeps its mark here, so a click visibly drops or selects it.
+    assert_eq!((target(&mut h).status, selected(&mut h)), (TsumegoTargetStatus::Unplayed, (Some(Stone::Black), 1, 2)));
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 2, 3));
+    // With the trial moves gone for good, the chain made of them is no longer selected.
+    click(&mut h, 0, 0);
+    picking(&mut h, false);
+    wall_up(&mut h);
+    assert_eq!((target(&mut h).status, selected(&mut h)), (TsumegoTargetStatus::Ready, (None, 0, 0)));
+    picking(&mut h, true);
+    assert_eq!(click(&mut h, 4, 0), CommandResult::Done);
+    assert_eq!(selected(&mut h), (Some(Stone::White), 1, 1));
+}
+
+#[test]
+fn dropping_the_last_chain_shown_keeps_the_captured_one() {
+    let mut h = Harness::new();
+    h.open_sgf(&corner_sgf(&["OOOOOOOOOOO", "OXXXXXOX.OO", "OX.X.XOOOOO", "OXXXXXOOOOO", "OOOOOOOOOOO"]));
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, Point { x: 7, y: 1 });
+    pick(&mut h, Point { x: 1, y: 1 });
+    play(&mut h, 8, 1);
+    picking(&mut h, true);
+    click(&mut h, 1, 1);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
+    let refused = CommandResult::TsumegoTargetRefused { reason: TsumegoTargetRefusal::OtherColor };
+    assert_eq!(click(&mut h, 0, 0), refused);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 1));
+    // Dropped where it stands, it leaves the other colour free.
+    click(&mut h, 7, 1);
+    assert_eq!(click(&mut h, 0, 0), CommandResult::Done);
+    assert_eq!(target(&mut h).color, Some(Stone::White));
 }
 
 #[test]

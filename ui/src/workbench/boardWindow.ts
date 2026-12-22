@@ -218,7 +218,7 @@ export function bootBoardWindow(): void {
     const box = drawnNames?.box;
     const onNames = !!box && e.offsetX >= box.x && e.offsetX < box.x + box.w && e.offsetY >= box.y && e.offsetY < box.y + box.h;
     const target = pickingTarget();
-    const followsPick = e.button === 0 && e.detail > 1 && targetLeftSequence;
+    const followsPick = !target && e.button === 0 && e.detail > 1 && targetLeftSequence;
     if (e.button === 0) targetLeftSequence = !!target || followsPick;
     if (e.button === 1) targetMiddlePress = !!target;
     if (!followsPick) send({ type: "press", point, button: e.button, detail: e.detail, alt: e.altKey, sx: e.screenX, sy: e.screenY, onNames, targetVersion: target?.version });

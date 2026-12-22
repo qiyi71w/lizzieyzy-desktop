@@ -4479,7 +4479,8 @@ export type TsumegoTargetView = { black_threats: number, white_threats: number, 
  */
 picking: boolean, from: Point, to: Point, to_play: Stone, color: Stone | null, 
 /**
- * One stone of each selected chain.
+ * One stone of each selected chain on the shown position; `color` holds while any chain is
+ * selected, shown here or not.
  */
 anchors: Array<Point>, stones: Array<Point>, liberties: Array<Point>, };
 

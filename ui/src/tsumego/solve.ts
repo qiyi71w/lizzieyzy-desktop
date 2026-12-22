@@ -37,7 +37,7 @@ export function solvePage(): Part {
       if (stands) {
         if (verification.el.parentElement !== verify) verify.append(verification.el);
         verification.show(s);
-      }
+      } else verification.leave(s);
       if (conclusion.el.parentElement !== moves.turn.parentElement) moves.turn.after(conclusion.el);
       trail.show(s);
       conclusion.show(s);

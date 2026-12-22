@@ -249,17 +249,19 @@ let targetMiddlePress = false;
 /** Input.mousePressed / IndependentMainBoard.mousePressed: a press at `point` (null off the grid);
  *  a popup opens at the main-window client point (`clientX`, `clientY`); `onNames` when it is on
  *  the players' names under the board. True when the press started a region selection
- *  (selectPressed), which the pressed surface drags to its release. */
-export function pressBoard(point: Point | null, button: number, detail: number, altKey: boolean, clientX: number, clientY: number, onNames: boolean): boolean {
+ *  (selectPressed), which the pressed surface drags to its release. A press from another window
+ *  names the target version it showed (`seen`). */
+export function pressBoard(point: Point | null, button: number, detail: number, altKey: boolean, clientX: number, clientY: number, onNames: boolean, seen?: string): boolean {
   if (!state.view || (button !== 0 && button !== 1 && button !== 2)) return false;
   const target = state.view.tsumego?.target;
-  const followsPick = button === 0 && detail > 1 && targetLeftSequence;
+  // While 选棋块 is on every press is a pick; after it only the rest of that click is swallowed.
+  const followsPick = !target?.picking && button === 0 && detail > 1 && targetLeftSequence;
   if (button === 0) targetLeftSequence = !!target?.picking || followsPick;
   if (button === 1) targetMiddlePress = !!target?.picking;
   if (target?.picking || followsPick) {
     if (moving) finishMove(null);
     if (button === 2) endPicking();
-    else if (button === 0 && !followsPick && point) void clickTarget(point);
+    else if (button === 0 && !followsPick && point) clickTarget(point, seen);
     return false;
   }
   // processCommentMousePressed: a press on the board closes the comment edit pane.
