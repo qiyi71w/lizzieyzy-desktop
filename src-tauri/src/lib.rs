@@ -21,6 +21,7 @@ mod kifu_web;
 mod logging;
 mod matches;
 mod network_env;
+mod normal_bounds;
 mod ogs_kifu;
 mod on_top;
 mod online;
@@ -29,6 +30,8 @@ mod online_kifu;
 mod owned;
 mod output;
 mod portable_start;
+#[cfg(windows)]
+mod quiet_show;
 mod readboard;
 mod resources;
 mod screen;
@@ -2356,49 +2359,108 @@ fn set_suggestions_columns(state: tauri::State<'_, State>, columns: Vec<u32>) {
     state.tables.lock().unwrap().frame_columns = columns;
 }
 
-/// The bounds a 超级鹰眼 window starts with (`MoveListFrame` constructor, 272-290): the saved
-/// bounds, the secondary window to the right of them; a saved position beyond the primary screen
-/// moves to (0, 0). Without saved bounds: (-9, 0), the secondary window at (737, 0), 856 x 565
-/// (996 wide when the UI language is not Chinese).
-fn hawkeye_bounds(app: &AppHandle, shared: &Shared, sub: bool, chinese: bool) -> (i32, i32, u32, u32) {
-    let saved = shared.workbench.lock().unwrap().persisted().hawkeye.clone();
-    let Some(p) = saved else {
-        return (if sub { 737 } else { -9 }, 0, if chinese { 856 } else { 996 }, 565);
+/// 超级鹰眼's smallest content, in logical pixels.
+const HAWKEYE_MIN: [u32; 2] = [320, 200];
+
+/// The bounds a 超级鹰眼 window starts with, in physical pixels, and the scale of their screen
+/// (`MoveListFrame` constructor, 272-290): the saved normal bounds, the primary window maximized
+/// over them if it was, the secondary window to the right of them. Without saved bounds: (0, 0),
+/// the secondary window at (737, 0), 856 x 565 (996 wide when the UI language is not Chinese), in
+/// logical pixels. The window draws its own title bar, so the bounds are moved onto a screen's work
+/// area and cut to it, where the bar can be reached (Java's x of -9 hid the system frame's border,
+/// which this window does not have).
+fn hawkeye_bounds(app: &AppHandle, shared: &Shared, sub: bool, chinese: bool) -> (WindowPlacement, f64) {
+    let (bounds, kept) = match shared.workbench.lock().unwrap().persisted().hawkeye.as_ref() {
+        Some(p) => (
+            WindowPlacement {
+                x: if sub { p.x + p.width as i32 } else { p.x },
+                y: p.y,
+                width: p.width,
+                height: p.height,
+                maximized: p.maximized && !sub,
+            },
+            p.scale,
+        ),
+        None => (
+            WindowPlacement {
+                x: if sub { 737 } else { 0 },
+                y: 0,
+                width: if chinese { 856 } else { 996 },
+                height: 565,
+                maximized: false,
+            },
+            None,
+        ),
     };
-    let (mut x, mut y) = (if sub { p.x + p.width as i32 } else { p.x }, p.y);
-    if let Ok(Some(screen)) = app.primary_monitor() {
-        let size = screen.size().to_logical::<i32>(screen.scale_factor());
-        if x >= size.width - 50 || y >= size.height {
-            (x, y) = (0, 0);
-        }
-    }
-    (x, y, p.width, p.height)
+    let at = |scale: f64| PhysicalPosition::from_logical::<_, f64>((bounds.x, bounds.y), scale);
+    // Bounds kept without their scale are on the first screen they fall on at its own scale.
+    let scale = kept
+        .or_else(|| {
+            let on = |m: &tauri::Monitor| {
+                let (p, origin, size) = (at(m.scale_factor()), m.position(), m.size());
+                (0..size.width as i32).contains(&(p.x - origin.x)) && (0..size.height as i32).contains(&(p.y - origin.y))
+            };
+            app.available_monitors().unwrap_or_default().iter().find(|m| on(m)).map(|m| m.scale_factor())
+        })
+        .or_else(|| app.primary_monitor().ok().flatten().map(|m| m.scale_factor()))
+        .unwrap_or(1.0);
+    let sized = |scale: f64| {
+        let px = |v: u32, least: u32| (f64::from(v.max(least)) * scale).round() as u32;
+        (px(bounds.width, HAWKEYE_MIN[0]), px(bounds.height, HAWKEYE_MIN[1]))
+    };
+    let position = at(scale);
+    let (width, height) = sized(scale);
+    let placed = WindowPlacement { x: position.x, y: position.y, width, height, ..bounds };
+    let monitors = app.available_monitors().unwrap_or_default();
+    let areas: Vec<[i32; 4]> = monitors
+        .iter()
+        .map(|m| {
+            let work = m.work_area();
+            [work.position.x, work.position.y, work.size.width as i32, work.size.height as i32]
+        })
+        .collect();
+    let Some(screen) = placed.fit_onto(&areas).1 else {
+        return (placed, scale);
+    };
+    // On a screen with another scale it keeps its logical size.
+    let scale = monitors[screen].scale_factor();
+    let (width, height) = sized(scale);
+    (WindowPlacement { width, height, ..placed }.fit(&areas[screen..=screen]), scale)
 }
 
-/// Writes the primary 超级鹰眼's placement with the sort column and widths it last reported
-/// (`Config.persist`, `badmoves-list-position`).
+/// `normal` (physical pixels) in the logical pixels 超级鹰眼's bounds are kept in.
+fn hawkeye_logical(normal: WindowPlacement, scale: f64) -> WindowPlacement {
+    let at = PhysicalPosition::new(normal.x, normal.y).to_logical::<i32>(scale);
+    let size = tauri::PhysicalSize::new(normal.width, normal.height).to_logical::<u32>(scale);
+    WindowPlacement { x: at.x, y: at.y, width: size.width, height: size.height, ..normal }
+}
+
+/// The primary 超级鹰眼 moved or was resized: its latest normal bounds.
+fn keep_hawkeye_bounds(window: &tauri::Window, normal: WindowPlacement) {
+    if let Ok(scale) = window.scale_factor() {
+        let normal = hawkeye_logical(normal, scale);
+        window.app_handle().state::<State>().workbench.lock().unwrap().track_hawkeye(normal, scale);
+    }
+}
+
+/// Writes the primary 超级鹰眼's normal bounds and whether it is maximized, with the sort column and
+/// widths it last reported (`Config.persist`, `badmoves-list-position`).
 fn record_hawkeye(shared: &Shared, wb: &mut Workbench, window: &tauri::WebviewWindow) {
     let (sort, columns) = shared.tables.lock().unwrap().hawkeye.clone();
-    let (Ok(scale), Ok(pos), Ok(size)) = (window.scale_factor(), window.outer_position(), window.inner_size()) else {
-        return;
-    };
-    let (pos, size) = (pos.to_logical::<i32>(scale), size.to_logical::<u32>(scale));
-    let placement = lizzie_core::settings::HawkeyePlacement {
-        x: pos.x,
-        y: pos.y,
-        width: size.width,
-        height: size.height,
-        sort,
-        columns,
-    };
-    if let Err(e) = wb.persist_hawkeye(placement) {
+    let native = window.as_ref().window();
+    if let (Some(normal), Ok(scale)) = (normal_bounds::settled(&native), native.scale_factor()) {
+        wb.track_hawkeye(hawkeye_logical(normal, scale), scale);
+    }
+    if let Err(e) = wb.record_hawkeye(window.is_maximized().unwrap_or(false), sort, columns) {
         shared.log.warn(&e.message);
     }
 }
 
 /// Opens a 超级鹰眼 window (`toggleBadMoves`), or retitles the open one; `sub` is 双引擎模式's
-/// secondary engine window. Returns the saved sort column and 详细列表 widths. Async: building a
-/// window inside a synchronous command deadlocks on Windows.
+/// secondary engine window. Returns the saved sort column and 详细列表 widths. The window is built
+/// hidden and its page shows it once it has drawn its first contents ([`show_hawkeye`]), not empty
+/// while the page loads (WebKitGTK still paints them a moment after the window appears).
+/// Async: building a window inside a synchronous command deadlocks on Windows.
 #[tauri::command]
 async fn open_hawkeye(
     app: AppHandle,
@@ -2419,18 +2481,73 @@ async fn open_hawkeye(
         });
         return Ok(layout);
     }
-    let (x, y, width, height) = hawkeye_bounds(&app, &state, sub, chinese);
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::App("hawkeye.html".into()))
+    let (bounds, scale) = hawkeye_bounds(&app, &state, sub, chinese);
+    let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("hawkeye.html".into()))
         .grounded(&app)
         .webview_data(&app)
         .title(title)
-        .inner_size(f64::from(width), f64::from(height))
-        .position(f64::from(x), f64::from(y))
+        .inner_size(f64::from(bounds.width) / scale, f64::from(bounds.height) / scale)
+        .min_inner_size(f64::from(HAWKEYE_MIN[0]), f64::from(HAWKEYE_MIN[1]))
+        .position(f64::from(bounds.x) / scale, f64::from(bounds.y) / scale)
+        .visible(false)
         .always_on_top(on_top)
-        .disable_drag_drop_handler()
+        .disable_drag_drop_handler();
+    // The page's window bar is the title bar, as on the main window and 在线棋谱.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        builder = builder.decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    }
+    let window = builder
         .build()
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the hawk eye failed: {e}")))?;
+    // The builder's logical position can name another screen where they are scaled differently. The
+    // move onto the right one keeps the logical size.
+    #[cfg(target_os = "windows")]
+    if let Err(e) = quiet_show::place(&window, bounds.x, bounds.y) {
+        state.log.warn(&format!("placing the hawk eye failed: {e}"));
+    }
+    if !sub {
+        // Its normal bounds until it is moved or resized, also when it opens maximized.
+        state.workbench.lock().unwrap().track_hawkeye(hawkeye_logical(bounds, scale), scale);
+    }
+    if bounds.maximized {
+        let _ = window.maximize();
+    }
     Ok(layout)
+}
+
+/// Shows the calling 超级鹰眼 window, whose page has drawn it. One that came back with the
+/// application (`restored`) leaves the main window in front and with the keyboard; while that is
+/// still hidden it comes to the front itself when it shows. Synchronous, so it runs on the thread
+/// that owns the windows.
+#[tauri::command]
+fn show_hawkeye(app: AppHandle, window: tauri::WebviewWindow, restored: bool) -> Result<(), ApiError> {
+    let shown = match app.get_webview_window("main").filter(|_| restored) {
+        None => window.show(),
+        #[cfg(windows)]
+        Some(main) => quiet_show::behind(&window, &main),
+        #[cfg(not(windows))]
+        Some(main) => window.show().and_then(|()| if main.is_visible()? { main.set_focus() } else { Ok(()) }),
+    };
+    shown.map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("showing the hawk eye failed: {e}")))
+}
+
+/// Windows: puts the calling 超级鹰眼 window on the screen, once its page has drawn at the size it
+/// took as it showed ([`quiet_show`]). Elsewhere it is there already.
+#[tauri::command]
+fn reveal_hawkeye(window: tauri::WebviewWindow) -> Result<(), ApiError> {
+    #[cfg(windows)]
+    return quiet_show::reveal(&window)
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("putting the hawk eye on the screen failed: {e}")));
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Ok(())
+    }
 }
 
 /// TeacherDialog: singleton, owner-centred, no placement persistence or always-on-top state.
@@ -2964,6 +3081,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
             let roots = roots.ok_or("the system names no folders for the program's settings and data")?;
+            #[cfg(target_os = "linux")]
+            app.manage(normal_bounds::SeenBounds::default());
             app.manage(roots.clone());
             // A portable program's first start asks about the installed program's data before the
             // program starts with its own.
@@ -3027,6 +3146,10 @@ pub fn run() {
                     }
                 }
                 let _ = app.emit_to("main", HAWKEYE_CLOSED_EVENT, ());
+            }
+            // 超级鹰眼 moved or resized: its latest normal bounds, kept if it closes maximized.
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == HAWKEYE_WINDOW => {
+                normal_bounds::tracked(window, keep_hawkeye_bounds);
             }
             // 抓取死活题's overlay closed by the window manager: its capture is cancelled.
             WindowEvent::CloseRequested { .. } if window.label().starts_with(tsumego_capture::WINDOW_PREFIX) => {
@@ -3239,6 +3362,8 @@ macro_rules! command_handler {
             yike_browser::yike_browser_back,
             yike_browser::yike_browser_navigate,
             open_hawkeye,
+            show_hawkeye,
+            reveal_hawkeye,
             open_commentary,
             commentary::commentary_api_key_draft,
             close_hawkeye,

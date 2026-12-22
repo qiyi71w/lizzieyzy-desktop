@@ -265,6 +265,9 @@ pub struct Workbench {
     /// GTP 控制台's latest normal (not maximized) bounds this session, written when it is hidden
     /// or at exit ([`Workbench::record_gtp_console`]).
     gtp_console_normal: Option<crate::settings::WindowPlacement>,
+    /// The primary 超级鹰眼 window's latest normal bounds this session, in logical pixels at the
+    /// scale beside them, written when it closes or at exit ([`Workbench::record_hawkeye`]).
+    hawkeye_normal: Option<(crate::settings::WindowPlacement, f64)>,
     active_language: Language,
     /// The OS locale's language, what `Language::System` is in this run.
     system_language: Language,
@@ -555,6 +558,7 @@ impl Workbench {
             layouts_unsaved: std::cell::Cell::new(upgraded),
             config_unsaved: std::cell::Cell::new(theme_renamed),
             gtp_console_normal: None,
+            hawkeye_normal: None,
             active_language,
             active_frame_font_size,
             appearance_theme,

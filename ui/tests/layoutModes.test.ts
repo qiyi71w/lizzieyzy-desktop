@@ -29,6 +29,7 @@ const BASE: LayoutRequest = {
   commentHeightShare: null,
   variationGraphShare: null,
   listLeastWidth: 0,
+  statusLine: 20,
 };
 /** The panels each format's initial definition turns on (Rust Format::initial); 经典 hides the status. */
 const SIDE: LayoutRequest = { ...BASE, showComment: false };

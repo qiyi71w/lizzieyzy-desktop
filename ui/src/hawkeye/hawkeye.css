@@ -1,14 +1,23 @@
-/* 超级鹰眼 window: the page tabs and lists, the filter bar, the chart panel, the 统计信息 page, the
-   context menu and the dialogs drawn inside the window. Its data colours come from stage.css:
-   stones, graph lines and guides, and the --ws-hawkeye-* change classes, loss classes and 吻合
-   areas. */
+/* 超级鹰眼 window: the window bar as the title bar (chrome/windowBar.css), and under it (#hk-content)
+   the page tabs and lists, the filter bar, the chart panel, the 统计信息 page, the context menu and
+   the dialogs drawn inside the window. Its data colours come from stage.css: stones, graph lines
+   and guides, and the --ws-hawkeye-* change classes, loss classes and 吻合 areas. */
 
 html,
 body {
   overflow: hidden;
 }
 body {
+  display: flex;
+  flex-direction: column;
   background: var(--ds-panel);
+}
+/* Cut to its own room: in a small window nothing reaches over the window bar. */
+#hk-content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* ---- tabs: small text segments, the selected one on the well at weight 600 (the pages, the
@@ -22,6 +31,10 @@ body {
   gap: 2px;
   padding: 3px 8px;
   border-bottom: 1px solid var(--ds-line);
+}
+/* The page tabs continue the window bar above them. */
+.hk-tabs {
+  background: var(--ds-chrome);
 }
 .hk-tab,
 .hks-tab,
@@ -373,10 +386,11 @@ body {
 }
 
 /* ---- dialogs (dialogs.ts): the shared dialog frame placed inside this window: the title with its
-   close box, grouped rows, the footer band at the foot */
+   close box, grouped rows, the footer band at the foot. They leave the window bar free, so the
+   window can be moved and closed while one is open. */
 .hkd-layer {
   position: fixed;
-  inset: 0;
+  inset: var(--ds-bar-h) 0 0;
   z-index: 1000;
   pointer-events: none;
 }
@@ -392,6 +406,7 @@ body {
   display: flex;
   flex-direction: column;
   max-width: none;
+  max-height: 94%;
 }
 .hkd:has(> .ds-footer) {
   padding-bottom: 0;
@@ -406,9 +421,11 @@ body {
 .hkd > .ds-footer button {
   min-width: 76px;
 }
+/* Where the window is too low for the dialog, its body scrolls between the title and the footer. */
 .hkd-body {
   flex: 1;
   min-height: 0;
+  overflow: auto;
   white-space: normal;
 }
 .hkd-label {

@@ -963,8 +963,9 @@ impl HawkeyeSettings {
     }
 }
 
-/// 超级鹰眼's bounds, sort column and 详细列表 column widths (Java
-/// `persistedUi.badmoves-list-position`: `[sortnum, x, y, width, height, widths...]`).
+/// 超级鹰眼's normal bounds in logical pixels with whether it is maximized over them, sort column
+/// and 详细列表 column widths (Java `persistedUi.badmoves-list-position`: `[sortnum, x, y, width,
+/// height, widths...]`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HawkeyePlacement {
@@ -972,6 +973,13 @@ pub struct HawkeyePlacement {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    /// The scale of the screen the bounds were measured on: with it they name one place also where
+    /// screens are scaled differently. Files written before this was kept have none.
+    #[serde(default)]
+    pub scale: Option<f64>,
+    /// Files written before this was kept have no such field.
+    #[serde(default)]
+    pub maximized: bool,
     /// The sort column (`sortnum`).
     pub sort: i32,
     /// The 详细列表's 9 or 12 column widths; empty for Java's preferred widths.

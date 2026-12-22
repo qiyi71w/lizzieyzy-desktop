@@ -1,5 +1,6 @@
 // Two windows of their own: 分析 > 超级鹰眼 opens the hawkeye window, whose 简易列表 lists the
-// analysed move once the engine's analysis arrives; Y pressed in that window closes it. 窗口 >
+// analysed move once the engine's analysis arrives; Y pressed in that window closes it. Closed
+// maximized it opens maximized again, and its bar's button restores the size it had before. 窗口 >
 // 面板 > GTP 控制台 opens the GTP console; a command typed into it and sent with Return is answered in the
 // console, and the engine's log has the command. Structure only: no analysis value is asserted.
 
@@ -21,23 +22,50 @@ scenario("hawkeye and GTP console windows show the engine's data", { engine: tru
   await clickBoard(s, { x: 3, y: 3 });
   await s.waitFor("the move played, the page on it", (o) => o.view.position.move_number === 1 && pageShowsCurrent(o));
 
-  await s.input.click("Menu.analyze");
-  await s.input.click("Menu.hawkEye");
-  const tab = await s.until("the hawkeye window open with its page tabs", async () => {
-    const open = (await s.windows()).some((w) => w.label === HAWKEYE && w.visible);
-    return open && (await s.ui()).hawkeye.primary?.report?.targets.find((t) => t.key === "hawkeye.page.1");
-  });
-  await clickInWindow(s, HAWKEYE, tab);
+  const hawkeyeWindow = async () => (await s.windows()).find((w) => w.label === HAWKEYE && w.visible);
+  /** The hawkeye window's control `key`, once the window shows maximized or not as `maximized`. */
+  const hawkeyeControl = (key: string, maximized: boolean) =>
+    s.until(`the hawkeye window ${maximized ? "maximized" : "at its normal size"} with ${key}`, async () => {
+      const window = await hawkeyeWindow();
+      const targets = (await s.ui()).hawkeye.primary?.report?.targets;
+      const target = targets?.find((t) => t.key === key);
+      // The close button is at the bar's right end: elsewhere, the report is of the size before,
+      // as the first one is, made while the window was hidden.
+      const close = targets?.find((t) => t.key === "window.close");
+      const settled = !!window?.size && !!close && Math.abs(window.size[0] - close.x) < 150;
+      return window?.maximized === maximized && settled && target;
+    });
+  const openHawkeye = async () => {
+    await s.input.click("Menu.analyze");
+    await s.input.click("Menu.hawkEye");
+  };
+  // A window button or a tab took the keyboard: Y in the hawkeye window closes it.
+  const closeHawkeye = async () => {
+    await s.input.key("y");
+    await s.until("the hawkeye window closed", async () => {
+      const o = await s.observe();
+      return o.view.hawkeye === null && o.ui.hawkeye.primary === null && !(await s.windows()).some((w) => w.label === HAWKEYE);
+    });
+  };
+
+  await openHawkeye();
+  await clickInWindow(s, HAWKEYE, await hawkeyeControl("hawkeye.page.1", false));
   await s.waitFor("the hawkeye's 简易列表 listing the analysed move", (o) => {
     const report = o.ui.hawkeye.primary?.report;
     return !!o.view.hawkeye?.primary.moves.some((m) => m.analyzed) && report?.topPage === 1 && report.rows.length > 0;
   }, 30_000);
-  // The tab took the keyboard: Y in the hawkeye window closes it.
-  await s.input.key("y");
-  await s.until("the hawkeye window closed", async () => {
-    const o = await s.observe();
-    return o.view.hawkeye === null && o.ui.hawkeye.primary === null && !(await s.windows()).some((w) => w.label === HAWKEYE);
+  const normal = (await hawkeyeWindow())!;
+  await clickInWindow(s, HAWKEYE, await hawkeyeControl("window.maximize", false));
+  await hawkeyeControl("window.maximize", true);
+  await closeHawkeye();
+
+  await openHawkeye();
+  await clickInWindow(s, HAWKEYE, await hawkeyeControl("window.maximize", true));
+  await s.until("the hawkeye window back at the bounds it had before", async () => {
+    const now = await hawkeyeWindow();
+    return now?.maximized === false && String([now.position, now.size]) === String([normal.position, normal.size]);
   });
+  await closeHawkeye();
 
   await s.input.click("Menu.window");
   await s.input.click("Menu.panel");

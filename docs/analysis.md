@@ -652,8 +652,12 @@ record's saved analysis is unchanged.
   a column and `Enter`/`Space` sort by it (the sorted column is announced); in the body `Up`/`Down`,
   `Home`/`End` move the selected row and `Enter`/`Space` go to its move, as a click does.
   **Double engine mode**
-  opens a second window on the secondary engine's analysis. The open state, page, chart, filters,
-  range, the primary window's bounds, sort and column widths are remembered; the window reopens
+  opens a second window on the secondary engine's analysis. Both windows draw the program's own
+  title bar, as the main window does, and show once their contents are drawn. The open state, page,
+  chart, filters, range, the primary window's bounds and whether it is maximized, sort and column
+  widths are remembered (a window closed maximized opens maximized, and restoring it gives the
+  size it had before; in a native Wayland session on Linux the compositor decides where the window
+  goes); the window reopens
   at start when it was open. Java's `badmoves-always-ontop`, `show-badmoves-frame`,
   `movelist-*`, `move-list-*`, `moveList-selected-branch`, `show-*-matchai`, `opening-end-move`,
   `middle-end-move`, `game-statistics-custom-*`, `*-diff-range*`, `loss-panel-select-winrate` and

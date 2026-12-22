@@ -3470,27 +3470,39 @@ export function paintPlayStat(g: CanvasRenderingContext2D, r: Rect, clock: strin
   fillTabular(g, clock, i((w - tabularWidth(g, clock)) / 2), Math.round(h / 2 + size * 0.36));
 }
 
-/** The status lines as paintStatus drew them, each cut with "..." where it did not fit; `rows`
- *  holds only the hint rows the height had room for. */
+/** The status lines as paintStatus drew them, each cut with "..." where it did not fit; `state` is
+ *  empty where only its dot had room, `speed` null while none is drawn, and `rows` holds only the
+ *  hint rows the height had room for. */
 export interface StatusReport {
   title: string;
   state: string | null;
+  speed: string | null;
   rows: string[][];
 }
 
+/** How far the status lines' leading closes up before their text gets smaller, and once the text
+ *  is as small as it gets. */
+const STATUS_TIGHT = 0.83;
+const STATUS_TIGHTEST = 0.75;
+
 /** Pondering status lines (LizzieFrame.drawPonderingState) as a card section, centred in the
- *  status area: the engine line at Title weight, the other lines at Label size in text3. With
- *  `live` known (the engine's own status, not a loading or recovery message), the second line is
- *  the analysis state (Java `StatusOverlay.state`), drawn right of the engine name after the live /
- *  idle dot, and the Space hint that follows it joins the next hint, on one line where both fit.
- *  `speed`, the analysing engine's search speed, follows the engine name at Label size in text3
- *  when it fits whole. Without room for full lines they share the height at the largest scale
- *  that fits, the hints pairing up again where the smaller text lets them, the text never under
- *  9 px; each line is cut with "..." to the width, and a hint row the height cannot hold whole is
- *  left out. The face is the theme's font-name when it names one (LizzieFrame.createStatusFont,
+ *  status area: the engine's name at Title weight on a line of its own, the other lines at Label
+ *  size in text3. With `live` known (the engine's own status, not a loading or recovery message),
+ *  the second line is the analysis state (Java `StatusOverlay.state`) at the right after the live /
+ *  idle dot, with `speed`, the analysing engine's search speed, at its left in text3; the line
+ *  stays while there is no speed, so the others keep their places. Where the two do not fit side by
+ *  side they get smaller, not under 9 px, then the state leaves only its dot, then the speed
+ *  loses its unit. The Space hint that follows joins the next hint, on one line where both fit,
+ *  also with `otherSpace`, what the Space hint says once the analysis is switched, so that
+ *  switching it does not change the number of lines. Without room for full lines their leading
+ *  closes up first (STATUS_TIGHT), then they share the height at the largest scale that fits, the
+ *  hints pairing up again where the smaller text lets them, the text never under 9 px, then the
+ *  leading closes up to STATUS_TIGHTEST; each line is cut with "..." to the width, and a hint row
+ *  the height cannot hold whole is left out. The first two lines always have room (statusHeight).
+ *  The face is the theme's font-name when it names one (LizzieFrame.createStatusFont,
  *  LizzieFrame.java:8432-8448). */
-export function paintStatus(g: CanvasRenderingContext2D, r: Rect, lines: string[], live: boolean | null, speed: string): StatusReport {
-  const report: StatusReport = { title: "", state: null, rows: [] };
+export function paintStatus(g: CanvasRenderingContext2D, r: Rect, lines: string[], live: boolean | null, speed: string, otherSpace: string): StatusReport {
+  const report: StatusReport = { title: "", state: null, speed: null, rows: [] };
   if (!lines.length) return report;
   const { w, h } = r;
   const p = stagePalette();
@@ -3501,13 +3513,16 @@ export function paintStatus(g: CanvasRenderingContext2D, r: Rect, lines: string[
   const [title, ...others] = lines;
   const state = live !== null && others.length ? others[0] : null;
   const notes = state === null ? others : others.slice(1);
+  /** The lines at Body size: the name, and the state under it. */
+  const heads = state === null ? 1 : 2;
+  const fullHeight = (rows: string[][], body: number, label: number) => heads * body * 1.5 + rows.length * label * 1.45;
   const rowsAt = (label: number) => {
     g.font = `${label}px ${family}`;
-    return notes.length >= 2 && g.measureText(notes[0]).width + 16 + g.measureText(notes[1]).width <= room
+    return notes.length >= 2 && Math.max(g.measureText(notes[0]).width, g.measureText(otherSpace).width) + 16 + g.measureText(notes[1]).width <= room
       ? [[notes[0], notes[1]], ...notes.slice(2).map((s) => [s])]
       : notes.map((s) => [s]);
   };
-  const fit = (rows: string[][]) => Math.min(1, (h - 8) / (type.body * 1.5 + rows.length * type.label * 1.45));
+  const fit = (rows: string[][]) => Math.min(1, (h - 8) / (fullHeight(rows, type.body, type.label) * STATUS_TIGHT));
   let rows = rowsAt(type.label);
   let k = fit(rows);
   // Smaller text may pair the hotkey and the hint, which leaves a larger scale.
@@ -3520,36 +3535,49 @@ export function paintStatus(g: CanvasRenderingContext2D, r: Rect, lines: string[
   }
   const body = Math.max(9, type.body * k);
   const label = Math.max(9, type.label * k);
-  const lh1 = Math.round(body * 1.5);
-  const lh2 = Math.round(label * 1.45);
-  let y = Math.max(2, (h - lh1 - rows.length * lh2) / 2);
+  const lead = Math.max(STATUS_TIGHTEST, Math.min(1, (h - 8) / fullHeight(rows, body, label)));
+  const lh1 = Math.round(body * 1.5 * lead);
+  const lh2 = Math.round(label * 1.45 * lead);
+  let y = Math.max(0, (h - heads * lh1 - rows.length * lh2) / 2);
   g.textAlign = "left";
   g.textBaseline = "middle";
-  let stateW = 0;
   if (state !== null && live !== null) {
-    g.font = `${body}px ${family}`;
-    const shown = elide(g, state, room * 0.6);
-    report.state = shown;
-    const x = w - pad - g.measureText(shown).width;
+    // The dot's room before the state: its centre 8 px and its edge 11 px to the left.
+    const dotRoom = 11;
+    const middle = y + lh1 + lh1 / 2;
+    // What the state and the speed have to share, the space between them left out.
+    const shared = room - dotRoom - (speed ? 12 : 0);
+    let [stateSize, speedSize] = [body, label];
+    let stateWidth = 0;
+    let speedWidth = 0;
+    for (let scale = 1; ; scale -= 0.05) {
+      [stateSize, speedSize] = [Math.max(9, body * scale), Math.max(9, label * scale)];
+      g.font = `${speedSize}px ${family}`;
+      speedWidth = speed ? tabularWidth(g, speed) : 0;
+      g.font = `${stateSize}px ${family}`;
+      stateWidth = Math.round(g.measureText(state).width);
+      if (stateWidth + speedWidth <= shared || (stateSize === 9 && speedSize === 9)) break;
+    }
+    report.state = speed && stateWidth + speedWidth > shared ? "" : elide(g, state, shared);
+    const x = w - pad - g.measureText(report.state).width;
     g.fillStyle = p.text2;
-    g.fillText(shown, x, y + lh1 / 2);
-    engineDot(g, x - 8, y + lh1 / 2, 6, live, p);
-    stateW = w - pad - x + 11 + 12;
+    g.fillText(report.state, x, middle);
+    engineDot(g, x - 8, middle, 6, live, p);
+    if (speed) {
+      g.font = `${speedSize}px ${family}`;
+      const text = speedWidth <= shared ? speed : speed.split(" ")[0];
+      if (tabularWidth(g, text) <= shared) {
+        report.speed = text;
+        g.fillStyle = p.text3;
+        fillTabular(g, text, pad, middle);
+      }
+    }
   }
   g.font = `600 ${body}px ${family}`;
   g.fillStyle = p.text;
-  const name = elide(g, title, room - stateW);
-  report.title = name;
-  g.fillText(name, pad, y + lh1 / 2);
-  if (speed) {
-    const x = pad + g.measureText(name).width + 8;
-    g.font = `${label}px ${family}`;
-    if (x + tabularWidth(g, speed) <= w - pad - stateW) {
-      g.fillStyle = p.text3;
-      fillTabular(g, speed, x, y + lh1 / 2);
-    }
-  }
-  y += lh1;
+  report.title = elide(g, title, room);
+  g.fillText(report.title, pad, y + lh1 / 2);
+  y += heads * lh1;
   g.font = `${label}px ${family}`;
   g.fillStyle = p.text3;
   for (const row of rows) {

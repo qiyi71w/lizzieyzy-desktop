@@ -1,7 +1,8 @@
-// 超级鹰眼 window (MoveListFrame.java): the top pages (统计信息 / 简易列表 / 详细列表), the filter bar
-// and the chart panel below. It draws what the main window relays (model.ts) and reports input
-// back; the core computes rows and statistics, this window only formats, sorts (sortnum,
-// issorted, isOriginOrder) and lays them out.
+// 超级鹰眼 window (MoveListFrame.java): the program's own window bar as the title bar, the top pages
+// (统计信息 / 简易列表 / 详细列表), the filter bar and the chart panel below. It draws what the main
+// window relays (model.ts) and reports input back; the core computes rows and statistics, this
+// window only formats, sorts (sortnum, issorted, isOriginOrder) and lays them out.
+import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { appMenuKey } from "../appMenuKey";
@@ -10,7 +11,9 @@ import type { Command, DisplaySettings, HawkeyePeriod, HawkeyeSettings, MoveEval
 import { product, registerProduct, setLanguage, t } from "../i18n";
 import { bindColumnResize, layoutColumns, namedFace } from "../analysis/suggestionsFrame";
 import { icon } from "../design/icons";
+import { os } from "../design/theme";
 import { activateFirst, bindMenuRows, menuKey } from "../chrome/menuKeys";
+import { mountWindowBar, setWindowTitle } from "../chrome/windowBar";
 import { frameCoordinate, playouts } from "../workbench/paint";
 import { mountCharts, tabList, type ChartPanel } from "./charts";
 import { dialogTargets, openDialog, openSetThreshold, openStatisticsThreshold, openMatchAiHelp, refreshDialogs } from "./dialogs";
@@ -464,25 +467,61 @@ class ListTable {
   }
 }
 
+/** Resolves once the page is painted: 80 ms after its first frame has begun, as a maximized window's
+ *  page fills in over the next frames (up to 38 ms measured) and nothing tells when it is done; or
+ *  after 300 ms should no frame come. */
+function painted(): Promise<void> {
+  return new Promise((done) => {
+    setTimeout(done, 300);
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 80)));
+  });
+}
+
 export function bootHawkeye(): void {
   const self = getCurrentWebviewWindow();
   const inputEvent = self.label === HAWKEYE_SUB_LABEL ? HAWKEYE_SUB_INPUT_EVENT : HAWKEYE_INPUT_EVENT;
   const send = (input: HawkeyeInput) => void emitTo("main", inputEvent, input);
-  // The window is built on the first payload, whose language its fixed texts (page tabs, filter
-  // bar) are in; the language does not change within a session.
+  // The window is built on the first payload, whose language its fixed texts (window buttons, page
+  // tabs, filter bar) are in; the language does not change within a session. It was created hidden
+  // and shows once that payload is drawn, or once that failed, so that it is never lost.
   let receive: ((payload: HawkeyePayload) => void) | null = null;
-  const take = holdable((payload: HawkeyePayload) => {
-    if (!receive) {
-      setLanguage(payload.language);
-      receive = mount(send);
+  let first: HawkeyePayload | null = null;
+  const build = async () => {
+    try {
+      setLanguage(first!.language);
+      const bar = document.createElement("div");
+      bar.className = "window-bar";
+      const content = document.createElement("div");
+      content.id = "hk-content";
+      document.body.append(bar, content);
+      await mountWindowBar(bar);
+      const draw = mount(send, bar, content);
+      receive = draw;
+      // The latest of the payloads that came while the bar was built.
+      draw(first!);
+    } finally {
+      try {
+        await invoke("show_hawkeye", { restored: first!.restored });
+      } finally {
+        // Windows: it shows off the screen first, where a maximized one takes its size and is drawn.
+        if (os === "windows") {
+          await painted();
+          await invoke("reveal_hawkeye");
+        }
+      }
     }
-    receive(payload);
+  };
+  const take = holdable((payload: HawkeyePayload) => {
+    if (receive) return receive(payload);
+    const building = first !== null;
+    first = payload;
+    if (!building) void build();
   });
   void self.listen<HawkeyePayload>(HAWKEYE_DATA_EVENT, (e) => take(e.payload)).then(() => send({ type: "ready" }));
 }
 
-/** Builds the window; returns what takes each payload from the main window. */
-function mount(send: (input: HawkeyeInput) => void): (payload: HawkeyePayload) => void {
+/** Builds the window under its bar; returns what takes each payload from the main window. */
+function mount(send: (input: HawkeyeInput) => void, bar: HTMLElement, content: HTMLElement): (payload: HawkeyePayload) => void {
   const run = (command: Command) => send({ type: "run", command, record: data?.document ?? null });
   const display = (change: Partial<DisplaySettings>) => send({ type: "display", change });
 
@@ -737,20 +776,23 @@ function mount(send: (input: HawkeyeInput) => void): (payload: HawkeyePayload) =
   // ---------------------------------------------------------------- bottom: charts
   const bottom = document.createElement("div");
   bottom.id = "hk-bottom";
-  document.body.append(top, filter, bottom, menu);
+  content.append(top, filter, bottom);
+  document.body.append(menu);
   const charts: ChartPanel = mountCharts(bottom, { run, display, openMatchHelp: () => data && openMatchAiHelp(data) });
 
   // ---------------------------------------------------------------- layout and rendering
   /** reSetLoc (MoveListFrame.java:2058-2075): the chart panel takes a quarter of the frame plus
    *  its strips while the list shows, all but the filter bar while it is hidden. Java's heights are
-   *  of the frame, its title bar included (about 30 px). */
+   *  of the frame, its title bar included (about 30 px); `h` is the room under the window bar. In a
+   *  low window the chart panel leaves the filter bar its height. */
   const place = () => {
     if (!data) return;
-    const h = window.innerHeight;
+    const h = content.clientHeight;
     const frameHeight = h + 30;
     const s = data.settings;
-    const bottomHeight = s.showList ? (s.showGraph ? Math.floor(frameHeight / 4) + 95 : 100) : h - filter.offsetHeight;
-    bottom.style.height = `${Math.max(0, bottomHeight)}px`;
+    const most = Math.max(0, h - filter.offsetHeight);
+    const bottomHeight = s.showList ? Math.min(most, s.showGraph ? Math.floor(frameHeight / 4) + 95 : 100) : most;
+    bottom.style.height = `${bottomHeight}px`;
     filter.style.bottom = `${bottomHeight}px`;
     top.hidden = !s.showList;
     top.style.height = `${Math.max(0, h - bottomHeight - filter.offsetHeight)}px`;
@@ -868,7 +910,7 @@ function mount(send: (input: HawkeyeInput) => void): (payload: HawkeyePayload) =
   const report = () => {
     if (!data) return;
     // The statistics page, the charts and the dialogs list their own controls.
-    const own = [tabs, simplePage, detailPage, filter, menu]
+    const own = [bar, tabs, simplePage, detailPage, filter, menu]
       .flatMap((host) => [host, ...host.querySelectorAll<HTMLElement>("[data-key]")])
       .filter((el) => !!el.dataset.key && el.getClientRects().length > 0)
       .map((el) => {
@@ -921,6 +963,7 @@ function mount(send: (input: HawkeyeInput) => void): (payload: HawkeyePayload) =
   });
   return (payload) => {
     data = payload;
+    setWindowTitle({ text: data.title, game: { players: [data.title], result: "", file: "", fileLeftOut: false }, detail: [] });
     const root = document.documentElement.style;
     // The session's 界面字体大小 sizes the type scale, Config.menuHeight the list rows; a font the
     // theme names replaces the interface face in the lists.
