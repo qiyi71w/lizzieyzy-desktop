@@ -537,8 +537,10 @@ function targetBlock() {
       ? view.analysis : null;
     const blocked = !!target.picking || threatsPending || proofPending;
     greyed(ask, !available || blocked);
+    // AI 读棋 lists its suggestions itself: none from the ordinary analysis is no news beside them.
+    const waiting = view.tsumego?.reading?.candidates.length ? "" : product("tsumegoWaiting");
     setText(source, failed ? product("tsumegoError") : !available ? product("tsumegoOffline")
-      : !analysis ? product("tsumegoWaiting") : product("tsumegoSource", fg.name));
+      : !analysis ? waiting : product("tsumegoSource", fg.name));
     const moves = analysis?.candidates.slice(0, 3).flatMap(c => c.point ? [c.point] : []) ?? [];
     const key = JSON.stringify([target.version, fg?.instance, analysis?.engine, moves, moves.map(coord), blocked]);
     if (key === lastChoices) return;
@@ -968,7 +970,8 @@ export function bindTsumegoPanel(onLayout: () => void): void {
     target.show(s);
     reading.show(s);
     const proof = s.target?.proof?.status;
-    const following = proof === "Alive" || proof === "Dead" || proof === "Seki" ? reading.el : notes;
+    // A proved result goes above the whole reading, whose state and buttons stay together.
+    const following = proof === "Alive" || proof === "Dead" || proof === "Seki" ? reading.head : notes;
     if (target.el.nextElementSibling !== following) {
       const active = document.activeElement;
       main.insertBefore(target.el, following);
