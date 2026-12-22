@@ -234,7 +234,7 @@ impl Workbench {
 
     /// 落最佳一手: the proven first move, else the first candidate.
     pub(in crate::workbench) fn play_tsumego_best_move(&mut self) -> Result<CommandResult, ApiError> {
-        let Some(view) = self.tsumego_session.as_ref().and_then(|s| self.target_view(s)).filter(|v| v.picking.is_none())
+        let Some(view) = self.tsumego_session.as_ref().and_then(|s| self.target_view(s)).filter(|v| !v.picking)
         else {
             return Ok(CommandResult::Unchanged);
         };

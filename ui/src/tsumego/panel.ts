@@ -132,11 +132,6 @@ export function tsumegoPanelReport() {
       status: proofText("status"),
       progress: proofText("progress"),
       action: proofText("action"),
-      conditions: proofText("conditions"),
-      threatCounts: proofText("threatCounts"),
-      threatFirst: proofText("threatFirst"),
-      snapback: proofText("snapback"),
-      threatsOpen: proof.querySelector('[data-key="tsumego.proof.threatSettings"]')?.getAttribute("aria-expanded") === "true",
     },
     regionTool: studyToolLit(),
     notes: [...root.querySelectorAll<HTMLElement>(".ts-notes .ts-note")]

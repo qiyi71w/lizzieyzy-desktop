@@ -299,7 +299,6 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | TsumegoCommand::PlayCandidate { .. }
             | TsumegoCommand::BrowseProof { .. }
             | TsumegoCommand::TryBranch { .. }
-            | TsumegoCommand::ClearTarget { .. }
             | TsumegoCommand::SelectTarget { .. }
             | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }

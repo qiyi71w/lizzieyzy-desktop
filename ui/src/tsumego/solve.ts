@@ -1,19 +1,22 @@
-// 试下's first page under the engine's line: 手顺, whose turn it is and the suggested moves, and the
-// way to the second page.
+// 试下's first page under the engine's line: 手顺, whose turn it is with the verification's conclusion
+// and the suggested moves, and the way to the second page. While the engine cannot analyse the shown
+// board the verification stands first.
 import { icon } from "../design/icons";
 import { product } from "../i18n";
 import { candidateBlock } from "./candidates";
-import { conclusionBlock } from "./conclusion";
+import { conclusionPart } from "./conclusion";
+import { verifiesFirst } from "./model";
 import { box, capsule, type Part, segment, shell, ui } from "./parts";
 import { trailBlock } from "./trail";
+import { verifyPart } from "./verify";
 
 export function solvePage(): Part {
-  /** Where the verification stands while the engine cannot analyse the shown board. */
+  const verification = verifyPart();
+  const conclusion = conclusionPart();
   const verify = box("ts-verify-mount");
   verify.dataset.name = "tsumego.mount.verify";
   verify.hidden = true;
   const trail = trailBlock();
-  const conclusion = conclusionBlock();
   const moves = candidateBlock();
   const more = segment("tsumego.more", product("tsumegoMore"), () => {
     ui.second = true;
@@ -24,11 +27,18 @@ export function solvePage(): Part {
   const el = box("ts-page", box("ts-scroll",
     verify,
     trail.el,
-    box("ts-next", conclusion.el, moves.el),
+    box("ts-next", moves.turn, conclusion.el, moves.el),
     box("ts-more", capsule("tsumego.moreCap", "", more))));
   return {
     el,
     show(s) {
+      const stands = verifiesFirst(s, !verify.hidden && verification.el.parentElement === verify);
+      verify.hidden = !stands;
+      if (stands) {
+        if (verification.el.parentElement !== verify) verify.append(verification.el);
+        verification.show(s);
+      }
+      if (conclusion.el.parentElement !== moves.turn.parentElement) moves.turn.after(conclusion.el);
       trail.show(s);
       conclusion.show(s);
       moves.show(s);

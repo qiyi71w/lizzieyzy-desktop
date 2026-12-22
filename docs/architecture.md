@@ -71,8 +71,9 @@ game, engine match or AI Coach session) guard unsaved problem edits with a confi
 cleanly close a clean session before continuing.
 
 The workbench binds target selection to a version of the problem, record position, rules,
-turn, range and selection. A target is a chain, identified by a stone and, for a trial stone,
-the move that placed it. The full-size original position and its available record history
+turn, range and selection. A target is a set of chains of one color, each identified by a stone
+and, for a trial stone, the move that placed it; chains that join are projected as one.
+The full-size original position and its available record history
 are separate from the framed record. The latter supplies trial moves, including passes,
 and a check on captures. Replay uses the original intersections and ko restriction. A setup
 edit or a cut-out study starts a new position without inferred history. Neither frame komi

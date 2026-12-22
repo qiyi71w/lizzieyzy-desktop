@@ -208,7 +208,7 @@ export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: Cloud
 /**
  * True when trial moves went with the board they were played on.
  */
-variations_reset: boolean, } | { "type": "TsumegoNeedsDiscardConfirmation", problem: TsumegoProblemTag, mode: TsumegoMode, } | { "type": "NeedsTsumegoProblemOverwriteConfirmation", path: string, } | { "type": "TsumegoStudyNeedsRegion" } | { "type": "TsumegoRestarted", variations_reset: boolean, } | { "type": "TsumegoKomiBalanced", komi: number, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, };
+variations_reset: boolean, } | { "type": "TsumegoNeedsDiscardConfirmation", problem: TsumegoProblemTag, mode: TsumegoMode, } | { "type": "NeedsTsumegoProblemOverwriteConfirmation", path: string, } | { "type": "TsumegoStudyNeedsRegion" } | { "type": "TsumegoTargetRefused", reason: TsumegoTargetRefusal, } | { "type": "TsumegoRestarted", variations_reset: boolean, } | { "type": "TsumegoKomiBalanced", komi: number, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, };
 
 export type CommandReply = { result: CommandResult, 
 /**
@@ -4465,15 +4465,23 @@ export type TsumegoPhase = "Editing" | "Analyzing";
 
 export type TsumegoAnchor = "TopLeft" | "TopRight" | "BottomLeft" | "BottomRight" | "Center";
 
-export type TsumegoCommand = { "op": "SetProofThreats", version: string, black: number, white: number, } | { "op": "StartProof", version: string, task: string, limit: number, } | { "op": "StopProof", version: string, task: string, } | { "op": "TryProof", version: string, task: string, } | { "op": "BrowseProof", version: string, task: string, path: Array<number> | null, } | { "op": "TryBranch", version: string, task: string, path: Array<number>, } | { "op": "PlayCandidate", version: string, point: Point, } | { "op": "PickTarget", picking: TsumegoPick | null, version: string, } | { "op": "SelectTarget", point: Point, version: string, } | { "op": "ClearTarget", version: string, } | { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "SetWall", on: boolean, } | { "op": "EditProblem" } | { "op": "FinishProblem" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
+export type TsumegoCommand = { "op": "SetProofThreats", version: string, black: number, white: number, } | { "op": "StartProof", version: string, task: string, limit: number, } | { "op": "StopProof", version: string, task: string, } | { "op": "TryProof", version: string, task: string, } | { "op": "BrowseProof", version: string, task: string, path: Array<number> | null, } | { "op": "TryBranch", version: string, task: string, path: Array<number>, } | { "op": "PlayCandidate", version: string, point: Point, } | { "op": "PickTarget", picking: boolean, version: string, } | { "op": "SelectTarget", point: Point, version: string, } | { "op": "Enter" } | { "op": "EnterLocalStudy" } | { "op": "CheckImport" } | { "op": "EnterCaptured", problem: CapturedProblem, discard: TsumegoProblemTag | null, } | { "op": "ToggleProblemStone", point: Point, color: Stone, } | { "op": "SetProblemStone", point: Point, stone: Stone | null, } | { "op": "ClearProblem" } | { "op": "SetProblemToPlay", color: Stone, } | { "op": "AlignProblem", anchor: TsumegoAnchor, } | { "op": "NudgeProblem", dx: number, dy: number, } | { "op": "SetFrameSettings", settings: TsumegoFrameSettings, } | { "op": "SetWall", on: boolean, } | { "op": "EditProblem" } | { "op": "FinishProblem" } | { "op": "KeepOnMainBoard" } | { "op": "Exit", discard: TsumegoProblemTag | null, } | { "op": "ExportProblemSgf", suggested_name: string, } | { "op": "ExportProblemSgfTo", path: string, } | { "op": "SwitchMode", mode: TsumegoMode, discard: TsumegoProblemTag | null, } | { "op": "AddStudyRegion", from: Point, to: Point, } | { "op": "UndoStudyRegion" } | { "op": "ClearStudyRegions" } | { "op": "SetStudyDepth", depth: number, } | { "op": "FlipStudyToPlay" } | { "op": "BalanceKomi" } | { "op": "CancelBalanceKomi" } | { "op": "SetStudyKomi", komi: number, } | { "op": "ResetStudyKomi" };
 
 export type TsumegoEnterOutcome = { "kind": "EditingEmpty" } | { "kind": "Trial" } | { "kind": "LocalStudy" } | { "kind": "BoardTooSmall", min: number, max: number, };
 
-export type TsumegoPick = "Replace" | "Add";
+export type TsumegoTargetRefusal = "OtherColor" | "Wall";
 
-export type TsumegoTargetStatus = "Ready" | "Changed" | "Outside" | "Captured";
+export type TsumegoTargetStatus = "Ready" | "Changed" | "Unplayed" | "Outside" | "Captured";
 
-export type TsumegoTargetView = { black_threats: number, white_threats: number, proof: TsumegoProofView | null, version: string, status: TsumegoTargetStatus, picking: TsumegoPick | null, from: Point, to: Point, to_play: Stone, color: Stone | null, anchors: Array<Point>, stones: Array<Point>, liberties: Array<Point>, };
+export type TsumegoTargetView = { black_threats: number, white_threats: number, proof: TsumegoProofView | null, version: string, status: TsumegoTargetStatus, 
+/**
+ * 选棋块: a click on the board selects or drops a chain and plays nothing.
+ */
+picking: boolean, from: Point, to: Point, to_play: Stone, color: Stone | null, 
+/**
+ * One stone of each selected chain.
+ */
+anchors: Array<Point>, stones: Array<Point>, liberties: Array<Point>, };
 
 export type TsumegoProofStatus = "Running" | "Alive" | "Dead" | "Seki" | "Nodes" | "Depth" | "Boundary" | "History" | "Rules" | "Unsettled" | "Stopped" | "Failed";
 

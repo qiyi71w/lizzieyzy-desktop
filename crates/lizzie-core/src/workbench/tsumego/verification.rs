@@ -150,7 +150,6 @@ impl Workbench {
         };
         if view.status != TsumegoTargetStatus::Ready
             || view.color.is_none()
-            || view.picking.is_some()
             || view.proof.as_ref().is_some_and(|v| v.status == Status::Running)
             || view.proof.as_ref().map_or("", |v| v.task.as_str()) != task
         {
@@ -171,6 +170,8 @@ impl Workbench {
         } else {
             Status::Running
         };
+        // Starting ends 选棋块, which would hold back the proved move.
+        self.tsumego_session.as_mut().unwrap().target.stop_picking();
         self.proof.serial += 1;
         self.proof.current = Some(Request {
             version: view.version,
@@ -252,7 +253,7 @@ impl Workbench {
         let Some(s) = self.tsumego_session.as_ref() else {
             return false;
         };
-        let Some((pure_position, ..)) = self.replay_target(s, view) else {
+        let Some(super::target::Replay { position: pure_position, .. }) = self.replay_target(s, view) else {
             return false;
         };
         let record = &self.doc.record;
@@ -328,7 +329,7 @@ impl Workbench {
     ) -> Result<CommandResult, ApiError> {
         use crate::api::ProofStep;
         self.reconcile_proof();
-        let Some(target) = self.current_target(version).filter(|t| t.picking.is_none()) else {
+        let Some(target) = self.current_target(version).filter(|t| !t.picking) else {
             return Ok(CommandResult::Unchanged);
         };
         let Some(request) = self
@@ -394,7 +395,7 @@ impl Workbench {
         view: &crate::api::TsumegoTargetView,
         point: Point,
     ) -> Result<CommandResult, ApiError> {
-        if view.picking.is_some() || !self.trial_matches(view, point) {
+        if view.picking || !self.trial_matches(view, point) {
             return Ok(CommandResult::Unchanged);
         }
         // Ordinary alternating play may follow a main variation by point alone.

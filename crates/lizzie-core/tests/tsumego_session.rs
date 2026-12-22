@@ -1130,7 +1130,7 @@ fn framed_best_move_works_with_leela_even_after_playing_an_external_threat() {
     h.open_sgf("(;SZ[19]AW[ra][rb]AB[rc][qa])");
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
     h.wb.tsumego(TsumegoCommand::SetFrameSettings { settings: frame_settings(2, false) }).unwrap();
-    pick(&mut h, TsumegoPick::Replace, Point { x: 17, y: 0 });
+    pick_only(&mut h, Point { x: 17, y: 0 });
     wall_up(&mut h);
     assert!(h.serve_gtp(fg).iter().any(|cmd| cmd.starts_with("lz-analyze ")));
     let local = Point { x: 16, y: 1 };
@@ -3661,15 +3661,47 @@ fn target(h: &mut Harness) -> TsumegoTargetView {
     h.wb.view(false).tsumego.unwrap().target.unwrap()
 }
 
-fn pick(h: &mut Harness, picking: TsumegoPick, point: Point) {
+fn picking(h: &mut Harness, picking: bool) -> CommandResult {
     let version = target(h).version;
-    h.wb.tsumego(TsumegoCommand::PickTarget { picking: Some(picking), version }).unwrap();
+    h.wb.tsumego(TsumegoCommand::PickTarget { picking, version }).unwrap()
+}
+
+fn click(h: &mut Harness, x: u16, y: u16) -> CommandResult {
     let version = target(h).version;
-    h.wb.tsumego(TsumegoCommand::SelectTarget { point, version }).unwrap();
+    h.wb.tsumego(TsumegoCommand::SelectTarget { point: Point { x, y }, version }).unwrap()
+}
+
+/// 选棋块, a click on `point`, 选好了.
+fn pick(h: &mut Harness, point: Point) {
+    picking(h, true);
+    click(h, point.x, point.y);
+    picking(h, false);
+}
+
+/// As [`pick`], with what was selected dropped first.
+fn pick_only(h: &mut Harness, point: Point) {
+    picking(h, true);
+    for p in target(h).anchors {
+        click(h, p.x, p.y);
+    }
+    pick(h, point);
+}
+
+/// Colour, chains and stones selected on the shown position.
+fn selected(h: &mut Harness) -> (Option<Stone>, usize, usize) {
+    let t = target(h);
+    (t.color, t.anchors.len(), t.stones.len())
+}
+
+fn finish_proof(h: &mut Harness) -> TsumegoProofView {
+    start_proof(h);
+    let job = h.wb.take_proof_job().expect("supported setup");
+    h.wb.finish_proof(job.run(|_, _| {}));
+    target(h).proof.unwrap()
 }
 
 fn verify_corner(h: &mut Harness) -> TsumegoCommand {
-    pick(h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    pick_only(h, Point { x: 0, y: 0 });
     let v = start_proof(h);
     let job = h.wb.take_proof_job().expect("supported setup");
     h.wb.finish_proof(job.run(|_, _| {}));
@@ -3743,7 +3775,7 @@ fn proof_requires_boolean_suicide_rule() {
         let rules = r#"{"ko":"SIMPLE","scoring":"AREA","tax":"NONE","suicide":VALUE,"hasButton":false,"whiteHandicapBonus":"0","friendlyPassOk":false}"#.replace("VALUE", value);
         h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[aa]AW[ba]PL[W])"));
         h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-        pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+        pick_only(&mut h, Point { x: 0, y: 0 });
         assert_eq!(start_proof(&mut h).proof.unwrap().status, TsumegoProofStatus::Rules);
     }
 }
@@ -3763,7 +3795,7 @@ fn stopping_freezes_actual_usage_and_only_a_new_request_can_resume() {
     let mut h = Harness::new();
     h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W])");
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    pick_only(&mut h, Point { x: 0, y: 0 });
     let version = target(&mut h).version;
     let start = |task, limit| TsumegoCommand::StartProof { version: version.clone(), task, limit };
     assert!(h.wb.tsumego(start(String::new(), 1_000_001)).is_err());
@@ -3797,7 +3829,7 @@ fn trial_and_back_isolate_running_proofs_in_both_directions() {
     let mut h = Harness::new();
     h.open_sgf("(;SZ[13:9]AB[aa][ab][ca]AW[ea]PL[B])");
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    pick_only(&mut h, Point { x: 0, y: 0 });
     wall_up(&mut h);
     let root = start_proof(&mut h);
     let job = h.wb.take_proof_job().unwrap();
@@ -3824,7 +3856,7 @@ fn proof_jobs_cannot_commit_across_stop_selection_revision_or_session() {
     h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W])");
     let enter = |h: &mut Harness| {
         h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-        pick(h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+        pick_only(h, Point { x: 0, y: 0 });
     };
     enter(&mut h);
     let first = start_proof(&mut h);
@@ -3837,7 +3869,7 @@ fn proof_jobs_cannot_commit_across_stop_selection_revision_or_session() {
     start_proof(&mut h);
     assert_eq!(h.wb.tsumego(stop).unwrap(), CommandResult::Unchanged);
     let job = h.wb.take_proof_job().unwrap();
-    pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 0 });
+    pick_only(&mut h, Point { x: 1, y: 0 });
     start_proof(&mut h);
     assert!(h.wb.take_proof_job().is_none());
     h.wb.finish_proof(job.failure());
@@ -3851,7 +3883,7 @@ fn proof_jobs_cannot_commit_across_stop_selection_revision_or_session() {
     h.wb.tsumego(TsumegoCommand::SetProblemToPlay { color: Stone::Black }).unwrap();
     h.wb.finish_proof(job.failure());
     assert!(target(&mut h).proof.is_none());
-    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    pick_only(&mut h, Point { x: 0, y: 0 });
     start_proof(&mut h);
     let job = h.wb.take_proof_job().unwrap();
     back_discarding(&mut h);
@@ -3933,8 +3965,8 @@ fn superko_forbidden_snapback_does_not_block_remaining_target() {
         assert!(h.wb.navigate(Navigation::Last));
         h.wb.tsumego(TsumegoCommand::Enter).unwrap();
         wall_up(&mut h);
-        pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
-        pick(&mut h, TsumegoPick::Add, Point { x: 9, y: 0 });
+        pick_only(&mut h, Point { x: 0, y: 0 });
+        pick(&mut h, Point { x: 9, y: 0 });
         play(&mut h, 0, 1);
         // Black aa would recreate the root with White to play.
         assert_eq!(start_proof(&mut h).proof.unwrap().status, TsumegoProofStatus::Running);
@@ -3948,8 +3980,8 @@ fn intervening_capture_cannot_drop_a_recoverable_target_from_the_proof() {
     h.open_sgf("(;SZ[10:13]AB[aa][ca][ea][ga][ja][cb][db][eb][fb][gb][ac][bc][cc]AW[ba][bb][ia][ib][jc]PL[W])");
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
     wall_up(&mut h);
-    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
-    pick(&mut h, TsumegoPick::Add, Point { x: 9, y: 0 });
+    pick_only(&mut h, Point { x: 0, y: 0 });
+    pick(&mut h, Point { x: 9, y: 0 });
     play(&mut h, 0, 1);
     start_proof(&mut h);
     if let Some(job) = h.wb.take_proof_job() {
@@ -3977,7 +4009,7 @@ fn situational_proof_rejects_source_history_with_non_alternating_turns() {
     h.open_sgf("(;SZ[19]RU[aga]AB[aa]AW[ba]PL[W];B[ca])");
     assert!(h.wb.navigate(Navigation::Last));
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    pick_only(&mut h, Point { x: 0, y: 0 });
     assert_eq!(start_proof(&mut h).proof.unwrap().status, TsumegoProofStatus::History);
     assert!(h.wb.take_proof_job().is_none());
 }
@@ -3992,7 +4024,7 @@ fn proof_rejects_superko_repetition_already_present_in_the_source() {
         assert!(h.wb.navigate(Navigation::Last));
         assert_eq!(h.wb.document().record.node(h.wb.cursor()).to_play, Stone::Black);
         h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-        pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 1 });
+        pick_only(&mut h, Point { x: 0, y: 1 });
         assert_eq!(start_proof(&mut h).proof.unwrap().status, TsumegoProofStatus::History);
         assert!(h.wb.take_proof_job().is_none());
     }
@@ -4010,7 +4042,7 @@ fn verification_requires_supported_rules_and_counts_trial_passes() {
         h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[aa]AW[ba]PL[W])"));
         h.wb.tsumego(TsumegoCommand::Enter).unwrap();
         wall_up(&mut h);
-        pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+        pick_only(&mut h, Point { x: 0, y: 0 });
         h.wb.edit(EditCommand::Pass).unwrap();
         h.wb.edit(EditCommand::Pass).unwrap();
         start_proof(&mut h);
@@ -4054,7 +4086,7 @@ fn offline_capture_tries_only_the_certified_move_and_restores_original() {
     h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W]C[original])");
     let original = h.wb.document().id;
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-    pick(&mut h, TsumegoPick::Replace, Point { x: 0, y: 0 });
+    pick_only(&mut h, Point { x: 0, y: 0 });
     let setup = h.wb.tsumego_problem_sgf("test");
     let v = start_proof(&mut h);
     let job = h.wb.take_proof_job().unwrap();
@@ -4076,29 +4108,34 @@ fn offline_capture_tries_only_the_certified_move_and_restores_original() {
 
 #[test]
 fn targets_follow_only_matching_pure_variations() {
-    use TsumegoPick::*;
+    use TsumegoTargetRefusal::*;
     let mut h = Harness::new();
     h.open_sgf("(;SZ[13:9]AB[aa][ab][ca]AW[ea]PL[B])");
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
     assert_eq!(target(&mut h).color, None);
     let corner = Point { x: 0, y: 0 };
-    pick(&mut h, Replace, corner);
+    pick(&mut h, corner);
     assert_eq!(target(&mut h).stones.len(), 2);
     assert_eq!(target(&mut h).liberties.len(), 3);
-    pick(&mut h, Add, Point { x: 4, y: 0 });
-    assert_eq!(target(&mut h).anchors, [corner]);
+    picking(&mut h, true);
+    let other = CommandResult::TsumegoTargetRefused { reason: OtherColor };
+    assert_eq!(click(&mut h, 4, 0), other);
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 2));
     let stale = target(&mut h).version;
-    pick(&mut h, Add, Point { x: 2, y: 0 });
-    h.wb.tsumego(TsumegoCommand::ClearTarget { version: stale }).unwrap();
-    assert_eq!(target(&mut h).anchors.len(), 2);
+    click(&mut h, 2, 0);
+    let again = TsumegoCommand::SelectTarget { point: Point { x: 2, y: 0 }, version: stale };
+    assert_eq!(h.wb.tsumego(again).unwrap(), CommandResult::Unchanged);
+    picking(&mut h, false);
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 2, 3));
     assert_eq!(target(&mut h).liberties.len(), 5);
     wall_up(&mut h);
     play(&mut h, 1, 0);
-    assert_eq!(target(&mut h).stones.len(), 4);
+    // Joined: one chain, dropped by one click.
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 4));
     assert_eq!(target(&mut h).to_play, Stone::White);
     assert!(h.wb.navigate(Navigation::Back(1)));
-    assert_eq!(target(&mut h).stones.len(), 3);
-    pick(&mut h, Replace, Point { x: 4, y: 0 });
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 2, 3));
+    pick_only(&mut h, Point { x: 4, y: 0 });
     assert_eq!(target(&mut h).color, Some(Stone::White));
     assert_eq!(target(&mut h).to_play, Stone::Black);
     h.wb.tsumego(TsumegoCommand::EditProblem).unwrap();
@@ -4116,7 +4153,7 @@ fn target_replay_respects_the_record_ko_and_passes() {
         h.open_sgf(&format!("(;SZ[19]RU[{rules}]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])"));
         h.wb.navigate(Navigation::Last);
         h.wb.tsumego(TsumegoCommand::Enter).unwrap();
-        pick(&mut h, TsumegoPick::Replace, Point { x: 1, y: 2 });
+        pick_only(&mut h, Point { x: 1, y: 2 });
         wall_up(&mut h);
         // The artificial record starts at a setup; only the original knows this recapture is illegal.
         play(&mut h, 1, 1);
@@ -4140,7 +4177,7 @@ fn trial_snapback_restores_identity_at_another_point_in_the_lost_chain_only_imme
     h.open_sgf("(;SZ[19]AB[aa][ab][bc][ad]AW[ba][bb]PL[W])");
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
     wall_up(&mut h);
-    pick(&mut h, TsumegoPick::Replace, anchor);
+    pick_only(&mut h, anchor);
     play(&mut h, 0, 2);
     assert_eq!(target(&mut h).status, TsumegoTargetStatus::Captured);
     play(&mut h, recovery.x, recovery.y);
@@ -4172,9 +4209,11 @@ fn targets_exclude_artificial_stones_and_external_threats() {
     let threats = frame.ko_threat_points;
     let wall = (0..19).flat_map(|x| (0..19).map(move |y| Point { x, y }))
         .find(|p| !frame.problem_points.contains(p) && stone(p).is_some()).unwrap();
-    pick(&mut h, TsumegoPick::Replace, wall);
+    picking(&mut h, true);
+    let refused = CommandResult::TsumegoTargetRefused { reason: TsumegoTargetRefusal::Wall };
+    assert_eq!(click(&mut h, wall.x, wall.y), refused);
     assert_eq!(target(&mut h).color, None);
-    pick(&mut h, TsumegoPick::Replace, Point { x: 17, y: 0 });
+    pick_only(&mut h, Point { x: 17, y: 0 });
     let p = threats.iter().find(|p| stone(p).is_none()).unwrap();
     play(&mut h, p.x, p.y);
     assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
@@ -4188,37 +4227,160 @@ fn picking_owns_play_and_different_trial_branches_do_not_inherit_targets() {
     h.open_sgf("(;SZ[19]AB[aa][ab]AW[ea]PL[B])");
     h.wb.tsumego(TsumegoCommand::Enter).unwrap();
     let anchor = Point { x: 0, y: 0 };
-    pick(&mut h, TsumegoPick::Replace, anchor);
+    pick_only(&mut h, anchor);
     wall_up(&mut h);
     let trial = Point { x: 2, y: 0 };
-    for picking in [TsumegoPick::Add, TsumegoPick::Replace] {
-        let version = target(&mut h).version;
-        h.wb.tsumego(TsumegoCommand::PickTarget { picking: Some(picking), version }).unwrap();
-        for op in [EditCommand::Play { point: trial, color: None }, EditCommand::Pass,
-                   EditCommand::PlayBestMove, EditCommand::PlayVariation { moves: vec![Some(trial)] }] {
-            assert_eq!(h.dispatch(Command::Edit { op }), CommandResult::Unchanged);
-        }
-        let version = target(&mut h).version;
-        h.wb.tsumego(TsumegoCommand::PickTarget { picking: None, version }).unwrap();
+    picking(&mut h, true);
+    for op in [EditCommand::Play { point: trial, color: None }, EditCommand::Pass,
+               EditCommand::PlayBestMove, EditCommand::PlayVariation { moves: vec![Some(trial)] }] {
+        assert_eq!(h.dispatch(Command::Edit { op }), CommandResult::Unchanged);
     }
+    assert_eq!(click(&mut h, trial.x, trial.y), CommandResult::Unchanged);
+    assert_eq!(h.wb.view(false).position.move_number, 0);
+    picking(&mut h, false);
     play(&mut h, trial.x, trial.y);
-    pick(&mut h, TsumegoPick::Add, trial);
+    pick(&mut h, trial);
     assert!(h.wb.navigate(Navigation::Back(1)));
-    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Changed);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Unplayed);
     assert!(target(&mut h).anchors.is_empty());
     assert!(h.wb.navigate(Navigation::Forward(1)));
     assert_eq!(target(&mut h).anchors, [anchor, trial]);
     assert!(h.wb.navigate(Navigation::Back(1)));
     play(&mut h, 3, 1);
-    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Changed);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Unplayed);
     assert!(h.wb.navigate(Navigation::Back(1)));
-    pick(&mut h, TsumegoPick::Replace, anchor);
+    pick_only(&mut h, anchor);
     for change in [StoneChange::Delete, StoneChange::Switch, StoneChange::MoveTo { point: Point { x: 1, y: 1 } }] {
         h.dispatch(Command::Edit { op: EditCommand::EditStone { point: anchor, change } });
         assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
         h.dispatch(Command::Edit { op: EditCommand::UndoEdit });
         assert_eq!(target(&mut h).status, TsumegoTargetStatus::Ready);
     }
+}
+
+#[test]
+fn a_click_selects_the_whole_chain_and_another_anywhere_on_it_drops_it() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[13:9]AB[aa][ab][ca]AW[ea]PL[B])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    assert_eq!(click(&mut h, 0, 0), CommandResult::Unchanged);
+    picking(&mut h, true);
+    click(&mut h, 0, 0);
+    click(&mut h, 2, 0);
+    click(&mut h, 0, 1);
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 1));
+    // With nothing selected the other colour can be.
+    click(&mut h, 2, 0);
+    assert_eq!(selected(&mut h), (None, 0, 0));
+    click(&mut h, 4, 0);
+    assert_eq!(selected(&mut h), (Some(Stone::White), 1, 1));
+    click(&mut h, 4, 0);
+    picking(&mut h, false);
+    // The stone clicked may be a trial stone: the chain is still selected before it was played.
+    play(&mut h, 1, 0);
+    pick(&mut h, Point { x: 1, y: 0 });
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 4));
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Ready);
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    // Both chains selected before they join are dropped together after.
+    picking(&mut h, true);
+    click(&mut h, 0, 0);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    click(&mut h, 0, 0);
+    click(&mut h, 2, 0);
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 4));
+    click(&mut h, 1, 0);
+    assert_eq!(selected(&mut h), (None, 0, 0));
+}
+
+/// `rows` in the top left corner of an empty 19x19 board, `X` Black, White to play.
+fn corner_sgf(rows: &[&str]) -> String {
+    let stones = |of: u8| -> String {
+        rows.iter()
+            .enumerate()
+            .flat_map(|(y, row)| row.bytes().enumerate().filter(move |&(_, c)| c == of).map(move |(x, _)| (x as u8, y as u8)))
+            .map(|(x, y)| format!("[{}{}]", (b'a' + x) as char, (b'a' + y) as char))
+            .collect()
+    };
+    format!("(;SZ[19]AB{}AW{}PL[W])", stones(b'X'), stones(b'O'))
+}
+
+#[test]
+fn two_selected_chains_live_with_one_and_die_only_together() {
+    use TsumegoProofStatus::*;
+    let mut h = Harness::new();
+    // The left chain has two eyes, the right one is captured at once.
+    h.open_sgf(&corner_sgf(&["OOOOOOOOOOO", "OXXXXXOX.OO", "OX.X.XOOOOO", "OXXXXXOOOOO", "OOOOOOOOOOO"]));
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, Point { x: 7, y: 1 });
+    let proof = finish_proof(&mut h);
+    assert_eq!((proof.status, proof.first), (Dead, Some(Point { x: 8, y: 1 })));
+    pick(&mut h, Point { x: 1, y: 1 });
+    assert!(target(&mut h).proof.is_none());
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 2, 14));
+    assert_eq!(finish_proof(&mut h).status, Alive);
+    // Capturing the one leaves the other's mark; going back restores both.
+    play(&mut h, 8, 1);
+    assert!(target(&mut h).proof.is_none());
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 13));
+    assert_eq!(finish_proof(&mut h).status, Alive);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 2, 14));
+
+    let mut h = Harness::new();
+    h.open_sgf(&corner_sgf(&["OOOOOOOO", "X.OOO.XO", "OOOOOOOO"]));
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    pick(&mut h, Point { x: 0, y: 1 });
+    pick(&mut h, Point { x: 6, y: 1 });
+    let proof = finish_proof(&mut h);
+    assert_eq!(proof.status, Dead);
+    let v = target(&mut h).version;
+    assert_eq!(h.wb.tsumego(TsumegoCommand::TryProof { version: v, task: proof.task }).unwrap(), CommandResult::Done);
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 1));
+    assert_eq!(finish_proof(&mut h).status, Dead);
+}
+
+#[test]
+fn choosing_again_keeps_the_proof_until_the_selection_changes_and_starting_ends_it() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[13:9]AB[aa]AW[ba]PL[W])");
+    h.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    let play = verify_corner(&mut h);
+    let proof = target(&mut h).proof;
+    picking(&mut h, true);
+    assert_eq!(h.wb.tsumego(play.clone()).unwrap(), CommandResult::Unchanged);
+    assert_eq!(click(&mut h, 5, 5), CommandResult::Unchanged);
+    picking(&mut h, false);
+    assert_eq!(target(&mut h).proof, proof);
+    picking(&mut h, true);
+    click(&mut h, 0, 0);
+    click(&mut h, 0, 0);
+    assert_eq!(h.wb.tsumego(play).unwrap(), CommandResult::Unchanged);
+    assert!(target(&mut h).proof.is_none());
+    let running = start_proof(&mut h);
+    assert!(!running.picking);
+    assert_eq!(running.proof.unwrap().status, TsumegoProofStatus::Running);
+}
+
+#[test]
+fn the_engine_and_the_verification_stop_without_each_other() {
+    let (mut h, fg, _) = trying("9", CORNER);
+    pick(&mut h, Point { x: 0, y: 1 });
+    start_proof(&mut h);
+    h.dispatch(Command::ToggleAnalysis);
+    h.serve_gtp(fg);
+    assert_eq!(analysis_state(&mut h), TsumegoAnalysis::Stopped);
+    assert_eq!(target(&mut h).proof.unwrap().status, TsumegoProofStatus::Running);
+    h.dispatch(Command::ToggleAnalysis);
+    h.serve_gtp(fg);
+    let v = target(&mut h);
+    let stop = TsumegoCommand::StopProof { version: v.version, task: v.proof.unwrap().task };
+    assert_eq!(study_op(&mut h, stop), CommandResult::Done);
+    assert_eq!(target(&mut h).proof.unwrap().status, TsumegoProofStatus::Stopped);
+    assert_eq!(analysis_state(&mut h), TsumegoAnalysis::Running);
+    assert!(!h.serve_gtp(fg).iter().any(|c| c == "stop"));
 }
 
 // ---------------------------------------------------------------------------- 试下

@@ -1,152 +1,114 @@
-// The verification of the target groups on this computer: choosing them, the search and its limits,
-// the proof browsed and tried. It runs beside the engine and needs none.
+// 验证死活: the groups chosen on the board, the search on this computer with its limits, and the
+// proof browsed and tried. It runs beside the engine and needs none. One set of controls stands on
+// whichever page shows it.
 import { state } from "../app";
-import type { Point, ProofBranch, ProofStep, TsumegoCommand, TsumegoProofStatus, TsumegoSessionView, TsumegoTargetView } from "../contract/generated";
-import { icon } from "../design/icons";
+import type { Point, ProofBranch, ProofStep, TsumegoCommand, TsumegoTargetRefusal, TsumegoTargetView } from "../contract/generated";
 import { stepper } from "../design/stepper";
 import { product } from "../i18n";
-import { capsule, caption, greyed, type Part, pointNames, section, segment, send, setOn, setText, shell } from "./parts";
-
-export const PROOF_STATUS: Record<TsumegoProofStatus, string> = {
-  Running: "tsumegoProofRunning",
-  Alive: "tsumegoProofAlive",
-  Dead: "tsumegoProofDead",
-  Seki: "tsumegoProofSeki",
-  Nodes: "tsumegoProofNodes",
-  Depth: "tsumegoProofDepth",
-  Boundary: "tsumegoProofBoundary",
-  History: "tsumegoProofHistory",
-  Rules: "tsumegoProofRules",
-  Unsettled: "tsumegoProofUnsettled",
-  Stopped: "tsumegoProofStopped",
-  Failed: "tsumegoProofFailed",
-};
+import { proofResult } from "./model";
+import { box, capsule, caption, greyed, type Part, pointNames, section, segment, send, setOn, setText, shell, text } from "./parts";
 
 const PROOF_LIMITS = [10_000, 100_000, 1_000_000] as const;
-const DEFAULT_PROOF_LIMIT = 1_000_000;
-const PROOF_DEPTH: Record<number, number> = { 10_000: 16, 100_000: 24, 1_000_000: 32 };
 type ProofLimit = typeof PROOF_LIMITS[number];
 
-export function verifySection(): Part {
-  const block = targetBlock();
-  const el = section(product("tsumegoVerify"), block.el);
-  return { el, show: block.show };
+/** Why the last click of 选棋块 changed nothing, while the selection it was made on stands. */
+let refused: { reason: TsumegoTargetRefusal; version: string } | null = null;
+
+/** 选棋块: a click on the board at `point`. */
+export async function clickTarget(point: Point): Promise<void> {
+  const version = state.view?.tsumego?.target?.version;
+  if (!version) return;
+  const r = await send({ op: "SelectTarget", point, version });
+  refused = r?.type === "TsumegoTargetRefused" ? { reason: r.reason, version } : null;
+  shell.repaint();
 }
 
+/** 选好了, a right click or Escape: ends 选棋块 with what is selected. Whether it was on. */
+export function endPicking(): boolean {
+  const target = state.view?.tsumego?.target;
+  if (!target?.picking) return false;
+  void send({ op: "PickTarget", picking: false, version: target.version });
+  return true;
+}
+
+export interface VerifyPart extends Part {
+  /** Where the second page puts the conclusion. */
+  result: HTMLElement;
+  /** Takes a ko-threat allowance still being typed. Whether there was one: it changes what the
+   *  shown proof was made for, so the press that brought it here does no more. */
+  settle(): boolean;
+}
+
+let made: VerifyPart | undefined;
+export const verifyPart = (): VerifyPart => (made ??= make());
+
 /** Mounted once, so the keyboard and drafts stay where they are across board updates. */
-function targetBlock() {
-  const el = document.createElement("div");
-  el.className = "ts-target";
-  el.dataset.name = "tsumego.target";
-  const readout = document.createElement("div");
-  readout.className = "ts-target-readout";
-  readout.setAttribute("role", "status");
-  readout.setAttribute("aria-atomic", "true");
+function make(): VerifyPart {
+  let shown: TsumegoTargetView | null = null;
+  /** The target the press on `button` was made for, while the board still shows it. */
+  function current(button: HTMLButtonElement): TsumegoTargetView | null {
+    const latest = state.view?.tsumego?.target;
+    return shown && latest?.version === shown.version && latest.proof?.task === shown.proof?.task
+      && latest.proof?.status === shown.proof?.status && button.getAttribute("aria-disabled") !== "true" ? shown : null;
+  }
+
   const line = (name: string, className: string) => {
-    const span = document.createElement("span");
-    span.className = className;
-    span.dataset.name = `tsumego.target.${name}`;
-    readout.append(span);
-    return span;
+    const e = text(className);
+    e.dataset.name = `tsumego.target.${name}`;
+    return e;
   };
   const summary = line("summary", "ts-target-summary");
-  const turn = line("turn", "ts-badge");
-  const liberties = line("liberties", "ts-label");
-  const objective = line("objective", "ts-note");
-  const rule = line("rule", "ts-target-detail ts-note");
-  const status = line("status", "ts-target-detail ts-note warning");
-  const hint = line("hint", "ts-target-detail ts-note");
+  const rule = line("rule", "ts-note");
+  const status = line("status", "ts-note warning");
+  const hint = line("hint", "ts-note");
+  const refusal = line("refusal", "ts-note warning");
+  const readout = box("ts-target-readout", summary, rule, status, hint, refusal);
+  readout.setAttribute("role", "status");
 
-  let shown: TsumegoTargetView | null = null;
-  function current(button: HTMLButtonElement): TsumegoTargetView | null {
-    return shown && state.view?.tsumego?.target?.version === shown.version && button.getAttribute("aria-disabled") !== "true" ? shown : null;
-  }
-  function pick(button: HTMLButtonElement, picking: TsumegoTargetView["picking"]): void {
+  /** The control the keyboard goes on to when 选棋块 begins or ends from the panel. */
+  let follow = "";
+  function pick(button: HTMLButtonElement, picking: boolean, next: string): void {
     const target = current(button);
-    if (target) void send({ op: "PickTarget", picking: target.picking === picking ? null : picking, version: target.version });
+    if (!target || target.picking === picking) return;
+    follow = next;
+    void send({ op: "PickTarget", picking, version: target.version });
   }
-  const replace = segment("tsumego.target.replace", product("tsumegoTargetSelect"), () => pick(replace, "Replace"));
-  const add = segment("tsumego.target.add", product("tsumegoTargetAdd"), () => pick(add, "Add"));
-  const cancel = segment("tsumego.target.cancel", product("tsumegoTargetCancel"), () => pick(cancel, null));
-  const clear = segment("tsumego.target.clear", product("tsumegoTargetClear"), () => {
-    const target = current(clear);
-    if (target) void send({ op: "ClearTarget", version: target.version });
-  });
-  el.append(readout, capsule("tsumego.target.controls", product("tsumegoTargetLabel"), replace, add, cancel, clear));
+  const choose = segment("tsumego.target.pick", "", () => pick(choose, true, "tsumego.target.cancel"));
+  // Escape in the panel's own window presses this key (tool.ts).
+  const done = segment("tsumego.target.cancel", product("tsumegoTargetDone"), () => pick(done, false, "tsumego.target.pick"));
+  done.classList.add("ts-primary");
+  const chooseCap = capsule("tsumego.target.chooseCap", "", choose);
+  const doneCap = capsule("tsumego.target.doneCap", "", done);
 
-  const proofEl = document.createElement("div");
-  proofEl.className = "ts-proof";
-  proofEl.dataset.name = "tsumego.proof";
-  const proofReadout = document.createElement("div");
-  proofReadout.className = "ts-proof-readout";
-  const proofStatus = document.createElement("span");
-  proofStatus.className = "ts-proof-status";
+  const proofStatus = text("ts-proof-status");
   proofStatus.dataset.name = "tsumego.proof.status";
   proofStatus.setAttribute("role", "status");
-  const progress = document.createElement("span");
-  progress.className = "ts-label";
+  const progress = text("ts-label");
   progress.dataset.name = "tsumego.proof.progress";
-  proofReadout.append(proofStatus, progress);
-  const finding = (name: string) => {
-    const line = document.createElement("span");
-    line.className = "ts-label";
-    line.dataset.name = `tsumego.proof.${name}`;
-    line.setAttribute("role", "status");
-    return line;
-  };
-  const threatFirst = finding("threatFirst");
-  const snapback = finding("snapback");
-  const conditions = document.createElement("span");
-  conditions.className = "ts-label";
-  conditions.id = "tsumegoProofConditions";
-  conditions.dataset.name = "tsumego.proof.conditions";
-  const threatCounts = document.createElement("span");
-  threatCounts.className = "ts-label";
-  threatCounts.id = "tsumegoProofThreatCounts";
-  threatCounts.dataset.name = "tsumego.proof.threatCounts";
-  threatCounts.setAttribute("role", "status");
+  const running = box("ts-proof-readout", proofStatus, progress);
 
-  const threatHint = document.createElement("span");
-  threatHint.className = "ts-label";
-  threatHint.id = "tsumegoProofThreatHint";
-  threatHint.textContent = product("tsumegoProofThreatHint");
-  const threatSettings = document.createElement("div");
-  threatSettings.className = "ts-proof-threats";
-  threatSettings.id = "tsumegoProofThreatSettings";
-  let advancedOpen = false;
-  let threatsPending = false;
-  const toggleAdvanced = segment("tsumego.proof.threatSettings", product("tsumegoProofAdvanced"), () => {
-    advancedOpen = !advancedOpen;
-    shell.repaint();
-  });
-  toggleAdvanced.append(icon("chevron-down"));
-
-  let limitOverride: ProofLimit | null = null;
-  let nextLimit: number = DEFAULT_PROOF_LIMIT;
-  function currentProof(button: HTMLButtonElement): TsumegoTargetView | null {
-    const target = current(button);
-    const latest = state.view?.tsumego?.target;
-    return target && !proofEl.hidden && target.proof?.task === latest?.proof?.task
-      && target.proof?.status === latest?.proof?.status ? target : null;
-  }
+  // ---- the calculation limit
+  /** The user's choice for the next search, and for the shown one when it was made on it. */
+  let chosen: ProofLimit = 1_000_000;
+  let override: ProofLimit | null = null;
+  let nextLimit: number = chosen;
   const limitButtons = PROOF_LIMITS.map((limit) => {
     const button = segment(`tsumego.proof.limit.${limit}`, product("tsumegoProofLimitValue", limit), () => {
-      if (!advancedOpen || !currentProof(button)) return;
-      limitOverride = limit;
+      if (!current(button)) return;
+      chosen = override = limit;
       shell.repaint();
     });
     return button;
   });
-  const limitLabel = product("tsumegoProofNextLimit");
-  const limitOptions = capsule("tsumego.proof.limit", limitLabel, caption(limitLabel), ...limitButtons);
-  limitOptions.id = "tsumegoProofLimitOptions";
-  toggleAdvanced.setAttribute("aria-controls", `${limitOptions.id} ${threatSettings.id}`);
+  const limits = capsule("tsumego.proof.limit", product("tsumegoProofNextLimit"), caption(product("tsumegoProofNextLimit")), ...limitButtons);
 
-  const range = document.createElement("span");
-  range.className = "ts-note warning";
+  // ---- the ko-threat allowance
+  let threatsPending = false;
+  const threatHint = text("ts-note", product("tsumegoProofThreatHint"));
+  threatHint.id = "tsumegoProofThreatHint";
+  const range = text("ts-note warning", product("tsumegoProofThreatRange"));
   range.id = "tsumegoProofThreatRange";
   range.setAttribute("role", "status");
-  range.textContent = product("tsumegoProofThreatRange");
   function threatField(side: "black" | "white", label: string) {
     const input = document.createElement("input");
     input.type = "text";
@@ -157,77 +119,77 @@ function targetBlock() {
     input.max = "9";
     input.setAttribute("aria-label", label);
     input.setAttribute("aria-describedby", `${threatHint.id} ${range.id}`);
-    const group = caption(label);
-    group.append(stepper(input));
-    const marker = (invalid: boolean) => {
-      input.classList.toggle("invalid", invalid);
-      if (invalid) input.setAttribute("aria-invalid", "true");
-      else input.removeAttribute("aria-invalid");
-    };
-    const apply = async () => {
-      const target = current(toggleAdvanced);
-      if (!target || proofEl.hidden || !advancedOpen || threatsPending) return;
-      const raw = input.value.trim();
-      const valid = /^[0-9]$/.test(raw);
-      marker(!valid);
-      if (!valid) {
-        shell.repaint();
-        return;
-      }
-      const value = Number(raw);
-      const black = side === "black" ? value : target.black_threats;
-      const white = side === "white" ? value : target.white_threats;
-      if (black !== target.black_threats || white !== target.white_threats) {
-        threatsPending = true;
-        shell.repaint();
-        await send({ op: "SetProofThreats", version: target.version, black, white });
-        threatsPending = false;
-      }
-      const latest = state.view?.tsumego?.target;
-      if (latest) input.value = String(side === "black" ? latest.black_threats : latest.white_threats);
-      shell.repaint();
-    };
-    input.addEventListener("change", () => void apply());
+    input.addEventListener("change", () => void applyThreats());
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
-      void apply();
+      void applyThreats();
     });
+    const group = caption(label);
+    group.append(stepper(input));
+    const mark = (invalid: boolean) => {
+      input.classList.toggle("invalid", invalid);
+      input.setAttribute("aria-invalid", String(invalid));
+    };
     return {
       el: capsule(`${input.dataset.key}.field`, "", group),
-      commitDraft(value: number) {
-        if (input.value.trim() === String(value) && !input.classList.contains("invalid")) return false;
-        void apply();
-        return true;
-      },
       invalid: () => input.classList.contains("invalid"),
+      differs: (value: number) => input.value.trim() !== String(value),
+      /** The typed allowance; null, marked, when it is none. */
+      read(): number | null {
+        const raw = input.value.trim();
+        const valid = /^[0-9]$/.test(raw);
+        mark(!valid);
+        return valid ? Number(raw) : null;
+      },
       show(value: number, reset: boolean) {
         input.readOnly = threatsPending;
-        if (reset) marker(false);
+        if (reset) mark(false);
         if (reset || (document.activeElement !== input && !shell.typing(input) && !input.classList.contains("invalid"))) {
-          const text = String(value);
-          if (input.value !== text) input.value = text;
+          if (input.value !== String(value)) input.value = String(value);
         }
       },
     };
   }
   const blackThreats = threatField("black", product("tsumegoProofThreatBlack"));
   const whiteThreats = threatField("white", product("tsumegoProofThreatWhite"));
-  threatSettings.append(blackThreats.el, whiteThreats.el, range);
 
+  async function applyThreats(): Promise<void> {
+    const target = shown;
+    if (!target?.color || threatsPending) return;
+    const black = blackThreats.read();
+    const white = whiteThreats.read();
+    if (black !== null && white !== null && (black !== target.black_threats || white !== target.white_threats)) {
+      threatsPending = true;
+      shell.repaint();
+      try {
+        await send({ op: "SetProofThreats", version: target.version, black, white });
+      } finally {
+        threatsPending = false;
+      }
+    }
+    shell.repaint();
+  }
+  // Buttons keep the field's focus, so a press may come before its change.
+  function settle(): boolean {
+    if (threatsPending) return true;
+    if (!shown?.color || (!blackThreats.differs(shown.black_threats) && !whiteThreats.differs(shown.white_threats))) return false;
+    void applyThreats();
+    return true;
+  }
+
+  // ---- 回看证明
   function browse(button: HTMLButtonElement, path: number[] | null): void {
     const target = current(button);
-    if (!target?.proof || target.picking || threatsPending) return;
-    void send({ op: "BrowseProof", version: target.version, task: target.proof.task, path });
+    if (target?.proof) void send({ op: "BrowseProof", version: target.version, task: target.proof.task, path });
   }
   const review = segment("tsumego.proof.review", "", () => browse(review, shown?.proof?.branch ? null : []));
   const back = segment("tsumego.proof.back", product("tsumegoProofBack"), () => {
     const path = shown?.proof?.branch?.path;
     if (path?.length) browse(back, path.slice(0, -1));
   });
-  const reviewControls = capsule("tsumego.proof.reviewControls", "", review, back);
-  const preview = document.createElement("div");
-  preview.className = "ts-proof-preview";
+  const reviewCap = capsule("tsumego.proof.reviewControls", "", review, back);
+  const preview = box("ts-proof-preview");
   let previewKey = "";
   function showBranch(branch: ProofBranch, coord: (point: Point) => string, key: string): void {
     const next = `${key}:${branch.path.join(".")}`;
@@ -239,35 +201,28 @@ function targetBlock() {
         : product("tsumegoProofExchange", coord(step.unlocks), step.remaining);
       return `${side} ${move}`;
     };
-    const title = document.createElement("span");
-    title.className = "ts-proof-status";
-    title.textContent = product(`tsumegoProof${branch.kind}`);
-    const moves = document.createElement("div");
-    moves.className = "ts-proof-actions";
-    branch.choices.forEach((step, i) => {
+    const moves = box("ts-proof-actions", ...branch.choices.map((step, i) => {
       const button = segment(`tsumego.proof.choice.${i}`, label(step), () => {
         if (previewKey === next) browse(button, [...branch.path, i]);
       });
-      moves.append(capsule(`tsumego.proof.edge.${i}`, "", button));
-    });
-    preview.replaceChildren(branch.trail.map(label).join(" → "), title, moves);
+      return capsule(`tsumego.proof.edge.${i}`, "", button);
+    }));
+    preview.replaceChildren(branch.trail.map(label).join(" → "), text("ts-proof-status", product(`tsumegoProof${branch.kind}`)), moves);
   }
 
-  let proofOp: "StartProof" | "StopProof" | "TryProof" = "StartProof";
+  // ---- start, stop, deepen, continue, or the trial of the browsed branch
   let proofPending = false;
-  const proofAction = segment("tsumego.proof.action", "", async () => {
-    const target = currentProof(proofAction);
+  const action = segment("tsumego.proof.action", "", async () => {
+    const target = current(action);
     if (!target || proofPending) return;
-    const op = proofOp;
-    // Tool buttons keep field focus, so a click may arrive before change.
-    // Consume that click as confirmation, never as a trial of the old proof.
-    if (op !== "StopProof" && advancedOpen && (threatsPending
-      || blackThreats.commitDraft(target.black_threats) || whiteThreats.commitDraft(target.white_threats))) return;
-    const branch = target.proof?.branch;
-    const identity = { version: target.version, task: target.proof?.task ?? "" };
-    if (branch && !branch.trial) return;
-    const command: TsumegoCommand = branch ? { op: "TryBranch", ...identity, path: branch.path }
-      : op === "StartProof" ? { op, ...identity, limit: nextLimit } : { op, ...identity };
+    const { version, proof } = target;
+    const task = proof?.task ?? "";
+    let command: TsumegoCommand;
+    if (proof?.status === "Running") command = { op: "StopProof", version, task };
+    else if (settle()) return;
+    else if (!proof?.branch) command = { op: "StartProof", version, task, limit: nextLimit };
+    else if (proof.branch.trial) command = { op: "TryBranch", version, task, path: proof.branch.path };
+    else return;
     proofPending = true;
     shell.repaint();
     try {
@@ -277,98 +232,85 @@ function targetBlock() {
       shell.repaint();
     }
   });
-  proofAction.dataset.name = "tsumego.proof.action";
-  proofAction.setAttribute("aria-describedby", `${conditions.id} ${threatCounts.id}`);
-  const proofActions = document.createElement("div");
-  proofActions.className = "ts-proof-actions";
-  proofActions.append(capsule("tsumego.proof.controls", "", proofAction), capsule("tsumego.proof.settingsToggle", "", toggleAdvanced));
-  proofActions.append(reviewControls);
-  proofEl.append(proofReadout, threatFirst, snapback, threatCounts, conditions, proofActions, preview, limitOptions, threatHint, threatSettings);
-  el.prepend(proofEl);
+  action.dataset.name = "tsumego.proof.action";
+  const actionCap = capsule("tsumego.proof.controls", "", action);
+
+  const conditions = text("ts-note", product("tsumegoProofConditions"));
+  const result = box("ts-verify-result");
+  const settings = box("ts-proof-settings", box("ts-group", blackThreats.el, whiteThreats.el), range, threatHint, limits, conditions);
+  const proofEl = box("ts-proof", running, box("ts-group", chooseCap, doneCap, actionCap, reviewCap), preview, settings);
+  proofEl.dataset.name = "tsumego.proof";
+  const el = box("ts-target", readout, result, proofEl);
+  el.dataset.name = "tsumego.target";
 
   return {
-    el,
-    show(s: TsumegoSessionView): void {
-      const previousVersion = shown?.version;
-      const previousTask = shown?.proof?.task;
+    el: section(product("tsumegoVerify"), el),
+    result,
+    settle,
+    show(s): void {
+      const before = shown;
       const target = shown = s.target;
-      if (previousVersion !== target?.version || previousTask !== target?.proof?.task) limitOverride = null;
-      el.hidden = !target;
+      if (before?.version !== target?.version || before?.proof?.task !== target?.proof?.task) override = null;
       if (!target) return;
+      const { picking, color, status: standing, proof, black_threats: black, white_threats: white } = target;
+      const count = target.anchors.length;
+      const selected = standing === "Ready" && count > 0;
 
-      const { picking, color, anchors, status: condition, to_play: toPlay, proof, black_threats: black, white_threats: white } = target;
-      const ready = condition === "Ready";
-      const selected = ready && color !== null;
-      const running = proof?.status === "Running";
-      const proved = proof?.status === "Alive" || proof?.status === "Dead" || proof?.status === "Seki";
-      const branch = proof?.branch;
-      reviewControls.hidden = !proved;
-      greyed(review, !!picking || threatsPending);
+      setText(summary, selected ? product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), count, target.stones.length)
+        : standing === "Ready" && !picking ? product("tsumegoTargetNone") : "");
+      setText(rule, selected && count > 1 ? product("tsumegoTargetMultiple") : "");
+      setText(status, standing === "Ready" ? "" : product(`tsumegoTarget${standing}`));
+      setText(hint, picking ? product("tsumegoTargetPick") : "");
+      setText(refusal, picking && refused?.version === target.version ? product(refused.reason === "Wall" ? "tsumegoTargetWall" : "tsumegoTargetOtherColor") : "");
+      setText(choose, product(selected ? "tsumegoTargetChange" : "tsumegoTargetSelect"));
+      greyed(choose, standing === "Outside");
+      greyed(done, !picking);
+      chooseCap.hidden = picking;
+      doneCap.hidden = !picking;
+      if (before && before.picking !== picking) {
+        if (follow === (picking ? "tsumego.target.cancel" : "tsumego.target.pick")) shell.focus(follow);
+        follow = "";
+      }
+
+      const searching = proof?.status === "Running";
+      const proved = proofResult(target)?.proved ?? false;
+      const branch = picking ? null : proof?.branch;
+      running.hidden = !searching;
+      setText(proofStatus, searching ? product("tsumegoProofRunning") : "");
+      setText(progress, searching ? product("tsumegoProofProgress", proof.used, proof.limit) : "");
+      reviewCap.hidden = !proved || picking;
       setText(review, product(branch ? "tsumegoProofClose" : "tsumegoProofReview"));
       back.hidden = !branch?.path.length;
       preview.hidden = !branch;
-      proofAction.parentElement!.hidden = !!branch && !branch.trial;
-      const first = branch ? branch.trial : proved && !proof.threat_first ? proof.first : null;
-      let firstCoordinate = "";
-      let title = product("tsumegoTargetNone");
-      if (color !== null && anchors.length) {
-        const { key, name: coord } = pointNames(s.board_size);
-        title = product("tsumegoTargetSummary", product(color === "Black" ? "tsumegoTargetBlack" : "tsumegoTargetWhite"), anchors.map(coord).join(", "));
-        if (first) firstCoordinate = coord(first);
-        if (branch) showBranch(branch, coord, `${key}:${proof.task}`);
+      let trial = "";
+      if (branch) {
+        const { key, name } = pointNames(s.board_size);
+        showBranch(branch, name, `${key}:${proof!.task}`);
+        if (branch.trial) trial = name(branch.trial);
       }
-      setText(summary, title);
-      setText(liberties, selected ? product("tsumegoTargetLiberties", target.liberties.length) : "");
-      setText(turn, product(toPlay === "Black" ? "tsumegoTargetBlackTurn" : "tsumegoTargetWhiteTurn"));
-      setText(objective, selected ? product(toPlay === color ? "tsumegoTargetLive" : "tsumegoTargetKill") : "");
-      setText(rule, selected && anchors.length > 1 ? product("tsumegoTargetMultiple") : "");
-      setText(status, ready ? "" : product({ Changed: "tsumegoTargetChanged", Outside: "tsumegoTargetOutside", Captured: "tsumegoTargetCaptured" }[condition]));
-      setText(hint, picking ? product(picking === "Add" ? "tsumegoTargetPickAdd" : "tsumegoTargetPickReplace") : "");
-      setText(replace, product(color === null ? "tsumegoTargetSelect" : "tsumegoTargetReplace"));
-      setOn(replace, picking === "Replace");
-      setOn(add, picking === "Add");
-      greyed(replace, condition === "Outside");
-      greyed(add, !selected);
-      greyed(cancel, !picking);
-      greyed(clear, ready && color === null);
 
-      proofEl.hidden = !selected;
-      if (!selected) return;
+      settings.hidden = !selected;
+      const last = proof?.limit ?? chosen;
       const exhausted = proof?.status === "Nodes" || proof?.status === "Depth";
-      const lastLimit = proof?.limit ?? DEFAULT_PROOF_LIMIT;
-      const suggestedLimit = exhausted ? PROOF_LIMITS.find((limit) => limit > lastLimit) ?? lastLimit : lastLimit;
-      nextLimit = limitOverride ?? suggestedLimit;
-      setText(proofStatus, product(proof ? PROOF_STATUS[proof.status] : "tsumegoProofUnverified"));
-      setText(progress, proof ? product("tsumegoProofProgress", proof.used, proof.limit) : product("tsumegoProofLimit", nextLimit));
-      setText(conditions, product("tsumegoProofConditions", PROOF_DEPTH[proof?.limit ?? nextLimit]));
-      threatFirst.hidden = !proof?.threat_first;
-      setText(threatFirst, proof?.threat_first ? product("tsumegoProofThreatFirst") : "");
-      snapback.hidden = !proof?.snapback;
-      setText(snapback, proof?.snapback ? product("tsumegoProofSnapback") : "");
-      setText(threatCounts, product("tsumegoProofThreatCounts", black, white));
-      toggleAdvanced.setAttribute("aria-expanded", String(advancedOpen));
-      toggleAdvanced.classList.toggle("on", advancedOpen);
-      limitOptions.hidden = !advancedOpen;
-      threatSettings.hidden = !advancedOpen;
-      threatHint.hidden = !advancedOpen && black === 0 && white === 0;
-      const resetFields = !advancedOpen || previousVersion !== target.version;
-      blackThreats.show(black, resetFields);
-      whiteThreats.show(white, resetFields);
-      range.hidden = !blackThreats.invalid() && !whiteThreats.invalid();
-      proofOp = running ? "StopProof" : firstCoordinate ? "TryProof" : "StartProof";
-      setText(proofAction, branch ? product("tsumegoProofTrial", firstCoordinate)
-        : running ? product("tsumegoProofStop") : firstCoordinate ? product("tsumegoProofTry", firstCoordinate)
-        : exhausted && nextLimit > lastLimit ? product("tsumegoProofDeepen", nextLimit)
-        : proof?.status === "Nodes" || proof?.status === "Stopped" ? product("tsumegoProofContinue", nextLimit)
-        : product(proof ? "tsumegoProofRestart" : "tsumegoProofStart"));
-      proofAction.classList.toggle("ts-primary", !running);
-      const actionUnavailable = proofPending || threatsPending || !running && picking !== null;
-      greyed(proofAction, actionUnavailable);
-      const canChooseLimit = !actionUnavailable && proofOp === "StartProof" && !branch;
+      nextLimit = override ?? (exhausted ? PROOF_LIMITS.find((limit) => limit > last) ?? last : last);
       limitButtons.forEach((button, i) => {
         setOn(button, PROOF_LIMITS[i] === nextLimit);
-        greyed(button, !canChooseLimit);
+        greyed(button, searching || proofPending);
       });
+      const reset = before?.version !== target.version;
+      blackThreats.show(black, reset);
+      whiteThreats.show(white, reset);
+      range.hidden = !blackThreats.invalid() && !whiteThreats.invalid();
+      threatHint.hidden = !black && !white;
+
+      actionCap.hidden = !selected || (proved && !trial);
+      setText(action, trial ? product("tsumegoProofTrial", trial)
+        : searching ? product("tsumegoProofStop")
+        : exhausted && nextLimit > last ? product("tsumegoProofDeepen", nextLimit)
+        : proof?.status === "Nodes" || proof?.status === "Stopped" ? product("tsumegoProofContinue")
+        : product(proof ? "tsumegoProofRestart" : "tsumegoProofStart"));
+      action.classList.toggle("ts-primary", !searching && !picking);
+      greyed(action, proofPending || threatsPending);
     },
   };
 }

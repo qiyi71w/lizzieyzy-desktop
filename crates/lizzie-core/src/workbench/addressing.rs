@@ -96,7 +96,6 @@ fn addresses_record(command: &Command) -> bool {
             | TsumegoCommand::PlayCandidate { .. }
             | TsumegoCommand::BrowseProof { .. }
             | TsumegoCommand::TryBranch { .. }
-            | TsumegoCommand::ClearTarget { .. }
             | TsumegoCommand::SelectTarget { .. }
             | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }

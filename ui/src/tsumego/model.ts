@@ -1,12 +1,41 @@
 // What the 死活分析 panel and the board show of the session projection (`WorkbenchView.tsumego`):
 // pure functions of the core's view, so the panel, the board painter and the tests read one meaning.
-import type { NodeAnalysisView, Point, Stone, TsumegoAnalysis, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView } from "../contract/generated.ts";
+import type { NodeAnalysisView, Point, Stone, TsumegoAnalysis, TsumegoEnterOutcome, TsumegoSessionView, TsumegoStudyView, TsumegoTargetView } from "../contract/generated.ts";
 import { frameFailureMessage, type ProductMessage } from "./validation.ts";
 
 /** A proved first point from the current Frame projection, independent of the engine. */
 export function proofFirst(session: TsumegoSessionView | null): Point | null {
   const target = session?.mode === "Frame" ? session.target : null;
   return target?.status === "Ready" && !target.picking ? target.proof?.first ?? null : null;
+}
+
+/** What the verification concluded for the shown position, as the message that says it (the side to
+ *  play and the selected colour are its arguments): the result, or while `proved` is false why it is
+ *  undecided and what to do. Null before it ends, and while groups are being chosen. */
+export function proofResult(target: TsumegoTargetView): { proved: boolean; key: string } | null {
+  const { proof, status, picking, anchors } = target;
+  if (!proof || status !== "Ready" || picking || proof.status === "Running") return null;
+  const several = anchors.length > 1 ? "Many" : "";
+  switch (proof.status) {
+    case "Alive":
+    case "Dead":
+      return { proved: true, key: `tsumegoProof${proof.status}${several}` };
+    case "Seki":
+      return { proved: true, key: "tsumegoProofSeki" };
+    default:
+      return { proved: false, key: `tsumegoProof${proof.status}` };
+  }
+}
+
+/** The states in which no engine analyses the shown board and none is on its way to. */
+const ENGINE_UNUSABLE: Partial<Record<TsumegoAnalysis, true>> = {
+  NoEngine: true, Failed: true, Rejected: true, Unsuitable: true, Rules: true, Unrestricted: true,
+};
+
+/** Whether the verification stands on 试下's first page: the engine cannot analyse the shown board.
+ *  Once it `stands` there it stays until 选棋块 or 回看证明 begun in it is over. */
+export function verifiesFirst({ analysis, target }: TsumegoSessionView, stands: boolean): boolean {
+  return (!!analysis && !!ENGINE_UNUSABLE[analysis]) || (stands && !!(target?.picking || target?.proof?.branch));
 }
 
 /** Keep the frozen PV for each surviving move, not the entire stale analysis. */

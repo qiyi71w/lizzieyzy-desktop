@@ -723,9 +723,10 @@ available again.
     joins **Also tried**. All of this works without an engine. The arrow keys, Home, End and the
     wheel on the board step along the same line. A long list scrolls by itself and keeps the shown
     move in sight.
-  - Below stand whose turn it is and up to three of the engine's legal moves inside the problem, in
-    its order, each with its share of the visits of all the moves the engine reported and how it
-    goes on; **Played** (走过) marks one you have tried. Click one to play it. While the pointer or
+  - Below stand whose turn it is, the result of a finished verification with its proved move to
+    play, and up to three of the engine's legal moves inside the problem, in its order, each with
+    its share of the visits of all the moves the engine reported and how it goes on; **Played**
+    (走过) marks one you have tried. Click one to play it. While the pointer or
     the keyboard is on one, the board numbers its continuation. The rows keep their places as long
     as either is in the list: only the numbers change, and a move the engine no longer offers
     cannot be played. A click whose position changed before the release plays nothing. The
@@ -744,7 +745,7 @@ available again.
     panel keeps the same search and trial moves. On return the panel shows the latest progress
     or result. If the search finishes while you hold down the stop button, release it and
     click again to try the move or continue searching.
-    **Verification and wall** (验证与围墙) opens the second page: the target and its verification,
+    **Verification and wall** (验证与围墙) opens the second page: **Verification** (验证死活),
     then **Add wall** (加围墙) or **Remove wall** (去掉围墙), the attacker **Auto detect** (自动检测)
     resolved for the wall in place (for example `Auto (Black attacks)`), its komi, and
     **Attacker** (进攻方), **Add Ko Threat** (添加劫材), **Wall Distance** (墙面间距), **Search
@@ -774,24 +775,34 @@ available again.
     territory and ko threats the frame would add as translucent stones (ko threats marked with a
     square). Notes in the panel, not dialogs, say when stones reach all four edges at this wall
     distance, a side's ko threats have no room, or **Wall Distance** is out of range.
-  - Choose **Select target** (选择目标) and click a stone to mark its connected
-    group. While picking, right click or **Cancel picking** (取消点选) cancels. **Replace target**
-    (更换目标) leaves the turn and frame attacker alone. **Add target** (追加目标) accepts a separate
-    group of the same colour: the defender needs to save at least one, the attacker must kill all.
-    **Clear target** (清除目标) removes the selection. The panel counts shared liberties once, on
-    the original board. The marked range does not close off outside liberties. Trial connections
-    update the marking. Undo an outside move to get back to the problem; after editing, pick again.
-    A legal immediate snapback on the lost group that takes the capturing stone restores
-    the marking. A later placement there starts a new group.
-  - With a target selected, start local verification. It uses the CPU and needs neither an
-    engine nor a frame. Play stays inside the marked range. Verification supports simple ko
-    (the default), positional and situational superko without suicide. A fresh setup starts
-    a new history. Record history and trial passes count. Unsupported rules and unresolved fights can leave
-    the answer open. Stopping or reaching the search limit never means the group is dead.
-  - Open **Advanced** (高级) to compare ko threat budgets of 0–9 per side. A change
-    clears the previous result. Run verification again on the same target. Each virtual
-    threat buys one forced outside answer, lifting the immediate ko ban. These exchanges
-    have no board coordinates. Neither the frame stones nor real threats are counted.
+  - To verify a group, choose **Choose groups** (选棋块) and click its stones: a click selects the
+    whole connected group, another click drops it. Several groups of one color can be selected.
+    Clicking the other color or a stone of the wall changes nothing and says why; clicking an
+    empty point plays nothing. Right click, Esc or **Done choosing** (选好了) ends it, with the
+    selection kept; **Change groups** (改选) opens it again. The panel gives the color and the
+    number of groups and stones, and the board marks the same stones. With several groups,
+    saving any one counts as alive; only capturing all of them counts as dead.
+  - The selection follows the trial. Groups that become connected count as one. A captured group
+    loses its mark and has it again when you step back; an immediate snapback that takes the
+    capturing stone also restores it. After a move outside the problem, step back to verify.
+    After editing the problem, choose again.
+  - While the engine cannot analyse the shown board (none runs, it failed to start, its rules are
+    not confirmed, or it cannot keep to the points the search needs), the verification stands on
+    the first page, under the engine's line. An analysis you stopped, one that is starting or one
+    that reached its limit leaves it on the second page.
+  - **Start verification** (开始验证) uses the CPU and needs neither an engine nor a wall. Only moves
+    inside the dashed box on the board are searched; stones and liberties outside it still count.
+    Verification supports simple ko (the default), positional and situational superko, without
+    suicide. A fresh setup starts a new history. Record history and trial passes count. The
+    verification and the engine's analysis run side by side, and stopping one leaves the other.
+  - The result stands on both pages with the side to play, and belongs to the shown position: a
+    move withdraws it. When nothing is proved it says **Undecided** (未确定), why, and what to do
+    next. Stopping or reaching a limit never means that a group is dead. Hard problems often stay
+    undecided.
+  - With groups selected, **Black ko threats** (黑方劫材) and **White ko threats** (白方劫材) take
+    0–9 each. A change withdraws the result; verify again. Each threat buys one forced outside
+    answer, lifting the immediate ko ban. These exchanges have no board coordinates. Neither the
+    wall's stones nor threats in the real game are counted.
   - Verified seki requires a closed two-group fight with one shared liberty and one private
     liberty each. Both sides must survive every attack after punishing a fill. Other forms
     of mutual life can remain undecided.
@@ -801,16 +812,16 @@ available again.
     the survival proof after capture. Only the first placement in a preview can be tried
     on the current board, and only for the player to move. A pass or a virtual exchange
     has no trial point. The coordinate on an exchange identifies the lifted ko ban.
-  - The panel counts nodes for the current run. The default is 1,000,000 nodes at depth 32. Choose
-    10,000, 100,000 or 1,000,000 in **Advanced**. At the node limit, deepen the search
-    or continue at the highest setting. If the depth limit is reached, choose a higher
-    setting if available, try a move or change targets. After you stop, verification
-    waits for you to continue. Each run gets its own budget.
+  - While a verification runs, the panel counts its nodes. **Search limit** (计算上限) is 1,000,000
+    nodes unless you choose 10,000 or 100,000; the depth is 32. After the limit is reached the
+    button goes on with a higher one, or continues at the highest. A stopped verification waits
+    for you to continue. Each run gets its own limit.
   - Try a move or step back on the board and verify again. The solver can reuse work
-    for that position and move history. Changing the problem, target, turn, rules or
-    ko threat budgets discards unfinished work. Leaving the session also clears it.
-  - Try a proved first move when the side to play has one. With a wall in place the move must also
-    work on that board. Returning to the original record drops the trial.
+    for that position and move history. Changing the problem, the selected groups, the turn, rules
+    or ko threats discards unfinished work. Leaving the session also clears it.
+  - **Play proved move** (走已证手) plays the proved first move when the side to play has one. With a
+    wall in place the move must also work on that board. Returning to the original record drops the
+    trial.
   - **Auto detect** identifies the outer surrounding side (attacker) and inner surrounded
     side (defender) from the stones' open-side outer contour, bounding-box enclosure, and outward
     distribution relative to the problem's corner/edge/center anchor—rather than comparing stone

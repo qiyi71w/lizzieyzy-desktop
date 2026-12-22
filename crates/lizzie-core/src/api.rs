@@ -1286,6 +1286,8 @@ pub enum CommandResult {
     /// 局部研究 → 死活围墙 without a chosen region on a position no frame fits as a whole: a
     /// local region has to be chosen first.
     TsumegoStudyNeedsRegion,
+    /// `TsumegoCommand::SelectTarget` on a stone that cannot join the selection.
+    TsumegoTargetRefused { reason: TsumegoTargetRefusal },
     /// 试下 of the problem, or 局部研究 after 切换先手, began again from its start position;
     /// `variations_reset` when trial moves went with it.
     TsumegoRestarted { variations_reset: bool },

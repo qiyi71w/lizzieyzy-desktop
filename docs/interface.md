@@ -122,13 +122,11 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   and `Esc` closes it. See
   [Tsumego frame](play-and-training.md#tsumego-frame) and
   [Local study](play-and-training.md#local-study).
-  The verification action below the target changes to a stop control during a search and
-  offers a trial when there is a proved first move for the current player.
-  A proved result and its trial move also stand above the engine's suggestions on the first page.
-  **Review proof** (回看证明) opens the verified replies and terminal reasons in that panel.
-  Choose the next node limit under **Advanced** (高级). Both virtual ko budgets remain
-  visible when it is collapsed. After reaching the node limit, deepen the search or
-  continue at the highest setting. After stopping, choose when to continue.
+  The verification's button starts, stops, deepens or continues the search; its result, with the
+  proved move to play when the side to play has one, stands on both pages, above the engine's
+  suggestions on the first. **Review proof** (回看证明) opens the verified replies and terminal
+  reasons. The ko threats and the search limit appear once a group is selected. While groups are
+  being chosen on the board, `Esc` ends the choosing and keeps the selection.
 - Dialogs keep their title and button row in place while the content between them scrolls. The
   close box in a dialog's title is reached by mouse or `Esc`, not by `Tab`. A dialog whose changes
   wait for **OK** has **OK** and **Cancel** (its close box cancels); one that applies

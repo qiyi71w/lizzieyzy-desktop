@@ -40,7 +40,8 @@ interface Row {
   line: HTMLElement;
 }
 
-export function candidateBlock(): Part {
+/** The suggested moves, and `turn`, the line which says whose turn it is and stands over them. */
+export function candidateBlock(): Part & { turn: HTMLElement } {
   const turn = box("ts-heading");
   turn.setAttribute("role", "heading");
   turn.setAttribute("aria-level", "2");
@@ -50,7 +51,7 @@ export function candidateBlock(): Part {
   list.setAttribute("role", "group");
   list.setAttribute("aria-label", product("tsumegoCandidates"));
   const reason = noteList("tsumego.reason");
-  const el = box("ts-candidates", turn, list, reason.el);
+  const el = box("ts-candidates", list, reason.el);
 
   /** The rows of the position `version` names, kept through changes of rank. */
   const rows = new Map<string, Row>();
@@ -78,6 +79,7 @@ export function candidateBlock(): Part {
 
   return {
     el,
+    turn,
     show(s) {
       const { target, trail } = s;
       setText(turn, product(state.view?.position.to_play === "White" ? "tsumegoTurnWhite" : "tsumegoTurnBlack"));

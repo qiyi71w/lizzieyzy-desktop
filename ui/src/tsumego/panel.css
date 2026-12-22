@@ -180,15 +180,15 @@
   margin-left: auto;
 }
 
-/* Whose turn, a proved result, then the suggested moves. */
+/* Whose turn, the verification's conclusion, then the suggested moves. */
 .ts-next {
   display: grid;
-  gap: 8px;
+  gap: 4px;
   padding: 10px 4px;
   border-top: 1px solid var(--ds-line);
 }
 .ts-candidates { position: relative; display: grid; gap: 4px; }
-.ts-candidates > .ts-heading, .ts-candidates > .ts-notes { padding: 0 6px; }
+.ts-next > .ts-heading, .ts-candidates > .ts-notes { padding: 0 6px; }
 /* Rows held under the pointer with none left to play: beside a long 手顺, which would give way to
    the reason and move them, it stands over the way to the second page until the list is left. */
 .ts-trail.long ~ .ts-next .ts-moves:not([hidden]) + .ts-notes:not(:empty) {
@@ -201,7 +201,7 @@
   background: var(--ds-panel);
 }
 /* The rows' room is kept while the next ones are on their way. */
-.ts-candidates.waiting { min-height: calc(3 * var(--ds-cap-h) + 24px); align-content: start; }
+.ts-candidates.waiting { min-height: calc(3 * var(--ds-cap-h)); align-content: start; }
 .ts-moves { display: grid; }
 .ts-panel button.ts-move {
   display: grid;
@@ -239,14 +239,19 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 0 6px;
+  margin: 4px 6px;
   padding: 6px 8px;
   border-radius: var(--ds-radius-s);
   background: var(--ds-success-soft);
   color: var(--ds-success-text);
 }
-.ts-conclusion > .icon { flex: none; width: 14px; height: 14px; }
-.ts-conclusion-text { flex: 1 1 auto; max-width: calc(100% - 20px); overflow-wrap: anywhere; font-weight: 600; }
+/* Undecided: neither good nor bad news. */
+.ts-conclusion.open { background: var(--ds-sunken); color: var(--ds-text); }
+.ts-conclusion > .icon { flex: none; align-self: start; width: 14px; height: 14px; margin-top: calc(0.7em - 7px); }
+.ts-conclusion-text { flex: 1 1 0; min-width: calc(100% - 20px); overflow-wrap: anywhere; font-weight: 600; }
+.ts-conclusion.open > .ts-conclusion-text { font-weight: 400; }
+.ts-conclusion-detail { flex: 1 1 100%; overflow-wrap: anywhere; font-size: var(--ds-size-s); }
+.ts-conclusion-detail:empty { display: none; }
 .ts-more { padding: 0 10px 10px; }
 
 /* The bottom row and its menus, which open upwards over the page. */
@@ -321,7 +326,7 @@
   color: var(--ds-accent-text);
   font-weight: 600;
 }
-/* A menu's or 高级's chevron turns while it is open. */
+/* A menu's chevron turns while it is open. */
 .ts-panel button[aria-expanded] > .icon {
   width: 12px;
   height: 12px;
@@ -354,70 +359,37 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ts-target {
-  min-width: 0;
+/* 验证死活, on the second page or first under the engine's line. */
+.ts-verify-mount { border-bottom: 1px solid var(--ds-line); }
+.ts-target, .ts-target-readout, .ts-proof, .ts-proof-settings, .ts-proof-preview {
   display: grid;
   justify-items: start;
-  gap: 6px;
-}
-.ts-target-readout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
   min-width: 0;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
 }
-.ts-target-summary {
-  flex: 1 1 100%;
-  font-weight: 600;
-}
-.ts-target-detail { flex: 1 1 100%; }
-.ts-target-readout > :empty { display: none; }
-
-.ts-proof {
-  display: grid;
-  justify-items: start;
+.ts-target, .ts-proof, .ts-proof-settings {
   width: 100%;
-  min-width: 0;
-  gap: 4px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--ds-line);
+  gap: 8px;
 }
-.ts-proof-preview {
-  display: grid;
+.ts-target-readout, .ts-proof-preview {
   gap: 4px;
-  min-width: 0;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.ts-proof-preview .tb-pill {
-  height: auto;
-  min-height: 26px;
-  white-space: normal;
-}
-.ts-proof-readout {
+.ts-target-summary, .ts-proof-status { font-weight: 600; }
+.ts-target-readout > :empty, .ts-target-readout:not(:has(> :not(:empty))) { display: none; }
+.ts-verify-result { width: 100%; }
+.ts-verify-result:not(:has(> :not([hidden]))) { display: none; }
+.ts-verify-result > .ts-conclusion { margin: 0; }
+.ts-proof-readout, .ts-proof-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 8px;
+  gap: 6px 8px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ts-proof-status { font-weight: 600; }
-.ts-proof [data-name="tsumego.proof.limit"] {
-  font-variant-numeric: tabular-nums;
-}
-.ts-proof-actions, .ts-proof-threats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-}
-.ts-proof-threats .warning { flex-basis: 100%; }
-.ts-proof-threats .tb-input:read-only { color: var(--ds-text-off); }
+.ts-proof-settings .tb-pill { font-variant-numeric: tabular-nums; }
+.ts-proof-settings .tb-input:read-only { color: var(--ds-text-off); }
 
 /* Notes wrap in the width they stand in; a warning is a status tag. */
 .ts-notes {

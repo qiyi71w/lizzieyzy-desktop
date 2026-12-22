@@ -683,7 +683,6 @@ impl Workbench {
             TsumegoCommand::PlayCandidate { version, point } => self.play_candidate(&version, point),
             TsumegoCommand::PickTarget { picking, version } => self.pick_target(&version, picking),
             TsumegoCommand::SelectTarget { point, version } => self.select_target(&version, point),
-            TsumegoCommand::ClearTarget { version } => self.clear_target(&version),
             TsumegoCommand::Enter => self.tsumego_enter(),
             TsumegoCommand::EnterLocalStudy => self.tsumego_enter_local_study(),
             TsumegoCommand::CheckImport => Ok(match self.tsumego_session.as_ref() {

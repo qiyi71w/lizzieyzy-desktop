@@ -14,6 +14,7 @@ import { humanSlGameActive } from "../humansl/state";
 import { priorityMenuEntries } from "../engine/customPda";
 import { pressStone } from "../display/clickReview";
 import { trialDismissal } from "../tsumego/floating";
+import { clickTarget, endPicking } from "../tsumego/verify";
 
 /** What the workbench knows about the board panel. */
 export interface BoardHost {
@@ -245,13 +246,6 @@ function rightPress(clientX: number, clientY: number, point: Point | null): void
 let targetLeftSequence = false;
 let targetMiddlePress = false;
 
-export function cancelTargetPick(): boolean {
-  const target = state.view?.tsumego?.target;
-  if (!target?.picking) return false;
-  void run({ type: "Tsumego", op: { op: "PickTarget", picking: null, version: target.version } });
-  return true;
-}
-
 /** Input.mousePressed / IndependentMainBoard.mousePressed: a press at `point` (null off the grid);
  *  a popup opens at the main-window client point (`clientX`, `clientY`); `onNames` when it is on
  *  the players' names under the board. True when the press started a region selection
@@ -264,10 +258,8 @@ export function pressBoard(point: Point | null, button: number, detail: number, 
   if (button === 1) targetMiddlePress = !!target?.picking;
   if (target?.picking || followsPick) {
     if (moving) finishMove(null);
-    if (button === 2) cancelTargetPick();
-    else if (button === 0 && !followsPick && point && target?.picking) {
-      void run({ type: "Tsumego", op: { op: "SelectTarget", point, version: target.version } });
-    }
+    if (button === 2) endPicking();
+    else if (button === 0 && !followsPick && point) void clickTarget(point);
     return false;
   }
   // processCommentMousePressed: a press on the board closes the comment edit pane.

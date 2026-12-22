@@ -178,7 +178,7 @@ fn generate() -> String {
         lizzie_core::tsumego::TsumegoAttacker, lizzie_core::tsumego::TsumegoKoThreat,
         TsumegoFrameFailure,
         TsumegoMode, TsumegoPhase, TsumegoAnchor, TsumegoCommand, TsumegoEnterOutcome,
-        TsumegoPick, TsumegoTargetStatus, TsumegoTargetView,
+        TsumegoTargetRefusal, TsumegoTargetStatus, TsumegoTargetView,
         TsumegoProofStatus, TsumegoProofView,
         ProofStep, ProofNodeKind, ProofBranch,
         TsumegoAnalysis,

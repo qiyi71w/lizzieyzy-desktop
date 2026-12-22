@@ -44,18 +44,27 @@ pub struct TsumegoProblemTag {
     pub revision: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
-pub enum TsumegoPick {
-    Replace,
-    Add,
-}
-
+/// How the selected chains stand on the shown position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum TsumegoTargetStatus {
     Ready,
+    /// 原题面 or its first player changed; the selection went.
     Changed,
+    /// A selected stone is not played yet on this line; the selection waits there.
+    Unplayed,
+    /// The position does not come from 原题面 by moves inside the range.
     Outside,
+    /// Every selected chain was captured.
     Captured,
+}
+
+/// Why a stone clicked in 选棋块 left the selection as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum TsumegoTargetRefusal {
+    /// The selected chains have the other colour.
+    OtherColor,
+    /// It belongs to the wall, not to 原题面.
+    Wall,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -105,11 +114,13 @@ pub struct TsumegoTargetView {
     pub proof: Option<TsumegoProofView>,
     pub version: String,
     pub status: TsumegoTargetStatus,
-    pub picking: Option<TsumegoPick>,
+    /// 选棋块: a click on the board selects or drops a chain and plays nothing.
+    pub picking: bool,
     pub from: Point,
     pub to: Point,
     pub to_play: Stone,
     pub color: Option<Stone>,
+    /// One stone of each selected chain.
     pub anchors: Vec<Point>,
     pub stones: Vec<Point>,
     pub liberties: Vec<Point>,
@@ -127,9 +138,10 @@ pub enum TsumegoCommand {
     TryBranch { version: String, task: String, path: Vec<u16> },
     /// Plays a candidate shown for this version, if it is still offered.
     PlayCandidate { version: String, point: Point },
-    PickTarget { picking: Option<TsumegoPick>, version: String },
+    /// Starts or ends 选棋块. The selection and its proof stay.
+    PickTarget { picking: bool, version: String },
+    /// 选棋块: selects the chain at `point`, or drops it when it is selected.
     SelectTarget { point: Point, version: String },
-    ClearTarget { version: String },
     /// Smart entry into 死活分析 from the current board position:
     /// - Empty board → enters 改题 (empty 原题面).
     /// - Local position → enters 试下 and analyses it.
