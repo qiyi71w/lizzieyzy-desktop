@@ -3150,13 +3150,15 @@ impl Workbench {
 
     /// 双引擎模式's right board (`boardRenderer2`): the secondary engine's results of the current
     /// node, the marks drawn from them, its pure network and its Kata形势 (`estimateArray2`, the
-    /// previous position's until this one has its own).
+    /// previous position's until this one has its own). An engine that cannot be kept to the
+    /// session's region shows none of its results, which are of the whole board.
     pub(super) fn secondary_view(&self) -> Option<SecondaryView> {
         if !self.double_engine() {
             return None;
         }
         let rec = &self.doc.record;
-        let store = &self.secondary_store;
+        let none = AnalysisStore::default();
+        let store = if self.secondary_unrestricted() { &none } else { &self.secondary_store };
         let ownership = self.estimate.state.shown.then(|| {
             store
                 .ownership(rec, self.cursor)

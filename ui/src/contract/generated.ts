@@ -4580,7 +4580,11 @@ balancing: boolean,
 /**
  * Why 平衡贴目 is greyed; `None` while the foreground engine is KataGo.
  */
-balance_unavailable: TsumegoBalanceUnavailable | null, };
+balance_unavailable: TsumegoBalanceUnavailable | null, 
+/**
+ * 双引擎模式's secondary engine cannot be kept to the regions, so it does not analyse.
+ */
+secondary_unrestricted: boolean, };
 
 export type CapturedProblem = { 
 /**

@@ -30,7 +30,7 @@ use super::Workbench;
 use crate::api::{
     ApiError, ErrorKind, FocusView, RegionCommand, RegionView, TrackedPointView, TrackingCommand, TrackingUnavailable,
 };
-use crate::engine::runtime::{FocusCapability, InstanceId, SearchFocus, SearchRegion};
+use crate::engine::runtime::{FocusCapability, InstanceId, Phase, RegionCapability, SearchFocus, SearchRegion};
 use crate::record::{NodeId, Point};
 use crate::settings::{RegionSettings, TrackingSettings};
 
@@ -240,6 +240,9 @@ impl Workbench {
         if reissued {
             if keep {
                 self.store.invalidate(self.cursor);
+                if self.region_required() {
+                    self.secondary_store.invalidate(self.cursor);
+                }
             } else {
                 self.search.region = None;
             }
@@ -426,8 +429,8 @@ impl Workbench {
         Ok(true)
     }
 
-    /// Applies a kept `allow` search region owned by the active 死活分析 session without touching
-    /// the user's persisted `config.region` defaults.
+    /// Applies a kept `allow` search region owned by the active 死活分析 session, both engines',
+    /// without touching the user's persisted `config.region` defaults.
     pub(super) fn set_session_allow_region(&mut self, points: Vec<Point>, until_move: Option<u32>) {
         if points.is_empty() {
             self.clear_session_region();
@@ -446,6 +449,7 @@ impl Workbench {
             required: true,
         });
         self.store.invalidate_all();
+        self.secondary_store.invalidate_all();
     }
 
     /// What 试下 keeps to at the shown position, both sides for the given number of moves. It
@@ -467,11 +471,22 @@ impl Workbench {
         self.search.region.as_ref().is_some_and(|r| r.required)
     }
 
+    /// 双引擎模式's secondary engine runs but cannot be kept to the session's region, so it does
+    /// not analyse.
+    pub(super) fn secondary_unrestricted(&self) -> bool {
+        self.region_required()
+            && self.double_engine()
+            && self.engines.secondary().is_some_and(|s| {
+                self.engines.phase(s) == Some(Phase::Ready) && self.engines.region_capability(s) != RegionCapability::Supported
+            })
+    }
+
     /// Clears the active session's search region (used inside 死活分析 without affecting the
     /// pre-session snapshot).
     pub(super) fn clear_session_region(&mut self) {
         if self.search.region.take().is_some() {
             self.store.invalidate_all();
+            self.secondary_store.invalidate_all();
         }
         self.search.keep_selection = false;
         self.search.keep_forcing = false;

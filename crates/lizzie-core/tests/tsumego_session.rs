@@ -4665,6 +4665,50 @@ fn the_engine_plays_no_move_of_its_own_into_a_problem() {
 }
 
 #[test]
+fn both_engines_of_a_local_study_keep_to_its_areas() {
+    let area = TsumegoCommand::AddStudyRegion { from: Point { x: 0, y: 0 }, to: Point { x: 1, y: 1 } };
+    let limit = " allow b A19,B19,A18,B18 5 allow w A19,B19,A18,B18 5";
+    for able in [true, false] {
+        let mut h = Harness::new();
+        h.leela_secondary = true;
+        h.open_sgf("(;GM[1]SZ[19]KM[7.5]AB[cc][dc][ec]AW[cd][dd][ed];B[pp])");
+        let fg = h.start_primary();
+        if !able {
+            h.engine_version = "0.16";
+        }
+        let sec = h.enable_double_engine();
+        study_op(&mut h, TsumegoCommand::EnterLocalStudy);
+        h.serve_gtp(fg);
+        assert!(starts_analysis(&h.serve_gtp(sec)), "without an area the whole board is searched");
+        h.feed(sec, "info move Q16 visits 70 winrate 5000 order 0 pv Q16");
+        assert!(h.wb.view(false).secondary.unwrap().analysis.is_some());
+        study_op(&mut h, TsumegoCommand::SetStudyDepth { depth: 5 });
+        h.serve_gtp(fg);
+        h.serve_gtp(sec);
+
+        study_op(&mut h, area.clone());
+        assert!(h.serve_gtp(fg).iter().any(|c| c.starts_with("kata-analyze") && c.contains(limit)));
+        let sent = h.serve_gtp(sec);
+        let searches: Vec<_> = sent.iter().filter(|c| c.starts_with("lz-analyze")).collect();
+        if able {
+            assert!(!searches.is_empty() && searches.iter().all(|c| c.ends_with(limit)), "{sent:?}");
+            // Fewer visits than the whole board's result, which it takes the place of.
+            h.feed(sec, "info move A19 visits 5 winrate 5000 order 0 pv A19");
+            let shown = h.wb.view(false).secondary.unwrap().analysis.unwrap();
+            assert_eq!((shown.visits, shown.candidates[0].point), (5, Some(Point { x: 0, y: 0 })));
+        } else {
+            assert!(searches.is_empty() && !sent.is_empty(), "its search ends: {sent:?}");
+            assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "nor is the whole board's result shown");
+            assert!(!h.wb.view(false).engine.secondary.unwrap().analysing);
+        }
+
+        study_op(&mut h, TsumegoCommand::ClearStudyRegions);
+        let sent = h.serve_gtp(sec);
+        assert!(sent.iter().any(|c| c.starts_with("lz-analyze") && !c.contains("allow")), "{sent:?}");
+    }
+}
+
+#[test]
 fn a_running_engine_taken_in_a_trial_reports_nothing_before_the_rules() {
     let mut h = Harness::new();
     let mut settings = h.wb.config().engine.analysis.clone();

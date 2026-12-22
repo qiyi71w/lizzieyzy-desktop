@@ -113,14 +113,17 @@ const STUDY: TsumegoStudyView = {
   komi_locked: false,
   balancing: false,
   balance_unavailable: null,
+  secondary_unrestricted: false,
 };
 
 const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", preview: null, study: { ...STUDY, ...study } });
 const REGIONS = [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }];
 
-test("局部研究 guides the first region, then says nothing", () => {
+test("局部研究 guides the first region, then speaks only of a second engine that cannot be kept to it", () => {
   assert.deepEqual(sessionNotes(studying({}), true), [{ key: "tsumegoStudyHint", args: [] }]);
   assert.deepEqual(sessionNotes(studying({ regions: REGIONS }), true), []);
+  const [note] = sessionNotes(studying({ regions: REGIONS, secondary_unrestricted: true }), true);
+  for (const language of LANGUAGES) assert.notEqual(productIn(language, note.key), note.key, `${note.key} in ${language}`);
 });
 
 test("请先框选 stays until the study has an area; the answer to another action stays until the next", () => {

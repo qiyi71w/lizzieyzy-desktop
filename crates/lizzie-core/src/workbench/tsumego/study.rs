@@ -312,6 +312,7 @@ impl Workbench {
             komi_locked: study.komi_locked,
             balancing: study.balancing.is_some(),
             balance_unavailable: self.balance_unavailable(),
+            secondary_unrestricted: self.secondary_unrestricted(),
         })
     }
 

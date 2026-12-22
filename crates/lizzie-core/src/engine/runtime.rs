@@ -1125,7 +1125,7 @@ pub enum RegionCapability {
 
 /// 强制计算区域 (`LizzieFrame.allowcoords` / `avoidcoords`): the foreground engine's analysis
 /// only considers (`allow`) or never considers (`avoid`) these points for both colours, up to
-/// `until_move` moves deep (Java sends at least 1).
+/// `until_move` moves deep (Java sends at least 1). A required one binds the secondary engine too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchRegion {
     pub allow: bool,
@@ -1799,20 +1799,23 @@ impl Engines {
     /// 强制计算区域 and 选点重点研究 of the foreground engine, taking effect with the next
     /// [`want`](Self::want): a request whose arguments differ is sent again. When only the focus
     /// changes, the same analysis request is re-sent with other `focus` points, which KataGo
-    /// continues with the same search tree (no restart, no `clear_board`).
+    /// continues with the same search tree (no restart, no `clear_board`). A required region is
+    /// the secondary engine's too, with its next [`want_secondary`](Self::want_secondary).
     pub fn set_search(&mut self, region: Option<SearchRegion>, focus: Option<SearchFocus>) {
         self.region = region;
         self.focus = focus;
     }
 
-    /// The region and focus arguments for a request of instance `id` at `target`: only the
-    /// foreground engine has them, a region only for engines whose analysis command takes
-    /// `allow` / `avoid`, the focus only for its own instance, position and a supporting engine.
+    /// The region instance `id`'s analysis is given.
+    fn region_for(&self, id: InstanceId) -> Option<&SearchRegion> {
+        self.region.as_ref().filter(|r| r.required || self.foreground == Some(id))
+    }
+
+    /// The region and focus arguments for a request of instance `id` at `target`: a region only
+    /// for engines whose analysis command takes `allow` / `avoid`, the focus only for its own
+    /// instance, position and a supporting engine.
     fn search_args(&self, id: InstanceId, target: &Target, inst: &Instance) -> StreamArgs {
         let mut args = StreamArgs::default();
-        if self.foreground != Some(id) {
-            return args;
-        }
         let size = target.record.size;
         let names = |points: &[Point]| {
             let mut names: Vec<String> = points
@@ -1823,7 +1826,7 @@ impl Engines {
             names.dedup();
             names
         };
-        if let Some(region) = self.region.as_ref().filter(|_| !inst.region_refused) {
+        if let Some(region) = self.region_for(id).filter(|_| !inst.region_refused) {
             let list = names(&region.points);
             if !list.is_empty() && !matches!(inst.dialect(), None | Some(Dialect::Leela011)) {
                 let kind = if region.allow { "allow" } else { "avoid" };
@@ -2579,9 +2582,9 @@ impl Engines {
                     let dialect = inst.dialect();
                     let root_info = inst.supports_root_info();
                     // An analysis that has to keep to a region is not made without it.
-                    let permitted = self.foreground != Some(id)
-                        || !self.region.as_ref().is_some_and(|r| r.required)
-                        || (!args.region.is_empty() && inst.region_capability() == RegionCapability::Supported);
+                    let permitted = self.region_for(id).is_none_or(|r| {
+                        !r.required || (!args.region.is_empty() && inst.region_capability() == RegionCapability::Supported)
+                    });
                     if commands.is_empty() {
                         self.get_mut(id).unwrap().synced = true;
                     } else {

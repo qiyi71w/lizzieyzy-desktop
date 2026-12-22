@@ -46,9 +46,12 @@ const noRoom = (sides: Stone[]): ProductMessage[] =>
 /** The bar's non-blocking notes for the session as it stands: in 改题 how to place the first stone,
  *  which 完成 needs; in 试下 that the engine offers no move, a ko threat side the wall found no room
  *  for, or, with 围墙预览 on (`previewing`), why there is no wall to draw; in 局部研究 with no region
- *  yet, how to mark one. */
+ *  yet, how to mark one, and with one, that the second engine cannot be kept to it. */
 export function sessionNotes(session: TsumegoSessionView, previewing: boolean): ProductMessage[] {
-  if (session.study) return session.study.regions.length ? [] : [{ key: "tsumegoStudyHint", args: [] }];
+  if (session.study) {
+    if (!session.study.regions.length) return [{ key: "tsumegoStudyHint", args: [] }];
+    return session.study.secondary_unrestricted ? [{ key: "tsumegoStudySecondaryUnrestricted", args: [] }] : [];
+  }
   if (session.phase === "Editing") return session.problem_stone_count ? [] : [{ key: "tsumegoEmptyProblem", args: [] }];
   const notes: ProductMessage[] = session.nothing_to_offer ? [{ key: "tsumegoNoLocal", args: [] }] : [];
   if (session.applied) return notes.concat(noRoom(session.applied.no_room));

@@ -369,4 +369,6 @@ pub struct TsumegoStudyView {
     pub balancing: bool,
     /// Why 平衡贴目 is greyed; `None` while the foreground engine is KataGo.
     pub balance_unavailable: Option<TsumegoBalanceUnavailable>,
+    /// 双引擎模式's secondary engine cannot be kept to the regions, so it does not analyse.
+    pub secondary_unrestricted: bool,
 }
