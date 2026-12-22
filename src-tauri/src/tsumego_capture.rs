@@ -486,7 +486,9 @@ async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Gives the focus to the overlay on the display under the pointer.
+/// Gives the focus to the overlay on the display under the pointer, to its page as well as its
+/// window: on Windows an overlay in front can leave the keyboard with the bare window, and Escape
+/// never reaches the page.
 fn focus_overlay(app: &AppHandle) {
     let pointer = app.cursor_position().ok().map(|p| (p.x, p.y));
     let label = app
@@ -498,6 +500,8 @@ fn focus_overlay(app: &AppHandle) {
         .map(str::to_owned);
     if let Some(overlay) = label.and_then(|l| app.get_webview_window(&l)) {
         let _ = overlay.set_focus();
+        let page: &tauri::Webview = overlay.as_ref();
+        let _ = page.set_focus();
     }
 }
 
