@@ -147,8 +147,11 @@ export function pasteProblemPicture(): Promise<void> {
   const current = currentToolConfirmation();
   return oneAtATime(async () => {
     const record = shownRecord();
+    // The window may read the clipboard only shortly after the press, which waiting for the core can
+    // outlast. The read never throws; a refused import drops what it gave.
+    const reading = readSystemClipboard();
     if (!(await importAllowed(record))) return;
-    const content = await readSystemClipboard();
+    const content = await reading;
     if (content.kind === "image") await pastePicture(content.picture, record, current);
     else noPicture(content.kind);
   });
