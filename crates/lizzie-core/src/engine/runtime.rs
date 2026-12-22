@@ -1514,10 +1514,12 @@ impl Engines {
         })
     }
 
-    /// The stopped searches of `id` report no more: lines still on their way are dropped.
+    /// The stopped searches of `id`, one still to be stopped among them, report no more: lines on
+    /// their way are dropped.
     pub fn forget_stopped_searches(&mut self, id: InstanceId) {
+        let wanted = self.wish_of(id).is_some_and(|(_, analyse)| *analyse);
         if let Some(inst) = self.get_mut(id) {
-            let running = inst.stream;
+            let running = inst.stream.filter(|_| wanted);
             inst.requests.retain(|(n, _)| Some(*n) == running);
         }
     }

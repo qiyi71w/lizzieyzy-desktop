@@ -4715,6 +4715,27 @@ fn both_engines_of_a_local_study_keep_to_its_areas() {
             study_op(&mut h, area.clone());
             h.serve_gtp(fg);
             h.serve_gtp(sec);
+            // Nor what one says that had not been answered when it was to stop.
+            study_op(&mut h, TsumegoCommand::SetStudyDepth { depth: 6 });
+            let mut held = None;
+            for line in h.world.take(sec) {
+                let (id, command) = line.split_once(' ').unwrap();
+                h.feed(sec, "");
+                if command.starts_with("lz-analyze") {
+                    held = Some(id.to_string());
+                } else {
+                    h.feed(sec, &format!("={id}"));
+                    h.feed(sec, "");
+                }
+            }
+            assert!(h.wb.toggle_analysis().unwrap());
+            study_op(&mut h, TsumegoCommand::ClearStudyRegions);
+            h.feed(sec, &format!("={}", held.expect("a search of the new depth")));
+            h.feed(sec, "info move A19 visits 9 winrate 5000 order 0 pv A19");
+            assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "a late line of an unanswered search");
+            study_op(&mut h, area.clone());
+            h.serve_gtp(fg);
+            h.serve_gtp(sec);
         } else {
             assert!(searches.is_empty() && !sent.is_empty(), "its search ends: {sent:?}");
             assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "nor is the whole board's result shown");
