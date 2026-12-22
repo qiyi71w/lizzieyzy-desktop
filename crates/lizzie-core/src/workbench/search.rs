@@ -240,9 +240,6 @@ impl Workbench {
         if reissued {
             if keep {
                 self.store.invalidate(self.cursor);
-                if self.region_required() {
-                    self.secondary_store.invalidate(self.cursor);
-                }
             } else {
                 self.search.region = None;
             }
@@ -449,7 +446,6 @@ impl Workbench {
             required: true,
         });
         self.store.invalidate_all();
-        self.secondary_store.invalidate_all();
     }
 
     /// What 试下 keeps to at the shown position, both sides for the given number of moves. It

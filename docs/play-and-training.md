@@ -857,10 +857,12 @@ available again.
     click or drag while **Mark area** (框选／追加区域) is on. **Undo last area** (撤回上一块区域) and
     **Clear areas** (清除区域) take them back; with no area the whole board is searched, and the
     panel shows how to mark one. In **Double engine mode** (双引擎模式) both engines keep to the
-    areas. A secondary engine that cannot (for example Leela Zero before 0.17) stops: the right
-    board shows none of its results and the panel says `The sub engine can't keep its search inside
-    the marked areas, so its analysis stopped. Choose another sub engine, or clear the areas.`
-    Clearing the areas starts it again.
+    areas, and marking or clearing an area or changing the move depth empties the right board until
+    the secondary engine's first result with it. A secondary engine that cannot keep to them (for
+    example Leela Zero before 0.17) stops analysing: the right board shows no candidates and the
+    panel says `The sub engine can't keep its search inside the marked areas, so its analysis
+    stopped. Choose another sub engine, or clear the areas.` Clearing the areas starts it again.
+    **Show raw net** (纯网络) is not a search and shows the whole board's on both boards.
   - **Move depth** (手数深度) `1`, `4`, `8`, `999` or a typed whole number from 1 to 999 sets how
     many moves the areas bind, for this study only. It starts at the calculation region's depth.
   - **Balance komi** (平衡贴目) sets komi from KataGo's score lead of the shown position, rounded to

@@ -372,6 +372,15 @@ impl Workbench {
         self.sync_engine();
     }
 
+    /// The study's regions or depth changed. What the second engine found under the ones before
+    /// is no result of these, and the engine may not analyse with them at all: it goes at once.
+    fn change_study_region(&mut self) {
+        if self.region_required() || !self.study().expect("active local study").regions.is_empty() {
+            self.secondary_store.erase_all();
+        }
+        self.apply_study_region();
+    }
+
     // ------------------------------------------------------------------ regions and depth
 
     pub(super) fn tsumego_add_study_region(&mut self, from: Point, to: Point) -> Result<CommandResult, ApiError> {
@@ -389,7 +398,7 @@ impl Workbench {
         self.study_mut().unwrap().regions.push(region);
         // Choosing a region asks for analysis, as 强制计算区域 does.
         self.resume_session_analysis();
-        self.apply_study_region();
+        self.change_study_region();
         Ok(CommandResult::Done)
     }
 
@@ -400,7 +409,7 @@ impl Workbench {
         if study.regions.pop().is_none() {
             return Ok(CommandResult::Unchanged);
         }
-        self.apply_study_region();
+        self.change_study_region();
         Ok(CommandResult::Done)
     }
 
@@ -412,7 +421,7 @@ impl Workbench {
             return Ok(CommandResult::Unchanged);
         }
         study.regions.clear();
-        self.apply_study_region();
+        self.change_study_region();
         Ok(CommandResult::Done)
     }
 
@@ -427,7 +436,7 @@ impl Workbench {
             return Ok(CommandResult::Unchanged);
         }
         study.depth = depth;
-        self.apply_study_region();
+        self.change_study_region();
         Ok(CommandResult::Done)
     }
 

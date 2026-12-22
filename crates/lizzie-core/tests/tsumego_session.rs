@@ -4692,7 +4692,18 @@ fn both_engines_of_a_local_study_keep_to_its_areas() {
         let searches: Vec<_> = sent.iter().filter(|c| c.starts_with("lz-analyze")).collect();
         if able {
             assert!(!searches.is_empty() && searches.iter().all(|c| c.ends_with(limit)), "{sent:?}");
-            // Fewer visits than the whole board's result, which it takes the place of.
+            assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "the whole board's result goes with the area");
+            h.feed(sec, "info move A19 visits 5 winrate 5000 order 0 pv A19");
+            // Back from a problem the study is as it was, the second engine's results with it.
+            for mode in [TsumegoMode::Frame, TsumegoMode::LocalStudy] {
+                study_op(&mut h, TsumegoCommand::SwitchMode { mode, discard: None });
+            }
+            assert_eq!(h.wb.view(false).secondary.unwrap().analysis.unwrap().visits, 5);
+            study_op(&mut h, TsumegoCommand::SetStudyDepth { depth: 4 });
+            assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "nor is it one of another depth");
+            study_op(&mut h, TsumegoCommand::SetStudyDepth { depth: 5 });
+            h.serve_gtp(fg);
+            h.serve_gtp(sec);
             h.feed(sec, "info move A19 visits 5 winrate 5000 order 0 pv A19");
             let shown = h.wb.view(false).secondary.unwrap().analysis.unwrap();
             assert_eq!((shown.visits, shown.candidates[0].point), (5, Some(Point { x: 0, y: 0 })));
