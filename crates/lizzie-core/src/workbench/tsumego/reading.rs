@@ -81,11 +81,12 @@ fn count(n: u64) -> u32 {
 }
 
 impl Workbench {
-    // Never use a profile name, command, account or full URL as the destination label.
-
+    /// Where `id` reads, and whether that is another computer. An engine on this computer goes by
+    /// its name in the engine list; a remote one by its endpoint, never by a profile name, command,
+    /// account or full URL.
     fn reading_source(&self, id: InstanceId) -> Option<(String, bool)> {
         if self.engines.import_route(id).is_some_and(|route| route.is_empty()) {
-            return Some((format!("KataGo #{id}"), false));
+            return Some((self.engines.display_name(id)?, false));
         }
         let profile = self.engines.profile_of(id)?;
         if let Some(cloud) = &profile.cloud {
@@ -113,8 +114,10 @@ impl Workbench {
         }
         let words = split_command(&profile.command);
         let program = std::path::Path::new(words.first()?).file_stem()?.to_str()?;
-        (program.eq_ignore_ascii_case("katago") && words.get(1).is_some_and(|s| s == "gtp"))
-            .then(|| (format!("KataGo #{id}"), false))
+        if !program.eq_ignore_ascii_case("katago") || words.get(1).is_none_or(|s| s != "gtp") {
+            return None;
+        }
+        Some((self.engines.display_name(id)?, false))
     }
 
     // A pure trial root is a setup node, so the record alone cannot test the preceding ko.

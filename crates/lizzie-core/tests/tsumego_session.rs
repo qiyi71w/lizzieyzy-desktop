@@ -4311,7 +4311,8 @@ fn reading_restart_and_shutdown_drain_the_previous_instance() {
 #[test]
 fn reading_works_on_an_engine_started_with_other_rules_while_editing() {
     let (mut h, _) = reading_fixture("(;SZ[19]RU[japanese]AB[bb])");
-    assert_eq!(reading(&mut h).status, ReadingStatus::Idle);
+    let v = reading(&mut h);
+    assert_eq!((v.status, v.source.as_str(), v.remote), (ReadingStatus::Idle, "KataPrimary", false));
     assert!(h.wb.restart_engine().unwrap());
     let fg = *h.world.launched().last().unwrap();
     h.world.set_rules(fg, KATA_RULES.replace("\"suicide\":false", "\"suicide\":true"));
