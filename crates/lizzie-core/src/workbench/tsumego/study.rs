@@ -660,6 +660,7 @@ impl Workbench {
         self.end_balancing();
         let rules = self.take_rules_context();
         let session = self.tsumego_session.as_mut().expect("active tsumego session");
+        session.turn += 1;
         let study = session.study.take().expect("active local study");
         session.kept_study = Some(Box::new(KeptStudy {
             study,

@@ -58,8 +58,9 @@ struct Follow {
     session: u64,
     url: String,
     source: OnlineSource,
-    /// The 死活分析 session the user asked for it in, which its first game ends.
-    asked_in: Option<u64>,
+    /// What was at work in 死活分析 when the user asked for it ([`Workbench::tsumego_place`]), which
+    /// its first game ends; none for one the web page or 棋盘同步工具 started.
+    asked_in: Option<(u64, u64)>,
     origin: Origin,
     transport: Transport,
     /// The open connection and a pending (re)connection.
@@ -214,13 +215,11 @@ impl Workbench {
                 }
                 // proc(): a blank or non-positive 刷新 is 10 seconds.
                 let refresh = if refresh_seconds > 0 { refresh_seconds } else { 10 };
-                self.online_start(&url, Origin::Dialog, refresh);
-                self.online_leaves_session();
+                self.online_start(&url, Origin::Dialog, refresh, self.tsumego_place());
             }
             OnlineCommand::Stop => self.online_stop(),
             OnlineCommand::FollowLive { url } => {
-                self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS);
-                self.online_leaves_session();
+                self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS, self.tsumego_place());
             }
             OnlineCommand::LoadLiveList { category, more } => self.online_load_list(category, more),
             OnlineCommand::SetAlwaysGotoLast { enabled } => {
@@ -229,22 +228,10 @@ impl Workbench {
             OnlineCommand::SetOpenHtmlOnLive { enabled } => {
                 self.commit_config(|c| c.live.open_html_on_live = enabled)?;
             }
-            OnlineCommand::BrowserLoad { url } => {
-                self.online_browser_load(&url);
-                self.online_leaves_session();
-            }
+            OnlineCommand::BrowserLoad { url } => self.online_browser_load(&url),
             OnlineCommand::BrowserStopSync => self.online_browser_stop_sync(),
         }
         Ok(CommandResult::Done)
-    }
-
-    /// The follow just started is the user's own request: its first game ends the 死活分析 session
-    /// it was made in. One the web page or the 棋盘同步工具 starts does not.
-    fn online_leaves_session(&mut self) {
-        let session = self.tsumego_session_id();
-        if let Some(f) = &mut self.online.follow {
-            f.asked_in = session;
-        }
     }
 
     pub fn take_online_jobs(&mut self) -> Vec<OnlineJob> {
@@ -296,7 +283,8 @@ impl Workbench {
     // ---------------------------------------------------------------- start and stop
 
     /// `syncOnline` / `applyChange`: any follow stops first; then the link's source starts.
-    fn online_start(&mut self, url: &str, origin: Origin, refresh_seconds: i64) {
+    /// `asked_in`: [`Follow::asked_in`].
+    fn online_start(&mut self, url: &str, origin: Origin, refresh_seconds: i64, asked_in: Option<(u64, u64)>) {
         self.online_stop();
         let url = url.trim().to_string();
         let Some(source) = classify(&url) else {
@@ -335,7 +323,7 @@ impl Workbench {
             session,
             url: url.clone(),
             source: source.clone(),
-            asked_in: None,
+            asked_in,
             origin,
             transport,
             conn: None,
@@ -405,7 +393,7 @@ impl Workbench {
         };
         self.online.browser_sync = true;
         self.online.last_auto_room = Some(key);
-        self.online_start(url, Origin::Web, LIVE_REFRESH_SECONDS);
+        self.online_start(url, Origin::Web, LIVE_REFRESH_SECONDS, self.tsumego_place());
     }
 
     /// `stopYikeBrowserSync` (BF 1001-1024), from the web window's 停止同步 or the 棋盘同步工具's
@@ -444,7 +432,7 @@ impl Workbench {
         }
         self.online.browser_sync = true;
         self.online.last_auto_room = Some(key);
-        self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS);
+        self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS, None);
         self.online.jobs.push(OnlineJob::ReloadPage { url });
     }
 
@@ -462,7 +450,7 @@ impl Workbench {
                     return false;
                 }
                 self.online.last_auto_room = Some(key);
-                self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS);
+                self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS, None);
                 self.online.jobs.push(OnlineJob::ReloadPage { url });
                 true
             }
@@ -929,10 +917,11 @@ impl Workbench {
             record.info.komi = k;
             record.komi_declared = true;
         }
-        // resolveLiveKomi: a komi the user set by hand stays, and stays theirs.
-        let keep_komi = self.komi_changed;
+        // resolveLiveKomi: a komi the user set by hand on the record it replaces stays, and stays
+        // theirs.
+        let (own_komi, keep_komi) = self.own_komi();
         if keep_komi {
-            record.info.komi = self.komi;
+            record.info.komi = own_komi;
             record.komi_declared = false;
         }
         let asked_in = self.online.follow.as_ref().and_then(|f| f.asked_in);

@@ -4921,13 +4921,22 @@ fn walled_moves(h: &mut Harness) {
     assert_eq!((trail(h).as_str(), hidden(h)), ("F16 F19 F18 - F19*", 1));
 }
 
+/// The record as saved, without `DZ`, which names the kind of the engine in front.
+fn record_text(h: &Harness) -> String {
+    let text = h.wb.record_text("t");
+    match text.split_once("DZ[") {
+        Some((before, rest)) => format!("{before}{}", rest.split_once(']').unwrap().1),
+        None => text,
+    }
+}
+
 /// Everything 回到上一题 brings back.
 fn problem_shown(h: &mut Harness) -> String {
     let v = h.wb.view(false);
     let t = v.tsumego.expect("a session");
     format!(
         "{:?}",
-        (t.mode, t.phase, t.frame, t.applied, t.problem_to_play, t.problem_stone_count, t.trail, v.position.stones, v.komi, h.wb.cursor(), h.wb.record_text("t"))
+        (t.mode, t.phase, t.frame, t.applied, t.problem_to_play, t.problem_stone_count, t.trail, v.position.stones, v.komi, h.wb.cursor(), record_text(h))
     )
 }
 
@@ -4935,7 +4944,7 @@ fn problem_shown(h: &mut Harness) -> String {
 fn record_shown(h: &mut Harness) -> String {
     let v = h.wb.view(false);
     let stamps: std::collections::BTreeMap<_, _> = node_stamps(&h.wb.document().record).into_iter().collect();
-    format!("{:?}", (v.document.id, v.document.revision, v.document.unsaved, v.komi, h.wb.cursor(), stamps, h.wb.record_text("t")))
+    format!("{:?}", (v.document.id, v.document.revision, v.document.unsaved, v.komi, h.wb.cursor(), stamps, record_text(h)))
 }
 
 /// Serves every engine that still runs, those an answer launches included.
@@ -5025,6 +5034,21 @@ fn every_way_of_leaving_is_free_of_questions_about_the_problem_and_it_comes_back
         assert!(matches!(answer, CommandResult::Done | CommandResult::OpenStarted { .. }), "{name}: {answer:?}");
         assert_eq!(h.wb.tsumego_active(), name == "another problem", "{name}");
         serve_all(&mut h);
+        let v = h.wb.view(false);
+        let (size, black) = (h.wb.document().record.size.width, v.document.info.black.as_str());
+        assert!(
+            match name {
+                "返回原谱" => black == "Alpha",
+                "a file" => (size, black) == (13, "Other"),
+                "粘贴" => black.is_empty() && h.wb.document().record.has_children_of_root(),
+                "another size" => size == 9,
+                "新建五子棋" => h.wb.document().record.game_type() == GameType::Gomoku,
+                "人机对局" => v.game.is_some(),
+                "引擎对战" => v.engine_match.is_some() || v.match_outcome.is_some(),
+                _ => v.tsumego.is_some_and(|t| t.problem_stone_count == 2),
+            },
+            "{name}: it happened"
+        );
         for command in after {
             h.dispatch(command);
             serve_all(&mut h);
@@ -5135,8 +5159,11 @@ fn problems_are_gone_back_to_in_turn_and_only_problems_are_kept() {
     assert_eq!(problem_shown(&mut h), second);
     assert!(h.wb.view(false).tsumego.unwrap().study_kept);
     // Kept for this run of the program only.
-    let mut next = Harness::new();
-    assert!(!can_go_back(&mut next));
+    back(&mut h);
+    assert!(can_go_back(&mut h));
+    let storage = Storage::in_dirs(&h.dir.path().join("config"), &h.dir.path().join("data"));
+    h.wb = Workbench::new(storage, None, Box::new(h.world.clone()), vec![]);
+    assert!(!can_go_back(&mut h));
 }
 
 #[test]
@@ -5284,5 +5311,413 @@ fn a_command_that_ends_a_session_names_the_record_it_leaves_open() {
         assert!(!reply.other_record);
         let now = h.wb.document().id;
         assert_eq!((reply.replaced.map(|r| r.document), now == origin), (Some(now), same_record));
+    }
+}
+
+/// An unsaved record with moves, B kept and A at work on it.
+struct TwoProblems {
+    h: Harness,
+    fg: InstanceId,
+    record: String,
+    a: String,
+    b: String,
+}
+
+fn two_problems(engine_name: &'static str) -> TwoProblems {
+    let mut h = Harness::new();
+    h.engine_name = engine_name;
+    h.wb.set_edit_settings(settings::EditSettings { show_new_board_hint: true, ..h.wb.config().edit.clone() }).unwrap();
+    let fg = h.start_primary();
+    h.open_sgf(&format!("(;SZ[19]KM[6.5]PB[Alpha]{CORNER}(;B[pp]C[main])(;B[dp]C[side]))"));
+    play(&mut h, 15, 3);
+    assert!(h.wb.navigate(Navigation::First));
+    let record = record_shown(&mut h);
+    study_op(&mut h, TsumegoCommand::Enter);
+    play(&mut h, 0, 0);
+    let b = problem_shown(&mut h);
+    back(&mut h);
+    study_op(&mut h, TsumegoCommand::Enter);
+    walled_moves(&mut h);
+    h.serve_gtp(fg);
+    let a = problem_shown(&mut h);
+    TwoProblems { h, fg, record, a, b }
+}
+
+/// A at work, B kept and the record are what they were.
+fn nothing_was_left(t: &mut TwoProblems, what: &str) {
+    let h = &mut t.h;
+    assert!(h.wb.tsumego_active(), "{what}: the problem is back");
+    assert_eq!(problem_shown(h), t.a, "{what}: A");
+    serve_all(h);
+    assert_eq!(go_back(h), CommandResult::Done, "{what}");
+    assert_eq!(problem_shown(h), t.b, "{what}: B");
+    go_back(h);
+    assert_eq!(problem_shown(h), t.a, "{what}: A again");
+    back(h);
+    assert_eq!(record_shown(h), t.record, "{what}: the record");
+}
+
+fn exited(h: &mut Harness, id: InstanceId) {
+    h.wb.engine_input(id, EngineInput::Exited(Some(1)));
+}
+
+fn match_view(h: &mut Harness) -> MatchView {
+    h.wb.view(false).engine_match.expect("a match")
+}
+
+#[test]
+fn declined_match_rules_put_the_problem_the_kept_one_and_the_record_back() {
+    // The board comes back at once, not when the engines are.
+    let mut t = two_problems("Leela Zero");
+    let analysed = analysis_state(&mut t.h);
+    assert_eq!(t.h.dispatch(start_match()), CommandResult::Done);
+    serve_all(&mut t.h);
+    let m = match_view(&mut t.h);
+    assert!(m.phase == MatchPhase::Starting && m.rules_consent_required, "{m:?}");
+    let no = MatchCommand::ConfirmRules { game: m.game, allow: false };
+    assert_eq!(t.h.dispatch(Command::Match { op: no }), CommandResult::Done);
+    assert!(t.h.wb.view(false).engine_match.is_some(), "the engines are not back yet");
+    assert_eq!(problem_shown(&mut t.h), t.a);
+    let sent = serve_all(&mut t.h);
+    assert!(t.h.wb.view(false).engine_match.is_none());
+    assert_eq!(analysis_state(&mut t.h), analysed, "{sent:?}");
+    nothing_was_left(&mut t, "rules declined");
+}
+
+#[test]
+fn a_match_that_ends_before_play_puts_the_problem_the_kept_one_and_the_record_back() {
+    for stop in [true, false] {
+        let mut t = two_problems("KataGo");
+        assert_eq!(analysis_state(&mut t.h), TsumegoAnalysis::Running);
+        assert_eq!(t.h.dispatch(start_match()), CommandResult::Done);
+        assert_eq!(match_view(&mut t.h).phase, MatchPhase::Starting);
+        if stop {
+            t.h.dispatch(Command::Match { op: MatchCommand::Stop });
+        } else {
+            let second = *t.h.world.launched().last().unwrap();
+            exited(&mut t.h, second);
+        }
+        assert_eq!(problem_shown(&mut t.h), t.a, "at once");
+        serve_all(&mut t.h);
+        assert_eq!(analysis_state(&mut t.h), TsumegoAnalysis::Running, "stopped: {stop}");
+        nothing_was_left(&mut t, if stop { "match stopped" } else { "match engine gone" });
+    }
+}
+
+#[test]
+fn a_game_whose_engine_goes_before_it_is_ready_puts_the_problem_the_kept_one_and_the_record_back() {
+    // A new game, and one going on from the record.
+    for continue_play in [false, true] {
+        for kind in [GameKind::Genmove, GameKind::Analysis] {
+            let mut t = two_problems("KataGo");
+            let settings = GameSettings { continue_play, pure_net: true, ..GameSettings::default() };
+            let start = GameCommand::Start { kind, settings, autoplay: None, engine: Some("kata-2".into()) };
+            assert_eq!(t.h.dispatch(Command::Game { op: start }), CommandResult::Done);
+            assert_eq!(t.h.wb.view(false).game.map(|g| g.phase), Some(GamePhase::Starting));
+            let engine = *t.h.world.launched().last().unwrap();
+            assert_ne!(engine, t.fg);
+            // The board may not be replaced before the game has it.
+            assert!(matches!(t.h.dispatch(new_board(None)), CommandResult::Refused { .. }));
+            exited(&mut t.h, engine);
+            nothing_was_left(&mut t, &format!("{kind:?} continuing {continue_play}"));
+
+            // Ended by the user before the engine answers.
+            let mut t = two_problems("KataGo");
+            let settings = GameSettings { continue_play, pure_net: true, ..GameSettings::default() };
+            let start = GameCommand::Start { kind, settings, autoplay: None, engine: Some("kata-2".into()) };
+            t.h.dispatch(Command::Game { op: start });
+            assert_eq!(t.h.dispatch(Command::Game { op: GameCommand::End }), CommandResult::Done);
+            serve_all(&mut t.h);
+            assert_eq!(analysis_state(&mut t.h), TsumegoAnalysis::Running);
+            nothing_was_left(&mut t, "ended by the user");
+        }
+    }
+}
+
+#[test]
+fn a_match_or_game_that_begins_keeps_the_problem_it_left_once() {
+    let begun = |t: &mut TwoProblems, end: Command| {
+        assert!(!t.h.wb.tsumego_active());
+        t.h.dispatch(end);
+        serve_all(&mut t.h);
+        assert_eq!(go_back(&mut t.h), CommandResult::Done);
+        assert_eq!(problem_shown(&mut t.h), t.a);
+        assert!(!can_go_back(&mut t.h), "kept once");
+    };
+    let mut t = two_problems("Leela Zero");
+    t.h.dispatch(start_match());
+    serve_all(&mut t.h);
+    let game = match_view(&mut t.h).game;
+    assert_eq!(t.h.dispatch(Command::Match { op: MatchCommand::ConfirmRules { game, allow: true } }), CommandResult::Done);
+    assert_eq!(match_view(&mut t.h).phase, MatchPhase::Playing);
+    begun(&mut t, Command::Match { op: MatchCommand::Stop });
+
+    let mut t = two_problems("KataGo");
+    t.h.dispatch(start_game());
+    serve_all(&mut t.h);
+    assert_eq!(t.h.wb.view(false).game.map(|g| g.phase), Some(GamePhase::Playing));
+    begun(&mut t, Command::Game { op: GameCommand::End });
+}
+
+/// The next poll of the followed 弈客 room.
+fn next_poll(h: &mut Harness) -> u64 {
+    for _ in 0..50 {
+        let due = h.wb.engine_timer().expect("the room is polled");
+        h.wb.engine_tick(due.max(Instant::now()));
+        for job in h.wb.take_online_jobs() {
+            if let OnlineJob::Get { request, .. } = job {
+                return request;
+            }
+        }
+    }
+    panic!("no poll");
+}
+
+const ROOM: &str = "https://home.yikeweiqi.com/#/live/new-room/186031/0/0";
+
+fn live(h: &mut Harness, request: u64, komi: &str, moves: &str) {
+    let sgf = format!("(;GM[1]SZ[19]KM[{komi}]PB[Shin]PW[Ke]{moves})");
+    let body = serde_json::json!({ "status": 0, "message": "", "result": { "sgf": sgf, "status": 2, "game_result": "" } });
+    h.wb.online_http(request, HttpReply::Ok { status: 200, body: body.to_string() });
+}
+
+#[test]
+fn a_live_game_takes_the_same_komi_with_a_problem_open_as_without() {
+    // By hand on the record; in the session: none, without a wall, walled.
+    for by_hand in [false, true] {
+        let mut seen = Vec::new();
+        for session in 0..3 {
+            let mut h = Harness::new();
+            h.open_sgf(&format!("(;SZ[19]KM[6.5]{CORNER};B[pp])"));
+            if by_hand {
+                h.wb.set_komi(3.5).unwrap();
+            }
+            if session > 0 {
+                study_op(&mut h, TsumegoCommand::Enter);
+            }
+            if session == 2 {
+                wall_up(&mut h);
+            }
+            h.wb.online(OnlineCommand::FollowLive { url: ROOM.into() }).unwrap();
+            let mut komi = Vec::new();
+            for (source, moves) in [("7.5", ";B[pd]"), ("0.5", ";B[pd];W[dp]")] {
+                let request = next_poll(&mut h);
+                live(&mut h, request, source, moves);
+                assert!(!h.wb.tsumego_active());
+                komi.push((h.wb.view(false).komi, h.wb.document().record.info.komi));
+            }
+            seen.push(komi);
+        }
+        let expected = if by_hand { vec![(3.5, 3.5), (3.5, 3.5)] } else { vec![(7.5, 7.5), (0.5, 0.5)] };
+        assert_eq!(seen, vec![expected; 3], "set by hand: {by_hand}");
+    }
+}
+
+#[test]
+fn an_address_that_is_no_room_leaves_an_earlier_follow_what_it_was() {
+    let ask = |h: &mut Harness, command| {
+        h.wb.online(command).unwrap();
+        h.wb.take_online_jobs().into_iter().find_map(|j| match j {
+            OnlineJob::Get { request, .. } => Some(request),
+            _ => None,
+        })
+    };
+    let plain = || OnlineCommand::Open { url: "https://example.com/a.sgf".into(), refresh_seconds: 0 };
+    for load in [false, true] {
+        let mut h = Harness::new();
+        h.open_sgf(&format!("(;SZ[19]KM[6.5]{CORNER};B[pp])"));
+        study_op(&mut h, TsumegoCommand::Enter);
+        play(&mut h, 0, 0);
+        let b = problem_shown(&mut h);
+        back(&mut h);
+        let record = record_shown(&mut h);
+        let request = ask(&mut h, plain()).unwrap();
+        study_op(&mut h, TsumegoCommand::Enter);
+        play(&mut h, 1, 0);
+        let a = problem_shown(&mut h);
+        if load {
+            assert_eq!(ask(&mut h, OnlineCommand::BrowserLoad { url: "https://home.yikeweiqi.com/#/live".into() }), None);
+        }
+        h.wb.online_http(request, HttpReply::Ok { status: 200, body: "(;SZ[13];B[gg])".into() });
+        assert!(h.wb.tsumego_active(), "load: {load}");
+        assert_eq!(problem_shown(&mut h), a);
+        go_back(&mut h);
+        assert_eq!(problem_shown(&mut h), b);
+        back(&mut h);
+        assert_eq!(record_shown(&mut h), record);
+    }
+    // A room is still the user's own request.
+    let (mut h, _) = walled_trial();
+    h.wb.online(OnlineCommand::BrowserLoad { url: ROOM.into() }).unwrap();
+    let request = next_poll(&mut h);
+    live(&mut h, request, "7.5", ";B[pd]");
+    assert!(!h.wb.tsumego_active() && can_go_back(&mut h));
+}
+
+/// AI 陪练 as a new game, with the first engine.
+fn start_coach() -> Command {
+    Command::HumanSl {
+        op: HumanSlCommand::Start {
+            settings: HumanSlTrainingSettings::default(),
+            from_current: false,
+            advanced_visible: false,
+            stop_batch: false,
+            engine: Some("kata-1".into()),
+        },
+    }
+}
+
+/// A corner to verify under rules chosen in the session, other than those the record had.
+fn problem_under_other_rules() -> (Harness, InstanceId) {
+    let mut h = Harness::new();
+    h.wb.set_edit_settings(settings::EditSettings { show_new_board_hint: true, ..h.wb.config().edit.clone() }).unwrap();
+    let fg = h.start_primary();
+    h.open_sgf("(;SZ[19]RU[chinese]AB[aa]AW[ba]PL[W];B[pp])");
+    h.serve_gtp(fg);
+    study_op(&mut h, TsumegoCommand::Enter);
+    assert!(matches!(h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(), CommandResult::RulesApplied { .. }));
+    h.serve_gtp(fg);
+    assert!(h.wb.view(false).rules_prompt.is_none());
+    (h, fg)
+}
+
+#[test]
+fn a_verification_outlives_what_came_to_nothing_and_not_a_change_of_rules() {
+    // What comes to nothing: a question, a refusal, a preparation cancelled, a match without play.
+    let nothing: [(&str, fn(&mut Harness)); 4] = [
+        ("question", |h| assert!(matches!(h.dispatch(new_board(None)), CommandResult::NeedsEditConfirmation { .. }))),
+        ("refusal", |h| {
+            let gone = GameCommand::Start { kind: GameKind::Genmove, settings: GameSettings::default(), autoplay: None, engine: Some("gone".into()) };
+            assert!(matches!(h.dispatch(Command::Game { op: gone }), CommandResult::Refused { .. }));
+        }),
+        ("AI 陪练", |h| {
+            assert_eq!(h.dispatch(start_coach()), CommandResult::Done);
+            assert_eq!(h.dispatch(Command::HumanSl { op: HumanSlCommand::CancelPreparation }), CommandResult::Done);
+        }),
+        ("match", |h| {
+            assert_eq!(h.dispatch(start_match()), CommandResult::Done);
+            assert_eq!(h.dispatch(Command::Match { op: MatchCommand::Stop }), CommandResult::Done);
+        }),
+    ];
+    for (what, run) in nothing {
+        // Finished before.
+        let (mut h, _) = problem_under_other_rules();
+        let play = verify_corner(&mut h);
+        let before = (target(&mut h), problem_shown(&mut h), h.wb.document().id);
+        run(&mut h);
+        assert_eq!((target(&mut h), problem_shown(&mut h), h.wb.document().id), before, "{what}");
+        serve_all(&mut h);
+        assert_eq!(h.dispatch(Command::Tsumego { op: play }), CommandResult::Done, "{what}: the proved move is played");
+
+        // Running: it goes on.
+        let (mut h, _) = problem_under_other_rules();
+        pick_only(&mut h, Point { x: 0, y: 0 });
+        start_proof(&mut h);
+        let job = h.wb.take_proof_job().unwrap();
+        run(&mut h);
+        assert_eq!(target(&mut h).proof.unwrap().status, TsumegoProofStatus::Running, "{what}");
+        h.wb.finish_proof(job.run(|_, _| {}));
+        assert_eq!(target(&mut h).proof.unwrap().first, Some(Point { x: 0, y: 1 }), "{what}");
+    }
+    // Finished while AI 陪练 gets ready: known once the problem is back, dropped when the game begins.
+    let (mut h, _) = problem_under_other_rules();
+    pick_only(&mut h, Point { x: 0, y: 0 });
+    start_proof(&mut h);
+    let job = h.wb.take_proof_job().unwrap();
+    assert_eq!(h.dispatch(start_coach()), CommandResult::Done);
+    h.wb.finish_proof(job.run(|_, _| {}));
+    h.dispatch(Command::HumanSl { op: HumanSlCommand::CancelPreparation });
+    assert_eq!(target(&mut h).proof.unwrap().first, Some(Point { x: 0, y: 1 }));
+    // Other rules: the result is about the old ones.
+    serve_all(&mut h);
+    h.wb.set_kata_rules("chinese", 7.5, None, false).unwrap();
+    assert!(target(&mut h).proof.is_none());
+}
+
+#[test]
+fn a_saved_problem_that_takes_another_komi_is_not_said_to_be_saved() {
+    for editing in [false, true] {
+        let mut h = Harness::new();
+        h.open_sgf(&format!("(;SZ[19]KM[6.5]{CORNER})"));
+        study_op(&mut h, TsumegoCommand::Enter);
+        play(&mut h, 0, 0);
+        let path = h.dir.path().join("trial.sgf").to_string_lossy().into_owned();
+        let job = h.wb.begin_save(&path, "t");
+        std::fs::write(&path, &job.text).unwrap();
+        assert!(h.wb.complete_save(job.ticket, Ok(())));
+        let saved = |h: &mut Harness| (h.wb.view(false).document.path == Some(path.clone()), h.wb.view(false).document.unsaved);
+        assert_eq!(saved(&mut h), (true, false), "a trial is saved to a file of its own");
+        if editing {
+            study_op(&mut h, TsumegoCommand::EditProblem);
+        }
+        // The same komi: still what the file holds.
+        back(&mut h);
+        go_back(&mut h);
+        if editing {
+            study_op(&mut h, TsumegoCommand::FinishProblem);
+        }
+        assert_eq!(saved(&mut h), (true, false), "editing: {editing}");
+        assert_eq!(h.wb.record_text("t"), std::fs::read_to_string(&path).unwrap());
+        if editing {
+            study_op(&mut h, TsumegoCommand::EditProblem);
+        }
+        back(&mut h);
+        h.open_sgf("(;SZ[19]KM[0.5];B[dd])");
+        go_back(&mut h);
+        if editing {
+            study_op(&mut h, TsumegoCommand::FinishProblem);
+        }
+        assert_eq!(h.wb.document().record.info.komi, 0.5);
+        assert_eq!(saved(&mut h), (true, true), "editing: {editing}");
+    }
+}
+
+#[test]
+fn a_record_asked_for_in_one_problem_does_not_replace_the_next() {
+    let read = |h: &mut Harness, ticket| {
+        let record = formats::parse(RecordFormat::Sgf, "(;SZ[13];B[gg])").map(|r| (RecordFormat::Sgf, r));
+        assert!(h.wb.complete_open(ticket, record));
+    };
+    let file = || OpenOrigin::File { path: "/tmp/late.sgf".into(), source: OpenSource::Drop };
+    let corner = || CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] };
+    // Not switched: adopted, wherever the board is.
+    let mut t = two_problems("KataGo");
+    let ticket = t.h.wb.begin_open(file());
+    assert!(t.h.wb.navigate(Navigation::Back(1)));
+    read(&mut t.h, ticket);
+    assert!(!t.h.wb.tsumego_active());
+
+    let switches: [(&str, fn(&mut Harness)); 3] = [
+        ("previous", |h| drop(go_back(h))),
+        ("study", |h| {
+            study_op(h, TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy });
+            study_op(h, TsumegoCommand::SwitchMode { mode: TsumegoMode::Frame });
+        }),
+        ("picture", |_| {}),
+    ];
+    for (name, switch) in switches {
+        for online in [false, true] {
+            let mut t = two_problems("KataGo");
+            let ticket = if online {
+                t.h.wb.online(OnlineCommand::FollowLive { url: ROOM.into() }).unwrap();
+                next_poll(&mut t.h)
+            } else {
+                t.h.wb.begin_open(file())
+            };
+            switch(&mut t.h);
+            if name == "picture" {
+                capture(&mut t.h, corner());
+            }
+            let shown = problem_shown(&mut t.h);
+            if online {
+                live(&mut t.h, ticket, "7.5", ";B[pd]");
+            } else {
+                read(&mut t.h, ticket);
+            }
+            assert!(t.h.wb.tsumego_active(), "{name}, online: {online}");
+            assert_eq!(problem_shown(&mut t.h), shown, "{name}");
+            go_back(&mut t.h);
+            assert_eq!(problem_shown(&mut t.h), t.a, "{name}: A with its branches");
+        }
     }
 }

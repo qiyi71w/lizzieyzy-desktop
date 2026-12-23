@@ -70,6 +70,7 @@ fn session_frame(saved: TsumegoFrameSettings, size: BoardSize) -> TsumegoFrameSe
 
 /// Complete pre-session workbench state moved out on entering 死活分析 and atomically restored
 /// on 返回原谱.
+#[derive(Clone)]
 pub(super) struct OriginSnapshot {
     doc: Document,
     cursor: NodeId,
@@ -104,6 +105,7 @@ pub(super) struct OriginSnapshot {
 
 /// The rules the engines analyse with and what waits on them: set aside with a record and put
 /// back with it.
+#[derive(Clone)]
 pub(super) struct RulesContext {
     session_rules: SessionRules,
     rules_revision: u64,
@@ -268,6 +270,8 @@ pub(super) struct TsumegoSession {
     target: target::Selection,
     proof_threats: [u8; 2],
     id: u64,
+    /// How many problems and studies it has put another one in place of.
+    turn: u64,
     origin: OriginSnapshot,
     mode: TsumegoMode,
     phase: TsumegoPhase,
@@ -297,6 +301,7 @@ impl TsumegoSession {
             target: target::Selection::setup(),
             proof_threats: [0; 2],
             id,
+            turn: 0,
             origin,
             mode: TsumegoMode::Frame,
             phase: TsumegoPhase::Analyzing,
@@ -404,11 +409,6 @@ impl Workbench {
         self.tsumego_session
             .as_ref()
             .is_some_and(|s| s.phase == TsumegoPhase::Editing)
-    }
-
-    /// Active 死活分析 session identifier, constant across the session's document swaps.
-    pub(super) fn tsumego_session_id(&self) -> Option<u64> {
-        self.tsumego_session.as_ref().map(|s| s.id)
     }
 
     pub(super) fn has_applied_frame(&self) -> bool {
@@ -582,8 +582,9 @@ impl Workbench {
         if self.contribution_active() {
             return Some(refused(super::contribution::CONTRIBUTING));
         }
-        // A session that waits for AI 陪练 to be ready is not over yet.
-        if self.human_sl_active() || self.tsumego_aside.is_some() {
+        // A session that waits for AI 陪练's rules question is not over yet; one that waits for a
+        // game or a match is refused as they are.
+        if self.coach_starting() {
             return Some(refused("AnalysisSettings.reuseStatus.human_sl_game"));
         }
         if self.match_active() {
@@ -1439,6 +1440,7 @@ impl Workbench {
         let walled = self.has_applied_frame();
         // The moves this board does not allow stay behind with 上一题.
         self.keep_problem();
+        self.readboard_waiting_board();
         let session = self.tsumego_session.take().unwrap();
         let origin = session.origin;
         let prev_doc_id = self.doc.id;

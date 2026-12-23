@@ -89,7 +89,7 @@ use crate::engine::profile::AnalysisSettings;
 use crate::engine::runtime::{Engines, InstanceId, Launcher};
 use crate::formats::{self, saved_analysis, ReadError};
 use crate::layout::{Format, LayoutId};
-use crate::record::{BoardSize, GameRecord, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
+use crate::record::{Applied, BoardSize, DocumentEdit, EditError, GameRecord, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
 use crate::settings::{
     self, Config, DisplaySettings, FramePlacement, Language, Persisted, PvVisitsMode, Storage,
     WindowPlacement,
@@ -153,6 +153,15 @@ impl Document {
 
     pub fn unsaved(&self) -> bool {
         self.saved_revision != Some(self.revision)
+    }
+
+    /// Applies `edit` to the record; the revision moves on when saved content changed.
+    fn apply(&mut self, edit: &DocumentEdit) -> Result<Applied, EditError> {
+        let applied = Arc::make_mut(&mut self.record).apply(edit)?;
+        if applied.content {
+            self.revision += 1;
+        }
+        Ok(applied)
     }
 }
 
@@ -235,8 +244,9 @@ pub enum SlotPosition {
 struct Pending {
     ticket: u64,
     origin: OpenOrigin,
-    /// The 死活分析 session it was asked for in, which the read record ends.
-    session: Option<u64>,
+    /// What was at work in 死活分析 when it was asked for ([`Workbench::tsumego_place`]), which the
+    /// read record ends.
+    asked_in: Option<(u64, u64)>,
 }
 
 /// What a paste request should do (`LizzieFrame.pasteSgf` / `pasteSgfDecision`).
@@ -789,18 +799,19 @@ impl Workbench {
 
     // ---------------------------------------------------------------- opening
 
-    /// Registers an open request. Any earlier request still reading is superseded. One made in a
-    /// 死活分析 session ends that session once it is read.
+    /// Registers an open request. Any earlier request still reading is superseded. One made in
+    /// 死活分析 ends the session once it is read, unless another problem took the place of the one
+    /// it was made in.
     pub fn begin_open(&mut self, origin: OpenOrigin) -> u64 {
-        self.begin_open_in(origin, self.tsumego_session_id())
+        self.begin_open_in(origin, self.tsumego_place())
     }
 
-    /// [`Self::begin_open`] for a record asked for in `session`.
-    fn begin_open_in(&mut self, origin: OpenOrigin, session: Option<u64>) -> u64 {
+    /// [`Self::begin_open`] for a record asked for in `asked_in`.
+    fn begin_open_in(&mut self, origin: OpenOrigin, asked_in: Option<(u64, u64)>) -> u64 {
         let ticket = self.next_ticket;
         self.next_ticket += 1;
         // A read still waiting is replaced; a kifu download that started it ends unopened.
-        if let Some(replaced) = self.pending.replace(Pending { ticket, origin, session }) {
+        if let Some(replaced) = self.pending.replace(Pending { ticket, origin, asked_in }) {
             self.download_open_ended(&replaced.origin, replaced.ticket, false);
         }
         ticket
@@ -869,9 +880,9 @@ impl Workbench {
                 if self.game_active()
                     || self.match_active()
                     || self.fox_owns_board()
-                    || (self.tsumego_active() && pending.session != self.tsumego_session_id()) =>
+                    || self.tsumego_place().is_some_and(|here| pending.asked_in != Some(here)) =>
             {
-                // A read started before the game or 死活分析 session began is not adopted into it.
+                // A read started before the game or the problem at work began is not adopted into it.
                 self.outcome = Some(OpenOutcome::Failed {
                     ticket,
                     message_key: play::OPEN_IN_GAME.to_string(),

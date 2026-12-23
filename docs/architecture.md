@@ -75,7 +75,12 @@ active games, engine matches, AI Coach sessions, whole-game analysis and on Gomo
 what takes the record's place (opening a record, starting a new board, switching game type, or
 starting a game, engine match or AI Coach session) is run on the record the session set aside
 (`workbench/tsumego/leaving.rs`). The session ends only once the record was replaced, changed or
-taken by a game; on a question, a refusal or a failed read it stays, or is put back, as it was. The
+taken by a game; on a question, a refusal or a failed read it stays, or is put back, as it was. A
+game, engine match or AI Coach session takes the record when play begins: until its rules are
+accepted and its engines are ready the session waits with a copy of the record, and both come back
+when the start fails, before the engines are released. An open request belongs to the problem it
+was made for. The board sync helper keeps working against the record set aside; its writes are
+dropped while a problem is solved, and a new board it asks for waits for that record. The
 problem of a session that ends, or that another problem replaces, is kept in memory as the previous
 problem, with its trial tree, position, wall and an unfinished edit; engine results are made again.
 

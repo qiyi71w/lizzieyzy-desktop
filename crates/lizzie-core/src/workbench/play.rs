@@ -256,7 +256,15 @@ impl Workbench {
                 Step::Playing => None,
             },
             // Comments and marks leave the game alone; a new board replaces the record, which ends
-            // the game first.
+            // the game first, once it has begun: until then a 死活分析 session may come back.
+            EditCommand::NewBoard { .. }
+            | EditCommand::NewRecord { .. }
+            | EditCommand::ClearBoard
+            | EditCommand::SetBoardSize { .. }
+                if self.tsumego_aside.is_some() =>
+            {
+                Some(refused(WAIT_ENGINE))
+            }
             EditCommand::SetComment { .. }
             | EditCommand::ToggleMark { .. }
             | EditCommand::ClearMarks
@@ -345,7 +353,7 @@ impl Workbench {
 
     pub fn game(&mut self, op: GameCommand) -> Result<CommandResult, ApiError> {
         if matches!(op, GameCommand::Start { .. } | GameCommand::Continue { .. }) && self.tsumego_active() {
-            return self.leaving_tsumego(|wb| wb.game(op));
+            return self.starting_over_tsumego(|wb| wb.game(op));
         }
         if self.fox_owns_board() || self.fox_holds_engine() { return Ok(refused("Fox.conflict")); }
         if self.match_active() { return Ok(refused(PLAY_MODE)); }
@@ -809,6 +817,7 @@ impl Workbench {
 
     /// Setup answered: the game has started.
     fn play_started(&mut self) {
+        self.keep_left_problem();
         let Some(s) = self.play.session.as_mut() else { return };
         s.step = Step::Playing;
         if s.settings.limit_my_time {
@@ -953,6 +962,8 @@ impl Workbench {
             }
         }
         self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved, forbidden: None, category_stop: None, draw: None });
+        // A game that never began leaves the 死活分析 it was asked for in, with its record.
+        self.step_back();
         self.play_give_back();
         self.sync_engine();
     }

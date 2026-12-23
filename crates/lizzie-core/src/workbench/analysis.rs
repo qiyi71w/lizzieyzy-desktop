@@ -97,7 +97,7 @@ pub(super) enum SessionRules {
 /// Analysis stored for the open document (`BoardData` of every node). Each result keeps the
 /// stamp of the node it was made for: after an edit only results whose node is still in the
 /// record with the same stamp (the same position) count.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct AnalysisStore {
     doc: u64,
     nodes: HashMap<NodeId, (u64, NodeAnalysisView, Option<InstanceId>)>,

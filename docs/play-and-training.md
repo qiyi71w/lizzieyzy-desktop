@@ -885,7 +885,15 @@ available again.
   - One problem is kept. A board that never had a problem stone and a **Local study** do not take its
     place, and the command is greyed out while there is none. The problem is kept in memory only: it
     is not in the settings, the recovered record or any file, and it is gone after you quit. Quitting
-    does not ask about it, so save a problem you want to keep.
+    does not ask about it, so save a problem you want to keep. The board shown when you quit is
+    another matter: with automatic saving on it is saved for recovery as usual, also when it is a
+    problem.
+  - A game, an engine match or **AI Coach** started from a problem leaves it only when play begins.
+    If you cancel, decline the match rules, or an engine fails first, the problem and the record are
+    back as they were.
+  - While a problem is solved the board sync tool leaves it alone, and trial moves are not sent to
+    the other board. The record follows that board again after **Back to game record**; if the tool
+    cleared or resized the board meanwhile, the record is replaced by a new board then.
   - Sessions are refused during a game, an engine match, **AI Coach** or **Whole-game deep
     analysis**. While the engine is choosing a move for the board sync tool or for the user (`Alt+,`),
     neither a problem nor **Local study** opens, and a running study does not switch to a problem:

@@ -4,13 +4,15 @@
 //! 陪练) is judged on the record the session set aside, as if there were no session: its questions
 //! are about that record, and it may still be refused or fail. So the session only steps aside for
 //! it ([`Workbench::leaving_tsumego`]) and goes once something did take the record's place; until
-//! then it can be put back as it was. A record that is read leaves the session when it is adopted
-//! ([`Workbench::leave_tsumego`]).
+//! then it can be put back as it was. A game, a match and AI 陪练 take it when play begins
+//! ([`Workbench::starting_over_tsumego`]). A record that is read leaves the session when it is
+//! adopted ([`Workbench::leave_tsumego`]).
 //!
 //! The problem of a session that goes, or that another problem replaces, becomes 上一题, kept in
 //! memory only. A problem that never had a stone and a 局部研究 leave the kept one alone.
 
 use super::*;
+use crate::engine::runtime::RulesOutcome;
 
 /// What a kept 试下 or 改题 shows: its document with the position and komi.
 pub(super) struct KeptBoard {
@@ -29,6 +31,10 @@ pub(super) struct KeptBoard {
 pub(in crate::workbench) struct Aside {
     session: TsumegoSession,
     origin_komi: f64,
+    /// The record as it was, when a start that may still fail writes on the one in place.
+    record: Option<OriginSnapshot>,
+    /// What KataGo was known to hold: results made without declared rules were made under them.
+    engine_rules: Option<(InstanceId, KataRules)>,
 }
 
 /// 上一题.
@@ -45,11 +51,11 @@ pub(in crate::workbench) struct PreviousProblem {
 
 impl KeptTrial {
     /// Without a wall a problem has the game komi: that of the record now set aside, unless the
-    /// user gave it another.
+    /// user gave it another. A file it was saved to then has other content.
     fn follow_komi(&mut self, from: f64, to: f64) {
         if self.applied.is_none() && self.board.komi == from && from != to {
             self.board.komi = to;
-            Arc::make_mut(&mut self.board.doc.record).info.komi = to;
+            let _ = self.board.doc.apply(&DocumentEdit::SetKomi { komi: to });
         }
     }
 }
@@ -102,31 +108,68 @@ impl Workbench {
         self.tsumego_session.as_ref().map_or(&self.doc, |s| &s.origin.doc)
     }
 
-    /// Runs what may take the record's place. During 死活分析 it runs on the record the session set
-    /// aside; the session ends when the record was replaced, changed or taken by a game, and is
-    /// put back when nothing of that happened (a question, a refusal, a failure). AI 陪练 takes the
-    /// record only once it is ready ([`Self::keep_left_problem`]): until then the session waits.
+    /// The position of [`Self::own_document`] the board shows, or is to come back to.
+    pub(in crate::workbench) fn own_cursor(&self) -> NodeId {
+        self.tsumego_session.as_ref().map_or(self.cursor, |s| s.origin.cursor)
+    }
+
+    /// The game komi of the user's own record, and whether the user set it.
+    pub(in crate::workbench) fn own_komi(&self) -> (f64, bool) {
+        self.tsumego_session.as_ref().map_or((self.komi, self.komi_changed), |s| (s.origin.komi, s.origin.komi_changed))
+    }
+
+    /// The problem or 局部研究 at work, for what is asked in it and answered later: the session, and
+    /// how often it has put another one in place.
+    pub(in crate::workbench) fn tsumego_place(&self) -> Option<(u64, u64)> {
+        let waiting = self.tsumego_aside.as_ref().map(|a| &a.session);
+        self.tsumego_session.as_ref().or(waiting).map(|s| (s.id, s.turn))
+    }
+
+    /// Runs what may replace or change the record. During 死活分析 it runs on the record the session
+    /// set aside; the session ends when that happened, and is put back when it did not (a question,
+    /// a refusal, a failure).
     pub(in crate::workbench) fn leaving_tsumego(
         &mut self,
         run: impl FnOnce(&mut Self) -> Result<CommandResult, ApiError>,
     ) -> Result<CommandResult, ApiError> {
+        self.over_tsumego(false, run)
+    }
+
+    /// Runs the start of a game, a match or AI 陪练. During 死活分析 the session waits, with the
+    /// record as it was, until play begins ([`Self::keep_left_problem`]) or the start came to
+    /// nothing ([`Self::step_back`]).
+    pub(in crate::workbench) fn starting_over_tsumego(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> Result<CommandResult, ApiError>,
+    ) -> Result<CommandResult, ApiError> {
+        self.over_tsumego(true, run)
+    }
+
+    fn over_tsumego(
+        &mut self,
+        starts: bool,
+        run: impl FnOnce(&mut Self) -> Result<CommandResult, ApiError>,
+    ) -> Result<CommandResult, ApiError> {
         let (shown, made, sent) = (self.doc.id, self.made, self.tree_sent_for);
-        if !self.step_aside() {
+        if !self.step_aside(starts) {
             return run(self);
         }
         let before = (self.doc.id, self.doc.revision);
         let result = run(self);
-        if (self.doc.id, self.doc.revision) != before || self.game_active() || self.match_active() {
-            self.keep_left_problem();
-        } else if self.coach_starting() {
-            self.proof.pause();
-        } else {
-            self.step_back();
-            (self.made, self.tree_sent_for) = (made, sent);
-            return result;
+        // A start may have begun, or come to nothing, already.
+        if self.tsumego_aside.is_some() {
+            if starts {
+                if !(self.game_active() || self.match_active() || self.coach_starting()) {
+                    self.step_back();
+                }
+            } else if (self.doc.id, self.doc.revision) != before {
+                self.keep_left_problem();
+            } else {
+                self.step_back();
+            }
         }
-        self.made = Some((shown, self.doc.id));
-        self.tree_sent_for = None;
+        (self.made, self.tree_sent_for) =
+            if self.tsumego_active() { (made, sent) } else { (Some((shown, self.doc.id)), None) };
         result
     }
 
@@ -134,7 +177,7 @@ impl Workbench {
     /// back as it was before. Whether there was one; the caller brings the engines along.
     pub(in crate::workbench) fn leave_tsumego(&mut self) -> bool {
         let shown = self.doc.id;
-        if !self.step_aside() && self.tsumego_aside.is_none() {
+        if !self.step_aside(false) && self.tsumego_aside.is_none() {
             return false;
         }
         self.keep_left_problem();
@@ -146,28 +189,43 @@ impl Workbench {
 
     /// 返回原谱.
     pub(super) fn tsumego_exit(&mut self) -> CommandResult {
-        if !self.tsumego_active() || !self.leave_tsumego() {
+        if !self.tsumego_active() {
             return CommandResult::Unchanged;
         }
-        self.sync_engine();
+        let shown = self.doc.id;
+        let board = self.readboard_waiting_board();
+        self.leave_tsumego();
+        match board {
+            // What 棋盘同步工具 asked for meanwhile happens to the record now.
+            Some(size) => {
+                self.new_board(size);
+                self.made = Some((shown, self.doc.id));
+            }
+            None => self.sync_engine(),
+        }
         CommandResult::Done
     }
 
-    /// Puts the record in place and the session aside; whether there was one.
-    fn step_aside(&mut self) -> bool {
+    /// Puts the record in place and the session aside; whether there was one. `keep`: with the
+    /// record kept as it is.
+    fn step_aside(&mut self, keep: bool) -> bool {
         let Some(mut session) = self.tsumego_session.take() else {
             return false;
         };
         let origin_komi = session.origin.komi;
         let own = self.set_record_aside();
-        let record = std::mem::replace(&mut session.origin, own);
-        self.put_record_back(record);
-        self.tsumego_aside = Some(Box::new(Aside { session, origin_komi }));
+        let origin = std::mem::replace(&mut session.origin, own);
+        let record = keep.then(|| origin.clone());
+        let engine_rules =
+            self.engines.foreground().and_then(|id| Some((id, self.engines.confirmed_rules(id)?.clone())));
+        self.put_record_back(origin);
+        self.tsumego_aside = Some(Box::new(Aside { session, origin_komi, record, engine_rules }));
         true
     }
 
-    /// Puts a session that stepped aside back as it was, over the record as it is now. Whether
-    /// there was one.
+    /// Puts a session that stepped aside back as it was, over the record as it was kept, else as
+    /// it is now. Whether there was one. Whatever still gives engines back only delays its
+    /// analysis.
     pub(in crate::workbench) fn step_back(&mut self) -> bool {
         let Some(aside) = self.tsumego_aside.take() else {
             return false;
@@ -175,14 +233,23 @@ impl Workbench {
         let mut session = aside.session;
         let replaced = self.doc.id;
         let record = self.set_record_aside();
-        let own = std::mem::replace(&mut session.origin, record);
+        let own = std::mem::replace(&mut session.origin, aside.record.unwrap_or(record));
         if own.raw_net == RawNetMode::Off {
             self.engines.stop_raw_net();
         }
+        // Its rules were not changed: under their own revision what was verified under them stands.
+        self.rules_revision = own.rules.rules_revision;
         self.put_record_back(own);
+        let same_rules = aside.engine_rules.is_none_or(|(id, rules)| {
+            self.engines.phase(id).is_none() || self.engines.rules_outcome(id, &rules, self.rules_revision) == RulesOutcome::Confirmed
+        });
+        if !same_rules && self.target_rules().is_none() {
+            self.reset_analysis();
+        }
         self.tsumego_session = Some(session);
         self.made = Some((replaced, self.doc.id));
         self.tree_sent_for = None;
+        self.settle_waiting_proof();
         self.sync_engine();
         true
     }
@@ -192,7 +259,9 @@ impl Workbench {
         let Some(aside) = self.tsumego_aside.take() else {
             return;
         };
-        let Aside { mut session, origin_komi } = *aside;
+        self.settle_waiting_proof();
+        self.readboard_waiting_board();
+        let Aside { mut session, origin_komi, .. } = *aside;
         let own = &mut session.origin;
         let board = KeptBoard {
             doc: own.doc.clone(),
@@ -220,6 +289,7 @@ impl Workbench {
             analysis: None,
         };
         let session = self.tsumego_session.as_mut().expect("active tsumego session");
+        session.turn += 1;
         let origin_komi = session.origin.komi;
         if let Some(previous) = session.previous(board, origin_komi) {
             self.previous_problem = Some(previous);

@@ -29,6 +29,7 @@ pub const GAME_TYPE_NEEDS_EMPTY_RECORD: &str = "product.gameTypeNeedsEmptyRecord
 const GOMOKU_DEFAULT_SIZE: BoardSize = BoardSize { width: 15, height: 15 };
 
 /// A record and browsing position kept for 撤销删除 / 恢复删除.
+#[derive(Clone)]
 pub(super) struct EditState {
     record: Arc<GameRecord>,
     cursor: NodeId,
@@ -37,6 +38,7 @@ pub(super) struct EditState {
 }
 
 /// Both engines' stored analysis of a record set aside, and the komi and rules it was made under.
+#[derive(Clone)]
 pub(super) struct KeptAnalysis {
     pub(super) primary: AnalysisStore,
     pub(super) secondary: AnalysisStore,
@@ -47,6 +49,7 @@ pub(super) struct KeptAnalysis {
 
 /// 试下: the record and position it started from, and the stored analysis of both engines for
 /// what it set aside, which comes back with it.
+#[derive(Clone)]
 struct Trial {
     kept: EditState,
     analysis: AnalysisStore,
@@ -54,7 +57,7 @@ struct Trial {
 }
 
 /// Delete/edit undo cache, setup mode and 试下; reset when another record is adopted.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Editing {
     setup_mode: bool,
     before: Option<EditState>,
@@ -138,18 +141,14 @@ impl Workbench {
                 return Ok(applied);
             }
         }
-        let record = Arc::make_mut(&mut self.doc.record);
-        record.set_branch_numbering(self.config.display.branch_numbers_from_one);
-        let applied = record.apply(&edit)?;
+        Arc::make_mut(&mut self.doc.record).set_branch_numbering(self.config.display.branch_numbers_from_one);
+        let applied = self.doc.apply(&edit)?;
         if move_played {
             // `Board.clearAfterMove`: the recorded priority points belong to the position
             // before the move; no command is sent.
             self.priority_points.clear();
             self.priority_engine = None;
             self.priority_at = None;
-        }
-        if applied.content {
-            self.doc.revision += 1;
         }
         if applied.changed {
             self.retain_valid_analysis();

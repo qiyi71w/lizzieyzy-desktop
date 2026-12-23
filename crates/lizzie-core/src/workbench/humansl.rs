@@ -255,7 +255,7 @@ impl Workbench {
                     settings.handicap = 0;
                 }
                 let settings = settings.normalized();
-                self.leaving_tsumego(|wb| wb.human_sl_start(settings, from_current, advanced_visible, stop_batch, engine))
+                self.starting_over_tsumego(|wb| wb.human_sl_start(settings, from_current, advanced_visible, stop_batch, engine))
             }
             HumanSlCommand::CancelPreparation => {
                 if self
@@ -1310,6 +1310,14 @@ impl Workbench {
         if let Some(worker) = s.worker.take() {
             self.engines.terminate(worker);
         }
+        // A start that came to nothing leaves the 死活分析 session it was asked for in, whether or
+        // not the engine can be given back; the pause to return to is then the session's.
+        if self.step_back() {
+            let s = self.human_sl.session.as_mut().unwrap();
+            s.old_paused = self.paused;
+            s.old_limit_stop = self.limit_stop;
+            s.old_secondary_limit_stop = self.secondary_limit_stop;
+        }
         self.paused = true;
         self.engines.want(None, false);
         self.engines.want_secondary(None, false);
@@ -1354,10 +1362,7 @@ impl Workbench {
         self.paused = if resume_review { false } else { s.old_paused };
         self.limit_stop = if resume_review { None } else { s.old_limit_stop };
         self.secondary_limit_stop = if resume_review { None } else { s.old_secondary_limit_stop };
-        // A start that came to nothing leaves the 死活分析 session it was asked for in.
-        if !self.step_back() {
-            self.sync_engine();
-        }
+        self.sync_engine();
         self.human_sl.notices.push(HumanSlNotice::Ended);
         match self.human_sl.continuation.take() {
             Some(ExitContinuation::Ui(continuation)) => {

@@ -25,6 +25,8 @@ struct Control {
 pub(in crate::workbench) struct Verification {
     serial: u64,
     running: Option<u64>,
+    /// The search's reply, come while the session was aside ([`Workbench::settle_waiting_proof`]).
+    waiting: Option<ProofReply>,
     current: Option<Request>,
     table: Arc<solver::ProofTable>,
     checkpoint: Option<(Scope, Arc<solver::Resume>)>,
@@ -291,8 +293,20 @@ impl Workbench {
         pure.black_captures == framed.black_captures && pure.white_captures == framed.white_captures
     }
 
+    /// The session came back, or is gone: a reply that waited for it is taken, or dropped.
+    pub(super) fn settle_waiting_proof(&mut self) {
+        if let Some(reply) = self.proof.waiting.take() {
+            self.finish_proof(reply);
+        }
+    }
+
     pub fn finish_proof(&mut self, reply: ProofReply) {
         if self.proof.running != Some(reply.id) {
+            return;
+        }
+        // The problem it is about may come back.
+        if self.tsumego_aside.is_some() {
+            self.proof.waiting = Some(reply);
             return;
         }
         self.proof.running = None;
