@@ -83,6 +83,9 @@ was made for. The board sync helper keeps working against the record set aside; 
 dropped while a problem is solved, and a new board it asks for waits for that record. The
 problem of a session that ends, or that another problem replaces, is kept in memory as the previous
 problem, with its trial tree, position, wall and an unfinished edit; engine results are made again.
+A local study left for a problem (isolated from it, imported or recalled) stays in the session with
+its document and both analysis stores, behind whatever problems follow, until it is returned to or
+the session ends; the previous problem never carries one.
 
 The workbench binds target selection to a version of the problem, record position, rules,
 turn, range and selection. A target is a set of chains of one color, each identified by a stone

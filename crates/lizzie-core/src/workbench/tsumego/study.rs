@@ -9,7 +9,7 @@
 //! [`Workbench::komi`](super::super::Workbench) changes, `GameInfo::komi` never does, so saving or
 //! keeping the study always writes the original komi.
 //!
-//! Leaving the study for 死活围墙 keeps it ([`KeptStudy`]): its document, browsing position,
+//! Leaving the study for a problem keeps it ([`KeptStudy`]): its document, browsing position,
 //! komi, pause and both engines' analysis, to be put back as they were.
 
 use std::sync::Arc;
@@ -197,7 +197,7 @@ impl LocalStudy {
     }
 }
 
-/// A 局部研究 the session left for 死活围墙, with everything to put back.
+/// A 局部研究 the session left for a problem, with everything to put back.
 pub(super) struct KeptStudy {
     study: LocalStudy,
     /// The session's 原题面 while the study ran: what its size and the next picture go by.
@@ -600,10 +600,13 @@ impl Workbench {
         self.sync_engine();
     }
 
-    // ------------------------------------------------------------------ 局部研究 ↔ 死活围墙
+    // ------------------------------------------------------------------ 局部研究 ↔ a problem
 
-    /// 局部研究 → 死活围墙 (and 隔离为纯净死活题); see [`crate::api::TsumegoCommand::SwitchMode`].
-    pub(super) fn tsumego_study_to_frame(&mut self) -> Result<CommandResult, ApiError> {
+    /// 隔离为死活题; see [`crate::api::TsumegoCommand::IsolateProblem`].
+    pub(super) fn tsumego_isolate_problem(&mut self) -> Result<CommandResult, ApiError> {
+        if !self.tsumego_studying() {
+            return Ok(CommandResult::Unchanged);
+        }
         if let Some(refusal) = self.tsumego_engine_moving() {
             return Ok(refusal);
         }
@@ -676,8 +679,8 @@ impl Workbench {
         }));
     }
 
-    /// 死活围墙 → 局部研究; see [`crate::api::TsumegoCommand::SwitchMode`].
-    pub(super) fn tsumego_frame_to_study(&mut self) -> Result<CommandResult, ApiError> {
+    /// From a problem to 局部研究; see [`crate::api::TsumegoCommand::EnterLocalStudy`].
+    pub(super) fn tsumego_problem_to_study(&mut self) {
         self.keep_problem();
         let depth = self.default_study_depth();
         let session = self.tsumego_session.as_mut().unwrap();
@@ -712,7 +715,7 @@ impl Workbench {
             self.side_hold = None;
             self.empty_board_resumed = None;
             self.apply_study_region();
-            return Ok(CommandResult::Done);
+            return;
         }
         let origin_komi = session.origin.komi;
         let start = if session.record_position {
@@ -729,7 +732,6 @@ impl Workbench {
         session.study = Some(LocalStudy::new(start, depth));
         let komi_changed = session.origin.komi_changed;
         self.install_study(origin_komi, komi_changed);
-        Ok(CommandResult::Done)
     }
 
     /// 保留到主棋盘 from 局部研究: the record takes the game komi again, and analysis made with a

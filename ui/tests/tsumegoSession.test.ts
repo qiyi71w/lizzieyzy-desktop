@@ -1,4 +1,4 @@
-// 死活分析 in the interface: what the bar and the board show of the core's session view
+// 死活分析 in the interface: what the panel and the board show of the core's session view
 // (ui/src/tsumego/model.ts) in 死活围墙 and 局部研究, the panel's words in every language and the 棋类
 // judgement of 死活题 and 局部研究. Run with `npm test`.
 import assert from "node:assert/strict";
@@ -81,7 +81,7 @@ test("死活题 on a board too small for any frame says so in every language; ev
   assert.deepEqual(tooSmall, { key: "tsumegoBoardTooSmall", args: [] });
   assert.equal(enterRefusal({ kind: "EditingEmpty" }), null);
   assert.equal(enterRefusal({ kind: "Trial" }), null);
-  // Stones on all four edges: 局部研究, whose bar shows how to mark a region.
+  // Stones on all four edges: 局部研究, whose panel shows how to mark a region.
   assert.equal(enterRefusal({ kind: "LocalStudy" }), null);
   for (const language of LANGUAGES) assert.notEqual(productIn(language, tooSmall!.key), tooSmall!.key, `${tooSmall!.key} in ${language}`);
 });
@@ -101,13 +101,15 @@ const STUDY: TsumegoStudyView = {
 const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", study: { ...STUDY, ...study } });
 const REGIONS = [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }];
 
-test("局部研究 guides the first region, then speaks only of a second engine that cannot be kept to it", () => {
+test("局部研究 says when the second engine cannot be kept to the areas, and why the first does not analyse", () => {
   const notes = (study: Partial<TsumegoStudyView>) => {
     const s = studying(study);
     return studyNotes(s, s.study!);
   };
-  assert.deepEqual(notes({}), [{ key: "tsumegoStudyHint", args: [] }]);
+  assert.deepEqual(notes({}), []);
   assert.deepEqual(notes({ regions: REGIONS }), []);
+  const stopped = studying({ regions: REGIONS });
+  assert.deepEqual(studyNotes({ ...stopped, analysis: "Unrestricted" }, stopped.study!), [{ key: "tsumegoStudyUnrestricted", args: [] }]);
   const [note] = notes({ regions: REGIONS, secondary_unrestricted: true });
   for (const language of LANGUAGES) assert.notEqual(productIn(language, note.key), note.key, `${note.key} in ${language}`);
 });
@@ -142,7 +144,7 @@ test("a typed 手数深度 is a whole number from 1 to 999 and a typed komi a ha
   for (const raw of ["", "7.3", "150.5", "-151", "x", "Infinity", "1e1"]) assert.deepEqual(readStudyKomi(raw), { ok: false, note: { key: "tsumegoKomiRange", args: [-150, 150] } }, raw);
 });
 
-// The bar's own words (tsumego/text.ts) and the Java words it names the frame options with.
+// The panel's own words (tsumego/text.ts) and the Java words it names the frame options with.
 test("a shrinking frame list keeps the surviving variation and clears even a clamped cursor", () => {
   const a = { x: 17, y: 1 }, b = { x: 18, y: 1 };
   const original = { candidates: [{ point: a, pv: [a, b] }, { point: b, pv: [b] }] } as NodeAnalysisView;
@@ -251,7 +253,7 @@ const PRODUCT_KEYS = [
   "tsumegoProofNodes", "tsumegoProofDepth", "tsumegoProofBoundary", "tsumegoProofHistory", "tsumegoProofRules",
   "tsumegoProofUnsettled", "tsumegoProofStopped", "tsumegoProofFailed",
   "tsumegoClearProblem", "tsumegoPosition", "tsumegoTopLeft", "tsumegoTopRight", "tsumegoBottomLeft", "tsumegoBottomRight",
-  "tsumegoCenter", "tsumegoShiftLeft", "tsumegoShiftRight", "tsumegoShiftUp", "tsumegoShiftDown", "tsumegoBack", "tsumegoKeep",
+  "tsumegoCenter", "tsumegoShiftLeft", "tsumegoShiftRight", "tsumegoShiftUp", "tsumegoShiftDown", "tsumegoBack", "tsumegoToStudy", "tsumegoKeep",
   "tsumegoSaveAs", "tsumegoExportProblem", "tsumegoExportProblemTip", "tsumegoProblemFile", "tsumegoEmptyProblem",
   "tsumegoAllEdgesTouched", "tsumegoWallDistanceRange", "tsumegoBoardTooSmall", "tsumegoNoRoomBlack", "tsumegoNoRoomWhite",
   "tsumegoMovesHidden", "tsumegoNoPrevious", "tsumegoProblemToPlay",

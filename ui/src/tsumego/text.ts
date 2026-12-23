@@ -1,6 +1,5 @@
-// The 死活分析 bar's words, its notes and the questions around leaving a session or a mode, in
-// every interface language: 死活围墙's and 局部研究's controls alike. Java's 死活题 window keys
-// (TsumeGoFrame.*) still name the frame options.
+// The words and notes of the 死活分析 and 局部研究 panel, in every interface language. Java's 死活题
+// window keys (TsumeGoFrame.*) still name the frame options.
 import { registerProduct } from "../i18n/index.ts";
 
 registerProduct({
@@ -139,6 +138,7 @@ registerProduct({
     tsumegoShiftUp: "上移一路",
     tsumegoShiftDown: "下移一路",
     tsumegoBack: "返回原谱",
+    tsumegoToStudy: "返回局部研究",
     tsumegoKeep: "保留到主棋盘",
     tsumegoSaveAs: "另存为 SGF",
     tsumegoExportProblem: "仅导出原题面",
@@ -156,7 +156,7 @@ registerProduct({
     tsumegoProblemToPlay: "题面先手",
     tsumegoStudy: "局部研究",
     tsumegoStudyHint: "在棋盘上拖过两个以上交叉点即可框选研究区域，继续拖动可追加；单击照常试下。",
-    tsumegoStudyNeedsRegion: "请先框选局部区域，再转为死活题。",
+    tsumegoStudyNeedsRegion: "请先框选局部区域，再隔离为死活题。",
     tsumegoStudyRestarted: "已换另一方先走，从研究起点重新开始，之前的试下变化已清除。",
     tsumegoRegionTool: "框选／追加区域",
     tsumegoRegionToolTip: "开启后，在棋盘上单击或拖动都会添加区域，不会落子。",
@@ -179,9 +179,9 @@ registerProduct({
     tsumegoBalanceNotKataGo: "平衡贴目需要 KataGo 给出的目差，当前引擎无法提供；仍可手动设置贴目。",
     tsumegoStartToPlay: "起点先手",
     tsumegoStartToPlayTip: "换另一方先走会回到研究起点，不改原谱。",
-    tsumegoIsolate: "隔离为纯净死活题",
-    tsumegoIsolateTip: "把框选区域的棋子取出来单独作为一道死活题；再从「分析」菜单打开局部研究即可回到这里。",
-    tsumegoActionUnavailable: "死活分析进行中，不能使用这项功能。请先选择「返回原谱」或「保留到主棋盘」。",
+    tsumegoIsolate: "隔离为死活题",
+    tsumegoIsolateTip: "把框选区域的棋子取出来，单独作为一道死活题。研究会保留，点「返回局部研究」就能回来。",
+    tsumegoActionUnavailable: "死活分析或局部研究进行中，不能使用这项功能。请先关闭它的窗口回到原谱，或选择「保留到主棋盘」。",
     tsumegoEngineMoving: "引擎正在下这一手，请等它落子后再试。",
   },
   ZhTw: {
@@ -319,6 +319,7 @@ registerProduct({
     tsumegoShiftUp: "上移一路",
     tsumegoShiftDown: "下移一路",
     tsumegoBack: "返回原譜",
+    tsumegoToStudy: "返回局部研究",
     tsumegoKeep: "保留到主棋盤",
     tsumegoSaveAs: "另存為 SGF",
     tsumegoExportProblem: "僅匯出原題面",
@@ -336,7 +337,7 @@ registerProduct({
     tsumegoProblemToPlay: "題面先手",
     tsumegoStudy: "局部研究",
     tsumegoStudyHint: "在棋盤上拖過兩個以上交叉點即可框選研究區域，繼續拖動可追加；單擊照常試下。",
-    tsumegoStudyNeedsRegion: "請先框選局部區域，再轉為死活題。",
+    tsumegoStudyNeedsRegion: "請先框選局部區域，再隔離為死活題。",
     tsumegoStudyRestarted: "已換另一方先走，從研究起點重新開始，之前的試下變化已清除。",
     tsumegoRegionTool: "框選／追加區域",
     tsumegoRegionToolTip: "開啟後，在棋盤上單擊或拖動都會新增區域，不會落子。",
@@ -359,9 +360,9 @@ registerProduct({
     tsumegoBalanceNotKataGo: "平衡貼目需要 KataGo 提供的目差，目前引擎無法提供；仍可手動設定貼目。",
     tsumegoStartToPlay: "起點先手",
     tsumegoStartToPlayTip: "換另一方先走會回到研究起點，不改原譜。",
-    tsumegoIsolate: "隔離為純淨死活題",
-    tsumegoIsolateTip: "把框選區域的棋子取出來單獨作為一道死活題；再從「分析」選單開啟局部研究即可回到這裡。",
-    tsumegoActionUnavailable: "死活分析進行中，無法使用這項功能。請先選擇「返回原譜」或「保留到主棋盤」。",
+    tsumegoIsolate: "隔離為死活題",
+    tsumegoIsolateTip: "把框選區域的棋子取出來，單獨作為一道死活題。研究會保留，點「返回局部研究」就能回來。",
+    tsumegoActionUnavailable: "死活分析或局部研究進行中，無法使用這項功能。請先關閉它的視窗回到原譜，或選擇「保留到主棋盤」。",
     tsumegoEngineMoving: "引擎正在下這一手，請等它落子後再試。",
   },
   EnUs: {
@@ -499,6 +500,7 @@ registerProduct({
     tsumegoShiftUp: "Move up one line",
     tsumegoShiftDown: "Move down one line",
     tsumegoBack: "Back to game record",
+    tsumegoToStudy: "Back to local study",
     tsumegoKeep: "Keep on main board",
     tsumegoSaveAs: "Save as SGF",
     tsumegoExportProblem: "Export original problem",
@@ -540,8 +542,8 @@ registerProduct({
     tsumegoStartToPlay: "Start to play",
     tsumegoStartToPlayTip: "Switching the side to play returns to the study's start. The game record is unchanged.",
     tsumegoIsolate: "Isolate as tsumego",
-    tsumegoIsolateTip: "Takes the stones in the marked areas out as a tsumego of their own. Open Local study from the Analyze menu to return here.",
-    tsumegoActionUnavailable: "This isn't available during tsumego analysis. Choose Back to game record or Keep on main board first.",
+    tsumegoIsolateTip: "Takes the stones in the marked areas out as a tsumego of their own. The study is kept: Back to local study returns to it.",
+    tsumegoActionUnavailable: "This isn't available during tsumego analysis or a local study. Close its window to go back to the game record, or choose Keep on main board first.",
     tsumegoEngineMoving: "The engine is choosing a move. Try again once it has played.",
   },
   JaJp: {
@@ -679,6 +681,7 @@ registerProduct({
     tsumegoShiftUp: "上へ1路移動",
     tsumegoShiftDown: "下へ1路移動",
     tsumegoBack: "元の棋譜に戻る",
+    tsumegoToStudy: "局所検討に戻る",
     tsumegoKeep: "メイン碁盤に残す",
     tsumegoSaveAs: "SGF で保存",
     tsumegoExportProblem: "元の問題図だけ書き出す",
@@ -719,9 +722,9 @@ registerProduct({
     tsumegoBalanceNotKataGo: "コミの均衡には KataGo の目差が必要ですが、現在のエンジンでは得られません。コミは手動で設定できます。",
     tsumegoStartToPlay: "開始時の手番",
     tsumegoStartToPlayTip: "手番を入れ替えると検討の開始局面に戻ります。元の棋譜は変わりません。",
-    tsumegoIsolate: "純粋な詰碁に切り出す",
-    tsumegoIsolateTip: "選んだ範囲の石を取り出し、独立した詰碁にします。解析メニューから局所検討を開くとここに戻ります。",
-    tsumegoActionUnavailable: "詰碁解析中はこの操作を使えません。先に「元の棋譜に戻る」か「メイン碁盤に残す」を選んでください。",
+    tsumegoIsolate: "詰碁に切り出す",
+    tsumegoIsolateTip: "選んだ範囲の石を取り出し、独立した詰碁にします。検討は残り、「局所検討に戻る」で戻れます。",
+    tsumegoActionUnavailable: "詰碁解析や局所検討の間はこの操作を使えません。先にそのウィンドウを閉じて元の棋譜に戻るか、「メイン碁盤に残す」を選んでください。",
     tsumegoEngineMoving: "エンジンが着手を考えています。着手が終わってから、もう一度お試しください。",
   },
   KoKr: {
@@ -859,6 +862,7 @@ registerProduct({
     tsumegoShiftUp: "위로 한 줄 이동",
     tsumegoShiftDown: "아래로 한 줄 이동",
     tsumegoBack: "원래 기보로 돌아가기",
+    tsumegoToStudy: "부분 연구로 돌아가기",
     tsumegoKeep: "주 바둑판에 남기기",
     tsumegoSaveAs: "SGF로 저장",
     tsumegoExportProblem: "원래 문제만 내보내기",
@@ -899,9 +903,9 @@ registerProduct({
     tsumegoBalanceNotKataGo: "덤 균형을 맞추려면 KataGo의 집 차이가 필요하지만 현재 엔진은 제공하지 않습니다. 덤은 직접 설정할 수 있습니다.",
     tsumegoStartToPlay: "시작 차례",
     tsumegoStartToPlayTip: "차례를 바꾸면 연구 시작 국면으로 돌아갑니다. 원래 기보는 바뀌지 않습니다.",
-    tsumegoIsolate: "순수 사활 문제로 분리",
-    tsumegoIsolateTip: "선택한 영역의 돌을 따로 꺼내 사활 문제로 만듭니다. 분석 메뉴에서 부분 연구를 열면 여기로 돌아옵니다.",
-    tsumegoActionUnavailable: "사활 분석 중에는 이 기능을 사용할 수 없습니다. 먼저 '원래 기보로 돌아가기' 또는 '주 바둑판에 남기기'를 선택하세요.",
+    tsumegoIsolate: "사활 문제로 분리",
+    tsumegoIsolateTip: "선택한 영역의 돌을 따로 꺼내 사활 문제로 만듭니다. 연구는 그대로 남으며 '부분 연구로 돌아가기'로 돌아올 수 있습니다.",
+    tsumegoActionUnavailable: "사활 분석이나 부분 연구 중에는 이 기능을 사용할 수 없습니다. 먼저 해당 창을 닫아 원래 기보로 돌아가거나 '주 바둑판에 남기기'를 선택하세요.",
     tsumegoEngineMoving: "엔진이 둘 수를 고르고 있습니다. 엔진이 둔 뒤 다시 시도하세요.",
   },
   ThTh: {
@@ -1039,6 +1043,7 @@ registerProduct({
     tsumegoShiftUp: "เลื่อนขึ้นหนึ่งเส้น",
     tsumegoShiftDown: "เลื่อนลงหนึ่งเส้น",
     tsumegoBack: "กลับไปบันทึกหมากเดิม",
+    tsumegoToStudy: "กลับไปศึกษาเฉพาะส่วน",
     tsumegoKeep: "เก็บไว้บนกระดานหลัก",
     tsumegoSaveAs: "บันทึกเป็น SGF",
     tsumegoExportProblem: "ส่งออกเฉพาะโจทย์เดิม",
@@ -1080,8 +1085,8 @@ registerProduct({
     tsumegoStartToPlay: "ตาเดินเริ่มต้น",
     tsumegoStartToPlayTip: "การสลับตาเดินจะกลับไปที่จุดเริ่มต้นของการศึกษา บันทึกหมากเดิมไม่เปลี่ยน",
     tsumegoIsolate: "แยกเป็นโจทย์สึเมโกะ",
-    tsumegoIsolateTip: "แยกหมากในพื้นที่ที่เลือกออกมาเป็นโจทย์สึเมโกะต่างหาก เปิดศึกษาเฉพาะส่วนจากเมนูวิเคราะห์เพื่อกลับมาที่นี่",
-    tsumegoActionUnavailable: "ใช้ฟังก์ชันนี้ระหว่างการวิเคราะห์สึเมโกะไม่ได้ โปรดเลือก \"กลับไปบันทึกหมากเดิม\" หรือ \"เก็บไว้บนกระดานหลัก\" ก่อน",
+    tsumegoIsolateTip: "แยกหมากในพื้นที่ที่เลือกออกมาเป็นโจทย์สึเมโกะต่างหาก การศึกษายังอยู่ กด \"กลับไปศึกษาเฉพาะส่วน\" เพื่อกลับมา",
+    tsumegoActionUnavailable: "ใช้ฟังก์ชันนี้ระหว่างการวิเคราะห์สึเมโกะหรือการศึกษาเฉพาะส่วนไม่ได้ โปรดปิดหน้าต่างนั้นเพื่อกลับไปบันทึกหมากเดิม หรือเลือก \"เก็บไว้บนกระดานหลัก\" ก่อน",
     tsumegoEngineMoving: "เอนจินกำลังเลือกตาเดิน โปรดลองอีกครั้งหลังเอนจินลงหมากแล้ว",
   },
 });

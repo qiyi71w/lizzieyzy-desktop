@@ -145,7 +145,7 @@ test("Ctrl+V / Cmd+V and 粘贴图片识图 read a picture first, else text, fro
   assert.deepEqual(await readClipboard(() => Promise.reject(new Error("denied"))), { kind: "denied" });
 });
 
-test("Ctrl+V / Cmd+V in 编题态: a picture is calibrated; text, or a clipboard the window may not read, goes to the record paste; nothing there or an undelivered picture leaves a note", () => {
+test("Ctrl+V / Cmd+V in 改题: a picture is calibrated; text, or a clipboard the window may not read, goes to the record paste; nothing there or an undelivered picture leaves a note", () => {
   assert.equal(editingPaste({ kind: "image", picture: new Blob() }), "picture");
   assert.equal(editingPaste({ kind: "text" }), "record");
   assert.equal(editingPaste({ kind: "denied" }), "record");
@@ -153,7 +153,7 @@ test("Ctrl+V / Cmd+V in 编题态: a picture is calibrated; text, or a clipboard
   assert.equal(editingPaste({ kind: "unreadable" }), "note");
 });
 
-test("Ctrl+V / Cmd+V reads pictures only in 死活围墙's 编题态", () => {
+test("Ctrl+V / Cmd+V reads pictures only in 改题", () => {
   const view = (mode: TsumegoSessionView["mode"], phase: TsumegoSessionView["phase"]) => ({ mode, phase }) as TsumegoSessionView;
   assert.equal(pastesPictures(view("Frame", "Editing")), true);
   assert.equal(pastesPictures(view("Frame", "Analyzing")), false);

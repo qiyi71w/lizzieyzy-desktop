@@ -72,21 +72,34 @@ export function trailFollower(root: HTMLElement): () => void {
   };
 }
 
-/** Where the keyboard is, to be given back by `restoreFocus` after the controls changed. */
-export function focusedControl(root: HTMLElement): { key: string; menu?: string } | null {
-  const active = document.activeElement;
-  if (!(active instanceof HTMLElement) || !root.contains(active) || !active.dataset.key) return null;
-  return { key: active.dataset.key, menu: active.closest(".ts-menu")?.querySelector<HTMLElement>("[aria-haspopup]")?.dataset.key };
+/** Where the keyboard is, with the menu or the capsule it is in, to be given back by `restoreFocus`
+ *  after the controls changed. */
+interface Held {
+  key: string;
+  menu?: string;
+  capsule?: string;
 }
 
-/** The control that had the keyboard, else the menu it was in, else the shown move (a suggested
- *  move goes with its position), else the first control: never the document's body. */
-export function restoreFocus(root: HTMLElement, held: { key: string; menu?: string } | null): void {
+export function focusedControl(root: HTMLElement): Held | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !root.contains(active) || !active.dataset.key) return null;
+  return {
+    key: active.dataset.key,
+    menu: active.closest(".ts-menu")?.querySelector<HTMLElement>("[aria-haspopup]")?.dataset.key,
+    capsule: active.closest<HTMLElement>(".tb-cap")?.dataset.name,
+  };
+}
+
+/** The control that had the keyboard, else the menu or a button of the capsule it was in, else the
+ *  shown move (a suggested move goes with its position), else the first control: never the
+ *  document's body. */
+export function restoreFocus(root: HTMLElement, held: Held | null): void {
   if (!held) return;
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.dataset.key === held.key && root.contains(active) && visible(active)) return;
   const find = (key: string | undefined) => (key ? root.querySelector(`[data-key="${CSS.escape(key)}"]`) : null);
-  const next = [find(held.key), find(held.menu), root.querySelector('[aria-current="step"]'), find("tsumego.analysis"),
+  const beside = held.capsule ? root.querySelectorAll(`.tb-cap[data-name="${CSS.escape(held.capsule)}"] button`) : [];
+  const next = [find(held.key), find(held.menu), ...beside, root.querySelector('[aria-current="step"]'), find("tsumego.analysis"),
     ...root.querySelectorAll(".ts-page button")].find(visible);
   next?.focus({ preventScroll: true });
 }
@@ -107,7 +120,7 @@ export function dismissMenu(root: HTMLElement, target: EventTarget | null, press
 export function menuKey(root: HTMLElement, e: KeyboardEvent, press: (button: HTMLElement) => void): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
   if (e.key === "Escape") return dismissMenu(root, null, press);
-  const items = [...(openMenu(root)?.closest(".ts-menu")?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  const items = [...(openMenu(root)?.closest(".ts-menu")?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([hidden])') ?? [])];
   if (!items.length || !(e.target instanceof Node) || !openMenu(root)!.closest(".ts-menu")!.contains(e.target)) return false;
   const at = items.indexOf(e.target as HTMLElement);
   const next = { ArrowDown: at + 1, ArrowUp: at < 0 ? items.length - 1 : at - 1, Home: 0, End: items.length - 1 }[e.key];

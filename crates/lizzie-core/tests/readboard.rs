@@ -1869,7 +1869,7 @@ fn a_study_becomes_a_problem_only_after_the_helpers_engine_move() {
         r.wb.tsumego(TsumegoCommand::EnterLocalStudy).unwrap();
         r.serve(&|_| None);
         ask_hand(&mut r, h, "kata-get-param");
-        let to_problem = || if captured { captured_corner() } else { TsumegoCommand::SwitchMode { mode: TsumegoMode::Frame } };
+        let to_problem = || if captured { captured_corner() } else { TsumegoCommand::IsolateProblem };
         let waits = CommandResult::Refused { message_key: "product.tsumegoEngineMoving".into() };
         assert_eq!(r.wb.tsumego(TsumegoCommand::CheckImport).unwrap(), waits);
         assert_eq!(r.wb.tsumego(to_problem()).unwrap(), waits);

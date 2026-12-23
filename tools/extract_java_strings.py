@@ -501,7 +501,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SetKataRules.title": "KataGo rule settings (KataGo v1.3 or later)",
         "SetLeelaEngines.lblRam": "Max RAM limit  (MiB,default 2048,range 128 to 131072):",
         "TsumeGoFrame.rdoAutoDetect": "Auto detect",
-        "TsumeGoFrame.rdoKeepOn": "Keep on",
         # Names that said something else (see above).
         "Byoyomi.newGame.saveTime": "Main time (min)",
         "ContributeView.btnSaveGameRecords": "Save all games",

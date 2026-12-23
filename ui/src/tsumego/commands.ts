@@ -17,7 +17,7 @@ import { focusTsumegoPanel, refreshTsumegoPanel } from "./panel";
 import { captureCurrent, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal } from "./model";
 import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
-import { studyFromProblem } from "./study";
+import { toStudy } from "./study";
 
 /** 死活题: enters 死活分析 on the shown position (a local shape: 试下, analysing; an empty board: 改题;
  *  stones on all four edges: 局部研究, whose panel says how to mark a region). A board too small for
@@ -32,13 +32,13 @@ async function enterTsumego(): Promise<void> {
   if (refusal) await message(t("Message.title"), product(refusal.key, ...refusal.args), "warning");
 }
 
-/** 局部研究: studies the shown position as it stands; a session on a problem switches to it, one
- *  already studying takes the keyboard to its panel. */
+/** 局部研究: studies the shown position as it stands; a session on a problem goes to its study
+ *  instead, and the panel comes back from minimized. One already studying takes the keyboard to its
+ *  panel. */
 async function enterLocalStudy(): Promise<void> {
   const session = state.view?.tsumego;
-  if (session?.mode === "Frame") await studyFromProblem();
-  else if (session) focusTsumegoPanel();
-  else await run({ type: "Tsumego", op: { op: "EnterLocalStudy" } });
+  if (!session?.study) await toStudy();
+  if (session) focusTsumegoPanel();
 }
 
 Object.assign(COMMANDS, {

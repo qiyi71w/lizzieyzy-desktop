@@ -64,6 +64,13 @@ export function text(className: string, value = ""): HTMLElement {
   return e;
 }
 
+/** Never seen or read out: only takes its room. */
+export function unseen(el: HTMLElement): HTMLElement {
+  el.classList.add("ts-unseen");
+  el.setAttribute("aria-hidden", "true");
+  return el;
+}
+
 /** A titled part of a page. */
 export function section(title: string, ...children: HTMLElement[]): HTMLElement {
   const head = box("ts-heading", title);

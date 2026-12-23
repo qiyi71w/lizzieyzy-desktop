@@ -78,13 +78,11 @@ export function noRoom({ applied }: TsumegoSessionView): ProductMessage[] {
   return (applied?.no_room ?? []).map((side) => ({ key: side === "Black" ? "tsumegoNoRoomBlack" : "tsumegoNoRoomWhite", args: [] }));
 }
 
-/** In 局部研究 why nothing is analysed, else how to mark the first region, or that the second
- *  engine cannot be kept to the marked ones. */
+/** In 局部研究 why nothing is analysed, and that the second engine cannot be kept to the areas. */
 export function studyNotes(session: TsumegoSessionView, study: TsumegoStudyView): ProductMessage[] {
   const stopped = NOT_ANALYSED[session.analysis ?? "Running"];
   const notes: ProductMessage[] = stopped ? [{ key: session.analysis === "Unrestricted" ? "tsumegoStudyUnrestricted" : stopped, args: [] }] : [];
-  if (!study.regions.length) notes.push({ key: "tsumegoStudyHint", args: [] });
-  else if (study.secondary_unrestricted) notes.push({ key: "tsumegoStudySecondaryUnrestricted", args: [] });
+  if (study.secondary_unrestricted) notes.push({ key: "tsumegoStudySecondaryUnrestricted", args: [] });
   return notes;
 }
 
@@ -198,7 +196,7 @@ export function readStudyKomi(raw: string): { ok: true; value: number } | { ok: 
   return { ok: false, note: { key: "tsumegoKomiRange", args: [-MAX_STUDY_KOMI, MAX_STUDY_KOMI] } };
 }
 
-/** The 平衡贴目 badge of the first line, `平衡贴目 26.5（原 7.5）`: shown while a komi other than
+/** The 平衡贴目 badge under the komi, `平衡贴目 26.5（原 7.5）`: shown while a komi other than
  *  the game's is locked; null with the game komi. */
 export function studyKomiBadge(study: TsumegoStudyView, originKomi: number): ProductMessage | null {
   return study.komi_locked ? { key: "tsumegoBalancedKomi", args: [String(study.komi), String(originKomi)] } : null;

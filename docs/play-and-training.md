@@ -880,8 +880,9 @@ available again.
     the current board included, the position, the wall with its options and the selected groups. The
     analysis then goes on. A problem left halfway through **Edit problem** comes back there, also
     when its stones had been cleared, and **Done** treats its moves as above. Used in a session, it
-    swaps the two problems, so you can go back and forth. It also works from a game record, which is
-    set aside as usual.
+    swaps the two problems, so you can go back and forth; a running **Local study** waits instead.
+    It also works from a game record, which is set aside as usual; a problem isolated from a study
+    in an earlier session then comes back without that study.
   - One problem is kept. A board that never had a problem stone and a **Local study** do not take its
     place, and the command is greyed out while there is none. The problem is kept in memory only: it
     is not in the settings, the recovered record or any file, and it is gone after you quit. Quitting
@@ -939,14 +940,20 @@ available again.
   - **Start to play** (起点先手) **Black** (黑先) / **White** (白先) restarts the study from its start
     with that side to play; trial variations are cleared (the panel says so) and the record is
     unchanged.
-  - **Isolate as tsumego** (隔离为纯净死活题) takes the
-    stones inside the marked areas out as an original problem to play on; without stones it opens
-    **Edit problem**. With no area, a position a frame fits is taken whole, and stones on all four
-    edges say `Mark a local area first, then isolate it as a tsumego.` in the panel. **Analyze** >
-    **Local study** returns
-    to the study as it was (areas, move depth, locked komi, side to play, trial variations and
-    engine results), and **Back to previous problem** returns to the isolated problem. A session
-    started on an empty board or a captured problem studies that original problem instead.
+  - **Isolate as tsumego** (隔离为死活题) takes the stones inside the marked areas out as an
+    original problem to play on; without stones it opens **Edit problem**. With no area, a position
+    a frame fits is taken whole, and stones on all four edges say `Mark a local area first, then
+    isolate it as a tsumego.` in the panel. The study waits: while it does, the bottom row has
+    **Back to local study** (返回局部研究) in place of **Back to game record**, also when another
+    problem has taken the isolated one's place. It returns to the study as it was (areas, move
+    depth, locked komi, side to play, trial variations and engine results), and the problem becomes
+    the [previous problem](#previous-problem) unless it never had a stone. Closing the window goes
+    straight to the game record; the study then ends.
+  - Its window is the tsumego one, named **Local study**, with the study's controls alone; its
+    **Save** menu has **Keep on main board** and **Save as SGF**. **Analyze** > **Local study** while
+    a problem is solved returns to the study that waits. With none, it studies the record's position
+    the session began on, or, in a session started on an empty board, a captured problem or the
+    previous problem, that problem itself.
 - **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** panel's
   **Capture screen** (截屏), Shift+T): reads a problem shown by any other program. **Analyze** >
   **Capture tsumego** shows the instructions first: the grid is found on the screen or marked by

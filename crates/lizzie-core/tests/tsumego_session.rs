@@ -2,9 +2,9 @@
 //! 1. Atomic snapshot isolation & restoration across primary/secondary engines, branches, comments,
 //!    marks, metadata, cursor, komi, komi_changed, rules, pause state, search region and caches.
 //! 2. 改题 editing commands, declarative engine pause and smart entry routing.
-//! 3. 分析态 derivation from pure 原题面, repeated frame updates without accumulating prior wall
-//!    stones, `allow_box_only` (default off, covers problem + ko threats when on), and 编题态 round-trips.
-//! 4. 保留到主棋盘 (分析态 & 编题态 + undo/unsaved), 另存为 SGF, and 仅导出原题面 SGF.
+//! 3. The wall derived from pure 原题面, repeated frame updates without accumulating prior wall
+//!    stones, `allow_box_only` (default off, covers problem + ko threats when on), and 改题 round-trips.
+//! 4. 保留到主棋盘 (试下 & 改题 + undo/unsaved), 另存为 SGF, and 仅导出原题面 SGF.
 //! 5. Five mutual-exclusion refusals, and every way of leaving: none asks about the problem, a
 //!    question or failure about the record keeps the session, and 回到上一题 brings the problem back.
 
@@ -508,14 +508,14 @@ fn exit_atomically_restores_record_stamps_komi_rules_pause_region_and_dual_cache
         // Feed live analysis on the session doc (different doc id!).
         h.feed(fg, &info_line("C15", 999, 0.91, 20.0));
         h.feed(sec, &info_line("C15", 888, 0.89, 18.0));
-        // Change rules inside 分析态 to verify `rules_changed_in_session` restoration on Exit.
+        // Change rules inside 试下 to verify `rules_changed_in_session` restoration on Exit.
         assert!(matches!(
             h.wb.set_kata_rules("chinese", 7.5, None, false).unwrap(),
             CommandResult::RulesApplied { .. }
         ));
         h.serve_gtp(fg);
         second.extend(h.serve_gtp(sec));
-        // Play a trial move inside 分析态 and flush its GTP commands before testing Exit.
+        // Play a trial move and flush its GTP commands before testing Exit.
         assert_eq!(
             h.dispatch(Command::Edit {
                 op: EditCommand::Play {
@@ -691,7 +691,7 @@ fn editing_phase_supports_all_commands_and_keeps_engines_paused() {
     h.feed(fg, &info_line("Q16", 50, 0.5, 0.0));
     h.feed(sec, &info_line("Q16", 40, 0.5, 0.0));
 
-    // Smart entry on empty board → 编题态 (EditingEmpty), both engines paused without terminating.
+    // Smart entry on empty board → 改题 (EditingEmpty), both engines paused without terminating.
     assert_eq!(
         h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
         CommandResult::TsumegoEntered {
@@ -755,7 +755,7 @@ fn editing_phase_supports_all_commands_and_keeps_engines_paused() {
     assert_eq!(
         v1.position.stones.iter().filter(|s| s.is_some()).count(),
         3,
-        "displayed board in 编题态 must contain only pure 原题面 stones"
+        "displayed board in 改题 must contain only pure 原题面 stones"
     );
 
     // Set side to play.
@@ -835,7 +835,7 @@ fn editing_phase_supports_all_commands_and_keeps_engines_paused() {
     let cleared = h.wb.view(false);
     assert_eq!(cleared.tsumego.as_ref().unwrap().problem_stone_count, 0);
 
-    // Neither engine analysed a single time during all 编题态 edits.
+    // Neither engine analysed a single time during all 改题 edits.
     let fg_during = h.serve_gtp(fg);
     let sec_during = h.serve_gtp(sec);
     assert!(!fg_during.iter().any(|c| c.starts_with("kata-analyze")), "{fg_during:?}");
@@ -968,7 +968,7 @@ fn capture(h: &mut Harness, problem: CapturedProblem) -> CommandResult {
     study_op(h, TsumegoCommand::EnterCaptured { problem })
 }
 
-// ---------------------------------------------------------------------------- 3. 分析态 derivation, allow_box_only & round-trip
+// ---------------------------------------------------------------------------- 3. The wall, allow_box_only & round-trip
 
 #[test]
 fn framed_best_move_stays_inside_even_when_a_ko_threat_leads() {
@@ -1087,7 +1087,7 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
     let mut h = Harness::new();
     let fg = h.start_primary();
 
-    // Start from an empty 19×19 board, enter 编题态, place a corner problem.
+    // Start from an empty 19×19 board, enter 改题, place a corner problem.
     assert_eq!(
         h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
         CommandResult::TsumegoEntered {
@@ -1151,13 +1151,13 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
         .iter()
         .rev()
         .find(|c| c.starts_with("kata-analyze "))
-        .expect("engine must resume analysing in 分析态");
+        .expect("engine must resume analysing in 试下");
     assert!(
         !analyze_no_box.contains(" allow "),
         "allow_box_only=false must not send allow restriction: {analyze_no_box}"
     );
 
-    // Play trial moves and create a variation branch in 分析态.
+    // Play trial moves and create a variation branch.
     assert_eq!(
         h.dispatch(Command::Edit {
             op: EditCommand::Play {
@@ -1287,7 +1287,7 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
         "repeated frame changes must match pure build_frame with zero accumulated old wall stones"
     );
 
-    // Invalid wall distance in 分析态 is rejected without disturbing current framed board.
+    // Invalid wall distance in 试下 is rejected without disturbing current framed board.
     assert_eq!(
         h.dispatch(Command::Tsumego {
             op: TsumegoCommand::SetFrameSettings {
@@ -1300,7 +1300,7 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
     );
     assert_eq!(h.wb.document().record.position(ROOT).stones, expected_2.stones);
 
-    // Switch back to 编题态: engine pauses, board returns to pure 原题面, edit a stone and re-analyse.
+    // Switch back to 改题: engine pauses, board returns to pure 原题面, edit a stone and re-analyse.
     h.serve_gtp(fg);
     assert_eq!(
         h.dispatch(Command::Tsumego {
@@ -1312,7 +1312,7 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
     assert!(stop_cmds.iter().any(|c| c == "stop"), "{stop_cmds:?}");
     assert_eq!(h.wb.document().record.position(ROOT).stones, pure_stones);
 
-    // Add one extra stone in 编题态 and re-enter 分析态.
+    // Add one extra stone in 改题 and go back to 试下.
     let extra = Point { x: 3, y: 1 };
     assert_eq!(
         h.dispatch(Command::Tsumego {
@@ -1342,7 +1342,7 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
     let resumed_cmds = h.serve_gtp(fg);
     assert!(
         resumed_cmds.iter().any(|c| c.starts_with("kata-analyze ")),
-        "re-entering 分析态 after editing must resume engine analysis: {resumed_cmds:?}"
+        "finishing 改题 must resume engine analysis: {resumed_cmds:?}"
     );
 }
 
@@ -1350,13 +1350,13 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
 
 #[test]
 fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() {
-    // Part A: 编题态 KeepOnMainBoard + SGF exports.
+    // Part A: 改题 KeepOnMainBoard + SGF exports.
     {
         let mut h = Harness::new();
         h.open_sgf("(;GM[1]SZ[19]KM[6.5]PB[OrigB]PW[OrigW];B[dd];W[pp])");
         assert!(h.wb.navigate(Navigation::Last));
         let fg = h.start_primary();
-        // Pause before entering to check pause restoration when keeping from 编题态.
+        // Pause before entering to check pause restoration when keeping from 改题.
         assert!(h.wb.toggle_analysis().unwrap());
         h.serve_gtp(fg);
 
@@ -1366,7 +1366,7 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
                 outcome: TsumegoEnterOutcome::Trial
             }
         );
-        // Edit in 编题态.
+        // Edit in 改题.
         assert_eq!(study_op(&mut h, TsumegoCommand::EditProblem), CommandResult::Done);
         let added = Point { x: 4, y: 4 };
         assert_eq!(
@@ -1380,7 +1380,7 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
         );
         let pure_stones = h.wb.document().record.position(ROOT).stones;
 
-        // Save-as in 编题态 writes pure 原题面 SGF; ExportProblemSgf writes identical pure 原题面.
+        // Save-as in 改题 writes pure 原题面 SGF; ExportProblemSgf writes identical pure 原题面.
         let edit_save_sgf = h.wb.record_text("LizzieYzy Next");
         let edit_problem_sgf = h.wb.tsumego_problem_sgf("LizzieYzy Next").unwrap();
         let parsed_save = sgf::read(&edit_save_sgf).unwrap();
@@ -1390,7 +1390,7 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
         assert!(!parsed_save.has_children_of_root());
         assert!(!parsed_prob.has_children_of_root());
 
-        // KeepOnMainBoard in 编题态 adopts pure 原题面, marks unsaved, pushes original onto undo stack.
+        // KeepOnMainBoard in 改题 adopts pure 原题面, marks unsaved, pushes original onto undo stack.
         assert_eq!(
             h.dispatch(Command::Tsumego {
                 op: TsumegoCommand::KeepOnMainBoard
@@ -1419,7 +1419,7 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
         assert!(h.wb.document().record.has_children_of_root());
     }
 
-    // Part B: 分析态 KeepOnMainBoard + Save-as vs ExportProblemSgf.
+    // Part B: 试下 KeepOnMainBoard + Save-as vs ExportProblemSgf.
     {
         let mut h = Harness::new();
         h.open_sgf("(;GM[1]SZ[19]KM[6.5]PB[OrigB]PW[OrigW]AB[cc][dc][cd]AW[dd];B[ee])");
@@ -1457,7 +1457,7 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
         assert_ne!(framed_stones, pure_stones);
         let frame_komi = h.wb.view(false).komi;
 
-        // Play a trial move in 分析态.
+        // Play a trial move.
         assert_eq!(
             h.dispatch(Command::Edit {
                 op: EditCommand::Play {
@@ -1469,14 +1469,14 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
         );
         assert!(h.wb.document().record.has_children_of_root());
 
-        // 另存为 SGF in 分析态 contains the framed stones, frame komi AND trial variation.
+        // 另存为 SGF in 试下 contains the framed stones, frame komi AND trial variation.
         let full_sgf = h.wb.record_text("LizzieYzy Next");
         let parsed_full = sgf::read(&full_sgf).unwrap();
         assert_eq!(parsed_full.position(ROOT).stones, framed_stones);
         assert_eq!(parsed_full.info.komi, frame_komi);
         assert!(parsed_full.has_children_of_root());
 
-        // 仅导出原题面 SGF in 分析态 exports ONLY the pure 原题面 without wall stones or trial moves.
+        // 仅导出原题面 SGF in 试下 exports ONLY the pure 原题面 without wall stones or trial moves.
         let export_path = h.dir.path().join("pure_problem.sgf");
         let job = h
             .wb
@@ -1490,7 +1490,7 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
         assert!(h.wb.complete_save(job.ticket, Ok(())));
         assert!(h.wb.document().path.is_none());
 
-        // KeepOnMainBoard in 分析态 adopts framed record + trial variations + frame komi, unsaved,
+        // KeepOnMainBoard in 试下 adopts framed record + trial variations + frame komi, unsaved,
         // with original record on the undo stack.
         assert_eq!(
             h.dispatch(Command::Tsumego {
@@ -1890,10 +1890,10 @@ fn rev04_quick_analysis_scoring_and_auto_analysis_are_isolated_from_tsumego_sess
         let cmds = h.serve_gtp(fg);
         assert!(
             cmds.iter().any(|c| c.starts_with("kata-analyze ")),
-            "auto quick analysis from pre-session record must not block 分析态: {cmds:?}"
+            "auto quick analysis from pre-session record must not block 试下: {cmds:?}"
         );
 
-        // Play trial moves & navigate inside 分析态, advance clock past quick debounce (700 ms).
+        // Play trial moves & navigate inside 试下, advance clock past quick debounce (700 ms).
         assert_eq!(
             h.dispatch(Command::Edit {
                 op: EditCommand::Play {
@@ -2346,16 +2346,11 @@ fn flipped_side_mode_switches_and_the_nested_frame_come_back_whole_and_the_recor
     study_op(&mut h, TsumegoCommand::FlipStudyToPlay);
     assert_eq!(root(&h), (Stone::White, 0));
 
-    // On this full board 死活围墙 needs a chosen region.
-    let to_frame = Command::Tsumego {
-        op: TsumegoCommand::SwitchMode {
-            mode: TsumegoMode::Frame,
-        },
-    };
-    assert_eq!(h.dispatch(to_frame.clone()), CommandResult::TsumegoStudyNeedsRegion);
+    // On this full board a problem needs a chosen region.
+    assert_eq!(study_op(&mut h, TsumegoCommand::IsolateProblem), CommandResult::TsumegoStudyNeedsRegion);
     assert_eq!(h.wb.view(false).tsumego.unwrap().mode, TsumegoMode::LocalStudy);
 
-    // Region, depth, typed komi and a trial move with its analysis; then 隔离为纯净死活题.
+    // Region, depth, typed komi and a trial move with its analysis; then 隔离为死活题.
     let region = TsumegoStudyRegion {
         from: Point { x: 0, y: 0 },
         to: Point { x: 5, y: 5 },
@@ -2374,7 +2369,7 @@ fn flipped_side_mode_switches_and_the_nested_frame_come_back_whole_and_the_recor
     h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
     let study_doc = h.wb.document().id;
     let study_cursor = h.wb.cursor();
-    assert_eq!(h.dispatch(to_frame), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::IsolateProblem), CommandResult::Done);
     let v = h.wb.view(false);
     let session = v.tsumego.as_ref().unwrap();
     assert_eq!((session.mode, session.phase), (TsumegoMode::Frame, TsumegoPhase::Analyzing));
@@ -2395,7 +2390,7 @@ fn flipped_side_mode_switches_and_the_nested_frame_come_back_whole_and_the_recor
             color: Stone::White,
         },
     );
-    assert_eq!(study_op(&mut h, TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy }), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     let v = h.wb.view(false);
     let s = v.tsumego.as_ref().unwrap().study.as_ref().unwrap();
     assert_eq!(s.regions, [region]);
@@ -2470,10 +2465,7 @@ fn leaving_the_frame_for_a_study_studies_the_record_position_or_the_problem_set_
             color: Stone::Black,
         },
     );
-    let to_study = TsumegoCommand::SwitchMode {
-        mode: TsumegoMode::LocalStudy,
-    };
-    assert_eq!(study_op(&mut h, to_study.clone()), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     assert_eq!(h.wb.document().record.position(h.wb.cursor()).stones, origin_stones);
     assert_eq!(study_op(&mut h, TsumegoCommand::Exit), CommandResult::Done);
 
@@ -2494,20 +2486,12 @@ fn leaving_the_frame_for_a_study_studies_the_record_position_or_the_problem_set_
             },
         );
     }
-    assert_eq!(study_op(&mut h, to_study.clone()), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     let rec = &h.wb.document().record;
     assert_eq!(rec.position(ROOT).at(Point { x: 3, y: 3 }), Some(Stone::Black));
     assert_eq!(rec.position(ROOT).at(Point { x: 4, y: 3 }), Some(Stone::White));
-    // A frame fits this position as a whole, so 死活围墙 takes it without a region.
-    assert_eq!(
-        study_op(
-            &mut h,
-            TsumegoCommand::SwitchMode {
-                mode: TsumegoMode::Frame,
-            }
-        ),
-        CommandResult::Done
-    );
+    // A frame fits this position as a whole, so it is isolated without a region.
+    assert_eq!(study_op(&mut h, TsumegoCommand::IsolateProblem), CommandResult::Done);
     let v = h.wb.view(false).tsumego.unwrap();
     assert_eq!((v.mode, v.problem_stone_count), (TsumegoMode::Frame, 2));
     assert_eq!(back(&mut h), CommandResult::Done);
@@ -2522,7 +2506,7 @@ fn leaving_the_frame_for_a_study_studies_the_record_position_or_the_problem_set_
             color: Stone::Black,
         },
     );
-    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     assert_eq!(study_op(&mut h, TsumegoCommand::Exit), CommandResult::Done);
     assert!(!h.wb.tsumego_active());
 }
@@ -2539,8 +2523,7 @@ fn what_a_study_refuses_names_the_session() {
             color: Stone::Black,
         },
     );
-    let to_study = TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy };
-    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     // What the session refuses says 死活分析 is on, not 摆子模式.
     let session = CommandResult::Refused {
         message_key: "product.tsumegoActionUnavailable".into(),
@@ -2743,15 +2726,14 @@ fn a_study_back_from_a_picture_keeps_its_board_for_the_next_picture() {
         h.dispatch(Command::Tsumego { op: TsumegoCommand::Enter }),
         CommandResult::TsumegoEntered { .. }
     ));
-    let to_study = TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy };
-    assert_eq!(study_op(&mut h, to_study.clone()), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     // A tall picture takes a 12×12 board; it is left for the study again.
     let mut tall = vec![0u8; 4 * 12];
     tall[0] = 1;
     let picture = CapturedProblem { direction: 1, width: 4, height: 12, stones: tall };
     assert_eq!(capture(&mut h, picture), CommandResult::Done);
     assert_eq!(h.wb.document().record.size, BoardSize { width: 12, height: 12 });
-    assert_eq!(study_op(&mut h, to_study.clone()), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     let nine = BoardSize { width: 9, height: 9 };
     assert_eq!(h.wb.document().record.size, nine);
     assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
@@ -2778,8 +2760,7 @@ fn rules_chosen_in_an_isolated_frame_stay_there_when_the_study_comes_back() {
         h.serve_gtp(fg);
         h.feed(fg, &info_line("C3", 77, 0.5, 0.5));
         let study_rules = h.world.rules(fg);
-        let to = |mode| TsumegoCommand::SwitchMode { mode };
-        assert_eq!(study_op(&mut h, to(TsumegoMode::Frame)), CommandResult::Done);
+        assert_eq!(study_op(&mut h, TsumegoCommand::IsolateProblem), CommandResult::Done);
         assert!(matches!(
             wall_up(&mut h),
             CommandResult::TsumegoFrameApplied { .. }
@@ -2792,7 +2773,7 @@ fn rules_chosen_in_an_isolated_frame_stay_there_when_the_study_comes_back() {
         h.serve_gtp(fg);
         let frame_rules = h.world.rules(fg);
         assert_ne!(frame_rules, study_rules, "{declared:?}");
-        assert_eq!(study_op(&mut h, to(TsumegoMode::LocalStudy)), CommandResult::Done);
+        assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
         let shown = h.wb.view(false).analysis.map(|a| a.visits);
         let mut cmds = h.serve_gtp(fg);
         cmds.extend(h.serve_gtp(fg));
@@ -2834,16 +2815,15 @@ fn a_study_of_the_record_back_from_a_picture_takes_the_records_board() {
         capture(&mut h, CapturedProblem { direction: 1, width: 4, height: 12, stones: tall.clone() }),
         CommandResult::Done
     );
-    let to_study = TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy };
     // The picture is left for a study of the record's position, on the record's board.
-    assert_eq!(study_op(&mut h, to_study.clone()), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     let nine = BoardSize { width: 9, height: 9 };
     assert_eq!(h.wb.document().record.size, nine);
     assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
     // A second picture, left too, back to the kept study: still the record's board.
     let picture = CapturedProblem { direction: 1, width: 4, height: 12, stones: tall };
     assert_eq!(capture(&mut h, picture), CommandResult::Done);
-    assert_eq!(study_op(&mut h, to_study.clone()), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
     let corner = CapturedProblem { direction: 4, width: 2, height: 2, stones: vec![0, 0, 0, 1] };
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
@@ -2890,8 +2870,7 @@ fn undo_after_keeping_a_study_brings_back_the_record_without_the_studys_analysis
     let origin_stones = h.wb.document().record.position(h.wb.cursor()).stones;
     let corner = CapturedProblem { direction: 1, width: 3, height: 3, stones: vec![2, 2, 0, 0, 0, 0, 0, 0, 0] };
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
-    let to_study = TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy };
-    assert_eq!(study_op(&mut h, to_study), CommandResult::Done);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     h.serve_gtp(fg);
     h.feed(fg, &info_line("Q10", 321, 0.55, 1.5));
     assert_eq!(study_op(&mut h, TsumegoCommand::KeepOnMainBoard), CommandResult::Done);
@@ -4806,9 +4785,8 @@ fn both_engines_of_a_local_study_keep_to_its_areas() {
             assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "the whole board's result goes with the area");
             h.feed(sec, "info move A19 visits 5 winrate 5000 order 0 pv A19");
             // Back from a problem the study is as it was, the second engine's results with it.
-            for mode in [TsumegoMode::Frame, TsumegoMode::LocalStudy] {
-                study_op(&mut h, TsumegoCommand::SwitchMode { mode });
-            }
+            study_op(&mut h, TsumegoCommand::IsolateProblem);
+            study_op(&mut h, TsumegoCommand::EnterLocalStudy);
             assert_eq!(h.wb.view(false).secondary.unwrap().analysis.unwrap().visits, 5);
             study_op(&mut h, TsumegoCommand::SetStudyDepth { depth: 4 });
             assert!(h.wb.view(false).secondary.unwrap().analysis.is_none(), "nor is it one of another depth");
@@ -5164,6 +5142,152 @@ fn problems_are_gone_back_to_in_turn_and_only_problems_are_kept() {
     let storage = Storage::in_dirs(&h.dir.path().join("config"), &h.dir.path().join("data"));
     h.wb = Workbench::new(storage, None, Box::new(h.world.clone()), vec![]);
     assert!(!can_go_back(&mut h));
+}
+
+/// What a 局部研究 is: its areas, depth, side to play and komi, its record with the shown position,
+/// and the result there.
+fn study_shown(h: &mut Harness) -> String {
+    let study = study_view(h);
+    let v = h.wb.view(false);
+    format!("{:?}", (study, v.document.id, h.wb.cursor(), v.position.stones, v.komi, v.analysis.map(|a| a.visits), record_text(h)))
+}
+
+/// A 局部研究 of [`FULL_BOARD`] with an area holding stones, White to start, a locked komi, two
+/// trial moves and a result.
+fn marked_study() -> (Harness, InstanceId, String, String) {
+    let mut h = Harness::new();
+    let fg = h.start_primary();
+    h.open_sgf(FULL_BOARD);
+    assert!(h.wb.navigate(Navigation::Forward(2)));
+    h.serve_gtp(fg);
+    let record = record_shown(&mut h);
+    study_op(&mut h, TsumegoCommand::Enter);
+    study_op(&mut h, TsumegoCommand::AddStudyRegion { from: Point { x: 2, y: 2 }, to: Point { x: 5, y: 3 } });
+    study_op(&mut h, TsumegoCommand::SetStudyDepth { depth: 4 });
+    study_op(&mut h, TsumegoCommand::FlipStudyToPlay);
+    study_op(&mut h, TsumegoCommand::SetStudyKomi { komi: 20.5 });
+    play(&mut h, 4, 3);
+    play(&mut h, 4, 2);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    h.serve_gtp(fg);
+    h.feed(fg, &info_line("E17", 77, 0.5, 0.5));
+    let study = study_shown(&mut h);
+    (h, fg, record, study)
+}
+
+/// Back in the study the engine searches its areas to its depth, with its komi.
+fn assert_study_searched(what: &str, h: &mut Harness, fg: InstanceId) {
+    let sent = h.serve_gtp(fg);
+    let (mut points, depth) = allow_of(&last_analyze(&sent)).unwrap_or_else(|| panic!("{what}: {sent:?}"));
+    let mut area: Vec<String> = (2..=3).flat_map(|y| (2..=5).map(move |x| vertex(x, y))).collect();
+    points.sort();
+    area.sort();
+    assert_eq!((points, depth), (area, 4), "{what}");
+    assert_eq!(sent.iter().rfind(|c| c.starts_with("komi ")).map(String::as_str), Some("komi 20.5"), "{what}: {sent:?}");
+}
+
+#[test]
+fn a_study_waits_behind_every_problem_of_its_session_and_comes_back_whole() {
+    let (mut h, fg, record, study) = marked_study();
+    assert_eq!(study_op(&mut h, TsumegoCommand::IsolateProblem), CommandResult::Done);
+    let s = h.wb.view(false).tsumego.unwrap();
+    assert_eq!((s.phase, s.problem_stone_count, s.problem_to_play, s.study_kept), (TsumegoPhase::Analyzing, 3, Stone::Black, true));
+    let sent = h.serve_gtp(fg);
+    assert_eq!(allow_of(&last_analyze(&sent)).unwrap().1, 7, "searched as a problem: {sent:?}");
+    assert!(sent.iter().any(|c| c == "komi 7.5"), "with the game komi: {sent:?}");
+    // It is played, with other rules and in a wall.
+    play(&mut h, 3, 3);
+    assert!(matches!(h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(), CommandResult::RulesApplied { .. }));
+    h.serve_gtp(fg);
+    assert!(matches!(wall_up(&mut h), CommandResult::TsumegoFrameApplied { .. }));
+    let isolated = problem_shown(&mut h);
+    h.serve_gtp(fg);
+    let rules = h.world.rules(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
+    assert_eq!(study_shown(&mut h), study, "back from the isolated problem");
+    assert!(!h.wb.view(false).tsumego.unwrap().study_kept);
+    assert_study_searched("isolated", &mut h, fg);
+    assert_ne!(h.world.rules(fg), rules, "under the record's rules again");
+
+    // The isolated problem is 上一题 now. Recalled here, the study waits behind it.
+    assert_eq!(go_back(&mut h), CommandResult::Done);
+    assert_eq!(problem_shown(&mut h), isolated);
+    assert!(h.wb.view(false).tsumego.unwrap().study_kept);
+    h.serve_gtp(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
+    assert_eq!(study_shown(&mut h), study, "back from the problem recalled");
+    assert_study_searched("recalled", &mut h, fg);
+
+    // As behind one that takes the isolated problem's place.
+    study_op(&mut h, TsumegoCommand::IsolateProblem);
+    let corner = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] };
+    assert_eq!(capture(&mut h, corner), CommandResult::Done);
+    let s = h.wb.view(false).tsumego.unwrap();
+    assert_eq!((s.problem_stone_count, s.study_kept), (2, true));
+    h.serve_gtp(fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
+    assert_eq!(study_shown(&mut h), study, "back from the problem that replaced it");
+    assert_study_searched("replaced", &mut h, fg);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit), CommandResult::Done);
+    assert_eq!(record_shown(&mut h), record);
+}
+
+#[test]
+fn closing_an_isolated_problem_goes_to_the_record_and_the_problem_comes_back_without_the_study() {
+    let (mut h, _, record, _) = marked_study();
+    study_op(&mut h, TsumegoCommand::IsolateProblem);
+    play(&mut h, 3, 3);
+    let isolated = problem_shown(&mut h);
+    assert_eq!(study_op(&mut h, TsumegoCommand::Exit), CommandResult::Done);
+    assert_eq!(record_shown(&mut h), record);
+    assert_eq!(go_back(&mut h), CommandResult::Done);
+    assert_eq!(problem_shown(&mut h), isolated);
+    let left_behind = |h: &mut Harness| {
+        assert!(!h.wb.view(false).tsumego.unwrap().study_kept);
+        study_op(h, TsumegoCommand::EnterLocalStudy);
+        assert!(study_view(h).regions.is_empty() && !study_view(h).komi_locked, "a study of its own");
+    };
+    left_behind(&mut h);
+    // Nor does it come with a problem brought back into another session.
+    study_op(&mut h, TsumegoCommand::Exit);
+    assert_eq!(record_shown(&mut h), record);
+    let corner = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] };
+    assert_eq!(capture(&mut h, corner), CommandResult::Done);
+    assert_eq!(go_back(&mut h), CommandResult::Done);
+    assert_eq!(problem_shown(&mut h), isolated);
+    left_behind(&mut h);
+}
+
+#[test]
+fn an_empty_area_is_isolated_into_editing_and_only_a_problem_with_stones_is_kept() {
+    let (mut h, _, record, _) = marked_study();
+    let empty = TsumegoCommand::AddStudyRegion { from: Point { x: 9, y: 9 }, to: Point { x: 11, y: 11 } };
+    study_op(&mut h, TsumegoCommand::ClearStudyRegions);
+    study_op(&mut h, empty.clone());
+    let study = study_shown(&mut h);
+    let isolate = |h: &mut Harness| {
+        assert_eq!(study_op(h, TsumegoCommand::IsolateProblem), CommandResult::Done);
+        let s = h.wb.view(false).tsumego.unwrap();
+        assert_eq!((s.phase, s.problem_stone_count, s.study_kept), (TsumegoPhase::Editing, 0, true));
+    };
+    isolate(&mut h);
+    assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
+    assert_eq!(study_shown(&mut h), study);
+    assert!(!can_go_back(&mut h));
+    isolate(&mut h);
+    study_op(&mut h, TsumegoCommand::Exit);
+    assert_eq!(record_shown(&mut h), record);
+    assert!(!can_go_back(&mut h));
+    // With a stone placed it is a problem.
+    study_op(&mut h, TsumegoCommand::Enter);
+    study_op(&mut h, empty);
+    isolate(&mut h);
+    study_op(&mut h, TsumegoCommand::SetProblemStone { point: Point { x: 9, y: 9 }, stone: Some(Stone::Black) });
+    let edited = problem_shown(&mut h);
+    study_op(&mut h, TsumegoCommand::EnterLocalStudy);
+    study_op(&mut h, TsumegoCommand::Exit);
+    assert_eq!(go_back(&mut h), CommandResult::Done);
+    assert_eq!(problem_shown(&mut h), edited);
 }
 
 #[test]
@@ -5690,8 +5814,8 @@ fn a_record_asked_for_in_one_problem_does_not_replace_the_next() {
     let switches: [(&str, fn(&mut Harness)); 3] = [
         ("previous", |h| drop(go_back(h))),
         ("study", |h| {
-            study_op(h, TsumegoCommand::SwitchMode { mode: TsumegoMode::LocalStudy });
-            study_op(h, TsumegoCommand::SwitchMode { mode: TsumegoMode::Frame });
+            study_op(h, TsumegoCommand::EnterLocalStudy);
+            study_op(h, TsumegoCommand::IsolateProblem);
         }),
         ("picture", |_| {}),
     ];

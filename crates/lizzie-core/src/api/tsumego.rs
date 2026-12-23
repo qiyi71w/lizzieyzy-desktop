@@ -144,7 +144,10 @@ pub enum TsumegoCommand {
     /// - Full-board position touching all four edges → enters 局部研究 on it
     ///   ([`TsumegoEnterOutcome::LocalStudy`]).
     Enter,
-    /// Enters 局部研究 on the current position (the 局部研究 menu item and function search).
+    /// 局部研究 (the menu item and function search, and 返回局部研究). On a record: enters it on the
+    /// current position. While a problem is solved: back to the study that waits
+    /// (`study_kept`), else a new one of the record position the session began on, or of 原题面
+    /// when it began on none; the problem becomes 上一题.
     EnterLocalStudy,
     /// Whether a captured or imported problem could enter now, asked before a picture is
     /// calibrated: `Done` when [`Self::EnterCaptured`] would enter, else the refusal it would give
@@ -197,16 +200,12 @@ pub enum TsumegoCommand {
     ExportProblemSgf { suggested_name: String },
     /// 仅导出原题面 SGF to an explicit path (after overwrite confirmation or automation).
     ExportProblemSgfTo { path: String },
-    /// The bar's mode switch (and 隔离为纯净死活题, which is the switch to [`TsumegoMode::Frame`]):
-    /// - 局部研究 → 死活围墙: with chosen regions, the stones inside them at the shown position
-    ///   become 原题面; without, the shown position does when a frame can be built from it,
-    ///   else `TsumegoStudyNeedsRegion`. It is then played on and analysed (with no stones, 改题
-    ///   opens), and the 局部研究 (regions, depth,
-    ///   平衡贴目, side to play, trial tree and its analysis) is kept to come back to.
-    /// - 死活围墙 → 局部研究: back to the kept 局部研究, or a new one on the original record's
-    ///   position when the session began on one, or else on the current 原题面. The problem
-    ///   becomes 上一题.
-    SwitchMode { mode: TsumegoMode },
+    /// 隔离为死活题, in 局部研究: with chosen regions, the stones inside them at the shown position
+    /// become 原题面; without, the shown position does when a frame can be built from it, else
+    /// `TsumegoStudyNeedsRegion`. It is then played on and analysed (with no stones, 改题 opens),
+    /// and the study (regions, depth, komi, side to play, trial tree and its analysis) waits for
+    /// [`Self::EnterLocalStudy`].
+    IsolateProblem,
     /// 局部研究: adds the rectangle between two corners to the chosen regions (框选 / 追加区域).
     AddStudyRegion { from: Point, to: Point },
     /// 局部研究: 撤回上一块区域.
@@ -225,7 +224,7 @@ pub enum TsumegoCommand {
     BalanceKomi,
     /// 局部研究: stops waiting for the lead 平衡贴目 asked for.
     CancelBalanceKomi,
-    /// 局部研究: the komi typed into the bar, locked like a balanced one.
+    /// 局部研究: the komi typed into the panel, locked like a balanced one.
     SetStudyKomi { komi: f64 },
     /// 局部研究: back to the original game komi.
     ResetStudyKomi,

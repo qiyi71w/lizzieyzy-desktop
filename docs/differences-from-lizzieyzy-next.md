@@ -160,7 +160,8 @@ Additions that are not part of the newer release's changes:
   wall until the program quits. Shift+E on stones that reach all four edges starts a **Local study**
   (局部研究) of the real position instead of doing nothing: the engine's search is confined to
   dragged areas, with a move depth and a locked **Balance komi** (平衡贴目) that the record never
-  keeps. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session
+  keeps. The stones of an area can be isolated as a tsumego and the study returned to afterwards.
+  **Capture Tsumego** (抓取死活题) puts the captured problem into such a session
   instead of opening the frame dialog. See
   [Tsumego frame](play-and-training.md#tsumego-frame) and
   [Local study](play-and-training.md#local-study).

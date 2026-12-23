@@ -6,7 +6,7 @@ import type { TsumegoAnalysis } from "../contract/generated";
 import { icon } from "../design/icons";
 import { product } from "../i18n";
 import { openEngineSettings } from "../setup/dialog";
-import { box, capsule, greyed, type Part, segment, setText, text } from "./parts";
+import { box, capsule, greyed, type Part, segment, setText, text, unseen } from "./parts";
 
 /** Each state in a word or two; why nothing is analysed stands where the moves would be. */
 const STATES: Record<TsumegoAnalysis, string> = {
@@ -29,13 +29,6 @@ const SWITCHABLE: Partial<Record<TsumegoAnalysis, true>> = { Running: true, Stop
 
 /** The states an engine takes one after another in one position. */
 const TURNS: TsumegoAnalysis[] = ["Running", "Stopped", "Limit", "Starting"];
-
-/** Never seen or read out: only takes its room. */
-function unseen(el: HTMLElement): HTMLElement {
-  el.classList.add("ts-unseen");
-  el.setAttribute("aria-hidden", "true");
-  return el;
-}
 
 export function statusLine(): Part {
   const engine = text("ts-engine");

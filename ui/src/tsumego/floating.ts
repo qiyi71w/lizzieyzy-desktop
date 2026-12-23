@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
-import { product } from "../i18n";
 import { attend } from "./candidates";
 import { type Attention, dismissMenu, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
 import { currentToolInput, currentToolWindow, guardPress, type ToolInput, type ToolSnapshot } from "./wire";
@@ -81,8 +81,21 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
   let attention = NO_ATTENTION;
   let pending = Promise.resolve();
 
+  /** The name the window has. */
+  let named = "";
+
   function native(action: string, nonce = token) {
-    return invoke("tsumego_tool", { action, nonce, title: product("tsumegoBar") });
+    const title = panel.getAttribute("aria-label")!;
+    if (action === "open") named = title;
+    return invoke("tsumego_tool", { action, nonce, title });
+  }
+
+  /** The system calls an open window what the panel's title bar does. */
+  function rename() {
+    const title = panel.getAttribute("aria-label")!;
+    if (title === named) return;
+    named = title;
+    void WebviewWindow.getByLabel("tsumego-tool").then((w) => w?.setTitle(title)).catch((error) => console.warn("Tsumego tool:", error));
   }
 
   // Serialize lifecycle operations. A late open or close must not steal the next session.
@@ -236,6 +249,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       return;
     }
     if (!ready || !opened) return;
+    rename();
     updateContext();
     const away = blocked();
     if (away !== suspended) {

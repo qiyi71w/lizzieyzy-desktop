@@ -1,5 +1,5 @@
-// The 死活分析 panel as the workbench sees it: its title bar and window (floating.ts) around the
-// content of the session (content.ts). Moving the panel never rebuilds its controls.
+// The 死活分析 panel, 局部研究's too, as the workbench sees it: its title bar and window (floating.ts)
+// around the content of the session (content.ts). Moving the panel never rebuilds its controls.
 import { state } from "../app";
 import { setStudyTool, studyToolLit } from "../analysis/region";
 import { closesAtStart, windowButton } from "../chrome/windowBar";
@@ -8,11 +8,12 @@ import { product } from "../i18n";
 import { type PanelContent, panelContent } from "./content";
 import { type FloatingPanel, floatingPanel } from "./floating";
 import { backToRecord } from "./footer";
-import { box, shell, text, ui } from "./parts";
+import { box, setText, shell, text, ui } from "./parts";
 import "./panel.css";
 
 let host: HTMLElement | null = null;
 let content: PanelContent | null = null;
+const title = text("ts-title");
 let floating: FloatingPanel | null = null;
 
 /** Mounts the panel once, retaining focus and drafts across view updates. `boardChanged` repaints
@@ -30,7 +31,7 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
   const minimize = control("minimize", "tsumego.minimize", product("tsumegoMinimize"));
   const close = control("close", "tsumego.close", product("tsumegoBack"));
   const buttons = box("window-buttons", minimize, close);
-  const bar = box("window-bar ts-bar", text("ts-mark"), text("ts-title", product("tsumegoBar")), buttons);
+  const bar = box("window-bar ts-bar", text("ts-mark"), title, buttons);
   void closesAtStart().then((start) => {
     if (!start) return;
     buttons.classList.add("leading");
@@ -40,7 +41,6 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
   const panel = box("ts-panel", bar, ...content.elements);
   panel.dataset.name = "tsumegoBar";
   panel.setAttribute("role", "group");
-  panel.setAttribute("aria-label", product("tsumegoBar"));
   panel.hidden = true;
   document.getElementById("bottombar")!.before(panel);
   for (const input of panel.querySelectorAll("input")) {
@@ -57,6 +57,13 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
   shell.boardChanged = boardChanged;
   shell.focus = window.focus;
   shell.typing = window.editing;
+}
+
+/** The title bar, the system and assistive technology name the panel after what it is for. */
+function entitle(s: TsumegoSessionView): void {
+  const name = product(s.study ? "tsumegoStudy" : "tsumegoBar");
+  setText(title, name);
+  if (host!.getAttribute("aria-label") !== name) host!.setAttribute("aria-label", name);
 }
 
 let shownState: string | null = null;
@@ -78,6 +85,7 @@ export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
     if (was !== null) floating.close();
     return;
   }
+  entitle(s);
   content.show(s);
   if (was === null) floating.open(content.first(s));
   else if (was !== shownState) floating.turn(content.first(s));
@@ -116,6 +124,7 @@ export function tsumegoPanelReport() {
   const proof = part('[data-name="tsumego.target"] .ts-proof');
   const proofText = (name: string) => proof?.querySelector(`[data-name="tsumego.proof.${name}"]`)?.textContent ?? "";
   return {
+    title: title.textContent,
     rect: rect(root),
     second: ui.second,
     menu: ui.menu,

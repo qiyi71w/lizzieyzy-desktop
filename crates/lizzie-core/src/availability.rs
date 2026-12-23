@@ -318,7 +318,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | TsumegoCommand::KeepOnMainBoard
             | TsumegoCommand::ExportProblemSgf { .. }
             | TsumegoCommand::ExportProblemSgfTo { .. }
-            | TsumegoCommand::SwitchMode { .. }
+            | TsumegoCommand::IsolateProblem
             | TsumegoCommand::AddStudyRegion { .. }
             | TsumegoCommand::UndoStudyRegion
             | TsumegoCommand::ClearStudyRegions

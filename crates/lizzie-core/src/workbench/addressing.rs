@@ -113,7 +113,7 @@ fn addresses_record(command: &Command) -> bool {
             | TsumegoCommand::KeepOnMainBoard
             | TsumegoCommand::ExportProblemSgf { .. }
             | TsumegoCommand::ExportProblemSgfTo { .. }
-            | TsumegoCommand::SwitchMode { .. }
+            | TsumegoCommand::IsolateProblem
             | TsumegoCommand::AddStudyRegion { .. }
             | TsumegoCommand::UndoStudyRegion
             | TsumegoCommand::ClearStudyRegions

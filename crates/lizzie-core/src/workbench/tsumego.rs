@@ -211,7 +211,7 @@ impl TsumegoProblem {
     }
 }
 
-/// Active frame metadata in 分析态.
+/// Metadata of the wall in place.
 #[derive(Clone, Debug)]
 struct AppliedFrame {
     root_stones: Vec<Option<Stone>>,
@@ -287,10 +287,11 @@ pub(super) struct TsumegoSession {
     trial: Option<Box<KeptTrial>>,
     /// 局部研究, while it is the session's mode.
     study: Option<study::LocalStudy>,
-    /// A 局部研究 left for 死活围墙, to come back to.
+    /// A 局部研究 left for a problem, to come back to: it waits as long as the session lasts,
+    /// whatever problems follow.
     kept_study: Option<Box<study::KeptStudy>>,
     /// The session began on a position of the open record (not an empty board or a capture):
-    /// leaving 死活围墙 for 局部研究 studies that position.
+    /// a 局部研究 entered from the problem studies that position.
     record_position: bool,
 }
 
@@ -667,7 +668,7 @@ impl Workbench {
                     "problem export runs through begin_export_tsumego_problem",
                 ))
             }
-            TsumegoCommand::SwitchMode { mode } => self.tsumego_switch_mode(mode),
+            TsumegoCommand::IsolateProblem => self.tsumego_isolate_problem(),
             TsumegoCommand::AddStudyRegion { from, to } => self.tsumego_add_study_region(from, to),
             TsumegoCommand::UndoStudyRegion => self.tsumego_undo_study_region(),
             TsumegoCommand::ClearStudyRegions => self.tsumego_clear_study_regions(),
@@ -677,16 +678,6 @@ impl Workbench {
             TsumegoCommand::CancelBalanceKomi => self.tsumego_cancel_balance(),
             TsumegoCommand::SetStudyKomi { komi } => self.tsumego_set_study_komi(komi),
             TsumegoCommand::ResetStudyKomi => self.tsumego_reset_study_komi(),
-        }
-    }
-
-    fn tsumego_switch_mode(&mut self, mode: TsumegoMode) -> Result<CommandResult, ApiError> {
-        match self.tsumego_session.as_ref().map(|s| s.mode) {
-            Some(current) if current != mode => match mode {
-                TsumegoMode::Frame => self.tsumego_study_to_frame(),
-                TsumegoMode::LocalStudy => self.tsumego_frame_to_study(),
-            },
-            _ => Ok(CommandResult::Unchanged),
         }
     }
 
@@ -936,8 +927,12 @@ impl Workbench {
         self.empty_board_resumed = None;
     }
 
-    /// 局部研究 entered from its own menu item or function search, on whatever the board shows.
+    /// 局部研究 on whatever the board shows, or in place of the problem being solved.
     fn tsumego_enter_local_study(&mut self) -> Result<CommandResult, ApiError> {
+        if self.tsumego_solving() {
+            self.tsumego_problem_to_study();
+            return Ok(CommandResult::Done);
+        }
         if let Some(refusal) = self.tsumego_entry_refusal() {
             return Ok(refusal);
         }
@@ -1018,7 +1013,7 @@ impl Workbench {
         let revision = self.tsumego_session.as_ref().map_or(1, |s| s.problem.revision + 1);
         let problem = TsumegoProblem::new(size, stones, Stone::Black, revision);
         if self.tsumego_active() {
-            // A 局部研究 running is kept to come back to, as when it is left for 死活围墙.
+            // A 局部研究 running is kept to come back to, as when a problem is isolated from it.
             if self.tsumego_studying() {
                 self.tsumego_park_study();
             } else {

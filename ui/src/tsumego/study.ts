@@ -1,12 +1,12 @@
-// 局部研究: the areas the engine keeps to, for how many moves, the komi and the side to play, and
-// taking the areas' stones out as a problem of their own.
+// 局部研究 under the engine's line: its side to play, the areas the engine keeps to and for how many
+// moves, the komi, and taking the areas' stones out as a problem of their own.
 import { state } from "../app";
 import { setStudyTool, studyToolLit } from "../analysis/region";
 import type { Stone } from "../contract/generated";
 import { stepper } from "../design/stepper";
 import { product, t } from "../i18n";
 import { balanceRefusal, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, readStudyDepth, readStudyKomi, STUDY_DEPTHS, studyKomiBadge, studyNotes } from "./model";
-import { box, capsule, caption, change, choices, greyed, noteList, type Part, section, segment, send, setOn, setText, shell, text, ui } from "./parts";
+import { box, capsule, caption, change, choices, greyed, noteList, type Part, segment, send, setOn, setText, shell, text, ui, unseen } from "./parts";
 import type { ProductMessage } from "./validation";
 
 export interface StudyPage extends Part {
@@ -14,20 +14,29 @@ export interface StudyPage extends Part {
   clear(): void;
 }
 
-/** 隔离为纯净死活题: the stones of the areas (or a position a frame fits) become the problem, else
- *  the panel says to mark an area first. */
+/** 隔离为死活题: the stones of the areas (or a position a frame fits) become the problem, else the
+ *  panel says to mark an area first. */
 async function isolate(): Promise<void> {
   ui.note = null;
-  const r = await send({ op: "SwitchMode", mode: "Frame" });
+  const r = await send({ op: "IsolateProblem" });
   if (r?.type === "TsumegoStudyNeedsRegion") ui.note = { key: "tsumegoStudyNeedsRegion", args: [] };
   shell.repaint();
 }
 
-/** 分析 > 局部研究 on a problem: back to the study it was taken from or to the record's position. */
-export async function studyFromProblem(): Promise<void> {
+/** 局部研究 of the shown position, or 返回局部研究 from a problem: to the study that waits, else to one
+ *  of the position the session began on. */
+export async function toStudy(): Promise<void> {
   ui.note = null;
-  await send({ op: "SwitchMode", mode: "LocalStudy" });
+  await send({ op: "EnterLocalStudy" });
   shell.repaint();
+}
+
+/** A place as large as the largest of `room`, which stands there unseen: what takes its turns there
+ *  moves nothing around it. */
+function place(className: string, shown: HTMLElement[], room: HTMLElement[]): HTMLElement {
+  const el = text(`ts-stack ${className}`);
+  el.append(...shown, ...room.map(unseen));
+  return el;
 }
 
 /** A study number field: `read` checks the typed text, `apply` sends a changed value; a refused
@@ -98,15 +107,19 @@ export function studyPage(): StudyPage {
   const komiGroup = caption(komiName);
   komiGroup.append(stepper(komi.input));
   // While 计算中 the press waits for the lead already asked for; greyed for the engine, the core
-  // says why.
+  // says why. The lead ends the wait by itself: the words and 取消 have their room before.
   const balance = segment("tsumego.balanceKomi", product("tsumegoBalanceKomi"), () => {
     if (!state.view?.tsumego?.study?.balancing) void send({ op: "BalanceKomi" });
   });
-  const cancelBalance = segment("tsumego.cancelBalance", product("tsumegoCancelBalance"), () => void send({ op: "CancelBalanceKomi" }));
+  const cancelBalance = segment("tsumego.cancelBalance", product("tsumegoCancelBalance"), () => {
+    void send({ op: "CancelBalanceKomi" });
+    shell.focus("tsumego.balanceKomi");
+  });
   const resetKomi = segment("tsumego.resetKomi", product("tsumegoResetKomi"), () => {
     if (state.view?.tsumego?.study?.komi_locked) void send({ op: "ResetStudyKomi" });
   });
-  const locked = text("ts-badge ts-study-komi");
+  const word = (key: string) => text("tb-pill", product(key));
+  const locked = text("ts-badge");
   locked.dataset.name = "tsumego.studyKomi";
 
   const startToPlay = choices("tsumego.startToPlay", product("tsumegoStartToPlay"), [
@@ -118,16 +131,21 @@ export function studyPage(): StudyPage {
   startToPlay.el.title = product("tsumegoStartToPlayTip");
   const isolation = segment("tsumego.isolate", product("tsumegoIsolate"), () => void isolate(), product("tsumegoIsolateTip"));
   const notes = noteList("tsumego.studyNotes");
+  const hint = noteList("tsumego.studyHint");
 
-  const el = box("ts-page", box("ts-scroll", section(product("tsumegoStudy"),
+  const el = box("ts-page", box("ts-scroll", box("ts-section",
     notes.el,
+    startToPlay.el,
+    capsule("tsumego.regions", "", regionTool, undoRegion, clearRegions),
+    hint.el,
+    capsule("tsumego.depthCap", depthName, depthCaption, ...presets, depthField),
     box("ts-group",
-      capsule("tsumego.regions", "", regionTool, undoRegion, clearRegions),
-      capsule("tsumego.depthCap", depthName, depthCaption, ...presets, depthField),
-      capsule("tsumego.komiCap", komiName, komiGroup, balance, cancelBalance, resetKomi),
-      locked,
-      startToPlay.el,
-      capsule("tsumego.isolateCap", "", isolation)))));
+      capsule("tsumego.komiCap", "", komiGroup),
+      capsule("tsumego.balanceCap", "",
+        place("", [balance], ["tsumegoBalanceKomi", "tsumegoRebalance", "tsumegoBalancing"].map(word)),
+        place("tb-cut", [cancelBalance, resetKomi], ["tsumegoCancelBalance", "tsumegoResetKomi"].map(word)))),
+    place("", [locked], [text("ts-badge", product("tsumegoBalancedKomi", String(-MAX_STUDY_KOMI + 0.5), String(-MAX_STUDY_KOMI + 0.5)))]),
+    capsule("tsumego.isolateCap", "", isolation))));
 
   return {
     el,
@@ -135,6 +153,7 @@ export function studyPage(): StudyPage {
       const { study } = s;
       if (!study) return;
       notes.show(studyNotes(s, study));
+      hint.show(study.regions.length ? [] : [{ key: "tsumegoStudyHint", args: [] }]);
       setOn(regionTool, studyToolLit());
       // Greyed segments stay in the Tab order (aria-disabled) and do nothing when pressed.
       greyed(undoRegion, study.regions.length === 0);
@@ -150,6 +169,7 @@ export function studyPage(): StudyPage {
       greyed(balance, !!refusal || busy);
       balance.setAttribute("aria-busy", String(busy));
       cancelBalance.hidden = !busy;
+      resetKomi.hidden = busy;
       greyed(resetKomi, !study.komi_locked);
       const badge = studyKomiBadge(study, s.origin_komi);
       setText(locked, badge ? product(badge.key, ...badge.args) : "");
