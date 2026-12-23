@@ -319,11 +319,26 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (msg.event === "key") relayKey(msg);
   }
 
+  /** A number typed over the workbench and not entered goes with the panel: a field that is hidden,
+   *  or loses the keyboard to a question, enters it. */
+  function dropTyped() {
+    const field = document.activeElement;
+    if (!(field instanceof HTMLInputElement) || !panel.contains(field)) return;
+    const drop = (e: Event) => e.stopPropagation();
+    panel.addEventListener("change", drop, true);
+    field.blur();
+    panel.removeEventListener("change", drop, true);
+  }
+
   minimize.addEventListener("click", () => {
+    dropTyped();
     minimizedNow();
     panel.hidden = true;
   });
-  close.addEventListener("click", leave);
+  close.addEventListener("click", () => {
+    dropTyped();
+    leave();
+  });
   // Paint sets ARIA state even when only visits changed. Do not resend identical controls.
   const changed = new MutationObserver((changes) => {
     if (changes.some(c => c.type !== "attributes" || (c.target as Element).getAttribute(c.attributeName!) !== c.oldValue)) publish(true);
@@ -371,6 +386,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     close() {
       running = false;
       version++;
+      dropTyped();
       panel.hidden = true;
       regard(NO_ATTENTION);
       release();

@@ -26,6 +26,8 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
   const control = (name: "minimize" | "close", key: string, label: string) => {
     const b = windowButton(name);
     b.dataset.key = key;
+    // As every button of the panel: the mouse leaves the keyboard, and what is being typed, alone.
+    b.addEventListener("mousedown", (e) => e.preventDefault());
     b.title = label;
     b.setAttribute("aria-label", label);
     return b;

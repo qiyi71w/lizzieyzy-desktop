@@ -25,6 +25,8 @@ const REACH: (f64, f64) = (80.0, 16.0);
 const INSET: (f64, f64) = (8.0, 40.0);
 /// GTK can report a window it shows again at the screen's corner before it is where it was put.
 const APPEARING: Duration = Duration::from_secs(1);
+/// How often it is asked whether the user still moves the window.
+const MOVING: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(super) struct Host {
@@ -54,6 +56,8 @@ struct Tool {
     /// The content's whole height (logical); not shown before it is known.
     height: Option<f64>,
     place: Place,
+    /// It looks again whether the user still moves the window.
+    waiting: bool,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -175,8 +179,11 @@ fn reachable(at: PhysicalPosition<i32>, areas: &[WorkArea]) -> bool {
 struct Place {
     /// Where the user, or the first opening, put it.
     home: Option<PhysicalPosition<i32>>,
-    /// It was put wholly above the work area's end, and moves up rather than grow past it.
+    /// Its end is kept on the work area. A place the user puts it is left alone, wherever that is,
+    /// until its content or the screens change.
     bound: bool,
+    /// The content's height it was last settled for (logical).
+    height: Option<f64>,
     /// Where this program last put it, and where it was before while that move is under way.
     placed: Option<PhysicalPosition<i32>>,
     moving_from: Option<PhysicalPosition<i32>>,
@@ -209,11 +216,6 @@ impl Place {
         })
     }
 
-    fn ends_inside(&self, at: PhysicalPosition<i32>) -> bool {
-        let height = self.size.map_or(0, |size| i64::from(size.height));
-        self.area(at).is_none_or(|area| i64::from(at.y) + height <= area.bounds.bottom())
-    }
-
     /// The shown window is at `at`: when this program did not put it there, the user did.
     fn observe(&mut self, at: PhysicalPosition<i32>) {
         if self.placed == Some(at) { self.appearing = None; }
@@ -222,21 +224,22 @@ impl Place {
         if self.placed == Some(at) { return; }
         self.placed = Some(at);
         self.home = Some(at);
-        self.bound = self.ends_inside(at);
+        self.bound = false;
+    }
+
+    /// Whether `settle` has something new to answer for.
+    fn unsettled(&self, areas: &[WorkArea], height: f64) -> bool {
+        self.areas != areas || self.height != Some(height)
     }
 
     /// The bounds for content `height` high (logical), at `scale` or else its work area's. A
     /// position the displays no longer reach is given up for the first one.
     fn settle(&mut self, main: Rect, areas: Vec<WorkArea>, scale: Option<f64>, height: f64) -> Option<Rect> {
-        if self.areas != areas {
-            let opening = self.areas.is_empty();
-            self.areas = areas;
-            match self.home.filter(|home| reachable(*home, &self.areas)) {
-                Some(home) => if opening { self.bound = self.ends_inside(home); },
-                None => {
-                    self.home = first_place(main, &self.areas);
-                    self.bound = true;
-                }
+        if self.unsettled(&areas, height) {
+            (self.height, self.bound) = (Some(height), true);
+            if self.areas != areas {
+                self.areas = areas;
+                self.home = self.home.filter(|home| reachable(*home, &self.areas)).or_else(|| first_place(main, &self.areas));
             }
         }
         let home = self.home?;
@@ -356,8 +359,15 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
         let place = &mut tool.place;
         let carried = cfg!(target_os = "macos") && place.owner.replace(owner) != Some(owner);
         let height = tool.height.filter(|_| available && tool.visible && !tool.minimized);
+        if let Some(height) = height.filter(|_| visible) {
+            if !carried { place.observe(at); }
+            // Not out of the user's hand: what changed is answered once they let go.
+            if place.unsettled(&areas, height) && (tool.waiting || being_moved(&window)) {
+                if !std::mem::replace(&mut tool.waiting, true) { sync_once_let_go(app); }
+                return Ok(());
+            }
+        }
         let target = height.and_then(|height| {
-            if visible && !carried { place.observe(at); }
             let bounds = place.settle(main_rect, areas, scale, height)?;
             let (position, size) = (bounds.position(), PhysicalSize::new(bounds.w as u32, bounds.h as u32));
             if position != at { place.moving_from = Some(at); }
@@ -385,6 +395,49 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
         if let Some(tool) = app.state::<Host>().state.lock().unwrap().tool.as_mut() { tool.focus = false; }
     }
     Ok(())
+}
+
+/// Whether the user is moving the window. On X11 the button held tells, whatever it holds; on
+/// Wayland windows are not placed from here.
+#[cfg(target_os = "linux")]
+fn being_moved(window: &WebviewWindow) -> bool {
+    use gtk::prelude::*;
+    let Some(window) = window.gtk_window().ok().and_then(|window| window.window()) else { return false; };
+    let display = window.display();
+    display.type_().name() == "GdkX11Display"
+        && display.default_seat().and_then(|seat| seat.pointer())
+            .is_some_and(|pointer| window.device_position(&pointer).3.contains(gtk::gdk::ModifierType::BUTTON1_MASK))
+}
+
+#[cfg(windows)]
+fn being_moved(_window: &WebviewWindow) -> bool {
+    use windows::Win32::{System::Threading::GetCurrentThreadId, UI::WindowsAndMessaging::{GUI_INMOVESIZE, GUITHREADINFO, GetGUIThreadInfo}};
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: `info` is a live structure of the size it states. Calls run on the windows' thread.
+    unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &mut info).is_ok() && info.flags.contains(GUI_INMOVESIZE) }
+}
+
+#[cfg(target_os = "macos")]
+fn being_moved(_window: &WebviewWindow) -> bool {
+    objc2_app_kit::NSEvent::pressedMouseButtons() & 1 != 0
+}
+
+/// A move's end need not send an event, and on X11 where it ended is told only after the button is
+/// let go: waits for that too.
+fn sync_once_let_go(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(MOVING).await;
+            let moved = on_main(&app, |app| Ok(app.get_webview_window(LABEL).is_some_and(|window| being_moved(&window)))).await;
+            if moved != Ok(true) { break; }
+        }
+        tokio::time::sleep(MOVING).await;
+        let _ = on_main(&app, |app| {
+            if let Some(tool) = app.state::<Host>().state.lock().unwrap().tool.as_mut() { tool.waiting = false; }
+            sync(app).map_err(message)
+        }).await;
+    });
 }
 
 /// A window shown again where it was sends no other event once it is on the screen.
@@ -447,7 +500,7 @@ pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, 
             if state.tool.is_some() {
                 return Err("close the previous tool window first".into());
             }
-            state.tool = Some(Tool { token, visible: false, minimized: false, focus: false, height: None, place: Place::kept(saved) });
+            state.tool = Some(Tool { token, visible: false, minimized: false, focus: false, height: None, place: Place::kept(saved), waiting: false });
             Ok(())
         }).await?;
         let window = app.get_webview_window("main").ok_or_else(|| "workbench window is closed".to_owned())
@@ -745,9 +798,38 @@ mod tests {
         assert_eq!(y_h(600.0), Some((300, 600)), "up, to end with the work area");
         assert_eq!(y_h(2000.0), Some((35, 865)), "no higher than the work area");
         assert_eq!(y_h(400.0), Some((400, 400)));
-        // Put partly below the end by the user: it is not pulled back.
-        let mut place = kept(40, 700, 400);
-        assert_eq!(place.settle(MAIN, vec![WORK], Some(1.0), 450.0).map(|r| r.y), Some(700));
+    }
+
+    #[test]
+    fn put_partly_below_the_work_area_it_stays_until_its_content_changes_and_then_ends_inside() {
+        let mut place = kept(40, 300, 400);
+        place.settle(MAIN, vec![WORK], Some(1.0), 400.0);
+        place.observe(at(40, 700));
+        let mut y_h = |height| place.settle(MAIN, vec![WORK], Some(1.0), height).map(|r| (r.y, r.h));
+        assert_eq!(y_h(400.0), Some((700, 400)), "the user's place");
+        assert_eq!(y_h(450.0), Some((450, 450)), "its last row in sight");
+        assert_eq!(y_h(300.0), Some((600, 300)));
+        assert_eq!(y_h(150.0), Some((700, 150)), "back where the user put it");
+    }
+
+    #[test]
+    fn put_partly_above_the_work_area_it_stays_until_its_content_changes() {
+        let mut place = kept(40, 300, 400);
+        place.settle(MAIN, vec![WORK], Some(1.0), 400.0);
+        place.observe(at(40, 20));
+        assert_eq!(place.settle(MAIN, vec![WORK], Some(1.0), 400.0).map(|r| r.y), Some(20));
+        assert_eq!(place.settle(MAIN, vec![WORK], Some(1.0), 450.0).map(|r| r.y), Some(35));
+    }
+
+    #[test]
+    fn opened_again_or_on_a_changed_screen_it_ends_inside_the_work_area() {
+        assert_eq!(kept(40, 700, 400).settle(MAIN, vec![WORK], None, 400.0).map(|r| r.y), Some(500), "opened again");
+        // The display on the left and above, made lower.
+        let left = |h| WorkArea { bounds: Rect { x: -1400, y: -900, w: 1400, h }, scale: 1.0 };
+        let mut place = kept(-1000, -600, 400);
+        assert_eq!(place.settle(MAIN, vec![left(900), WORK], None, 400.0).map(Rect::position), Some(at(-1000, -600)));
+        assert_eq!(place.settle(MAIN, vec![left(600), WORK], Some(1.0), 400.0).map(Rect::position), Some(at(-1000, -700)));
+        assert_eq!(place.settle(MAIN, vec![left(900), WORK], Some(1.0), 400.0).map(Rect::position), Some(at(-1000, -600)));
     }
 
     #[test]
