@@ -253,12 +253,20 @@ function askWindow(request: { kind: "drag" | "minimize" | "close" } | { kind: "h
 
 let height = 0;
 /** The window is as high as the whole content; where the screen has no room for it, what scrolls
- *  is not in the panel's own height. */
+ *  is not in the panel's own height. Measured without scrollbars: one narrows the text, which may
+ *  wrap higher and so keep the bar in a window with room for the content. */
 function fit(): void {
+  const parts = [...panel.querySelectorAll<HTMLElement>(".ts-scroll, .ts-trail")];
+  const scrolled = parts.filter((part) => part.scrollHeight > part.clientHeight).map((part) => ({ part, top: part.scrollTop }));
+  for (const { part } of scrolled) part.style.overflow = "hidden";
   let rest = 0;
-  for (const part of panel.querySelectorAll(".ts-scroll, .ts-trail")) rest += part.scrollHeight - part.clientHeight;
+  for (const part of parts) rest += part.scrollHeight - part.clientHeight;
   // Scroll heights are rounded: one pixel more leaves nothing to scroll.
   const next = Math.ceil(panel.getBoundingClientRect().height) + (rest && rest + 1);
+  for (const { part, top } of scrolled) {
+    part.style.overflow = "";
+    part.scrollTop = top;
+  }
   if (!next || next === height) return;
   height = next;
   askWindow({ kind: "height", height });
