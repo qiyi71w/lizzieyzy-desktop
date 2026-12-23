@@ -46,17 +46,26 @@
   padding: 8px 10px;
   border-top: 1px solid var(--ds-line);
 }
+/* The line and the button lie over the unseen words of the engine's other states (status.ts). */
 .ts-status-text {
   position: relative;
   padding-left: 13px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 6px;
+  display: grid;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ts-status .tb-cap { flex: none; max-width: 60%; }
+.ts-status-line {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: start;
+  gap: 0 6px;
+  min-width: 0;
+}
+.ts-status .tb-cap { display: inline-grid; flex: none; max-width: 60%; }
+.ts-status .tb-cap > .tb-pill { grid-area: 1 / 1; padding: 3px 8px; }
+.ts-unseen { visibility: hidden; }
 /* Before the first line, however many the state takes. */
 .ts-dot {
   position: absolute;
@@ -190,31 +199,50 @@
   padding: 10px 4px;
   border-top: 1px solid var(--ds-line);
 }
-.ts-candidates { position: relative; display: grid; gap: 4px; }
+/* The moves, or in their room why there is none. */
+.ts-candidates { position: relative; display: grid; }
+.ts-candidates > * { grid-area: 1 / 1; }
 .ts-next > .ts-heading, .ts-candidates > .ts-notes { padding: 0 6px; }
-/* Rows held under the pointer with none left to play: beside a long 手顺, which would give way to
-   the reason and move them, it stands over the way to the second page until the list is left. */
-.ts-trail.long ~ .ts-next .ts-moves:not([hidden]) + .ts-notes:not(:empty) {
+.ts-moves:not([hidden]) + .ts-notes { place-content: center; text-align: center; }
+/* Rows held with none left to play: the reason stands over the way to the second page until the list
+   is left. It grows upwards, so that the page gets no higher, and takes no press from below it. */
+.ts-moves:has(> button) + .ts-notes:not(:empty) {
   position: absolute;
   z-index: 1;
-  inset: 100% 0 auto;
-  align-content: start;
+  inset: auto 0 calc(-20px - var(--ds-cap-h));
+  place-content: start;
   min-height: calc(var(--ds-cap-h) + 20px);
   padding-top: 4px;
   background: var(--ds-panel);
+  text-align: start;
+  pointer-events: none;
 }
-/* The rows' room is kept while the next ones are on their way. */
-.ts-candidates.waiting { min-height: calc(3 * var(--ds-cap-h)); align-content: start; }
-.ts-moves { display: grid; }
-.ts-panel button.ts-move {
+/* Three places of one height, the unseen fullest row's (candidates.ts): the engine's reports change
+   neither. Only the rows are the list to the pointer, not the places left free. */
+.ts-moves {
   display: grid;
-  grid-template-columns: 18px minmax(4ch, max-content) 6ch minmax(0, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  pointer-events: none;
+}
+.ts-moves > .ts-move { grid-area: 1 / 1; }
+.ts-moves > button:nth-of-type(2) { grid-row: 2; }
+.ts-moves > button:nth-of-type(3) { grid-row: 3; }
+.ts-moves > .ts-room { visibility: hidden; }
+/* The figures and 走过 on the first line, the continuation on its own below them. */
+.ts-panel .ts-moves > .ts-move {
+  display: grid;
+  grid-template-columns: 18px minmax(4ch, max-content) 7ch minmax(0, 1fr);
+  align-content: start;
   align-items: baseline;
   gap: 0 8px;
-  min-height: var(--ds-cap-h);
   padding: 4px 6px;
   font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
+.ts-panel .ts-moves > button { pointer-events: auto; }
+.ts-move > .ts-badge { grid-area: 1 / 4; justify-self: start; }
+.ts-move > .ts-line { grid-area: 2 / 2 / auto / -1; }
 .ts-letter {
   border-radius: var(--ds-radius-s);
   background: var(--ds-sunken);
@@ -224,15 +252,8 @@
   font-weight: 600;
 }
 .ts-letter.first { background: var(--ds-accent); color: var(--ds-on-accent); }
-.ts-move > .ts-coord { font-weight: 600; }
-.ts-share { text-align: end; }
-.ts-rest {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 6px;
-  min-width: 0;
-}
+.ts-move > .ts-coord { grid-area: 1 / 2; font-weight: 600; }
+.ts-share { text-align: end; white-space: nowrap; }
 .ts-line { color: var(--ds-text-2); font-size: var(--ds-size-s); }
 .ts-panel button.ts-move.disabled { background: transparent; }
 .ts-panel button.ts-move.disabled :is(.ts-coord, .ts-share, .ts-line) { color: var(--ds-text-off); }
