@@ -72,12 +72,12 @@ export function trailFollower(root: HTMLElement): () => void {
   };
 }
 
-/** Where the keyboard is, with the menu or the capsule it is in, to be given back by `restoreFocus`
- *  after the controls changed. */
+/** Where the keyboard is, with the menu, the capsule and the group it is in, to be given back by
+ *  `restoreFocus` after the controls changed. */
 interface Held {
   key: string;
   menu?: string;
-  capsule?: string;
+  around: (string | undefined)[];
 }
 
 export function focusedControl(root: HTMLElement): Held | null {
@@ -86,19 +86,19 @@ export function focusedControl(root: HTMLElement): Held | null {
   return {
     key: active.dataset.key,
     menu: active.closest(".ts-menu")?.querySelector<HTMLElement>("[aria-haspopup]")?.dataset.key,
-    capsule: active.closest<HTMLElement>(".tb-cap")?.dataset.name,
+    around: [".tb-cap", ".ts-group"].map((kind) => active.closest<HTMLElement>(kind)?.dataset.name),
   };
 }
 
-/** The control that had the keyboard, else the menu or a button of the capsule it was in, else the
- *  shown move (a suggested move goes with its position), else the first control: never the
+/** The control that had the keyboard, else the menu or a button of the capsule or group it was in,
+ *  else the shown move (a suggested move goes with its position), else the first control: never the
  *  document's body. */
 export function restoreFocus(root: HTMLElement, held: Held | null): void {
   if (!held) return;
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.dataset.key === held.key && root.contains(active) && visible(active)) return;
   const find = (key: string | undefined) => (key ? root.querySelector(`[data-key="${CSS.escape(key)}"]`) : null);
-  const beside = held.capsule ? root.querySelectorAll(`.tb-cap[data-name="${CSS.escape(held.capsule)}"] button`) : [];
+  const beside = held.around.flatMap((name) => (name ? [...root.querySelectorAll(`[data-name="${CSS.escape(name)}"] button`)] : []));
   const next = [find(held.key), find(held.menu), ...beside, root.querySelector('[aria-current="step"]'), find("tsumego.analysis"),
     ...root.querySelectorAll(".ts-page button")].find(visible);
   next?.focus({ preventScroll: true });

@@ -616,19 +616,17 @@ impl Workbench {
         let position = record.position(self.cursor);
         let to_play = record.node(self.cursor).to_play;
         let stones = if study.regions.is_empty() {
-            // The shown position as a whole, when a frame fits it (an empty board always does).
+            // The shown position as a whole, when a wall fits it; a board without stones goes on to
+            // 改题 unless it is too small for any wall.
             let probe = FrameOptions {
                 wall_distance: MIN_WALL_DISTANCE,
                 ..frame_options(&self.tsumego_session.as_ref().unwrap().frame)
             };
-            let empty = position.stones.iter().all(Option::is_none);
-            if !empty
-                && matches!(
-                    build_frame(size, &position.stones, to_play == Stone::Black, &probe),
-                    FrameOutcome::AllEdgesTouched { .. }
-                )
-            {
-                return Ok(CommandResult::TsumegoStudyNeedsRegion);
+            match build_frame(size, &position.stones, to_play == Stone::Black, &probe) {
+                FrameOutcome::Built(_) | FrameOutcome::EmptyBoard => {}
+                FrameOutcome::AllEdgesTouched { .. } | FrameOutcome::InvalidWallDistance { .. } => {
+                    return Ok(CommandResult::TsumegoStudyNeedsRegion);
+                }
             }
             position.stones
         } else {

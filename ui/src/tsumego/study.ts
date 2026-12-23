@@ -111,14 +111,17 @@ export function studyPage(): StudyPage {
   const balance = segment("tsumego.balanceKomi", product("tsumegoBalanceKomi"), () => {
     if (!state.view?.tsumego?.study?.balancing) void send({ op: "BalanceKomi" });
   });
-  const cancelBalance = segment("tsumego.cancelBalance", product("tsumegoCancelBalance"), () => {
-    void send({ op: "CancelBalanceKomi" });
-    shell.focus("tsumego.balanceKomi");
-  });
   const resetKomi = segment("tsumego.resetKomi", product("tsumegoResetKomi"), () => {
     if (state.view?.tsumego?.study?.komi_locked) void send({ op: "ResetStudyKomi" });
   });
+  const cancelBalance = capsule("tsumego.cancelCap", "",
+    segment("tsumego.cancelBalance", product("tsumegoCancelBalance"), () => void send({ op: "CancelBalanceKomi" })));
   const word = (key: string) => text("tb-pill", product(key));
+  const balancing = box("ts-group",
+    capsule("tsumego.balanceCap", "",
+      place("", [balance], ["tsumegoBalanceKomi", "tsumegoRebalance", "tsumegoBalancing"].map(word)), resetKomi),
+    place("", [cancelBalance], [capsule("", "", word("tsumegoCancelBalance"))]));
+  balancing.dataset.name = "tsumego.balancing";
   const locked = text("ts-badge");
   locked.dataset.name = "tsumego.studyKomi";
 
@@ -139,11 +142,8 @@ export function studyPage(): StudyPage {
     capsule("tsumego.regions", "", regionTool, undoRegion, clearRegions),
     hint.el,
     capsule("tsumego.depthCap", depthName, depthCaption, ...presets, depthField),
-    box("ts-group",
-      capsule("tsumego.komiCap", "", komiGroup),
-      capsule("tsumego.balanceCap", "",
-        place("", [balance], ["tsumegoBalanceKomi", "tsumegoRebalance", "tsumegoBalancing"].map(word)),
-        place("tb-cut", [cancelBalance, resetKomi], ["tsumegoCancelBalance", "tsumegoResetKomi"].map(word)))),
+    capsule("tsumego.komiCap", "", komiGroup),
+    balancing,
     place("", [locked], [text("ts-badge", product("tsumegoBalancedKomi", String(-MAX_STUDY_KOMI + 0.5), String(-MAX_STUDY_KOMI + 0.5)))]),
     capsule("tsumego.isolateCap", "", isolation))));
 
@@ -169,7 +169,6 @@ export function studyPage(): StudyPage {
       greyed(balance, !!refusal || busy);
       balance.setAttribute("aria-busy", String(busy));
       cancelBalance.hidden = !busy;
-      resetKomi.hidden = busy;
       greyed(resetKomi, !study.komi_locked);
       const badge = studyKomiBadge(study, s.origin_komi);
       setText(locked, badge ? product(badge.key, ...badge.args) : "");

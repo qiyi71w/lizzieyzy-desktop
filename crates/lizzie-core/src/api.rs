@@ -1278,8 +1278,8 @@ pub enum CommandResult {
     /// Choosing a file for 仅导出原题面 SGF appended `.sgf` and that file already exists; ask,
     /// then send `TsumegoCommand::ExportProblemSgfTo` with this path.
     NeedsTsumegoProblemOverwriteConfirmation { path: String },
-    /// 局部研究 → 死活围墙 without a chosen region on a position no frame fits as a whole: a
-    /// local region has to be chosen first.
+    /// 隔离为死活题 without a chosen region on a position no wall fits as a whole: a local region has
+    /// to be chosen first. The study stays as it is.
     TsumegoStudyNeedsRegion,
     /// `TsumegoCommand::SelectTarget` on a stone that cannot join the selection.
     TsumegoTargetRefused { reason: TsumegoTargetRefusal },

@@ -754,7 +754,8 @@ available again.
     (进攻方) with the side **Auto detect** (自动检测) resolved to for the wall in place (for example
     `Auto (Black attacks)`), **Add Ko Threat** (添加劫材), **Wall Distance** (墙面间距) and **Search
     inside frame only**. **Back to moves**
-    (返回手顺) returns to the first page. The bottom row holds **Back to game record** (返回原谱) and
+    (返回手顺) returns to the first page. The bottom row holds **Back to game record** (返回原谱), or
+    **Back to local study** (返回局部研究) while a [local study](#local-study) of this session waits, and
     two menus: **New problem** (换一题) captures the screen, opens or pastes a picture, or goes back to the
     [previous problem](#previous-problem); **Save**
     (保存) has **Keep on main board** (保留到主棋盘), **Save as SGF** (另存为 SGF) and **Export
@@ -942,12 +943,15 @@ available again.
     unchanged.
   - **Isolate as tsumego** (隔离为死活题) takes the stones inside the marked areas out as an
     original problem to play on; without stones it opens **Edit problem**. With no area, a position
-    a frame fits is taken whole, and stones on all four edges say `Mark a local area first, then
-    isolate it as a tsumego.` in the panel. The study waits: while it does, the bottom row has
-    **Back to local study** (返回局部研究) in place of **Back to game record**, also when another
-    problem has taken the isolated one's place. It returns to the study as it was (areas, move
-    depth, locked komi, side to play, trial variations and engine results), and the problem becomes
-    the [previous problem](#previous-problem) unless it never had a stone. Closing the window goes
+    a frame fits is taken whole; one it does not fit (stones on all four edges, or a board too small
+    for a wall) stays in the study, and the panel says `Mark a local area first, then isolate it as a
+    tsumego.` The study waits: while it does, the bottom row has **Back to local study**
+    (返回局部研究) in place of **Back to game record**, also when another problem has taken the
+    isolated one's place. It returns to the study as it was (areas, move depth, locked komi, side to
+    play and trial variations), and the problem becomes the [previous problem](#previous-problem)
+    unless it never had a stone. The study's engine results come back too, unless the rules were
+    changed meanwhile and the record declares none or is analysed with **Use engine's rules**: then
+    they are dropped and the study is analysed again under the rules chosen. Closing the window goes
     straight to the game record; the study then ends.
   - Its window is the tsumego one, named **Local study**, with the study's controls alone; its
     **Save** menu has **Keep on main board** and **Save as SGF**. **Analyze** > **Local study** while

@@ -5,7 +5,7 @@
 import { state } from "../app";
 import type { BoardSize, CandidateView, Point, TsumegoAnalysis } from "../contract/generated";
 import { product } from "../i18n";
-import { type Attention, focusedControl, NO_ATTENTION, restoreFocus } from "./interact";
+import { type Attention, NO_ATTENTION } from "./interact";
 import { analysisReason, type CandidateRow, candidateRows, CONTINUATION, samePoint } from "./model";
 import { box, button, greyed, noteList, type Part, pointNames, send, setText, shell, text } from "./parts";
 
@@ -140,11 +140,7 @@ export function candidateBlock(): Part & { turn: HTMLElement } {
         greyed(r.el, off);
         return r.el;
       });
-      if (list.children.length !== next.length + 1 || next.some((e, i) => list.children[i + 1] !== e)) {
-        const held = focusedControl(list);
-        list.replaceChildren(room, ...next);
-        restoreFocus(el.closest<HTMLElement>(".ts-panel") ?? el, held);
-      }
+      if (list.children.length !== next.length + 1 || next.some((e, i) => list.children[i + 1] !== e)) list.replaceChildren(room, ...next);
       list.hidden = !next.length && !(s.analysis && LISTS[s.analysis]);
       // Held rows may stay with none of them left to play: the reason stands over what is below them.
       const why = shown.some(({ offer }) => offer) ? null : analysisReason(s);

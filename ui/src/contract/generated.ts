@@ -4524,7 +4524,8 @@ has_variations: boolean, origin_komi: number,
  */
 study: TsumegoStudyView | null, 
 /**
- * In 死活围墙: a 局部研究 is kept to come back to (the session left it for 死活围墙).
+ * While a problem is solved: a 局部研究 of this session waits to be returned to, whichever way
+ * it was left for a problem (隔离为死活题, an import or 回到上一题).
  */
 study_kept: boolean, };
 

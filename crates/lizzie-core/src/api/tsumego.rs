@@ -201,10 +201,10 @@ pub enum TsumegoCommand {
     /// 仅导出原题面 SGF to an explicit path (after overwrite confirmation or automation).
     ExportProblemSgfTo { path: String },
     /// 隔离为死活题, in 局部研究: with chosen regions, the stones inside them at the shown position
-    /// become 原题面; without, the shown position does when a frame can be built from it, else
-    /// `TsumegoStudyNeedsRegion`. It is then played on and analysed (with no stones, 改题 opens),
-    /// and the study (regions, depth, komi, side to play, trial tree and its analysis) waits for
-    /// [`Self::EnterLocalStudy`].
+    /// become 原题面; without, the shown position does when a wall fits the whole board (or it has
+    /// no stones and a wall could), else `TsumegoStudyNeedsRegion`. It is then played on and
+    /// analysed (with no stones, 改题 opens), and the study (regions, depth, komi, side to play,
+    /// trial tree and its analysis) waits for [`Self::EnterLocalStudy`].
     IsolateProblem,
     /// 局部研究: adds the rectangle between two corners to the chosen regions (框选 / 追加区域).
     AddStudyRegion { from: Point, to: Point },
@@ -335,7 +335,8 @@ pub struct TsumegoSessionView {
     pub origin_komi: f64,
     /// 局部研究 as it stands (in [`TsumegoMode::LocalStudy`]).
     pub study: Option<TsumegoStudyView>,
-    /// In 死活围墙: a 局部研究 is kept to come back to (the session left it for 死活围墙).
+    /// While a problem is solved: a 局部研究 of this session waits to be returned to, whichever way
+    /// it was left for a problem (隔离为死活题, an import or 回到上一题).
     pub study_kept: bool,
 }
 

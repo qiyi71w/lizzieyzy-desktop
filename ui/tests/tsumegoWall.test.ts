@@ -1,55 +1,11 @@
 // 墙面间距 in the panel's wall section while the core's answer and the next view arrive in either
-// order. The section runs on the few element features it uses; the command channel is the test's.
+// order.
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
 import type { CommandResult, TsumegoFrameSettings } from "../src/contract/generated.ts";
+import { channel, type Element } from "./panelParts.ts";
 
-class Element extends EventTarget {
-  dataset: Record<string, string> = {};
-  attributes = new Map<string, string>();
-  classes = new Set<string>();
-  children: Element[] = [];
-  className = "";
-  value = "";
-  textContent = "";
-  hidden = false;
-  classList = {
-    toggle: (name: string, on: boolean) => void (on ? this.classes.add(name) : this.classes.delete(name)),
-    remove: (name: string) => void this.classes.delete(name),
-    contains: (name: string) => this.classes.has(name),
-  };
-  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
-  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
-  removeAttribute(name: string) { this.attributes.delete(name); }
-  append(...items: Element[]) { this.children.push(...items); }
-  replaceChildren(...items: Element[]) { this.children = items; }
-  find(name: string): Element | undefined {
-    return this.dataset.key === name || this.dataset.name === name ? this : this.children.map((c) => c.find?.(name)).find(Boolean);
-  }
-}
-
-const channel = {
-  state: { view: null as unknown },
-  run: async (_command: { op: { settings: TsumegoFrameSettings } }): Promise<CommandResult | null> => null,
-};
-Object.assign(globalThis, { document: { createElement: () => new Element(), activeElement: null }, channel });
-const STANDINS: [RegExp, string][] = [
-  [/\/app$/, "export const { state } = globalThis.channel; export const run = (c) => globalThis.channel.run(c);"],
-  [/\/icons$/, "export const icon = () => document.createElement('svg');"],
-  [/\/paint$/, "export const coordinateLabels = () => ({});"],
-];
-registerHooks({
-  resolve(specifier, context, next) {
-    const standin = STANDINS.find(([name]) => name.test(specifier));
-    if (standin) return { url: `data:text/javascript,${encodeURIComponent(standin[1])}`, shortCircuit: true };
-    if (specifier.startsWith(".") && !/\.\w+$/.test(specifier)) {
-      return next(specifier.endsWith("i18n") ? `${specifier}/index.ts` : `${specifier}.ts`, context);
-    }
-    return next(specifier, context);
-  },
-});
-// Not a static import: the module resolves only with the hooks above in place.
+// Not a static import: the module resolves only with the hooks of panelParts.ts in place.
 const { wallSection } = await import("../src/tsumego/wall.ts");
 
 const FAILED: CommandResult = { type: "TsumegoNotFramed", reason: { type: "AllEdgesTouched" } };
@@ -61,7 +17,7 @@ function section() {
   const answers: ((result: CommandResult | null) => void)[] = [];
   const sent: TsumegoFrameSettings[] = [];
   channel.run = (command) => {
-    sent.push(command.op.settings);
+    if ("settings" in command.op) sent.push(command.op.settings);
     const { promise, resolve } = Promise.withResolvers<CommandResult | null>();
     answers.push(resolve);
     return promise;

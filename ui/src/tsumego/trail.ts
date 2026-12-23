@@ -4,7 +4,6 @@ import { run } from "../app";
 import type { Stone, TsumegoTrailMove } from "../contract/generated";
 import { product } from "../i18n";
 import { box, button, capsule, change, type Part, pointNames, segment, send, setText, text } from "./parts";
-import { focusedControl, restoreFocus } from "./interact";
 
 const PROBLEM = 0;
 const goTo = (node: number) => void run({ type: "GotoNode", node });
@@ -44,7 +43,6 @@ export function trailBlock(): Part {
       setText(side, product(first === "Black" ? "tsumegoSwitchToWhite" : "tsumegoSwitchToBlack"));
       mark(problemRow, problem, trail.shown === 0);
       const move = ({ point }: TsumegoTrailMove) => (point ? name(point) : product("tsumegoProofPass"));
-      const held = focusedControl(el);
       el.replaceChildren(problemRow, ...trail.steps.map(({ played, others }, i) => {
         const go = button(`tsumego.step.${played.node}`, "ts-goto", () => goTo(played.node));
         go.append(text(`ts-stone ${played.color === "Black" ? "black" : "white"}`, String(i + 1)), text("ts-coord", move(played)));
@@ -61,7 +59,6 @@ export function trailBlock(): Part {
         return row;
       }));
       el.classList.toggle("long", trail.steps.length > 2);
-      restoreFocus(el, held);
     },
   };
 }

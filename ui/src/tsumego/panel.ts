@@ -8,6 +8,7 @@ import { product } from "../i18n";
 import { type PanelContent, panelContent } from "./content";
 import { type FloatingPanel, floatingPanel } from "./floating";
 import { backToRecord } from "./footer";
+import { focusedControl, restoreFocus } from "./interact";
 import { box, setText, shell, text, ui } from "./parts";
 import "./panel.css";
 
@@ -52,11 +53,19 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
   const window = floating = floatingPanel(panel, bar, minimize, close, () => void backToRecord());
   shell.repaint = () => {
     const s = state.view?.tsumego;
-    if (s) content!.show(s);
+    if (s) show(s);
   };
   shell.boardChanged = boardChanged;
   shell.focus = window.focus;
   shell.typing = window.editing;
+}
+
+/** Shows the parts for `s`. A control of the panel over the workbench that goes hands the keyboard
+ *  to one beside it, as tool.ts does in the panel's own window. */
+function show(s: TsumegoSessionView): void {
+  const held = focusedControl(host!);
+  content!.show(s);
+  restoreFocus(host!, held);
 }
 
 /** The title bar, the system and assistive technology name the panel after what it is for. */
@@ -86,7 +95,7 @@ export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
     return;
   }
   entitle(s);
-  content.show(s);
+  show(s);
   if (was === null) floating.open(content.first(s));
   else if (was !== shownState) floating.turn(content.first(s));
   else floating.publish();
@@ -97,7 +106,7 @@ export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
 export function focusTsumegoPanel(): void {
   const s = state.view?.tsumego;
   if (!s || !content) return;
-  content.show(s);
+  show(s);
   floating?.restore(content.first(s));
 }
 

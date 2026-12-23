@@ -5259,6 +5259,32 @@ fn closing_an_isolated_problem_goes_to_the_record_and_the_problem_comes_back_wit
 }
 
 #[test]
+fn without_an_area_only_a_position_a_wall_fits_is_isolated_whole() {
+    for (sgf, fits) in [
+        ("(;GM[1]SZ[3]KM[6.5]AB[bb]PL[W])", false),
+        ("(;GM[1]SZ[2]KM[6.5]AB[aa])", false),
+        ("(;GM[1]SZ[3]KM[6.5])", false),
+        ("(;GM[1]SZ[19]KM[6.5]AB[aj][sj]AW[ja][js])", false),
+        ("(;GM[1]SZ[4]KM[6.5]AB[aa])", true),
+        ("(;GM[1]SZ[19]KM[6.5]AB[cc][dc]AW[cd])", true),
+    ] {
+        let mut h = Harness::new();
+        h.open_sgf(sgf);
+        study_op(&mut h, TsumegoCommand::EnterLocalStudy);
+        let study = study_shown(&mut h);
+        let answer = study_op(&mut h, TsumegoCommand::IsolateProblem);
+        if fits {
+            assert_eq!(answer, CommandResult::Done, "{sgf}");
+            let s = h.wb.view(false).tsumego.unwrap();
+            assert_eq!((s.mode, s.phase, s.study_kept), (TsumegoMode::Frame, TsumegoPhase::Analyzing, true), "{sgf}");
+        } else {
+            assert_eq!(answer, CommandResult::TsumegoStudyNeedsRegion, "{sgf}");
+            assert_eq!(study_shown(&mut h), study, "{sgf}");
+        }
+    }
+}
+
+#[test]
 fn an_empty_area_is_isolated_into_editing_and_only_a_problem_with_stones_is_kept() {
     let (mut h, _, record, _) = marked_study();
     let empty = TsumegoCommand::AddStudyRegion { from: Point { x: 9, y: 9 }, to: Point { x: 11, y: 11 } };
