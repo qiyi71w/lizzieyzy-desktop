@@ -65,6 +65,8 @@ fontdb = "0.23"
 x11rb = "0.13"
 zbus = "5"
 gtk = "0.18"
+# `gdk::Window::move_to_rect`.
+gdk = { version = "0.18", features = ["v3_24"] }
 raw-window-handle = "0.6"
 
 # Web 旁观's LAN address without a default route (`getifaddrs`, see src/web_board.rs); already

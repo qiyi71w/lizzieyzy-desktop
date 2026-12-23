@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type Attention, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
-import { guardPress, type ToolInput, type ToolSnapshot } from "./wire";
+import { guardPress, onPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
 import "../design/stage.css";
 import "../design/icons.css";
@@ -314,8 +314,9 @@ panel.addEventListener("click", (event) => {
   const control = clickAt(event.target);
   if (control) click(control);
 });
-panel.addEventListener("pointerdown", (event) => { dismissMenu(panel, event.target, click); }, true);
-panel.addEventListener("pointerdown", (event) => {
+onPress(panel, (event) => { dismissMenu(panel, event.target, click); });
+// As the main window's bar: the one event of a press that comes whatever the system did with the last.
+panel.addEventListener("mousedown", (event) => {
   if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest(".ts-bar") || event.target.closest("button")) return;
   event.preventDefault();
   if (!snapshot?.disabled) askWindow({ kind: "drag" });

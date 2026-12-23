@@ -740,8 +740,12 @@ available again.
     opens there next time, also after a restart. If no screen shows that place any more, or after
     **Window** > **Reset window positions** (重置界面位置), it opens as the first time. Its height
     follows what it shows, up to the height of the screen; then its content scrolls and the bottom
-    row stays in sight.
-    **Minimize** (最小化) takes it off the screen; Shift+E or the **Tsumego** button brings it back
+    row stays in sight. Known limitation: in a native Wayland session on Linux the compositor decides
+    where windows go. The panel opens where the compositor puts it (GNOME: over the middle of the main
+    window), also when it comes back from **Minimize** (最小化) or after a restart. Where you drag it, it
+    stays while it is on the screen. It cannot move up to make room for its content there: it ends at
+    the screen's end and scrolls earlier, and is higher again once you drag it up.
+    **Minimize** takes it off the screen; Shift+E or the **Tsumego** button brings it back
     with the keyboard. It has no taskbar button of its own. Minimizing the main window hides it
     too, and restoring the main window brings it back unless you had minimized it yourself.
     Closing it is **Back to game record** (返回原谱). Moving, minimizing and restoring it keep the
