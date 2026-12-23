@@ -55,7 +55,10 @@ so returning to the original record restores every node stamp and cached engine 
 loss. Inside the session, the pure problem position is kept separate from tsumego frame parameters.
 A problem is either played on or edited (`TsumegoPhase`). Editing sets the trial aside whole
 (document, cursor, komi, wall, target and both analysis stores) and finishing puts it back unless
-the stones or the side to play changed. The wall is a derived record with its own komi.
+the stones or the side to play changed. The wall is a derived record with its own komi. Both boards
+share one move tree: a wall change replays it from the new board under a fresh document id, and
+moves the board does not allow are set aside inside the record (`Node::aside`), out of reach of
+navigation, analysis and saving, until a board allows them again.
 
 The foreground engine analyses the shown position through the ordinary analysis path. The session
 contributes a search region per position, which the runtime marks as required: an engine instance
