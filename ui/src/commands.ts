@@ -131,7 +131,7 @@ export const COMMANDS: Record<string, CommandEntry> = {
     run: () => run({ type: "SetPonderLimitTips", enabled: !state.view?.settings.engine.analysis.showPonderLimitedTips }),
     checked: () => state.view?.settings.engine.analysis.showPonderLimitedTips ?? true,
   },
-  "menu.pasteSgf": { run: pasteRecord },
+  "menu.pasteSgf": { run: () => void pasteRecord() },
   "menu.loadKomi": {
     run: () => run({ type: "SetReadKomi", enabled: !state.view?.settings.read_komi }),
     checked: () => state.view?.settings.read_komi ?? true,

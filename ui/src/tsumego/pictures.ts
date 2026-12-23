@@ -103,9 +103,9 @@ export function openProblemPicture(): Promise<void> {
 /** What the clipboard gave: src-tauri tsumego_image.rs `Pasted`. */
 type Pasted = { type: "Picture"; load: PictureLoad } | { type: "Text" | "Empty" | "Unreadable" };
 
-/** The clipboard's picture is calibrated; `text` takes over when it holds text. Without either a note
- *  says so without a dialog, and nothing else is done. */
-async function paste(record: number | null, current: (() => boolean) | undefined, text?: () => void): Promise<void> {
+/** The clipboard's picture is calibrated; `text` takes over, for the same `record`, when it holds
+ *  text. Without either a note says so without a dialog, and nothing else is done. */
+async function paste(record: number | null, current: (() => boolean) | undefined, text?: (record: number | null) => void): Promise<void> {
   let pasted: Pasted;
   try {
     pasted = await invoke<Pasted>("tsumego_image_paste");
@@ -115,7 +115,7 @@ async function paste(record: number | null, current: (() => boolean) | undefined
   }
   if (pasted.type === "Picture") await calibrateLoaded(pasted.load, record, current);
   else if (current?.() === false) return;
-  else if (pasted.type === "Text" && text) text();
+  else if (pasted.type === "Text" && text) text(record);
   else messageNoModal(product(pasted.type === "Unreadable" ? "tsumegoClipboardUnreadable" : "tsumegoPictureNoClipboard"));
 }
 

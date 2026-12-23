@@ -293,12 +293,11 @@ export function navigate(nav: Navigation): void {
   run({ type: "Navigate", nav });
 }
 
-/** "从剪贴板粘贴棋谱": confirm before replacing a record that has content (LizzieFrame.pasteSgf).
- *  The answer goes to the record shown when it was asked (during 死活分析 the question is about the
- *  record set aside, and the session goes on until it is answered). A record opened meanwhile is
- *  left alone. */
-export async function pasteRecord(): Promise<void> {
-  const record = shownRecord();
+/** "从剪贴板粘贴棋谱" into `record`, the one shown when the user asked for it: confirm before
+ *  replacing a record that has content (LizzieFrame.pasteSgf). The answer goes to it too (during
+ *  死活分析 the question is about the record set aside, and the session goes on until it is
+ *  answered). A record or problem opened meanwhile is left alone. */
+export async function pasteRecord(record: number | null = shownRecord()): Promise<void> {
   const r = await run({ type: "PasteRecord", confirmed: false }, record);
   if (r?.type !== "NeedsConfirmation") return;
   if (await confirm(t("LizzieFrame.pasteSgfReplaceTitle"), t("LizzieFrame.pasteSgfReplaceMessage"))) {
