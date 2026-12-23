@@ -8,7 +8,7 @@ use std::io::Cursor;
 use image::{ImageEncoder, RgbaImage};
 use lizzie_core::settings::CaptureSettings;
 use lizzie_core::tsumego::capture::Picture;
-use lizzie_core::tsumego::image::{check_size, decode_image, ImageRejection, MAX_IMAGE_BYTES};
+use lizzie_core::tsumego::image::{check_size, decode_image, DecodedImage, ImageRejection, MAX_IMAGE_BYTES};
 use lizzie_core::tsumego::recognize::{detect_grid, recognize, CalibrationGrid};
 
 const B: u8 = 1;
@@ -636,6 +636,15 @@ fn png_jpeg_webp_and_bmp_pictures_decode_to_opaque_rgba() {
     let mut bytes = Vec::new();
     clear.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
     assert_eq!(decode_image(&bytes).unwrap().rgba, vec![255, 255, 255, 255, 127, 127, 127, 255]);
+}
+
+#[test]
+fn pixels_from_the_clipboard_meet_the_limits_of_a_file_and_become_opaque() {
+    let clear = vec![0, 0, 0, 0, 0, 0, 0, 128];
+    assert_eq!(DecodedImage::from_rgba(2, 1, clear).unwrap().rgba, vec![255, 255, 255, 255, 127, 127, 127, 255]);
+    assert!(matches!(DecodedImage::from_rgba(12_001, 1, vec![0; 12_001 * 4]), Err(ImageRejection::TooManyPixels { width: 12_001, .. })));
+    assert!(matches!(DecodedImage::from_rgba(6_000, 5_000, Vec::new()), Err(ImageRejection::TooManyPixels { .. })), "30 megapixels");
+    assert_eq!(DecodedImage::from_rgba(2, 2, vec![0; 12]), Err(ImageRejection::Corrupt), "fewer pixels than it says");
 }
 
 /// `png` with the size in its header changed to `w` x `h` (and the header's checksum fixed): a

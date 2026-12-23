@@ -761,7 +761,7 @@ available again.
     original problem** (仅导出原题面). Every control is reached with Tab; Space or Enter presses it,
     and Space elsewhere starts and stops the analysis. A **Wall Distance** still being typed
     counts when **Add wall** or another option is pressed; out of range, it is marked and nothing
-    changes.
+    changes. Minimizing or closing the panel drops a number that was not entered.
   - The problem's row switches its first player, the only one there is: the wall, the verification,
     the engine and the exported or kept problem all take it. Changing it starts the trial again.
   - **Edit problem**, on the problem's row and on the second page, shows only the editing tools:
@@ -990,12 +990,11 @@ available again.
   the system's file dialog; **Paste tsumego picture** (粘贴图片识图; the same places) reads the
   picture on the clipboard, and with none there a note says to copy one first and nothing else
   happens. In **Edit problem**, Ctrl+V (Cmd+V on macOS) does the same when the clipboard holds a picture,
-  pastes a game record as everywhere else when it holds text (or when the window may not read
-  the clipboard itself), and with neither shows the same note and stays in the session. A picture
-  on the clipboard that does not arrive, or for **Paste tsumego picture** a clipboard the window
-  may not read, shows `Couldn't read the clipboard. Copy the picture again, then paste.`
-  instead. A file or clipboard picture larger than 32 MB, more than 12000 pixels a side or 25
-  megapixels in all, cut short or damaged, or in another format is refused with the reason and
+  pastes a game record as everywhere else when it holds text, and with neither shows the same note
+  and stays in the session. A clipboard that cannot be read, or whose picture does not arrive, shows
+  `Couldn't read the clipboard. Copy the picture again, then paste.` instead. A file larger than
+  32 MB, a file or clipboard picture of more than 12000 pixels a side or 25 megapixels in all, and
+  a file cut short or damaged or in another format are refused with the reason and
   the limits, before the alignment opens. One picture is read at a time: a second open or paste
   while one is loading or being aligned is ignored.
   - The picture opens in **Align board grid** (标定棋盘), over the whole window. When the picture

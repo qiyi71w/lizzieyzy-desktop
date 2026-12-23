@@ -1,9 +1,8 @@
 // A problem picture's way in (ui/src/tsumego/calibration): the calibration of its grid (the grid
 // found in it, the three points, right click back a step, the corners dragged), where a screen
-// capture's picture and the floating bar lie on its overlay, what Ctrl+V / Cmd+V and 粘贴图片识图
-// read from the clipboard (fixtures here, not the system clipboard), the words for a refused
-// picture, 抓取死活题 参数设置's ranges and defaults, and the words in every language (抓取前隐藏主窗口
-// among them). Run with `npm test`.
+// capture's picture and the floating bar lie on its overlay, when Ctrl+V / Cmd+V reads a picture,
+// the words for a refused picture, 抓取死活题 参数设置's ranges and defaults, and the words in every
+// language (抓取前隐藏主窗口 among them). Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CalibrationGrid, TsumegoSessionView } from "../src/contract/generated.ts";
@@ -27,12 +26,8 @@ import {
   CAPTURE_DEFAULTS,
   CAPTURE_FIELDS,
   checkCaptureSettings,
-  MAX_PICTURE_BYTES,
-  editingPaste,
   pastesPictures,
-  readClipboard,
   rejectionMessage,
-  tooLarge,
   type CaptureField,
 } from "../src/tsumego/calibration/source.ts";
 import "../src/tsumego/calibration/text.ts";
@@ -117,42 +112,6 @@ test("dragging a corner keeps the opposite one: a square's drag adds a line, a s
   assert.equal(dragCorner(grid, 3, [100 + 20 * 80, 180]).columns, 52);
 });
 
-/** A clipboard holding items of these types; `broken` types cannot be delivered. */
-function clipboard(items: string[][], broken: string[] = []): () => Promise<ClipboardItems> {
-  return async () =>
-    items.map((types) => ({
-      types,
-      getType: async (type: string) => {
-        if (broken.includes(type)) throw new Error("not delivered");
-        return new Blob(["x"], { type });
-      },
-    })) as unknown as ClipboardItems;
-}
-
-test("Ctrl+V / Cmd+V and 粘贴图片识图 read a picture first, else text, from the clipboard (fixture, not the system clipboard)", async () => {
-  const picture = await readClipboard(clipboard([["text/plain"], ["text/html", "image/png"]]));
-  assert.equal(picture.kind, "image");
-  assert.equal(picture.kind === "image" && picture.picture.type, "image/png");
-  assert.deepEqual(await readClipboard(clipboard([["text/plain"]])), { kind: "text" });
-  assert.deepEqual(await readClipboard(clipboard([])), { kind: "empty" });
-  assert.deepEqual(await readClipboard(clipboard([["image/png", "text/plain"]], ["image/png"])), { kind: "text" });
-  // A picture offered in a form that cannot be delivered is taken in another it offers.
-  const second = await readClipboard(clipboard([["image/bmp", "image/png"]], ["image/bmp"]));
-  assert.equal(second.kind === "image" && second.picture.type, "image/png");
-  // A picture none of whose forms arrive is unreadable; a clipboard the window may not read at all
-  // is denied (its text may still be there for the record paste, which reads the clipboard itself).
-  assert.deepEqual(await readClipboard(clipboard([["image/png"]], ["image/png"])), { kind: "unreadable" });
-  assert.deepEqual(await readClipboard(() => Promise.reject(new Error("denied"))), { kind: "denied" });
-});
-
-test("Ctrl+V / Cmd+V in 编题态: a picture is calibrated; text, or a clipboard the window may not read, goes to the record paste; nothing there or an undelivered picture leaves a note", () => {
-  assert.equal(editingPaste({ kind: "image", picture: new Blob() }), "picture");
-  assert.equal(editingPaste({ kind: "text" }), "record");
-  assert.equal(editingPaste({ kind: "denied" }), "record");
-  assert.equal(editingPaste({ kind: "empty" }), "note");
-  assert.equal(editingPaste({ kind: "unreadable" }), "note");
-});
-
 test("Ctrl+V / Cmd+V reads pictures only in 死活围墙's 编题态", () => {
   const view = (mode: TsumegoSessionView["mode"], phase: TsumegoSessionView["phase"]) => ({ mode, phase }) as TsumegoSessionView;
   assert.equal(pastesPictures(view("Frame", "Editing")), true);
@@ -161,15 +120,12 @@ test("Ctrl+V / Cmd+V reads pictures only in 死活围墙's 编题态", () => {
   assert.equal(pastesPictures(null), false);
 });
 
-test("a refused picture says why with the limits, and a clipboard picture over the limit is refused before it is sent", () => {
+test("a refused picture says why with the limits", () => {
   assert.deepEqual(rejectionMessage({ kind: "TooLarge", max_mib: 32 }), { key: "tsumegoPictureTooLarge", args: [32] });
   assert.deepEqual(rejectionMessage({ kind: "TooManyPixels", width: 20000, height: 900, max_side: 12000, max_megapixels: 25 }), {
     key: "tsumegoPictureTooManyPixels",
     args: [20000, 900, 12000, 25],
   });
-  const big = { size: MAX_PICTURE_BYTES + 1 } as Blob;
-  assert.deepEqual(tooLarge(big), { kind: "TooLarge", max_mib: 32 });
-  assert.equal(tooLarge({ size: MAX_PICTURE_BYTES } as Blob), null);
   assert.equal(productIn("EnUs", "tsumegoPictureTooLarge", 32), "The picture is larger than 32 MB and can't be opened. Shrink or crop it first.");
 });
 

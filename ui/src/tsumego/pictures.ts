@@ -12,7 +12,7 @@ import { errorText } from "../errorText";
 import { product, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
 import { calibrate, rgbaPicture, type PictureSource } from "./calibration/view";
-import { editingPaste, readClipboard, rejectionMessage, tooLarge, type ClipboardContent } from "./calibration/source";
+import { rejectionMessage } from "./calibration/source";
 import { currentToolConfirmation } from "./floating";
 import "./calibration/text";
 
@@ -100,55 +100,36 @@ export function openProblemPicture(): Promise<void> {
   });
 }
 
-/** A clipboard picture into the core: refused at once when it is larger than the core takes. */
-async function pastePicture(picture: Blob, record: number | null, current?: () => boolean): Promise<void> {
-  const refused = tooLarge(picture);
-  let loaded: PictureLoad;
+/** What the clipboard gave: src-tauri tsumego_image.rs `Pasted`. */
+type Pasted = { type: "Picture"; load: PictureLoad } | { type: "Text" | "Empty" | "Unreadable" };
+
+/** The clipboard's picture is calibrated; `text` takes over when it holds text. Without either a note
+ *  says so without a dialog, and nothing else is done. */
+async function paste(record: number | null, current: (() => boolean) | undefined, text?: () => void): Promise<void> {
+  let pasted: Pasted;
   try {
-    loaded = refused
-      ? { type: "Rejected", reason: refused }
-      : await invoke<PictureLoad>("tsumego_image_paste", new Uint8Array(await picture.arrayBuffer()));
+    pasted = await invoke<Pasted>("tsumego_image_paste");
   } catch (e) {
     await failed(e);
     return;
   }
-  await calibrateLoaded(loaded, record, current);
+  if (pasted.type === "Picture") await calibrateLoaded(pasted.load, record, current);
+  else if (current?.() === false) return;
+  else if (pasted.type === "Text" && text) text();
+  else messageNoModal(product(pasted.type === "Unreadable" ? "tsumegoClipboardUnreadable" : "tsumegoPictureNoClipboard"));
 }
 
-const readSystemClipboard = () => readClipboard(() => navigator.clipboard.read());
-
-/** What the clipboard offered instead of a picture, told without a dialog. */
-function noPicture(kind: ClipboardContent["kind"]): void {
-  const unread = kind === "unreadable" || kind === "denied";
-  messageNoModal(product(unread ? "tsumegoClipboardUnreadable" : "tsumegoPictureNoClipboard"));
-}
-
-/** 粘贴图片识图: the clipboard's picture, calibrated; without one a note says what to copy, and
- *  nothing else is done. */
+/** 粘贴图片识图: the clipboard's picture, calibrated. */
 export function pasteProblemPicture(): Promise<void> {
   const current = currentToolConfirmation();
   return oneAtATime(async () => {
     const record = shownRecord();
-    // The window may read the clipboard only shortly after the press, which waiting for the core can
-    // outlast. The read never throws; a refused import drops what it gave.
-    const reading = readSystemClipboard();
-    if (!(await importAllowed(record))) return;
-    const content = await reading;
-    if (content.kind === "image") await pastePicture(content.picture, record, current);
-    else noPicture(content.kind);
+    if (await importAllowed(record)) await paste(record, current);
   });
 }
 
-/** Ctrl+V / Cmd+V in 改题 (`editingPaste`): a picture is calibrated, a game record is
- *  pasted as everywhere else, or a note says there is no picture and the session stays. */
+/** Ctrl+V / Cmd+V in 改题: a picture is calibrated, a game record pasted as everywhere else. */
 export function pasteInEditing(): Promise<void> {
   const current = currentToolConfirmation();
-  return oneAtATime(async () => {
-    const record = shownRecord();
-    const content = await readSystemClipboard();
-    const action = editingPaste(content);
-    if (content.kind === "image") await pastePicture(content.picture, record, current);
-    else if (action === "record") pasteRecord();
-    else noPicture(content.kind);
-  });
+  return oneAtATime(() => paste(shownRecord(), current, pasteRecord));
 }

@@ -91,6 +91,17 @@ export function restoreFocus(root: HTMLElement, held: { key: string; menu?: stri
   next?.focus({ preventScroll: true });
 }
 
+/** Lets go of a number typed and not entered, before the panel goes away: a field that is hidden,
+ *  or loses the keyboard to a question, enters it. */
+export function dropTyped(root: HTMLElement): void {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement) || !root.contains(field)) return;
+  const drop = (e: Event) => e.stopPropagation();
+  root.addEventListener("change", drop, true);
+  field.blur();
+  root.removeEventListener("change", drop, true);
+}
+
 const openMenu = (root: HTMLElement) => root.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]');
 
 /** Closes the open menu with its own button, unless `target` is in it. */

@@ -288,6 +288,8 @@ fn create(app: &AppHandle, main: &WebviewWindow, title: String) -> tauri::Result
         .minimizable(false)
         .maximizable(false)
         .skip_taskbar(true)
+        // macOS: as the main window's.
+        .accept_first_mouse(true)
         .disable_drag_drop_handler()
         .devtools(false)
         .on_navigation(move |url| local_page(url, dev.as_ref()))
@@ -331,6 +333,23 @@ fn seen(window: &WebviewWindow) -> tauri::Result<Rect> {
     } else {
         Rect::new(window.outer_position()?, window.outer_size()?)
     })
+}
+
+/// Whether this program is in front, or none is. Elsewhere than on Windows it is not asked.
+fn in_front() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::{System::Threading::GetCurrentProcessId, UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId}};
+        let mut process = 0;
+        // SAFETY: the calls only read, and `process` outlives them.
+        unsafe {
+            let front = GetForegroundWindow();
+            GetWindowThreadProcessId(front, Some(&mut process));
+            front.is_invalid() || process == GetCurrentProcessId()
+        }
+    }
+    #[cfg(not(windows))]
+    true
 }
 
 /// Reconcile the window with the user's intent, its owner's visibility, capture and its content's
@@ -391,7 +410,13 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
     if !visible { show(&main, &window)?; }
     // GTK shows it later, and only then can it take the keyboard: `on_mapped` comes back here.
     if focus && window.is_visible()? {
-        window.set_focus()?;
+        // A program the user went to meanwhile keeps the keyboard.
+        if in_front() {
+            window.set_focus()?;
+            // WebView2 does not take the keyboard with its window the first time.
+            let page: &tauri::Webview = window.as_ref();
+            page.set_focus()?;
+        }
         if let Some(tool) = app.state::<Host>().state.lock().unwrap().tool.as_mut() { tool.focus = false; }
     }
     Ok(())

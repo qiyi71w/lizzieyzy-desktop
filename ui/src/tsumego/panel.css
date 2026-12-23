@@ -20,9 +20,10 @@
   min-width: 0;
 }
 /* The product's window bar (chrome/windowBar.css) around the panel's name: the whole bar moves the
-   panel. No system draws buttons over it. */
+   panel. No system draws buttons over it; named with both classes to win over the room the bar
+   leaves for them, whichever stylesheet comes last. */
 .ts-panel > .ts-bar { touch-action: none; }
-:root[data-os="mac"] .ts-panel > .ts-bar { padding-left: 6px; }
+:root[data-os="mac"] .ts-panel > .window-bar.ts-bar { padding-left: 6px; }
 .ts-mark {
   flex: none;
   width: 28px;

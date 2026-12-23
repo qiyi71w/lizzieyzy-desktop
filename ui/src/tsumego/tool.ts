@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { type Attention, dismissMenu, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
+import { type Attention, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
 import { guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
 import "../design/stage.css";
@@ -274,7 +274,9 @@ function fit(): void {
 function click(control: HTMLElement): void {
   const request = windowRequests[control.dataset.key!];
   if (request) {
-    if (!snapshot?.disabled) askWindow({ kind: request });
+    if (snapshot?.disabled) return;
+    dropTyped(panel);
+    askWindow({ kind: request });
     return;
   }
   const active = fieldAt(document.activeElement) ?? fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null);
