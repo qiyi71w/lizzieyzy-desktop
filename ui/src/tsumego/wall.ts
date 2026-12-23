@@ -37,6 +37,8 @@ export function wallSection(): WallSection {
   let refused: { text: string; note: ProductMessage } | null = null;
   /** The options sent last, until the view shows them: changes in a row add up. */
   let sent: TsumegoFrameSettings | null = null;
+  /** The distance sent last and not yet answered: the field keeps it, whatever views come first. */
+  let asked: { text: string } | null = null;
 
   /** 墙面间距 as typed: a distance the wall can have, else marked with the reason and kept as typed
    *  until changed (the wall and its saved distance stay). */
@@ -60,14 +62,17 @@ export function wallSection(): WallSection {
       shell.repaint();
       return false;
     }
-    const entered = field.value;
+    const entry = asked = { text: field.value };
     const settings = sent = { ...(sent ?? s.frame), ...(typed.value === null ? {} : { wallDistance: typed.value }), ...patch };
     ui.note = failed = null;
     const r = await send({ op: "SetFrameSettings", settings });
     const taken = r !== null && r.type !== "Refused" && r.type !== "TsumegoNotFramed";
-    if (!taken || state.view?.tsumego?.phase !== "Analyzing") sent = null;
-    if (r?.type === "TsumegoNotFramed") {
-      refused = { text: entered, note: frameFailureMessage(r.reason) };
+    if (sent === settings && (!taken || state.view?.tsumego?.phase !== "Analyzing")) sent = null;
+    // A later entry, or another session, has nothing to do with this answer.
+    if (asked !== entry) return taken;
+    asked = null;
+    if (r?.type === "TsumegoNotFramed" && field.value === entry.text) {
+      refused = { text: entry.text, note: frameFailureMessage(r.reason) };
       read(s);
     }
     shell.repaint();
@@ -141,7 +146,7 @@ export function wallSection(): WallSection {
     capsule("tsumego.toggles", "", boxOnly));
 
   function clear(): void {
-    failed = refused = sent = null;
+    failed = refused = sent = asked = null;
     field.classList.remove("invalid");
     field.removeAttribute("aria-invalid");
     distanceNotes.show([]);
@@ -153,9 +158,9 @@ export function wallSection(): WallSection {
       if (sent && SETTINGS.every((k) => sent![k] === s.frame[k])) sent = null;
       const shown = state.view?.document.id ?? 0;
       if (board !== shown) {
-        const waiting = sent;
+        const waiting = { sent, asked };
         clear();
-        sent = waiting;
+        ({ sent, asked } = waiting);
         board = shown;
       }
       setText(onOff, product(s.applied ? "tsumegoWallRemove" : "tsumegoWallAdd"));
@@ -170,7 +175,7 @@ export function wallSection(): WallSection {
       koNotes.show(noRoom(s));
       field.min = String(s.wall_distance_min);
       field.max = String(s.wall_distance_max);
-      if (document.activeElement !== field && !shell.typing(field) && !field.classList.contains("invalid")) field.value = String(s.frame.wallDistance);
+      if (!asked && document.activeElement !== field && !shell.typing(field) && !field.classList.contains("invalid")) field.value = String(s.frame.wallDistance);
       setOn(boxOnly, s.frame.allowBoxOnly);
     },
     clear,

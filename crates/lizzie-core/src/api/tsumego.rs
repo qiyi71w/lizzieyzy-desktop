@@ -64,6 +64,8 @@ pub enum TsumegoTargetStatus {
 pub enum TsumegoTargetRefusal {
     /// The selected chains have the other colour.
     OtherColor,
+    /// They do, and the moves that placed them are not shown on this board.
+    OtherColorHidden,
     /// It belongs to the wall, not to 原题面.
     Wall,
 }

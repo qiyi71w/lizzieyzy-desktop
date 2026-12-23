@@ -4469,7 +4469,7 @@ export type TsumegoCommand = { "op": "SetProofThreats", version: string, black: 
 
 export type TsumegoEnterOutcome = { "kind": "EditingEmpty" } | { "kind": "Trial" } | { "kind": "LocalStudy" } | { "kind": "BoardTooSmall", min: number, max: number, };
 
-export type TsumegoTargetRefusal = "OtherColor" | "Wall";
+export type TsumegoTargetRefusal = "OtherColor" | "OtherColorHidden" | "Wall";
 
 export type TsumegoTargetStatus = "Ready" | "Changed" | "Unplayed" | "Outside" | "Captured";
 

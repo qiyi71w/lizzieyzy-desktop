@@ -792,7 +792,8 @@ available again.
     loses its mark and has it again when you step back; an immediate snapback that takes the
     capturing stone also restores it. Where a selected stone is not played yet, the others keep
     their marks and the panel asks you to go to a move that has it. The other color can be
-    selected only after every selected group is dropped, each where it is on the board.
+    selected only after every selected group is dropped, each where it is on the board. A group
+    whose move the wall hides stays selected and counts again once the move is shown.
     After a move outside the problem, step back to verify. After editing the problem, choose again.
   - While the engine cannot analyse the shown board (none runs, it failed to start, its rules are
     not confirmed, or it cannot keep to the points the search needs), the verification stands on

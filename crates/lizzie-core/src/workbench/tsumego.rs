@@ -941,9 +941,8 @@ impl Workbench {
         let (record, cursor, line) = if keep_moves {
             let mut record = GameRecord::clone(&self.doc.record);
             record.info.komi = komi;
-            // A wall's board starts as a setup of its own; without one the record's last ko holds.
-            let retakes = frame.is_none().then(|| session.target.root_ko(rules)).flatten();
-            record.play_from(stones, to_play, rules, |color, point| retakes.as_ref().is_some_and(|no| no(color, point)));
+            let retakes = session.target.root_ko(frame.is_some(), rules);
+            record.play_from(stones, to_play, rules, |color, point| retakes.as_ref().is_some_and(|ko| ko.bars(color, point)));
             let cursor = record.nearest(self.cursor).unwrap_or(ROOT);
             (record, cursor, session.line)
         } else {

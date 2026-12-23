@@ -22,9 +22,24 @@ pub(super) struct Selection {
 /// One selected chain, known by one of its stones.
 struct Anchor {
     point: Point,
-    // The stamp of the trial move which put it there: a trial stone belongs only to that move's
-    // continuations.
-    birth: Option<u64>,
+    // The trial move which put it there: a trial stone belongs only to that move's continuations.
+    birth: Option<NodeId>,
+}
+
+/// The ko the record's last move may have taken. The trial's root is a setup node, so its own
+/// record cannot refuse taking it back.
+pub(super) struct RootKo {
+    prior: Position,
+    position: Position,
+    rules: PlayRules,
+}
+
+impl RootKo {
+    /// Whether `color` may not begin at `point`.
+    pub(super) fn bars(&self, color: Stone, point: Point) -> bool {
+        !self.position.size.contains(point)
+            || GameRules::Go.try_play(&self.position, Some(&self.prior.stones), color, point, self.rules).is_none()
+    }
 }
 
 /// The selection followed from 原题面 to the shown position.
@@ -60,19 +75,11 @@ impl Selection {
         record.parent(*node).map(|parent| record.position(parent))
     }
 
-    pub(super) fn root_history(&self) -> Option<(Position, Position)> {
-        let (record, node) = self.source.as_ref()?;
-        Some((self.before_root_move()?, record.position(*node)))
-    }
-
-    /// Whether a first move on the problem is none, on account of the record's last move: the root
-    /// is a setup node, so the trial's own record cannot refuse taking back the ko that move took.
-    pub(super) fn root_ko(&self, rules: PlayRules) -> Option<impl Fn(Stone, Point) -> bool> {
-        let (prior, position) = self.root_history()?;
-        Some(move |color, point| {
-            !position.size.contains(point)
-                || GameRules::Go.try_play(&position, Some(&prior.stones), color, point, rules).is_none()
-        })
+    /// What bars a first move of the trial on account of the record's last one: nothing inside a
+    /// wall, whose board starts as a setup of its own.
+    pub(super) fn root_ko(&self, walled: bool, rules: PlayRules) -> Option<RootKo> {
+        let (record, node) = self.source.as_ref().filter(|_| !walled)?;
+        Some(RootKo { prior: self.before_root_move()?, position: record.position(*node), rules })
     }
 
     pub(super) fn reset(&mut self) {
@@ -179,7 +186,7 @@ impl Workbench {
             picking: target.picking,
             status: if target.changed { Status::Changed } else { Status::Ready },
             color: None,
-            anchors: target.anchors.iter().filter(|a| self.reachable(a)).map(|a| a.point).collect(),
+            anchors: target.anchors.iter().filter(|a| self.shown(a)).map(|a| a.point).collect(),
             stones: Vec::new(),
             liberties: Vec::new(),
             to_play: self.doc.record.node(self.cursor).to_play,
@@ -203,10 +210,15 @@ impl Workbench {
         Some(view)
     }
 
-    /// Whether the chain can stand on some line of the trial: the trial stone it is known by may
-    /// have gone with its moves, or wait with them for another board.
-    fn reachable(&self, anchor: &Anchor) -> bool {
-        anchor.birth.is_none_or(|stamp| self.doc.record.nodes().any(|(_, n)| n.stamp == stamp))
+    /// Whether the chain can stand on some line of the board shown. One whose move is set aside
+    /// waits with it.
+    fn shown(&self, anchor: &Anchor) -> bool {
+        anchor.birth.is_none_or(|id| self.doc.record.contains(id))
+    }
+
+    /// Whether the chain is still selected: the trial move that placed it has not been removed.
+    fn held(&self, anchor: &Anchor) -> bool {
+        anchor.birth.is_none_or(|id| self.doc.record.holds(id))
     }
 
     pub(super) fn replay_target(
@@ -310,7 +322,7 @@ impl Workbench {
                     before = Some(pos);
                     last_capture = Some(point);
                     pos = next;
-                    let selected_here = s.target.anchors.iter().position(|a| a.birth == Some(node.stamp));
+                    let selected_here = s.target.anchors.iter().position(|a| a.birth == Some(id));
                     back.extend(selected_here);
                     live.extend(back.into_iter().map(|i| (i, point)));
                     born += usize::from(selected_here.is_some());
@@ -430,7 +442,7 @@ impl Workbench {
     }
 
     /// Selects the chain at `point`, or drops it when it is selected. Chains which this position
-    /// does not show stay selected, and with them the colour.
+    /// does not show stay selected, and with them the colour, also while their move is set aside.
     pub(super) fn select_target(&mut self, version: &str, point: Point) -> Result<CommandResult, ApiError> {
         let Some(view) = self.current_target(version).filter(|v| v.picking) else {
             return Ok(CommandResult::Unchanged);
@@ -447,15 +459,17 @@ impl Workbench {
                 None => CommandResult::Unchanged,
             });
         };
-        if view.color.is_some_and(|c| c != color) {
-            return Ok(CommandResult::TsumegoTargetRefused { reason: Refusal::OtherColor });
+        let target = &self.tsumego_session.as_ref().unwrap().target;
+        if target.color.is_some_and(|c| c != color) && target.anchors.iter().any(|a| self.held(a)) {
+            let reason = if view.color.is_some() { Refusal::OtherColor } else { Refusal::OtherColorHidden };
+            return Ok(CommandResult::TsumegoTargetRefused { reason });
         }
         let stones = chain(&position, point);
         let dropped: Vec<usize> = live.into_iter().filter(|(_, p)| stones.contains(p)).map(|(i, _)| i).collect();
         let added = dropped.is_empty().then(|| self.anchor(&stones));
         let mut target = std::mem::take(&mut self.tsumego_session.as_mut().unwrap().target);
         let mut at = 0..;
-        target.anchors.retain(|a| !at.next().is_some_and(|i| dropped.contains(&i)) && self.reachable(a));
+        target.anchors.retain(|a| !at.next().is_some_and(|i| dropped.contains(&i)) && self.held(a));
         target.anchors.extend(added);
         target.color = (!target.anchors.is_empty()).then_some(color);
         target.changed = false;
@@ -474,7 +488,7 @@ impl Workbench {
             path.iter().rposition(|&id| matches!(record.node(id).kind, NodeKind::Move { point, .. } if point == p))
         };
         let (at, point) = stones.iter().map(|&p| (birth(p), p)).min_by_key(|&(at, _)| at).expect("a chain has stones");
-        Anchor { point, birth: at.map(|i| record.node(path[i]).stamp) }
+        Anchor { point, birth: at.map(|i| path[i]) }
     }
 }
 

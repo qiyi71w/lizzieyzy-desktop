@@ -358,7 +358,7 @@ const PRODUCT_KEYS = [
   "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip",
   "tsumegoTargetNone", "tsumegoTargetSummary", "tsumegoTargetBlack", "tsumegoTargetWhite",
   "tsumegoTargetBlackTurn", "tsumegoTargetWhiteTurn", "tsumegoTargetMultiple", "tsumegoTargetSelect", "tsumegoTargetChange",
-  "tsumegoTargetDone", "tsumegoTargetPick", "tsumegoTargetOtherColor", "tsumegoTargetOtherColorAway", "tsumegoTargetWall",
+  "tsumegoTargetDone", "tsumegoTargetPick", "tsumegoTargetOtherColor", "tsumegoTargetOtherColorAway", "tsumegoTargetOtherColorHidden", "tsumegoTargetWall",
   "tsumegoTargetChanged", "tsumegoTargetUnplayed", "tsumegoTargetOutside", "tsumegoTargetCaptured",
   "tsumegoProofStart", "tsumegoProofStop", "tsumegoProofTry", "tsumegoProofRestart",
   "tsumegoProofDeepen", "tsumegoProofContinue", "tsumegoProofNextLimit",

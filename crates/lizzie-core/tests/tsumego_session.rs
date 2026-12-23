@@ -19,7 +19,7 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::{self, sgf};
 use lizzie_core::layout::{Format, LayoutId};
-use lizzie_core::record::{BoardSize, GameRecord, GameType, MarkKind, NodeId, Point, RecordFormat, Stone, StoneChange, ROOT};
+use lizzie_core::record::{BoardSize, GameRecord, GameType, MarkKind, NodeId, NodeKind, Point, RecordFormat, Stone, StoneChange, ROOT};
 use lizzie_core::settings::{
     self, Config, GameSettings, HumanSlTrainingSettings, MatchSettings, Storage, TsumegoFrameSettings,
 };
@@ -4813,6 +4813,29 @@ fn a_trial_keeps_the_ko_the_records_last_move_took() {
     assert_eq!(h.dispatch(recapture), CommandResult::Unchanged);
 }
 
+#[test]
+fn a_wall_offers_the_retake_its_board_allows() {
+    for box_only in [false, true] {
+        let mut h = Harness::new();
+        let fg = h.start_primary();
+        h.open_sgf("(;SZ[19]RU[japanese]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])");
+        assert!(h.wb.navigate(Navigation::Last));
+        study_op(&mut h, TsumegoCommand::Enter);
+        set_wall(&mut h, 1, box_only);
+        wall_up(&mut h);
+        h.serve_gtp(fg);
+        h.feed(fg, &info_line("B18", 60, 0.5, 0.0));
+        let point = Point { x: 1, y: 1 };
+        let offered: Vec<_> = h.wb.view(false).analysis.unwrap().candidates.iter().map(|c| c.point).collect();
+        assert_eq!(offered, [Some(point)], "in-frame search only: {box_only}");
+        let play = TsumegoCommand::PlayCandidate { version: target(&mut h).version, point };
+        assert_eq!(h.wb.tsumego(play).unwrap(), CommandResult::Done);
+        assert_eq!(trail(&mut h), "B18*");
+        // The verification goes by the record, where the ko bars it.
+        assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
+    }
+}
+
 // ---------------------------------------------------------------------------- 围墙与手顺
 
 /// The problem on a full board without an engine, and a wall one line away without ko threats set
@@ -4853,6 +4876,174 @@ fn two_answers(h: &mut Harness) {
     play(h, 5, 3);
     assert!(h.wb.goto_node(conflicting).unwrap());
     assert_eq!(trail(h), "B19 K10(A19) A19*");
+}
+
+/// What follows B19, in the record's order.
+fn replies(h: &Harness) -> Vec<String> {
+    let record = &h.wb.document().record;
+    let at = record.main_child(ROOT).unwrap();
+    let name = |&n: &NodeId| match record.node(n).kind {
+        NodeKind::Move { point, .. } => gtp::vertex(record.size, point),
+        _ => "-".into(),
+    };
+    record.node(at).children.iter().map(name).collect()
+}
+
+#[test]
+fn moves_hidden_at_several_depths_all_come_back() {
+    let hidden_twice = || {
+        let mut h = unwalled(CORNER);
+        play(&mut h, 6, 0);
+        play(&mut h, 7, 0);
+        set_wall(&mut h, 2, false);
+        wall_up(&mut h);
+        assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("G19*", 1));
+        set_wall(&mut h, 1, false);
+        assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("*", 2));
+        h
+    };
+    let mut h = hidden_twice();
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("* G19 H19", 0));
+    let mut h = hidden_twice();
+    set_wall(&mut h, 2, false);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("* G19", 1));
+    set_wall(&mut h, 1, false);
+    // 改题 left without a change and an edit beside them leave them as they are.
+    study_op(&mut h, TsumegoCommand::EditProblem);
+    study_op(&mut h, TsumegoCommand::FinishProblem);
+    let insert = EditCommand::Insert { point: Point { x: 5, y: 1 }, color: Stone::White };
+    assert_eq!(h.dispatch(Command::Edit { op: insert }), CommandResult::Done);
+    assert_eq!(hidden(&mut h), 2);
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::UndoEdit }), CommandResult::Done);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("*", 2));
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("* G19 H19", 0));
+    assert!(h.wb.navigate(Navigation::Last));
+    assert_eq!(h.wb.view(false).position.move_number, 2);
+}
+
+#[test]
+fn a_hidden_variation_keeps_its_place_among_the_others() {
+    // Three replies to B19, then an edit while the wall hides K10, then the wall goes.
+    let edited = |order: [(u16, u16); 3], at: (u16, u16), op: EditCommand| {
+        let mut h = unwalled(CORNER);
+        play(&mut h, 1, 0);
+        for (x, y) in order {
+            play(&mut h, x, y);
+            assert!(h.wb.navigate(Navigation::Back(1)));
+        }
+        play(&mut h, at.0, at.1);
+        wall_up(&mut h);
+        assert_eq!(hidden(&mut h), 1);
+        assert_eq!(h.dispatch(Command::Edit { op }), CommandResult::Done);
+        h
+    };
+    let (a19, k10, f16) = ((0, 0), (9, 9), (5, 3));
+    let mut h = edited([a19, k10, f16], a19, EditCommand::DeleteMoveNoHint);
+    wall_down(&mut h);
+    assert_eq!(replies(&h), ["K10", "F16"]);
+    let text = h.wb.record_text("test");
+    assert!(text.find(";W[jj]").unwrap() < text.find(";W[fd]").unwrap(), "{text}");
+    // Undone, all three are where they were.
+    let mut h = edited([a19, k10, f16], a19, EditCommand::DeleteMoveNoHint);
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::UndoEdit }), CommandResult::Done);
+    wall_down(&mut h);
+    assert_eq!(replies(&h), ["A19", "K10", "F16"]);
+    // The variation made the main one stays so, whether the hidden one stood first or between.
+    let mut h = edited([k10, a19, f16], f16, EditCommand::SetAsMain);
+    wall_down(&mut h);
+    assert_eq!(replies(&h), ["F16", "K10", "A19"]);
+    let mut h = edited([a19, k10, f16], f16, EditCommand::SetAsMain);
+    wall_down(&mut h);
+    assert_eq!(replies(&h), ["F16", "K10", "A19"]);
+    let mut h = edited([a19, k10, f16], f16, EditCommand::MoveBranch { up: true });
+    wall_down(&mut h);
+    assert_eq!(replies(&h), ["F16", "K10", "A19"]);
+    // A stone moved to another point is in the place of the one it was.
+    let change = StoneChange::MoveTo { point: Point { x: 5, y: 2 } };
+    let mut h = edited([k10, a19, f16], a19, EditCommand::EditStone { point: Point { x: 0, y: 0 }, change });
+    wall_down(&mut h);
+    assert_eq!(replies(&h), ["K10", "F17", "F16"]);
+    // A new variation comes last.
+    let mut h = edited([a19, f16, k10], f16, EditCommand::SetAsMain);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    play(&mut h, 5, 2);
+    wall_down(&mut h);
+    assert_eq!(replies(&h), ["F16", "A19", "K10", "F17"]);
+}
+
+#[test]
+fn a_chosen_trial_stone_waits_while_its_move_is_hidden() {
+    let mut h = unwalled(CORNER);
+    set_wall(&mut h, 2, false);
+    play(&mut h, 6, 0);
+    pick(&mut h, Point { x: 6, y: 0 });
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 1));
+    wall_up(&mut h);
+    set_wall(&mut h, 1, false);
+    assert_eq!(selected(&mut h), (None, 0, 0));
+    pick(&mut h, Point { x: 4, y: 0 });
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 7));
+    set_wall(&mut h, 2, false);
+    assert!(h.wb.navigate(Navigation::Last));
+    let both = (TsumegoTargetStatus::Ready, (Some(Stone::Black), 2, 8));
+    assert_eq!((target(&mut h).status, selected(&mut h)), both);
+    // Dropped, the one shown leaves the one that waits, and so the colour.
+    set_wall(&mut h, 1, false);
+    pick(&mut h, Point { x: 4, y: 0 });
+    assert_eq!(selected(&mut h), (None, 0, 0));
+    picking(&mut h, true);
+    let waits = CommandResult::TsumegoTargetRefused { reason: TsumegoTargetRefusal::OtherColorHidden };
+    assert_eq!(click(&mut h, 1, 1), waits);
+    click(&mut h, 4, 0);
+    picking(&mut h, false);
+    wall_down(&mut h);
+    set_wall(&mut h, 2, false);
+    assert!(h.wb.navigate(Navigation::Last));
+    assert_eq!((target(&mut h).status, selected(&mut h)), both);
+
+    // A hidden move deleted with the one it follows takes its choice along.
+    let mut h = unwalled(CORNER);
+    set_wall(&mut h, 2, false);
+    play(&mut h, 1, 0);
+    play(&mut h, 6, 0);
+    pick(&mut h, Point { x: 6, y: 0 });
+    assert_eq!(selected(&mut h), (Some(Stone::White), 1, 1));
+    set_wall(&mut h, 1, false);
+    wall_up(&mut h);
+    picking(&mut h, true);
+    assert_eq!(click(&mut h, 4, 0), waits);
+    picking(&mut h, false);
+    h.dispatch(Command::Edit { op: EditCommand::DeleteMoveNoHint });
+    assert_eq!(hidden(&mut h), 0);
+    picking(&mut h, true);
+    assert_eq!(click(&mut h, 4, 0), CommandResult::Done);
+    assert_eq!(selected(&mut h), (Some(Stone::Black), 1, 7));
+}
+
+#[test]
+fn a_chosen_trial_stone_is_kept_when_the_side_to_play_after_it_changes() {
+    let mut h = unwalled(CORNER);
+    play(&mut h, 1, 0);
+    pick(&mut h, Point { x: 1, y: 0 });
+    play(&mut h, 9, 9);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    let black = EditCommand::Play { point: Point { x: 5, y: 3 }, color: Some(Stone::Black) };
+    assert_eq!(h.dispatch(Command::Edit { op: black }), CommandResult::Done);
+    assert!(h.wb.navigate(Navigation::Back(1)));
+    let before = (target(&mut h).status, selected(&mut h));
+    assert_eq!(before, (TsumegoTargetStatus::Ready, (Some(Stone::Black), 1, 1)));
+    let proof = finish_proof(&mut h);
+    // With K10 hidden Black plays on after B19: no position of the problem, and no proof holds.
+    wall_up(&mut h);
+    assert_eq!(target(&mut h).status, TsumegoTargetStatus::Outside);
+    assert!(target(&mut h).proof.is_none());
+    wall_down(&mut h);
+    assert_eq!((target(&mut h).status, selected(&mut h)), before);
+    assert!(target(&mut h).proof.is_none(), "{proof:?} was for another document");
+    h.dispatch(Command::Edit { op: EditCommand::DeleteMoveNoHint });
+    assert_eq!(selected(&mut h), (None, 0, 0));
 }
 
 #[test]

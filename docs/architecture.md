@@ -57,7 +57,8 @@ A problem is either played on or edited (`TsumegoPhase`). Editing sets the trial
 (document, cursor, komi, wall, target and both analysis stores) and finishing puts it back unless
 the stones or the side to play changed. The wall is a derived record with its own komi. Both boards
 share one move tree: a wall change replays it from the new board under a fresh document id, and
-moves the board does not allow are set aside inside the record (`Node::aside`), out of reach of
+moves the board does not allow are set aside inside the record (`Node::order` keeps their places
+among the other variations, also while those are edited), out of reach of
 navigation, analysis and saving, until a board allows them again.
 
 The foreground engine analyses the shown position through the ordinary analysis path. The session
