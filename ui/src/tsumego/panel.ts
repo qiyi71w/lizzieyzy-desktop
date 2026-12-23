@@ -15,11 +15,6 @@ let host: HTMLElement | null = null;
 let content: PanelContent | null = null;
 let floating: FloatingPanel | null = null;
 
-/** Whether the frame preview is drawn (main.ts paints it). */
-export function tsumegoPreviewShown(): boolean {
-  return ui.preview;
-}
-
 /** Mounts the panel once, retaining focus and drafts across view updates. `boardChanged` repaints
  *  the board for what the panel shows on it. */
 export function bindTsumegoPanel(boardChanged: () => void): void {
@@ -124,7 +119,6 @@ export function tsumegoPanelReport() {
     rect: rect(root),
     second: ui.second,
     menu: ui.menu,
-    preview: ui.preview,
     badge: named("tsumego.attacker"),
     komi: named("tsumego.komi"),
     studyKomi: named("tsumego.studyKomi"),

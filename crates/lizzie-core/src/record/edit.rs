@@ -124,7 +124,14 @@ struct Carry {
     comment: String,
     marks: Vec<Mark>,
     properties: Vec<Property>,
-    children: Vec<Carry>,
+    children: Vec<Follow>,
+}
+
+/// A continuation of a node being played again.
+enum Follow {
+    Shown(Carry),
+    /// One set aside ([`super::Node::order`]), which is not played again.
+    Aside(NodeId),
 }
 
 /// Analysis results stored in the file (`LZ`, `LZ2`, `LZOP`, `LZOP2`) belong to one position.
@@ -531,14 +538,11 @@ impl GameRecord {
         let first = self.node(at).children.is_empty();
         let id = self.push_child(at, kind);
         if let Some(d) = dummy {
-            self.node_mut(at).children.retain(|&c| c != id);
-            let slot = self
-                .node(at)
-                .children
-                .iter()
-                .position(|&c| c == d)
-                .expect("placeholder child");
-            self.node_mut(at).children[slot] = id;
+            self.edit_continuations(at, |all| {
+                all.retain(|&c| c != id);
+                let slot = all.iter().position(|&c| c == d).expect("placeholder child");
+                all[slot] = id;
+            });
             self.mark_removed(d);
         } else if first {
             self.align_turn_with_first_child(at);
@@ -608,25 +612,35 @@ impl GameRecord {
     /// Takes `id` and everything after it out of the tree.
     fn detach(&mut self, id: NodeId) {
         if let Some(parent) = self.parent(id) {
-            self.node_mut(parent).children.retain(|&c| c != id);
+            self.edit_continuations(parent, |all| all.retain(|&c| c != id));
         }
         self.mark_removed(id);
     }
 
-    fn mark_removed(&mut self, id: NodeId) {
+    pub(super) fn mark_removed(&mut self, id: NodeId) {
         let mut stack = vec![id];
         while let Some(n) = stack.pop() {
             let node = self.node_mut(n);
             node.live = false;
             node.parent = None;
-            stack.extend(std::mem::take(&mut node.children));
+            self.edit_continuations(n, |all| stack.append(all));
         }
     }
 
     // ------------------------------------------------------------------------ replaying
 
-    fn take(&self, id: NodeId) -> Carry {
-        let n = self.node(id);
+    /// Takes everything after `at` out of the tree, to be played again.
+    fn take_after(&mut self, at: NodeId) -> Vec<Follow> {
+        let mut all = Vec::new();
+        self.edit_continuations(at, |c| all.append(c));
+        all.into_iter().map(|c| if self.node(c).live { Follow::Shown(self.take(c)) } else { Follow::Aside(c) }).collect()
+    }
+
+    fn take(&mut self, id: NodeId) -> Carry {
+        let children = self.take_after(id);
+        let n = self.node_mut(id);
+        n.live = false;
+        n.parent = None;
         Carry {
             old: id,
             kind: n.kind,
@@ -636,7 +650,7 @@ impl GameRecord {
             comment: n.comment.clone(),
             marks: n.marks.clone(),
             properties: n.properties.clone(),
-            children: n.children.iter().map(|&c| self.take(c)).collect(),
+            children,
         }
     }
 
@@ -686,20 +700,30 @@ impl GameRecord {
         };
         let next_parent = landed.unwrap_or(parent);
         map.insert(carry.old, next_parent);
-        for child in carry.children {
-            self.replay(next_parent, child, rules, map);
-        }
+        self.replay_after(next_parent, carry.children, rules, map);
         landed
     }
 
-    /// Moves `child` of `parent` to position `index` among the children.
-    fn reorder(&mut self, parent: NodeId, child: NodeId, index: usize) {
-        let children = &mut self.node_mut(parent).children;
-        if let Some(at) = children.iter().position(|&c| c == child) {
-            children.remove(at);
-            let index = index.min(children.len());
-            children.insert(index, child);
+    /// Plays what was taken from after a node again after `at`; what is set aside stays so.
+    fn replay_after(&mut self, at: NodeId, taken: Vec<Follow>, rules: PlayRules, map: &mut HashMap<NodeId, NodeId>) {
+        for follow in taken {
+            match follow {
+                Follow::Shown(carry) => {
+                    self.replay(at, carry, rules, map);
+                }
+                Follow::Aside(id) => self.adopt_aside(at, id),
+            }
         }
+    }
+
+    /// Moves `child` of `parent` to position `index` among all its continuations.
+    fn reorder(&mut self, parent: NodeId, child: NodeId, index: usize) {
+        self.edit_continuations(parent, |all| {
+            if let Some(at) = all.iter().position(|&c| c == child) {
+                all.remove(at);
+                all.insert(index.min(all.len()), child);
+            }
+        });
     }
 
     /// `LizzieFrame.insertMove`: a move between `at` and everything that followed it, which is
@@ -708,16 +732,9 @@ impl GameRecord {
         if !self.is_legal(at, color, point, rules) {
             return Applied::unchanged(None);
         }
-        let children = std::mem::take(&mut self.node_mut(at).children);
-        let carries: Vec<Carry> = children.iter().map(|&c| self.take(c)).collect();
-        for c in children {
-            self.mark_removed(c);
-        }
+        let taken = self.take_after(at);
         let inserted = self.add_action(at, NodeKind::Move { color, point });
-        let mut map = HashMap::new();
-        for c in carries {
-            self.replay(inserted, c, rules, &mut map);
-        }
+        self.replay_after(inserted, taken, rules, &mut HashMap::new());
         Applied::content(Some(inserted))
     }
 
@@ -744,15 +761,13 @@ impl GameRecord {
         let mut map = HashMap::new();
         if let Some(m) = self.played_move(at, point, stone) {
             let parent = self.parent(m).expect("a move has a parent");
-            let index = self.node(parent).children.iter().position(|&c| c == m).expect("child");
+            let index = self.continuations(parent).iter().position(|&c| c == m).expect("child");
+            self.edit_continuations(parent, |all| all.retain(|&c| c != m));
             let mut carry = self.take(m);
-            self.detach(m);
             match change {
                 StoneChange::Delete => {
                     map.insert(carry.old, parent);
-                    for child in std::mem::take(&mut carry.children) {
-                        self.replay(parent, child, rules, &mut map);
-                    }
+                    self.replay_after(parent, carry.children, rules, &mut map);
                 }
                 StoneChange::Switch | StoneChange::MoveTo { .. } => {
                     carry.kind = match change {
@@ -806,14 +821,8 @@ impl GameRecord {
             }
             self.restamp_position(anchor);
             map.insert(anchor, anchor);
-            let children = std::mem::take(&mut self.node_mut(anchor).children);
-            let carries: Vec<Carry> = children.iter().map(|&c| self.take(c)).collect();
-            for c in children {
-                self.mark_removed(c);
-            }
-            for c in carries {
-                self.replay(anchor, c, rules, &mut map);
-            }
+            let taken = self.take_after(anchor);
+            self.replay_after(anchor, taken, rules, &mut map);
         }
         Applied::content(map.get(&at).copied())
     }
@@ -874,16 +883,20 @@ impl GameRecord {
         let Some(parent) = self.parent(top) else {
             return Applied::unchanged(None);
         };
-        let children = &mut self.node_mut(parent).children;
+        let children = &self.node(parent).children;
         let index = children.iter().position(|&c| c == top).expect("child");
         let other = if up {
             index.checked_sub(1)
         } else {
             Some(index + 1).filter(|&i| i < children.len())
         };
-        match other {
-            Some(o) => {
-                children.swap(index, o);
+        match other.map(|o| children[o]) {
+            Some(other) => {
+                self.edit_continuations(parent, |all| {
+                    let at = |id| all.iter().position(|&c| c == id).expect("child");
+                    let (a, b) = (at(top), at(other));
+                    all.swap(a, b);
+                });
                 self.align_turn_with_first_child(parent);
                 Applied::content(None)
             }
@@ -905,9 +918,14 @@ impl GameRecord {
             top = p;
         }
         let parent = self.parent(top).expect("a branch joins the main trunk");
-        let children = &mut self.node_mut(parent).children;
-        let index = children.iter().position(|&c| c == top).expect("child");
-        children.swap(0, index);
+        let main = self.main_child(parent).expect("a branch has siblings");
+        self.edit_continuations(parent, |all| {
+            let at = |id| all.iter().position(|&c| c == id).expect("child");
+            let (first, promoted) = (at(main), at(top));
+            all.swap(first, promoted);
+            // Those set aside before the main one do not become it when they come back.
+            all[..=first].rotate_right(1);
+        });
         self.align_turn_with_first_child(parent);
         true
     }
@@ -916,7 +934,7 @@ impl GameRecord {
     /// plays on in the colour of its first continuation's action. Reading a saved record applies
     /// the same rule (`formats::resolve_turns`), so a reordered branch point shows the side to
     /// play it reopens with; the analysis of the old side goes as with [`Self::set_to_play`].
-    fn align_turn_with_first_child(&mut self, parent: NodeId) {
+    pub(super) fn align_turn_with_first_child(&mut self, parent: NodeId) {
         let node = self.node(parent);
         if !node.kind.is_action() || node.explicit_to_play.is_some() {
             return;
@@ -1029,9 +1047,7 @@ impl GameRecord {
                 }
             }
         }
-        for c in std::mem::take(&mut self.node_mut(ROOT).children) {
-            self.mark_removed(c);
-        }
+        self.clear_moves();
         let root = self.node_mut(ROOT);
         root.setup = Setup {
             add_black: black,
@@ -1051,6 +1067,31 @@ impl GameRecord {
     /// `Board.flattenWithCondition`: a new history holding one snapshot of `stones` (a fresh
     /// `BoardData` and `GameInfo`); the komi is set by the caller.
     fn replace_with_position(&mut self, stones: &[Option<Stone>], to_play: Stone) -> Applied {
+        self.clear_moves();
+        self.info = GameInfo {
+            komi: self.info.komi,
+            ..GameInfo::default()
+        };
+        self.komi_declared = false;
+        self.set_start(stones, to_play);
+        let root = self.node_mut(ROOT);
+        root.comment.clear();
+        root.marks.clear();
+        root.properties.clear();
+        Applied::content(Some(ROOT))
+    }
+
+    /// Takes every move out of the tree.
+    fn clear_moves(&mut self) {
+        let mut all = Vec::new();
+        self.edit_continuations(ROOT, |c| all.append(c));
+        for c in all {
+            self.mark_removed(c);
+        }
+    }
+
+    /// The root holds `stones` (row-major) with `to_play`, and nothing carried from an earlier game.
+    pub(super) fn set_start(&mut self, stones: &[Option<Stone>], to_play: Stone) {
         let (mut black, mut white) = (Vec::new(), Vec::new());
         for y in 0..self.size.height {
             for x in 0..self.size.width {
@@ -1062,14 +1103,6 @@ impl GameRecord {
                 }
             }
         }
-        for c in std::mem::take(&mut self.node_mut(ROOT).children) {
-            self.mark_removed(c);
-        }
-        self.info = GameInfo {
-            komi: self.info.komi,
-            ..GameInfo::default()
-        };
-        self.komi_declared = false;
         let root = self.node_mut(ROOT);
         root.setup = Setup {
             add_black: black,
@@ -1079,13 +1112,9 @@ impl GameRecord {
         root.to_play = to_play;
         root.explicit_to_play = Some(to_play);
         root.move_number = 0;
-        root.comment.clear();
-        root.marks.clear();
-        root.properties.clear();
         self.root_carry = RootCarry::default();
         self.has_setup_or_handicap = !self.node(ROOT).setup.is_empty();
         self.restamp(ROOT);
-        Applied::content(Some(ROOT))
     }
 
     // ------------------------------------------------------------------------ transforms

@@ -90,9 +90,9 @@ import { handleMatchKey } from "./match/commands";
 import { inspectMatchRules } from "./match/rulesDetails";
 import { handleTsumegoKey } from "./tsumego/commands";
 import { panelPreview } from "./tsumego/candidates";
-import { bindTsumegoPanel, tsumegoPanelReport, tsumegoPreviewShown } from "./tsumego/panel";
+import { bindTsumegoPanel, tsumegoPanelReport } from "./tsumego/panel";
 import { calibrationReport } from "./tsumego/calibration/view";
-import { frameGhost, frozenFrameMoves, proofFirst } from "./tsumego/model";
+import { frozenFrameMoves, proofFirst } from "./tsumego/model";
 import { endPicking } from "./tsumego/verify";
 import { handleReadBoardKey } from "./readboard/commands";
 import { floatBoardReport, startFloatBoard } from "./readboard/floatBoard";
@@ -1394,7 +1394,6 @@ function boardScene(v: WorkbenchView, hovered: number | null, preview: PreviewVa
     review: null,
     // The coach marks go on the main board only (BoardRenderer: boardIndex 0).
     coach: null,
-    frame: null,
     target: null,
   };
 }
@@ -1576,12 +1575,10 @@ function render() {
     $("board").style.cursor = $("board2").style.cursor = picking ? "crosshair" : "";
   }
   const base = boardScene(v, !picking && hoverAllowed(v) ? hoveredCandidate : null, picking ? null : hoveredVariation(v)?.preview ?? null);
-  // 死活分析's 试下 shows the wall it could add over 原题面 (围墙预览).
   const scene = (picking ? null : reviewScene(base)) ?? {
     ...base,
     moveRect: picking ? null : moveRect(v, "main"),
     coach: humanSlGameActive(v) ? humanSlSession(v)!.feedback?.marks ?? null : null,
-    frame: frameGhost(v.tsumego, tsumegoPreviewShown()),
     target,
     proofFirst: proofFirst(v.tsumego),
   };
@@ -1594,9 +1591,8 @@ function render() {
   // The board draws nothing of the stage: only its size and appearance (and the mode) repaint it.
   // The names' win rates and 棋盘坐标 are part of what it shows.
   const namesSig = `${scene.names}:${scene.nameWinrates?.black ?? ""}:${scene.labels.scale}:${scene.labels.bold}`;
-  const frameSig = scene.frame ? JSON.stringify(v.tsumego?.frame) : "";
   const targetSig = scene.target && scene.target.status !== "Outside" ? JSON.stringify(scene.target) : "";
-  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${frameSig}:${targetSig}`)) {
+  if (!floating && changed("board", `${size}:${mode}:${P.board.x},${P.board.y},${P.board.w},${P.board.h}:${docSig}:${analysisRevision}:${displaySig}:${ui}:${scene.hovered}:${previewSig}:${namesSig}:${layerSignature("main", scene.ownership)}:${scoreSig}:${scene.mark?.x},${scene.mark?.y}:${searchSig}:${JSON.stringify(scene.moveRect)}:${reviewSig}:${JSON.stringify(scene.coach)}:${targetSig}`)) {
     const g = prepare($("board"), P.board);
     const geo = mainGeom(v, P.board);
     boardReport = paintBoard(g, geo, P.board, scene);
@@ -1776,7 +1772,6 @@ function renderRawBoard(v: WorkbenchView, r: Rect, size: string, docSig: string,
     moveRect: null,
     // The coach marks belong to the main board only.
     coach: null,
-    frame: null,
     target: null,
     proofFirst: null,
   };
@@ -1944,7 +1939,6 @@ function renderDual(v: WorkbenchView, d: DualPanels, W: number, H: number, size:
     moveRect: null,
     // The coach marks belong to the main board only (BoardRenderer: boardIndex 0).
     coach: null,
-    frame: null,
     target: null,
     proofFirst: null,
   };

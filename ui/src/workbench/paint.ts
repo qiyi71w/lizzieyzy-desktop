@@ -34,7 +34,6 @@ import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
 import { drawRateChange, ELLIPSIS, gamePanel, lead as leadOf, nameEnds, NAME_LIMIT, previousMove, type GamePanelFacts, type PanelFigure } from "./wording";
 import { drawRateName, drawRateText } from "../analysis/drawRate";
 import { RecentCache } from "./recentCache";
-import type { FrameGhost } from "../tsumego/model";
 
 const COLS = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
 const COLS_WITH_I = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -325,8 +324,6 @@ export interface BoardScene {
   review: "ranks" | "last" | null;
   /** AI 陪练's hint and 看 AI 推荐 marks (main board only; BoardRenderer.coachMarks). */
   coach: CoachMarks | null;
-  /** 死活分析's 围墙预览 over 原题面 in 试下 (main board only). */
-  frame: FrameGhost | null;
   /** The real scope and strings of the current 死活分析 position (main board only). */
   target: TsumegoTargetView | null;
   /** The proof recommendation, separate from the engine's candidate ranking. */
@@ -384,8 +381,6 @@ export interface BoardReport {
   forbidden: Point[];
   /** The coach marks drawn: the hint's area and the marked point. */
   coach: CoachMarks | null;
-  /** The 围墙预览 drawn: its translucent stones and the ko threats marked among them. */
-  frame: { ghosts: number; koThreats: number } | null;
   /** Inclusive scope and the target markers actually drawn on the board. */
   target: { from: Point; to: Point; stones: Point[]; liberties: Point[] } | null;
   proofFirst: Point | null;
@@ -1468,29 +1463,6 @@ function drawPreviewStones(g: CanvasRenderingContext2D, preview: Preview, px: (p
   }
 }
 
-/** 死活分析's 围墙预览 in 试下: the stones the frame would add on the points 原题面 leaves empty,
- *  in the theme's stones at 40 % opacity, so 原题面 (drawn solid) stands out; each ko threat among
- *  them carries a hollow square in the other colour, as a square mark does. */
-function drawFrameGhost(g: CanvasRenderingContext2D, ghost: FrameGhost, stones: (Stone | null)[], cols: number, px: (p: number) => number, py: (p: number) => number, r: number): BoardReport["frame"] {
-  g.save();
-  g.globalAlpha = 0.4;
-  let ghosts = 0;
-  ghost.stones.forEach((stone, p) => {
-    if (!stone || stones[p]) return;
-    drawStone(g, px(p), py(p), r, stone === "Black", p % cols, i(p / cols), false, false);
-    ghosts++;
-  });
-  g.globalAlpha = 0.85;
-  g.lineWidth = Math.max(1.5, r / 10);
-  for (const k of ghost.koThreats) {
-    const p = k.y * cols + k.x;
-    g.strokeStyle = ghost.stones[p] === "Black" ? "#fff" : "#000";
-    g.strokeRect(px(p) - r * 0.35, py(p) - r * 0.35, r * 0.7, r * 0.7);
-  }
-  g.restore();
-  return { ghosts, koThreats: ghost.koThreats.length };
-}
-
 /** A dashed cell boundary, paired arcs on stones and small diamonds for liberties. A dark
  *  keyline under a light stroke keeps them legible on either stone colour and on custom wood;
  *  the arcs leave the stone centre and its upper-right rank badge alone. */
@@ -2142,7 +2114,6 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     forbidden: [],
     review: null,
     coach: null,
-    frame: null,
     target: null,
     proofFirst: null,
   };
@@ -2235,7 +2206,6 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     const highlight = look.highlight && !layers.float;
     for (const p of shadowed) drawStone(g, px(p), py(p), r, stones[p] === "Black", p % cols, i(p / cols), false, highlight);
   }
-  if (s.frame && layers.stones) report.frame = drawFrameGhost(g, s.frame, s.stones, cols, px, py, r);
   // 禁手点: a translucent square of the board's red on each, under the 落子矩形; not while a
   // variation shows other stones.
   if (s.forbidden.length && !preview) drawForbidden(g, s, X, Y, sq, report);

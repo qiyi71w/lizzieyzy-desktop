@@ -659,7 +659,7 @@ impl Workbench {
         if self.tsumego_holds(node) {
             return done(false);
         }
-        if let Some(answer) = self.confirmation(!self.doc.record.node(node).children.is_empty(), confirmed) {
+        if let Some(answer) = self.confirmation(self.doc.record.has_continuations(node), confirmed) {
             return Ok(answer);
         }
         if node == ROOT {

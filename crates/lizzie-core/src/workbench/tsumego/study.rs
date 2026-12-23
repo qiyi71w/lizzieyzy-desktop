@@ -339,7 +339,7 @@ impl Workbench {
             phase: TsumegoPhase::Analyzing,
             problem,
             frame,
-            preview: None,
+            interior: None,
             applied: None,
             line: ROOT,
             trial: None,
@@ -708,7 +708,6 @@ impl Workbench {
         let session = self.tsumego_session.as_mut().unwrap();
         session.mode = TsumegoMode::LocalStudy;
         session.phase = TsumegoPhase::Analyzing;
-        session.preview = None;
         session.applied = None;
         session.trial = None;
         if let Some(kept) = session.kept_study.take() {

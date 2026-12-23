@@ -324,6 +324,7 @@ function make(): VerifyPart {
       setText(status, standing === "Ready" ? "" : product(`tsumegoTarget${standing}`));
       setText(hint, picking ? product("tsumegoTargetPick") : "");
       setText(refusal, picking && refused?.version === target.version ? product(refused.reason === "Wall" ? "tsumegoTargetWall"
+        : refused.reason === "OtherColorHidden" ? "tsumegoTargetOtherColorHidden"
         : standing === "Ready" ? "tsumegoTargetOtherColor" : "tsumegoTargetOtherColorAway") : "");
       setText(choose, product(color ? "tsumegoTargetChange" : "tsumegoTargetSelect"));
       greyed(choose, standing === "Outside");

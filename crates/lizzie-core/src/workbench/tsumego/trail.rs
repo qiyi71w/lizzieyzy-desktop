@@ -1,6 +1,8 @@
 //! 手顺: the line of 试下 the panel lists and browsing steps along. The record keeps every
 //! variation; the session keeps which one is selected, so going back leaves the later moves of
-//! that line in place. Nothing here depends on an engine.
+//! that line in place. The problem alone and the problem inside a wall share the one record: a
+//! move the board shown does not allow is set aside in it with what follows
+//! ([`GameRecord::play_from`]). Nothing here depends on an engine.
 
 use super::*;
 use crate::api::{TsumegoTrailMove, TsumegoTrailStep, TsumegoTrailView};
@@ -18,12 +20,12 @@ fn trail_move(record: &GameRecord, node: NodeId) -> Option<TsumegoTrailMove> {
 
 impl Workbench {
     /// The nodes of the selected line in 试下, root first: through the shown position, on along
-    /// the line that was selected. `None` outside 试下.
+    /// the line that was selected, as far as this board allows it. `None` outside 试下.
     pub(in crate::workbench) fn trail(&self) -> Option<Vec<NodeId>> {
         let line = self.tsumego_session.as_ref().filter(|s| s.trying())?.line;
         let record = &self.doc.record;
         let through = |node| record.path_to(record.line_end(node));
-        let mut nodes = if record.contains(line) { through(line) } else { Vec::new() };
+        let mut nodes = record.nearest(line).map_or_else(Vec::new, through);
         if !nodes.contains(&self.cursor) {
             nodes = through(self.cursor);
         }
@@ -31,11 +33,16 @@ impl Workbench {
         Some(nodes)
     }
 
-    /// A shown position off the selected line selects its own.
+    /// A shown position off the selected line selects its own. A line whose last moves are set
+    /// aside stays selected until another one is entered.
     pub(in crate::workbench) fn follow_trail(&mut self) {
         let Some(end) = self.trail().and_then(|nodes| nodes.last().copied()) else { return };
+        let record = &self.doc.record;
         if let Some(session) = &mut self.tsumego_session {
-            session.line = end;
+            let waits = record.nearest(session.line).filter(|&n| n != session.line);
+            if waits.is_none_or(|n| !record.path_to(n).contains(&self.cursor)) {
+                session.line = end;
+            }
         }
     }
 
@@ -78,6 +85,6 @@ impl Workbench {
                 shown = steps.len() as u32;
             }
         }
-        Some(TsumegoTrailView { steps, shown })
+        Some(TsumegoTrailView { steps, shown, hidden: record.moves_aside() })
     }
 }

@@ -255,6 +255,8 @@
 .ts-conclusion.open > .ts-conclusion-text { font-weight: 400; }
 .ts-conclusion-detail { flex: 1 1 100%; overflow-wrap: anywhere; font-size: var(--ds-size-s); }
 .ts-conclusion-detail:empty { display: none; }
+/* The moves of 手顺 the shown board does not allow, under it. */
+.ts-trail + .ts-notes { padding: 0 10px 8px; }
 .ts-more { padding: 0 10px 10px; }
 
 /* The bottom row and its menus, which open upwards over the page. */

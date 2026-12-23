@@ -750,10 +750,10 @@ available again.
     If a verification finishes while you hold down the stop button, releasing it does nothing;
     then play the proved move, or continue searching when nothing is proved.
     **Verification and wall** (验证与围墙) opens the second page: **Verification** (验证死活),
-    then **Add wall** (加围墙) or **Remove wall** (去掉围墙), the attacker **Auto detect** (自动检测)
-    resolved for the wall in place (for example `Auto (Black attacks)`), its komi, and
-    **Attacker** (进攻方), **Add Ko Threat** (添加劫材), **Wall Distance** (墙面间距), **Search
-    inside frame only** and, without a wall, **Frame preview** (围墙预览). **Back to moves**
+    then **Add wall** (加围墙) or **Remove wall** (去掉围墙) with the wall's komi, **Attacker**
+    (进攻方) with the side **Auto detect** (自动检测) resolved to for the wall in place (for example
+    `Auto (Black attacks)`), **Add Ko Threat** (添加劫材), **Wall Distance** (墙面间距) and **Search
+    inside frame only**. **Back to moves**
     (返回手顺) returns to the first page. The bottom row holds **Back to game record** (返回原谱) and
     two menus: **New problem** (换一题) captures the screen, opens or pastes a picture; **Save**
     (保存) has **Keep on main board** (保留到主棋盘), **Save as SGF** (另存为 SGF) and **Export
@@ -770,15 +770,21 @@ available again.
     play** (题面先手); an empty board offers **Capture screen** (截屏), **Open picture** (打开图片) and
     **Paste picture** (粘贴图片) instead. Nothing
     is analysed meanwhile. **Done** (完成) or Enter returns to the trial: with the stones and the
-    side to play as they were, the trial moves and the shown position are kept; otherwise the
-    trial starts again and the panel says so. A problem without stones cannot be finished.
+    side to play as they were, the trial moves, those not shown included, and the shown position are
+    kept; otherwise the trial starts again without any of them and the panel says so. A problem
+    without stones cannot be finished.
   - **Add wall** builds the frame around the original problem and **Remove wall** takes it away. A
-    running analysis goes on with the new board, a stopped one stays stopped. Both clear the
-    trial variations, as does changing a frame option with the wall in place (the panel says so);
-    **Search inside frame only** alone keeps them. **Frame preview** draws the wall, outside
-    territory and ko threats the frame would add as translucent stones (ko threats marked with a
-    square). Notes in the panel, not dialogs, say when stones reach all four edges at this wall
-    distance, a side's ko threats have no room, or **Wall Distance** is out of range.
+    running analysis goes on with the new board, a stopped one stays stopped. The trial moves stay,
+    also when a frame option changes with the wall in place: they are replayed on the new board with
+    its captures and ko. When the shown position cannot be reached there, the board shows the
+    nearest earlier move that can. Moves the board does not allow, in any variation, are not shown;
+    both pages say how many there are, and they come back once a board allows them. Moves played with
+    the wall stay after it is removed if they can still be played.
+  - What goes wrong with the wall is said in the panel, beside the control it is about: stones that
+    reach all four edges at this wall distance, a side whose ko threats have no room (the wall is
+    built without them), or a **Wall Distance** out of range. A wall that cannot be built leaves the
+    board without one, and a change that cannot be made leaves the wall, the position and the
+    options as they were.
   - To verify a group, choose **Choose groups** (选棋块) and click its stones: a click selects the
     whole connected group, another click drops it. Several groups of one color can be selected.
     Clicking the other color or a stone of the wall changes nothing and says why; clicking an
@@ -790,7 +796,8 @@ available again.
     loses its mark and has it again when you step back; an immediate snapback that takes the
     capturing stone also restores it. Where a selected stone is not played yet, the others keep
     their marks and the panel asks you to go to a move that has it. The other color can be
-    selected only after every selected group is dropped, each where it is on the board.
+    selected only after every selected group is dropped, each where it is on the board. A group
+    whose move the wall hides stays selected and counts again once the move is shown.
     After a move outside the problem, step back to verify. After editing the problem, choose again.
   - While the engine cannot analyse the shown board (none runs, it failed to start, its rules are
     not confirmed, or it cannot keep to the points the search needs), the verification stands on
@@ -854,8 +861,8 @@ available again.
     the rules chosen, as the engine does, and drops the results of both engines made under the
     earlier rules.
     **Keep on main board** makes the session's record a new unsaved record: the shown board, with
-    the wall when there is one, and its trial variations, or the original problem alone in **Edit
-    problem**; undo
+    the wall when there is one, and its trial variations without the moves not shown, or the
+    original problem alone in **Edit problem**; undo
     brings the record set aside back with the results of both engines, unless its komi or
     rules no longer match the ones they were made under. **Export original problem** saves only
     the original problem (no frame, no variations) through the system save dialog. Previews and

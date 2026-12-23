@@ -5,8 +5,8 @@ import { icon } from "../design/icons";
 import { product } from "../i18n";
 import { candidateBlock } from "./candidates";
 import { conclusionPart } from "./conclusion";
-import { verifiesFirst } from "./model";
-import { box, capsule, type Part, segment, shell, ui } from "./parts";
+import { hiddenMoves, verifiesFirst } from "./model";
+import { box, capsule, noteList, type Part, segment, shell, ui } from "./parts";
 import { trailBlock } from "./trail";
 import { verifyPart } from "./verify";
 
@@ -17,6 +17,7 @@ export function solvePage(): Part {
   verify.dataset.name = "tsumego.mount.verify";
   verify.hidden = true;
   const trail = trailBlock();
+  const hidden = noteList("tsumego.hidden");
   const moves = candidateBlock();
   const more = segment("tsumego.more", product("tsumegoMore"), () => {
     ui.second = true;
@@ -27,6 +28,7 @@ export function solvePage(): Part {
   const el = box("ts-page", box("ts-scroll",
     verify,
     trail.el,
+    hidden.el,
     box("ts-next", moves.turn, conclusion.el, moves.el),
     box("ts-more", capsule("tsumego.moreCap", "", more))));
   return {
@@ -40,6 +42,7 @@ export function solvePage(): Part {
       } else verification.leave(s);
       if (conclusion.el.parentElement !== moves.turn.parentElement) moves.turn.after(conclusion.el);
       trail.show(s);
+      hidden.show(hiddenMoves(s));
       conclusion.show(s);
       moves.show(s);
     },

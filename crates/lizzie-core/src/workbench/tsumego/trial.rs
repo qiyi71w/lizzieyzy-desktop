@@ -2,6 +2,7 @@
 //! offered there, and why it does not analyse when it does not.
 
 use super::*;
+use super::target::RootKo;
 use crate::api::{NodeAnalysisView, TsumegoAnalysis};
 use crate::engine::runtime::{Phase, RegionCapability, RulesOutcome};
 use crate::record::{GameRules, NodeKind, PlayRules, Position};
@@ -29,9 +30,8 @@ struct Moves {
     position: Position,
     /// The position before the last move, for its ko.
     before: Option<Position>,
-    /// At the root: the position before the record's last move and the one it made. The root is a
-    /// setup, so the ko that move may have taken is known only from here.
-    original: Option<(Position, Position)>,
+    /// At the root: the ko of the record's last move, where it holds.
+    root_ko: Option<RootKo>,
     to_play: Stone,
     rules: PlayRules,
     inside: Vec<bool>,
@@ -43,13 +43,10 @@ impl Moves {
     }
 
     fn offers(&self, p: Point) -> bool {
-        let legal = |position: &Position, before: Option<&Position>| {
-            let before = before.map(|b| b.stones.as_slice());
-            GameRules::Go.try_play(position, before, self.to_play, p, self.rules).is_some()
-        };
+        let before = self.before.as_ref().map(|b| b.stones.as_slice());
         self.holds(p)
-            && legal(&self.position, self.before.as_ref())
-            && self.original.as_ref().is_none_or(|(prior, position)| legal(position, Some(prior)))
+            && GameRules::Go.try_play(&self.position, before, self.to_play, p, self.rules).is_some()
+            && self.root_ko.as_ref().is_none_or(|ko| !ko.bars(self.to_play, p))
     }
 
     fn points(&self) -> Vec<Point> {
@@ -103,7 +100,7 @@ impl Workbench {
         Some(Moves {
             position,
             before: record.parent(node).map(|parent| record.position(parent)),
-            original: (node == ROOT).then(|| s.target.root_history()).flatten(),
+            root_ko: (node == ROOT).then(|| s.target.root_ko(s.applied.is_some(), self.play_rules())).flatten(),
             to_play: record.node(node).to_play,
             rules: self.play_rules(),
             inside,
@@ -250,15 +247,8 @@ impl Workbench {
     /// A trial's root is a setup node, so the record alone cannot refuse taking back the ko the
     /// record's last move took.
     pub(in crate::workbench) fn forbidden_trial_recapture(&self, point: Point, color: Option<Stone>) -> bool {
-        if self.cursor != ROOT {
-            return false;
-        }
-        let trial = self.tsumego_session.as_ref().filter(|s| s.trying() && s.applied.is_none());
-        let Some((prior, position)) = trial.and_then(|s| s.target.root_history()) else {
-            return false;
-        };
-        let color = color.unwrap_or(self.doc.record.node(ROOT).to_play);
-        !position.size.contains(point)
-            || GameRules::Go.try_play(&position, Some(&prior.stones), color, point, self.play_rules()).is_none()
+        let trial = self.tsumego_session.as_ref().filter(|s| self.cursor == ROOT && s.trying());
+        let ko = trial.and_then(|s| s.target.root_ko(s.applied.is_some(), self.play_rules()));
+        ko.is_some_and(|ko| ko.bars(color.unwrap_or(self.doc.record.node(ROOT).to_play), point))
     }
 }
