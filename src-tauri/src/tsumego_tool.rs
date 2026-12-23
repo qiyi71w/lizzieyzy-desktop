@@ -48,6 +48,9 @@ struct State {
     /// The monitor of the panel on Wayland.
     #[cfg(target_os = "linux")]
     screen: Option<wayland::Screen>,
+    /// A question for its room is out, and the one wanted after it: beside the panel, or the main window?
+    #[cfg(target_os = "linux")]
+    asking: Option<Option<bool>>,
 }
 
 struct Tool {
@@ -426,7 +429,7 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
     if resize && size != inner { window.set_size(size)?; }
     if !visible {
         #[cfg(target_os = "linux")]
-        wayland::opening(app, &main)?;
+        wayland::opening(app);
         show(&main, &window)?;
     }
     // GTK shows it later, and only then can it take the keyboard: `on_mapped` comes back here.
@@ -718,7 +721,7 @@ pub(super) async fn tsumego_tool_window(app: AppHandle, token: String, request: 
             }
             Request::Height { .. } => {
                 #[cfg(target_os = "linux")]
-                wayland::grown(app, &window).map_err(message)?;
+                wayland::grown(app);
                 sync(app).map_err(message)
             }
             Request::Minimize => {
