@@ -960,8 +960,9 @@ impl HawkeyeSettings {
     }
 }
 
-/// 超级鹰眼's bounds, sort column and 详细列表 column widths (Java
-/// `persistedUi.badmoves-list-position`: `[sortnum, x, y, width, height, widths...]`).
+/// 超级鹰眼's normal bounds in logical pixels with whether it is maximized over them, sort column
+/// and 详细列表 column widths (Java `persistedUi.badmoves-list-position`: `[sortnum, x, y, width,
+/// height, widths...]`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct HawkeyePlacement {
@@ -969,6 +970,13 @@ pub struct HawkeyePlacement {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    /// The scale of the screen the bounds were measured on: with it they name one place also where
+    /// screens are scaled differently. Files written before this was kept have none.
+    #[serde(default)]
+    pub scale: Option<f64>,
+    /// Files written before this was kept have no such field.
+    #[serde(default)]
+    pub maximized: bool,
     /// The sort column (`sortnum`).
     pub sort: i32,
     /// The 详细列表's 9 or 12 column widths; empty for Java's preferred widths.
@@ -1526,6 +1534,8 @@ pub struct UiSettings {
     pub play_sound: bool,
     /// 落子声 volume and imported files (this product's own; not in Java).
     pub stone_sounds: StoneSoundSettings,
+    /// 读秒声 switch, volume, mode and imported files (this product's own; not in Java).
+    pub byoyomi_sounds: ByoyomiSoundSettings,
     /// 独立棋局控制面板 was shown when the application last closed and opens again at start (Java
     /// `ui.is-ctrl-opened`, off; not imported). A configuration value as in Java, so 重置界面位置
     /// forgets the panel's bounds but not this.
@@ -1538,13 +1548,14 @@ impl Default for UiSettings {
             language: Language::default(),
             play_sound: true,
             stone_sounds: StoneSoundSettings::default(),
+            byoyomi_sounds: ByoyomiSoundSettings::default(),
             control_panel_open: false,
         }
     }
 }
 
-/// A 落子声 file the user imported in place of the program's own: the copy the settings keep
-/// (or, in an unsaved draft, the chosen file) and the name of the file the user chose.
+/// A 落子声 or 读秒声 file the user imported in place of the program's own: the copy the settings
+/// keep (or, in an unsaved draft, the chosen file) and the name of the file the user chose.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomStoneSound {
@@ -1566,9 +1577,82 @@ pub struct StoneSoundSettings {
     pub dead_stone_more: Option<CustomStoneSound>,
 }
 
+impl StoneSoundSettings {
+    pub(crate) fn slots(&self) -> [&Option<CustomStoneSound>; 3] {
+        [&self.stone, &self.dead_stone, &self.dead_stone_more]
+    }
+
+    pub(crate) fn slots_mut(&mut self) -> [&mut Option<CustomStoneSound>; 3] {
+        [&mut self.stone, &mut self.dead_stone, &mut self.dead_stone_more]
+    }
+}
+
 impl Default for StoneSoundSettings {
     fn default() -> Self {
         StoneSoundSettings { volume: 100, stone: None, dead_stone: None, dead_stone_more: None }
+    }
+}
+
+/// How 读秒声 picks what plays during the last ten seconds (`9` down to `0`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum ByoyomiSoundMode {
+    /// One custom file for all ten seconds, or the program's built-in 10-step tones when unset.
+    #[default]
+    Unified,
+    /// Ten independent slots (`seconds[0]`..=`seconds[9]`), each falling back to its built-in tone.
+    PerSecond,
+}
+
+fn deserialize_byoyomi_seconds<'de, D>(deserializer: D) -> Result<[Option<CustomStoneSound>; 10], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let items: Vec<Option<CustomStoneSound>> = Option::<Vec<Option<CustomStoneSound>>>::deserialize(deserializer)?
+        .unwrap_or_default();
+    let mut seconds: [Option<CustomStoneSound>; 10] = Default::default();
+    for (slot, item) in seconds.iter_mut().zip(items) {
+        *slot = item;
+    }
+    Ok(seconds)
+}
+
+/// 读秒声: switch, volume, replacement mode and imported files for both modes (kept when switching
+/// modes; only the active mode plays).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ByoyomiSoundSettings {
+    /// Whether 读秒声 plays (default on, matching Java).
+    pub enabled: bool,
+    /// Percent, 0–100; default 100 (the files as they are, as Java plays them).
+    pub volume: u8,
+    pub mode: ByoyomiSoundMode,
+    /// The custom file used for all ten seconds in [`ByoyomiSoundMode::Unified`].
+    pub unified: Option<CustomStoneSound>,
+    /// Per-second custom files indexed by remaining seconds (`0`..=`9`) in
+    /// [`ByoyomiSoundMode::PerSecond`].
+    #[serde(deserialize_with = "deserialize_byoyomi_seconds")]
+    pub seconds: [Option<CustomStoneSound>; 10],
+}
+
+impl ByoyomiSoundSettings {
+    pub(crate) fn slots(&self) -> Vec<&Option<CustomStoneSound>> {
+        std::iter::once(&self.unified).chain(self.seconds.iter()).collect()
+    }
+
+    pub(crate) fn slots_mut(&mut self) -> Vec<&mut Option<CustomStoneSound>> {
+        std::iter::once(&mut self.unified).chain(self.seconds.iter_mut()).collect()
+    }
+}
+
+impl Default for ByoyomiSoundSettings {
+    fn default() -> Self {
+        ByoyomiSoundSettings {
+            enabled: true,
+            volume: 100,
+            mode: ByoyomiSoundMode::Unified,
+            unified: None,
+            seconds: Default::default(),
+        }
     }
 }
 
@@ -1793,10 +1877,8 @@ pub struct DisplaySettings {
     pub use_moves_ownership: bool,
     /// 使用快捷键(大键盘点) (`shortcut-kata-estimate`, off): `.` toggles Kata形势.
     pub kata_estimate_shortcut: bool,
-    /// 记忆评估显示状态 (`save-kata-estimate-status`, off).
-    pub kata_estimate_save_status: bool,
-    /// The Kata形势 state the next start begins with (`show-katago-estimate`,
-    /// `-onmainboard`, `-onsubbord`), written as Java writes those keys.
+    /// The user's Kata形势 choice (`show-katago-estimate`, `-onmainboard`, `-onsubbord`), saved
+    /// with every change; a start begins with it.
     pub kata_estimate: KataEstimateState,
     /// 终局点目 counts territory (数目, `use-territory-in-score`, off) instead of area (数子).
     pub territory_scoring: bool,
@@ -1882,7 +1964,6 @@ impl Default for DisplaySettings {
             kata_estimate_style: EstimateStyle::Small,
             use_moves_ownership: true,
             kata_estimate_shortcut: false,
-            kata_estimate_save_status: false,
             kata_estimate: KataEstimateState::default(),
             territory_scoring: false,
             match_ai_moves: 3,

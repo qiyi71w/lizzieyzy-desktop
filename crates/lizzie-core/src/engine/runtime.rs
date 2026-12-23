@@ -403,8 +403,9 @@ pub enum RuntimeEvent {
     /// The engine answered `kata-get-rules` or refused session rules: whether analysis may run
     /// can have changed.
     Rules { instance: InstanceId },
-    /// The engine of an entry without a 引擎类别 reported its category ([`CategoryChoice::detect`]);
-    /// it is spoken to in that category's dialect from now on. The entry `profile` takes it.
+    /// The engine of an entry under 自动识别 reported another 引擎类别 than the entry has
+    /// ([`CategoryChoice::detect`]), or its first; it is spoken to in that category's dialect from
+    /// now on. The entry `profile` takes it.
     Category { instance: InstanceId, profile: String, choice: CategoryChoice },
     /// The engine confirmed a new value of a [`KataParam`].
     KataParams { instance: InstanceId },
@@ -818,10 +819,12 @@ struct Instance {
     rule_command: Option<&'static str>,
     /// The basic rule a Gomoku engine reported (`kata-get-rules`).
     reported_rule: Option<GomokuRule>,
-    /// Start-up KataGo rules and the 选点重点研究 probe, held back from an engine not identified
-    /// yet while a Gomoku record was open: sent once it turns out to be a Go engine.
+    /// Start-up KataGo rules, the 选点重点研究 probe and the 激进度 side, held back from an engine
+    /// that may not be a Go engine (not identified yet while a Gomoku record was open, or a
+    /// Gomoku or Caro engine when it last started): sent once it turns out to be one.
     deferred_rules: Option<KataRules>,
     deferred_probe: bool,
+    deferred_pda_side: Option<Stone>,
     raw_mode: RawNetMode,
     raw_revision: u64,
     raw_requested: Option<(TargetKey, u64)>,
@@ -1239,6 +1242,15 @@ impl Instance {
     /// Its entry's 引擎类别; Go while the entry has none.
     fn category(&self) -> EngineCategory {
         self.profile.category.map_or(EngineCategory::Go, |c| c.category)
+    }
+
+    /// Its engine reported `choice` as its 引擎类别: under 自动识别 it is one of that category from
+    /// now on, and its entry is told.
+    fn identify(&mut self, choice: CategoryChoice, events: &mut Vec<RuntimeEvent>) {
+        if self.profile.takes_reported_category() && self.profile.category != Some(choice) {
+            self.profile.category = Some(choice);
+            events.push(RuntimeEvent::Category { instance: self.id, profile: self.profile.id.clone(), choice });
+        }
     }
 
     /// Leela Zero and Sai take `lz-setoption` (the Leela 引擎参数 window, `SetLeelaEngines`).
@@ -2087,6 +2099,7 @@ impl Engines {
             reported_rule: None,
             deferred_rules: None,
             deferred_probe: false,
+            deferred_pda_side: None,
             raw_mode: RawNetMode::Off,
             raw_revision: 0,
             raw_requested: None,
@@ -3019,6 +3032,10 @@ impl Engines {
             }
             return;
         }
+        if let Some(deferred) = inst.deferred_pda_side.as_mut() {
+            *deferred = side;
+            return;
+        }
         if inst.pda_side.is_none() || !inst.category().is_go() || self.pda_side_to_hold(id) == Some(side) {
             return;
         }
@@ -3625,7 +3642,7 @@ impl Engines {
                             .map(|l| l.trim().to_string())
                             .filter(|l| !l.is_empty())
                             .collect();
-                        self.boot_setup(id);
+                        self.boot_setup(id, events);
                     }
                     Some(Purpose::Sync) if !ok => {
                         // The engine refused part of the position: its board is unknown now, the
@@ -3645,11 +3662,12 @@ impl Engines {
                         events.push(RuntimeEvent::Rules { instance: id });
                     }
                     Some(Purpose::GetRules) => {
-                        // An entry without a 引擎类别 takes the one its engine reports, once.
-                        let detected = if ok && inst.profile.category.is_none() { CategoryChoice::detect(&text) } else { None };
+                        // Under 自动识别 the entry takes the category its engine reports at each
+                        // start; an engine whose start-up answer is no rules is a Go engine.
+                        let detected = if ok { CategoryChoice::detect(&text) } else { None };
+                        let detected = detected.or((inst.phase == Phase::Starting).then_some(CategoryChoice::UNREPORTED));
                         if let Some(choice) = detected {
-                            inst.profile.category = Some(choice);
-                            events.push(RuntimeEvent::Category { instance: id, profile: inst.profile.id.clone(), choice });
+                            inst.identify(choice, events);
                         }
                         // A Gomoku or Caro engine's rules are no KataGo rules.
                         let go = inst.category().is_go();
@@ -3675,6 +3693,11 @@ impl Engines {
                         }
                         let deferred = inst.deferred_rules.take().filter(|_| go);
                         let probe = std::mem::take(&mut inst.deferred_probe) && go;
+                        let pda_side = inst.deferred_pda_side.take().filter(|_| go);
+                        if let Some(side) = pda_side {
+                            inst.pda_side = Some(None);
+                            self.send(id, &pda_side_command(side), Purpose::Setup);
+                        }
                         if let Some(rules) = &deferred {
                             self.send(id, &format!("kata-set-rules {}", rules.to_gtp_argument()), Purpose::Setup);
                             self.send(id, "kata-get-rules", Purpose::GetRules);
@@ -3690,7 +3713,7 @@ impl Engines {
                         }
                         // The engine is ready once these are answered too.
                         let inst = self.get_mut(id).unwrap();
-                        if (deferred.is_some() || probe) && inst.ready_fence.is_some() {
+                        if (deferred.is_some() || probe || pda_side.is_some()) && inst.ready_fence.is_some() {
                             inst.ready_fence = inst.next_id.checked_sub(1);
                         }
                     }
@@ -3752,8 +3775,9 @@ impl Engines {
 
     /// After `list_commands`: komi, board size, the profile's initial commands, start-up rules
     /// and the rules query; the answer to the last of them marks the engine ready. The `komi`
-    /// channel and the start-up rules follow the entry's 引擎类别 ([`EngineCategory`]).
-    fn boot_setup(&mut self, id: InstanceId) {
+    /// channel and the start-up rules follow the entry's 引擎类别 ([`EngineCategory`]); an engine
+    /// that is not asked for its rules is identified here.
+    fn boot_setup(&mut self, id: InstanceId, events: &mut Vec<RuntimeEvent>) {
         let Some(inst) = self.get_mut(id) else { return };
         let boot = inst.boot.take().unwrap_or(Bootstrap {
             komi: 7.5,
@@ -3768,7 +3792,17 @@ impl Engines {
         });
         inst.custom_pda = boot.custom_pda.clone();
         let (w, h) = (inst.profile.width.max(1), inst.profile.height.max(1));
+        let get_rules = inst.kind == EngineKind::KataGo && inst.has("kata-get-rules");
+        if !get_rules {
+            inst.identify(CategoryChoice::UNREPORTED, events);
+        }
         let category = inst.category();
+        // What only a Go engine takes waits for the report when the engine may turn out to be
+        // another than its entry says: not known to play Go and starting on a Gomoku record, or a
+        // Gomoku or Caro engine so far.
+        let await_category = get_rules
+            && inst.profile.takes_reported_category()
+            && (!category.is_go() || boot.game_type != GameType::Go);
         let komi = category.komi(boot.game_type, boot.komi, boot.draw_bias);
         let mut cmds = vec![format!("komi {}", komi.text())];
         cmds.push(if w == h || !inst.has("rectangular_boardsize") {
@@ -3795,9 +3829,13 @@ impl Engines {
         // auto-loaded WRN.
         let set_param = katago && inst.has("kata-set-param");
         let pda_engine = inst.gtp_name.starts_with("KataGoPda");
-        if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine && category.is_go()) {
-            cmds.push(pda_side_command(side));
-            inst.pda_side = Some(None);
+        if let Some(side) = boot.pda_side.filter(|_| set_param && !pda_engine) {
+            if category.is_go() {
+                cmds.push(pda_side_command(side));
+                inst.pda_side = Some(None);
+            } else if await_category {
+                inst.deferred_pda_side = Some(side);
+            }
         }
         if let Some(pda) = boot.pda.filter(|_| set_param && !pda_engine) {
             cmds.push(format!("kata-set-param {} {pda}", KataParam::Pda.gtp_name()));
@@ -3818,19 +3856,15 @@ impl Engines {
                 }
             }
         }
-        // An engine not identified yet that starts on a Gomoku record gets the KataGo start-up
-        // rules and the focus probe only once it reports Go rules.
-        let await_category = inst.profile.category.is_none() && boot.game_type != GameType::Go && inst.has("kata-get-rules");
         if katago && inst.has("kata-set-rules") {
-            if let Some(r) = boot.rules.filter(|_| category.is_go()) {
+            if let Some(r) = boot.rules {
                 if await_category {
                     inst.deferred_rules = Some(r);
-                } else {
+                } else if category.is_go() {
                     cmds.push(format!("kata-set-rules {}", r.to_gtp_argument()));
                 }
             }
         }
-        let get_rules = katago && inst.has("kata-get-rules");
         let get_params = katago && inst.has("kata-get-param");
         for c in cmds {
             self.send(id, &c, Purpose::Setup);
@@ -3853,10 +3887,10 @@ impl Engines {
         }
         // 选点重点研究's capability probe (`Leelaz.startMoveFocusProbe…`), part of every start-up
         // so neither a paused start nor an engine switch skips it.
-        if katago && category.is_go() {
+        if katago {
             if await_category {
                 self.get_mut(id).unwrap().deferred_probe = true;
-            } else {
+            } else if category.is_go() {
                 self.send_focus_probe(id);
             }
         }

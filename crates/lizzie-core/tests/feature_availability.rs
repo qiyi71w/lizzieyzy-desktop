@@ -321,7 +321,8 @@ fn running_features_end_when_the_record_becomes_gomoku() {
         assert!(!v.settings.hawkeye.show_frame, "as its toggle closes it");
         assert!(v.score.is_none(), "终局点目 ends");
         assert!(!v.commentary.open, "AI 解说 closes");
-        assert!(!v.kata_estimate.state.shown, "Kata形势 turns off");
+        assert!(!v.kata_estimate.state.shown, "Kata形势 is not shown");
+        assert!(v.settings.display.kata_estimate.shown, "the choice stays");
     };
     // Opening a Gomoku file.
     start(&mut wb);
@@ -329,6 +330,7 @@ fn running_features_end_when_the_record_becomes_gomoku() {
     ended(&mut wb);
     // A new Gomoku record.
     new_record(&mut wb, GameType::Go);
+    assert!(wb.view(false).kata_estimate.state.shown, "a Go record shows Kata形势 as chosen again");
     start(&mut wb);
     new_record(&mut wb, GameType::Gomoku);
     ended(&mut wb);
@@ -373,6 +375,8 @@ fn imported_settings_do_not_bring_back_features_a_gomoku_record_cannot_use() {
     let v = wb.view(false);
     assert!(v.hawkeye.is_none(), "超级鹰眼 stays closed");
     assert!(!v.kata_estimate.state.shown, "Kata形势 stays off");
+    new_record(&mut wb, GameType::Go);
+    assert!(wb.view(false).kata_estimate.state.shown, "imported as shown, on a Go record");
     // On a Go record the same import opens them.
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());

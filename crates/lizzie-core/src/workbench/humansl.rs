@@ -1606,13 +1606,13 @@ impl Workbench {
             Command::SetKomi { .. }
             | Command::SetKataRules { .. }
             | Command::SwitchEngine { .. }
-            | Command::RetryEngine { .. }
             | Command::CloudActivate { .. }
             | Command::CloudLocal
             | Command::CloudCancel
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. }
             | Command::SendGtpCommand { .. }
             | Command::SaveAnalysisEngineSettings { .. }
             | Command::SetEditSettings { .. }

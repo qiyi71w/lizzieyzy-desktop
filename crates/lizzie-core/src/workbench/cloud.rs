@@ -123,7 +123,7 @@ impl Workbench {
             None => { profiles.push(profile); profiles.len() - 1 }
         };
         EngineSettings::make_default(&mut profiles, index);
-        self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some(settings))?;
+        self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some((settings, id.clone())))?;
         self.cloud_activation = Some(id.clone());
         // The saved catalog is grouped by 引擎类别: the entry is found by its id.
         let index = self.config.engine.index_of(&id).unwrap_or(index);
@@ -147,7 +147,7 @@ impl Workbench {
         let id = profiles[index].id.clone();
         let mut settings = self.config.cloud.clone();
         settings.provider = Provider::Local;
-        self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some(settings))?;
+        self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some((settings, id.clone())))?;
         self.cloud_activation = Some(id.clone());
         self.switch_engine(index as u32)?;
         self.cloud_activation_settle();

@@ -44,11 +44,19 @@ pub enum CategorySource {
     Sixwinrule,
     /// The engine's `kata-get-rules` answer has `basicrule`.
     Basicrule,
-    /// The engine answered `kata-get-rules` with neither field.
+    /// The engine reported neither field, or no rules at all (Leela Zero and similar).
     Rules,
     /// The 智子模型 chosen in 远程算力: a 智子 entry plays its weight's game (the open record's
     /// for a weight this program does not know). The next choice there replaces it.
     Weight,
+}
+
+impl CategorySource {
+    /// 自动识别: the engine's own report, which each start renews. The user's choice and a 智子
+    /// weight's game are not replaced by it.
+    pub fn is_reported(self) -> bool {
+        matches!(self, CategorySource::Sixwinrule | CategorySource::Basicrule | CategorySource::Rules)
+    }
 }
 
 /// An entry's 引擎类别 and its source. An entry without one has not been identified yet: its
@@ -77,9 +85,20 @@ impl CategoryChoice {
         };
         Some(CategoryChoice { category, source })
     }
+
+    /// The category of an engine that reports no rules: a Go engine.
+    pub const UNREPORTED: CategoryChoice = CategoryChoice { category: EngineCategory::Go, source: CategorySource::Rules };
 }
 
 impl EngineCategory {
+    /// The width and height an entry of this category has unless the user chose another size.
+    pub fn default_board(self) -> u16 {
+        match self {
+            EngineCategory::Go => 19,
+            EngineCategory::Gomoku | EngineCategory::Caro => 15,
+        }
+    }
+
     /// The category a record needs (棋谱所需类别): Go for a Go record, Caro for a Caro record,
     /// Gomoku for any other Gomoku record.
     pub fn of_record(record: &GameRecord) -> EngineCategory {
@@ -120,6 +139,41 @@ impl EngineCategory {
         } else {
             KomiChannel::DrawBias(draw_bias)
         }
+    }
+}
+
+/// The order of the engine list's groups: every 引擎类别 once. A stored or requested list that
+/// repeats or misses some keeps the first of each and ends with the missing ones; anything else
+/// reads as the usual order (Go, Gomoku, Caro).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct CategoryOrder([EngineCategory; 3]);
+
+impl Default for CategoryOrder {
+    fn default() -> Self {
+        CategoryOrder([EngineCategory::Go, EngineCategory::Gomoku, EngineCategory::Caro])
+    }
+}
+
+impl CategoryOrder {
+    pub fn new(wanted: &[EngineCategory]) -> Self {
+        let mut order = CategoryOrder::default();
+        order.0.sort_by_key(|c| wanted.iter().position(|w| w == c).unwrap_or(wanted.len()));
+        order
+    }
+
+    /// The place of `category`'s group in the list.
+    pub fn rank(self, category: EngineCategory) -> usize {
+        self.0.iter().position(|&c| c == category).unwrap_or(self.0.len())
+    }
+}
+
+impl<'de> Deserialize<'de> for CategoryOrder {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let stored = Value::deserialize(d)?;
+        let wanted: Vec<EngineCategory> =
+            stored.as_array().into_iter().flatten().filter_map(|c| EngineCategory::deserialize(c).ok()).collect();
+        Ok(CategoryOrder::new(&wanted))
     }
 }
 

@@ -21,7 +21,7 @@ impl Workbench {
     /// After another record was adopted, the open one changed its 棋类 or imported settings took
     /// over: 超级鹰眼 closes as its own toggle closes it, 终局点目 ends as its toggle ends it
     /// (analysis resumes if it ran before), AI 解说 closes as its window's close does, and Kata形势
-    /// turns off as `.` turns it off (the remembered choice stays). 棋力评估's background
+    /// is not shown until a record that can use it is open (the choice stays). 棋力评估's background
     /// calculation drops the record as it drops one it cannot prepare (`strength_observe`). The
     /// others are not running then: an AI 陪练 session ends before another record opens, 野狐 AI
     /// 直连 and 跑谱贡献 refuse other and new records while they run, a 弈客 or online follow ends
@@ -44,8 +44,6 @@ impl Workbench {
         if self.feature_off(Feature::AiCommentary) {
             self.commentary_close();
         }
-        if self.feature_off(Feature::KataEstimate) {
-            self.estimate_off();
-        }
+        self.estimate_record_changed();
     }
 }

@@ -302,6 +302,11 @@ pub enum Command {
     SetStoneSounds {
         settings: crate::settings::StoneSoundSettings,
     },
+    /// 综合设置 > 对局与操作 > 读秒声: switch, volume, mode and the imported files. A file outside
+    /// the program's sounds folder is copied there and the settings name the copy.
+    SetByoyomiSounds {
+        settings: crate::settings::ByoyomiSoundSettings,
+    },
     /// Help > "清除所有个人数据" after confirmation.
     ClearPersonalData,
     /// View > "重置界面位置".
@@ -334,12 +339,6 @@ pub enum Command {
     RefreshCurrentMove,
     /// Engine menu `[n] name`, Ctrl+1..9 / Ctrl+0: make engine `index` the foreground engine.
     SwitchEngine {
-        index: u32,
-    },
-    /// The engine failure dialog's retry: engine `index` comes to the foreground seat as
-    /// [`SwitchEngine`](Command::SwitchEngine) brings it, but as a retry of that entry its
-    /// 切换到此引擎时显示Kata形势 does not apply.
-    RetryEngine {
         index: u32,
     },
     /// "重启当前引擎".
@@ -397,6 +396,11 @@ pub enum Command {
     SaveEngineSettings {
         engines: Vec<EngineProfile>,
         startup: EngineStartup,
+    },
+    /// Engine list: its groups (by 引擎类别) in this order.
+    SetEngineCategoryOrder {
+        #[ts(as = "Vec<crate::engine::dialect::EngineCategory>")]
+        order: crate::engine::dialect::CategoryOrder,
     },
     /// Analysis limits / interval (settings dialog, engine page).
     SetAnalysisSettings {
@@ -913,7 +917,8 @@ pub enum GameEnd {
     /// The black engine chose a 禁手点 of a 有禁手 record: nothing was played, no result written.
     ForbiddenMove,
     /// The engine, once ready, was found to be of another 引擎类别 than the record needs (its entry
-    /// was not identified when the game began): nothing was asked of it, no result written.
+    /// was not identified when the game began, or known as of the record's category): nothing was
+    /// asked of it, no result written.
     CategoryMismatch,
 }
 
@@ -1544,6 +1549,8 @@ pub struct SettingsView {
     pub play_sound: bool,
     /// 落子声 volume and imported files.
     pub stone_sounds: crate::settings::StoneSoundSettings,
+    /// 读秒声 switch, volume, mode and imported files.
+    pub byoyomi_sounds: crate::settings::ByoyomiSoundSettings,
     /// Ask before "保存" overwrites the record's own file (Java `ui.show-replace-file-hint`).
     pub replace_file_hint: bool,
     /// 布局: every layout, its definition and the current one.
@@ -1757,6 +1764,11 @@ pub enum UnrestoredReason {
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct EngineSettingsView {
     pub engines: Vec<EngineProfile>,
+    /// The order of the list's groups, every 引擎类别 once.
+    #[ts(as = "Vec<crate::engine::dialect::EngineCategory>")]
+    pub category_order: crate::engine::dialect::CategoryOrder,
+    /// The entry 默认引擎 loads at start-up, as an index into `engines`; null without engines.
+    pub startup_default: Option<u32>,
     pub startup: EngineStartup,
     pub analysis: AnalysisSettings,
     /// `kata-rules` as saved (JSON or preset name; empty = the engine's own).
@@ -2305,8 +2317,7 @@ pub enum ImportTarget {
     /// 胜率图设置: `ui.show-win-rate-line`, `show-score-lead-line`, `show-winrate-graph-fill`,
     /// `show-blunder-bar`, `show-mouse-over-winrate-graph`, `initial-max-score-lead`.
     WinrateGraph,
-    /// Kata形势显示: `ui.show-katago-estimate*`, `save-kata-estimate-status`,
-    /// `use-moves-ownership`, `shortcut-kata-estimate`.
+    /// Kata形势显示: `ui.show-katago-estimate*`, `use-moves-ownership`, `shortcut-kata-estimate`.
     KataEstimate,
     /// 终局点目 rules: `ui.use-territory-in-score`.
     Scoring,
@@ -2943,10 +2954,12 @@ pub struct MoveChange {
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct KataEstimateView {
-    /// Session state; [`crate::settings::DisplaySettings::kata_estimate`] is what the next
-    /// start begins with.
+    /// What is shown now: the saved choice
+    /// ([`crate::settings::DisplaySettings::kata_estimate`]), except that it is off on a record
+    /// whose 棋类 cannot use it and that a watched contribution may show it meanwhile.
     pub state: crate::settings::KataEstimateState,
-    /// 隐藏: requested but drawn on neither board; `.` toggles the boards.
+    /// 隐藏 is in effect: `.` shows and hides the boards instead of turning Kata形势 on and off.
+    /// Whether it is drawn now is `state`'s.
     pub hidden: bool,
     /// Black-positive ownership of the current node, else (none yet) of its parent, row-major
     /// from the top-left; absent while Kata形势 is off or nothing was reported.

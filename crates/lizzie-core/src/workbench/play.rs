@@ -201,8 +201,8 @@ impl Workbench {
     }
 
     /// Game engine `id`, ready, turned out to be of another 引擎类别 than the record needs (its
-    /// entry was not identified when the game was chosen, so it counted as Go): what stops the
-    /// game before anything is asked of it.
+    /// entry fitted when the game was chosen: not identified yet, so it counted as Go, or known
+    /// by an earlier start's report): what stops the game before anything is asked of it.
     pub(super) fn category_stop(&self, id: InstanceId) -> Option<CategoryStopView> {
         let record = EngineCategory::of_record(&self.doc.record);
         let engine = self.known_category(id).filter(|&c| c != record)?;
@@ -320,13 +320,13 @@ impl Workbench {
                 op: HawkeyeCommand::GotoRow { .. } | HawkeyeCommand::GotoMove { .. } | HawkeyeCommand::GotoMoveNumber { .. },
             } => Some(CommandResult::Unchanged),
             Command::SwitchEngine { .. }
-            | Command::RetryEngine { .. }
             | Command::CloudActivate { .. }
             | Command::CloudLocal
             | Command::CloudCancel
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. }
             | Command::SetKomi { .. }
             | Command::SetKataRules { .. }
             | Command::SendGtpCommand { .. }
@@ -467,7 +467,7 @@ impl Workbench {
         // switchEngine when the choice is not the engine in front.
         let in_front = self.engines.foreground().and_then(|f| self.engines.profile_of(f)).map(|p| p.id.as_str());
         if let Some(index) = index.filter(|_| in_front != engine.as_deref()) {
-            self.switch_engine_with(index, false)?;
+            self.switch_engine(index)?;
         }
         let Some(fg) = self.engines.foreground() else {
             return Ok(refused("NewAnaGameDialog.noEngineHint"));
@@ -651,8 +651,6 @@ impl Workbench {
         self.paused = true;
         // `stopAiPlayingAndPolicy` before a game: no pure-network display is left running.
         self.engines.stop_raw_net();
-        // A game does not take up an engine entry's 切换到此引擎时显示Kata形势.
-        self.estimate.auto_open = None;
         if kind == GameKind::Analysis {
             // The engine's side of 自动落子 (`chkAutoPlayBlack/White`).
             self.play.autoplay = true;
@@ -1465,7 +1463,11 @@ impl Workbench {
         let Some(c) = s.clock.as_mut() else { return false };
         match c.tick() {
             ClockTick::Running => {}
-            ClockTick::Voice(n) => self.play.voices.push(n),
+            ClockTick::Voice(n) => {
+                if self.config.ui.byoyomi_sounds.enabled {
+                    self.play.voices.push(n);
+                }
+            }
             ClockTick::Expired => {
                 let key = if s.human == Stone::Black { "Byoyomi.timeOutBlack" } else { "Byoyomi.timeOutWhite" };
                 let result = format!("{}+T", color_sgf(s.human.opposite()));
@@ -1577,6 +1579,10 @@ impl Workbench {
             self.game_stop();
         }
         self.sync_engine();
+    }
+
+    pub(super) fn clear_byoyomi_voices(&mut self) {
+        self.play.voices.clear();
     }
 
     pub(super) fn take_play_outcome(&mut self) -> (Option<GameOutcomeView>, Vec<GameNotice>, Vec<u8>) {

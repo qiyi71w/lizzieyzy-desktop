@@ -304,7 +304,8 @@ export class Session {
     const quote = (p: string) => (/\s/.test(p) ? `"${p}"` : p);
     return {
       id: ENGINE_ID,
-      name: "KataGo",
+      // Longer than the status lines are wide, as an entry named after its network is.
+      name: "KataGo (g170-b6c96-s175395328-d26788732 end-to-end test network)",
       command: `${quote(engine.katago)} gtp -model ${quote(engine.network)} -config ${quote(cfgPath)}`,
       isDefault: true,
     };

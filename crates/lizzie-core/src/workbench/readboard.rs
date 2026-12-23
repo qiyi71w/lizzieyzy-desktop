@@ -550,10 +550,10 @@ impl Workbench {
                 Some(refused("AnalysisSettings.reuseStatus.readboard_gma"))
             }
             Command::SwitchEngine { .. }
-            | Command::RetryEngine { .. }
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. }
             | Command::SendGtpCommand { .. }
             | Command::Tuning { op: TuningCommand::StartBenchmark { .. } }
                 if gma.reserved() =>
@@ -1074,7 +1074,7 @@ impl Workbench {
         let node = self.readboard_main_end();
         let n = rec.node(node);
         // The previous position's estimate until this one has its own (`preEstimateArray`).
-        let ownership = self.estimate.state.shown.then(|| {
+        let ownership = self.estimate_state().shown.then(|| {
             self.store.ownership(rec, node).or_else(|| rec.parent(node).and_then(|p| self.store.ownership(rec, p))).cloned()
         });
         let pos = rec.position(node);

@@ -26,7 +26,7 @@ use crate::browse::Navigation;
 use crate::display::{self, BoardOverlayView};
 use crate::cloud::WeightScope;
 use crate::engine::cloud::CloudProvider;
-use crate::engine::dialect::{CategoryChoice, EngineCategory};
+use crate::engine::dialect::{CategoryChoice, CategoryOrder, EngineCategory};
 use crate::engine::gtp::InfoLine;
 use crate::engine::profile::{new_profile_id, AnalysisSettings, EngineProfile, EngineSettings, EngineStartup};
 use crate::engine::rules::{KataRules, Recognition, RuleSet};
@@ -632,7 +632,7 @@ impl Workbench {
             .map(|(i, _)| i)
             .collect();
         if let Some(i) = startup {
-            let _ = self.switch_engine_inner(i as u32, fallback.is_none(), true);
+            let _ = self.switch_engine_inner(i as u32, fallback.is_none());
             // The record the program starts with follows its engine without a word.
             if let Some(follow) = &mut self.follow_engine {
                 follow.2 = false;
@@ -1244,22 +1244,9 @@ impl Workbench {
     /// a chosen foreground engine go through [`switch_engine_inner`](Self::switch_engine_inner),
     /// so none starts during setup mode (`EngineManager.setupModeActive`).
     pub fn switch_engine(&mut self, index: u32) -> Result<bool, ApiError> {
-        self.switch_engine_with(index, true)
-    }
-
-    /// The engine failure dialog's retry ([`Command::RetryEngine`](crate::api::Command)): engine
-    /// `index` comes to the foreground seat as [`switch_engine`](Self::switch_engine) brings it,
-    /// but as a retry of that entry, so its 切换到此引擎时显示Kata形势 does not apply.
-    pub fn retry_engine(&mut self, index: u32) -> Result<bool, ApiError> {
-        self.switch_engine_with(index, false)
-    }
-
-    /// [`switch_engine`](Self::switch_engine) that may apply the entry's 切换到此引擎时显示Kata形势
-    /// (`estimate_on_switch`) or not: a restart or retry of an entry, or a game's engine, does not.
-    pub(super) fn switch_engine_with(&mut self, index: u32, estimate_on_switch: bool) -> Result<bool, ApiError> {
         if self.fox_owns_board() || self.fox_holds_engine() { return Err(ApiError::new(ErrorKind::Unavailable, "Fox.conflict")); }
         if let Some(key) = self.foreground_lifecycle_held() { return Err(ApiError::new(ErrorKind::Unavailable, key)); }
-        self.switch_engine_inner(index, true, estimate_on_switch)
+        self.switch_engine_inner(index, true)
     }
 
     /// What keeps the foreground engine from a switch, restart or restart of all engines, also one
@@ -1290,9 +1277,7 @@ impl Workbench {
         self.web_trial_active().then_some(super::web_board::ENGINE_LEASED)
     }
 
-    /// `estimate_on_switch`: the entry's 切换到此引擎时显示Kata形势 applies when another entry
-    /// than the last foreground one comes to the seat.
-    fn switch_engine_inner(&mut self, index: u32, remember_selection: bool, estimate_on_switch: bool) -> Result<bool, ApiError> {
+    fn switch_engine_inner(&mut self, index: u32, remember_selection: bool) -> Result<bool, ApiError> {
         let Some(profile) = self.config.engine.engines.get(index as usize).cloned() else {
             return Err(ApiError::new(ErrorKind::InvalidArgument, format!("no engine {index}")));
         };
@@ -1362,7 +1347,6 @@ impl Workbench {
         self.empty_board_resumed = None;
         // A process kept running (fast engine change, preload) may hold an older 激进度 side.
         self.engines.sync_pda_side(instance, self.config.engine.kata_params.pda_side);
-        let arrived = self.engines.last_foreground_profile() != Some(profile.id.as_str());
         self.engines.set_foreground(Some(instance), keep);
         // An empty record follows the engine's 引擎类别 once it is ready, at once when it is
         // (never mutating a 死活分析 session's board size, game type or komi).
@@ -1387,9 +1371,6 @@ impl Workbench {
                 self.awaits_engine_rules = Some(board);
             }
         }
-        self.estimate.auto_open =
-            (estimate_on_switch && arrived && profile.kata_estimate_on_switch).then_some(instance);
-        self.estimate_auto_open();
         if remember_selection && self.config.engine.startup == EngineStartup::Last {
             let id = profile.id.clone();
             let _ = self.commit_config(|c| c.engine.last_engine = Some(id));
@@ -1424,7 +1405,7 @@ impl Workbench {
         let Some(index) = self.config.engine.index_of(&id) else {
             return Ok(true);
         };
-        self.switch_engine_with(index as u32, false)
+        self.switch_engine(index as u32)
     }
 
     /// "关闭当前引擎" / "关闭当前以外引擎" / "关闭所有引擎".
@@ -1601,17 +1582,14 @@ impl Workbench {
             return Ok(true);
         }
         if self.engines.foreground().is_none() {
-            // Java retries the unavailable primary engine; when that is the entry that failed,
-            // it is a retry, not a switch. With 默认引擎 at start-up that is the open record's
-            // category's default engine.
+            // Java retries the unavailable primary engine. With 默认引擎 at start-up that is the
+            // open record's category's default engine.
             let startup = match self.config.engine.startup {
                 EngineStartup::Default => self.record_default_index(),
                 _ => self.config.engine.startup_index(),
             };
             if let Some(i) = startup.or_else(|| self.record_default_index()) {
-                let failed = self.engines.foreground_failure().map(|p| p.id.as_str());
-                let retry = failed.is_some() && failed == self.config.engine.engines.get(i).map(|p| p.id.as_str());
-                return self.switch_engine_with(i as u32, !retry);
+                return self.switch_engine(i as u32);
             }
             return Ok(false);
         }
@@ -1847,27 +1825,32 @@ impl Workbench {
         changed
     }
 
-    /// The engine of entry `profile` reported its 引擎类别 on its first start: the entry keeps it
-    /// unless it has one already (the user's choice is never replaced), and a Gomoku or Caro entry
-    /// still at the default 19×19 becomes 15×15. The entry moves to its category's group.
+    /// The engine of entry `profile` reported its 引擎类别 when it started: under 自动识别 the entry
+    /// takes it (the user's choice is never replaced), with the board size that goes with it
+    /// ([`EngineProfile::set_category`]), and moves to its category's group.
     ///
     /// The settings file is written once the engine is ready (or failed, or the application
     /// exits), not here: the report arrives while the engine is still starting, and a write here
     /// (which waits for the disk) would hold back the engine's start-up sync behind it.
     fn engine_category_reported(&mut self, profile: &str, choice: CategoryChoice) {
-        let Some(i) = self.config.engine.engines.iter().position(|p| p.id == profile && p.category.is_none()) else {
+        let engine = &mut self.config.engine;
+        let Some(entry) = engine.engines.iter_mut().find(|p| p.id == profile && p.takes_reported_category()) else {
             return;
         };
-        let entry = &mut self.config.engine.engines[i];
-        entry.category = Some(choice);
-        if !choice.category.is_go() && (entry.width, entry.height) == (19, 19) {
-            (entry.width, entry.height) = (15, 15);
+        if entry.category == Some(choice) {
+            return;
         }
-        EngineSettings::group(&mut self.config.engine.engines);
+        let known = entry.category.is_some();
+        entry.set_category(choice);
+        EngineSettings::group(&mut engine.engines, engine.category_order);
         self.config_unsaved.set(true);
         // Its engine is spoken to in its category from now on: whether it may analyse the open
         // record is decided before it is ready to.
         self.sync_engine();
+        // What the entry's earlier category decided for the analysis engine is judged again.
+        if known {
+            self.quick_category_changed();
+        }
     }
 
     /// Writes the settings when they hold a change not written yet (an engine's reported
@@ -2372,11 +2355,13 @@ impl Workbench {
         self.save_engine_settings_with_cloud(engines, startup, None)
     }
 
+    /// `cloud`: 远程算力's settings saved with the catalog and the entry (by id) it gives the
+    /// foreground seat to.
     pub(super) fn save_engine_settings_with_cloud(
         &mut self,
         mut engines: Vec<EngineProfile>,
         startup: EngineStartup,
-        cloud: Option<crate::cloud::CloudSettings>,
+        cloud: Option<(crate::cloud::CloudSettings, String)>,
     ) -> Result<bool, ApiError> {
         for i in 0..engines.len() {
             if engines[i].id.is_empty() {
@@ -2387,7 +2372,7 @@ impl Workbench {
         let paths = self.actual_paths();
         engines.iter_mut().for_each(|engine| paths.engine(engine));
         // Grouped by 引擎类别, one default per category.
-        EngineSettings::group(&mut engines);
+        EngineSettings::group(&mut engines, self.config.engine.category_order);
         let old = self.config.engine.engines.clone();
         if old == engines && self.config.engine.startup == startup && cloud.is_none() {
             return Ok(false);
@@ -2399,9 +2384,9 @@ impl Workbench {
         self.commit_config(|c| {
             c.engine.engines = list;
             c.engine.startup = startup;
-            if let Some(cloud) = cloud {
+            if let Some((cloud, seated)) = cloud {
                 c.cloud = cloud;
-                c.engine.last_engine = c.engine.engines.iter().find(|p| p.is_default).map(|p| p.id.clone());
+                c.engine.last_engine = Some(seated);
             } else if let Some(id) = current {
                 c.engine.last_engine = Some(id);
             }
@@ -2438,7 +2423,7 @@ impl Workbench {
             }
         }
         if let Some(i) = restart_fg {
-            self.switch_engine_with(i as u32, false)?;
+            self.switch_engine(i as u32)?;
         }
         if let Some(i) = restart_secondary {
             self.seat_secondary(i as u32);
@@ -2454,6 +2439,18 @@ impl Workbench {
         }
         // A record held for an entry that is another engine now is tried with the engines as saved.
         self.quick_start_untied();
+        Ok(true)
+    }
+
+    /// The engine list's groups take the order `order`; the entries keep theirs within each.
+    pub fn set_engine_category_order(&mut self, order: CategoryOrder) -> Result<bool, ApiError> {
+        if self.config.engine.category_order == order {
+            return Ok(false);
+        }
+        self.commit_config(|c| {
+            c.engine.category_order = order;
+            EngineSettings::group(&mut c.engine.engines, order);
+        })?;
         Ok(true)
     }
 
@@ -2592,7 +2589,6 @@ impl Workbench {
                             self.apply_komi(komi);
                         }
                     }
-                    self.estimate_auto_open();
                     self.readboard_engine_ready(instance);
                     // After its start-up sync went out (see engine_category_reported).
                     self.save_unsaved_config();
@@ -3028,6 +3024,8 @@ impl Workbench {
         let chosen = self.chosen_rule_set();
         EngineSettingsView {
             engines: s.engines.clone(),
+            category_order: s.category_order,
+            startup_default: s.startup_default_index().map(|i| i as u32),
             startup: s.startup,
             analysis: s.analysis.clone(),
             kata_rules: s.kata_rules.clone(),
@@ -3109,7 +3107,7 @@ impl Workbench {
         let vp = self.viewpoint();
         // A candidate's own ownership is drawn only while Kata形势 and 按选点显示评估 are on;
         // otherwise it is not copied at all.
-        let moves_ownership = self.estimate.state.shown && self.config.display.use_moves_ownership;
+        let moves_ownership = self.estimate_state().shown && self.config.display.use_moves_ownership;
         let candidates = s
             .candidates
             .iter()
@@ -3161,7 +3159,7 @@ impl Workbench {
         let unrestricted = self.secondary_unrestricted();
         let none = AnalysisStore::default();
         let store = if unrestricted { &none } else { &self.secondary_store };
-        let ownership = self.estimate.state.shown.then(|| {
+        let ownership = self.estimate_state().shown.then(|| {
             store
                 .ownership(rec, self.cursor)
                 .or_else(|| rec.parent(self.cursor).and_then(|p| store.ownership(rec, p)))

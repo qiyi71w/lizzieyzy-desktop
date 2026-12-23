@@ -337,13 +337,13 @@ impl Workbench {
             Command::SendGtpCommand { .. } => Some(refused("GtpConsolePane.isEngineGame")),
             Command::Game { .. }
             | Command::SwitchEngine { .. }
-            | Command::RetryEngine { .. }
             | Command::CloudActivate { .. }
             | Command::CloudLocal
             | Command::CloudCancel
             | Command::RestartEngine
             | Command::ShutdownEngines { .. }
             | Command::SaveEngineSettings { .. }
+            | Command::SetEngineCategoryOrder { .. }
             | Command::SetKataRules { .. }
             | Command::SaveStartupRules { .. }
             | Command::SetKataParam { .. }
@@ -532,8 +532,6 @@ impl Workbench {
                 let parameters =
                     (session.kind == GameKind::Analysis).then(|| parameters::ParameterSession::new(&settings.opening));
                 let rules_target_name = self.match_rules_name(&settings.rules);
-                // An engine match does not take up an engine entry's 切换到此引擎时显示Kata形势.
-                self.estimate.auto_open = None;
                 self.matches.run = Some(Run {
                     id,
                     game: id,
@@ -988,8 +986,9 @@ impl Workbench {
                 continue;
             }
             let (seat, id) = (p.reservation, p.instance);
-            // An entry not identified when the match started counted as Go; one known only now
-            // to be of another 引擎类别 plays no game on this record: nothing is sent to it.
+            // The entry fitted the record when the match started (one not identified yet counts
+            // as Go); an engine now known to be of another 引擎类别 plays no game on it: nothing is
+            // sent to it.
             if let Some(stop) = self.category_stop(id) {
                 self.log(true, format!("an engine game participant is of another category: {stop:?}"));
                 self.matches.run.as_mut().unwrap().category_stop = Some(stop);

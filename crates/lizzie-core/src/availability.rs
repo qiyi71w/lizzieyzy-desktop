@@ -110,7 +110,6 @@ pub const TABLE: &[FeatureRow] = &[
             "kataEstimate.Main",
             "kataEstimate.Sub",
             "kataEstimate.Both",
-            "menu.kataEstimateSaveState",
             "menu.kataEstimateByTransparentSmall",
             "kataEstimate.Transparent",
             "kataEstimate.TransparentNotOnLive",
@@ -370,6 +369,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::SetOnboardingReopen { .. }
         | C::SetPlaySound { .. }
         | C::SetStoneSounds { .. }
+        | C::SetByoyomiSounds { .. }
         | C::ClearPersonalData
         | C::ResetUiPosition
         | C::OpenLogFolder
@@ -380,7 +380,6 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::ClearAnalysisInfo { .. }
         | C::RefreshCurrentMove
         | C::SwitchEngine { .. }
-        | C::RetryEngine { .. }
         | C::RestartEngine
         | C::ShutdownEngines { .. }
         | C::DisconnectZhizi
@@ -395,6 +394,7 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::RestartSecondaryEngine
         | C::ShutdownSecondaryEngine
         | C::SaveEngineSettings { .. }
+        | C::SetEngineCategoryOrder { .. }
         | C::SetAnalysisSettings { .. }
         | C::SaveInitSettings { .. }
         | C::SetKomi { .. }

@@ -3243,26 +3243,26 @@ fn a_reused_katago_gets_the_side_chosen_while_it_was_away() {
     assert!(side_sets(&sent).is_empty(), "B already holds BLACK: {sent:?}");
 }
 
-/// The 激进度 side (`playoutDoublingAdvantagePla`) is a Go KataGo parameter: an entry whose
-/// 引擎类别 is 五子棋 or Caro gets none, neither at start-up, nor chosen by hand while it is the
-/// foreground engine (then the choice is not saved either), nor when switched back to after
-/// another side was chosen; a Go entry and one not identified yet get it as before.
+/// The 激进度 side (`playoutDoublingAdvantagePla`) is a Go KataGo parameter: an entry the user set
+/// to 五子棋 or Caro gets none, neither at start-up, nor chosen by hand while it is the foreground
+/// engine (then the choice is not saved either), nor when switched back to after another side was
+/// chosen; a Go entry, one not identified yet and one that was a Gomoku engine until this start
+/// (自动识别) get it.
 #[test]
 fn only_go_and_unidentified_entries_get_the_pda_side() {
     use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    let choice = |category, source| Some(CategoryChoice { category, source });
     for (category, gets) in [
         (None, true),
-        (Some(EngineCategory::Go), true),
-        (Some(EngineCategory::Gomoku), false),
-        (Some(EngineCategory::Caro), false),
+        (choice(EngineCategory::Go, CategorySource::User), true),
+        (choice(EngineCategory::Gomoku, CategorySource::Basicrule), true),
+        (choice(EngineCategory::Gomoku, CategorySource::User), false),
+        (choice(EngineCategory::Caro, CategorySource::User), false),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let world = World::default();
         let mut wb = workbench(dir.path(), &world);
-        let a = EngineProfile {
-            category: category.map(|category| CategoryChoice { category, source: CategorySource::User }),
-            ..profile("A", "/opt/a-katago")
-        };
+        let a = EngineProfile { category, ..profile("A", "/opt/a-katago") };
         wb.save_engine_settings(vec![a, profile("B", "/opt/b-katago")], EngineStartup::Empty).unwrap();
         // Saving groups the list by 引擎类别: each entry is found by name.
         let index = |wb: &Workbench, name: &str| {

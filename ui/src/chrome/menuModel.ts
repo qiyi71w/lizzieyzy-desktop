@@ -131,8 +131,8 @@ function listed(node: CatalogNode, uid: string, text: string, command: CommandEn
 
 /** While an 引擎对战 batch runs, the engine menu's items that switch, restart or close engines take
  *  no press. Java disabled the whole menu (Menu.engineMenu.setEnabled(false),
- *  SwingEngineGameChrome.java:49-53); here it also holds 引擎规则, 引擎参数, the GTP console and the
- *  engine settings, which stay usable during the match as they were in 设置 and 显示. The secondary
+ *  SwingEngineGameChrome.java:49-53); here it also holds 引擎规则, 引擎参数 and the engine settings,
+ *  which stay usable during the match as they were in 设置. The secondary
  *  engine menu stays as Java has it. */
 const MATCH_LOCKED = new Set(["engine.select", "menu.restartCurrentEngine", "Menu.shutdownEngine"]);
 function matchLocked(node: MenuNode): boolean {

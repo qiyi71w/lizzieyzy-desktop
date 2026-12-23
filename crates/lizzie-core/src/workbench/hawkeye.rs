@@ -9,7 +9,7 @@ use crate::api::{
     HawkeyeStage, HawkeyeView, MoveEvaluation,
 };
 use crate::record::{NodeId, NodeKind, Stone, ROOT};
-use crate::settings::{HawkeyeBranch, HawkeyePlacement, HawkeyeSettings};
+use crate::settings::{HawkeyeBranch, HawkeyePlacement, HawkeyeSettings, WindowPlacement};
 
 /// The window's session state (the 黑 / 白 boxes are not remembered).
 #[derive(Clone, Copy, Debug)]
@@ -175,13 +175,26 @@ impl Workbench {
         Ok(true)
     }
 
-    /// The window's placement when it closes or the application exits (the primary window only,
-    /// `Config.persist`), unless the UI position was reset.
-    pub fn persist_hawkeye(&mut self, placement: HawkeyePlacement) -> Result<(), ApiError> {
+    /// The primary window opened at, moved to or was resized to these bounds (logical pixels at
+    /// `scale`, its screen's) while neither maximized nor minimized: its latest normal bounds,
+    /// which a maximized window does not show (Java `noneMax`).
+    pub fn track_hawkeye(&mut self, normal: WindowPlacement, scale: f64) {
+        self.hawkeye_normal = Some((normal, scale));
+    }
+
+    /// The primary window closes or the application exits (`Config.persist`): its latest normal
+    /// bounds this session, else the saved ones, with whether it is maximized, its sort column and
+    /// widths. Nothing is written without known bounds or after 重置界面位置.
+    pub fn record_hawkeye(&mut self, maximized: bool, sort: i32, columns: Vec<u32>) -> Result<(), ApiError> {
         if self.persist_reset.is_some() {
             return Ok(());
         }
-        self.persisted.hawkeye = Some(placement);
+        let saved = self.persisted.hawkeye.as_ref().map(|p| (p.x, p.y, p.width, p.height, p.scale));
+        let latest = self.hawkeye_normal.map(|(p, scale)| (p.x, p.y, p.width, p.height, Some(scale)));
+        let Some((x, y, width, height, scale)) = latest.or(saved) else {
+            return Ok(());
+        };
+        self.persisted.hawkeye = Some(HawkeyePlacement { x, y, width, height, scale, maximized, sort, columns });
         self.save_persisted()
     }
 

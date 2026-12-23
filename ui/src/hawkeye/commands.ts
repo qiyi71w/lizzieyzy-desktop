@@ -6,7 +6,6 @@
 // (MoveListFrame(2), LizzieFrame.java:3537-3563).
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { run, sendingForWindow, state } from "../app";
 import { COMMANDS, setDisplay, type CommandEntry } from "../commands";
 import type { HawkeyePane, WorkbenchView } from "../contract/generated";
@@ -32,7 +31,8 @@ type Id = "primary" | "sub";
 const LABELS: Record<Id, string> = { primary: HAWKEYE_LABEL, sub: HAWKEYE_SUB_LABEL };
 
 /** An open window: the layout it shows (a new one per opening or record), its saved sort and
- *  widths, its title and the payload last sent. */
+ *  widths, its title, the payload last sent and whether it opened with the application rather than
+ *  from an entry. */
 interface Open {
   layout: number;
   document: number;
@@ -41,12 +41,18 @@ interface Open {
   title: string;
   lastSent: string;
   report: HawkeyeReport | null;
+  restored: boolean;
 }
 
 const windows: Record<Id, Open | null> = { primary: null, sub: null };
 /** Windows being created (the core view may arrive again meanwhile). */
 const opening: Record<Id, boolean> = { primary: false, sub: false };
 let layouts = 0;
+/** Set by startHawkeye, once the windows' input is heard. */
+let repaint: (() => void) | null = null;
+/** Until the first view was relayed: a window it opens comes back with the application
+ *  (`show-badmoves-frame`). */
+let starting = true;
 
 /** setTopTitle (MoveListFrame.java:254-263, 7079-7083). */
 function title(id: Id, v: WorkbenchView): string {
@@ -55,7 +61,7 @@ function title(id: Id, v: WorkbenchView): string {
   return (v.settings.hawkeye.alwaysOnTop ? t("Lizzie.alwaysOnTopTitle") : "") + base;
 }
 
-async function openWindow(id: Id, v: WorkbenchView): Promise<void> {
+async function openWindow(id: Id, v: WorkbenchView, restored: boolean): Promise<void> {
   if (windows[id] || opening[id]) return;
   opening[id] = true;
   try {
@@ -65,7 +71,9 @@ async function openWindow(id: Id, v: WorkbenchView): Promise<void> {
       onTop: v.settings.hawkeye.alwaysOnTop,
       title: title(id, v),
     });
-    windows[id] = { layout: ++layouts, document: v.document.id, sort, columns, title: title(id, v), lastSent: "", report: null };
+    windows[id] = { layout: ++layouts, document: v.document.id, sort, columns, title: title(id, v), lastSent: "", report: null, restored };
+    // Its first payload, which it shows itself with.
+    repaint?.();
   } finally {
     opening[id] = false;
   }
@@ -94,6 +102,7 @@ function payload(id: Id, open: Open, v: WorkbenchView, pane: HawkeyePane): Hawke
   const d = v.settings.display;
   return {
     language: language(),
+    title: open.title,
     chinese: isChinese(),
     sub: id === "sub",
     settings: v.settings.hawkeye,
@@ -120,6 +129,7 @@ function payload(id: Id, open: Open, v: WorkbenchView, pane: HawkeyePane): Hawke
     layout: open.layout,
     sort: open.sort,
     columns: open.columns,
+    restored: open.restored,
     fonts: themeFonts(),
     ...frameMetrics(),
   };
@@ -129,6 +139,8 @@ function payload(id: Id, open: Open, v: WorkbenchView, pane: HawkeyePane): Hawke
  *  render. Another record lays the lists out again (resetMovelistFrameandAnalysisFrame). */
 export function relayHawkeye(v: WorkbenchView): void {
   const h = v.hawkeye;
+  const restored = starting;
+  starting = false;
   if (!h) {
     if (windows.primary || windows.sub) {
       windows.primary = null;
@@ -137,8 +149,8 @@ export function relayHawkeye(v: WorkbenchView): void {
     }
     return;
   }
-  if (!windows.primary) void openWindow("primary", v);
-  if (h.secondary && !windows.sub) void openWindow("sub", v);
+  if (!windows.primary) void openWindow("primary", v, restored);
+  if (h.secondary && !windows.sub) void openWindow("sub", v, restored);
   if (!h.secondary && windows.sub) {
     // Leaving 双引擎模式 hides the secondary window (LizzieFrame.java:3359-3361).
     windows.sub = null;
@@ -155,10 +167,9 @@ export function relayHawkeye(v: WorkbenchView): void {
     const shown = title(id, v);
     if (shown !== open.title) {
       open.title = shown;
-      // The shell switches 窗口置顶 (src-tauri on_top: on Windows it also restacks the window).
-      void invoke("set_window_on_top", { label: LABELS[id], onTop: v.settings.hawkeye.alwaysOnTop })
-        .then(() => WebviewWindow.getByLabel(LABELS[id]))
-        .then((w) => w?.setTitle(shown));
+      // The page writes the title (its payload carries it); the shell switches 窗口置顶 (src-tauri
+      // on_top: on Windows it also restacks the window).
+      void invoke("set_window_on_top", { label: LABELS[id], onTop: v.settings.hawkeye.alwaysOnTop });
     }
     const p = payload(id, open, v, pane);
     const text = JSON.stringify(p);
@@ -203,20 +214,24 @@ export function handleHawkeyeKey(e: KeyboardEvent): boolean {
 }
 
 /** Listens to the windows. Opening at start follows the core view (`show-badmoves-frame`). */
-export async function startHawkeye(repaint: () => void): Promise<void> {
+export async function startHawkeye(schedule: () => void): Promise<void> {
   await listen<HawkeyeInput>(HAWKEYE_INPUT_EVENT, (e) => {
     input("primary", e.payload);
-    repaint();
+    schedule();
   });
   await listen<HawkeyeInput>(HAWKEYE_SUB_INPUT_EVENT, (e) => {
     input("sub", e.payload);
-    repaint();
+    schedule();
   });
   await listen(CLOSED_EVENT, () => {
     windows.primary = null;
     windows.sub = null;
     if (state.view?.hawkeye) toggleHawkeye();
   });
+  repaint = schedule;
+  // A window opened before may have asked for its first payload unheard: it is sent again.
+  for (const open of Object.values(windows)) if (open) open.lastSent = "";
+  schedule();
 }
 
 /** What the acceptance probe reports: open windows, titles and each window's own report. */

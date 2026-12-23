@@ -276,6 +276,9 @@ pub struct Workbench {
     /// GTP 控制台's latest normal (not maximized) bounds this session, written when it is hidden
     /// or at exit ([`Workbench::record_gtp_console`]).
     gtp_console_normal: Option<crate::settings::WindowPlacement>,
+    /// The primary 超级鹰眼 window's latest normal bounds this session, in logical pixels at the
+    /// scale beside them, written when it closes or at exit ([`Workbench::record_hawkeye`]).
+    hawkeye_normal: Option<(crate::settings::WindowPlacement, f64)>,
     active_language: Language,
     /// The OS locale's language, what `Language::System` is in this run.
     system_language: Language,
@@ -424,7 +427,7 @@ pub struct Workbench {
     editing: editing::Editing,
     /// 存档与读档 slots.
     recovery: crate::recovery::Store,
-    /// Kata形势 this session.
+    /// Kata形势 this session, beside the saved choice.
     estimate: information::EstimateSession,
     /// 终局点目 in progress.
     scoring: Option<information::Scoring>,
@@ -512,11 +515,14 @@ impl Workbench {
         let appearance = &mut config.appearance;
         crate::appearance::follow_moved_images(&storage, [&mut appearance.custom_board_image, &mut appearance.custom_background_image]);
         crate::appearance::follow_moved_images(&storage, config.appearance_defaults.images_mut());
-        crate::stone_sound::follow_moved(&storage, &mut config.ui.stone_sounds);
+        crate::stone_sound::follow_moved(
+            &storage,
+            config.ui.stone_sounds.slots_mut().into_iter().chain(config.ui.byoyomi_sounds.slots_mut()),
+        );
         config.commentary.preferences = config.commentary.preferences.normalized();
         // The engine list stands grouped by 引擎类别, one default per category, also when the
         // file was written otherwise (by hand, or before categories); a Go-only list keeps its order.
-        crate::engine::profile::EngineSettings::group(&mut config.engine.engines);
+        crate::engine::profile::EngineSettings::group(&mut config.engine.engines, config.engine.category_order);
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
         config.appearance.theme = crate::appearance::listed_name(&config.appearance.theme).to_string();
         // Java themes an earlier version imported as "<name> (LizzieYzy Next)" are named for the
@@ -554,7 +560,7 @@ impl Workbench {
         engines.set_always_gtp(config.engine.analysis.always_gtp);
         engines.set_pv_visits(config.display.pv_visits != PvVisitsMode::Off);
         let estimate = information::EstimateSession::starting(config.display.kata_estimate);
-        engines.set_ownership(estimate.state.shown, config.display.use_moves_ownership);
+        engines.set_ownership(config.display.kata_estimate.shown, config.display.use_moves_ownership);
         let mut store = AnalysisStore::default();
         store.reset(1);
         let mut secondary_store = AnalysisStore::default();
@@ -568,6 +574,7 @@ impl Workbench {
             layouts_unsaved: std::cell::Cell::new(upgraded),
             config_unsaved: std::cell::Cell::new(theme_renamed),
             gtp_console_normal: None,
+            hawkeye_normal: None,
             active_language,
             active_frame_font_size,
             appearance_theme,
@@ -1276,15 +1283,15 @@ impl Workbench {
     /// 显示 settings: every display and the 带评论 export follow at once.
     pub fn set_display_settings(&mut self, settings: DisplaySettings) -> Result<bool, ApiError> {
         let Some(settings) = self.next_display(settings)? else { return Ok(false) };
-        let previous = self.config.display.clone();
+        let estimate = self.config.display.kata_estimate;
         self.commit_config(|c| c.display = settings)?;
-        self.display_settings_changed(&previous);
+        self.display_settings_changed(estimate);
         Ok(true)
     }
 
-    /// Validates display `settings`; `None` when they are the current ones. A changed
-    /// 形势判断 save choice brings back the estimate remembered for it.
-    fn next_display(&self, settings: DisplaySettings) -> Result<Option<DisplaySettings>, ApiError> {
+    /// Validates display `settings`; `None` when they are the current ones. The Kata形势 choice
+    /// in them is not taken: it has its own commands, and a settings page may hold an older one.
+    fn next_display(&self, mut settings: DisplaySettings) -> Result<Option<DisplaySettings>, ApiError> {
         let finite = [settings.delay_candidates_seconds, settings.replay_interval_seconds, settings.min_playout_ratio,
             settings.entire_variation_first_seconds, settings.autoplay_main_seconds, settings.initial_max_score_lead,
             settings.match_ai_percents_playouts]
@@ -1303,20 +1310,14 @@ impl Workbench {
         {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "display settings"));
         }
-        if self.config.display == settings {
-            return Ok(None);
-        }
-        let mut settings = settings;
-        if settings.kata_estimate_save_status != self.config.display.kata_estimate_save_status {
-            settings.kata_estimate = self.remembered_estimate(settings.kata_estimate_save_status);
-        }
-        Ok(Some(settings))
+        settings.kata_estimate = self.estimate_with_style(settings.kata_estimate_style);
+        Ok((self.config.display != settings).then_some(settings))
     }
 
-    /// Puts committed display settings into effect.
-    fn display_settings_changed(&mut self, previous: &DisplaySettings) {
+    /// Puts committed display settings into effect; Kata形势 was chosen as `estimate` before.
+    fn display_settings_changed(&mut self, estimate: settings::KataEstimateState) {
         self.engines.set_pv_visits(self.config.display.pv_visits != PvVisitsMode::Off);
-        self.estimate_settings_changed(previous);
+        self.estimate_settings_changed(estimate);
     }
 
     pub fn set_language(&mut self, language: Language) -> Result<bool, ApiError> {
@@ -1362,7 +1363,7 @@ impl Workbench {
         if display.is_none() && analysis.is_none() {
             return Ok(false);
         }
-        let previous_display = self.config.display.clone();
+        let previous_estimate = self.config.display.kata_estimate;
         let previous_analysis = self.config.engine.analysis.clone();
         let (display_changed, analysis_changed) = (display.is_some(), analysis.is_some());
         self.commit_config(|c| {
@@ -1374,7 +1375,7 @@ impl Workbench {
             }
         })?;
         if display_changed {
-            self.display_settings_changed(&previous_display);
+            self.display_settings_changed(previous_estimate);
         }
         if analysis_changed {
             self.analysis_settings_changed(&previous_analysis);
@@ -1399,7 +1400,7 @@ impl Workbench {
         if self.config.ui.stone_sounds == sounds {
             return Ok(false);
         }
-        let copies = crate::stone_sound::capture(&self.storage, &mut sounds).map_err(|e| match e {
+        let copies = crate::stone_sound::capture(&self.storage, sounds.slots_mut()).map_err(|e| match e {
             crate::stone_sound::CaptureError::Source(path) => {
                 ApiError::new(ErrorKind::InvalidArgument, format!("{}\n{path}", crate::stone_sound::SAVE_FAILED))
             }
@@ -1407,8 +1408,40 @@ impl Workbench {
         })?;
         self.commit_config(|c| c.ui.stone_sounds = sounds)?;
         copies.keep();
-        crate::stone_sound::prune(&self.storage, &self.config.ui.stone_sounds);
+        self.prune_sounds();
         Ok(true)
+    }
+
+    /// 读秒声: files outside the sounds folder are copied into it before the settings are written;
+    /// both modes' slots are kept across mode switches, and copies no longer named by either 落子声
+    /// or 读秒声 are removed after.
+    pub fn set_byoyomi_sounds(&mut self, mut sounds: crate::settings::ByoyomiSoundSettings) -> Result<bool, ApiError> {
+        if sounds.volume > 100 {
+            return Err(ApiError::new(ErrorKind::InvalidArgument, "byoyomi sound volume"));
+        }
+        if self.config.ui.byoyomi_sounds == sounds {
+            return Ok(false);
+        }
+        let copies = crate::stone_sound::capture(&self.storage, sounds.slots_mut()).map_err(|e| match e {
+            crate::stone_sound::CaptureError::Source(path) => {
+                ApiError::new(ErrorKind::InvalidArgument, format!("{}\n{path}", crate::stone_sound::BYOYOMI_SAVE_FAILED))
+            }
+            crate::stone_sound::CaptureError::Write(e) => settings_error(SETTINGS_SAVE_FAILED, e),
+        })?;
+        self.commit_config(|c| c.ui.byoyomi_sounds = sounds)?;
+        copies.keep();
+        if !self.config.ui.byoyomi_sounds.enabled {
+            self.clear_byoyomi_voices();
+        }
+        self.prune_sounds();
+        Ok(true)
+    }
+
+    fn prune_sounds(&self) {
+        crate::stone_sound::prune(
+            &self.storage,
+            self.config.ui.stone_sounds.slots().into_iter().chain(self.config.ui.byoyomi_sounds.slots()),
+        );
     }
 
     pub fn set_replace_file_hint(&mut self, enabled: bool) -> Result<bool, ApiError> {
@@ -1667,6 +1700,7 @@ impl Workbench {
                 append_winrate_to_comment: self.config.record.append_winrate_to_comment,
                 play_sound: self.config.ui.play_sound,
                 stone_sounds: self.config.ui.stone_sounds.clone(),
+                byoyomi_sounds: self.config.ui.byoyomi_sounds.clone(),
                 replace_file_hint: self.config.record.show_replace_file_hint,
                 layouts: self.config.layouts.view(),
                 panels: self.config.panels.clone(),

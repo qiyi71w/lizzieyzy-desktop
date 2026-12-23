@@ -8,7 +8,7 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::record::{NodeId, ROOT};
-use lizzie_core::settings::{HawkeyeBranch, HawkeyePeriod, HawkeyeSettings, Storage};
+use lizzie_core::settings::{HawkeyeBranch, HawkeyePeriod, HawkeyeSettings, Storage, WindowPlacement};
 use lizzie_core::workbench::{OpenOrigin, Workbench};
 
 /// Nothing is analysed live here; the records carry their analysis.
@@ -284,6 +284,35 @@ fn the_current_branch_reads_the_browsed_line() {
     assert_eq!(pane.total_moves, 2);
     assert_eq!(pane.off_trunk_from, Some(2));
     assert_eq!(pane.moves.iter().map(|e| e.node).collect::<Vec<_>>(), vec![line[1], side]);
+}
+
+/// The window closed maximized comes back maximized over its latest normal bounds, also from a
+/// file written before the maximized state and the screen's scale were kept.
+#[test]
+fn closed_maximized_it_keeps_its_normal_bounds() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::write(
+        dir.path().join("config/persist.json"),
+        r#"{"hawkeye":{"x":10,"y":20,"width":900,"height":600,"sort":3,"columns":[40,41]}}"#,
+    )
+    .unwrap();
+    let kept = |wb: &Workbench| {
+        let p = wb.persisted().hawkeye.clone().unwrap();
+        ((p.x, p.y, p.width, p.height), p.scale, p.maximized, p.sort, p.columns)
+    };
+    let mut wb = workbench(dir.path());
+    assert_eq!(kept(&wb), ((10, 20, 900, 600), None, false, 3, vec![40, 41]));
+    wb.track_hawkeye(WindowPlacement { x: 0, y: 0, width: 700, height: 450, maximized: false }, 1.0);
+    wb.track_hawkeye(WindowPlacement { x: 30, y: 40, width: 800, height: 500, maximized: false }, 1.5);
+    wb.record_hawkeye(true, 2, vec![50]).unwrap();
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!(kept(&wb), ((30, 40, 800, 500), Some(1.5), true, 2, vec![50]));
+    // Restored to its normal size and closed so.
+    wb.record_hawkeye(false, 2, vec![50]).unwrap();
+    drop(wb);
+    assert_eq!(kept(&workbench(dir.path())), ((30, 40, 800, 500), Some(1.5), false, 2, vec![50]));
 }
 
 /// 双引擎模式 opens a second window on the secondary engine's analysis.

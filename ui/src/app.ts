@@ -12,6 +12,7 @@ import { players, type PlayerWords } from "./workbench/wording";
 import "./ogskifu/text";
 import { isUnavailableRefusal } from "./availability/table";
 import "./availability/text";
+import { followByoyomiSounds } from "./sound/byoyomiSounds";
 import { followStoneSounds, playStoneSound } from "./sound/stoneSounds";
 
 /** A file open whose file is not there (the core's FILE_NOT_FOUND); `{0}` is the full path. Java
@@ -108,6 +109,7 @@ export function apply(view: WorkbenchView): void {
   // SgfSaveCoordinator.showFailure: Utils.showMsg(saveFileFailed); a success shows nothing.
   if (view.save_outcome?.type === "Failed") message(t("Message.title"), t("LizzieFrame.saveFileFailed"), "error");
   followStoneSounds(view.settings.stone_sounds);
+  followByoyomiSounds(view.settings.byoyomi_sounds);
   for (const sound of view.sounds) {
     state.lastSound = sound;
     state.soundRequests++;

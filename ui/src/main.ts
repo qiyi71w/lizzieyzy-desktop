@@ -109,6 +109,7 @@ import "./appearance/commands";
 import "./webBoard";
 import { humanSlDisplay, humanSlGameActive, humanSlSession } from "./humansl/state";
 import { coachInPopover, coachReport, placeCoach, type CoachSlot } from "./humansl/coach";
+import { byoyomiSoundReport } from "./sound/byoyomiSounds";
 import { stoneSoundReport } from "./sound/stoneSounds";
 import {
   aiScoreText,
@@ -1270,8 +1271,9 @@ function whenIdle(f: () => void, timeout: number) {
  *  (Java `StatusOverlay.state`: 自动分析中 / 分析中 / 已暂停) and what Space does now, left out
  *  while the record is analysed automatically (`StatusOverlay.hint`). `live` is whether that
  *  state analyses while the lines are the engine's own status, null for the other messages;
- *  `speed` the analysing engine's measured speed beside its name, as the title shows it. */
-function statusView(): { lines: string[]; live: boolean | null; speed: string; details?: LoadingDetails } {
+ *  `speed` the analysing engine's measured speed beside that state, as the title shows it;
+ *  `otherSpace` what the line about Space says once the analysis is switched. */
+function statusView(): { lines: string[]; live: boolean | null; speed: string; otherSpace?: string; details?: LoadingDetails } {
   const v = state.view;
   const hint = notice && notice.until > performance.now()
     ? notice.text
@@ -1304,7 +1306,9 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
     return { lines: [engineName, title, hint], live: false, speed: "", details: { kind: "mismatch", mismatch, engine: fg.name } };
   }
   const status = v?.engine.status ?? "Paused";
-  const space = status === "AutoAnalyzing" ? [] : [t(status === "Analyzing" ? "LizzieFrame.status.spaceToPause" : "LizzieFrame.status.spaceToResume")];
+  const spaceKeys = ["LizzieFrame.status.spaceToPause", "LizzieFrame.status.spaceToResume"];
+  if (status !== "Analyzing") spaceKeys.reverse();
+  const [space, otherSpace] = status === "AutoAnalyzing" ? [[], ""] : [[t(spaceKeys[0])], t(spaceKeys[1])];
   // 精析设置's analysis engine does not analyse this record (棋类不符, or it refused the rules): the
   // section above says why its automatic quick analysis does not run, and offers 精析设置.
   const unfit = v?.quick.unfit ?? null;
@@ -1318,6 +1322,7 @@ function statusView(): { lines: string[]; live: boolean | null; speed: string; d
     ],
     live: status !== "Paused",
     speed: searchSpeed(),
+    otherSpace,
     ...(unfit ? { details: { kind: "unfit" as const, unfit, settings: () => void openAnalysisEngineSettings() } } : {}),
   };
 }
@@ -1708,7 +1713,7 @@ function renderPanels(v: WorkbenchView, P: Panels, H: number, size: string, docS
   const statusRect = P.status ?? { x: 0, y: P.ponderingY, w: P.board.x, h: H - P.ponderingY };
   const status = statusView();
   if (P.shown.status && changed("status", `${at(statusRect)}:${status.lines.join("|")}:${status.live}:${status.speed}`))
-    statusReport = paintStatus(prepare($("status"), statusRect), statusRect, status.lines, status.live, status.speed);
+    statusReport = paintStatus(prepare($("status"), statusRect), statusRect, status.lines, status.live, status.speed, status.otherSpace ?? "");
   showLoadingDetails(status.details ?? null, P.shown.status ? { ...statusRect, place: "card" } : null);
   if (treeScrollFor !== docSig) {
     treeScroll = null;
@@ -2182,6 +2187,8 @@ function uiReport() {
     /** 落子声: what each sound plays (default, loading, imported file, unavailable) and the last
      *  sound started with its source and volume. */
     stoneSounds: stoneSoundReport(),
+    /** 读秒声: each slot's status, request count and the last countdown sound started. */
+    byoyomiSounds: byoyomiSoundReport(),
     recovery: recoveryReport(),
     /** 评论/问题手 panel (T13): page, side, sort, badge, rows and the board's marked move. */
     problems: problemsReport(),

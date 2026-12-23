@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use lizzie_core::appearance::{self, AppearanceSettings, ThemeSettings};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
-use lizzie_core::settings::{self, CustomStoneSound, StoneSoundSettings};
+use lizzie_core::settings::{self, ByoyomiSoundSettings, CustomStoneSound, StoneSoundSettings};
 use lizzie_core::api::PortableNotCopiedWhy;
 use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData, Folder, NotCopied as PortableNotCopied, Why};
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
@@ -750,6 +750,8 @@ fn choose_media(roots: &StorageRoots, outside: &Path) {
     write(&background, include_bytes!("../../../ui/public/assets/background.jpg"));
     let sound = outside.join("click.wav");
     write(&sound, b"RIFF\x24\0\0\0WAVEfmt \x01");
+    let byoyomi_sound = outside.join("tick.wav");
+    write(&byoyomi_sound, b"RIFF\x24\0\0\0WAVEfmt \x02");
     let mut theme = appearance::load_theme(wb.storage(), "sabaki", &ThemeSettings::default());
     theme.background_image = background.to_string_lossy().into_owned();
     let chosen = AppearanceSettings {
@@ -763,6 +765,14 @@ fn choose_media(roots: &StorageRoots, outside: &Path) {
         ..Default::default()
     };
     assert!(wb.set_stone_sounds(sounds).unwrap());
+    let mut byo_seconds: [Option<CustomStoneSound>; 10] = Default::default();
+    byo_seconds[0] = Some(CustomStoneSound { path: byoyomi_sound.to_string_lossy().into_owned(), name: "tick.wav".into() });
+    let byoyomi = ByoyomiSoundSettings {
+        unified: Some(CustomStoneSound { path: sound.to_string_lossy().into_owned(), name: "click.wav".into() }),
+        seconds: byo_seconds,
+        ..Default::default()
+    };
+    assert!(wb.set_byoyomi_sounds(byoyomi).unwrap());
     std::fs::remove_dir_all(outside).unwrap();
 }
 
@@ -774,7 +784,9 @@ fn assert_media_found(roots: &StorageRoots) {
     assert!(images.custom_board && images.board.starts_with("data:image/"), "board {}", s.appearance.custom_board_image);
     assert!(images.background.starts_with("data:image/"), "theme background {}", s.theme.background_image);
     let sound = s.stone_sounds.stone.expect("a stone sound").path;
-    for value in [&s.appearance.custom_board_image, &s.theme.background_image, &sound] {
+    let byo_unified = s.byoyomi_sounds.unified.expect("a unified byoyomi sound").path;
+    let byo_zero = s.byoyomi_sounds.seconds[0].clone().expect("a per-second byoyomi sound").path;
+    for value in [&s.appearance.custom_board_image, &s.theme.background_image, &sound, &byo_unified, &byo_zero] {
         assert!(Path::new(value).starts_with(&roots.config) && Path::new(value).is_file(), "{value}");
     }
 }

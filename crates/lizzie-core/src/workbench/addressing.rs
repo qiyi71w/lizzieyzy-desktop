@@ -196,6 +196,7 @@ fn addresses_record(command: &Command) -> bool {
         | C::SetOnboardingReopen { .. }
         | C::SetPlaySound { .. }
         | C::SetStoneSounds { .. }
+        | C::SetByoyomiSounds { .. }
         | C::ClearPersonalData
         | C::ResetUiPosition
         | C::OpenLogFolder
@@ -203,7 +204,6 @@ fn addresses_record(command: &Command) -> bool {
         | C::ToggleAnalysis
         | C::HoldAnalysis { .. }
         | C::SwitchEngine { .. }
-        | C::RetryEngine { .. }
         | C::RestartEngine
         | C::ShutdownEngines { .. }
         | C::DisconnectZhizi
@@ -218,6 +218,7 @@ fn addresses_record(command: &Command) -> bool {
         | C::RestartSecondaryEngine
         | C::ShutdownSecondaryEngine
         | C::SaveEngineSettings { .. }
+        | C::SetEngineCategoryOrder { .. }
         | C::SetAnalysisSettings { .. }
         | C::SaveInitSettings { .. }
         | C::SaveStartupRules { .. }

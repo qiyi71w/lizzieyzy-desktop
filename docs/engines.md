@@ -15,57 +15,59 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   listed on the left under **Add** (新增) ▾, **Duplicate** (复制) and **Delete** (删除), and the
   selected engine's fields are on the right, each side scrolling on its own (a window 600 px wide
   or narrower stacks them, the list about four entries high). **Add** ▾ opens a menu: **New from
-  downloaded files** (从已下载资源新建) (the default item) adds, right below the selected entry, a
+  downloaded files** (从已下载资源新建) (the default item) adds, right below the selected entry (in the
+  Go group when the selected entry is in another), a
   KataGo entry built from an installed engine package, a downloaded weight and the shared GTP
   config, with the command **Confirm engine setup** (确认引擎配置) writes for them and the name
   `KataGo (<model>)`; it is not saved until **Save changes** (保存修改). **Blank engine** (空白引擎)
-  adds an empty entry at the top of the list and saves it at once.
+  adds an empty entry at the top of the Go group and saves it at once.
   **New from downloaded files** is unavailable while a package, a weight or the config is missing;
   its tooltip names what is missing and the page to get it.
   The entries are grouped by engine category under the titles **Go** (围棋), **Gomoku** (五子棋)
-  and **Caro**, in that order (a group without entries is not shown). Each entry shows its name
-  (cut short with the whole name in the tooltip) with the tags
-  **Startup default** (启动默认引擎), **Default** (默认), **Preload** (预加载) and **Remote** (远程) (an SSH or **Remote Compute** (远程算力)
+  and **Caro**, at first in that order (a group without entries is not shown). Each entry shows its
+  name (cut short with the whole name in the tooltip) with the tags
+  **Startup default** (启动默认引擎), **Default** (默认), **Preload** (预加载), **Remote** (远程) (an SSH or **Remote Compute** (远程算力)
   engine, or a command that starts `ssh` or `plink` by any path: the engines whose threads the host
-  manages), and a
+  manages) and **Not identified** (未识别) (an entry whose game type is not known yet; it stands among
+  the Go entries), and a
   summary: for a KataGo engine on this computer the engine package that holds its program (or the
   program's folder and name) and its weights' short name (network and training steps), for other
   engines the command line. To reorder, drag an entry by its grip (a line shows where it lands) or
   press `Alt+↑` / `Alt+↓` (`Option` on macOS) on the selected entry; an entry moves only within its
-  own group. `↑` / `↓`, `Home` / `End`
+  own group. While more than one group is shown, each group's title has a grip too: drag it, or
+  press `Alt+↑` / `Alt+↓` with the grip focused, to move the whole group. The order of the groups is
+  saved at once and kept when entries change their game type. The engine numbers in the menus and
+  `Ctrl+1`…`Ctrl+0` count the engines as the list shows them, so they follow it. `↑` / `↓`, `Home` / `End`
   choose an entry. The selected engine's fields come under its name and tags in the groups
   **Program and command** (程序与命令行) (**Name** (名称), the **Program** (程序), **Weights** (权重)
   and **Config** (配置) rows, **Game type** (棋类), **Command** (命令行) with **Generate** (自动生成) and **Strength
   settings** (棋力设置), **Initial commands** (初始命令), the thread setting), **Board** (棋盘) (**Board
   size** (棋盘大小) on one line, **New-game komi** (新局贴目)), **Loading** (加载) (**Preload**, **Default
-  engine**, **Startup default**, **Show Kata Position when switching to this engine** (切换到此引擎时显示Kata形势)) and
-  **Remote**. **Game type** chooses the entry's engine category (**Go**, **Gomoku**, **Caro**) and
-  says under it where the current one came from (reported by the engine at start-up, chosen by
-  hand, or not identified yet); saving a changed category moves the entry into that group.
+  engine**, **Startup default**) and **Remote**. **Game type** says how the entry's engine category
+  is decided, with a line under it: **Auto-detect** (自动识别) (new entries) takes what the engine
+  reports each time it starts and shows what it was identified as, or that it is not identified yet;
+  **Go**, **Gomoku** and **Caro** set it by hand, and the engine's report never replaces that. Going
+  back to **Auto-detect** from a choice by hand leaves the entry to be identified at its next start.
+  When the category changes, by hand or by a report, a board size that is the old category's default
+  becomes the new one's (19×19 for Go, 15×15 for Gomoku and Caro); any other size stays. By hand the
+  **Board size** fields show it before you save. Saving a changed category moves the entry into that
+  group.
+  **Generate** asks which engine it is, then for its files: **KataGo** and **KataGomo
+  (Gomoku/Caro)** (KataGomo（五子棋/Caro）) for the program, the weights (`.bin.gz`, `.txt.gz` or
+  `.onnx`) and the config, with the same command for both. **KataGomo (Gomoku/Caro)** also puts an
+  entry set to **Go** by hand back on **Auto-detect**. The weights chooser of **Other file** (其他文件)
+  below takes the same formats. Whether an engine reads `.onnx` depends on its build: KataGo's ONNX
+  Runtime and TensorRT builds do from 1.18.0; its other builds fail to start with one.
   **Default engine** marks the entry as the default of its category: each category has one
-  default, the marked entry or else the first entry of that category.
+  default, the marked entry or else the first entry of that category. An entry with no command yet
+  is passed over.
   **New-game komi** is the komi a new empty game on this engine starts
   with: **Follow rules** (跟随规则) shows, not editable, the komi of the classic rules chosen in the
   [rules panel](analysis.md#rules-panel) (7.5 when none is chosen) and names them under the row;
   **Fixed** (固定值) keeps the entry's own komi whatever rules are chosen, starting from the value
   shown. New entries follow the rules. Settings saved by earlier versions and engines imported from
   LizzieYzy Next (Java) keep one number per entry: 7.5, the old default, becomes **Follow rules**, any
-  other number a fixed komi. **Show Kata Position when switching to this engine** (off for every
-  entry unless turned on; a duplicate keeps the original's choice) turns **Kata Position**
-  (Kata形势) on (see [Kata Position](analysis.md)), as `.` does, each time the entry becomes the
-  foreground engine: loaded at startup or chosen in the engine menu (also a preloaded one), and
-  also when **Remote Compute** or engine setup switches to an existing entry that has it on (the
-  entries they create start with it off). It acts once the engine is ready and has identified
-  itself as KataGo; for any other engine it does nothing, which is why the switch is offered on
-  every entry. It only turns Kata Position on, never off, and does not change what **Remember
-  display status** (记忆评估显示状态) keeps. It does not act when the same entry starts again after
-  it ran or failed (**Restart current engine** (重启当前引擎), resuming analysis that loads the
-  entry that failed, **Trust new key and retry** (信任新密钥并重试), automatic recovery, or the
-  restart after its command was changed), for the engine a game or an engine match starts with,
-  or for the secondary engine of the dual-engine layout. A Kata Position choice made while the
-  engine is still loading takes
-  precedence: the switch then does nothing for that start. **Duplicate** puts an
-  identical entry right below the selected one,
+  other number a fixed komi. **Duplicate** puts an identical entry right below the selected one,
   named **`<name>` copy** (`<name>` 副本), in the interface language, with the name ready to edit; it
   does not take the default mark. **Duplicate** or **Delete** on an entry from **New from downloaded
   files** that is not saved yet first asks to save it: saving it copies or deletes that
@@ -135,7 +137,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   could not use), in the interface's language where the program words it and with credentials
   masked. Its close box hides it; the next failure, also an immediate one with the same reason,
   shows it again. As in Java, an engine that ended and was not started again is still the current
-  engine: **Restart current engine** starts it again. During an engine game the
+  engine: **Restart current engine** (重启当前引擎) starts it again. During an engine game the
   list's changes are refused with a
   message; the list keeps the saved engines and the page keeps the selection and any draft.
 - Choosing an engine: with **Load at startup** on **Manual**, each start that finds engines and
@@ -344,23 +346,25 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 ## Gomoku and Caro engines (KataGomo)
 
 - KataGomo engines are configured like any other GTP engine (command line with `gtp`, weights,
-  config). Each engine entry has an engine category: Go, Gomoku or Caro. An entry without one
-  takes the category its engine reports on its first start, from the `kata-get-rules` answer the
+  config; **Generate** in the engine list has a choice for them). Each engine entry has an engine
+  category: Go, Gomoku or Caro. Under **Auto-detect** the entry takes the category its engine reports
+  each time it starts, from the `kata-get-rules` answer the
   program already asks for at start-up: rules with `sixwinrule` are Caro (KataGomo's `Caro2024`
   build; this wins when an answer has both fields), rules with `basicrule` are Gomoku
-  (`Gom2026`), any other rules are Go. The category is saved with the entry and never replaced
-  afterwards, also not when the engine later reports something else; a category set on the entry
-  (by the user) stays as it is. An entry first identified as Gomoku or Caro whose board size is
-  still the default 19×19 becomes 15×15. An engine that does not answer `kata-get-rules` (Leela
-  Zero and similar) stays without a category and is a Go engine. Choosing a category under
+  (`Gom2026`), any other rules are Go, and so is an engine that reports none (Leela Zero and
+  similar). The category is saved with the entry; until the engine reports again it is spoken to as
+  that category, so an entry whose command now starts another kind of engine changes over at its next
+  start. A Zhizi entry's category goes with its chosen model instead. Choosing a category under
   **Game type** in the engine list sets it by hand; the engine's report never replaces that
-  choice. Changing an entry's category restarts its running engine, which then speaks the new
-  category's protocol.
+  choice. Either way a board size that was the old category's default follows the category (see
+  [Engine list](#engine-list-and-engine-options)). Changing an entry's category in the engine list
+  restarts its running engine, which then speaks the new category's protocol.
 - **Load at startup** › **Default engine** loads the entry marked **Startup default** (启动默认引擎).
   Turn it on for one entry and save the changes to replace the previous choice. This does not
   change the defaults used for game records. With no startup choice (including after deleting
   that entry or upgrading from an earlier version), the program loads the Go default, or the
-  first entry if there is no Go engine. **Last engine** uses the last engine instead.
+  first entry if there is no Go engine; entries with no command yet are passed over, and when no
+  entry has one, nothing is loaded. **Last engine** uses the last engine instead.
 - Game type mismatch: when the open record is not empty and the running engine's category is not
   the record's game type (a Go engine on a Gomoku record, a Caro engine on a Go record, and so
   on), the analysis pauses and the record stays as it is. The card above the status panel says
@@ -390,7 +394,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - The program speaks to a Go engine exactly as before. A Gomoku or Caro engine is spoken to as
   KataGomo expects:
   - Rules: it never gets KataGo rules (`kata-set-rules`), not even the start-up rules the KataGo
-    rules panel applies at every start; KataGomo would reset its own settings with them.
+    rules panel applies at every start: KataGomo has no such rules and refuses the whole command,
+    keeping its own settings (checked with real Gomoku and Caro builds).
     A Gomoku engine gets the open record's rule as `freestyle`, `standard` or `renju` when it
     starts and whenever the record's rule changes; these change only the basic rule. A Caro engine
     gets no rule command. While the record is a Caro record, a Gomoku engine is not given a rule.
@@ -406,7 +411,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     shown and edited as before. An entry not identified yet still shows the choice and gets the
     side, as a Go engine does (see below). The hidden controls were checked with a scripted
     KataGomo stand-in for Gomoku and Caro, with a real KataGo as the Go control.
-  - Analysis requests never ask for ownership (**Kata Position** asks a Go engine for
+  - Analysis requests never ask for ownership (**Kata Position** (Kata形势) asks a Go engine for
     it) nor for `rootInfo` or a focus, which KataGomo refuses; any ownership it reports is
     ignored. Its `scoreLead` / `scoreMean` values are not a score: the score of its candidates
     and of the position stays empty. Win rates are the engine's own.
@@ -419,7 +424,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 - An engine that has not been identified yet is a Go engine until its first `kata-get-rules`
   answer. When it starts on a Gomoku record, its start-up `komi` is already the draw bias, and
   KataGo start-up rules wait for that answer: a Go engine gets them right after it, a KataGomo
-  engine never.
+  engine never. The same holds for an entry on **Auto-detect** that was a Gomoku or Caro engine when
+  it last started: if it now reports Go, it gets the KataGo start-up rules and the PDA side then.
 - Automatic quick analysis, **Flash analysis** and **Batch deep analysis** (批量精析)
   ask the analysis engine about a Gomoku record with that record's rule in the form
   KataGomo's analysis engine reads (`{"basicrule":"FREESTYLE"}`, `"STANDARD"`, `"RENJU"`, or
@@ -459,7 +465,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `ssh-known-hosts.json` in the system configuration folder, with the saved passwords (the
   portable program uses the installed program's file, see
   [Data folders](settings-and-data.md#data-folders)); a different key is refused before anything is
-  sent, and the failure dialog shows both SHA-256 fingerprints with **Trust new key and retry**,
+  sent, and the failure dialog shows both SHA-256 fingerprints with **Trust new key and retry** (信任新密钥并重试),
   which trusts only the key shown there and starts the engine again in the seat
   it failed in (in **Double engine mode** a
   secondary engine stays the secondary one). When `ssh-known-hosts.json` exists but cannot be read
@@ -757,7 +763,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## GTP console and logs
 
-- GTP console (`E`; also the engine menu's **GTP console**, the function search,
+- GTP console (`E`; also **Window** (窗口) > **Panel** (面板) > **GTP console**, the function search,
   **Contribute**'s **Full Console** (完整控制台) and the analysis progress window's **GTP console**)
   shows the engine traffic and sends commands. It is a window of its own (system title
   bar, resizable, owned by the main window, so it minimizes with it and closes with the program)

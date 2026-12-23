@@ -1,7 +1,7 @@
 // The configured KataGo starts with the application and analyses; Space (the 暂停分析 / 分析 key)
 // switches the analysis off and on again, and the page follows: candidates on the board, the
-// candidate list and the win-rate bar while it analyses. Structure only: no point, win rate or
-// score is asserted.
+// candidate list, the win-rate bar and the status lines' search speed under the engine's long name
+// while it analyses. Structure only: no point, win rate or score is asserted.
 
 import { scenario } from "../harness/scenario.ts";
 import { ENGINE_ID, type Observation } from "../harness/session.ts";
@@ -27,13 +27,20 @@ scenario("engine starts and analysis switches off and on", { engine: true }, asy
     60_000,
   );
   const labelOn = analyseLabel(on);
+  // The engine's name has its line whatever its length, the speed and the state the next one.
+  const drawn = await s.waitFor("the search speed drawn although the engine's name is cut", (o) => {
+    const status = o.ui.statusDrawn;
+    return !!status?.speed && !!status.state && status.title.endsWith("...") && status.rows.length > 0 && status;
+  });
 
   await s.input.key("space");
   // The analyse control stays on the page and shows its other state.
   const off = await s.waitFor("analysis switched off in the core and on the analyse control", (o) => {
     const e = o.view.engine;
     const label = analyseLabel(o);
-    return e.paused && !e.analysing && e.status === "Paused" && label !== undefined && label !== labelOn && o;
+    const status = o.ui.statusDrawn;
+    const steady = !!status?.state && status.speed === null && status.rows.length === drawn.rows.length;
+    return e.paused && !e.analysing && e.status === "Paused" && label !== undefined && label !== labelOn && steady && o;
   });
   // Off: the analysis stops growing. A result already on its way may still land, so it has to
   // stay put for a while.
@@ -61,4 +68,5 @@ scenario("engine starts and analysis switches off and on", { engine: true }, asy
       o.ui.display.information.stat?.bar != null
     );
   });
+  await s.waitFor("the search speed drawn again", (o) => !!o.ui.statusDrawn?.speed);
 });

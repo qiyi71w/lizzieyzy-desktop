@@ -38,11 +38,11 @@ job can also be started by hand (*Run workflow* on the Actions page).
 Each window's file in `src-tauri/capabilities` grants only the Tauri core commands its own page
 calls (for most child windows `core:event:allow-listen` and `core:event:allow-emit-to`, plus the
 window or menu calls it makes); the main window keeps `core:default`. **Online kifu** (在线棋谱),
-**AI Commentary** (AI 解说) and the Yike web window's toolbar, which draw their own title bars, list
-besides `listen` and `emit-to` the window commands their bars use: the title, the maximized and
-fullscreen state, minimize, maximize and restore (also by double click), close, dragging and edge
-resizing, and for **Online kifu** also show, unminimize and focus, which bring it forward at a
-tab. `devtools.json` lets
+**AI Commentary** (AI 解说), **Hawk Eye** (超级鹰眼) and the Yike web window's toolbar, which draw their
+own title bars, list besides `listen` and `emit-to` the window commands their bars use: the title,
+the maximized and fullscreen state, minimize, maximize and restore (also by double click), close,
+dragging and edge resizing; **Online kifu** also show, unminimize and focus, which bring it
+forward at a tab. `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages
 call them. They must still be registered: `src-tauri/src/lib.rs` keeps one command list for
@@ -152,7 +152,7 @@ field restricts the command to that record; omitting it skips the document-ident
 `{"query": "view"}` returns the
 current view without consuming anything the UI receives, and `{"query": "ui"}` returns what the
 window shows (title, focus, open dialogs, status lines, tree scroll, last stone sound, what each
-stone sound plays and the positions of visible controls). The `ui` report never carries what is typed or selected in a
+stone sound and byoyomi sound plays and the positions of visible controls). The `ui` report never carries what is typed or selected in a
 password field or a field marked `data-secret` (**Remote Compute** (远程算力)'s **Verification
 code** (验证码) and **Custom Compute** (自建算力) link fields among them), also while **Show
 password** (显示密码) shows a password as text. In acceptance builds every `ui` report also

@@ -47,6 +47,7 @@ fn generate() -> String {
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,
         OpenOutcome, SaveOutcome, PendingOpen, EngineSettingsView, SettingsView, StoneSound,
         lizzie_core::settings::StoneSoundSettings, lizzie_core::settings::CustomStoneSound,
+        lizzie_core::settings::ByoyomiSoundMode, lizzie_core::settings::ByoyomiSoundSettings,
         EngineState, EngineEntryView, ForegroundEngineView, EngineStartupView, EngineDownView, lizzie_core::engine::runtime::DownReason, EngineView, AnalysisStatus, ZhiziConnection, CandidateView, NodeAnalysisView,
         lizzie_core::api::CategoryMismatchView, lizzie_core::api::MismatchReason, lizzie_core::api::RecordFollowedView,
         PortableNotCopiedView, PortableNotCopiedWhy,

@@ -12,6 +12,7 @@ import { button, footer, input, primaryButton, row, segmented } from "./controls
 // Where an ikatago command's password is kept, as the SSH password field says it.
 registerProduct({
   ZhCn: {
+    scanKatagomo: "KataGomo（五子棋/Caro）",
     scanAllFiles: "所有文件",
     ikatagoPasswordStored: "iKataGo 密码已保存在系统凭据库",
     ikatagoPasswordSession: "iKataGo 密码只在本次运行中记住，退出后需要重新输入",
@@ -19,6 +20,7 @@ registerProduct({
     ikatagoUserNameNone: "命令没有 --username，找不到已保存的 iKataGo 密码；请用“{0}”重新生成",
   },
   EnUs: {
+    scanKatagomo: "KataGomo (Gomoku/Caro)",
     scanAllFiles: "All files",
     ikatagoPasswordStored: "The iKataGo password is kept in the system credential store",
     ikatagoPasswordSession: "The iKataGo password is kept only until you quit; enter it again next time",
@@ -26,6 +28,7 @@ registerProduct({
     ikatagoUserNameNone: "The command has no --username, so no saved iKataGo password can be found; use “{0}” to make it again",
   },
   ZhTw: {
+    scanKatagomo: "KataGomo（五子棋/Caro）",
     scanAllFiles: "所有檔案",
     ikatagoPasswordStored: "iKataGo 密碼已儲存在系統憑據庫",
     ikatagoPasswordSession: "iKataGo 密碼只在本次執行中記住，結束後需要重新輸入",
@@ -33,6 +36,7 @@ registerProduct({
     ikatagoUserNameNone: "命令沒有 --username，找不到已儲存的 iKataGo 密碼；請用「{0}」重新產生",
   },
   JaJp: {
+    scanKatagomo: "KataGomo（五目並べ/Caro）",
     scanAllFiles: "すべてのファイル",
     ikatagoPasswordStored: "iKataGo のパスワードはシステムの資格情報ストレージに保存済み",
     ikatagoPasswordSession: "iKataGo のパスワードは今回の実行中のみ保持します。終了後はもう一度入力してください",
@@ -40,6 +44,7 @@ registerProduct({
     ikatagoUserNameNone: "コマンドに --username がないため、保存済みの iKataGo パスワードが見つかりません。「{0}」で作り直してください",
   },
   KoKr: {
+    scanKatagomo: "KataGomo(오목/Caro)",
     scanAllFiles: "모든 파일",
     ikatagoPasswordStored: "iKataGo 비밀번호가 시스템 자격 증명 저장소에 저장됨",
     ikatagoPasswordSession: "iKataGo 비밀번호는 이번 실행 동안만 기억합니다. 종료한 뒤에는 다시 입력해야 합니다",
@@ -47,6 +52,7 @@ registerProduct({
     ikatagoUserNameNone: "명령에 --username이 없어 저장된 iKataGo 비밀번호를 찾을 수 없습니다. '{0}'(으)로 다시 만드세요",
   },
   ThTh: {
+    scanKatagomo: "KataGomo (โกะโมกุ/Caro)",
     scanAllFiles: "ไฟล์ทั้งหมด",
     ikatagoPasswordStored: "บันทึกรหัสผ่าน iKataGo ไว้ในที่เก็บข้อมูลรับรองของระบบแล้ว",
     ikatagoPasswordSession: "จำรหัสผ่าน iKataGo ไว้จนกว่าจะปิดโปรแกรมเท่านั้น ครั้งถัดไปต้องป้อนอีกครั้ง",
@@ -67,8 +73,9 @@ export function scanChooserText(ikatago = false): ScanChooserText {
   };
 }
 
-/** A generated command line; for ikatago, the user name whose password it staged. */
-export interface Scanned { command: string; ikatagoUser?: string }
+/** A generated command line and whether it was asked for as a KataGomo; for ikatago, the user name
+ *  whose password it staged. */
+export interface Scanned { command: string; katagomo?: boolean; ikatagoUser?: string }
 
 export async function scanEngine(): Promise<Scanned | null> {
   const body = document.createElement("div");
@@ -77,7 +84,7 @@ export async function scanEngine(): Promise<Scanned | null> {
   let type: string | null = null;
   const dialog = formPanel(t("MoreEngines.chooseType"), body);
   // The engine types are the dialog's options, each ending it, in its footer.
-  const choices = [["KataGo", "KataGo"], ["LeelaZero", "LeelaZero"], ["ikatago", t("MoreEngines.ikatago")], ["other", t("MoreEngines.other")]].map(([value, label]) => {
+  const choices = [["KataGo", "KataGo"], ["KataGomo", product("scanKatagomo")], ["LeelaZero", "LeelaZero"], ["ikatago", t("MoreEngines.ikatago")], ["other", t("MoreEngines.other")]].map(([value, label]) => {
     const control = button(label, () => { type = value; void dialog.close(); });
     control.dataset.key = `scan.type.${value}`;
     return control;
@@ -109,7 +116,7 @@ export async function scanEngine(): Promise<Scanned | null> {
     return result?.type === "Tuning" && result.result.type === "IkatagoScanned" ? { command: result.result.command, ikatagoUser: user.value } : null;
   }
   result = await run({ type: "Tuning", op: { type: "Scan", engine_type: type, analysis: false, text: scanChooserText() } });
-  return result?.type === "Tuning" && result.result.type === "Scanned" ? { command: result.result.command } : null;
+  return result?.type === "Tuning" && result.result.type === "Scanned" ? { command: result.result.command, katagomo: type === "KataGomo" } : null;
 }
 
 /** Ends the staging of `user`'s scanned password: kept once the engine list was saved, else the

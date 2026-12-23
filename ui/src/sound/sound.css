@@ -1,4 +1,4 @@
-/* 综合设置 > 对局与操作 > 落子声 (settingsCard.ts). */
+/* 综合设置 > 对局与操作 > 落子声 & 读秒声 (settingsCard.ts, byoyomiSettingsCard.ts). */
 .stone-sound-volume input[type="range"] {
   width: calc(var(--ds-size) * 10);
   max-width: 100%;
@@ -10,13 +10,16 @@
 }
 /* Under a sound's name: a refusal (when there is one), then what plays. A file name breaks
    anywhere rather than widening the page. */
-.stone-sound-slot .ds-row-sub {
+.stone-sound-slot .ds-row-sub,
+.byoyomi-sound-batch .ds-row-sub {
   overflow-wrap: anywhere;
 }
-.stone-sound-slot .ds-row-sub > span {
+.stone-sound-slot .ds-row-sub > span,
+.byoyomi-sound-batch .ds-row-sub > span {
   display: block;
 }
-.stone-sound-slot .ds-row-sub > span:empty {
+.stone-sound-slot .ds-row-sub > span:empty,
+.byoyomi-sound-batch .ds-row-sub > span:empty {
   display: none;
 }
 /* A chosen file that was not taken, and why. */
@@ -26,4 +29,14 @@
 /* An imported file that cannot be played: the default sound plays instead. */
 .stone-sound-unavailable {
   color: var(--ds-warning-text);
+}
+/* Keep the 读秒声 card continuous when PerSecond hides the Unified row between mode and batch. */
+.byoyomi-sound-mode:has(+ .byoyomi-sound-unified[hidden] + .byoyomi-sound-batch:not([hidden], .filtered-out)) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.byoyomi-sound-mode:not([hidden], .filtered-out) + .byoyomi-sound-unified[hidden] + .byoyomi-sound-batch {
+  border-top-width: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }

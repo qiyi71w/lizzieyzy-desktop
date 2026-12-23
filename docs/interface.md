@@ -22,8 +22,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
 - The menu bar groups Java's items by purpose, a change from Java's order; every item keeps its
   name, check mark, dialog and key. The engine menu (titled with the foreground engine) lists the
   engines, **Restart current engine** (重启当前引擎) and **Shut down engine** (关闭引擎), then
-  **Set engine rules (KataGo)** (引擎规则(KataGo)) (`Shift+D`), **Set engine parameters** (引擎参数)
-  (`Alt+D`) and **GTP console** (GTP 控制台) (`E`), then **Engine settings** (引擎设置) (`Alt+X`,
+  **Set engine rules (KataGo)** (引擎规则(KataGo)) (`Shift+D`) and **Set engine parameters** (引擎参数)
+  (`Alt+D`), then **Engine settings** (引擎设置) (`Alt+X`,
   Java's **Engine** (引擎)), and last the **Contribute** (跑谱贡献) submenu, shown while
   **Settings** (设置) > **Show contribute menu** (显示跑谱贡献菜单) is ticked. Java's **KataGo auto
   setup** (引擎一键设置) and **Remote Compute** (远程算力) items are not in it: the toolbar's
@@ -77,8 +77,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   was. As in Java, bounds that reach past the work area of the screen they overlap most (a window
   left partly off the screen, a screen taken away, a lower resolution or a larger scale) are moved
   onto it and cut to it where larger, so the window and its dialogs show whole; the first start's
-  default size is fitted the same way. The floating boards and the Yike web window, which also
-  draw their own title bar, open fitted the same way, as do the windows a layout places. A window
+  default size is fitted the same way. The floating boards, **Hawk Eye** (超级鹰眼) and the Yike web
+  window, which also draw their own title bar, open fitted the same way, as do the windows a layout
+  places. A window
   drawing its own title bar (the main window, **Online kifu** (在线棋谱), **AI Commentary** (AI 解说)
   and the Yike web window)
   that reaches past its screen's work area when a dialog opens over it is moved back onto it, as
@@ -211,10 +212,16 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     field, the score result and saved records keep the komi as before.
 - The board shows setup stones, moves, passes, captures, comments, SGF markup (TR/SQ/CR/MA/LB),
   next-move rings, player names, the sub board, the variation tree and the empty winrate graph.
-- <a id="main-window-status"></a>The status lines name the engine with its state at the right,
-  `Auto-analyzing` while a record's quick analysis runs, `Analyzing` or `Paused` otherwise, and
-  under them what `Space` does now (`Space: pause` / `Space: resume`; nothing while the quick
-  analysis runs) above the existing hint line. In the captures panel the engine dot moves to the
+- <a id="main-window-status"></a>The status lines name the engine on a line of its own. Under it
+  stand its search speed (`visits/s`) while it analyses and, at the right, its state:
+  `Auto-analyzing` while a record's quick analysis runs, `Analyzing` or `Paused` otherwise. The
+  last line tells what `Space` does now (`Space: pause` / `Space: resume`; nothing while the quick
+  analysis runs) and has the existing hint, on two lines where they do not fit side by side. Their
+  area is one line higher than in Java, more at a larger interface font size. In a
+  low window the lines move closer together, then get smaller (not under 9 px), and a hint line
+  that still has no room is left out; the name, the speed and the state always have their two
+  lines. In a narrow column the speed and the state get smaller, then the state leaves only its
+  dot, then the speed loses its unit. In the captures panel the engine dot moves to the
   **Komi** row with the side to move after it (`Black to play` / `White to play`); the dot, the
   side to move and the komi are centred together, moved aside only as far as needed to clear
   either side's **Accuracy** (吻合度) score, and the rules caption above them is centred on its
@@ -271,7 +278,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Tools** (标记工具)). A setting that cannot
   be saved is reported in the interface language, with the system's reason on its own line, and
   left unchanged.
-- **Config** (综合设置) > **Play & Controls** (对局与操作) ends with **Stone sounds** (落子声), a group
+- **Config** (综合设置) > **Play & Controls** (对局与操作) includes **Stone sounds** (落子声), a group
   this client adds: **Play sound** (播放落子声) is the same setting as the **Settings** menu item;
   **Volume** (音量) applies to all three stone sounds (100% by default: the files as Java plays
   them); **Move** (普通落子), **Capture** (提子) and **Capture of 3 or more stones** (提三子及以上)
@@ -286,6 +293,22 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   that later cannot be played shows `<name>: can't be played, using the default sound`, and the
   program's own sound plays instead. Java has no such setting: it plays its three files at full
   volume.
+- Immediately below **Stone sounds**, **Byoyomi sounds** (读秒声) configures the countdown sounds
+  played during the last 10 seconds (`9` down to `0`) of byoyomi against an engine, independent of
+  **Stone sounds**: **Play byoyomi sounds** (播放读秒声) turns them on or off (on by default,
+  separate from **Play sound** in the **Settings** menu), **Volume** (0–100%, 100% by default) sets
+  their loudness, and **Replacement mode** (替换方式) switches between **Single sound for all 10
+  seconds** (统一读秒声) and **Per-second sounds** (逐秒自定义). Both modes keep their chosen files
+  when switching; only the active mode plays. In single-sound mode, one **Byoyomi sound** (读秒声) slot
+  replaces all 10 seconds, and **Preview** on the default state plays the last three descending
+  built-in tones (`2`, `1`, `0`). In per-second mode, **Import by second** (按秒替换) offers
+  **Choose files** (批量选择文件) — matching each file name's sole or trailing digit `0`–`9` to the
+  corresponding slot, skipping unmatched, invalid or conflicting names with a summary — and **Reset
+  all** (全部恢复默认), followed by ten rows from **9 s left** (剩余 9 秒) down to **0 s left**
+  (剩余 0 秒), each falling back directly to its built-in tone when unset or unplayable. Custom
+  files follow the same WAV/MP3, 4 MB and 3-second checks as **Stone sounds**; playback uses its own
+  single channel independent of stone sounds so each new second interrupts any previous countdown
+  sound still playing, and turning the switch off stops playback immediately.
 - **Help** > **Diagnostics and Logs** (诊断与日志) shows this client's logs, opens the log
   folder and exports a diagnostics zip. **Diagnostic recording** (诊断记录) and its four modules
   (**Engine**, **GTP Summary** (GTP 摘要), **ReadBoard/Yike** (读盘/弈客), **Network/Remote**
@@ -405,8 +428,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   with a password or key, the other remembered credentials, the program folder, replacements,
   the saved games — with the engine table folded under **Engine details** (引擎明细); the report
   after the import is the Help dialog's), **Engine** (the
-  engines there are, the default one being the one marked, else the first, as the engine starts
-  it; each tagged as starting correctly, failed to start or not checked, the last for one this
+  engines there are, the default one being the one **Load at startup** (程序启动时自动加载) >
+  **Default engine** (默认引擎) loads (the entry marked **Startup default** (启动默认引擎), else the Go
+  default); each tagged as starting correctly, failed to start or not checked, the last for one this
   session never started — remote engines are not started to find out — and the commands shown
   with their credentials masked; or this computer and four ways to get one: download the
   recommended package and weight, an existing KataGo, a downloaded package, or later; while this
@@ -633,7 +657,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (设为主分支), **Clear board**, **Delete**, **Move numbers** (手数), **Coords** (坐标) and **Auto
   play** (on by default), **Open**, **Save**, **Final score** (终局点目), **Candidates** (选点列表),
   **Refresh**, **Try** (试下), **Back to main** (返回主分支) and **Move rating** (落子评价) (off by
-  default), and **Hawk Eye** (超级鹰眼) (off by default only when the top toolbar and its second
+  default), and **Hawk Eye** (off by default only when the top toolbar and its second
   row were both shown at start), and this product's own **Remote Compute** and **Update weights**
   (更新官方权重) (on by default, not part of the import). Each choice is saved at once and
   taken over by the LizzieYzy Next (Java) import. The buttons keep Java's places, except that the

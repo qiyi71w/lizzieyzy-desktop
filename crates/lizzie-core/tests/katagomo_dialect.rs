@@ -1,6 +1,6 @@
 //! KataGomo through the public `Workbench` with controlled processes: an engine entry takes the
-//! 引擎类别 its engine's `kata-get-rules` answer reports on its first start (a Gomoku or Caro entry
-//! still at 19×19 becomes 15×15, a category already set stays), and the session speaks each
+//! 引擎类别 its engine's `kata-get-rules` answer reports at each start (a board size that is the old
+//! category's default becomes the new one's) unless the user chose one, and the session speaks each
 //! category's dialect: a Gomoku engine gets the record's rule as `freestyle` / `standard` /
 //! `renju` and never `kata-set-rules`, a Caro engine no rule command, the `komi` channel carries
 //! the 和棋归属, ownership is never asked for, and score fields are no score. The analysis engine
@@ -347,7 +347,7 @@ fn an_answer_with_both_fields_is_caro_whose_engine_takes_no_rule_command() {
 }
 
 #[test]
-fn a_category_already_set_is_kept_whatever_the_engine_reports() {
+fn the_users_category_is_kept_whatever_the_engine_reports() {
     // The user's Go on a KataGomo entry: kept, the size stays, and it is spoken to as Go.
     let dir = tempfile::tempdir().unwrap();
     let world = World::new(GOM2026_RULES);
@@ -367,8 +367,10 @@ fn a_category_already_set_is_kept_whatever_the_engine_reports() {
     assert!(rule_commands(&log).is_empty(), "{log:?}");
     // A Gomoku record still sends no Go komi.
     assert!(komis(&log).iter().all(|k| *k == "komi 0"), "{log:?}");
+}
 
-    // An identified entry is not identified again.
+#[test]
+fn a_gomoku_entry_whose_engine_reports_caro_now_becomes_caro() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::new(CARO2024_RULES);
     let mut wb = workbench(dir.path(), &world);
@@ -376,8 +378,10 @@ fn a_category_already_set_is_kept_whatever_the_engine_reports() {
         category: EngineCategory::Gomoku,
         source: CategorySource::Basicrule,
     });
-    start(&mut wb, &world, katagomo(gomoku));
-    assert_eq!(entry(&wb).category, gomoku);
+    let id = start(&mut wb, &world, katagomo(gomoku));
+    assert_eq!(entry(&wb).category.map(|c| c.category), Some(EngineCategory::Caro));
+    // Its engine takes no rule command, also not before it said what it is.
+    assert!(rule_commands(&world.log(id)).is_empty(), "{:?}", world.log(id));
 }
 
 #[test]
