@@ -8,9 +8,12 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::{APPEARING, Host, LABEL, Rect, WorkArea, changed, physical};
 
-/// The least height it is cut to (logical), about that of its shortest page: lower down on the screen
-/// its end is out of sight.
-const LEAST: i32 = 300;
+/// The least height it is cut to (logical): the title bar and the engine's line (77), the bottom row
+/// (44, or 80 where its buttons take two rows) and, with one row, a line of the page scrolling between
+/// them. With less room below its top its end is out of sight.
+const LEAST: i32 = 160;
+/// No monitor leaves as little (logical): an answer of this height or less tells nothing.
+const NO_ROOM: i32 = 300;
 
 /// A monitor (GDK's logical pixels) and what it leaves a window.
 #[derive(Clone, Copy)]
@@ -107,7 +110,7 @@ fn ask(app: &AppHandle, panel: bool) {
         let (Ok(surface), Some(parent)) = (values[0].get::<gtk::gdk::Window>(), &parent) else { return None; };
         let height = surface.height();
         // Beside a parent only just shown, not yet given its place, there is no room at all.
-        if height > LEAST {
+        if height > NO_ROOM {
             let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
             if let Some(asked) = state.screen.as_mut().filter(|asked| asked.is(screen.geometry, screen.scale)) {
