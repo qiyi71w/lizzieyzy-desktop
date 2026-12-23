@@ -114,6 +114,8 @@ export function wallSection(): WallSection {
     ["Black", t("TsumeGoFrame.rdoBlackAttack")],
     ["White", t("TsumeGoFrame.rdoWhiteAttack")],
   ], (value) => void set({ attacker: value }));
+  // `tsumego.attacker` names the resolved side; two parts of one name would be taken for each other.
+  attacker.el.dataset.name = "tsumego.attackers";
   const badge = text("ts-badge");
   badge.dataset.name = "tsumego.attacker";
   const koThreat = choices("tsumego.ko", t("TsumeGoFrame.lblKoThreat"), [
