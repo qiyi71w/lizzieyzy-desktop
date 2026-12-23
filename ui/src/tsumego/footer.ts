@@ -8,7 +8,8 @@ import { confirmDiscardProblem } from "./confirm";
 import { finishTsumegoEditing, SOURCES } from "./edit";
 import { box, button, capsule, greyed, type Part, segment, send, shell, ui } from "./parts";
 
-async function backToRecord(): Promise<void> {
+/** 返回原谱, by the bottom row or by closing the panel. */
+export async function backToRecord(): Promise<void> {
   const r = await send({ op: "Exit", discard: null });
   if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("back", r.mode))) await send({ op: "Exit", discard: r.problem });
 }

@@ -149,8 +149,8 @@ Additions that are not part of the newer release's changes:
 - Local tsumego verification checks a selected group without an engine. A proved first move
   can be tried even when a frame cannot be built.
   The verifier can compare virtual ko budgets and identify snapback and limited seki.
-- **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) tool window. The board and
-  bottom toolbar keep their space. Closing the tool hides it without ending the session. In
+- **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) window. The board and
+  bottom toolbar keep their space. Closing the window goes back to the game record. In
   Java, the centred **Tsumego frame** dialog covered the board and its **Confirm**
   replaced the open record. A local position is played on and analysed at once, its stones can be
   corrected on the board in **Edit problem** (改题; left click Black, right click White), a wall is

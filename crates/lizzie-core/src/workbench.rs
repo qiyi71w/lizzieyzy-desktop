@@ -1490,6 +1490,7 @@ impl Workbench {
         self.persisted.independent_sub_board = None;
         self.persisted.control_panel = None;
         self.persisted.gtp_console = None;
+        self.persisted.tsumego_panel = None;
         Ok(())
     }
 

@@ -1,5 +1,5 @@
-/* The panel fills its own window (tool.css); only the recovery surface floats over the workbench.
-   Header, status and bottom row stay in sight, the page between them takes the room left. */
+/* The panel fills its own window (tool.css), or floats over the workbench without one. Title bar,
+   status and bottom row stay in sight, the page between them takes the room left. */
 :root { --ts-width: min(342px, 65vw); }
 .ts-panel {
   position: fixed;
@@ -14,26 +14,29 @@
   box-shadow: var(--ds-shadow-pop);
 }
 .ts-panel[hidden], .ts-panel [hidden], .ts-notes:empty { display: none; }
-.ts-header, .ts-title, .ts-group, .ts-status, .ts-head, .ts-foot, .ts-foot-end {
+.ts-group, .ts-status, .ts-head, .ts-foot, .ts-foot-end {
   display: flex;
   align-items: center;
   min-width: 0;
 }
-.ts-header {
+/* The product's window bar (chrome/windowBar.css) around the panel's name: the whole bar moves the
+   panel. No system draws buttons over it. */
+.ts-panel > .ts-bar { touch-action: none; }
+:root[data-os="mac"] .ts-panel > .ts-bar { padding-left: 6px; }
+.ts-mark {
   flex: none;
-  padding: 5px 8px;
-  background: var(--ds-chrome);
+  width: 28px;
+  height: 18px;
+  margin-right: 2px;
+  background: url("/assets/app-icon.png") center / 18px no-repeat;
 }
 .ts-title {
   flex: 1;
-  gap: 6px;
-  min-height: var(--ds-cap-h);
-  cursor: grab;
-  touch-action: none;
-  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.ts-title:active { cursor: grabbing; }
-.ts-title .icon { flex: none; color: var(--ds-text-2); }
 
 /* The engine's name and state beside 开始／停止. */
 .ts-status {

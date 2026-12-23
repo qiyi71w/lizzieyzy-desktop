@@ -6,6 +6,7 @@ import "../design/base.css";
 import "../design/stage.css";
 import "../design/icons.css";
 import "../design/capsule.css";
+import "../chrome/windowBar.css";
 import "./panel.css";
 import "./tool.css";
 
@@ -168,6 +169,7 @@ function receive(next: ToolSnapshot): void {
     applying = false;
   }
   followTrail();
+  fit();
   attention.refresh();
   // The main window forgets what is pointed at while this one is away.
   if (resumed || next.focus !== null) attend(attention.current());
@@ -242,7 +244,32 @@ function clickAt(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>("button[data-key]:not(:disabled), .ds-stepper-arrows > [data-key]") : null;
 }
 
+/** The window's own buttons act on it as the system's do, whatever the panel shows by now. */
+const windowRequests: Record<string, "minimize" | "close"> = { "tsumego.minimize": "minimize", "tsumego.close": "close" };
+function askWindow(request: { kind: "drag" | "minimize" | "close" } | { kind: "height"; height: number }): void {
+  if (!snapshot || !connected) return;
+  void invoke("tsumego_tool_window", { token: snapshot.token, request }).catch(disconnected);
+}
+
+let height = 0;
+/** The window is as high as the whole content; where the screen has no room for it, what scrolls
+ *  is not in the panel's own height. */
+function fit(): void {
+  let rest = 0;
+  for (const part of panel.querySelectorAll(".ts-scroll, .ts-trail")) rest += part.scrollHeight - part.clientHeight;
+  // Scroll heights are rounded: one pixel more leaves nothing to scroll.
+  const next = Math.ceil(panel.getBoundingClientRect().height) + (rest && rest + 1);
+  if (!next || next === height) return;
+  height = next;
+  askWindow({ kind: "height", height });
+}
+
 function click(control: HTMLElement): void {
+  const request = windowRequests[control.dataset.key!];
+  if (request) {
+    if (!snapshot?.disabled) askWindow({ kind: request });
+    return;
+  }
   const active = fieldAt(document.activeElement) ?? fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null);
   send({ key: control.dataset.key!, event: "click", field: active?.dataset.key, value: active?.value });
 }
@@ -280,9 +307,9 @@ panel.addEventListener("click", (event) => {
 });
 panel.addEventListener("pointerdown", (event) => { dismissMenu(panel, event.target, click); }, true);
 panel.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest(".ts-title")) return;
+  if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest(".ts-bar") || event.target.closest("button")) return;
   event.preventDefault();
-  if (connected && !snapshot?.disabled) void invoke("tsumego_tool_drag").catch(disconnected);
+  if (!snapshot?.disabled) askWindow({ kind: "drag" });
 });
 panel.addEventListener("wheel", (event) => {
   const field = fieldAt(event.target);
@@ -373,6 +400,7 @@ panel.addEventListener("focusin", queueReport);
 panel.addEventListener("focusout", queueReport);
 window.addEventListener("resize", () => {
   followTrail();
+  fit();
   queueReport();
 });
 window.addEventListener("focus", queueReport);

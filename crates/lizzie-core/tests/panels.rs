@@ -508,6 +508,22 @@ fn gtp_console_bounds_and_shown_state_survive_a_restart_until_the_ui_position_is
 }
 
 #[test]
+fn the_tsumego_panels_place_survives_a_restart_until_the_ui_position_is_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    let at = placement(-900, 120, 342, 470);
+    wb.record_tsumego_panel(at).unwrap();
+    drop(wb);
+    let mut wb = workbench(dir.path());
+    assert_eq!(wb.persisted().tsumego_panel, Some(at));
+    wb.reset_ui_position().unwrap();
+    wb.record_tsumego_panel(at).unwrap();
+    assert_eq!(wb.persisted().tsumego_panel, None);
+    drop(wb);
+    assert_eq!(workbench(dir.path()).persisted().tsumego_panel, None);
+}
+
+#[test]
 fn gtp_console_closed_maximized_keeps_its_latest_normal_bounds() {
     let maximized = |p: WindowPlacement| WindowPlacement { maximized: true, ..p };
     // Review R09-1 a: first opening, moved and resized, then maximized and the program closed.
