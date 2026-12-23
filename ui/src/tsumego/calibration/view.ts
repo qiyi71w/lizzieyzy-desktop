@@ -549,30 +549,29 @@ export async function calibrate(
   // Anything on the bar but a control drags it, to reach a point under it; it stays where it is
   // dropped. The guide keeps to its side towards the middle of the screen, so both stay in view.
   let placed = false;
-  let grab: Pixel | null = null;
+  let grab: { id: number; dx: number; dy: number } | null = null;
   if (screen) {
     bar.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || (e.target as Element).closest(".tb-cap")) return;
+      if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest(".tb-cap")) return;
       const at = bar.getBoundingClientRect();
-      grab = [e.clientX - at.left, e.clientY - at.top];
+      grab = { id: e.pointerId, dx: e.clientX - at.left, dy: e.clientY - at.top };
       bar.setPointerCapture(e.pointerId);
     });
     bar.addEventListener("pointermove", (e) => {
-      if (!grab) return;
+      if (e.pointerId !== grab?.id) return;
       placed = true;
       const { left, top, width, height } = fit.stage;
       const w = bar.offsetWidth;
       const h = bar.offsetHeight;
-      const x = Math.max(0, Math.min(e.clientX - grab[0] - left, width - w));
-      const y = Math.max(0, Math.min(e.clientY - grab[1] - top, height - h));
+      const x = Math.max(0, Math.min(e.clientX - grab.dx - left, width - w));
+      const y = Math.max(0, Math.min(e.clientY - grab.dy - top, height - h));
       setEdge(y + h / 2 < height / 2 ? "top" : "bottom");
       dock.style.left = `${x + w / 2}px`;
       dock.style.top = edge === "top" ? `${y}px` : "auto";
       dock.style.bottom = edge === "bottom" ? `${height - y - h}px` : "auto";
     });
-    const drop = () => (grab = null);
-    bar.addEventListener("pointerup", drop);
-    bar.addEventListener("pointercancel", drop);
+    // However the drag ends, the capture goes with it.
+    bar.addEventListener("lostpointercapture", () => { grab = null; });
   }
 
   const update = () => {

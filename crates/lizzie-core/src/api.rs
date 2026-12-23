@@ -790,8 +790,8 @@ pub enum Command {
     SetCaptureSensitivity {
         sensitivity: i32,
     },
-    /// 抓取前隐藏主窗口 switched in 抓取死活题 or its 参数设置; `None` goes back to following the
-    /// displays (恢复默认).
+    /// 抓取前隐藏主窗口 switched in 抓取死活题 or its 参数设置; `None` goes back to the default, on
+    /// (恢复默认).
     SetCaptureHideMainWindow {
         hide: Option<bool>,
     },

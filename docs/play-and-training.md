@@ -779,8 +779,8 @@ available again.
     **Paste picture** (粘贴图片) and **Back to previous problem** (回到上一题) instead. Nothing
     is analysed meanwhile. **Done** (完成) or Enter returns to the trial: with the stones and the
     side to play as they were, the trial moves, those not shown included, and the shown position are
-    kept; otherwise the trial starts again without any of them and the panel says so. A problem
-    without stones cannot be finished.
+    kept; otherwise the trial starts again without any of them and the panel says so, or, when the
+    wall no longer fits the problem, why there is none. A problem without stones cannot be finished.
   - **Add wall** builds the frame around the original problem and **Remove wall** takes it away. A
     running analysis goes on with the new board, a stopped one stays stopped. The trial moves stay,
     also when a frame option changes with the wall in place: they are replayed on the new board with
@@ -818,7 +818,7 @@ available again.
     verification and the engine's analysis run side by side, and stopping one leaves the other.
   - The result stands on both pages with the side to play and what it assumes: nothing changes
     outside the dashed box, and the ko threats given to each side. It belongs to the shown
-    position: a move withdraws it. When nothing is proved it says **Undecided** (未确定), why, and what to do
+    position: a move withdraws it. When nothing is proved it says `Undecided`, why, and what to do
     next. Stopping or reaching a limit never means that a group is dead. Hard problems often stay
     undecided.
   - With groups selected, **Black ko threats** (黑方劫材) and **White ko threats** (白方劫材) take
@@ -837,15 +837,15 @@ available again.
     on the current board, and only for the player to move. A pass or a virtual exchange
     has no trial point. The coordinate on an exchange identifies the lifted ko ban.
   - While a verification runs, the second page counts its nodes. **Search limit** (计算上限) is 1,000,000
-    nodes unless you choose 10,000 or 100,000; the depth is 32. After the limit is reached the
-    button goes on with a higher one, or continues at the highest. A stopped verification waits
-    for you to continue. Each run gets its own limit.
+    nodes unless you choose 10,000 or 100,000; the search then goes at most 32, 16 or 24 moves deep.
+    After the limit is reached the button goes on with a higher one, or continues at the highest. A
+    stopped verification waits for you to continue. Each run gets its own limit.
   - Try a move or step back on the board and verify again. The solver can reuse work
     for that position and move history. Changing the problem, the selected groups, the turn, rules
     or ko threats discards unfinished work. Leaving the session also clears it.
   - **Play proved move** (走已证手) plays the proved first move when the side to play has one. With a
     wall in place the move must also work on that board. Returning to the original record drops the
-    trial.
+    proof; the trial moves stay with the [previous problem](#previous-problem).
   - **Auto detect** identifies the outer surrounding side (attacker) and inner surrounded
     side (defender) from the stones' open-side outer contour, bounding-box enclosure, and outward
     distribution relative to the problem's corner/edge/center anchor—rather than comparing stone
@@ -869,8 +869,7 @@ available again.
     the rules chosen, as the engine does, and drops the results of both engines made under the
     earlier rules.
     **Keep on main board** makes the session's record a new unsaved record: the shown board, with
-    the wall when there is one, and its trial variations without the moves not shown, or the
-    original problem alone in **Edit problem**; undo
+    the wall when there is one, and its trial variations without the moves not shown; undo
     brings the record set aside back with the results of both engines, unless its komi or
     rules no longer match the ones they were made under. **Export original problem** saves only
     the original problem (no frame, no variations) through the system save dialog. Previews and
@@ -991,12 +990,14 @@ available again.
   - Enter or **Import problem** on any display, Escape or **Cancel** (取消), or closing
     any of the windows ends the capture on every display, brings the main window back with the
     focus and leaves the instructions closed. After confirmation the stones become the original problem of a
-    **Tsumego analysis** session, played on at once exactly as for a picture file below, and a running
-    session keeps the record it set aside first.
+    **Tsumego analysis** session, played on at once, or opened in **Edit problem** when there are
+    none, exactly as for a picture file below, and a running session keeps the record it set aside
+    first.
   - The client takes the pictures itself: GDI on Windows, Core Graphics on macOS (needs System
     Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
     `GetImage` for each display on X11. On Wayland the desktop portal's screenshot gives one
-    picture of the whole desktop, shown in one full-screen window and fitted like a picture file.
+    picture of the whole desktop, shown in one full-screen window and fitted like a picture file;
+    the bar has a place of its own there and cannot be dragged.
     The desktop may ask once whether the program may take screenshots (GNOME: `Allow Applications
     to Take Screenshots?`, remembered after **Allow**). GNOME asks only the program in front, so
     the first capture after the program starts takes that answer before the main window hides; a
@@ -1028,8 +1029,9 @@ available again.
     **Cancel** (取消) closes, and Enter or **Import problem** (导入题面) imports the problem.
   - The stones become the original problem of a **Tsumego analysis** session, in the
     board corner they came from (on a square board as wide as the longer side when the board is
-    smaller), Black to play. The session goes straight to playing and analysing; choose **Edit
-    problem** to correct a stone or the side to play. Outside a session this starts
+    smaller), Black to play. With stones the session goes straight to playing and analysing; choose
+    **Edit problem** to correct a stone or the side to play. A picture without stones opens **Edit
+    problem**. Outside a session this starts
     one on the shown record, refused like **Tsumego frame** during a game, an engine match, **AI
     Coach**, **Whole-game deep analysis** or on a Gomoku record. Inside a session the picture
     replaces the original problem, which **Back to previous problem** brings back; the record set aside when the

@@ -1531,7 +1531,7 @@ impl Workbench {
         Ok(true)
     }
 
-    /// 抓取前隐藏主窗口 (`None`: as the displays suggest).
+    /// 抓取前隐藏主窗口 (`None`: the default, on).
     pub fn set_capture_hide_main_window(&mut self, hide: Option<bool>) -> Result<bool, ApiError> {
         if self.config.tsumego.hide_main_window == hide {
             return Ok(false);

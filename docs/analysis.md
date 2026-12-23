@@ -5,7 +5,8 @@ and rules.
 
 For a [tsumego](play-and-training.md#tsumego-frame) only the engine's legal moves inside the
 problem become candidates. Without a wall both players' first seven moves of the search are kept
-to the calculation range; with one, the search covers the walled board or only the points inside.
+to the calculation range; with one, the search covers the walled board, or only the points inside
+the wall and its ko threats, which are never offered as candidates.
 
 For a selected tsumego target, [local verification](play-and-training.md#tsumego-frame)
 checks replies independently of engine visits, ownership and win rate. A local verdict
