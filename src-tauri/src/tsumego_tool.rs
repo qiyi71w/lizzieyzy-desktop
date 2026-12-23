@@ -299,6 +299,10 @@ fn create(app: &AppHandle, main: &WebviewWindow, title: String) -> tauri::Result
 
 #[cfg(not(target_os = "macos"))]
 fn show(_main: &WebviewWindow, window: &WebviewWindow) -> tauri::Result<()> {
+    // X11 window managers minimize it with its owner. GTK keeps that while it is hidden, and would
+    // show it minimized, taking the owner away again.
+    #[cfg(target_os = "linux")]
+    window.unminimize()?;
     window.show()
 }
 
@@ -375,11 +379,23 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
     }
     if resize && size != inner { window.set_size(size)?; }
     if !visible { show(&main, &window)?; }
-    // GTK shows it later; its first event comes back here.
+    // GTK shows it later, and only then can it take the keyboard: `on_mapped` comes back here.
     if focus && window.is_visible()? {
         window.set_focus()?;
         if let Some(tool) = app.state::<Host>().state.lock().unwrap().tool.as_mut() { tool.focus = false; }
     }
+    Ok(())
+}
+
+/// A window shown again where it was sends no other event once it is on the screen.
+#[cfg(target_os = "linux")]
+fn on_mapped(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    use gtk::prelude::WidgetExtManual;
+    let app = app.clone();
+    window.gtk_window()?.connect_map_event(move |_, _| {
+        changed(&app);
+        gtk::glib::Propagation::Proceed
+    });
     Ok(())
 }
 
@@ -445,7 +461,11 @@ pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, 
                     window.destroy().map_err(message)?;
                     Err("workbench is exiting".into())
                 }
-                Ok(_) => Ok(()),
+                Ok(_window) => {
+                    #[cfg(target_os = "linux")]
+                    on_mapped(app, &_window).map_err(message)?;
+                    Ok(())
+                }
                 Err(error) => {
                     state.tool = None;
                     Err(error)
