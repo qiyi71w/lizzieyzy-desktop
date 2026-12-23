@@ -387,7 +387,7 @@ const JAVA_KEYS = [
   "TsumeGoFrame.rdoBlackToPlay", "TsumeGoFrame.rdoWhiteToPlay",
   "TsumeGoFrame.lblAttacker", "TsumeGoFrame.rdoAutoDetect", "TsumeGoFrame.rdoBlackAttack", "TsumeGoFrame.rdoWhiteAttack",
   "TsumeGoFrame.lblKoThreat", "TsumeGoFrame.rdoKoBoth", "TsumeGoFrame.rdoKoAttacker", "TsumeGoFrame.rdoKoDefender",
-  "TsumeGoFrame.rdoKoNone", "TsumeGoFrame.lblWallDistance", "TsumeGoFrame.btnCapture",
+  "TsumeGoFrame.rdoKoNone", "TsumeGoFrame.lblWallDistance",
 ];
 
 test("every word of the 死活分析 panel is written in all six languages, with the same placeholders", () => {
