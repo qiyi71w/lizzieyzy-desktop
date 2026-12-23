@@ -25,7 +25,8 @@
 //! that failed to start and its seat stays empty. (Java reconnects at once and without a limit.)
 //!
 //! A participant of an engine match that ends retires the match (unchanged); once the match is
-//! retired the participant starts again. Its failures to start are logged without the ordinary
+//! retired the participant starts again, unless its entry played itself and its other process
+//! still runs, which then takes its seat. Its failures to start are logged without the ordinary
 //! diagnostic, and it is not tried again.
 
 use std::collections::HashSet;

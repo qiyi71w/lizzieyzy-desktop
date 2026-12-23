@@ -87,8 +87,8 @@ available again.
   name, is cut at the box's edge. In a narrow dialog (a small window or a large **Interface font
   size** (界面字体大小)) each of those two rows puts Black's box above White's, each across the row. Both
   engines run as their own processes (other running engines are closed), also when one engine plays
-  itself: its weights are then loaded twice, and once the game or batch is over one of the two
-  processes is closed. Two sides with the same name are numbered in the game, its record, file names
+  itself: a local engine then loads its weights twice, and once the game or batch is over one of the
+  two is closed. Two sides with the same name are numbered in the game, its record, file names
   and batch summary: `KataGo (1)` is the engine chosen for Black and `KataGo (2)` the one chosen for
   White, also after colors are exchanged. The engine to move is the foreground engine, so its
   analysis is what the board, the lists and the graph show. While a game

@@ -383,7 +383,8 @@ a starting position is being set up; the engine keeps the failure, `Engine stopp
 and the status area shows it (while a **Fox AI direct connection** game's history is being
 browsed, the status area first shows the browsing notice and `Return to live`).
 A Zhizi engine playing in an engine game ends the game and starts again once it is over, back in
-the foreground seat if it held it (`Engine is loading...`). Java's status area said that the
+the foreground seat if it held it (`Engine is loading...`); one that was playing itself is
+replaced by its other session instead. Java's status area said that the
 engine failed to load and that window's title that the engine failed to start, although the
 window's own text already said the engine had ended. A failure before the engine is
 ready keeps `Engine failed to load` and the failed-start dialog keeps `Failed to start the engine`.

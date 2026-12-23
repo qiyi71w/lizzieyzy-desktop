@@ -17,6 +17,7 @@ struct Process {
     sent: Vec<String>,
     /// Launched for a 自建算力 profile (`LaunchSpec.cloud`).
     cloud: bool,
+    terminated: bool,
 }
 #[derive(Clone, Default)]
 struct World(Arc<Mutex<Vec<Process>>>);
@@ -26,6 +27,10 @@ impl World {
     }
     fn ids(&self) -> Vec<InstanceId> {
         self.0.lock().unwrap().iter().map(|p| p.id).collect()
+    }
+    /// The processes not terminated.
+    fn running(&self) -> Vec<InstanceId> {
+        self.0.lock().unwrap().iter().filter(|p| !p.terminated).map(|p| p.id).collect()
     }
 }
 struct Io(World, InstanceId);
@@ -42,7 +47,9 @@ impl EngineIo for Io {
             .push(line.into());
         Ok(())
     }
-    fn terminate(self: Box<Self>) {}
+    fn terminate(self: Box<Self>) {
+        self.0 .0.lock().unwrap().iter_mut().find(|p| p.id == self.1).unwrap().terminated = true;
+    }
 }
 struct Launch(World);
 impl Launcher for Launch {
@@ -653,7 +660,7 @@ fn one_entry_plays_itself_as_two_numbered_processes_and_keeps_one_afterwards() {
     let mut m = Match::new();
     start_between(&mut m, "one", "one", batch());
     m.serve(&|_, _| None);
-    assert_eq!(m.world.ids().len(), 2, "one process per side");
+    assert_eq!(m.world.running().len(), 2, "one process per side");
     let view = m.wb.inspect().engine_match.unwrap();
     assert_eq!((view.first_name.as_str(), view.second_name.as_str()), ("First (1)", "First (2)"));
     let first = m.mover();
@@ -673,10 +680,12 @@ fn one_entry_plays_itself_as_two_numbered_processes_and_keeps_one_afterwards() {
     assert!(summary.text.contains("First (1)") && summary.text.contains("First (2)"));
     assert_eq!(m.phase(), None);
 
-    // One process is left, in front: the next match starts only the other side's.
-    assert!(m.wb.view(false).engine.foreground.expect("an engine stays in front").ready);
+    // The other process ended; the one in front stays, and the next match starts only one more.
+    let front = m.wb.view(false).engine.foreground.expect("an engine stays in front");
+    assert!(front.ready);
+    assert_eq!(m.world.running(), [front.instance]);
     start_between(&mut m, "one", "one", genmove());
-    assert_eq!(m.world.ids().len(), 3);
+    assert_eq!((m.world.running().len(), m.world.ids().len()), (2, 3));
 }
 
 #[test]

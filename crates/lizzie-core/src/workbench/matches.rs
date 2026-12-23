@@ -96,7 +96,8 @@ struct Run {
     komi_in_flight: Option<f64>,
     komi_awaiting: Vec<(u64, u64)>,
     /// Participants that ended unexpectedly (profile id, whether it held the foreground seat):
-    /// restarted once the match is retired (EngineManager.java:5403-5506, 8845-9093).
+    /// restarted once the match is retired (EngineManager.java:5403-5506, 8845-9093), or replaced
+    /// by their entry's other process ([`Workbench::restart_participant`]).
     failed: Vec<(String, bool)>,
     /// 对局参数会话 of an analysis-mode batch; a Genmove batch leaves the parameters alone.
     parameters: Option<parameters::ParameterSession>,
@@ -1333,9 +1334,9 @@ impl Workbench {
                 self.match_retirement();
                 None
             }
-            // A participant that ends retires the match and starts again after it; like Java
-            // (`Leelaz.finishTerminatedReaderIncarnation`, participant recovery HANDLED) its end
-            // is logged, not shown as an engine failure.
+            // A participant that ends retires the match and is restarted or replaced after it; like
+            // Java (`Leelaz.finishTerminatedReaderIncarnation`, participant recovery HANDLED) its
+            // end is logged, not shown as an engine failure.
             RuntimeEvent::Failed(f) => {
                 let Some(r) = self
                     .matches

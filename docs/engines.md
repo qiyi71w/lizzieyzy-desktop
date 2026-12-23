@@ -178,7 +178,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   `Retained history only — live recovery is not admitted`, with `Return to live`). A Zhizi engine
   that plays in an engine game ends that game, like
   any participant that ends, and starts again once the game is over, back in the foreground seat
-  if it held it and the seat is still free (`Engine is loading...`). If that start fails before it
+  if it held it and the seat is still free (`Engine is loading...`); when it was playing itself, its
+  other session takes the seat instead and nothing starts. If that start fails before it
   is ready, no dialog opens and it is not tried again; in the foreground seat the status area shows
   `Engine failed to load`. Any other Zhizi engine that is not the foreground engine (the
   comparison engine in **Double engine mode**, or one kept for a quick switch) just ends, and the
