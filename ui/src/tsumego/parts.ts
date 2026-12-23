@@ -33,6 +33,9 @@ export const shell = {
   focus: (_key: string) => {},
   /** Whether `field` holds text typed in the panel's own window and not yet entered. */
   typing: (_field: HTMLInputElement) => false,
+  /** What was typed in `field` was taken, or gave way to the number in use. Whatever part does that
+   *  says so, for typed text it does not know of would come back or be taken again. */
+  settled: (_field: HTMLInputElement) => {},
 };
 
 export function send(op: TsumegoCommand): Promise<CommandResult | null> {

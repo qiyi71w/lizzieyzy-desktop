@@ -58,6 +58,7 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
   shell.boardChanged = boardChanged;
   shell.focus = window.focus;
   shell.typing = window.editing;
+  shell.settled = window.settled;
 }
 
 /** Shows the parts for `s`. A control of the panel over the workbench that goes hands the keyboard

@@ -62,6 +62,7 @@ export function wallSection(): WallSection {
       shell.repaint();
       return false;
     }
+    shell.settled(field);
     const entry = asked = { text: field.value };
     const settings = sent = { ...(sent ?? s.frame), ...(typed.value === null ? {} : { wallDistance: typed.value }), ...patch };
     ui.note = failed = null;

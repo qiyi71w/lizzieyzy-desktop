@@ -52,6 +52,8 @@ export interface FloatingPanel {
   focus(key: string): void;
   /** Whether `field` holds text typed in the panel's own window and not yet entered. */
   editing(field: HTMLInputElement): boolean;
+  /** The text typed in `field` was taken or replaced: it is no draft any more. */
+  settled(field: HTMLInputElement): void;
   report(): ToolReport | null;
 }
 
@@ -405,6 +407,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       } else panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
     },
     editing: (field: HTMLInputElement) => drafts.has(field),
+    settled: (field: HTMLInputElement) => { drafts.delete(field); },
     report: () => report,
   };
 }

@@ -186,7 +186,10 @@ function make(): VerifyPart {
       },
       show(value: number, reset: boolean) {
         input.readOnly = threatsPending;
-        if (reset) mark(false);
+        if (reset) {
+          mark(false);
+          shell.settled(input);
+        }
         if (reset || (document.activeElement !== input && !shell.typing(input) && !input.classList.contains("invalid"))) {
           if (input.value !== String(value)) input.value = String(value);
         }
