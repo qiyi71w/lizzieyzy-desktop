@@ -1,7 +1,6 @@
 // The words of a problem picture's way in, in every interface language: the calibration layer
-// (its bar, the step guides on the picture), why a picture was refused, the question before an
-// imported problem replaces unsaved 原题面, 抓取死活题 参数设置's range check and 恢复默认, and
-// 抓取前隐藏主窗口.
+// (its bar, the step guides on the picture), why a picture was refused, 抓取死活题 参数设置's range check
+// and 恢复默认, and 抓取前隐藏主窗口.
 import { registerProduct } from "../../i18n/index.ts";
 
 registerProduct({
@@ -28,9 +27,6 @@ registerProduct({
     tsumegoPictureNoClipboard: "剪贴板里没有图片。请先复制死活题的图片或截图，再粘贴。",
     tsumegoPictureFailed: "未能读取图片。",
     tsumegoClipboardUnreadable: "未能读取剪贴板。请重新复制图片，再粘贴。",
-    tsumegoDiscardOnPicture: "原题面还没有保存，图片里的题目会替换它，替换后无法找回。要保留它，请先选择「仅导出原题面」。",
-    tsumegoDiscardOnPictureInStudy: "原题面还没有保存，图片里的题目会替换它，替换后无法找回。",
-    tsumegoDiscardAndImport: "放弃题面并导入",
     captureRange: "「{0}」须为 {1} 到 {2} 之间的整数。",
     captureRestoreDefaults: "恢复默认",
     captureHideMain: "抓取前隐藏主窗口",
@@ -59,9 +55,6 @@ registerProduct({
     tsumegoPictureNoClipboard: "剪貼簿裡沒有圖片。請先複製死活題的圖片或截圖，再貼上。",
     tsumegoPictureFailed: "未能讀取圖片。",
     tsumegoClipboardUnreadable: "未能讀取剪貼簿。請重新複製圖片，再貼上。",
-    tsumegoDiscardOnPicture: "原題面還沒有儲存，圖片裡的題目會取代它，取代後無法找回。要保留它，請先選擇「僅匯出原題面」。",
-    tsumegoDiscardOnPictureInStudy: "原題面還沒有儲存，圖片裡的題目會取代它，取代後無法找回。",
-    tsumegoDiscardAndImport: "放棄題面並匯入",
     captureRange: "「{0}」須為 {1} 到 {2} 之間的整數。",
     captureRestoreDefaults: "恢復預設",
     captureHideMain: "抓取前隱藏主視窗",
@@ -90,9 +83,6 @@ registerProduct({
     tsumegoPictureNoClipboard: "There's no picture on the clipboard. Copy a picture or screenshot of the problem first, then paste.",
     tsumegoPictureFailed: "Couldn't read the picture.",
     tsumegoClipboardUnreadable: "Couldn't read the clipboard. Copy the picture again, then paste.",
-    tsumegoDiscardOnPicture: "The original problem hasn't been saved. The problem in the picture replaces it, and it can't be recovered. To keep it, choose Export original problem first.",
-    tsumegoDiscardOnPictureInStudy: "The original problem hasn't been saved. The problem in the picture replaces it, and it can't be recovered.",
-    tsumegoDiscardAndImport: "Discard problem and import",
     captureRange: "{0} must be a whole number from {1} to {2}.",
     captureRestoreDefaults: "Restore defaults",
     captureHideMain: "Hide the main window before capturing",
@@ -121,9 +111,6 @@ registerProduct({
     tsumegoPictureNoClipboard: "クリップボードに画像がありません。先に問題の画像かスクリーンショットをコピーしてから貼り付けてください。",
     tsumegoPictureFailed: "画像を読み込めませんでした。",
     tsumegoClipboardUnreadable: "クリップボードを読み込めませんでした。画像をもう一度コピーしてから貼り付けてください。",
-    tsumegoDiscardOnPicture: "元の問題図はまだ保存されていません。画像の問題図に置き換わり、復元できません。残す場合は、先に「元の問題図だけ書き出す」を選んでください。",
-    tsumegoDiscardOnPictureInStudy: "元の問題図はまだ保存されていません。画像の問題図に置き換わり、復元できません。",
-    tsumegoDiscardAndImport: "問題図を破棄して取り込む",
     captureRange: "「{0}」は {1} から {2} までの整数で入力してください。",
     captureRestoreDefaults: "既定に戻す",
     captureHideMain: "キャプチャー前にメインウィンドウを隠す",
@@ -152,9 +139,6 @@ registerProduct({
     tsumegoPictureNoClipboard: "클립보드에 그림이 없습니다. 먼저 문제 그림이나 스크린샷을 복사한 뒤 붙여넣으세요.",
     tsumegoPictureFailed: "그림을 읽지 못했습니다.",
     tsumegoClipboardUnreadable: "클립보드를 읽지 못했습니다. 그림을 다시 복사한 뒤 붙여넣으세요.",
-    tsumegoDiscardOnPicture: "원래 문제가 아직 저장되지 않았습니다. 그림의 문제로 바뀌며 되찾을 수 없습니다. 남기려면 먼저 '원래 문제만 내보내기'를 선택하세요.",
-    tsumegoDiscardOnPictureInStudy: "원래 문제가 아직 저장되지 않았습니다. 그림의 문제로 바뀌며 되찾을 수 없습니다.",
-    tsumegoDiscardAndImport: "문제를 버리고 가져오기",
     captureRange: "'{0}'은(는) {1}에서 {2} 사이의 정수여야 합니다.",
     captureRestoreDefaults: "기본값으로",
     captureHideMain: "캡처 전에 메인 창 숨기기",
@@ -183,9 +167,6 @@ registerProduct({
     tsumegoPictureNoClipboard: "ไม่มีภาพในคลิปบอร์ด โปรดคัดลอกภาพหรือภาพหน้าจอของโจทย์ก่อน แล้วจึงวาง",
     tsumegoPictureFailed: "อ่านภาพไม่ได้",
     tsumegoClipboardUnreadable: "อ่านคลิปบอร์ดไม่ได้ โปรดคัดลอกภาพอีกครั้ง แล้วจึงวาง",
-    tsumegoDiscardOnPicture: "โจทย์เดิมยังไม่ได้บันทึก โจทย์ในภาพจะแทนที่และกู้โจทย์เดิมคืนไม่ได้ หากต้องการเก็บไว้ โปรดเลือก \"ส่งออกเฉพาะโจทย์เดิม\" ก่อน",
-    tsumegoDiscardOnPictureInStudy: "โจทย์เดิมยังไม่ได้บันทึก โจทย์ในภาพจะแทนที่และกู้โจทย์เดิมคืนไม่ได้",
-    tsumegoDiscardAndImport: "ทิ้งโจทย์และนำเข้า",
     captureRange: "\"{0}\" ต้องเป็นจำนวนเต็มตั้งแต่ {1} ถึง {2}",
     captureRestoreDefaults: "คืนค่าเริ่มต้น",
     captureHideMain: "ซ่อนหน้าต่างหลักก่อนจับภาพ",

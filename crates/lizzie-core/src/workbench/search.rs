@@ -40,6 +40,7 @@ const PROGRESS_TIMEOUT: Duration = Duration::from_millis(8000);
 /// A document position: document, node and the node's stamp.
 type PositionKey = (u64, NodeId, u64);
 
+#[derive(Clone)]
 struct Region {
     allow: bool,
     points: Vec<Point>,
@@ -69,13 +70,14 @@ struct TrackContext {
 
 /// The candidates of the foreground engine's latest analysis line, with the instance and position
 /// it searched (`bestMoves`).
+#[derive(Clone)]
 struct LiveLine {
     instance: InstanceId,
     position: PositionKey,
     candidates: Vec<(Point, u64)>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct SearchFlow {
     region: Option<Region>,
     /// `isKeepingForce`: set by a toolbar region button or an Alt selection, cleared by 清除区域.

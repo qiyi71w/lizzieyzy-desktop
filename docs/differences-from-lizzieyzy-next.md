@@ -155,8 +155,9 @@ Additions that are not part of the newer release's changes:
   replaced the open record. A local position is played on and analysed at once, its stones can be
   corrected on the board in **Edit problem** (改题; left click Black, right click White), a wall is
   added and removed in the panel, and **Back to game record**
-  (返回原谱) restores the record set aside with its engine results; leaving with an unsaved
-  original problem asks first. Shift+E on stones that reach all four edges starts a **Local study**
+  (返回原谱) restores the record set aside with its engine results. Leaving does not ask about the
+  problem: **Back to previous problem** (回到上一题) brings it back with its trial moves, position and
+  wall until the program quits. Shift+E on stones that reach all four edges starts a **Local study**
   (局部研究) of the real position instead of doing nothing: the engine's search is confined to
   dragged areas, with a move depth and a locked **Balance komi** (平衡贴目) that the record never
   keeps. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session

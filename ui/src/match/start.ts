@@ -37,14 +37,13 @@ export class StartWatch {
     this.settled = settled;
   }
 
-  /** Sends the start; `now` is the latest view once the reply is in. A refusal, or declining to
-   *  drop a 死活分析 session's unsaved 原题面, started nothing. */
+  /** Sends the start; `now` is the latest view once the reply is in. A refusal started nothing. */
   async submit(send: () => Promise<CommandResult | null>, now: () => StartSight): Promise<void> {
     this.pending = true;
     this.seen = false;
     const r = await send();
     if (!this.pending) return;
-    if (r && r.type !== "Refused" && r.type !== "TsumegoNeedsDiscardConfirmation") this.view(now());
+    if (r && r.type !== "Refused") this.view(now());
     else {
       this.pending = false;
       this.settled.failed();

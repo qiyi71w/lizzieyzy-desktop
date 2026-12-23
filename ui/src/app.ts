@@ -13,8 +13,6 @@ import "./ogskifu/text";
 import { isUnavailableRefusal } from "./availability/table";
 import "./availability/text";
 import { followStoneSounds, playStoneSound } from "./sound/stoneSounds";
-import { dispatchLeavingTsumego } from "./tsumego/exitGuard";
-import { tsumegoExitIo } from "./tsumego/confirm";
 
 /** A file open whose file is not there (the core's FILE_NOT_FOUND); `{0}` is the full path. Java
  *  says failedToOpenFile for this as for any failure. */
@@ -199,10 +197,9 @@ export function run(command: Command, record: number | null = shownRecord(), pre
   const position = toolPosition;
   const next = queue.then(async () => {
     try {
-      // An action that would end a 死活分析 session with unsaved 原题面 asks first.
       const result = position && command.type === "Tsumego"
         ? await dispatch(command, record, position)
-        : await dispatchLeavingTsumego(command, record, tsumegoExitIo);
+        : await dispatch(command, record);
       if (position && result === OTHER_RECORD) return null;
       if (result.type === "Refused" && !presented?.(result.message_key)) {
         const messages: Record<string, string> = {
@@ -295,17 +292,15 @@ export function navigate(nav: Navigation): void {
 }
 
 /** "从剪贴板粘贴棋谱": confirm before replacing a record that has content (LizzieFrame.pasteSgf).
- *  The answer goes to the record the question was about: the one shown, or the record a
- *  死活分析 session the paste ended gave back. A record opened meanwhile is left alone. */
+ *  The answer goes to the record shown when it was asked (during 死活分析 the question is about the
+ *  record set aside, and the session goes on until it is answered). A record opened meanwhile is
+ *  left alone. */
 export async function pasteRecord(): Promise<void> {
   const record = shownRecord();
-  const before = lastReplaced();
   const r = await run({ type: "PasteRecord", confirmed: false }, record);
   if (r?.type !== "NeedsConfirmation") return;
-  const replaced = lastReplaced();
-  const asked = replaced !== before && replaced ? replaced.document : record;
   if (await confirm(t("LizzieFrame.pasteSgfReplaceTitle"), t("LizzieFrame.pasteSgfReplaceMessage"))) {
-    await run({ type: "PasteRecord", confirmed: true }, asked);
+    await run({ type: "PasteRecord", confirmed: true }, record);
   }
 }
 

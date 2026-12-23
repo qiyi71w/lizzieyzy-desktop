@@ -89,7 +89,7 @@ use crate::engine::profile::AnalysisSettings;
 use crate::engine::runtime::{Engines, InstanceId, Launcher};
 use crate::formats::{self, saved_analysis, ReadError};
 use crate::layout::{Format, LayoutId};
-use crate::record::{BoardSize, GameRecord, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
+use crate::record::{Applied, BoardSize, DocumentEdit, EditError, GameRecord, NodeId, NodeKind, Point, RecordFormat, Stone, ROOT};
 use crate::settings::{
     self, Config, DisplaySettings, FramePlacement, Language, Persisted, PvVisitsMode, Storage,
     WindowPlacement,
@@ -154,6 +154,15 @@ impl Document {
     pub fn unsaved(&self) -> bool {
         self.saved_revision != Some(self.revision)
     }
+
+    /// Applies `edit` to the record; the revision moves on when saved content changed.
+    fn apply(&mut self, edit: &DocumentEdit) -> Result<Applied, EditError> {
+        let applied = Arc::make_mut(&mut self.record).apply(edit)?;
+        if applied.content {
+            self.revision += 1;
+        }
+        Ok(applied)
+    }
 }
 
 /// What "保存" does for the current document (`LizzieFrame.saveOriFile`).
@@ -188,8 +197,6 @@ struct PendingSave {
     export: Option<ExportKind>,
     /// True for 仅导出原题面 SGF: never overwrites `doc.path` or `doc.saved_revision`.
     tsumego_problem_export: bool,
-    /// Session id and revision of the active 死活分析 原题面 captured by this save/export, cleared on success.
-    tsumego_problem_revision: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,6 +244,9 @@ pub enum SlotPosition {
 struct Pending {
     ticket: u64,
     origin: OpenOrigin,
+    /// What was at work in 死活分析 when it was asked for ([`Workbench::tsumego_place`]), which the
+    /// read record ends.
+    asked_in: Option<(u64, u64)>,
 }
 
 /// What a paste request should do (`LizzieFrame.pasteSgf` / `pasteSgfDecision`).
@@ -463,6 +473,10 @@ pub struct Workbench {
     update: update::UpdateFlow,
     /// Reversible 死活分析 session (isolated from the pre-session record and caches).
     tsumego_session: Option<tsumego::TsumegoSession>,
+    /// The session while it steps aside for something that may take the record's place.
+    tsumego_aside: Option<Box<tsumego::Aside>>,
+    /// 上一题, until the program ends.
+    previous_problem: Option<Box<tsumego::PreviousProblem>>,
     proof: tsumego::Verification,
 }
 
@@ -668,6 +682,8 @@ impl Workbench {
             web_board: web_board::WebBoardFlow::default(),
             update: update::UpdateFlow::default(),
             tsumego_session: None,
+            tsumego_aside: None,
+            previous_problem: None,
             proof: Default::default(),
         }
     }
@@ -783,12 +799,19 @@ impl Workbench {
 
     // ---------------------------------------------------------------- opening
 
-    /// Registers an open request. Any earlier request still reading is superseded.
+    /// Registers an open request. Any earlier request still reading is superseded. One made in
+    /// 死活分析 ends the session once it is read, unless another problem took the place of the one
+    /// it was made in.
     pub fn begin_open(&mut self, origin: OpenOrigin) -> u64 {
+        self.begin_open_in(origin, self.tsumego_place())
+    }
+
+    /// [`Self::begin_open`] for a record asked for in `asked_in`.
+    fn begin_open_in(&mut self, origin: OpenOrigin, asked_in: Option<(u64, u64)>) -> u64 {
         let ticket = self.next_ticket;
         self.next_ticket += 1;
         // A read still waiting is replaced; a kifu download that started it ends unopened.
-        if let Some(replaced) = self.pending.replace(Pending { ticket, origin }) {
+        if let Some(replaced) = self.pending.replace(Pending { ticket, origin, asked_in }) {
             self.download_open_ended(&replaced.origin, replaced.ticket, false);
         }
         ticket
@@ -853,8 +876,13 @@ impl Workbench {
                 });
                 self.online_open_failed(ticket);
             }
-            Ok(_) if self.game_active() || self.match_active() || self.fox_owns_board() || self.tsumego_active() => {
-                // A read started before the game or 死活分析 session began is not adopted into it.
+            Ok(_)
+                if self.game_active()
+                    || self.match_active()
+                    || self.fox_owns_board()
+                    || self.tsumego_place().is_some_and(|here| pending.asked_in != Some(here)) =>
+            {
+                // A read started before the game or the problem at work began is not adopted into it.
                 self.outcome = Some(OpenOutcome::Failed {
                     ticket,
                     message_key: play::OPEN_IN_GAME.to_string(),
@@ -869,6 +897,8 @@ impl Workbench {
                     self.pending = Some(pending);
                     return true;
                 };
+                // From here on nothing keeps the record from being replaced.
+                self.leave_tsumego();
                 // Java applies a record komi when automatic loading is on or the game starts
                 // from setup/handicap; otherwise the session komi stays (`resetAllNoKomi`). A
                 // 腾讯棋谱 record is read with automatic loading off (its KM is komi × 100), an OGS
@@ -976,17 +1006,18 @@ impl Workbench {
     }
 
     /// Whether clipboard `text` can be a record (`SGFParser.isSGF`): anything else is ignored by
-    /// 粘贴, before it ends or asks about anything.
+    /// 粘贴, before it asks about anything.
     pub fn is_record_text(text: &str) -> bool {
         text.find('(').is_some_and(|open| text[open..].contains(')'))
     }
 
-    /// Paste decision for clipboard text (`SGFParser.isSGF`, `currentGameHasPasteRisk`).
+    /// Paste decision for clipboard text (`SGFParser.isSGF`, `currentGameHasPasteRisk`), about the
+    /// record that would be replaced: during 死活分析 the one it set aside.
     pub fn paste_decision(&self, text: &str, confirmed: bool) -> PasteDecision {
         if !Self::is_record_text(text) {
             return PasteDecision::Ignore;
         }
-        let rec = &self.doc.record;
+        let rec = &self.own_document().record;
         let has_content = rec.has_children_of_root() || !rec.node(ROOT).setup.is_empty();
         if has_content && !confirmed {
             PasteDecision::Confirm
@@ -1040,7 +1071,6 @@ impl Workbench {
         self.prepare_save_comments();
         let ticket = self.next_save;
         self.next_save += 1;
-        let tsumego_problem_revision = self.tsumego_record_problem_revision();
         self.saves.push(PendingSave {
             ticket,
             document: self.doc.id,
@@ -1048,7 +1078,6 @@ impl Workbench {
             path: path.to_string(),
             export: None,
             tsumego_problem_export: false,
-            tsumego_problem_revision,
         });
         SaveJob {
             ticket,
@@ -1089,15 +1118,10 @@ impl Workbench {
             Ok(()) => {
                 if !automatic {
                     if save.tsumego_problem_export {
-                        if let Some((session_id, rev)) = save.tsumego_problem_revision {
-                            self.tsumego_mark_problem_saved(session_id, rev);
-                            if self.tsumego_session_id() == Some(session_id) {
-                                if let Some(parent) = Path::new(&save.path).parent() {
-                                    self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
-                                    // The written file stands even if the folder cannot be remembered.
-                                    let _ = self.save_persisted();
-                                }
-                            }
+                        if let Some(parent) = Path::new(&save.path).parent() {
+                            self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
+                            // The written file stands even if the folder cannot be remembered.
+                            let _ = self.save_persisted();
                         }
                     } else if self.doc.id == save.document {
                         match save.export {
@@ -1112,9 +1136,6 @@ impl Workbench {
                                 self.doc.saved_revision = None;
                             }
                             Some(ExportKind::RawWithComments | ExportKind::Branch) => {}
-                        }
-                        if let Some((session_id, rev)) = save.tsumego_problem_revision {
-                            self.tsumego_mark_problem_saved(session_id, rev);
                         }
                         if let Some(parent) = Path::new(&save.path).parent() {
                             self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
@@ -1748,6 +1769,7 @@ impl Workbench {
             contribution_notices: Vec::new(),
             human_sl_continuation: None,
             tsumego: self.tsumego_view(),
+            previous_problem: self.has_previous_problem(),
             byoyomi_voices: Vec::new(),
         }
     }

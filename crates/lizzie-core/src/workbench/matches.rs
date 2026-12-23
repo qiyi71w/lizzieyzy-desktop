@@ -367,6 +367,9 @@ impl Workbench {
         }
     }
     pub fn engine_match(&mut self, op: MatchCommand) -> Result<CommandResult, ApiError> {
+        if matches!(op, MatchCommand::Start { .. }) && self.tsumego_active() {
+            return self.starting_over_tsumego(|wb| wb.engine_match(op));
+        }
         if self.human_sl_active() { return Ok(refused("AnalysisSettings.reuseStatus.human_sl_game")); }
         match op {
             MatchCommand::Start {
@@ -1153,6 +1156,8 @@ impl Workbench {
             r.phase = MatchPhase::Playing;
             r.setup_deadline = None;
             r.started = Instant::now();
+            self.keep_left_problem();
+            let r = self.matches.run.as_ref().unwrap();
             // A Go match declares its 本局规则 as the record's 棋谱规则 only when both sides
             // confirmed them; an unverified match leaves `RU` omitted while keeping its snapshot.
             let confirmed_rules = (r.go && confirmed)
@@ -1803,7 +1808,10 @@ impl Workbench {
             self.match_save(end, winner);
         }
         self.paused = true;
-        self.sync_engine();
+        // A match that never played leaves the 死活分析 it was asked for in, with its record.
+        if !self.step_back() {
+            self.sync_engine();
+        }
         self.match_release();
     }
     fn match_release(&mut self) {
@@ -1922,6 +1930,7 @@ impl Workbench {
         for (profile, foreground) in run.failed {
             self.restart_participant(&profile, foreground);
         }
+        self.sync_engine();
     }
     pub(super) fn match_deadline(&self) -> Option<Instant> {
         let run = self.matches.run.as_ref()?;

@@ -2,20 +2,17 @@
 // the core (src-tauri tsumego_image.rs), its grid calibrated on the calibration layer, and the
 // stones read there become 死活分析's problem like a screen capture's, played on at once: outside a
 // session in a new one on the record shown, inside one in place of 原题面 (the record it will
-// restore is kept). What would refuse 死活分析 refuses the picture before anything is read; unsaved
-// 原题面 is asked about before the calibration starts, and again on entry when it was edited after
-// that answer.
+// restore is kept). What would refuse 死活分析 refuses the picture before anything is read.
 // One picture comes in at a time: the core holds one.
 import { invoke } from "@tauri-apps/api/core";
 import { pasteRecord, run, shownRecord, state } from "../app";
-import type { CalibrationGrid, CaptureSettings, CapturedProblem, PictureLoad, TsumegoProblemTag } from "../contract/generated";
+import type { CalibrationGrid, CaptureSettings, CapturedProblem, PictureLoad } from "../contract/generated";
 import { message } from "../dialogs";
 import { errorText } from "../errorText";
 import { product, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
 import { calibrate, rgbaPicture, type PictureSource } from "./calibration/view";
 import { editingPaste, readClipboard, rejectionMessage, tooLarge, type ClipboardContent } from "./calibration/source";
-import { confirmDiscardProblem } from "./confirm";
 import { currentToolConfirmation } from "./floating";
 import "./calibration/text";
 
@@ -27,31 +24,16 @@ const heldPicture: PictureSource = {
     invoke<CapturedProblem>("tsumego_image_problem", { grid, direction, settings }),
 };
 
-/** Whether a picture may come in now: what refuses 死活分析 says why (run shows it). */
-async function importAllowed(record: number | null): Promise<boolean> {
+/** Whether a captured or pictured problem may come in now: what refuses 死活分析 says why (run shows
+ *  it). */
+export async function importAllowed(record: number | null): Promise<boolean> {
   const r = await run({ type: "Tsumego", op: { op: "CheckImport" } }, record);
-  return r?.type === "Done" || r?.type === "TsumegoNeedsDiscardConfirmation";
-}
-
-type Replacing = "capture" | "picture";
-
-/** Whether a captured or pictured problem may replace 原题面 now, the user asked when it has
- *  unsaved edits: null to stop (refused or kept), else what `enterProblem` is sent with, the
- *  problem agreed to drop or null when nothing unsaved goes. */
-export async function checkReplace(record: number | null, kind: Replacing): Promise<{ discard: TsumegoProblemTag | null } | null> {
-  const r = await run({ type: "Tsumego", op: { op: "CheckImport" } }, record);
-  if (r?.type === "Done") return { discard: null };
-  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem(kind, r.mode))) return { discard: r.problem };
-  return null;
+  return r?.type === "Done";
 }
 
 /** Enters a captured or calibrated problem. */
-export async function enterProblem(problem: CapturedProblem, record: number | null, discard: TsumegoProblemTag | null, kind: Replacing, current?: () => boolean): Promise<void> {
-  if (current?.() === false) return;
-  const r = await run({ type: "Tsumego", op: { op: "EnterCaptured", problem, discard } }, record);
-  if (r?.type !== "TsumegoNeedsDiscardConfirmation" || current?.() === false) return;
-  if (!(await confirmDiscardProblem(kind, r.mode)) || current?.() === false) return;
-  await run({ type: "Tsumego", op: { op: "EnterCaptured", problem, discard: r.problem } }, record);
+export async function enterProblem(problem: CapturedProblem, record: number | null, current?: () => boolean): Promise<void> {
+  if (current?.() !== false) await run({ type: "Tsumego", op: { op: "EnterCaptured", problem } }, record);
 }
 
 let importing = false;
@@ -76,9 +58,9 @@ async function calibrateLoaded(loaded: PictureLoad, record: number | null, curre
       await message(t("Message.title"), product(why.key, ...why.args), "warning");
       return;
     }
-    const go = await checkReplace(record, "picture");
+    const allowed = await importAllowed(record);
     const saved = state.view?.settings.tsumego.capture;
-    if (!go || !saved || current?.() === false) return;
+    if (!allowed || !saved || current?.() === false) return;
     let result;
     try {
       result = await calibrate(heldPicture, loaded.detected, saved, { notify: messageNoModal });
@@ -90,7 +72,7 @@ async function calibrateLoaded(loaded: PictureLoad, record: number | null, curre
     if (!result || current?.() === false) return;
     // 灵敏度 tuned on the picture is kept for the next one.
     if (result.sensitivity !== saved.sensitivity) void run({ type: "SetCaptureSensitivity", sensitivity: result.sensitivity });
-    await enterProblem(result.problem, record, go.discard, "picture", current);
+    await enterProblem(result.problem, record, current);
   } finally {
     await invoke("tsumego_image_close");
   }

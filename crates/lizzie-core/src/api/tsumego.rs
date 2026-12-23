@@ -36,14 +36,6 @@ pub enum TsumegoAnchor {
     Center,
 }
 
-/// Which 原题面 a discard question is about: the session and the problem's revision when asked.
-/// A discard answered for it drops only that problem, never one edited or started since.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct TsumegoProblemTag {
-    pub session: u64,
-    pub revision: u64,
-}
-
 /// How the selected chains stand on the shown position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum TsumegoTargetStatus {
@@ -155,15 +147,17 @@ pub enum TsumegoCommand {
     /// Enters 局部研究 on the current position (the 局部研究 menu item and function search).
     EnterLocalStudy,
     /// Whether a captured or imported problem could enter now, asked before a picture is
-    /// calibrated: outside a session `Done` when [`Self::EnterCaptured`] would enter, else the
-    /// refusal it would give (a game, engine match, AI 陪练, 整盘精析 or Gomoku record); inside one
-    /// `Done`, or `TsumegoNeedsDiscardConfirmation` naming 原题面 when it has unsaved edits.
+    /// calibrated: `Done` when [`Self::EnterCaptured`] would enter, else the refusal it would give
+    /// (a game, engine match, AI 陪练, 整盘精析 or Gomoku record).
     CheckImport,
-    /// Enters (or replaces the pure 原题面 inside) 死活分析 with a captured problem, into 试下, or
-    /// 改题 when it has no stones, preserving any outer pre-session snapshot and marking 原题面
-    /// dirty. Unsaved 原题面 is replaced only when `discard` names it as it is now; otherwise
-    /// nothing changes and the answer is `TsumegoNeedsDiscardConfirmation` naming it.
-    EnterCaptured { problem: CapturedProblem, discard: Option<TsumegoProblemTag> },
+    /// Enters 死活分析 with a captured problem, or replaces the problem of the session, which
+    /// becomes 上一题: into 试下, or 改题 when it has no stones. The record set aside stays.
+    EnterCaptured { problem: CapturedProblem },
+    /// 回到上一题: the problem last left or replaced, with its moves, position, wall and
+    /// parameters, analysing, or in 改题 as it was left. In a session the current problem becomes
+    /// 上一题; on a record a session begins. `Unchanged` without one
+    /// (`WorkbenchView::previous_problem`).
+    PreviousProblem,
     /// 改题 stone toggle: empty → place `color`; same `color` → remove; opposite colour → overwrite.
     ToggleProblemStone { point: Point, color: Stone },
     /// 改题 explicit stone write (`Some` places/overwrites, `None` erases).
@@ -196,11 +190,9 @@ pub enum TsumegoCommand {
     /// pre-session record onto the standard undo stack and marking the adopted record unsaved.
     KeepOnMainBoard,
     /// 返回原谱: exits the session and atomically restores the pre-session document, cursor,
-    /// komi, rules context, pause state, search region and primary/secondary analysis caches.
-    /// When 原题面 has unsaved edits or comes from an unsaved capture, `discard` must name that
-    /// problem as a `TsumegoNeedsDiscardConfirmation` named it; otherwise (none, or an answer
-    /// given for an earlier problem) the session stays and the result asks again.
-    Exit { discard: Option<TsumegoProblemTag> },
+    /// komi, rules context, pause state, search region and primary/secondary analysis caches. The
+    /// problem becomes 上一题.
+    Exit,
     /// 仅导出原题面 SGF via the save chooser (available in both 试下 and 改题).
     ExportProblemSgf { suggested_name: String },
     /// 仅导出原题面 SGF to an explicit path (after overwrite confirmation or automation).
@@ -212,10 +204,9 @@ pub enum TsumegoCommand {
     ///   opens), and the 局部研究 (regions, depth,
     ///   平衡贴目, side to play, trial tree and its analysis) is kept to come back to.
     /// - 死活围墙 → 局部研究: back to the kept 局部研究, or a new one on the original record's
-    ///   position when the session began on one; both drop 原题面, so unsaved edits need `discard`
-    ///   naming it as [`TsumegoCommand::Exit`] does. A session begun on an empty board or a
-    ///   captured problem studies the current 原题面 instead, which stays the session's.
-    SwitchMode { mode: TsumegoMode, discard: Option<TsumegoProblemTag> },
+    ///   position when the session began on one, or else on the current 原题面. The problem
+    ///   becomes 上一题.
+    SwitchMode { mode: TsumegoMode },
     /// 局部研究: adds the rectangle between two corners to the chosen regions (框选 / 追加区域).
     AddStudyRegion { from: Point, to: Point },
     /// 局部研究: 撤回上一块区域.
@@ -336,7 +327,6 @@ pub struct TsumegoSessionView {
     pub board_size: BoardSize,
     pub problem_to_play: Stone,
     pub problem_stone_count: u32,
-    pub problem_dirty: bool,
     pub frame: TsumegoFrameSettings,
     pub wall_distance_min: i32,
     pub wall_distance_max: i32,

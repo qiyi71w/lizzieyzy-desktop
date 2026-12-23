@@ -1,7 +1,7 @@
 // 死活分析's, 局部研究's, 抓取死活题's and the problem pictures' entries of the command catalog
 // (Menu.java 分析 menu, the 死活 toolbar button and its 自定义工具栏 check item, FunctionCatalog
 // game.tsumego / game.local-study / menu.captureTsumeGo, and this product's menu.openTsumegoImage /
-// menu.pasteTsumegoImage), their keys (Input.java VK_E / VK_T with Shift, Enter for 完成 in 改题,
+// menu.pasteTsumegoImage / menu.previousTsumego), their keys (Input.java VK_E / VK_T with Shift, Enter for 完成 in 改题,
 // and Ctrl+V / Cmd+V reading a picture there), the capture overlay's results and the panel's view.
 import { listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
@@ -12,9 +12,9 @@ import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
 import { pastesPictures } from "./calibration/source";
-import { finishTsumegoEditing } from "./edit";
+import { finishTsumegoEditing, noPrevious, previousProblem } from "./edit";
 import { focusTsumegoPanel, refreshTsumegoPanel } from "./panel";
-import { captureCurrent, captureDiscard, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
+import { captureCurrent, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal } from "./model";
 import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
 import { studyFromProblem } from "./study";
@@ -47,6 +47,7 @@ Object.assign(COMMANDS, {
   "menu.captureTsumeGo": { run: () => void openCaptureFrame() },
   "menu.openTsumegoImage": { run: () => void openProblemPicture() },
   "menu.pasteTsumegoImage": { run: () => void pasteProblemPicture() },
+  "menu.previousTsumego": { run: () => void previousProblem(), disabledReason: noPrevious },
   // 自定义工具栏 > 死活 (show-tsume-go-menu).
   "menu.showTsumeGoMenu": {
     run: () => void run({ type: "SetTsumegoButtonShown", shown: !(state.view?.settings.tsumego.showButton ?? true) }),
@@ -95,8 +96,5 @@ void listen<{ problem: CapturedProblem; sensitivity: number }>("tsumego-capture-
   if (captureCurrent?.() === false) return;
   const saved = state.view?.settings.tsumego.capture;
   if (saved && e.payload.sensitivity !== saved.sensitivity) void run({ type: "SetCaptureSensitivity", sensitivity: e.payload.sensitivity });
-  void enterProblem(e.payload.problem, captureRecord, captureDiscard, "capture", captureCurrent);
+  void enterProblem(e.payload.problem, captureRecord, captureCurrent);
 });
-// A record file dropped on the window while 死活分析 runs opens like 打开棋谱 (Rust hands the drop
-// here), so leaving the session asks first when 原题面 is unsaved.
-void listen<string>("tsumego-dropped-record", (e) => void run({ type: "OpenRecord", path: e.payload, source: "Drop" }));

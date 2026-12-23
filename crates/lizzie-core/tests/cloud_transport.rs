@@ -1745,7 +1745,7 @@ fn problems_and_local_studies_reach_a_custom_server_with_their_points_and_depth(
             assert_eq!(left_to_play(&peer.queries()[before]), None);
             assert_eq!(peer.queries().len(), before + 1);
         }
-        b.wb.tsumego(TsumegoCommand::Exit { discard: None }).unwrap();
+        b.wb.tsumego(TsumegoCommand::Exit).unwrap();
 
         b.wb.tsumego(TsumegoCommand::EnterLocalStudy).unwrap();
         let (from, to) = (Point { x: 0, y: 0 }, Point { x: 3, y: 1 });

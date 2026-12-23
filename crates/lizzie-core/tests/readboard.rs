@@ -1837,7 +1837,6 @@ fn captured_corner() -> TsumegoCommand {
     }
     TsumegoCommand::EnterCaptured {
         problem: CapturedProblem { width: 4, height: 4, direction: 1, stones },
-        discard: None,
     }
 }
 
@@ -1870,7 +1869,7 @@ fn a_study_becomes_a_problem_only_after_the_helpers_engine_move() {
         r.wb.tsumego(TsumegoCommand::EnterLocalStudy).unwrap();
         r.serve(&|_| None);
         ask_hand(&mut r, h, "kata-get-param");
-        let to_problem = || if captured { captured_corner() } else { TsumegoCommand::SwitchMode { mode: TsumegoMode::Frame, discard: None } };
+        let to_problem = || if captured { captured_corner() } else { TsumegoCommand::SwitchMode { mode: TsumegoMode::Frame } };
         let waits = CommandResult::Refused { message_key: "product.tsumegoEngineMoving".into() };
         assert_eq!(r.wb.tsumego(TsumegoCommand::CheckImport).unwrap(), waits);
         assert_eq!(r.wb.tsumego(to_problem()).unwrap(), waits);
@@ -1894,4 +1893,53 @@ fn the_float_board_shows_a_problems_moves_only_while_the_main_board_does() {
     assert_eq!(shown(&mut r), (Some(1), Some(1)));
     r.wb.engine_input(r.engine, EngineInput::Exited(Some(1)));
     assert_eq!(shown(&mut r), (None, None));
+}
+
+#[test]
+fn the_helper_clears_or_resizes_the_record_and_not_the_problem_being_solved() {
+    // What it asks for, the size the record then has, and whether frames keep coming.
+    for (asked, size, frames) in [("clearBoard", 19, true), ("clearBoard", 19, false), ("start 13 13", 13, false)] {
+        let (mut r, h) = synced_problem(&[]);
+        r.serve(&|_| None);
+        for point in [p(4, 2), p(4, 3)] {
+            r.wb.edit(EditCommand::Play { point, color: None }).unwrap();
+        }
+        r.wb.navigate(Navigation::Back(1));
+        let shown = |r: &mut Rig| {
+            let v = r.wb.view(false);
+            (v.tsumego.map(|t| (t.phase, t.problem_stone_count, t.trail)), r.wb.cursor(), r.wb.record_text("t"))
+        };
+        let problem = shown(&mut r);
+        r.line(h, asked);
+        if frames {
+            r.frame(h, &[(9, 9, 3)]);
+            r.frame(h, &[(9, 9, 1), (10, 9, 4)]);
+        }
+        assert_eq!(shown(&mut r), problem, "{asked}: the trial is left alone");
+        // Back on the record, the helper is followed again.
+        assert_eq!(r.wb.tsumego(TsumegoCommand::Exit).unwrap(), CommandResult::Done);
+        let rec = &r.wb.document().record;
+        assert_eq!((rec.size.width, rec.position(ROOT).stones.iter().flatten().count(), r.main_line().len()), (size, 0, 0), "{asked}");
+        if size == 19 {
+            r.frame(h, &[(9, 9, 3)]);
+            assert_eq!(r.main_line(), vec![(Stone::Black, p(9, 9))], "{asked}");
+        }
+        assert_eq!(r.wb.tsumego(TsumegoCommand::PreviousProblem).unwrap(), CommandResult::Done);
+        assert_eq!(shown(&mut r), problem, "{asked}: it comes back whole");
+    }
+}
+
+#[test]
+fn moves_of_the_synced_board_wait_for_the_record_while_a_problem_is_solved() {
+    let (mut r, h) = synced_problem(&[]);
+    r.serve(&|_| None);
+    r.wb.edit(EditCommand::Play { point: p(4, 2), color: None }).unwrap();
+    let trial = r.wb.record_text("t");
+    let moved: Vec<_> = CORNER.into_iter().chain([(9, 9, 3)]).collect();
+    r.frame(h, &moved);
+    assert_eq!(r.wb.record_text("t"), trial);
+    assert!(!r.helpers.sent_to(h).iter().any(|l| l.starts_with("place")), "a trial move is not clicked: {:?}", r.helpers.sent_to(h));
+    r.wb.tsumego(TsumegoCommand::Exit).unwrap();
+    r.frame(h, &moved);
+    assert_eq!(r.main_line(), vec![(Stone::Black, p(9, 9))]);
 }

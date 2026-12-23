@@ -86,7 +86,7 @@ fn addresses_record(command: &Command) -> bool {
         },
         C::Tsumego { op } => match op {
             // Asking whether a picture could come in changes nothing.
-            TsumegoCommand::Exit { .. } | TsumegoCommand::CheckImport => false,
+            TsumegoCommand::Exit | TsumegoCommand::CheckImport => false,
             TsumegoCommand::Enter
             | TsumegoCommand::PickTarget { .. }
             | TsumegoCommand::StartProof { .. }
@@ -99,6 +99,7 @@ fn addresses_record(command: &Command) -> bool {
             | TsumegoCommand::SelectTarget { .. }
             | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }
+            | TsumegoCommand::PreviousProblem
             | TsumegoCommand::ToggleProblemStone { .. }
             | TsumegoCommand::SetProblemStone { .. }
             | TsumegoCommand::ClearProblem
