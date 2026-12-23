@@ -733,6 +733,45 @@ fn the_same_engine_is_remembered_for_both_sides_only_when_it_was_chosen_for_both
     assert_eq!(chosen(&mut m), (Some(0), None));
 }
 
+/// Two entries may share their name and command and differ in the rest (their server, say).
+#[test]
+fn entries_alike_in_name_and_command_are_remembered_apart() {
+    let chosen = |m: &mut Match| {
+        let matches = m.wb.view(false).settings.matches;
+        (matches.first_engine, matches.second_engine)
+    };
+    let entry = |id| EngineProfile { command: "/opt/katago gtp".into(), ..participant(id, "KataGo") };
+    let alike = || Match::with_profiles(None, ["one", "two", "three"].map(entry).into());
+    let mut m = alike();
+    start_between(&mut m, "three", "two", genmove());
+    assert_eq!(chosen(&mut m), (Some(2), Some(1)));
+
+    // An entry chosen for both sides is gone: another one like it was not chosen for both.
+    let mut m = alike();
+    start_between(&mut m, "one", "one", genmove());
+    assert_eq!(chosen(&mut m), (Some(0), Some(0)));
+    m.serve(&|_, _| None);
+    m.command(MatchCommand::Stop);
+    m.finish_turn("pass");
+    let left = m.wb.config().engine.engines[1..].to_vec();
+    m.wb.save_engine_settings(left, EngineStartup::Default).unwrap();
+    assert_eq!(chosen(&mut m).1, None);
+}
+
+/// Settings saved before the entry's id was, and Java's, name an entry by its command and name.
+#[test]
+fn an_entry_remembered_without_its_id_is_found_by_its_command_and_name() {
+    let saved: MatchSettings = serde_json::from_value(serde_json::json!({
+        "first": { "commands": "/opt/katago gtp", "name": "Second" },
+        "second": { "commands": "/opt/katago gtp", "name": "Second" },
+    }))
+    .unwrap();
+    let mut m = Match::new();
+    m.command(MatchCommand::SetValues { settings: saved, session: genmove() });
+    let matches = m.wb.view(false).settings.matches;
+    assert_eq!((matches.first_engine, matches.second_engine), (Some(1), Some(1)));
+}
+
 #[test]
 fn the_toolbar_start_pairs_two_entries_unless_one_was_chosen_for_both() {
     let sides = |m: &Match| m.wb.inspect().engine_match.map(|v| (v.first_engine, v.second_engine));
@@ -740,6 +779,7 @@ fn the_toolbar_start_pairs_two_entries_unless_one_was_chosen_for_both() {
         let identity = |name: &str| lizzie_core::settings::MatchIdentity {
             commands: if name.is_empty() { String::new() } else { "/opt/katago gtp".into() },
             name: name.into(),
+            ..Default::default()
         };
         let settings = MatchSettings { first: identity(first), second: identity(second), ..MatchSettings::default() };
         m.command(MatchCommand::SetValues { settings, session: genmove() });

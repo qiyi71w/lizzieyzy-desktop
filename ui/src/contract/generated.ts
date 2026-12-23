@@ -3308,7 +3308,11 @@ export type MatchParameterFailureReason = { "type": "Unsupported", parameter: Ma
 
 export type MatchTimeMode = "EngineOwned" | "Fixed" | "RawAdvanced";
 
-export type MatchIdentity = { commands: string, name: string, };
+export type MatchIdentity = { 
+/**
+ * Empty in Java's settings and those saved before it was: then the command and name tell.
+ */
+id: string, commands: string, name: string, };
 
 export type MatchResignPolicy = { minMove: number, consecutiveMoves: number, winrate: number, };
 

@@ -477,7 +477,7 @@ fn write_settings(dir: &Path, commands: &[String]) -> Config {
             ..EngineProfile::default()
         })
         .collect();
-    let side = |i: usize| MatchIdentity { commands: commands[i].clone(), name: format!("iKataGo {i}") };
+    let side = |i: usize| MatchIdentity { commands: commands[i].clone(), name: format!("iKataGo {i}"), ..MatchIdentity::default() };
     config.matches.first = side(0);
     config.matches.second = side(commands.len() - 1);
     settings::save_config(&storage.config_file, &config, &storage.resources_dir).unwrap();

@@ -413,14 +413,8 @@ impl Workbench {
                     }
                     _ => None,
                 };
-                settings.first = MatchIdentity {
-                    commands: profiles[0].command.clone(),
-                    name: profiles[0].name.clone(),
-                };
-                settings.second = MatchIdentity {
-                    commands: profiles[1].command.clone(),
-                    name: profiles[1].name.clone(),
-                };
+                settings.first = MatchIdentity::of(&profiles[0]);
+                settings.second = MatchIdentity::of(&profiles[1]);
                 if session.kind == GameKind::Analysis {
                     for (seconds, visits, first_visits) in [
                         (session.first_seconds, session.first_visits, session.first_move_visits),
@@ -796,20 +790,26 @@ impl Workbench {
     }
     pub(super) fn match_settings_view(&self) -> MatchSettingsView {
         let profiles = &self.config.engine.engines;
-        let resolve = |identity: &MatchIdentity| -> Option<u32> {
+        // An entry no longer found by its id is looked for by its command, as one replaced by an
+        // import; settings without ids are always.
+        let resolve = |identity: &MatchIdentity| -> Option<usize> {
             if *identity == MatchIdentity::default() {
                 return None;
             }
             profiles
                 .iter()
-                .position(|p| p.command == identity.commands && p.name == identity.name)
+                .position(|p| !identity.id.is_empty() && p.id == identity.id)
+                .or_else(|| profiles.iter().position(|p| p.command == identity.commands && p.name == identity.name))
                 .or_else(|| profiles.iter().position(|p| p.command == identity.commands))
-                .map(|i| i as u32)
         };
         let (first, second) = (&self.config.matches.first, &self.config.matches.second);
         let first_engine = resolve(first);
-        // Two different choices found as the same entry: White's is gone, and the entry only has its command.
-        let second_engine = resolve(second).filter(|i| first_engine != Some(*i) || first == second);
+        // One entry found for both sides counts only when that very entry was chosen for both:
+        // otherwise the one chosen is gone and another merely has its command.
+        let second_engine = resolve(second).filter(|&i| {
+            first_engine != Some(i) || (first == second && (first.id.is_empty() || first.id == profiles[i].id))
+        });
+        let (first_engine, second_engine) = (first_engine.map(|i| i as u32), second_engine.map(|i| i as u32));
         use crate::engine::rules::{KataRules, MatchRuleOption};
         let stored = KataRules::parse(&self.config.matches.rules).filter(KataRules::has_required_fields);
         let rules_corrupt = !self.config.matches.rules.trim().is_empty() && stored.is_none();
@@ -1010,6 +1010,7 @@ impl Workbench {
             // as Go); an engine now known to be of another 引擎类别 plays no game on it: nothing is
             // sent to it.
             if let Some(stop) = self.category_stop(id) {
+                let stop = CategoryStopView { engine: p.name.clone(), ..stop };
                 self.log(true, format!("an engine game participant is of another category: {stop:?}"));
                 self.matches.run.as_mut().unwrap().category_stop = Some(stop);
                 self.match_end(MatchEnd::CategoryMismatch, None);
