@@ -430,6 +430,7 @@ impl Workbench {
             nothing_to_offer: session.trying() && self.current_analysis().is_some_and(|a| a.candidates.is_empty()),
             mode: session.mode,
             phase: session.phase,
+            turn: session.turn,
             board_size: session.problem.size,
             problem_to_play: session.problem.to_play,
             problem_stone_count: session.problem.stone_count(),

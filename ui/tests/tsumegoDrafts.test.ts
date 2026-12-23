@@ -145,6 +145,36 @@ test("a number not entered goes with the minimized panel, taking nothing", async
   assert.deepEqual(w.sent, []);
 });
 
+for (const [name, text] of [["typed", "3"], ["that is none", "x"]]) {
+  test(`a wall distance ${name} stays out of the problem that takes the place of its own`, async () => {
+    const w = await open();
+    await w.type(WALL, text);
+    await w.previous(WALL, text);
+    await w.press("tsumego.more");
+    assert.equal(w.value(WALL), "5");
+    await w.press("tsumego.ko.Both");
+    assert.deepEqual(w.frame(), { ...OTHER, koThreat: "Both" });
+    await w.previous();
+    await w.press("tsumego.more");
+    assert.equal(w.value(WALL), "2");
+    await w.press("tsumego.ko.Attacker");
+    assert.deepEqual(w.frame(), { ...FRAME, koThreat: "Attacker" });
+  });
+}
+
+test("nor do the options still being answered reach it", async () => {
+  const w = await open();
+  const answer = w.hold();
+  await w.enter(WALL, "3");
+  await w.press("tsumego.attacker.Black");
+  await w.previous();
+  await answer();
+  await w.press("tsumego.more");
+  assert.equal(w.value(WALL), "5");
+  await w.press("tsumego.ko.Both");
+  assert.deepEqual(w.frame(), { ...OTHER, koThreat: "Both" });
+});
+
 test("a distance typed goes with an option, and is taken for good", async () => {
   const w = await open();
   await w.type(WALL, "3");

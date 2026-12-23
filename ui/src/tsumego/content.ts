@@ -15,8 +15,11 @@ export interface PanelContent {
   show(s: TsumegoSessionView): void;
   /** The control a session that starts, or another page of it, gives the keyboard to. */
   first(s: TsumegoSessionView): string;
-  /** Another session, mode or phase: from its first page. With `fields`, typed drafts go too. */
-  reset(fields: boolean): void;
+  /** Another session, mode or phase: from its first page. */
+  reset(): void;
+  /** Another problem or study: what was typed and refused, or is still being answered, was the last
+   *  one's. */
+  forget(): void;
 }
 
 export function panelContent(): PanelContent {
@@ -46,10 +49,11 @@ export function panelContent(): PanelContent {
       bottom.show(s);
     },
     first: (s: TsumegoSessionView) => (s.phase === "Editing" ? (s.problem_stone_count ? "tsumego.finish" : "tsumego.capture") : ui.second && !s.study ? "tsumego.toTrail" : "tsumego.analysis"),
-    reset(fields: boolean): void {
+    reset(): void {
       ui.second = false;
       ui.menu = null;
-      if (!fields) return;
+    },
+    forget(): void {
       second.clear();
       study.clear();
     },

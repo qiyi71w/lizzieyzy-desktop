@@ -21,6 +21,7 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
     nothing_to_offer: false,
     mode: "Frame",
     phase: "Analyzing",
+    turn: 0,
     board_size: { width: 2, height: 2 },
     problem_to_play: "Black",
     problem_stone_count: 1,

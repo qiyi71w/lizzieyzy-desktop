@@ -5124,11 +5124,15 @@ fn problems_are_gone_back_to_in_turn_and_only_problems_are_kept() {
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
     play(&mut h, 4, 4);
     let second = problem_shown(&mut h);
-    for _ in 0..2 {
+    // Each time the interface is told that another problem is there, not only another board.
+    let turn = |h: &mut Harness| h.wb.view(false).tsumego.unwrap().turn;
+    let mut last = turn(&mut h);
+    for shown in [&first, &second, &first, &second] {
         assert_eq!(go_back(&mut h), CommandResult::Done);
-        assert_eq!(problem_shown(&mut h), first);
-        assert_eq!(go_back(&mut h), CommandResult::Done);
-        assert_eq!(problem_shown(&mut h), second);
+        assert_eq!(problem_shown(&mut h), *shown);
+        let now = turn(&mut h);
+        assert_ne!(now, last);
+        last = now;
     }
     // From a study of the record the study is kept to come back to.
     back(&mut h);
@@ -5199,7 +5203,9 @@ fn a_study_waits_behind_every_problem_of_its_session_and_comes_back_whole() {
     play(&mut h, 3, 3);
     assert!(matches!(h.wb.set_kata_rules("japanese", 7.5, None, false).unwrap(), CommandResult::RulesApplied { .. }));
     h.serve_gtp(fg);
+    let turn = h.wb.view(false).tsumego.unwrap().turn;
     assert!(matches!(wall_up(&mut h), CommandResult::TsumegoFrameApplied { .. }));
+    assert_eq!(h.wb.view(false).tsumego.unwrap().turn, turn, "a wall leaves the problem the same");
     let isolated = problem_shown(&mut h);
     h.serve_gtp(fg);
     let rules = h.world.rules(fg);

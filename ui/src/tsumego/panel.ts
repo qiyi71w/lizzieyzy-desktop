@@ -63,8 +63,7 @@ export function bindTsumegoPanel(boardChanged: () => void): void {
 
 /** Shows the parts for `s`. A control of the panel over the workbench that goes hands the keyboard
  *  to one beside it, as tool.ts does in the panel's own window. */
-function show(s: TsumegoSessionView): void {
-  const held = focusedControl(host!);
+function show(s: TsumegoSessionView, held = focusedControl(host!)): void {
   content!.show(s);
   restoreFocus(host!, held);
 }
@@ -77,6 +76,8 @@ function entitle(s: TsumegoSessionView): void {
 }
 
 let shownState: string | null = null;
+/** The problem or study shown (`TsumegoSessionView.turn`), which the numbers typed belong to. */
+let shownTurn: number | null = null;
 
 /** Shows, updates or closes the panel for the latest view. A session starting takes the keyboard to
  *  the panel, and so does a change of its mode or phase unless the panel is minimized; either, and
@@ -88,7 +89,14 @@ export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
   shownState = s ? `${s.mode}/${s.phase}` : null;
   if (was !== shownState) {
     if (!(was === "Frame/Editing" && shownState === "Frame/Analyzing")) ui.note = null;
-    content.reset(was === null);
+    content.reset();
+  }
+  const held = focusedControl(host!);
+  const turn = s?.turn ?? null;
+  if (shownTurn !== turn) {
+    shownTurn = turn;
+    content.forget();
+    floating.forget();
   }
   if (!s?.study) setStudyTool(false);
   if (!s) {
@@ -96,7 +104,7 @@ export function refreshTsumegoPanel(s: TsumegoSessionView | null): void {
     return;
   }
   entitle(s);
-  show(s);
+  show(s, held);
   if (was === null) floating.open(content.first(s));
   else if (was !== shownState) floating.turn(content.first(s));
   else floating.publish();

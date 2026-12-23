@@ -54,6 +54,8 @@ export interface FloatingPanel {
   editing(field: HTMLInputElement): boolean;
   /** The text typed in `field` was taken or replaced: it is no draft any more. */
   settled(field: HTMLInputElement): void;
+  /** Another problem or study takes the place of the one the typed numbers were for: they go. */
+  forget(): void;
   report(): ToolReport | null;
 }
 
@@ -394,11 +396,9 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     close() {
       running = false;
       version++;
-      dropTyped(panel);
       panel.hidden = true;
       regard(NO_ATTENTION);
       release();
-      drafts.clear();
     },
     focus(key: string) {
       if (token) {
@@ -408,6 +408,10 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     },
     editing: (field: HTMLInputElement) => drafts.has(field),
     settled: (field: HTMLInputElement) => { drafts.delete(field); },
+    forget() {
+      dropTyped(panel);
+      drafts.clear();
+    },
     report: () => report,
   };
 }

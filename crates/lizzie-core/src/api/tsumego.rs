@@ -323,6 +323,10 @@ pub struct TsumegoSessionView {
     pub nothing_to_offer: bool,
     pub mode: TsumegoMode,
     pub phase: TsumegoPhase,
+    /// Another number for each problem or study that takes the place of the one before in this
+    /// session; a wall, 改题 and a new start keep it.
+    #[ts(type = "number")]
+    pub turn: u64,
     pub board_size: BoardSize,
     pub problem_to_play: Stone,
     pub problem_stone_count: u32,

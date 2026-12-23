@@ -4549,7 +4549,12 @@ trail: TsumegoTrailView | null,
 /**
  * 试下: the engine reported on the shown position, but no move that can be offered.
  */
-nothing_to_offer: boolean, mode: TsumegoMode, phase: TsumegoPhase, board_size: BoardSize, problem_to_play: Stone, problem_stone_count: number, frame: TsumegoFrameSettings, wall_distance_min: number, wall_distance_max: number, applied: TsumegoAppliedFrameView | null, 
+nothing_to_offer: boolean, mode: TsumegoMode, phase: TsumegoPhase, 
+/**
+ * Another number for each problem or study that takes the place of the one before in this
+ * session; a wall, 改题 and a new start keep it.
+ */
+turn: number, board_size: BoardSize, problem_to_play: Stone, problem_stone_count: number, frame: TsumegoFrameSettings, wall_distance_min: number, wall_distance_max: number, applied: TsumegoAppliedFrameView | null, 
 /**
  * Trial moves were played (in 改题: they wait).
  */
