@@ -19,6 +19,7 @@
 //! changes in place (its setup or side to play), so engine positions and stored analysis can tell
 //! a changed node from the one they were made for.
 
+mod aside;
 mod edit;
 mod gomoku;
 mod rules;
@@ -168,6 +169,9 @@ pub struct Node {
     pub stamp: u64,
     /// Still part of the record (not removed).
     pub live: bool,
+    /// Variations that cannot be played on from here on the present starting position, each with
+    /// its place among all of them; not live ([`GameRecord::play_from`]).
+    pub(crate) aside: Vec<(usize, NodeId)>,
     /// 分支内从1开始显示 was on when the node was created (read or played): as a later sibling
     /// it starts its own move numbers at 1 (`BoardHistoryNode.addOrGoto`,
     /// `Menu.moveNumberInBranchTips`). Display only; not saved.
@@ -267,6 +271,7 @@ impl GameRecord {
                 properties: Vec::new(),
                 stamp: 0,
                 live: true,
+                aside: Vec::new(),
                 branch_numbers_from_one: true,
             }],
             next_stamp: 1,
@@ -399,6 +404,7 @@ impl GameRecord {
             properties: Vec::new(),
             stamp,
             live: true,
+            aside: Vec::new(),
             branch_numbers_from_one: self.branch_numbers_from_one,
         });
         self.nodes[parent as usize].children.push(id);
@@ -448,6 +454,7 @@ impl GameRecord {
                 comment: String::new(),
                 marks: Vec::new(),
                 properties: Vec::new(),
+                aside: Vec::new(),
                 stamp: u64::MAX,
                 live: false,
                 branch_numbers_from_one: false,

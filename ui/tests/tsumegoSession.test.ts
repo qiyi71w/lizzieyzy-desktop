@@ -4,11 +4,11 @@
 // 死活题 and 局部研究. Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Command, CommandResult, TsumegoAnalysis, TsumegoMode, TsumegoPreviewView, TsumegoProofStatus, TsumegoSessionView, TsumegoStudyView } from "../src/contract/generated.ts";
+import type { Command, CommandResult, TsumegoAnalysis, TsumegoMode, TsumegoProofStatus, TsumegoSessionView, TsumegoStudyView } from "../src/contract/generated.ts";
 import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
-import { analysisReason, autoAttacker, balanceRefusal, candidateRows, enterRefusal, frameGhost, frozenFrameMoves, noteOutlived, proofAction, proofFirst, proofResult, readStudyDepth, readStudyKomi, studyKomiBadge, studyNotes, verifiesFirst, wallNotes } from "../src/tsumego/model.ts";
+import { analysisReason, autoAttacker, balanceRefusal, candidateRows, enterRefusal, frozenFrameMoves, hiddenMoves, noRoom, noteOutlived, proofAction, proofFirst, proofResult, readStudyDepth, readStudyKomi, studyKomiBadge, studyNotes, verifiesFirst } from "../src/tsumego/model.ts";
 import type { NodeAnalysisView } from "../src/contract/generated.ts";
 import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
@@ -16,17 +16,6 @@ import "../src/tsumego/text.ts";
 import "../src/tsumego/calibration/text.ts";
 
 const LANGUAGES = ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const;
-
-const READY: TsumegoPreviewView = {
-  status: "Ready",
-  ghost_stones: [null, "White", "Black", null],
-  attacker: "White",
-  to_play: "Black",
-  komi: -12.5,
-  no_room: [],
-  problem_points: [{ x: 0, y: 0 }],
-  ko_threat_points: [{ x: 1, y: 0 }],
-};
 
 function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
   return {
@@ -41,12 +30,11 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
     frame: { attacker: "Auto", koThreat: "Both", wallDistance: 2, allowBoxOnly: false },
     wall_distance_min: 1,
     wall_distance_max: 16,
-    preview: READY,
     applied: null,
     has_variations: false,
     origin_komi: 7.5,
     study: null,
-    trail: { steps: [], shown: 0 },
+    trail: { steps: [], shown: 0, hidden: 0 },
     study_kept: false,
     target: null,
     ...patch,
@@ -54,18 +42,7 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
 }
 
 const WALLED = session({
-  preview: null,
   applied: { attacker: "Black", to_play: "White", komi: 3.5, no_room: ["White"], allow_box_only: false, problem_points: [], ko_threat_points: [] },
-});
-const editing = (stones: number) => session({ phase: "Editing", analysis: null, problem_stone_count: stones });
-
-test("the wall preview shows only in 试下 without a wall, while it is on and a wall can be built", () => {
-  assert.deepEqual(frameGhost(session(), true), { stones: READY.ghost_stones, koThreats: READY.ko_threat_points });
-  assert.equal(frameGhost(session(), false), null);
-  assert.equal(frameGhost(editing(1), true), null);
-  assert.equal(frameGhost(session({ preview: { status: "AllEdgesTouched", attacker: "Black" } }), true), null);
-  assert.equal(frameGhost(WALLED, true), null);
-  assert.equal(frameGhost(null, true), null);
 });
 
 test("where the suggested moves would be stands why there are none", () => {
@@ -86,21 +63,14 @@ test("rows pointed at keep their places and lines: new figures, no play for a mo
 });
 
 test("the wall section says which side's ko threats found no room", () => {
-  assert.deepEqual(wallNotes(WALLED, false), [{ key: "tsumegoNoRoomWhite", args: [] }]);
+  assert.deepEqual(noRoom(WALLED), [{ key: "tsumegoNoRoomWhite", args: [] }]);
+  assert.deepEqual(noRoom(session()), []);
 });
 
-test("why no wall fits is said only while the wall is previewed", () => {
-  const cases: [TsumegoPreviewView, { key: string; args: unknown[] }[]][] = [
-    [READY, []],
-    [{ status: "AllEdgesTouched", attacker: "Black" }, [{ key: "tsumegoAllEdgesTouched", args: [] }]],
-    [{ status: "InvalidWallDistance", min: 1, max: 6 }, [{ key: "tsumegoWallDistanceRange", args: [1, 6] }]],
-    [{ status: "InvalidWallDistance", min: 1, max: 0 }, [{ key: "tsumegoBoardTooSmall", args: [] }]],
-    [{ ...READY, no_room: ["White", "Black"] }, [{ key: "tsumegoNoRoomWhite", args: [] }, { key: "tsumegoNoRoomBlack", args: [] }]],
-  ];
-  for (const [preview, notes] of cases) {
-    assert.deepEqual(wallNotes(session({ preview }), true), notes);
-    assert.deepEqual(wallNotes(session({ preview }), false), []);
-  }
+test("the panel says how many moves the shown board does not allow, only while there are any", () => {
+  assert.deepEqual(hiddenMoves(session({ trail: { steps: [], shown: 0, hidden: 3 } })), [{ key: "tsumegoMovesHidden", args: [3] }]);
+  assert.deepEqual(hiddenMoves(WALLED), []);
+  assert.deepEqual(hiddenMoves(session({ phase: "Editing", trail: null })), []);
 });
 
 test("自动检测 shows the attacker it resolved to for the wall in place", () => {
@@ -131,7 +101,7 @@ const STUDY: TsumegoStudyView = {
   secondary_unrestricted: false,
 };
 
-const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", preview: null, study: { ...STUDY, ...study } });
+const studying = (study: Partial<TsumegoStudyView>) => session({ mode: "LocalStudy", study: { ...STUDY, ...study } });
 const REGIONS = [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }];
 
 test("局部研究 guides the first region, then speaks only of a second engine that cannot be kept to it", () => {
@@ -385,7 +355,7 @@ const PRODUCT_KEYS = [
   "tsumegoImport", "tsumegoCapture", "tsumegoOpenPicture", "tsumegoPastePicture", "tsumegoEditHint", "tsumegoEditKeeps",
   "tsumegoProofSource",
   "tsumegoBar", "tsumegoPin", "tsumegoHide", "tsumegoDock", "tsumegoDetach", "tsumegoAutoBlack", "tsumegoAutoWhite",
-  "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip", "tsumegoPreview", "tsumegoPreviewTip",
+  "tsumegoFrameKomi", "tsumegoBoxOnly", "tsumegoBoxOnlyTip",
   "tsumegoTargetNone", "tsumegoTargetSummary", "tsumegoTargetBlack", "tsumegoTargetWhite",
   "tsumegoTargetBlackTurn", "tsumegoTargetWhiteTurn", "tsumegoTargetMultiple", "tsumegoTargetSelect", "tsumegoTargetChange",
   "tsumegoTargetDone", "tsumegoTargetPick", "tsumegoTargetOtherColor", "tsumegoTargetOtherColorAway", "tsumegoTargetWall",
@@ -402,7 +372,7 @@ const PRODUCT_KEYS = [
   "tsumegoCenter", "tsumegoShiftLeft", "tsumegoShiftRight", "tsumegoShiftUp", "tsumegoShiftDown", "tsumegoBack", "tsumegoKeep",
   "tsumegoSaveAs", "tsumegoExportProblem", "tsumegoExportProblemTip", "tsumegoProblemFile", "tsumegoEmptyProblem",
   "tsumegoAllEdgesTouched", "tsumegoWallDistanceRange", "tsumegoBoardTooSmall", "tsumegoNoRoomBlack", "tsumegoNoRoomWhite",
-  "tsumegoVariationsReset", "tsumegoDiscardOnBack", "tsumegoDiscardAndBack", "tsumegoDiscardOnLeave",
+  "tsumegoMovesHidden", "tsumegoDiscardOnBack", "tsumegoDiscardAndBack", "tsumegoDiscardOnLeave",
   "tsumegoDiscardAndContinue", "tsumegoStay", "tsumegoProblemToPlay", "tsumegoDiscardOnCapture", "tsumegoDiscardAndCapture",
   // 局部研究
   "tsumegoStudy", "tsumegoStudyHint", "tsumegoStudyNeedsRegion", "tsumegoStudyRestarted",

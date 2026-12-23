@@ -19,8 +19,6 @@ export const ui = {
   second: false,
   /** The open menu of the bottom row. */
   menu: null as string | null,
-  /** 围墙预览: the wall drawn over a problem without one. */
-  preview: false,
   /** What the last action of the panel said until the next. */
   note: null as ProductMessage | null,
 };
@@ -146,7 +144,7 @@ export function choices<T extends string>(key: string, label: string, options: [
 
 /** Notes that say how to go on or what was done; the others warn. */
 const GUIDES: Record<string, true> = {
-  tsumegoTrialCleared: true, tsumegoVariationsReset: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true,
+  tsumegoTrialCleared: true, tsumegoMovesHidden: true, tsumegoStudyHint: true, tsumegoStudyRestarted: true,
   tsumegoNoLocal: true, tsumegoWithoutEngine: true, tsumegoEngineFirst: true, tsumegoWaiting: true, tsumegoPressStart: true,
 };
 

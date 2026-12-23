@@ -1,8 +1,7 @@
 //! Integration tests for the reversible 死活分析 (tsumego analysis) session core:
 //! 1. Atomic snapshot isolation & restoration across primary/secondary engines, branches, comments,
 //!    marks, metadata, cursor, komi, komi_changed, rules, pause state, search region and caches.
-//! 2. 编题态 editing commands, declarative engine pause, live preview projection without
-//!    contaminating 原题面, and smart entry routing.
+//! 2. 改题 editing commands, declarative engine pause and smart entry routing.
 //! 3. 分析态 derivation from pure 原题面, repeated frame updates without accumulating prior wall
 //!    stones, `allow_box_only` (default off, covers problem + ko threats when on), and 编题态 round-trips.
 //! 4. 保留到主棋盘 (分析态 & 编题态 + undo/unsaved), 另存为 SGF, and 仅导出原题面 SGF.
@@ -709,10 +708,10 @@ fn undo_after_keeping_brings_the_record_back_with_both_engines_results() {
     }
 }
 
-// ---------------------------------------------------------------------------- 2. 编题态 editing, pause & preview
+// ---------------------------------------------------------------------------- 2. 改题 editing & pause
 
 #[test]
-fn editing_phase_supports_all_commands_keeps_engines_paused_and_updates_pure_preview() {
+fn editing_phase_supports_all_commands_and_keeps_engines_paused() {
     let mut h = Harness::new();
     let fg = h.start_primary();
     let sec = h.enable_double_engine();
@@ -737,7 +736,6 @@ fn editing_phase_supports_all_commands_keeps_engines_paused_and_updates_pure_pre
     let ts0 = v0.tsumego.as_ref().unwrap();
     assert_eq!(ts0.phase, TsumegoPhase::Editing);
     assert!(!ts0.problem_dirty);
-    assert_eq!(ts0.preview, Some(TsumegoPreviewView::EmptyBoard));
     assert!(!v0.engine.analysing);
 
     // 1. Place black on empty, overwrite with white, place another black, delete same-color white.
@@ -778,7 +776,7 @@ fn editing_phase_supports_all_commands_keeps_engines_paused_and_updates_pure_pre
         );
     }
 
-    // Live preview must be Ready and must NEVER contaminate the pure problem stones.
+    // Only the problem is on the board.
     let v1 = h.wb.view(false);
     let ts1 = v1.tsumego.as_ref().unwrap();
     assert!(ts1.problem_dirty);
@@ -788,27 +786,6 @@ fn editing_phase_supports_all_commands_keeps_engines_paused_and_updates_pure_pre
         3,
         "displayed board in 编题态 must contain only pure 原题面 stones"
     );
-    match ts1.preview.as_ref().unwrap() {
-        TsumegoPreviewView::Ready {
-            ghost_stones,
-            attacker: _,
-            to_play,
-            komi,
-            problem_points,
-            ..
-        } => {
-            assert_eq!(*to_play, Stone::Black);
-            assert!(komi.is_finite());
-            assert!(!problem_points.is_empty());
-            assert!(ghost_stones.iter().any(Option::is_some));
-            // Ghost stones never overwrite problem intersections.
-            let size = v1.document.size;
-            for pt in [p1, p2, p3] {
-                assert_eq!(ghost_stones[size.index(pt)], None);
-            }
-        }
-        other => panic!("expected Ready preview, got {other:?}"),
-    }
 
     // Set side to play.
     assert_eq!(
@@ -877,7 +854,7 @@ fn editing_phase_supports_all_commands_keeps_engines_paused_and_updates_pure_pre
         CommandResult::Unchanged
     );
 
-    // ClearProblem empties 原题面 and updates preview to EmptyBoard.
+    // ClearProblem empties 原题面.
     assert_eq!(
         h.dispatch(Command::Tsumego {
             op: TsumegoCommand::ClearProblem
@@ -886,10 +863,6 @@ fn editing_phase_supports_all_commands_keeps_engines_paused_and_updates_pure_pre
     );
     let cleared = h.wb.view(false);
     assert_eq!(cleared.tsumego.as_ref().unwrap().problem_stone_count, 0);
-    assert_eq!(
-        cleared.tsumego.as_ref().unwrap().preview,
-        Some(TsumegoPreviewView::EmptyBoard)
-    );
 
     // Neither engine analysed a single time during all 编题态 edits.
     let fg_during = h.serve_gtp(fg);
@@ -1318,9 +1291,8 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
     assert_eq!(sent_vertices, expected_vertices);
     assert_eq!(h.wb.config().region, global_region_before);
 
-    // Change wall_distance 1 → 3 → 2 and attacker Black → White repeatedly:
-    // each rebuild derives strictly from pure 原题面 (never accumulating prior walls) and signals
-    // `variations_reset: true` when trial variations existed.
+    // Change wall_distance 1 → 3 → 2 and attacker Black → White repeatedly: each rebuild derives
+    // strictly from pure 原题面 (never accumulating prior walls), and the moves go on.
     let s3 = TsumegoFrameSettings {
         attacker: TsumegoAttacker::White,
         ko_threat: TsumegoKoThreat::None,
@@ -1348,11 +1320,11 @@ fn analyzing_phase_rebuilds_from_pure_problem_manages_allow_box_only_and_round_t
             attacker: expected_3.attacker,
             komi: expected_3.komi,
             no_room: expected_3.no_room.clone(),
-            variations_reset: true,
+            variations_reset: false,
         }
     );
     assert_eq!(h.wb.document().record.position(ROOT).stones, expected_3.stones);
-    assert!(!h.wb.view(false).tsumego.unwrap().has_variations);
+    assert!(h.wb.view(false).tsumego.unwrap().has_variations);
 
     let s2 = TsumegoFrameSettings {
         attacker: TsumegoAttacker::Black,
@@ -2873,7 +2845,6 @@ fn flipped_side_mode_switches_and_the_nested_frame_come_back_whole_and_the_recor
     assert_eq!(session.problem_stone_count, 2);
     assert_eq!(session.problem_to_play, Stone::Black);
     assert!(!session.problem_dirty);
-    assert!(matches!(session.preview, Some(TsumegoPreviewView::Ready { .. })));
     assert_eq!(v.komi, 7.5);
     let cmds = h.serve_gtp(fg);
     assert_eq!(allow_of(&last_analyze(&cmds)).unwrap().1, 7, "the isolated problem is analysed in its range");
@@ -4363,10 +4334,12 @@ fn a_selected_trial_chain_keeps_its_colour_where_it_is_not_played_yet() {
     assert_eq!((target(&mut h).status, selected(&mut h)), (TsumegoTargetStatus::Unplayed, (Some(Stone::Black), 1, 2)));
     assert!(h.wb.navigate(Navigation::Forward(1)));
     assert_eq!(selected(&mut h), (Some(Stone::Black), 2, 3));
-    // With the trial moves gone for good, the chain made of them is no longer selected.
+    // The wall leaves the move, and the chain made of it; once deleted, the move takes it along.
     click(&mut h, 0, 0);
     picking(&mut h, false);
     wall_up(&mut h);
+    assert_eq!((target(&mut h).status, selected(&mut h)), (TsumegoTargetStatus::Ready, (Some(Stone::Black), 1, 1)));
+    h.dispatch(Command::Edit { op: EditCommand::DeleteMoveNoHint });
     assert_eq!((target(&mut h).status, selected(&mut h)), (TsumegoTargetStatus::Ready, (None, 0, 0)));
     picking(&mut h, true);
     assert_eq!(click(&mut h, 4, 0), CommandResult::Done);
@@ -4838,6 +4811,253 @@ fn a_trial_keeps_the_ko_the_records_last_move_took() {
     play(&mut h, 2, 0);
     assert!(h.wb.navigate(Navigation::Back(1)));
     assert_eq!(h.dispatch(recapture), CommandResult::Unchanged);
+}
+
+// ---------------------------------------------------------------------------- 围墙与手顺
+
+/// The problem on a full board without an engine, and a wall one line away without ko threats set
+/// for it: the wall takes K10, F19 stands between it and the problem.
+fn unwalled(problem: &str) -> Harness {
+    let mut h = Harness::new();
+    h.open_sgf(&format!("(;SZ[19]{problem})"));
+    study_op(&mut h, TsumegoCommand::Enter);
+    set_wall(&mut h, 1, false);
+    h
+}
+
+fn set_wall(h: &mut Harness, wall_distance: i32, allow_box_only: bool) -> CommandResult {
+    let settings = TsumegoFrameSettings { ko_threat: TsumegoKoThreat::None, ..frame_settings(wall_distance, allow_box_only) };
+    study_op(h, TsumegoCommand::SetFrameSettings { settings })
+}
+
+fn wall_down(h: &mut Harness) {
+    assert_eq!(study_op(h, TsumegoCommand::SetWall { on: false }), CommandResult::Done);
+}
+
+fn hidden(h: &mut Harness) -> u32 {
+    h.wb.view(false).tsumego.unwrap().trail.unwrap().hidden
+}
+
+fn pass(h: &mut Harness) {
+    assert_eq!(h.dispatch(Command::Edit { op: EditCommand::Pass }), CommandResult::Done);
+}
+
+/// Two answers to B19: K10, where the wall will stand, then A19; and A19, then F16. The first is shown.
+fn two_answers(h: &mut Harness) {
+    play(h, 1, 0);
+    play(h, 9, 9);
+    play(h, 0, 0);
+    let conflicting = h.wb.cursor();
+    assert!(h.wb.navigate(Navigation::Back(2)));
+    play(h, 0, 0);
+    play(h, 5, 3);
+    assert!(h.wb.goto_node(conflicting).unwrap());
+    assert_eq!(trail(h), "B19 K10(A19) A19*");
+}
+
+#[test]
+fn a_wall_hides_the_moves_it_leaves_no_room_for_and_they_come_back_without_it() {
+    let mut h = unwalled(CORNER);
+    two_answers(&mut h);
+    wall_up(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("B19* A19 F16", 2), "the other answer holds");
+    assert_eq!(h.wb.view(false).position.stones[1], Some(Stone::Black));
+    assert!(!h.wb.record_text("test").contains(";W[jj]"), "{}", h.wb.record_text("test"));
+    // Untouched, the line comes back as it was selected.
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("B19* K10(A19) A19", 0));
+
+    // Another line gone into is the selected one from then on, with what is played on it.
+    wall_up(&mut h);
+    assert!(h.wb.navigate(Navigation::Last));
+    play(&mut h, 5, 0);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("B19 A19 F16 F19*", 2));
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("B19 A19(K10) F16 F19*", 0));
+    let other = h.wb.view(false).tsumego.unwrap().trail.unwrap().steps[1].others[0].node;
+    assert!(h.wb.goto_node(other).unwrap());
+    assert_eq!(trail(&mut h), "B19 K10(A19)* A19");
+
+    // A move put in before those not shown keeps them behind it.
+    wall_up(&mut h);
+    assert_eq!(trail(&mut h), "B19* A19 F16 F19");
+    let insert = EditCommand::Insert { point: Point { x: 5, y: 1 }, color: Stone::White };
+    assert_eq!(h.dispatch(Command::Edit { op: insert }), CommandResult::Done);
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("B19 F18* K10(A19) A19", 0));
+    // Deleting asks about them as about any move that follows.
+    wall_up(&mut h);
+    let last = h.wb.view(false).position.line_end;
+    assert!(h.wb.goto_node(last).unwrap());
+    play(&mut h, 5, 2);
+    wall_down(&mut h);
+    play(&mut h, 9, 9);
+    wall_up(&mut h);
+    let delete = Command::Edit { op: EditCommand::DeleteMove { confirmed: None } };
+    assert!(matches!(h.dispatch(delete), CommandResult::NeedsEditConfirmation { .. }));
+}
+
+#[test]
+fn captures_and_passes_are_replayed_on_the_board_shown() {
+    let mut h = unwalled(CORNER);
+    let board = |h: &mut Harness| {
+        let position = h.wb.view(false).position;
+        (position.stones[5], position.black_captures)
+    };
+    play(&mut h, 5, 3);
+    play(&mut h, 5, 0);
+    play(&mut h, 5, 1);
+    assert_eq!(board(&mut h), (Some(Stone::White), 0), "F19 has a liberty at G19");
+    wall_up(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("F16 F19 F18*", 0));
+    assert_eq!(board(&mut h), (None, 1), "the wall takes that liberty");
+    pass(&mut h);
+    play(&mut h, 5, 0);
+    assert_eq!(trail(&mut h), "F16 F19 F18 - F19*");
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("F16 F19 F18 -*", 1), "White's stone is still there");
+    assert_eq!(board(&mut h), (Some(Stone::White), 0));
+    wall_up(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("F16 F19 F18 -* F19", 0));
+}
+
+#[test]
+fn a_ko_is_replayed_by_the_rules_of_each_board() {
+    let mut h = Harness::new();
+    h.open_sgf("(;SZ[19]RU[japanese]AB[ab][ba][cb]AW[bb][ac][cc][bd];B[bc])");
+    assert!(h.wb.navigate(Navigation::Last));
+    study_op(&mut h, TsumegoCommand::Enter);
+    set_wall(&mut h, 1, false);
+    // After an exchange White takes the ko back on either board, and Black may not at once.
+    let ko = Point { x: 1, y: 2 };
+    for walled in [false, true, false] {
+        if walled {
+            wall_up(&mut h);
+        } else if h.wb.cursor() != ROOT {
+            wall_down(&mut h);
+        } else {
+            for (x, y) in [(3, 0), (3, 3), (1, 1)] {
+                play(&mut h, x, y);
+            }
+        }
+        assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("D19 D16 B18*", 0), "{walled}");
+        assert_eq!(h.wb.document().record.position(h.wb.cursor()).at(ko), None);
+        let retake = Command::Edit { op: EditCommand::Play { point: ko, color: None } };
+        assert_eq!(h.dispatch(retake), CommandResult::Unchanged, "{walled}");
+    }
+    // The wall's board begins as a setup, where the retake is a first move like another; the
+    // problem as the record left it still has the ko.
+    wall_up(&mut h);
+    assert!(h.wb.navigate(Navigation::First));
+    play(&mut h, 1, 1);
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("* D19 D16 B18", 1));
+    wall_up(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("* B18(D19)", 0));
+}
+
+#[test]
+fn a_wall_that_does_not_fit_changes_nothing() {
+    let mut h = unwalled(CORNER);
+    two_answers(&mut h);
+    let state = |h: &mut Harness| {
+        let view = h.wb.view(false);
+        let session = view.tsumego.unwrap();
+        (view.position, view.komi, session.frame, session.applied, session.trail, h.wb.config().tsumego.frame)
+    };
+    // First with none in place: a distance that leaves no line for the wall is known when it is added.
+    let all_edges = CommandResult::TsumegoNotFramed { reason: TsumegoFrameFailure::AllEdgesTouched };
+    let distance = CommandResult::TsumegoNotFramed { reason: TsumegoFrameFailure::InvalidWallDistance { min: 1, max: 16 } };
+    assert_eq!(set_wall(&mut h, 16, false), CommandResult::Done);
+    let before = state(&mut h);
+    assert_eq!(study_op(&mut h, TsumegoCommand::SetWall { on: true }), all_edges);
+    assert_eq!(set_wall(&mut h, 17, false), distance);
+    assert_eq!(state(&mut h), before);
+    assert!(before.3.is_none());
+
+    set_wall(&mut h, 2, true);
+    wall_up(&mut h);
+    let before = state(&mut h);
+    assert!(before.3.is_some());
+    assert_eq!(before.4.as_ref().unwrap().hidden, 2);
+    for (wall_distance, failure) in [(16, &all_edges), (0, &distance), (17, &distance)] {
+        assert_eq!(&set_wall(&mut h, wall_distance, true), failure);
+        assert_eq!(state(&mut h), before);
+    }
+    wall_down(&mut h);
+    assert_eq!(trail(&mut h), "B19* K10(A19) A19");
+}
+
+#[test]
+fn an_edit_keeps_the_moves_not_shown_unless_the_problem_changes() {
+    let mut h = unwalled(CORNER);
+    two_answers(&mut h);
+    wall_up(&mut h);
+    study_op(&mut h, TsumegoCommand::EditProblem);
+    assert!(h.wb.view(false).tsumego.unwrap().has_variations);
+    assert_eq!(study_op(&mut h, TsumegoCommand::FinishProblem), CommandResult::Done);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("B19* A19 F16", 2));
+    wall_down(&mut h);
+    assert_eq!(trail(&mut h), "B19* K10(A19) A19");
+
+    wall_up(&mut h);
+    study_op(&mut h, TsumegoCommand::EditProblem);
+    study_op(&mut h, TsumegoCommand::ToggleProblemStone { point: Point { x: 5, y: 3 }, color: Stone::Black });
+    let finished = study_op(&mut h, TsumegoCommand::FinishProblem);
+    assert!(matches!(finished, CommandResult::TsumegoFrameApplied { variations_reset: true, .. }), "{finished:?}");
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("*", 0));
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("*", 0));
+
+    // Moves that are all out of sight go with the first player too, and that is said.
+    play(&mut h, 9, 9);
+    wall_up(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("*", 1));
+    let switched = study_op(&mut h, TsumegoCommand::SetProblemToPlay { color: Stone::White });
+    assert!(matches!(switched, CommandResult::TsumegoFrameApplied { variations_reset: true, .. }), "{switched:?}");
+    wall_down(&mut h);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("*", 0));
+}
+
+#[test]
+fn wall_changes_in_a_row_leave_the_last_board_analysed_and_no_answer_for_another() {
+    let (mut h, fg, _) = trying("19", CORNER);
+    set_wall(&mut h, 1, false);
+    two_answers(&mut h);
+    h.serve_gtp(fg);
+    let answer = info_line("F19", 700, 0.6, 1.0);
+    h.feed(fg, &answer);
+    assert_eq!(h.wb.view(false).analysis.unwrap().visits, 700);
+
+    // The engine still answers for the board it was given while the board changes under it.
+    wall_up(&mut h);
+    h.feed(fg, &answer);
+    assert!(h.wb.view(false).analysis.is_none());
+    set_wall(&mut h, 2, false);
+    set_wall(&mut h, 2, true);
+    wall_down(&mut h);
+    set_wall(&mut h, 1, true);
+    wall_up(&mut h);
+    h.feed(fg, &answer);
+    assert!(h.wb.view(false).analysis.is_none());
+    let cmds = h.serve_gtp(fg);
+    let (points, depth) = allow_of(&last_analyze(&cmds)).unwrap();
+    assert_eq!((points.len(), depth), (24, 999), "the frame of the last wall: {points:?}");
+    h.feed(fg, &answer);
+    assert_eq!(h.wb.view(false).analysis.unwrap().visits, 700);
+    assert_eq!((trail(&mut h).as_str(), hidden(&mut h)), ("B19* A19 F16", 2));
+
+    // Stopped, it stays stopped on every board until the user starts it.
+    h.dispatch(Command::ToggleAnalysis);
+    h.serve_gtp(fg);
+    wall_down(&mut h);
+    wall_up(&mut h);
+    set_wall(&mut h, 2, false);
+    let cmds = h.serve_gtp(fg);
+    assert!(!starts_analysis(&cmds), "{cmds:?}");
+    assert_eq!(analysis_state(&mut h), TsumegoAnalysis::Stopped);
+    h.dispatch(Command::ToggleAnalysis);
+    assert_eq!(allow_of(&last_analyze(&h.serve_gtp(fg))), None);
 }
 
 #[test]

@@ -125,6 +125,8 @@ struct Carry {
     marks: Vec<Mark>,
     properties: Vec<Property>,
     children: Vec<Carry>,
+    /// [`super::Node::aside`].
+    aside: Vec<(usize, NodeId)>,
 }
 
 /// Analysis results stored in the file (`LZ`, `LZ2`, `LZOP`, `LZOP2`) belong to one position.
@@ -620,6 +622,7 @@ impl GameRecord {
             node.live = false;
             node.parent = None;
             stack.extend(std::mem::take(&mut node.children));
+            node.aside.clear();
         }
     }
 
@@ -637,6 +640,7 @@ impl GameRecord {
             marks: n.marks.clone(),
             properties: n.properties.clone(),
             children: n.children.iter().map(|&c| self.take(c)).collect(),
+            aside: n.aside.clone(),
         }
     }
 
@@ -686,6 +690,7 @@ impl GameRecord {
         };
         let next_parent = landed.unwrap_or(parent);
         map.insert(carry.old, next_parent);
+        self.adopt_aside(next_parent, carry.aside);
         for child in carry.children {
             self.replay(next_parent, child, rules, map);
         }
@@ -709,12 +714,14 @@ impl GameRecord {
             return Applied::unchanged(None);
         }
         let children = std::mem::take(&mut self.node_mut(at).children);
+        let aside = std::mem::take(&mut self.node_mut(at).aside);
         let carries: Vec<Carry> = children.iter().map(|&c| self.take(c)).collect();
         for c in children {
             self.mark_removed(c);
         }
         let inserted = self.add_action(at, NodeKind::Move { color, point });
         let mut map = HashMap::new();
+        self.adopt_aside(inserted, aside);
         for c in carries {
             self.replay(inserted, c, rules, &mut map);
         }
@@ -750,6 +757,7 @@ impl GameRecord {
             match change {
                 StoneChange::Delete => {
                     map.insert(carry.old, parent);
+                    self.adopt_aside(parent, std::mem::take(&mut carry.aside));
                     for child in std::mem::take(&mut carry.children) {
                         self.replay(parent, child, rules, &mut map);
                     }
@@ -916,7 +924,7 @@ impl GameRecord {
     /// plays on in the colour of its first continuation's action. Reading a saved record applies
     /// the same rule (`formats::resolve_turns`), so a reordered branch point shows the side to
     /// play it reopens with; the analysis of the old side goes as with [`Self::set_to_play`].
-    fn align_turn_with_first_child(&mut self, parent: NodeId) {
+    pub(super) fn align_turn_with_first_child(&mut self, parent: NodeId) {
         let node = self.node(parent);
         if !node.kind.is_action() || node.explicit_to_play.is_some() {
             return;
@@ -1029,9 +1037,7 @@ impl GameRecord {
                 }
             }
         }
-        for c in std::mem::take(&mut self.node_mut(ROOT).children) {
-            self.mark_removed(c);
-        }
+        self.clear_moves();
         let root = self.node_mut(ROOT);
         root.setup = Setup {
             add_black: black,
@@ -1051,6 +1057,30 @@ impl GameRecord {
     /// `Board.flattenWithCondition`: a new history holding one snapshot of `stones` (a fresh
     /// `BoardData` and `GameInfo`); the komi is set by the caller.
     fn replace_with_position(&mut self, stones: &[Option<Stone>], to_play: Stone) -> Applied {
+        self.clear_moves();
+        self.info = GameInfo {
+            komi: self.info.komi,
+            ..GameInfo::default()
+        };
+        self.komi_declared = false;
+        self.set_start(stones, to_play);
+        let root = self.node_mut(ROOT);
+        root.comment.clear();
+        root.marks.clear();
+        root.properties.clear();
+        Applied::content(Some(ROOT))
+    }
+
+    /// Takes every move out of the tree.
+    fn clear_moves(&mut self) {
+        for c in std::mem::take(&mut self.node_mut(ROOT).children) {
+            self.mark_removed(c);
+        }
+        self.node_mut(ROOT).aside.clear();
+    }
+
+    /// The root holds `stones` (row-major) with `to_play`, and nothing carried from an earlier game.
+    pub(super) fn set_start(&mut self, stones: &[Option<Stone>], to_play: Stone) {
         let (mut black, mut white) = (Vec::new(), Vec::new());
         for y in 0..self.size.height {
             for x in 0..self.size.width {
@@ -1062,14 +1092,6 @@ impl GameRecord {
                 }
             }
         }
-        for c in std::mem::take(&mut self.node_mut(ROOT).children) {
-            self.mark_removed(c);
-        }
-        self.info = GameInfo {
-            komi: self.info.komi,
-            ..GameInfo::default()
-        };
-        self.komi_declared = false;
         let root = self.node_mut(ROOT);
         root.setup = Setup {
             add_black: black,
@@ -1079,13 +1101,9 @@ impl GameRecord {
         root.to_play = to_play;
         root.explicit_to_play = Some(to_play);
         root.move_number = 0;
-        root.comment.clear();
-        root.marks.clear();
-        root.properties.clear();
         self.root_carry = RootCarry::default();
         self.has_setup_or_handicap = !self.node(ROOT).setup.is_empty();
         self.restamp(ROOT);
-        Applied::content(Some(ROOT))
     }
 
     // ------------------------------------------------------------------------ transforms

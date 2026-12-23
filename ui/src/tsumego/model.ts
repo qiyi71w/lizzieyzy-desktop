@@ -68,39 +68,14 @@ export function frozenFrameMoves(frozen: NodeAnalysisView | null, current: NodeA
   return { ...current, candidates };
 }
 
-/** The 死活围墙 drawn translucently over a problem without one: the stones it would add (wall,
- *  territory and ko threats), row-major like the position, and which of them are ko threats. */
-export interface FrameGhost {
-  stones: (Stone | null)[];
-  koThreats: Point[];
+/** How many moves the shown board does not allow, while there are any. */
+export function hiddenMoves({ trail }: TsumegoSessionView): ProductMessage[] {
+  return trail?.hidden ? [{ key: "tsumegoMovesHidden", args: [trail.hidden] }] : [];
 }
 
-/** The frame preview to draw: only in 试下 without a wall, with 围墙预览 on and a frame that can be
- *  built. */
-export function frameGhost(session: TsumegoSessionView | null, shown: boolean): FrameGhost | null {
-  const preview = session?.phase === "Analyzing" ? session.preview : null;
-  if (!shown || preview?.status !== "Ready") return null;
-  return { stones: preview.ghost_stones, koThreats: preview.ko_threat_points };
-}
-
-const noRoom = (sides: Stone[]): ProductMessage[] =>
-  sides.map((side) => ({ key: side === "Black" ? "tsumegoNoRoomBlack" : "tsumegoNoRoomWhite", args: [] }));
-
-/** What the wall section says of the wall in place, or with 围墙预览 on (`previewing`) of the one it
- *  would add: a side whose ko threats found no room, or why there is no wall. */
-export function wallNotes(session: TsumegoSessionView, previewing: boolean): ProductMessage[] {
-  if (session.applied) return noRoom(session.applied.no_room);
-  const preview = previewing ? session.preview : null;
-  switch (preview?.status) {
-    case "Ready":
-      return noRoom(preview.no_room);
-    case "AllEdgesTouched":
-      return [frameFailureMessage({ type: "AllEdgesTouched" })];
-    case "InvalidWallDistance":
-      return [frameFailureMessage({ type: "InvalidWallDistance", min: preview.min, max: preview.max })];
-    default:
-      return [];
-  }
+/** The sides whose ko threats found no room in the wall in place. */
+export function noRoom({ applied }: TsumegoSessionView): ProductMessage[] {
+  return (applied?.no_room ?? []).map((side) => ({ key: side === "Black" ? "tsumegoNoRoomBlack" : "tsumegoNoRoomWhite", args: [] }));
 }
 
 /** In 局部研究 why nothing is analysed, else how to mark the first region, or that the second
@@ -178,7 +153,7 @@ export function noteOutlived(note: ProductMessage, session: TsumegoSessionView, 
     const target = session.target;
     return !target || (!!target.proof && target.black_threats === note.args[0] && target.white_threats === note.args[1]);
   }
-  return cleared && (note.key === "tsumegoTrialCleared" || note.key === "tsumegoVariationsReset") && !!session.trail?.steps.length;
+  return cleared && note.key === "tsumegoTrialCleared" && !!session.trail?.steps.length;
 }
 
 /** The attacker 自动检测 resolved to for the wall in place, for the 自动（黑攻） badge; null with a

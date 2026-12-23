@@ -250,15 +250,8 @@ impl Workbench {
     /// A trial's root is a setup node, so the record alone cannot refuse taking back the ko the
     /// record's last move took.
     pub(in crate::workbench) fn forbidden_trial_recapture(&self, point: Point, color: Option<Stone>) -> bool {
-        if self.cursor != ROOT {
-            return false;
-        }
-        let trial = self.tsumego_session.as_ref().filter(|s| s.trying() && s.applied.is_none());
-        let Some((prior, position)) = trial.and_then(|s| s.target.root_history()) else {
-            return false;
-        };
-        let color = color.unwrap_or(self.doc.record.node(ROOT).to_play);
-        !position.size.contains(point)
-            || GameRules::Go.try_play(&position, Some(&prior.stones), color, point, self.play_rules()).is_none()
+        let trial = self.tsumego_session.as_ref().filter(|s| self.cursor == ROOT && s.trying() && s.applied.is_none());
+        let Some(retakes) = trial.and_then(|s| s.target.root_ko(self.play_rules())) else { return false };
+        retakes(color.unwrap_or(self.doc.record.node(ROOT).to_play), point)
     }
 }

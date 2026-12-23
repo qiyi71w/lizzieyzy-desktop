@@ -3,7 +3,7 @@ use super::*;
 use std::collections::HashSet;
 
 use crate::api::{TsumegoTargetRefusal as Refusal, TsumegoTargetStatus as Status, TsumegoTargetView};
-use crate::record::{GameRules, NodeKind, Position};
+use crate::record::{GameRules, NodeKind, PlayRules, Position};
 use crate::tsumego::solver::{self, Ko, Problem};
 
 #[derive(Default)]
@@ -22,8 +22,9 @@ pub(super) struct Selection {
 /// One selected chain, known by one of its stones.
 struct Anchor {
     point: Point,
-    // A trial stone belongs only to continuations of the move which put it there.
-    birth: Option<(u64, u64)>,
+    // The stamp of the trial move which put it there: a trial stone belongs only to that move's
+    // continuations.
+    birth: Option<u64>,
 }
 
 /// The selection followed from 原题面 to the shown position.
@@ -64,6 +65,16 @@ impl Selection {
         Some((self.before_root_move()?, record.position(*node)))
     }
 
+    /// Whether a first move on the problem is none, on account of the record's last move: the root
+    /// is a setup node, so the trial's own record cannot refuse taking back the ko that move took.
+    pub(super) fn root_ko(&self, rules: PlayRules) -> Option<impl Fn(Stone, Point) -> bool> {
+        let (prior, position) = self.root_history()?;
+        Some(move |color, point| {
+            !position.size.contains(point)
+                || GameRules::Go.try_play(&position, Some(&prior.stones), color, point, rules).is_none()
+        })
+    }
+
     pub(super) fn reset(&mut self) {
         *self = Self {
             changed: self.changed || self.color.is_some(),
@@ -76,23 +87,10 @@ impl Selection {
     }
 }
 
+/// The rectangle a wall as set now leaves for the problem; the whole board when none fits.
 pub(super) fn range(s: &TsumegoSession) -> (Point, Point) {
-    let points = match (&s.preview, &s.applied) {
-        (Some(TsumegoPreviewView::Ready { problem_points, .. }), _) => Some(problem_points),
-        (_, Some(frame)) => Some(&frame.problem_points),
-        _ => None,
-    };
-    if let Some(bounds) = points.and_then(|p| p.first().copied().zip(p.last().copied())) {
-        return bounds;
-    }
     let size = s.problem.size;
-    (
-        Point { x: 0, y: 0 },
-        Point {
-            x: size.width - 1,
-            y: size.height - 1,
-        },
-    )
+    s.interior.unwrap_or((Point { x: 0, y: 0 }, Point { x: size.width - 1, y: size.height - 1 }))
 }
 
 fn neighbours(size: BoardSize, p: Point) -> impl Iterator<Item = Point> {
@@ -206,9 +204,9 @@ impl Workbench {
     }
 
     /// Whether the chain can stand on some line of the trial: the trial stone it is known by may
-    /// have gone with its moves.
+    /// have gone with its moves, or wait with them for another board.
     fn reachable(&self, anchor: &Anchor) -> bool {
-        anchor.birth.is_none_or(|(doc, stamp)| doc == self.doc.id && self.doc.record.nodes().any(|(_, n)| n.stamp == stamp))
+        anchor.birth.is_none_or(|stamp| self.doc.record.nodes().any(|(_, n)| n.stamp == stamp))
     }
 
     pub(super) fn replay_target(
@@ -312,7 +310,7 @@ impl Workbench {
                     before = Some(pos);
                     last_capture = Some(point);
                     pos = next;
-                    let selected_here = s.target.anchors.iter().position(|a| a.birth == Some((self.doc.id, node.stamp)));
+                    let selected_here = s.target.anchors.iter().position(|a| a.birth == Some(node.stamp));
                     back.extend(selected_here);
                     live.extend(back.into_iter().map(|i| (i, point)));
                     born += usize::from(selected_here.is_some());
@@ -476,7 +474,7 @@ impl Workbench {
             path.iter().rposition(|&id| matches!(record.node(id).kind, NodeKind::Move { point, .. } if point == p))
         };
         let (at, point) = stones.iter().map(|&p| (birth(p), p)).min_by_key(|&(at, _)| at).expect("a chain has stones");
-        Anchor { point, birth: at.map(|i| (self.doc.id, record.node(path[i]).stamp)) }
+        Anchor { point, birth: at.map(|i| record.node(path[i]).stamp) }
     }
 }
 

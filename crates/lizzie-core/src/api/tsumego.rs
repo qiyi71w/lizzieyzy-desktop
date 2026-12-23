@@ -176,16 +176,18 @@ pub enum TsumegoCommand {
     /// 改题: shifts all 原题面 stones by `(dx, dy)` when every stone stays inside the board.
     NudgeProblem { dx: i16, dy: i16 },
     /// 试下: updates 死活围墙's parameters. A wall in place is rebuilt from pure 原题面 (never
-    /// accumulating prior wall stones) and the trial moves go with it, except when only
-    /// `allow_box_only` changes. Parameters no wall can be built with change nothing.
+    /// accumulating prior wall stones), and the trial goes on as with [`Self::SetWall`]. A wall
+    /// in place that would not fit with them, or a distance out of range, changes nothing.
     SetFrameSettings { settings: TsumegoFrameSettings },
-    /// 试下: 加围墙 or 去掉围墙. The trial moves go with the board they were played on; a stopped
-    /// analysis stays stopped.
+    /// 试下: 加围墙 or 去掉围墙. The moves are played again on the new board: one it does not allow
+    /// is not shown, nor what follows it ([`TsumegoTrailView::hidden`]), until a board allows it.
+    /// The position stays, or goes back to the last move that holds. A stopped analysis stays
+    /// stopped. A wall that does not fit changes nothing.
     SetWall { on: bool },
     /// 试下 → 改题. The trial moves and the wall wait for [`Self::FinishProblem`].
     EditProblem,
-    /// 改题 → 试下, analysing: with the moves and position as they were when 原题面 and its first
-    /// player are, else from the start. Refused on an empty 原题面.
+    /// 改题 → 试下, analysing: with the moves (those not shown included) and position as they were
+    /// when 原题面 and its first player are, else from the start. Refused on an empty 原题面.
     FinishProblem,
     /// 保留到主棋盘: ends the session and adopts the current session content (working record with
     /// trial variations in 试下, pure 原题面 in 改题) as the main workbench record, pushing the
@@ -251,36 +253,6 @@ pub enum TsumegoEnterOutcome {
     BoardTooSmall { min: i32, max: i32 },
 }
 
-/// What 死活围墙 around 原题面 would be with the current parameters.
-#[derive(Clone, Debug, PartialEq, Serialize, TS)]
-#[serde(tag = "status")]
-pub enum TsumegoPreviewView {
-    /// A valid frame preview is ready to draw over 原题面.
-    Ready {
-        /// Row-major translucent ghost stones added by the frame (wall, territory, ko threats);
-        /// `None` on original problem intersections and empty points.
-        ghost_stones: Vec<Option<Stone>>,
-        /// Actual attacker colour resolved for this preview.
-        attacker: Stone,
-        /// The side to play.
-        to_play: Stone,
-        /// Computed 围墙贴目 (frame komi).
-        komi: f64,
-        /// Requested ko-threat sides with no legal placement, attacker first.
-        no_room: Vec<Stone>,
-        /// Problem interior intersections strictly inside the enclosing wall.
-        problem_points: Vec<Point>,
-        /// Placed ko-threat intersections.
-        ko_threat_points: Vec<Point>,
-    },
-    /// 原题面 has no stones yet.
-    EmptyBoard,
-    /// Stones plus the required wall gap reach all four board edges.
-    AllEdgesTouched { attacker: Stone },
-    /// `wall_distance` is outside `[min, max]` for the board size (`max < min` means board too small).
-    InvalidWallDistance { min: i32, max: i32 },
-}
-
 /// Metadata of the wall in place.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct TsumegoAppliedFrameView {
@@ -342,6 +314,9 @@ pub struct TsumegoTrailView {
     pub steps: Vec<TsumegoTrailStep>,
     /// How many of `steps` the shown position has; 0 shows the problem.
     pub shown: u32,
+    /// How many moves, of every variation, the board shown does not allow: they were played with
+    /// another wall or without one, and come back with a board that allows them.
+    pub hidden: u32,
 }
 
 /// Projection of an active 死活分析 session (`None` outside 死活分析).
@@ -363,8 +338,6 @@ pub struct TsumegoSessionView {
     pub frame: TsumegoFrameSettings,
     pub wall_distance_min: i32,
     pub wall_distance_max: i32,
-    /// In a problem without a wall.
-    pub preview: Option<TsumegoPreviewView>,
     pub applied: Option<TsumegoAppliedFrameView>,
     /// Trial moves were played (in 改题: they wait).
     pub has_variations: bool,

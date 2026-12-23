@@ -4496,37 +4496,6 @@ export type ProofBranch = { path: Array<number>, trail: Array<ProofStep>, kind: 
 
 export type TsumegoAnalysis = "Running" | "Stopped" | "Limit" | "Starting" | "NoEngine" | "Failed" | "Rejected" | "Unsuitable" | "Rules" | "Unrestricted" | "NoMoves" | "Busy";
 
-export type TsumegoPreviewView = { "status": "Ready", 
-/**
- * Row-major translucent ghost stones added by the frame (wall, territory, ko threats);
- * `None` on original problem intersections and empty points.
- */
-ghost_stones: Array<Stone | null>, 
-/**
- * Actual attacker colour resolved for this preview.
- */
-attacker: Stone, 
-/**
- * The side to play.
- */
-to_play: Stone, 
-/**
- * Computed 围墙贴目 (frame komi).
- */
-komi: number, 
-/**
- * Requested ko-threat sides with no legal placement, attacker first.
- */
-no_room: Array<Stone>, 
-/**
- * Problem interior intersections strictly inside the enclosing wall.
- */
-problem_points: Array<Point>, 
-/**
- * Placed ko-threat intersections.
- */
-ko_threat_points: Array<Point>, } | { "status": "EmptyBoard" } | { "status": "AllEdgesTouched", attacker: Stone, } | { "status": "InvalidWallDistance", min: number, max: number, };
-
 export type TsumegoAppliedFrameView = { attacker: Stone, to_play: Stone, komi: number, no_room: Array<Stone>, allow_box_only: boolean, problem_points: Array<Point>, ko_threat_points: Array<Point>, };
 
 export type TsumegoSessionView = { target: TsumegoTargetView | null, 
@@ -4541,11 +4510,7 @@ trail: TsumegoTrailView | null,
 /**
  * 试下: the engine reported on the shown position, but no move that can be offered.
  */
-nothing_to_offer: boolean, mode: TsumegoMode, phase: TsumegoPhase, board_size: BoardSize, problem_to_play: Stone, problem_stone_count: number, problem_dirty: boolean, frame: TsumegoFrameSettings, wall_distance_min: number, wall_distance_max: number, 
-/**
- * In a problem without a wall.
- */
-preview: TsumegoPreviewView | null, applied: TsumegoAppliedFrameView | null, 
+nothing_to_offer: boolean, mode: TsumegoMode, phase: TsumegoPhase, board_size: BoardSize, problem_to_play: Stone, problem_stone_count: number, problem_dirty: boolean, frame: TsumegoFrameSettings, wall_distance_min: number, wall_distance_max: number, applied: TsumegoAppliedFrameView | null, 
 /**
  * Trial moves were played (in 改题: they wait).
  */
@@ -4573,7 +4538,12 @@ export type TsumegoTrailView = { steps: Array<TsumegoTrailStep>,
 /**
  * How many of `steps` the shown position has; 0 shows the problem.
  */
-shown: number, };
+shown: number, 
+/**
+ * How many moves, of every variation, the board shown does not allow: they were played with
+ * another wall or without one, and come back with a board that allows them.
+ */
+hidden: number, };
 
 export type TsumegoStudyRegion = { from: Point, to: Point, };
 
