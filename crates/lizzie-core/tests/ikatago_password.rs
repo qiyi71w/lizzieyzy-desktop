@@ -501,7 +501,7 @@ fn sides(config: &Config) -> [&str; 2] {
 /// The entries the 引擎对战 settings select, by position in the engine list.
 fn selected(wb: &mut Workbench) -> [u32; 2] {
     let matches = wb.view(false).settings.matches;
-    [matches.first_engine, matches.second_engine]
+    [matches.first_engine, matches.second_engine].map(|entry| entry.expect("a chosen entry"))
 }
 
 #[test]

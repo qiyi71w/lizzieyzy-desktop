@@ -27,9 +27,10 @@ export function sideName(m: MatchView, black: boolean): string {
   return m.first_is_black === black ? m.first_name : m.second_name;
 }
 
-/** EnginePkIdentity.persistSide: the chosen catalog entry's command and name. */
+/** EnginePkIdentity.persistSide: the chosen catalog entry's command and name, as the core looks
+ *  the entry up by them (the engine view's command is masked). */
 export function engineIdentity(index: number): MatchSettings["first"] {
-  const e = state.view?.engine.engines[index];
+  const e = state.view?.settings.engine.engines[index];
   return { commands: e?.command ?? "", name: e?.name ?? "" };
 }
 

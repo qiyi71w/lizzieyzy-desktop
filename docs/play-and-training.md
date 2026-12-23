@@ -67,7 +67,7 @@ available again.
   to play (`PL`) set between moves on the way to the current position (Java replayed only the moves,
   so the game could start from another position).
 - <a id="engine-games"></a>Engine games (**Game** > **New game** > **New engine game**,
-  `Alt+E`): two different engines of the engine list play each other in Java's
+  `Alt+E`): two engines of the engine list, or one engine against itself, play each other in Java's
   **Genmove mode** (Genmove模式) (the engines' own `genmove` with per-side **Time** (每手用时) (sent to the
   **Custom Compute** engine as KataGo's per-move `maxTime`), the engine's own time or a raw GTP time
   command) or **Analyze mode** (分析模式) (the mover's analysis plays when its time, total or
@@ -86,8 +86,12 @@ available again.
   entry (at least a column) as far as the row has room; a longer entry, such as a very long engine
   name, is cut at the box's edge. In a narrow dialog (a small window or a large **Interface font
   size** (界面字体大小)) each of those two rows puts Black's box above White's, each across the row. Both
-  engines run as their own processes (other running engines are closed); the engine to move is the
-  foreground engine, so its analysis is what the board, the lists and the graph show. While a game
+  engines run as their own processes (other running engines are closed), also when one engine plays
+  itself: its weights are then loaded twice, and once the game or batch is over one of the two
+  processes is closed. Two sides with the same name are numbered in the game, its record, file names
+  and batch summary: `KataGo (1)` is the engine chosen for Black and `KataGo (2)` the one chosen for
+  White, also after colors are exchanged. The engine to move is the foreground engine, so its
+  analysis is what the board, the lists and the graph show. While a game
   is on, the **Comments** (评论) panel shows the game's summary of the position being searched (the
   side to play's win rate and lead, with the change since that engine's previous move, as the saved
   record writes it) and below it `Move time:` with the whole seconds the move has taken so far. It
@@ -124,7 +128,8 @@ available again.
   the batch (the exit is logged, without the message that the engine process ended unintentionally),
   after which that engine starts again (back in the foreground seat when it held it and no engine
   has taken the seat since, synced to the position then shown); a failure to start it is only logged
-  and it is not tried again. While a match runs, opening records, browsing, engine switching,
+  and it is not tried again. When an engine was playing itself, its other process takes the seat
+  instead. While a match runs, opening records, browsing, engine switching,
   editing and the other analysis modes are refused. **Match rules** on the board: from the start of
   an engine game, the rules caption in the **Captures** (提子) panel shows the game's rules instead of
   the engine's (**Checking match rules** (正在检查本局规则) while the engines are asked; the target's name,

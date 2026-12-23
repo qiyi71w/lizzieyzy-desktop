@@ -361,8 +361,10 @@ pub struct MatchWinrateImageRequest {
 pub struct MatchSettingsView {
     pub settings: MatchSettings,
     pub session: MatchSessionSettings,
-    pub first_engine: u32,
-    pub second_engine: u32,
+    /// Where the entries last chosen stand in the engine list; `None` when none was chosen or it
+    /// is gone. Both name one entry only when it was chosen for both sides.
+    pub first_engine: Option<u32>,
+    pub second_engine: Option<u32>,
     pub openings: Vec<String>,
     pub rules_prefill: String,
     /// The `MATCH_RULE_OPTIONS` entry the prefilled rules are, by id; `None` is 自定义.

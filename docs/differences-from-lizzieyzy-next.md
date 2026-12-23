@@ -73,6 +73,9 @@ Additions that are not part of the newer release's changes:
 - An engine game's **Match rules** (本局规则) choices start with the rules panel's three Chinese
   rule sets (2027, its draw-to-first-pass variant, and 2002); Java's list has a single Chinese
   entry (Java `MatchRuleOption.CHINESE`). See [Engine games](play-and-training.md#engine-games).
+- One engine of the engine list can play an engine game against itself, as two processes; Java
+  refuses it (Java `EngineManager.engineGameSameEngine`). Two sides with the same name are told
+  apart as `(1)` and `(2)`. See [Engine games](play-and-training.md#engine-games).
 - **AI Coach** no longer uses the **Deep analysis settings** (精析设置): it runs the running
   engine's entry, or another entry of the **Engine list** chosen under **More settings > Engine**
   (更多设置 > 引擎), and plays under the running engine's rules, fixed when the game starts; Java

@@ -3247,7 +3247,12 @@ parameter_failures: Array<MatchParameterFailure>, };
 
 export type MatchWinrateImageRequest = { game: number, path: string, };
 
-export type MatchSettingsView = { settings: MatchSettings, session: MatchSessionSettings, first_engine: number, second_engine: number, openings: Array<string>, rules_prefill: string, 
+export type MatchSettingsView = { settings: MatchSettings, session: MatchSessionSettings, 
+/**
+ * Where the entries last chosen stand in the engine list; `None` when none was chosen or it
+ * is gone. Both name one entry only when it was chosen for both sides.
+ */
+first_engine: number | null, second_engine: number | null, openings: Array<string>, rules_prefill: string, 
 /**
  * The `MATCH_RULE_OPTIONS` entry the prefilled rules are, by id; `None` is 自定义.
  */
