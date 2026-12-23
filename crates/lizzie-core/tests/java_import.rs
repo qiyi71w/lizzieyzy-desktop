@@ -958,17 +958,18 @@ fn a_confirmed_java_reimport_replaces_the_remembered_match_entries() {
     });
     std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
     let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
-    for round in ["first import", "import again"] {
+    // What is chosen after each import: A for both sides, then only for Black, so that the last
+    // import leaves White's choice as it is.
+    for (round, white) in [("first import", 0), ("import again", 1), ("import with White unchanged", 1)] {
         let p = preview(&mut wb, &java);
         wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
         let matches = wb.view(false).settings.matches;
         assert_eq!((matches.first_engine, matches.second_engine), (Some(1), Some(1)), "{round}");
-        // A chosen for both sides meanwhile.
-        let a = MatchIdentity::of(&wb.config().engine.engines[0]);
-        let settings = MatchSettings { first: a.clone(), second: a, ..matches.settings };
+        let chosen = |k: usize| MatchIdentity::of(&wb.config().engine.engines[k]);
+        let settings = MatchSettings { first: chosen(0), second: chosen(white), ..matches.settings };
         wb.engine_match(MatchCommand::SetValues { settings, session: matches.session }).unwrap();
         let matches = wb.view(false).settings.matches;
-        assert_eq!((matches.first_engine, matches.second_engine), (Some(0), Some(0)));
+        assert_eq!((matches.first_engine, matches.second_engine), (Some(0), Some(white as u32)));
     }
 }
 

@@ -806,9 +806,12 @@ impl Workbench {
         let (first, second) = (&self.config.matches.first, &self.config.matches.second);
         let first_engine = resolve(first);
         // One entry found for both sides counts only when that very entry was chosen for both:
-        // otherwise the one chosen is gone and another merely has its command.
+        // otherwise the one chosen is gone and another merely has its command. An import may leave
+        // only one side with an id.
+        let same = (&first.commands, &first.name) == (&second.commands, &second.name);
         let second_engine = resolve(second).filter(|&i| {
-            first_engine != Some(i) || (first == second && (first.id.is_empty() || first.id == profiles[i].id))
+            let named = |side: &MatchIdentity| side.id.is_empty() || side.id == profiles[i].id;
+            first_engine != Some(i) || (same && named(first) && named(second))
         });
         let (first_engine, second_engine) = (first_engine.map(|i| i as u32), second_engine.map(|i| i as u32));
         use crate::engine::rules::{KataRules, MatchRuleOption};
