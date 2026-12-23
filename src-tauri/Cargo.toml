@@ -21,6 +21,9 @@ tauri = { version = "=2.12.4", features = ["unstable"] }
 tauri-plugin-dialog = "=2.8.3"
 tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
+# 粘贴图片识图: the clipboard's picture, and why there is none, which the plugin above (built on this
+# crate) tells only in words.
+arboard = "3"
 # 检查更新: the Tauri updater's package signature check and installers (NSIS, app bundle, AppImage);
 # the portable zip is checked with the same signature and replaced by this program's helper.
 tauri-plugin-updater = "=2.14.1"
@@ -62,6 +65,8 @@ fontdb = "0.23"
 x11rb = "0.13"
 zbus = "5"
 gtk = "0.18"
+# `gdk::Window::move_to_rect`.
+gdk = { version = "0.18", features = ["v3_24"] }
 raw-window-handle = "0.6"
 
 # Web 旁观's LAN address without a default route (`getifaddrs`, see src/web_board.rs); already

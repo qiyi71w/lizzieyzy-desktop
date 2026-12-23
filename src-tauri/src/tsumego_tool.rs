@@ -14,6 +14,9 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Url, We
 
 use super::{Shared, State as AppState};
 
+#[cfg(target_os = "linux")]
+mod wayland;
+
 pub(super) const LABEL: &str = "tsumego-tool";
 const PAGE: &str = "tsumego-tool.html";
 /// The content's width, and the title bar's height (logical).
@@ -42,6 +45,12 @@ struct State {
     capture: Option<u64>,
     closing: Option<tokio::sync::oneshot::Sender<()>>,
     exiting: bool,
+    /// The monitor of the panel on Wayland.
+    #[cfg(target_os = "linux")]
+    screen: Option<wayland::Screen>,
+    /// A question for its room is out, and the one wanted after it: beside the panel, or the main window?
+    #[cfg(target_os = "linux")]
+    asking: Option<Option<bool>>,
 }
 
 struct Tool {
@@ -252,7 +261,9 @@ impl Place {
     }
 }
 
-fn work_areas(main: &WebviewWindow, main_rect: Rect) -> tauri::Result<Vec<WorkArea>> {
+fn work_areas(_app: &AppHandle, main: &WebviewWindow, _window: &WebviewWindow, main_rect: Rect) -> tauri::Result<Vec<WorkArea>> {
+    #[cfg(target_os = "linux")]
+    if let Some(area) = wayland::area(_app, main, _window)? { return Ok(vec![area]); }
     let mut areas: Vec<_> = main.available_monitors()?.iter().filter_map(|monitor| {
         let work = monitor.work_area();
         (work.size.width > 0 && work.size.height > 0).then(|| WorkArea { bounds: Rect::new(work.position, work.size), scale: monitor.scale_factor() })
@@ -283,11 +294,14 @@ fn create(app: &AppHandle, main: &WebviewWindow, title: String) -> tauri::Result
         .visible(false)
         .focused(false)
         .decorations(false)
-        // GTK never makes a window that cannot be resized lower than it was created.
+        // GTK never makes a window that cannot be resized lower than it was created: there `sync`
+        // gives it one size at a time instead.
         .resizable(cfg!(target_os = "linux"))
         .minimizable(false)
         .maximizable(false)
         .skip_taskbar(true)
+        // macOS: as the main window's.
+        .accept_first_mouse(true)
         .disable_drag_drop_handler()
         .devtools(false)
         .on_navigation(move |url| local_page(url, dev.as_ref()))
@@ -333,6 +347,23 @@ fn seen(window: &WebviewWindow) -> tauri::Result<Rect> {
     })
 }
 
+/// Whether this program is in front, or none is. Elsewhere than on Windows it is not asked.
+fn in_front() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::{System::Threading::GetCurrentProcessId, UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId}};
+        let mut process = 0;
+        // SAFETY: the calls only read, and `process` outlives them.
+        unsafe {
+            let front = GetForegroundWindow();
+            GetWindowThreadProcessId(front, Some(&mut process));
+            front.is_invalid() || process == GetCurrentProcessId()
+        }
+    }
+    #[cfg(not(windows))]
+    true
+}
+
 /// Reconcile the window with the user's intent, its owner's visibility, capture and its content's
 /// height. Calls run on the UI thread, so a close or a newer capture cannot race and reveal an
 /// obsolete window.
@@ -349,7 +380,7 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
     let scale = if visible { Some(window.scale_factor()?) } else { None };
     let main_rect = seen(&main)?;
     let owner = main_rect.position();
-    let areas = work_areas(&main, main_rect)?;
+    let areas = work_areas(app, &main, &window, main_rect)?;
     // Window calls below can send events, which come back here: not under the lock.
     let (target, focus) = {
         let host = app.state::<Host>();
@@ -387,14 +418,62 @@ fn sync(app: &AppHandle) -> tauri::Result<()> {
     if position != at || !visible {
         window.set_position(PhysicalPosition::new(outer.x + position.x - at.x, outer.y + position.y - at.y))?;
     }
+    // The desktop would else stretch it: at the screen's edges, or by its own shortcuts.
+    #[cfg(target_os = "linux")]
+    if resize {
+        let (w, h) = (tauri::PhysicalUnit(size.width as i32), tauri::PhysicalUnit(size.height as i32));
+        window.set_size_constraints(tauri::WindowSizeConstraints {
+            min_width: Some(w.into()), min_height: Some(h.into()), max_width: Some(w.into()), max_height: Some(h.into()),
+        })?;
+    }
     if resize && size != inner { window.set_size(size)?; }
-    if !visible { show(&main, &window)?; }
+    if !visible {
+        #[cfg(target_os = "linux")]
+        wayland::opening(app);
+        show(&main, &window)?;
+    }
     // GTK shows it later, and only then can it take the keyboard: `on_mapped` comes back here.
     if focus && window.is_visible()? {
-        window.set_focus()?;
+        // A program the user went to meanwhile keeps the keyboard.
+        if in_front() {
+            window.set_focus()?;
+            // WebView2 does not take the keyboard with its window the first time.
+            let page: &tauri::Webview = window.as_ref();
+            page.set_focus()?;
+        }
         if let Some(tool) = app.state::<Host>().state.lock().unwrap().tool.as_mut() { tool.focus = false; }
+        #[cfg(target_os = "linux")]
+        ask_focus_again(app);
     }
     Ok(())
+}
+
+/// The keyboard asked for may be refused: by openbox for a window only just shown, and by GNOME when
+/// the key that asked for it is already up again, for Wayland wants the user's very last key or press.
+/// Asked again a few times, only while the main window has the keyboard: a program the user went to
+/// keeps it.
+#[cfg(target_os = "linux")]
+fn ask_focus_again(app: &AppHandle) {
+    let Some(token) = app.state::<Host>().state.lock().unwrap().tool.as_ref().map(|tool| tool.token.clone()) else { return; };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for _ in 0..5 {
+            tokio::time::sleep(MOVING).await;
+            let token = token.clone();
+            let asked = on_main(&app, move |app| {
+                let (Some(main), Some(window)) = (app.get_webview_window("main"), app.get_webview_window(LABEL)) else { return Ok(false); };
+                let wanted = {
+                    let host = app.state::<Host>();
+                    let state = host.state.lock().unwrap();
+                    state.capture.is_none() && state.tool.as_ref().is_some_and(|tool| tool.token == token && tool.visible && !tool.minimized)
+                };
+                if !wanted || window.is_focused().map_err(message)? || !main.is_focused().map_err(message)? { return Ok(false); }
+                window.set_focus().map_err(message)?;
+                Ok(true)
+            }).await;
+            if asked != Ok(true) { break; }
+        }
+    });
 }
 
 /// Whether the user is moving the window. On X11 the button held tells, whatever it holds; on
@@ -443,10 +522,16 @@ fn sync_once_let_go(app: &AppHandle) {
 /// A window shown again where it was sends no other event once it is on the screen.
 #[cfg(target_os = "linux")]
 fn on_mapped(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
-    use gtk::prelude::WidgetExtManual;
-    let app = app.clone();
-    window.gtk_window()?.connect_map_event(move |_, _| {
-        changed(&app);
+    use gtk::prelude::*;
+    let (shown, entered) = (app.clone(), app.clone());
+    let window = window.gtk_window()?;
+    window.connect_map_event(move |_, _| {
+        changed(&shown);
+        gtk::glib::Propagation::Proceed
+    });
+    window.add_events(gtk::gdk::EventMask::ENTER_NOTIFY_MASK);
+    window.connect_enter_notify_event(move |window, _| {
+        wayland::entered(&entered, window);
         gtk::glib::Propagation::Proceed
     });
     Ok(())
@@ -634,7 +719,11 @@ pub(super) async fn tsumego_tool_window(app: AppHandle, token: String, request: 
                 closing(app);
                 Ok(())
             }
-            Request::Height { .. } => sync(app).map_err(message),
+            Request::Height { .. } => {
+                #[cfg(target_os = "linux")]
+                wayland::grown(app);
+                sync(app).map_err(message)
+            }
             Request::Minimize => {
                 sync(app).map_err(message)?;
                 if let Some(main) = app.get_webview_window("main") { main.set_focus().map_err(message)?; }

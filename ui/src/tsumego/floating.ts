@@ -4,7 +4,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { attend } from "./candidates";
-import { type Attention, dismissMenu, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
+import { type Attention, dismissMenu, dropTyped, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
 import { currentToolInput, currentToolWindow, guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 
 interface ToolReport {
@@ -63,7 +63,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
   const controls = new Map<string, HTMLElement>();
   for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
   const fields = [...panel.querySelectorAll("input")];
-  const drafts = new Set<HTMLInputElement>();
+  /** Fields holding text typed in the panel's own window and not entered, with what they held before. */
+  const drafts = new Map<HTMLInputElement, string>();
   let token = "";
   /** A session runs, whether or not the panel is minimized. */
   let running = false;
@@ -147,6 +148,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
 
   function minimizedNow() {
     minimized = true;
+    for (const [field, value] of drafts) field.value = value;
+    drafts.clear();
     report = null;
     window.clearTimeout(timeout);
     regard(NO_ATTENTION);
@@ -324,33 +327,22 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
     const field = controls.get(msg.field ?? msg.key);
     if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
-      field.value = msg.value;
-      if (msg.event === "draft") drafts.add(field);
+      if (msg.event === "draft") drafts.set(field, drafts.get(field) ?? field.value);
       else if (msg.event === "change" || msg.key.startsWith(`${field.dataset.key}.`)) drafts.delete(field);
+      field.value = msg.value;
       if (msg.event === "change") field.dispatchEvent(new Event("change", { bubbles: true }));
     }
     if (msg.event === "click") target?.click();
     if (msg.event === "key") relayKey(msg);
   }
 
-  /** A number typed over the workbench and not entered goes with the panel: a field that is hidden,
-   *  or loses the keyboard to a question, enters it. */
-  function dropTyped() {
-    const field = document.activeElement;
-    if (!(field instanceof HTMLInputElement) || !panel.contains(field)) return;
-    const drop = (e: Event) => e.stopPropagation();
-    panel.addEventListener("change", drop, true);
-    field.blur();
-    panel.removeEventListener("change", drop, true);
-  }
-
   minimize.addEventListener("click", () => {
-    dropTyped();
+    dropTyped(panel);
     minimizedNow();
     panel.hidden = true;
   });
   close.addEventListener("click", () => {
-    dropTyped();
+    dropTyped(panel);
     leave();
   });
   // Paint sets ARIA state even when only visits changed. Do not resend identical controls.
@@ -400,7 +392,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     close() {
       running = false;
       version++;
-      dropTyped();
+      dropTyped(panel);
       panel.hidden = true;
       regard(NO_ATTENTION);
       release();

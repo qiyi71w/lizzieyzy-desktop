@@ -3025,8 +3025,9 @@ fn start(
     let restored = placement.map(|p| restored_config(app, config, p));
     #[cfg(target_os = "windows")]
     let config = restored.as_ref().unwrap_or(config);
-    // 粘贴图片识图 reads the clipboard's image through the page's clipboard API.
-    let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app).enable_clipboard_access();
+    // macOS: a press that brings the window forward also acts, as on Windows and Linux, so going
+    // between it and 死活分析's window takes one press.
+    let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app).accept_first_mouse(true);
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let main = main.decorations(false);
     let window = main.build()?;
