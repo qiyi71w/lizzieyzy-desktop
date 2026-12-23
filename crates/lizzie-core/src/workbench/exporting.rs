@@ -258,7 +258,6 @@ impl Workbench {
             path: path.to_string(),
             export: Some(kind),
             tsumego_problem_export: false,
-            tsumego_problem_revision: None,
         });
         SaveJob {
             ticket,

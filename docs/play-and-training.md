@@ -755,7 +755,8 @@ available again.
     `Auto (Black attacks)`), **Add Ko Threat** (添加劫材), **Wall Distance** (墙面间距) and **Search
     inside frame only**. **Back to moves**
     (返回手顺) returns to the first page. The bottom row holds **Back to game record** (返回原谱) and
-    two menus: **New problem** (换一题) captures the screen, opens or pastes a picture; **Save**
+    two menus: **New problem** (换一题) captures the screen, opens or pastes a picture, or goes back to the
+    [previous problem](#previous-problem); **Save**
     (保存) has **Keep on main board** (保留到主棋盘), **Save as SGF** (另存为 SGF) and **Export
     original problem** (仅导出原题面). Every control is reached with Tab; Space or Enter presses it,
     and Space elsewhere starts and stops the analysis. A **Wall Distance** still being typed
@@ -767,8 +768,8 @@ available again.
     left click places Black, right click places White, clicking a stone of the
     same colour removes it and clicking the other colour replaces it. The panel offers **Clear
     problem** (清空题面), **Position** (位置) with five anchors, one-line moves and **Problem to
-    play** (题面先手); an empty board offers **Capture screen** (截屏), **Open picture** (打开图片) and
-    **Paste picture** (粘贴图片) instead. Nothing
+    play** (题面先手); an empty board offers **Capture screen** (截屏), **Open picture** (打开图片),
+    **Paste picture** (粘贴图片) and **Back to previous problem** (回到上一题) instead. Nothing
     is analysed meanwhile. **Done** (完成) or Enter returns to the trial: with the stones and the
     side to play as they were, the trial moves, those not shown included, and the shown position are
     kept; otherwise the trial starts again without any of them and the panel says so. A problem
@@ -867,14 +868,24 @@ available again.
     rules no longer match the ones they were made under. **Export original problem** saves only
     the original problem (no frame, no variations) through the system save dialog. Previews and
     proof trees stay out of both files.
-  - Leaving a session whose original problem is unsaved asks first: on **Back to game record**,
-    and before opening a record (a dropped file included), a new board, switching the game type,
-    or starting a game, an engine game or **AI Coach**. **Stay in tsumego analysis** (留在死活分析)
-    is the default and drops the action; discarding leaves the session and continues the
-    action. The answer applies to the problem asked about: if it changed meanwhile (the question
-    was answered in another window), nothing is dropped. A problem saved with **Export original
-    problem**, or as the session's record while there is no wall, leaves without a question; saving
-    a record with a wall does not save the original problem.
+  - Leaving never asks about the problem, on **Back to game record**, on closing the panel, or when a
+    record is opened or pasted, a new board or record is made, the game type is switched, or a game,
+    an engine game or **AI Coach** starts. The questions about the game record itself stay, and are
+    about the record set aside. While one is open, and when it is declined or the file can't be
+    read, the session goes on unchanged. An **AI Coach** start that is cancelled or fails brings the
+    problem back.
+  - <a id="previous-problem"></a>**Back to previous problem** (回到上一题; **New problem** in the
+    panel, the page of an empty problem, **Analyze** (分析) and function search) brings back the
+    problem last left or replaced: its stones and side to play, every trial move, those not shown on
+    the current board included, the position, the wall with its options and the selected groups. The
+    analysis then goes on. A problem left halfway through **Edit problem** comes back there, also
+    when its stones had been cleared, and **Done** treats its moves as above. Used in a session, it
+    swaps the two problems, so you can go back and forth. It also works from a game record, which is
+    set aside as usual.
+  - One problem is kept. A board that never had a problem stone and a **Local study** do not take its
+    place, and the command is greyed out while there is none. The problem is kept in memory only: it
+    is not in the settings, the recovered record or any file, and it is gone after you quit. Quitting
+    does not ask about it, so save a problem you want to keep.
   - Sessions are refused during a game, an engine match, **AI Coach** or **Whole-game deep
     analysis**. While the engine is choosing a move for the board sync tool or for the user (`Alt+,`),
     neither a problem nor **Local study** opens, and a running study does not switch to a problem:
@@ -926,9 +937,8 @@ available again.
     edges say `Mark a local area first, then isolate it as a tsumego.` in the panel. **Analyze** >
     **Local study** returns
     to the study as it was (areas, move depth, locked komi, side to play, trial variations and
-    engine results), asking first when the original problem was edited and is unsaved. A session
+    engine results), and **Back to previous problem** returns to the isolated problem. A session
     started on an empty board or a captured problem studies that original problem instead.
-  - **Back to game record** from a study leaves without a question.
 - **Capture Tsumego** (**Analyze** > **Capture tsumego**, the **Tsumego analysis** panel's
   **Capture screen** (截屏), Shift+T): reads a problem shown by any other program. **Analyze** >
   **Capture tsumego** shows the instructions first: the grid is found on the screen or marked by
@@ -998,6 +1008,6 @@ available again.
     problem** to correct a stone or the side to play. Outside a session this starts
     one on the shown record, refused like **Tsumego frame** during a game, an engine match, **AI
     Coach**, **Whole-game deep analysis** or on a Gomoku record. Inside a session the picture
-    replaces the original problem, asking first when it is unsaved; the record set aside when the
+    replaces the original problem, which **Back to previous problem** brings back; the record set aside when the
     session started stays as it was, however many pictures follow, and **Back to game record**
     restores it.

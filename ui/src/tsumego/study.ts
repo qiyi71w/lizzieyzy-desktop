@@ -5,7 +5,6 @@ import { setStudyTool, studyToolLit } from "../analysis/region";
 import type { Stone } from "../contract/generated";
 import { stepper } from "../design/stepper";
 import { product, t } from "../i18n";
-import { confirmDiscardProblem } from "./confirm";
 import { balanceRefusal, MAX_STUDY_DEPTH, MAX_STUDY_KOMI, MIN_STUDY_DEPTH, readStudyDepth, readStudyKomi, STUDY_DEPTHS, studyKomiBadge, studyNotes } from "./model";
 import { box, capsule, caption, change, choices, greyed, noteList, type Part, section, segment, send, setOn, setText, shell, text, ui } from "./parts";
 import type { ProductMessage } from "./validation";
@@ -19,17 +18,15 @@ export interface StudyPage extends Part {
  *  the panel says to mark an area first. */
 async function isolate(): Promise<void> {
   ui.note = null;
-  const r = await send({ op: "SwitchMode", mode: "Frame", discard: null });
+  const r = await send({ op: "SwitchMode", mode: "Frame" });
   if (r?.type === "TsumegoStudyNeedsRegion") ui.note = { key: "tsumegoStudyNeedsRegion", args: [] };
   shell.repaint();
 }
 
-/** 分析 > 局部研究 on a problem: back to the study it was taken from or to the record's position,
- *  asking first when that drops unsaved 原题面. */
+/** 分析 > 局部研究 on a problem: back to the study it was taken from or to the record's position. */
 export async function studyFromProblem(): Promise<void> {
   ui.note = null;
-  const r = await send({ op: "SwitchMode", mode: "LocalStudy", discard: null });
-  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("study", r.mode))) await send({ op: "SwitchMode", mode: "LocalStudy", discard: r.problem });
+  await send({ op: "SwitchMode", mode: "LocalStudy" });
   shell.repaint();
 }
 

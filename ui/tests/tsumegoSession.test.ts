@@ -1,16 +1,14 @@
 // 死活分析 in the interface: what the bar and the board show of the core's session view
-// (ui/src/tsumego/model.ts) in 死活围墙 and 局部研究, leaving a session with unsaved 原题面 for another
-// action (ui/src/tsumego/exitGuard.ts), the bar's words in every language and the 棋类 judgement of
-// 死活题 and 局部研究. Run with `npm test`.
+// (ui/src/tsumego/model.ts) in 死活围墙 and 局部研究, the panel's words in every language and the 棋类
+// judgement of 死活题 and 局部研究. Run with `npm test`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Command, CommandResult, TsumegoAnalysis, TsumegoMode, TsumegoProofStatus, TsumegoSessionView, TsumegoStudyView } from "../src/contract/generated.ts";
+import type { TsumegoAnalysis, TsumegoProofStatus, TsumegoSessionView, TsumegoStudyView } from "../src/contract/generated.ts";
 import { unavailableReason } from "../src/availability/table.ts";
 import { productIn, tIn } from "../src/i18n/index.ts";
 import productStrings from "../src/i18n/productStrings.json" with { type: "json" };
 import { analysisReason, autoAttacker, balanceRefusal, candidateRows, enterRefusal, frozenFrameMoves, hiddenMoves, noRoom, noteOutlived, proofAction, proofFirst, proofResult, readStudyDepth, readStudyKomi, studyKomiBadge, studyNotes, verifiesFirst } from "../src/tsumego/model.ts";
 import type { NodeAnalysisView } from "../src/contract/generated.ts";
-import { dispatchLeavingTsumego } from "../src/tsumego/exitGuard.ts";
 import "../src/availability/text.ts";
 import "../src/tsumego/text.ts";
 import "../src/tsumego/calibration/text.ts";
@@ -26,7 +24,6 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
     board_size: { width: 2, height: 2 },
     problem_to_play: "Black",
     problem_stone_count: 1,
-    problem_dirty: false,
     frame: { attacker: "Auto", koThreat: "Both", wallDistance: 2, allowBoxOnly: false },
     wall_distance_min: 1,
     wall_distance_max: 16,
@@ -145,121 +142,6 @@ test("a typed 手数深度 is a whole number from 1 to 999 and a typed komi a ha
   for (const raw of ["", "7.3", "150.5", "-151", "x", "Infinity", "1e1"]) assert.deepEqual(readStudyKomi(raw), { ok: false, note: { key: "tsumegoKomiRange", args: [-150, 150] } }, raw);
 });
 
-// The six actions that end a session (the core's cross-action triggers). Only their kind matters
-// here; the core answers for them.
-const ACTIONS: [string, Command][] = [
-  ["打开棋谱", { type: "ChooseAndOpenRecord" } as Command],
-  ["新建棋盘", { type: "Edit", op: { op: "NewBoard" } } as Command],
-  ["切换棋类", { type: "Edit", op: { op: "SetGameType" } } as Command],
-  ["人机对局", { type: "Game", op: { type: "Start" } } as Command],
-  ["引擎对战", { type: "Match", op: { type: "StartToolbar" } }],
-  ["AI 陪练", { type: "HumanSl", op: { type: "Start" } } as Command],
-];
-
-const SESSION_DOC = 7;
-const RESTORED_DOC = 3;
-const ASKED = { session: 2, revision: 5 };
-const EXIT: Command = { type: "Tsumego", op: { op: "Exit", discard: ASKED } };
-
-/** A core with a session whose 原题面 is unsaved: an action asks about the problem as it stands,
- *  in `mode`; an exit answered for that problem restores RESTORED_DOC, and the action then runs.
- *  `edited` changes the problem while the user is being asked (the question was open in another
- *  window). Records what was sent and the mode each question was asked in. */
-function core(answer: boolean, edited = false, mode: TsumegoMode = "Frame") {
-  const sent: [Command, number | null][] = [];
-  const asked: TsumegoMode[] = [];
-  let exited = false;
-  let problem = ASKED;
-  const io = {
-    dispatch: async (command: Command, record: number | null): Promise<CommandResult> => {
-      sent.push([command, record]);
-      if (command.type === "Tsumego" && command.op.op === "Exit") {
-        const discard = command.op.discard;
-        if (discard?.session !== problem.session || discard.revision !== problem.revision) return { type: "TsumegoNeedsDiscardConfirmation", problem, mode };
-        exited = true;
-        return { type: "Done" };
-      }
-      return exited ? { type: "Done" } : { type: "TsumegoNeedsDiscardConfirmation", problem, mode };
-    },
-    confirmLeave: async (_command: Command, askedIn: TsumegoMode) => {
-      asked.push(askedIn);
-      if (edited) problem = { ...problem, revision: problem.revision + 1 };
-      return answer;
-    },
-    replacedBy: () => (exited ? RESTORED_DOC : null),
-  };
-  return { io, sent, asked: () => asked.length, askedIn: () => asked, exited: () => exited };
-}
-
-test("the question before another action is asked in the mode the session is in", async () => {
-  for (const mode of ["Frame", "LocalStudy"] as const) {
-    const c = core(false, false, mode);
-    await dispatchLeavingTsumego(ACTIONS[0][1], SESSION_DOC, c.io);
-    assert.deepEqual(c.askedIn(), [mode]);
-  }
-});
-
-test("declining to drop unsaved 原题面 keeps the session and drops each of the six actions", async () => {
-  for (const [name, action] of ACTIONS) {
-    const c = core(false);
-    const result = await dispatchLeavingTsumego(action, SESSION_DOC, c.io);
-    assert.equal(result.type, "TsumegoNeedsDiscardConfirmation", name);
-    assert.equal(c.asked(), 1, name);
-    assert.ok(!c.exited(), name);
-    assert.deepEqual(c.sent, [[action, SESSION_DOC]], `${name}: no exit, no second attempt`);
-  }
-});
-
-test("agreeing ends the session without keeping 原题面, then each action runs on the restored record", async () => {
-  for (const [name, action] of ACTIONS) {
-    const c = core(true);
-    const result = await dispatchLeavingTsumego(action, SESSION_DOC, c.io);
-    assert.equal(result.type, "Done", name);
-    assert.ok(c.exited(), name);
-    assert.deepEqual(c.sent, [[action, SESSION_DOC], [EXIT, null], [action, RESTORED_DOC]], name);
-  }
-  // A command of no record stays of no record.
-  const c = core(true);
-  await dispatchLeavingTsumego(ACTIONS[0][1], null, c.io);
-  assert.deepEqual(c.sent.at(-1), [ACTIONS[0][1], null]);
-});
-
-test("an answer given after 原题面 changed drops neither the newer problem nor runs the action", async () => {
-  for (const [name, action] of ACTIONS) {
-    const c = core(true, true);
-    const result = await dispatchLeavingTsumego(action, SESSION_DOC, c.io);
-    assert.equal(result.type, "TsumegoNeedsDiscardConfirmation", name);
-    assert.ok(!c.exited(), `${name}: the session stays`);
-    assert.deepEqual(c.sent.map(([command]) => command), [action, EXIT], `${name}: the action is not sent again`);
-  }
-});
-
-test("returning, switching mode, and importing a replacement keep their own discard questions", async () => {
-  const sent: Command[] = [];
-  let asked = 0;
-  const io = {
-    dispatch: async (command: Command): Promise<CommandResult> => {
-      sent.push(command);
-      return command.type === "Tsumego" ? { type: "TsumegoNeedsDiscardConfirmation", problem: ASKED, mode: "Frame" } : { type: "Done" };
-    },
-    confirmLeave: async () => {
-      asked++;
-      return true;
-    },
-    replacedBy: () => null,
-  };
-  assert.equal((await dispatchLeavingTsumego(ACTIONS[1][1], 1, io)).type, "Done");
-  const back: Command = { type: "Tsumego", op: { op: "Exit", discard: null } };
-  assert.equal((await dispatchLeavingTsumego(back, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
-  // Switching to 局部研究 asks its own question and never leaves the session.
-  const study: Command = { type: "Tsumego", op: { op: "SwitchMode", mode: "LocalStudy", discard: null } };
-  assert.equal((await dispatchLeavingTsumego(study, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
-  const importProblem: Command = { type: "Tsumego", op: { op: "EnterCaptured", problem: { direction: 1, width: 2, height: 2, stones: [1, 0, 0, 0] }, discard: null } };
-  assert.equal((await dispatchLeavingTsumego(importProblem, 1, io)).type, "TsumegoNeedsDiscardConfirmation");
-  assert.equal(asked, 0);
-  assert.deepEqual(sent, [ACTIONS[1][1], back, study, importProblem]);
-});
-
 // The bar's own words (tsumego/text.ts) and the Java words it names the frame options with.
 test("a shrinking frame list keeps the surviving variation and clears even a clamped cursor", () => {
   const a = { x: 17, y: 1 }, b = { x: 18, y: 1 };
@@ -372,16 +254,14 @@ const PRODUCT_KEYS = [
   "tsumegoCenter", "tsumegoShiftLeft", "tsumegoShiftRight", "tsumegoShiftUp", "tsumegoShiftDown", "tsumegoBack", "tsumegoKeep",
   "tsumegoSaveAs", "tsumegoExportProblem", "tsumegoExportProblemTip", "tsumegoProblemFile", "tsumegoEmptyProblem",
   "tsumegoAllEdgesTouched", "tsumegoWallDistanceRange", "tsumegoBoardTooSmall", "tsumegoNoRoomBlack", "tsumegoNoRoomWhite",
-  "tsumegoMovesHidden", "tsumegoDiscardOnBack", "tsumegoDiscardAndBack", "tsumegoDiscardOnLeave",
-  "tsumegoDiscardAndContinue", "tsumegoStay", "tsumegoProblemToPlay", "tsumegoDiscardOnCapture", "tsumegoDiscardAndCapture",
+  "tsumegoMovesHidden", "tsumegoNoPrevious", "tsumegoProblemToPlay",
   // 局部研究
   "tsumegoStudy", "tsumegoStudyHint", "tsumegoStudyNeedsRegion", "tsumegoStudyRestarted",
   "tsumegoRegionTool", "tsumegoRegionToolTip", "tsumegoUndoRegion", "tsumegoClearRegions", "tsumegoDepth", "tsumegoDepthTip",
   "tsumegoDepthCustom", "tsumegoDepthRange", "tsumegoKomi", "tsumegoKomiRange", "tsumegoBalanceKomi", "tsumegoBalanceKomiTip",
   "tsumegoRebalance", "tsumegoBalancing", "tsumegoCancelBalance", "tsumegoResetKomi", "tsumegoBalancedKomi",
   "tsumegoBalanceNoEngine", "tsumegoBalanceNotKataGo", "tsumegoStartToPlay", "tsumegoStartToPlayTip", "tsumegoIsolate",
-  "tsumegoIsolateTip", "tsumegoDiscardOnStudy", "tsumegoDiscardAndStudy", "tsumegoDiscardOnLeaveInStudy",
-  "tsumegoDiscardOnCaptureInStudy", "tsumegoActionUnavailable",
+  "tsumegoIsolateTip", "tsumegoActionUnavailable",
 ];
 const JAVA_KEYS = [
   "TsumeGoFrame.rdoBlackToPlay", "TsumeGoFrame.rdoWhiteToPlay",
@@ -403,10 +283,11 @@ test("every word of the 死活分析 panel is written in all six languages, with
     assert.notEqual(productIn("EnUs", key), productIn("ZhCn", key), `${key} in English`);
   }
   for (const key of JAVA_KEYS) for (const language of LANGUAGES) assert.notEqual(tIn(language, key), key, `${key} in ${language}`);
-  // 分析 > 局部研究 and its function search words, each language from its own table (tIn would
+  // 分析 > 局部研究, 回到上一题 and their function search words, each language from its own table (tIn would
   // fall back to another language's text).
   const own = productStrings.strings as Record<string, Record<string, string>>;
-  for (const key of ["Menu.localStudy", "FunctionSearch.aliases.game.local-study", "FunctionSearch.description.game.local-study"]) {
+  for (const key of ["Menu.localStudy", "FunctionSearch.aliases.game.local-study", "FunctionSearch.description.game.local-study",
+    "Menu.previousTsumego", "FunctionSearch.aliases.menu.previousTsumego", "FunctionSearch.description.menu.previousTsumego"]) {
     for (const language of LANGUAGES) assert.ok(own[language]?.[key], `${key} in ${language}`);
     assert.notEqual(own.EnUs[key], own.ZhCn[key], `${key} in English`);
   }
@@ -430,23 +311,8 @@ test("proof readouts show actual node counts, each offered budget, and threat qu
   }
 });
 
-test("a question asked in 局部研究 does not send the user to 仅导出原题面, which only 死活围墙's panel has", () => {
-  for (const [frame, study] of [
-    ["tsumegoDiscardOnLeave", "tsumegoDiscardOnLeaveInStudy"],
-    ["tsumegoDiscardOnCapture", "tsumegoDiscardOnCaptureInStudy"],
-    ["tsumegoDiscardOnPicture", "tsumegoDiscardOnPictureInStudy"],
-  ]) {
-    for (const language of LANGUAGES) {
-      const exportProblem = productIn(language, "tsumegoExportProblem");
-      assert.ok(productIn(language, frame).includes(exportProblem), `${frame} in ${language}`);
-      const text = productIn(language, study);
-      assert.ok(text !== study && !text.includes(exportProblem), `${study} in ${language}`);
-    }
-  }
-});
-
-test("on a Gomoku record 死活题, 局部研究, 抓取死活题, 打开图片 and 粘贴图片识图 stay greyed with their reason in every language", () => {
-  for (const id of ["game.tsumego", "game.local-study", "menu.captureTsumeGo", "menu.openTsumegoImage", "menu.pasteTsumegoImage"]) {
+test("on a Gomoku record 死活题, 局部研究, 抓取死活题, 打开图片, 粘贴图片识图 and 回到上一题 stay greyed with their reason in every language", () => {
+  for (const id of ["game.tsumego", "game.local-study", "menu.captureTsumeGo", "menu.openTsumegoImage", "menu.pasteTsumegoImage", "menu.previousTsumego"]) {
     assert.equal(unavailableReason(id, "Go"), null, id);
     const reason = unavailableReason(id, "Gomoku");
     assert.equal(reason?.key, "gomokuUnavailableTsumego", id);

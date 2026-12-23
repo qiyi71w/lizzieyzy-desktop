@@ -236,8 +236,7 @@ const PRODUCT_KEYS = [
   "calibTitle", "calibSummary", "calibSensitivity", "calibSensitivityTip", "calibRestart", "calibDone",
   "calibStepCorner", "calibStepDiagonal", "calibStepExtent", "calibAdjustFound", "calibAdjust", "calibKeysFirst", "calibKeys", "calibMoveTip",
   "tsumegoPictureEmpty", "tsumegoPictureUnsupported", "tsumegoPictureTooLarge", "tsumegoPictureTooManyPixels",
-  "tsumegoPictureCorrupt", "tsumegoPictureNoClipboard", "tsumegoClipboardUnreadable", "tsumegoPictureFailed", "tsumegoDiscardOnPicture",
-  "tsumegoDiscardOnPictureInStudy", "tsumegoDiscardAndImport", "captureRange", "captureRestoreDefaults", "captureHideMain",
+  "tsumegoPictureCorrupt", "tsumegoPictureNoClipboard", "tsumegoClipboardUnreadable", "tsumegoPictureFailed", "captureRange", "captureRestoreDefaults", "captureHideMain",
   "captureHideMainTip",
 ];
 

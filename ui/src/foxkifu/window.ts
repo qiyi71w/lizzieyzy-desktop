@@ -6,9 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { isApiError } from "../contract/client";
-import { dispatchLeavingTsumego } from "../tsumego/exitGuard";
-import { tsumegoExitIo } from "../tsumego/confirm";
+import { dispatch, isApiError } from "../contract/client";
 import { errorText } from "../errorText";
 import type { Command, KifuAfterGet, FoxKifuCommand, KifuPage, FoxKifuRow, FoxKifuView } from "../contract/generated";
 import { confirm, message } from "../dialogs";
@@ -385,8 +383,7 @@ export function mountFoxKifu(host: PageHost): OnlinePage {
   async function command(op: FoxKifuCommand): Promise<void> {
     const cmd: Command = { type: "FoxKifu", op };
     try {
-      // Opening a game ends a 死活分析 session; unsaved 原题面 asks first.
-      const result = await dispatchLeavingTsumego(cmd, null, tsumegoExitIo);
+      const result = await dispatch(cmd, null);
       if (result.type === "Refused") await show(coreText(result.message_key));
     } catch (e) {
       if (isApiError(e)) await show(errorText(e));

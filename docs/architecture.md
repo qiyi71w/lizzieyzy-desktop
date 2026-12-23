@@ -72,9 +72,12 @@ workbench projects at most three legal interior candidates from the current repo
 list, previews and commands all read that projection, while stored analysis and root statistics
 stay intact. Session entry is refused during
 active games, engine matches, AI Coach sessions, whole-game analysis and on Gomoku records;
-cross-action triggers (opening a record, starting a new board, switching game type, or starting a
-game, engine match or AI Coach session) guard unsaved problem edits with a confirmation result or
-cleanly close a clean session before continuing.
+what takes the record's place (opening a record, starting a new board, switching game type, or
+starting a game, engine match or AI Coach session) is run on the record the session set aside
+(`workbench/tsumego/leaving.rs`). The session ends only once the record was replaced, changed or
+taken by a game; on a question, a refusal or a failed read it stays, or is put back, as it was. The
+problem of a session that ends, or that another problem replaces, is kept in memory as the previous
+problem, with its trial tree, position, wall and an unfinished edit; engine results are made again.
 
 The workbench binds target selection to a version of the problem, record position, rules,
 turn, range and selection. A target is a set of chains of one color, each identified by a stone

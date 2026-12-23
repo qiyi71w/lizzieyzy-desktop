@@ -1427,7 +1427,6 @@ impl Workbench {
             path: path_text.clone(),
             export: None,
             tsumego_problem_export: false,
-            tsumego_problem_revision: None,
         });
         self.batch.saves.push((ticket, path_text));
         self.batch.jobs.push(SaveJob {

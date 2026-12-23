@@ -7,8 +7,8 @@
 //! nothing is analysed); the wall is a switch within 试下. Returning to the original record
 //! ([`TsumegoCommand::Exit`]) atomically restores the original `Document` (preserving every node
 //! `Node::stamp`), cursor, komi, komi-changed mark, rules context, pre-session pause state, search
-//! region and primary/secondary engine analysis caches. 局部研究 ([`study`]) shares the session and
-//! its snapshot.
+//! region and primary/secondary engine analysis caches. Every way out of a session and 回到上一题
+//! are in [`leaving`]. 局部研究 ([`study`]) shares the session and its snapshot.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use crate::api::{
     ApiError, Command, CommandResult, EditCommand, ErrorKind, FoxKifuCommand, GameCommand, HumanSlCommand,
     MatchCommand, OgsKifuCommand, OnlineCommand, RecoveryCommand, RulesPromptView, TencentKifuCommand, TsumegoAnchor,
     TsumegoAppliedFrameView, TsumegoCommand, TsumegoEnterOutcome, TsumegoFrameFailure, TsumegoMode, TsumegoPhase,
-    TsumegoProblemTag, TsumegoSessionView,
+    TsumegoSessionView,
 };
 use crate::availability::Feature;
 use crate::engine::raw_net::RawNetMode;
@@ -34,12 +34,14 @@ use crate::settings::{CaptureSettingOutOfRange, CaptureSettings, TsumegoFrameSet
 use crate::tsumego::capture::CapturedProblem;
 use crate::tsumego::{build_frame, max_wall_distance, Frame, FrameOptions, FrameOutcome, MIN_WALL_DISTANCE};
 
+mod leaving;
 mod study;
 mod target;
 mod trail;
 mod trial;
 mod verification;
 pub use verification::{ProofJob, ProofReply};
+pub(super) use leaving::{Aside, PreviousProblem};
 pub(super) use verification::Verification;
 
 /// The largest board a captured problem opens (`SetBoardSize`'s limit).
@@ -119,11 +121,18 @@ struct TsumegoProblem {
     size: BoardSize,
     stones: Vec<Option<Stone>>,
     to_play: Stone,
-    dirty: bool,
+    /// It has or once had stones.
+    filled: bool,
+    /// Counts the problem's changes and the problems of one session.
     revision: u64,
 }
 
 impl TsumegoProblem {
+    fn new(size: BoardSize, stones: Vec<Option<Stone>>, to_play: Stone, revision: u64) -> Self {
+        let filled = stones.iter().any(Option::is_some);
+        Self { size, stones, to_play, filled, revision }
+    }
+
     fn stone_count(&self) -> u32 {
         self.stones.iter().filter(|s| s.is_some()).count() as u32
     }
@@ -133,7 +142,7 @@ impl TsumegoProblem {
     }
 
     fn mark_modified(&mut self) {
-        self.dirty = true;
+        self.filled |= !self.is_empty();
         self.revision += 1;
     }
 
@@ -243,21 +252,15 @@ impl AppliedFrame {
 /// A whole 试下: its moves, those the board shown does not allow included (they are in the record,
 /// [`GameRecord::play_from`]), the position and line, the wall with its parameters, the target and
 /// the analysis. Taken by [`Workbench::take_trial`], put back by [`Workbench::put_back_trial`].
+/// 上一题 keeps its problem in one too, a 改题 included ([`leaving`]).
 struct KeptTrial {
     problem: TsumegoProblem,
     frame: TsumegoFrameSettings,
     interior: Option<(Point, Point)>,
     applied: Option<AppliedFrame>,
     target: target::Selection,
-    doc: Document,
-    cursor: NodeId,
     line: NodeId,
-    komi: f64,
-    komi_changed: bool,
-    rules_revision: u64,
-    editing: Editing,
-    store: AnalysisStore,
-    secondary_store: AnalysisStore,
+    board: leaving::KeptBoard,
 }
 
 /// Reversible 死活分析 session state owned by [`Workbench`].
@@ -288,17 +291,25 @@ pub(super) struct TsumegoSession {
 }
 
 impl TsumegoSession {
-    /// This session's 原题面 as it stands, for a discard question and its answer.
-    fn problem_tag(&self) -> TsumegoProblemTag {
-        TsumegoProblemTag {
-            session: self.id,
-            revision: self.problem.revision,
+    /// A session on `problem` with `origin` set aside, not begun yet.
+    fn new(id: u64, origin: OriginSnapshot, problem: TsumegoProblem, frame: TsumegoFrameSettings) -> Self {
+        Self {
+            target: target::Selection::setup(),
+            proof_threats: [0; 2],
+            id,
+            origin,
+            mode: TsumegoMode::Frame,
+            phase: TsumegoPhase::Analyzing,
+            problem,
+            frame,
+            interior: None,
+            applied: None,
+            line: ROOT,
+            trial: None,
+            study: None,
+            kept_study: None,
+            record_position: false,
         }
-    }
-
-    /// The discard question about this session's 原题面 as it stands, in the mode it is asked in.
-    fn discard_question(&self) -> CommandResult {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem: self.problem_tag(), mode: self.mode }
     }
 }
 
@@ -324,7 +335,8 @@ fn derive_frame(problem: &TsumegoProblem, settings: &TsumegoFrameSettings) -> Re
     }
 }
 
-fn is_cross_action_trigger(command: &Command) -> bool {
+/// What may take the open record's place and so leave the session ([`leaving`]).
+fn may_leave(command: &Command) -> bool {
     matches!(
         command,
         // 1. Open new record (local files, clipboard, recovery slots, online & kifu windows)
@@ -399,31 +411,6 @@ impl Workbench {
         self.tsumego_session.as_ref().map(|s| s.id)
     }
 
-    /// Session id and revision of the current session's 原题面, carried onto save jobs so a
-    /// completed save clears `problem.dirty` only for the same session while the problem has not
-    /// changed since.
-    pub(super) fn tsumego_problem_revision(&self) -> Option<(u64, u64)> {
-        self.tsumego_session.as_ref().map(|s| (s.id, s.problem.revision))
-    }
-
-    /// [`Self::tsumego_problem_revision`] for an ordinary save of the session's record: none inside
-    /// 死活围墙, whose record holds the wall rather than 原题面, so saving it leaves 原题面 unsaved.
-    pub(super) fn tsumego_record_problem_revision(&self) -> Option<(u64, u64)> {
-        self.tsumego_session
-            .as_ref()
-            .filter(|s| s.applied.is_none())
-            .map(|s| (s.id, s.problem.revision))
-    }
-
-    /// Marks 原题面 clean when a save or export captured for `(session_id, revision)` succeeds.
-    pub(super) fn tsumego_mark_problem_saved(&mut self, session_id: u64, revision: u64) {
-        if let Some(session) = &mut self.tsumego_session {
-            if session.id == session_id && session.problem.revision == revision {
-                session.problem.dirty = false;
-            }
-        }
-    }
-
     pub(super) fn has_applied_frame(&self) -> bool {
         self.tsumego_session.as_ref().is_some_and(|session| session.applied.is_some())
     }
@@ -432,7 +419,7 @@ impl Workbench {
         let session = self.tsumego_session.as_ref()?;
         let max_wall = max_wall_distance(session.problem.size);
         let has_variations = match &session.trial {
-            Some(kept) => kept.doc.record.has_moves(),
+            Some(kept) => kept.board.doc.record.has_moves(),
             None => session.phase == TsumegoPhase::Analyzing && self.doc.record.has_moves(),
         };
         Some(TsumegoSessionView {
@@ -445,7 +432,6 @@ impl Workbench {
             board_size: session.problem.size,
             problem_to_play: session.problem.to_play,
             problem_stone_count: session.problem.stone_count(),
-            problem_dirty: session.problem.dirty,
             frame: session.frame,
             wall_distance_min: MIN_WALL_DISTANCE,
             wall_distance_max: max_wall,
@@ -470,7 +456,6 @@ impl Workbench {
         let Some(text) = self.tsumego_problem_sgf(application) else {
             return Err(ApiError::new(ErrorKind::Unavailable, "no active tsumego session"));
         };
-        let revision = self.tsumego_problem_revision();
         let ticket = self.next_save;
         self.next_save += 1;
         self.saves.push(PendingSave {
@@ -480,7 +465,6 @@ impl Workbench {
             path: path.to_string(),
             export: None,
             tsumego_problem_export: true,
-            tsumego_problem_revision: revision,
         });
         Ok(SaveJob {
             ticket,
@@ -493,10 +477,9 @@ impl Workbench {
     // ------------------------------------------------------------------ mode gate & lifecycle
 
     /// Command gate while 死活分析 is active:
-    /// 1. Enforces the 6 cross-action exit-then-continue triggers (open record, new board, switch
-    ///    game type, start human-AI game, start engine match, start AI coach): returns
-    ///    `TsumegoNeedsDiscardConfirmation` when 原题面 is dirty, or cleanly ends 死活分析 and
-    ///    lets the target command proceed when clean.
+    /// 1. Lets through what may leave the session (another record, a new board, another game
+    ///    type, a game, an engine match, AI 陪练): it is judged on the record the session set
+    ///    aside, and the session ends when that record's place is taken ([`leaving`]).
     /// 2. Refuses conflicting analysis/mode commands (whole-game, auto-analysis, flash, batch,
     ///    setup mode, try play, etc.), and while a problem is solved whatever else would choose
     ///    what the foreground engine searches.
@@ -504,11 +487,7 @@ impl Workbench {
     ///    and paused engine state stay intact.
     pub(super) fn tsumego_gate(&mut self, command: &Command) -> Option<CommandResult> {
         let session = self.tsumego_session.as_ref()?;
-        if is_cross_action_trigger(command) {
-            if session.problem.dirty {
-                return Some(session.discard_question());
-            }
-            self.tsumego_restore_origin();
+        if may_leave(command) {
             return None;
         }
 
@@ -603,7 +582,8 @@ impl Workbench {
         if self.contribution_active() {
             return Some(refused(super::contribution::CONTRIBUTING));
         }
-        if self.human_sl_active() {
+        // A session that waits for AI 陪练 to be ready is not over yet.
+        if self.human_sl_active() || self.tsumego_aside.is_some() {
             return Some(refused("AnalysisSettings.reuseStatus.human_sl_game"));
         }
         if self.match_active() {
@@ -662,13 +642,9 @@ impl Workbench {
             TsumegoCommand::SelectTarget { point, version } => self.select_target(&version, point),
             TsumegoCommand::Enter => self.tsumego_enter(),
             TsumegoCommand::EnterLocalStudy => self.tsumego_enter_local_study(),
-            TsumegoCommand::CheckImport => Ok(match self.tsumego_session.as_ref() {
-                Some(session) => self.tsumego_engine_moving().unwrap_or_else(|| {
-                    if session.problem.dirty { session.discard_question() } else { CommandResult::Done }
-                }),
-                None => self.tsumego_entry_refusal().unwrap_or(CommandResult::Done),
-            }),
-            TsumegoCommand::EnterCaptured { problem, discard } => self.tsumego_enter_captured(problem, discard),
+            TsumegoCommand::CheckImport => Ok(self.tsumego_import_refusal().unwrap_or(CommandResult::Done)),
+            TsumegoCommand::EnterCaptured { problem } => self.tsumego_enter_captured(problem),
+            TsumegoCommand::PreviousProblem => Ok(self.tsumego_previous_problem()),
             TsumegoCommand::ToggleProblemStone { point, color } => self.tsumego_toggle_stone(point, color),
             TsumegoCommand::SetProblemStone { point, stone } => self.tsumego_set_stone(point, stone),
             TsumegoCommand::ClearProblem => self.tsumego_clear_problem(),
@@ -680,7 +656,7 @@ impl Workbench {
             TsumegoCommand::EditProblem => self.tsumego_edit_problem(),
             TsumegoCommand::FinishProblem => self.tsumego_finish_problem(),
             TsumegoCommand::KeepOnMainBoard => self.tsumego_keep_on_main_board(),
-            TsumegoCommand::Exit { discard } => self.tsumego_exit(discard),
+            TsumegoCommand::Exit => Ok(self.tsumego_exit()),
             TsumegoCommand::ExportProblemSgf { .. } | TsumegoCommand::ExportProblemSgfTo { .. } => {
                 if !self.tsumego_active() {
                     return Ok(CommandResult::Unchanged);
@@ -690,7 +666,7 @@ impl Workbench {
                     "problem export runs through begin_export_tsumego_problem",
                 ))
             }
-            TsumegoCommand::SwitchMode { mode, discard } => self.tsumego_switch_mode(mode, discard),
+            TsumegoCommand::SwitchMode { mode } => self.tsumego_switch_mode(mode),
             TsumegoCommand::AddStudyRegion { from, to } => self.tsumego_add_study_region(from, to),
             TsumegoCommand::UndoStudyRegion => self.tsumego_undo_study_region(),
             TsumegoCommand::ClearStudyRegions => self.tsumego_clear_study_regions(),
@@ -703,15 +679,11 @@ impl Workbench {
         }
     }
 
-    fn tsumego_switch_mode(
-        &mut self,
-        mode: TsumegoMode,
-        discard: Option<TsumegoProblemTag>,
-    ) -> Result<CommandResult, ApiError> {
+    fn tsumego_switch_mode(&mut self, mode: TsumegoMode) -> Result<CommandResult, ApiError> {
         match self.tsumego_session.as_ref().map(|s| s.mode) {
             Some(current) if current != mode => match mode {
                 TsumegoMode::Frame => self.tsumego_study_to_frame(),
-                TsumegoMode::LocalStudy => self.tsumego_frame_to_study(discard),
+                TsumegoMode::LocalStudy => self.tsumego_frame_to_study(),
             },
             _ => Ok(CommandResult::Unchanged),
         }
@@ -719,7 +691,9 @@ impl Workbench {
 
     // ------------------------------------------------------------------ enter & snapshot
 
-    fn capture_origin_snapshot(&mut self) -> OriginSnapshot {
+    /// Moves the open record's state out, an empty document in its place;
+    /// [`Self::put_record_back`] puts it back.
+    fn set_record_aside(&mut self) -> OriginSnapshot {
         // Cancel any background automatic quick analysis on the pre-session record so it does not
         // hold the foreground engine while 死活分析 runs.
         self.quick_cancel();
@@ -864,13 +838,7 @@ impl Workbench {
             }
         }
 
-        let problem = TsumegoProblem {
-            size,
-            stones: position.stones,
-            to_play,
-            dirty: false,
-            revision: 0,
-        };
+        let problem = TsumegoProblem::new(size, position.stones, to_play, 0);
         self.open_session(problem, session_frame, !empty_board);
 
         Ok(CommandResult::TsumegoEntered {
@@ -885,32 +853,21 @@ impl Workbench {
     /// Sets the open record aside for a session on `problem`: to be played on and analysed, or,
     /// with no stones, to be set up first.
     fn open_session(&mut self, problem: TsumegoProblem, frame: TsumegoFrameSettings, record_position: bool) {
-        let origin = self.capture_origin_snapshot();
+        let origin = self.set_record_aside();
         self.doc.record = Arc::new(problem.to_record(origin.komi));
         self.cursor = ROOT;
         self.sounds.clear();
         let empty = problem.is_empty();
-        self.tsumego_session = Some(TsumegoSession {
-            id: self.doc.id,
-            target: if record_position {
-                target::Selection::from_record(&origin.doc.record, origin.cursor)
-            } else {
-                target::Selection::setup()
-            },
-            proof_threats: [0; 2],
-            origin,
-            mode: TsumegoMode::Frame,
-            phase: if empty { TsumegoPhase::Editing } else { TsumegoPhase::Analyzing },
-            interior: derive_frame(&problem, &frame).ok().as_ref().and_then(interior),
-            problem,
-            frame,
-            applied: None,
-            line: ROOT,
-            trial: None,
-            study: None,
-            kept_study: None,
-            record_position,
-        });
+        let mut session = TsumegoSession::new(self.doc.id, origin, problem, frame);
+        if record_position {
+            session.target = target::Selection::from_record(&session.origin.doc.record, session.origin.cursor);
+            session.record_position = true;
+        }
+        if empty {
+            session.phase = TsumegoPhase::Editing;
+        }
+        session.interior = derive_frame(&session.problem, &frame).ok().as_ref().and_then(interior);
+        self.tsumego_session = Some(session);
         if !empty {
             self.resume_session_analysis();
         }
@@ -992,7 +949,12 @@ impl Workbench {
         })
     }
 
-    fn tsumego_enter_captured(&mut self, captured: CapturedProblem, discard: Option<TsumegoProblemTag>) -> Result<CommandResult, ApiError> {
+    /// Why a picture's problem may not come in now.
+    fn tsumego_import_refusal(&self) -> Option<CommandResult> {
+        if self.tsumego_active() { self.tsumego_engine_moving() } else { self.tsumego_entry_refusal() }
+    }
+
+    fn tsumego_enter_captured(&mut self, captured: CapturedProblem) -> Result<CommandResult, ApiError> {
         let (bw, bh) = (captured.width, captured.height);
         if !(1..=4).contains(&captured.direction)
             || bw == 0
@@ -1001,21 +963,8 @@ impl Workbench {
         {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "captured problem"));
         }
-        if let Some(refusal) = self.tsumego_session.as_ref().and_then(|_| self.tsumego_engine_moving()) {
+        if let Some(refusal) = self.tsumego_import_refusal() {
             return Ok(refusal);
-        }
-        match self.tsumego_session.as_ref() {
-            // Unsaved 原题面 goes only on an answer about it as it is now: an answer given before
-            // it was edited again asks once more.
-            Some(session) if session.problem.dirty && discard != Some(session.problem_tag()) => {
-                return Ok(session.discard_question());
-            }
-            Some(_) => {}
-            None => {
-                if let Some(refusal) = self.tsumego_entry_refusal() {
-                    return Ok(refusal);
-                }
-            }
         }
 
         let current_size = self
@@ -1065,20 +1014,14 @@ impl Workbench {
             .map_or(self.config.tsumego.frame, |s| s.frame);
         let session_frame = session_frame(saved_frame, size);
 
-        let problem = TsumegoProblem {
-            size,
-            stones,
-            to_play: Stone::Black,
-            dirty: true,
-            revision: self
-                .tsumego_session
-                .as_ref()
-                .map_or(1, |s| s.problem.revision + 1),
-        };
+        let revision = self.tsumego_session.as_ref().map_or(1, |s| s.problem.revision + 1);
+        let problem = TsumegoProblem::new(size, stones, Stone::Black, revision);
         if self.tsumego_active() {
             // A 局部研究 running is kept to come back to, as when it is left for 死活围墙.
             if self.tsumego_studying() {
                 self.tsumego_park_study();
+            } else {
+                self.keep_problem();
             }
             // Preserve the outer OriginSnapshot when capturing inside an existing session.
             let session = self.tsumego_session.as_mut().unwrap();
@@ -1236,24 +1179,16 @@ impl Workbench {
 
     /// Takes the 试下 out of the session; the caller puts another document in place.
     fn take_trial(&mut self) -> KeptTrial {
-        let session = self.tsumego_session.as_mut().expect("active tsumego session");
-        session.target.stop_picking();
-        KeptTrial {
-            problem: session.problem.clone(),
-            frame: session.frame,
-            interior: session.interior.take(),
-            applied: session.applied.take(),
-            target: std::mem::take(&mut session.target),
+        let board = leaving::KeptBoard {
             doc: self.doc.clone(),
             cursor: self.cursor,
-            line: session.line,
             komi: self.komi,
             komi_changed: self.komi_changed,
             rules_revision: self.rules_revision,
             editing: std::mem::take(&mut self.editing),
-            store: std::mem::take(&mut self.store),
-            secondary_store: std::mem::take(&mut self.secondary_store),
-        }
+            analysis: Some((std::mem::take(&mut self.store), std::mem::take(&mut self.secondary_store))),
+        };
+        self.tsumego_session.as_mut().expect("active tsumego session").keep(board)
     }
 
     /// Puts a 试下 back as [`Self::take_trial`] took it.
@@ -1267,15 +1202,18 @@ impl Workbench {
         session.target = kept.target;
         session.line = kept.line;
         let prev = self.doc.id;
-        self.doc = kept.doc;
-        self.cursor = kept.cursor;
-        self.komi = kept.komi;
-        self.komi_changed = kept.komi_changed;
-        self.editing = kept.editing;
-        self.store = kept.store;
-        self.secondary_store = kept.secondary_store;
-        if self.rules_revision != kept.rules_revision {
-            self.reset_analysis();
+        let board = kept.board;
+        self.doc = board.doc;
+        self.cursor = board.cursor;
+        self.komi = board.komi;
+        self.komi_changed = board.komi_changed;
+        self.editing = board.editing;
+        match board.analysis {
+            Some((store, secondary_store)) if self.rules_revision == board.rules_revision => {
+                self.store = store;
+                self.secondary_store = secondary_store;
+            }
+            _ => self.reset_analysis(),
         }
         self.made = Some((prev, self.doc.id));
         self.tree_sent_for = None;
@@ -1313,11 +1251,9 @@ impl Workbench {
             // A target chosen before 改题 is gone, and says so.
             session.target = kept.target;
             session.target.reset();
-            return Ok(self.restart_trial(kept.applied.is_some(), kept.doc.record.has_moves()));
+            return Ok(self.restart_trial(kept.applied.is_some(), kept.board.doc.record.has_moves()));
         }
-        // What was unsaved before 改题 may have been exported during it.
-        let dirty = problem.dirty && kept.problem.dirty;
-        kept.problem = TsumegoProblem { dirty, ..problem.clone() };
+        kept.problem = problem.clone();
         self.put_back_trial(*kept);
         self.resume_session_analysis();
         self.sync_engine();
@@ -1453,31 +1389,10 @@ impl Workbench {
         self.tree_sent_for = None;
     }
 
-    // ------------------------------------------------------------------ exit & keep
+    // ------------------------------------------------------------------ keep
 
-    fn tsumego_exit(&mut self, discard: Option<TsumegoProblemTag>) -> Result<CommandResult, ApiError> {
-        let Some(session) = self.tsumego_session.as_ref() else {
-            return Ok(CommandResult::Unchanged);
-        };
-        // Unsaved 原题面 is dropped only on an answer about this very problem: an answer given for
-        // an earlier session or revision asks again instead of discarding newer edits. From
-        // 局部研究, 返回原谱 asks nothing, but an answer it brings must still be about this problem.
-        let answered = session.study.is_none() || discard.is_some();
-        if answered && session.problem.dirty && discard != Some(session.problem_tag()) {
-            return Ok(session.discard_question());
-        }
-        self.tsumego_restore_origin();
-        Ok(CommandResult::Done)
-    }
-
-    /// Atomically restores every field saved in [`OriginSnapshot`] and resyncs engines.
-    pub(super) fn tsumego_restore_origin(&mut self) {
-        let Some(session) = self.tsumego_session.take() else {
-            return;
-        };
-        let origin = session.origin;
-        let prev_doc_id = self.doc.id;
-
+    /// Puts back what [`Self::set_record_aside`] moved out; the caller brings the engines along.
+    fn put_record_back(&mut self, origin: OriginSnapshot) {
         self.doc = origin.doc;
         self.cursor = origin.cursor;
         self.komi = origin.komi;
@@ -1514,21 +1429,19 @@ impl Workbench {
         self.priority_engine = origin.priority_engine;
         self.priority_at = origin.priority_at;
         self.problem_mark = origin.problem_mark;
-        self.sounds.clear();
-        self.made = Some((prev_doc_id, self.doc.id));
-        self.tree_sent_for = None;
-        self.sync_engine();
     }
 
     fn tsumego_keep_on_main_board(&mut self) -> Result<CommandResult, ApiError> {
         self.end_balancing();
-        let Some(session) = self.tsumego_session.take() else {
+        if !self.tsumego_active() {
             return Ok(CommandResult::Unchanged);
-        };
+        }
+        let walled = self.has_applied_frame();
+        // The moves this board does not allow stay behind with 上一题.
+        self.keep_problem();
+        let session = self.tsumego_session.take().unwrap();
         let origin = session.origin;
         let prev_doc_id = self.doc.id;
-
-        // The moves this board does not allow stay behind with the session.
         Arc::make_mut(&mut self.doc.record).forget_aside();
         match session.phase {
             TsumegoPhase::Analyzing => {
@@ -1544,7 +1457,7 @@ impl Workbench {
                     // a 平衡贴目.
                     self.tsumego_keep_study_komi(origin.komi, origin.komi_changed);
                 } else {
-                    self.komi_changed = session.applied.is_some() || origin.komi_changed;
+                    self.komi_changed = walled || origin.komi_changed;
                 }
                 self.clear_session_region();
             }

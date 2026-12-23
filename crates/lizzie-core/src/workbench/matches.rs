@@ -367,6 +367,9 @@ impl Workbench {
         }
     }
     pub fn engine_match(&mut self, op: MatchCommand) -> Result<CommandResult, ApiError> {
+        if matches!(op, MatchCommand::Start { .. }) && self.tsumego_active() {
+            return self.leaving_tsumego(|wb| wb.engine_match(op));
+        }
         if self.human_sl_active() { return Ok(refused("AnalysisSettings.reuseStatus.human_sl_game")); }
         match op {
             MatchCommand::Start {

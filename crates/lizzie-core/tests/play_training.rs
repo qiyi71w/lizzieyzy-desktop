@@ -917,3 +917,40 @@ fn strength_preparation_stops_for_a_game_and_follows_review_afterwards() {
     assert_eq!(status.key, "HumanSL40.preparing", "{status:?}");
     assert_eq!(status.total, 61, "it prepares the record shown, all of its moves");
 }
+
+/// A problem of 死活分析 → AI 陪练 as a new game: the problem waits while the companion gets ready
+/// and is back when that is cancelled; once the game begins it is the one 回到上一题 gives back.
+#[test]
+fn ai_coach_takes_the_place_of_a_problem_only_once_it_begins() {
+    let mut b = Bench::new();
+    b.open_sgf("(;SZ[19]AB[aa][ab][bb]AW[ca][cb];B[pp])");
+    let review = (b.wb.document().id, b.wb.document().revision);
+    let tsumego = |b: &mut Bench, op| b.run(Command::Tsumego { op });
+    assert!(matches!(tsumego(&mut b, TsumegoCommand::Enter), CommandResult::TsumegoEntered { .. }));
+    assert_eq!(b.run(play(Point { x: 0, y: 2 })), CommandResult::Done);
+    b.serve(&|_, _| None);
+    let shown = |b: &mut Bench| (b.wb.cursor(), b.wb.view(false).position.stones, b.wb.record_text("t"));
+    let problem = (b.wb.document().id, shown(&mut b));
+
+    assert_eq!(b.run(ai_coach(PlayerColor::Black)), CommandResult::Done);
+    assert_eq!((b.wb.document().id, b.wb.document().revision), review, "the coach gets ready on the record");
+    assert!(!b.wb.view(false).previous_problem);
+    assert_eq!(b.run(Command::HumanSl { op: HumanSlCommand::CancelPreparation }), CommandResult::Done);
+    let sent = b.serve(&|_, _| None);
+    assert_eq!((b.wb.document().id, shown(&mut b)), problem, "cancelled, the problem is back");
+    assert!(sent.iter().any(|(_, c)| c.starts_with("kata-analyze")), "and analysed: {sent:?}");
+
+    assert_eq!(b.run(ai_coach(PlayerColor::Black)), CommandResult::Done);
+    let worker = b.world.worker();
+    b.worker_answer(worker, "D4");
+    b.serve(&|_, _| None);
+    let v = b.wb.view(false);
+    assert_eq!(v.human_sl.map(|s| s.phase), Some(HumanSlPhase::Playing));
+    assert!(v.tsumego.is_none() && v.previous_problem);
+    assert_eq!(b.stones(), 0);
+    assert!(matches!(tsumego(&mut b, TsumegoCommand::PreviousProblem), CommandResult::Refused { .. }), "not during the game");
+    assert_eq!(b.run(Command::HumanSl { op: HumanSlCommand::Abort }), CommandResult::Done);
+    b.serve(&|_, _| None);
+    assert_eq!(tsumego(&mut b, TsumegoCommand::PreviousProblem), CommandResult::Done);
+    assert_eq!(shown(&mut b), problem.1);
+}

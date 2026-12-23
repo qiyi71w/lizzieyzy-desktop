@@ -135,11 +135,10 @@ function sizeValue(text: string): number | null {
 
 /** 设置棋盘大小 replaces the record `record` it was opened on without asking
  *  (SetBoardSize.applyChange); a new record of a game type does too, its 确定 being the answer to
- *  the question NewRecord asks, sent for the record asked about (the one a 死活分析 session the
- *  request ended gave back). */
+ *  the question NewRecord asks. */
 async function replaceRecord(op: (confirmed: EditTarget | null) => EditCommand, record: number): Promise<void> {
   const r = await edit(op(null), record);
-  if (r?.type === "NeedsEditConfirmation") await edit(op(r.target), r.target.document);
+  if (r?.type === "NeedsEditConfirmation") await edit(op(r.target), record);
 }
 
 /** 设置棋盘大小 (SetBoardSize.java), also 文件 > 新建 > 其他棋盘大小…: 棋类 first (围棋 / 五子棋,

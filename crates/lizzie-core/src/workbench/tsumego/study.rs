@@ -19,7 +19,7 @@ use super::super::{Document, Workbench};
 use super::{frame_options, refused, session_frame, RulesContext, TsumegoProblem, TsumegoSession};
 use crate::api::{
     ApiError, CommandResult, ErrorKind, RegionCommand, TsumegoBalanceUnavailable, TsumegoMode, TsumegoPhase,
-    TsumegoProblemTag, TsumegoStudyRegion, TsumegoStudyView,
+    TsumegoStudyRegion, TsumegoStudyView,
 };
 use crate::engine::runtime::Phase;
 use crate::record::{BoardSize, DocumentEdit, GameInfo, GameRecord, NodeId, NodeKind, Point, Position, Stone, ROOT};
@@ -96,15 +96,9 @@ impl StudyStart {
         }
     }
 
-    /// The start position as a clean 原题面 at `revision`.
+    /// The start position as 原题面 at `revision`.
     fn problem(&self, revision: u64) -> TsumegoProblem {
-        TsumegoProblem {
-            size: self.size,
-            stones: self.stones.clone(),
-            to_play: self.to_play,
-            dirty: false,
-            revision,
-        }
+        TsumegoProblem::new(self.size, self.stones.clone(), self.to_play, revision)
     }
 
     /// The study's record with `to_play` to play at its start, and that start. With the record's
@@ -325,27 +319,17 @@ impl Workbench {
 
     /// Starts a session in 局部研究 on the current position of the open record.
     pub(super) fn tsumego_begin_study(&mut self) {
-        let origin = self.capture_origin_snapshot();
+        let origin = self.set_record_aside();
         let start = StudyStart::of_record(&origin.doc.record, origin.cursor, origin.komi);
         let problem = start.problem(0);
         let frame = super::session_frame(self.config.tsumego.frame, start.size);
         let (komi, komi_changed) = (origin.komi, origin.komi_changed);
         self.tsumego_session = Some(TsumegoSession {
             target: Default::default(),
-            proof_threats: [0; 2],
-            id: self.doc.id,
-            origin,
             mode: TsumegoMode::LocalStudy,
-            phase: TsumegoPhase::Analyzing,
-            problem,
-            frame,
-            interior: None,
-            applied: None,
-            line: ROOT,
-            trial: None,
             study: Some(LocalStudy::new(start, self.default_study_depth())),
-            kept_study: None,
             record_position: true,
+            ..TsumegoSession::new(self.doc.id, origin, problem, frame)
         });
         self.install_study(komi, komi_changed);
     }
@@ -655,13 +639,7 @@ impl Workbench {
         };
 
         let session = self.tsumego_session.as_ref().unwrap();
-        let problem = TsumegoProblem {
-            size,
-            stones,
-            to_play,
-            dirty: session.problem.dirty,
-            revision: session.problem.revision + 1,
-        };
+        let problem = TsumegoProblem::new(size, stones, to_play, session.problem.revision + 1);
         self.tsumego_park_study();
         let session = self.tsumego_session.as_mut().unwrap();
         session.mode = TsumegoMode::Frame;
@@ -698,27 +676,17 @@ impl Workbench {
     }
 
     /// 死活围墙 → 局部研究; see [`crate::api::TsumegoCommand::SwitchMode`].
-    pub(super) fn tsumego_frame_to_study(&mut self, discard: Option<TsumegoProblemTag>) -> Result<CommandResult, ApiError> {
-        let session = self.tsumego_session.as_mut().expect("active tsumego session");
-        let back_to_record = session.kept_study.is_some() || session.record_position;
-        if back_to_record && session.problem.dirty && discard != Some(session.problem_tag()) {
-            return Ok(session.discard_question());
-        }
+    pub(super) fn tsumego_frame_to_study(&mut self) -> Result<CommandResult, ApiError> {
+        self.keep_problem();
         let depth = self.default_study_depth();
         let session = self.tsumego_session.as_mut().unwrap();
         session.mode = TsumegoMode::LocalStudy;
         session.phase = TsumegoPhase::Analyzing;
-        session.applied = None;
-        session.trial = None;
         if let Some(kept) = session.kept_study.take() {
-            // Back to the study as it was left, with its 原题面 (whatever replaced it was
-            // discarded) and the frame settings fitted to its board again.
+            // Back to the study as it was left, with its 原题面 and the frame settings fitted to
+            // its board again.
             let kept = *kept;
-            session.problem = TsumegoProblem {
-                dirty: false,
-                revision: session.problem.revision + 1,
-                ..kept.problem
-            };
+            session.problem = TsumegoProblem { revision: session.problem.revision + 1, ..kept.problem };
             session.frame = session_frame(session.frame, session.problem.size);
             session.study = Some(kept.study);
             let prev = self.doc.id;
@@ -754,8 +722,7 @@ impl Workbench {
             session.frame = session_frame(session.frame, start.size);
             start
         } else {
-            // A problem set up or captured in the session: the study is of it, and it stays
-            // the session's problem (unsaved edits still ask before the session ends).
+            // A problem set up or captured in the session: the study is of it.
             StudyStart::of_problem(&session.problem, &session.origin.doc.record, origin_komi)
         };
         session.study = Some(LocalStudy::new(start, depth));

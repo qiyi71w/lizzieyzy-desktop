@@ -11,8 +11,7 @@ import { parseJavaInt } from "../display/dialogs";
 import { button, checkbox, footer, primaryButton, row, switchRow } from "../engine/controls";
 import { product, registerProduct, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
-import type { TsumegoProblemTag } from "../contract/generated";
-import { checkReplace } from "./pictures";
+import { importAllowed } from "./pictures";
 import { currentToolConfirmation } from "./floating";
 import { CAPTURE_DEFAULTS, CAPTURE_FIELDS, checkCaptureSettings, type CaptureField } from "./calibration/source";
 import "./calibration/text";
@@ -281,21 +280,16 @@ let macHintShown = false;
 /** The record shown when the capture running now, or the last one, was started: the one whose
  *  死活分析 receives its captured problem. */
 export let captureRecord: number | null = null;
-/** The unsaved 原题面 agreed to be replaced when that capture started. */
-export let captureDiscard: TsumegoProblemTag | null = null;
 export let captureCurrent: (() => boolean) | undefined;
 
 /** LizzieFrame.startCaptureTsumeGo: what would refuse 死活分析 refuses the capture before the screen
- *  is frozen (run says why), and unsaved 原题面, which the captured problem replaces, is asked about.
- *  Then the instructions window hides and the overlays open over pictures of the displays (Rust
+ *  is frozen (run says why). Then the instructions window hides and the overlays open over pictures of the displays (Rust
  *  hides the main window first when 抓取前隐藏主窗口 says so, and shows it again after). */
 export async function startCapture(): Promise<void> {
   const record = shownRecord();
   const current = currentToolConfirmation();
-  const go = await checkReplace(record, "capture");
-  if (!go || current?.() === false) return;
+  if (!(await importAllowed(record)) || current?.() === false) return;
   captureRecord = record;
-  captureDiscard = go.discard;
   captureCurrent = current;
   closeCaptureFrame();
   if (document.documentElement.dataset.os === "mac" && !macHintShown) {

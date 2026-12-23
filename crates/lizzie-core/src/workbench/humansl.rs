@@ -232,6 +232,11 @@ pub(super) fn human_sl_edit_refusal(op: &EditCommand) -> CommandResult {
     }
 }
 impl Workbench {
+    /// AI 陪练 was asked for and has not ended: it waits for an answer, gets ready or plays.
+    pub(super) fn coach_starting(&self) -> bool {
+        self.human_sl.held.is_some() || self.human_sl_active()
+    }
+
     pub fn human_sl_active(&self) -> bool {
         self.human_sl.session.is_some()
     }
@@ -249,7 +254,8 @@ impl Workbench {
                 if from_current {
                     settings.handicap = 0;
                 }
-                self.human_sl_start(settings.normalized(), from_current, advanced_visible, stop_batch, engine)
+                let settings = settings.normalized();
+                self.leaving_tsumego(|wb| wb.human_sl_start(settings, from_current, advanced_visible, stop_batch, engine))
             }
             HumanSlCommand::CancelPreparation => {
                 if self
@@ -260,7 +266,9 @@ impl Workbench {
                 {
                     self.human_sl_exit(false);
                 }
-                self.human_sl.held = None;
+                if self.human_sl.held.take().is_some() {
+                    self.step_back();
+                }
                 Ok(CommandResult::Done)
             }
             HumanSlCommand::Finish | HumanSlCommand::Abort => {
@@ -514,10 +522,16 @@ impl Workbench {
         } else {
             match self.human_sl_start(held.settings, true, held.advanced, held.stop_batch, held.engine) {
                 Ok(CommandResult::Refused { message_key }) => message_key,
-                Ok(CommandResult::Done) => return true,
+                Ok(CommandResult::Done) => {
+                    if !self.coach_starting() {
+                        self.step_back();
+                    }
+                    return true;
+                }
                 _ => START_CHANGED.into(),
             }
         };
+        self.step_back();
         self.human_sl.notices.push(HumanSlNotice::StartFailed {
             reason,
             detail: None,
@@ -764,9 +778,11 @@ impl Workbench {
     /// of a new board's record, and of a record continued from the current position that
     /// declared none.
     fn human_sl_begin(&mut self, now: Instant) {
-        let Some(s) = self.human_sl.session.as_ref() else {
+        if self.human_sl.session.is_none() {
             return;
-        };
+        }
+        self.keep_left_problem();
+        let s = self.human_sl.session.as_ref().unwrap();
         let settings = s.settings.clone();
         let current = s.from_current;
         let human = s.human;
@@ -1338,7 +1354,10 @@ impl Workbench {
         self.paused = if resume_review { false } else { s.old_paused };
         self.limit_stop = if resume_review { None } else { s.old_limit_stop };
         self.secondary_limit_stop = if resume_review { None } else { s.old_secondary_limit_stop };
-        self.sync_engine();
+        // A start that came to nothing leaves the 死活分析 session it was asked for in.
+        if !self.step_back() {
+            self.sync_engine();
+        }
         self.human_sl.notices.push(HumanSlNotice::Ended);
         match self.human_sl.continuation.take() {
             Some(ExitContinuation::Ui(continuation)) => {

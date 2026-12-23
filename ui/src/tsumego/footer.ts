@@ -4,14 +4,12 @@ import { run, saveRecordAs, saveStamp, state } from "../app";
 import { confirm } from "../dialogs";
 import { icon } from "../design/icons";
 import { product, t } from "../i18n";
-import { confirmDiscardProblem } from "./confirm";
-import { finishTsumegoEditing, SOURCES } from "./edit";
+import { finishTsumegoEditing, previousProblem, showPrevious, SOURCES } from "./edit";
 import { box, button, capsule, greyed, type Part, segment, send, shell, ui } from "./parts";
 
 /** 返回原谱, by the bottom row or by closing the panel. */
 export async function backToRecord(): Promise<void> {
-  const r = await send({ op: "Exit", discard: null });
-  if (r?.type === "TsumegoNeedsDiscardConfirmation" && (await confirmDiscardProblem("back", r.mode))) await send({ op: "Exit", discard: r.problem });
+  await send({ op: "Exit" });
 }
 
 async function exportProblem(): Promise<void> {
@@ -45,6 +43,7 @@ function menu(name: string, label: string, items: MenuItem[]) {
   popup.setAttribute("aria-label", label);
   const rows = items.map((item) => {
     const row = button(item.key, "ts-item", () => {
+      if (row.getAttribute("aria-disabled") === "true") return;
       ui.menu = null;
       shell.repaint();
       shell.focus(key);
@@ -75,7 +74,11 @@ export function footer(): Part {
   const finish = segment("tsumego.finish", product("tsumegoFinish"), () => void finishTsumegoEditing(), product("tsumegoFinishTip"));
   finish.classList.add("ts-primary");
   const finishing = capsule("tsumego.finishCap", "", finish);
-  const problem = menu("problem", product("tsumegoAnother"), SOURCES.map(([key, name, act]) => ({ key: `tsumego.menu.problem.${key}`, label: product(name), act })));
+  const problem = menu("problem", product("tsumegoAnother"), [
+    ...SOURCES.map(([key, name, act]) => ({ key: `tsumego.menu.problem.${key}`, label: product(name), act })),
+    { key: "tsumego.menu.problem.previous", label: t("Menu.previousTsumego"), act: () => void previousProblem() },
+  ]);
+  const previous = problem.rows[SOURCES.length];
   const save = menu("save", product("tsumegoSave"), [
     { key: "tsumego.keep", label: product("tsumegoKeep"), act: () => void run({ type: "Tsumego", op: { op: "KeepOnMainBoard" } }) },
     { key: "tsumego.saveAs", label: product("tsumegoSaveAs"), act: () => void saveRecordAs() },
@@ -92,6 +95,7 @@ export function footer(): Part {
       save.el.hidden = editing;
       // 局部研究 has no problem of its own to export.
       save.rows[2].hidden = !!state.view?.tsumego?.study;
+      showPrevious(previous);
       problem.show();
       save.show();
     },

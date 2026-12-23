@@ -344,6 +344,9 @@ impl Workbench {
     // -------------------------------------------------------------------- commands
 
     pub fn game(&mut self, op: GameCommand) -> Result<CommandResult, ApiError> {
+        if matches!(op, GameCommand::Start { .. } | GameCommand::Continue { .. }) && self.tsumego_active() {
+            return self.leaving_tsumego(|wb| wb.game(op));
+        }
         if self.fox_owns_board() || self.fox_holds_engine() { return Ok(refused("Fox.conflict")); }
         if self.match_active() { return Ok(refused(PLAY_MODE)); }
         if self.human_sl_active() { return Ok(refused("AnalysisSettings.reuseStatus.human_sl_game")); }

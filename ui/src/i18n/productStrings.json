@@ -85,7 +85,10 @@
    "FunctionSearch.aliases.menu.openTsumegoImage": "open picture|open image|recognize picture|picture to problem|Open tsumego picture",
    "FunctionSearch.description.menu.openTsumegoImage": "Open a picture of a tsumego (PNG, JPEG, WebP or BMP), align the board grid, and check the stones read in tsumego analysis.",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "paste picture|paste image|clipboard picture|screenshot|recognize picture|Paste tsumego picture",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "Read the tsumego picture on the clipboard: align the board grid and check the stones read in tsumego analysis."
+   "FunctionSearch.description.menu.pasteTsumegoImage": "Read the tsumego picture on the clipboard: align the board grid and check the stones read in tsumego analysis.",
+   "Menu.previousTsumego": "Back to previous problem",
+   "FunctionSearch.aliases.menu.previousTsumego": "previous problem|last problem|restore problem|recover problem|closed by mistake|Back to previous problem",
+   "FunctionSearch.description.menu.previousTsumego": "Go back to the tsumego you last left or replaced, with its stones, side to play, trial branches, position and wall as they were. It is not kept after you quit the program."
   },
   "JaJp": {
    "AutoSetup.navEngineList": "エンジン一覧",
@@ -172,7 +175,10 @@
    "FunctionSearch.aliases.menu.openTsumegoImage": "画像を開く|画像認識|画像から問題|詰碁の画像を開く",
    "FunctionSearch.description.menu.openTsumegoImage": "詰碁の画像（PNG、JPEG、WebP、BMP）を開き、盤面の位置を合わせて石を読み取り、詰碁解析で確認します。",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "画像を貼り付け|クリップボードの画像|スクリーンショット|画像認識|詰碁の画像を貼り付け",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "クリップボードの詰碁の画像を読み取ります。盤面の位置を合わせて石を読み取り、詰碁解析で確認します。"
+   "FunctionSearch.description.menu.pasteTsumegoImage": "クリップボードの詰碁の画像を読み取ります。盤面の位置を合わせて石を読み取り、詰碁解析で確認します。",
+   "Menu.previousTsumego": "前の問題に戻る",
+   "FunctionSearch.aliases.menu.previousTsumego": "前の問題|問題を復元|問題を元に戻す|間違えて閉じた|前の問題に戻る",
+   "FunctionSearch.description.menu.previousTsumego": "最後に離れた、または別の問題に替えた詰碁に戻ります。問題図、手番、試し打ちの分岐、現在の位置、囲いは離れたときのままです。プログラムを終了すると残りません。"
   },
   "KoKr": {
    "AutoSetup.navEngineList": "엔진 목록",
@@ -259,7 +265,10 @@
    "FunctionSearch.aliases.menu.openTsumegoImage": "그림 열기|이미지 열기|그림 인식|그림으로 문제 만들기|사활 그림 열기",
    "FunctionSearch.description.menu.openTsumegoImage": "사활 문제 그림(PNG, JPEG, WebP, BMP)을 열어 바둑판 격자를 맞추고 읽은 돌을 사활 분석에서 확인합니다.",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "그림 붙여넣기|이미지 붙여넣기|클립보드 그림|스크린샷|그림 인식|사활 그림 붙여넣기",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "클립보드의 사활 문제 그림을 읽습니다. 바둑판 격자를 맞추고 읽은 돌을 사활 분석에서 확인합니다."
+   "FunctionSearch.description.menu.pasteTsumegoImage": "클립보드의 사활 문제 그림을 읽습니다. 바둑판 격자를 맞추고 읽은 돌을 사활 분석에서 확인합니다.",
+   "Menu.previousTsumego": "이전 문제로 돌아가기",
+   "FunctionSearch.aliases.menu.previousTsumego": "이전 문제|문제 복원|문제 되찾기|실수로 닫은 문제|이전 문제로 돌아가기",
+   "FunctionSearch.description.menu.previousTsumego": "마지막으로 떠났거나 다른 문제로 바꾼 사활 문제로 돌아갑니다. 문제의 돌, 선수, 시험 착수 분기, 현재 위치, 울타리가 떠날 때 그대로입니다. 프로그램을 종료하면 남지 않습니다."
   },
   "ThTh": {
    "AutoSetup.navEngineList": "รายการเอนจิน",
@@ -346,7 +355,10 @@
    "FunctionSearch.aliases.menu.openTsumegoImage": "เปิดภาพ|อ่านภาพ|ภาพเป็นโจทย์|เปิดภาพโจทย์",
    "FunctionSearch.description.menu.openTsumegoImage": "เปิดภาพโจทย์สึเมโกะ (PNG, JPEG, WebP หรือ BMP) จัดตารางให้ตรงกระดาน แล้วตรวจหมากที่อ่านได้ในการวิเคราะห์สึเมโกะ",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "วางภาพ|ภาพในคลิปบอร์ด|ภาพหน้าจอ|อ่านภาพ|วางภาพโจทย์",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "อ่านภาพโจทย์สึเมโกะในคลิปบอร์ด จัดตารางให้ตรงกระดาน แล้วตรวจหมากที่อ่านได้ในการวิเคราะห์สึเมโกะ"
+   "FunctionSearch.description.menu.pasteTsumegoImage": "อ่านภาพโจทย์สึเมโกะในคลิปบอร์ด จัดตารางให้ตรงกระดาน แล้วตรวจหมากที่อ่านได้ในการวิเคราะห์สึเมโกะ",
+   "Menu.previousTsumego": "กลับไปโจทย์ก่อนหน้า",
+   "FunctionSearch.aliases.menu.previousTsumego": "โจทย์ก่อนหน้า|กู้คืนโจทย์|ปิดโจทย์ผิด|กลับไปโจทย์ก่อนหน้า",
+   "FunctionSearch.description.menu.previousTsumego": "กลับไปยังโจทย์สึเมโกะที่เพิ่งออกมาหรือเปลี่ยนไป โดยหมาก ฝ่ายเดินก่อน กิ่งที่ทดลอง ตำแหน่งปัจจุบัน และกำแพงยังเหมือนเดิม เมื่อปิดโปรแกรมแล้วจะไม่เก็บไว้"
   },
   "ZhCn": {
    "AutoSetup.navEngineList": "引擎列表",
@@ -433,7 +445,10 @@
    "FunctionSearch.aliases.menu.openTsumegoImage": "打开图片|识图|图片识别|图片转题目|打开死活题图片",
    "FunctionSearch.description.menu.openTsumegoImage": "打开一张死活题图片（PNG、JPEG、WebP、BMP），标定棋盘后识别棋子，在死活分析中核对修改。",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "粘贴图片|剪贴板图片|截图识别|识图|粘贴图片识图",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "识别剪贴板里的死活题图片：标定棋盘后识别棋子，在死活分析中核对修改。"
+   "FunctionSearch.description.menu.pasteTsumegoImage": "识别剪贴板里的死活题图片：标定棋盘后识别棋子，在死活分析中核对修改。",
+   "Menu.previousTsumego": "回到上一题",
+   "FunctionSearch.aliases.menu.previousTsumego": "上一题|找回题目|恢复题目|误关死活题|回到上一题",
+   "FunctionSearch.description.menu.previousTsumego": "回到最近一次离开或换掉的死活题，题面、先手、试下分支、当前位置和围墙都和离开时一样。退出程序后不再保留。"
   },
   "ZhTw": {
    "AutoSetup.navEngineList": "引擎列表",
@@ -520,7 +535,10 @@
    "FunctionSearch.aliases.menu.openTsumegoImage": "開啟圖片|識圖|圖片辨識|圖片轉題目|開啟死活題圖片",
    "FunctionSearch.description.menu.openTsumegoImage": "開啟一張死活題圖片（PNG、JPEG、WebP、BMP），標定棋盤後辨識棋子，在死活分析中核對修改。",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "貼上圖片|剪貼簿圖片|截圖辨識|識圖|貼上圖片辨識",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "辨識剪貼簿裡的死活題圖片：標定棋盤後辨識棋子，在死活分析中核對修改。"
+   "FunctionSearch.description.menu.pasteTsumegoImage": "辨識剪貼簿裡的死活題圖片：標定棋盤後辨識棋子，在死活分析中核對修改。",
+   "Menu.previousTsumego": "回到上一題",
+   "FunctionSearch.aliases.menu.previousTsumego": "上一題|找回題目|恢復題目|誤關死活題|回到上一題",
+   "FunctionSearch.description.menu.previousTsumego": "回到最近一次離開或換掉的死活題，題面、先手、試下分支、目前位置和圍牆都和離開時一樣。結束程式後不再保留。"
   }
  }
 }

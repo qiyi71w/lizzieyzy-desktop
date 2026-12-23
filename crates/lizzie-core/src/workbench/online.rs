@@ -58,6 +58,8 @@ struct Follow {
     session: u64,
     url: String,
     source: OnlineSource,
+    /// The 死活分析 session the user asked for it in, which its first game ends.
+    asked_in: Option<u64>,
     origin: Origin,
     transport: Transport,
     /// The open connection and a pending (re)connection.
@@ -213,9 +215,13 @@ impl Workbench {
                 // proc(): a blank or non-positive 刷新 is 10 seconds.
                 let refresh = if refresh_seconds > 0 { refresh_seconds } else { 10 };
                 self.online_start(&url, Origin::Dialog, refresh);
+                self.online_leaves_session();
             }
             OnlineCommand::Stop => self.online_stop(),
-            OnlineCommand::FollowLive { url } => self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS),
+            OnlineCommand::FollowLive { url } => {
+                self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS);
+                self.online_leaves_session();
+            }
             OnlineCommand::LoadLiveList { category, more } => self.online_load_list(category, more),
             OnlineCommand::SetAlwaysGotoLast { enabled } => {
                 self.commit_config(|c| c.live.always_goto_last = enabled)?;
@@ -223,10 +229,22 @@ impl Workbench {
             OnlineCommand::SetOpenHtmlOnLive { enabled } => {
                 self.commit_config(|c| c.live.open_html_on_live = enabled)?;
             }
-            OnlineCommand::BrowserLoad { url } => self.online_browser_load(&url),
+            OnlineCommand::BrowserLoad { url } => {
+                self.online_browser_load(&url);
+                self.online_leaves_session();
+            }
             OnlineCommand::BrowserStopSync => self.online_browser_stop_sync(),
         }
         Ok(CommandResult::Done)
+    }
+
+    /// The follow just started is the user's own request: its first game ends the 死活分析 session
+    /// it was made in. One the web page or the 棋盘同步工具 starts does not.
+    fn online_leaves_session(&mut self) {
+        let session = self.tsumego_session_id();
+        if let Some(f) = &mut self.online.follow {
+            f.asked_in = session;
+        }
     }
 
     pub fn take_online_jobs(&mut self) -> Vec<OnlineJob> {
@@ -317,6 +335,7 @@ impl Workbench {
             session,
             url: url.clone(),
             source: source.clone(),
+            asked_in: None,
             origin,
             transport,
             conn: None,
@@ -732,8 +751,8 @@ impl Workbench {
                 } else if plain {
                     // get() → parseSgf(sgf, "", …): loadSgfString, a record of its own.
                     let read = formats::parse_go_sgf(&body).map(|r| (RecordFormat::Sgf, r));
-                    self.online.follow = None;
-                    let ticket = self.begin_open(OpenOrigin::Online { follow: false });
+                    let asked_in = self.online.follow.take().and_then(|f| f.asked_in);
+                    let ticket = self.begin_open_in(OpenOrigin::Online { follow: false }, asked_in);
                     self.complete_open(ticket, read);
                 } else {
                     self.online_failed(session, "Yike live detail response does not contain result.", dialog);
@@ -916,7 +935,8 @@ impl Workbench {
             record.info.komi = self.komi;
             record.komi_declared = false;
         }
-        let ticket = self.begin_open(OpenOrigin::Online { follow: true });
+        let asked_in = self.online.follow.as_ref().and_then(|f| f.asked_in);
+        let ticket = self.begin_open_in(OpenOrigin::Online { follow: true }, asked_in);
         if let Some(f) = self.online.follow.as_mut() {
             f.adopting = Some(ticket);
             f.keep_komi = keep_komi;

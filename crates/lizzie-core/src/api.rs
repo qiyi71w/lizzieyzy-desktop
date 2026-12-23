@@ -1275,11 +1275,6 @@ pub enum CommandResult {
         /// True when trial moves went with the board they were played on.
         variations_reset: bool,
     },
-    /// Leaving 死活分析 (via `Exit` or a cross-action trigger) requires user confirmation because
-    /// 原题面 has unsaved edits or comes from an unsaved capture. An agreed discard sends
-    /// `TsumegoCommand::Exit` with this `problem`. `mode` is the session's mode when asked:
-    /// 仅导出原题面, the way to keep 原题面, is on 死活围墙's bar only.
-    TsumegoNeedsDiscardConfirmation { problem: TsumegoProblemTag, mode: TsumegoMode },
     /// Choosing a file for 仅导出原题面 SGF appended `.sgf` and that file already exists; ask,
     /// then send `TsumegoCommand::ExportProblemSgfTo` with this path.
     NeedsTsumegoProblemOverwriteConfirmation { path: String },
@@ -2054,6 +2049,8 @@ pub struct WorkbenchView {
     pub human_sl_continuation: Option<HumanSlContinuation>,
     /// Active 死活分析 reversible session projection (`None` outside 死活分析).
     pub tsumego: Option<TsumegoSessionView>,
+    /// 回到上一题 has a problem to go back to ([`TsumegoCommand::PreviousProblem`]).
+    pub previous_problem: bool,
     /// 读秒 countdown voices to play (`sound/<n>.wav`), once each.
     pub byoyomi_voices: Vec<u8>,
     /// The session rules could not be applied to an engine taking part; ask whether to analyse

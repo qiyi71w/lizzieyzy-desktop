@@ -52,6 +52,17 @@ impl Verification {
             .filter(|r| r.version == version)
             .map(|r| r.view.clone())
     }
+
+    /// Stops the running verification, to be gone on with later.
+    pub(super) fn pause(&mut self) {
+        let Some(r) = self.current.as_mut().filter(|r| r.view.status == Status::Running) else {
+            return;
+        };
+        r.control.cancelled.store(true, Ordering::Relaxed);
+        r.view.used = r.view.used.max(r.control.used.load(Ordering::Relaxed));
+        r.pending = None;
+        r.view.status = Status::Stopped;
+    }
 }
 
 pub struct ProofJob {
@@ -109,6 +120,10 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn reconcile_proof(&mut self) {
+        // The session the results belong to may come back as it was.
+        if self.tsumego_aside.is_some() {
+            return;
+        }
         if let Some((scope, _)) = &self.proof.checkpoint {
             if self.proof_scope().as_ref() != Some(scope) {
                 self.proof.checkpoint = None;
@@ -195,16 +210,13 @@ impl Workbench {
 
     pub(super) fn stop_proof(&mut self, version: &str, task: &str) -> Result<CommandResult, ApiError> {
         self.reconcile_proof();
-        let Some(r) = &mut self.proof.current else {
+        let Some(r) = &self.proof.current else {
             return Ok(CommandResult::Unchanged);
         };
         if r.version != version || r.view.task != task || r.view.status != Status::Running {
             return Ok(CommandResult::Unchanged);
         }
-        r.control.cancelled.store(true, Ordering::Relaxed);
-        r.view.used = r.view.used.max(r.control.used.load(Ordering::Relaxed));
-        r.pending = None;
-        r.view.status = Status::Stopped;
+        self.proof.pause();
         Ok(CommandResult::Done)
     }
 

@@ -266,6 +266,13 @@ impl Workbench {
     /// Runs one editing command; during a game only the human's moves and annotations go
     /// through, and a human move asks the engine for its answer.
     pub fn edit(&mut self, op: EditCommand) -> Result<CommandResult, ApiError> {
+        let replaces = matches!(op,
+            EditCommand::NewBoard { .. } | EditCommand::ClearBoard | EditCommand::SetBoardSize { .. }
+            | EditCommand::NewRecord { .. } | EditCommand::SetGameType { .. }
+        );
+        if replaces && self.tsumego_active() {
+            return self.leaving_tsumego(|wb| wb.edit(op));
+        }
         if self.picking_target() && matches!(op,
             EditCommand::Play { .. } | EditCommand::Pass | EditCommand::Insert { .. }
             | EditCommand::EditStone { .. } | EditCommand::ChangeTurn | EditCommand::PlayBestMove

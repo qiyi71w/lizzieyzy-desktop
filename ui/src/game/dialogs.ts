@@ -143,8 +143,7 @@ type StartOutcome = "started" | "refused" | "gone";
 async function startGame(engine: HTMLSelectElement, start: Omit<Extract<GameCommand, { type: "Start" }>, "engine">, record: number | null): Promise<StartOutcome> {
   const result = await run({ type: "Game", op: { ...start, engine: chosenId(engine) } }, record);
   if (result === OTHER_RECORD) return "gone";
-  // Declining to drop a 死活分析 session's unsaved 原题面 keeps the dialog as a refusal does.
-  return !!result && result.type !== "Refused" && result.type !== "TsumegoNeedsDiscardConfirmation" ? "started" : "refused";
+  return !!result && result.type !== "Refused" ? "started" : "refused";
 }
 
 /** A 新对局 dialog closed: unless its game started, what entering it paused goes on (`leave`,

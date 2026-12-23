@@ -1073,7 +1073,6 @@ fn captured(direction: u8, width: u16, height: u16, stones: Vec<u8>) -> TsumegoC
             height,
             stones,
         },
-        discard: None,
     }
 }
 
@@ -1088,7 +1087,7 @@ fn a_captured_problem_goes_to_its_corner_with_black_to_play() {
         (3, [(0, 17), (2, 17), (1, 18)]),
         (4, [(16, 17), (18, 17), (17, 18)]),
     ] {
-        assert_eq!(capture_discarding(&mut wb, captured(direction, 3, 2, stones.clone())), CommandResult::Done);
+        assert_eq!(wb.tsumego(captured(direction, 3, 2, stones.clone())).unwrap(), CommandResult::Done);
         let r = rec(&wb);
         assert_eq!(r.size, SIZE);
         assert_eq!(r.node(ROOT).to_play, B);
@@ -1114,17 +1113,4 @@ fn a_capture_wider_than_the_board_opens_a_square_board_of_its_width() {
         "rows that do not match the size"
     );
     assert!(wb.tsumego(captured(5, 3, 2, vec![0; 6])).is_err(), "no such corner");
-}
-
-/// Sends a capture, agreeing to drop the unsaved 原题面 of the capture before when asked.
-fn capture_discarding(wb: &mut Workbench, mut command: TsumegoCommand) -> CommandResult {
-    match wb.tsumego(command.clone()).unwrap() {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => {
-            if let TsumegoCommand::EnterCaptured { discard, .. } = &mut command {
-                *discard = Some(problem);
-            }
-            wb.tsumego(command).unwrap()
-        }
-        other => other,
-    }
 }

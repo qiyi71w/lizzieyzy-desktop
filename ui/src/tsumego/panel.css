@@ -283,6 +283,7 @@
   box-shadow: var(--ds-shadow-pop);
 }
 .ts-panel button.ts-item { min-height: var(--ds-cap-h); padding: 4px 12px; }
+.ts-panel button.ts-item.disabled { background: transparent; color: var(--ds-text-off); }
 
 .ts-panel .tb-pill, .ts-panel .tb-label, .ts-panel .ts-badge, .ts-panel .ts-label {
   white-space: normal;
