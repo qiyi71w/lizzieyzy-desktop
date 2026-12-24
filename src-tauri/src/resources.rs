@@ -1289,15 +1289,13 @@ mod tests {
 
     mod failover {
         use super::super::*;
-        use crate::test_https::{authority, closed_port_url, Answer, Server, REFUSAL};
+        use crate::test_https::{authority, closed_port_url, Answer, Server, PATIENCE};
         use sha2::{Digest, Sha256};
 
-        /// How long the client under test waits for data before it gives an address up (the
-        /// product waits [`r::STALL_TIMEOUT`]), longer than a closed port takes to refuse.
-        const STALL: Duration = Duration::from_millis(400).saturating_add(REFUSAL);
-
+        /// Waits [`PATIENCE`] for data before it gives an address up (the product waits
+        /// [`r::STALL_TIMEOUT`]).
         fn client() -> HttpFetch {
-            HttpFetch::build(&NetworkSettings::default(), STALL, vec![authority()]).unwrap()
+            HttpFetch::build(&NetworkSettings::default(), PATIENCE, vec![authority()]).unwrap()
         }
         fn package() -> Arc<Vec<u8>> {
             Arc::new((0..300_000u32).map(|i| (i * 7 % 251) as u8).collect())
@@ -1723,6 +1721,17 @@ mod tests {
             }
         }
 
+        /// The product's waits, without retries: an address is given up only for what it answers or
+        /// for closing the connection, however long a busy computer takes to connect.
+        fn patient_policy() -> r::AdaptivePolicy {
+            r::AdaptivePolicy {
+                connect_retries: 0,
+                retry_delay: Duration::ZERO,
+                ..r::AdaptivePolicy::default()
+            }
+        }
+
+        /// Short waits, for tests in which a wait running out is what happens.
         fn short_policy() -> r::AdaptivePolicy {
             r::AdaptivePolicy {
                 connect_slow_threshold: Duration::from_millis(300),
@@ -1790,7 +1799,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel,
                 |_| {},
                 |_| {},
@@ -1814,7 +1823,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel,
                 |_| {},
                 |_| {},
@@ -1836,7 +1845,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel,
                 |_| {},
                 |_| {},
@@ -1890,7 +1899,7 @@ mod tests {
                 dir_http.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel,
                 |_| {},
                 |_| {},
@@ -1927,7 +1936,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel,
                 |_| {},
                 |_| {},
@@ -1954,7 +1963,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel,
                 |_| {},
                 |_| {},
@@ -1983,7 +1992,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel,
                 |_| {},
                 |_| {},
@@ -2078,7 +2087,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls2, &data),
                 &plan2,
-                &short_policy(),
+                &patient_policy(),
                 &cancel2,
                 |_| {},
                 |_| {},
@@ -2099,7 +2108,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel2,
                 |_| {},
                 |_| {},
@@ -2153,7 +2162,7 @@ mod tests {
                 dir.path(),
                 &spec_for(urls, &data),
                 &plan,
-                &short_policy(),
+                &patient_policy(),
                 &cancel,
                 |_| {},
                 |_| {},

@@ -473,23 +473,26 @@ mod tests {
     fn a_callback_just_before_the_deadline_completes_while_the_browser_keeps_its_connection_open() {
         let cancel = Arc::new(AtomicBool::new(false));
         let mut signin = fixture(cancel.clone());
-        signin.deadline = Instant::now() + PROMPT;
-        let deadline = signin.deadline;
         let port = signin.listener.local_addr().unwrap().port();
         let valid = format!("/auth/callback?code=fixture-code&state={}", signin.state);
         let (completed, completion) = mpsc::channel();
+        // The callback is waiting to be accepted when the sign-in starts, close to its deadline: the
+        // time left covers the sign-in alone, not a busy computer starting a thread or connecting.
+        let mut held = send(port, &valid).unwrap();
         std::thread::scope(|scope| {
             let server = scope.spawn(|| {
                 let completed = completed;
-                signin.serve(|_| {
+                signin.deadline = Instant::now() + PROMPT;
+                let result = signin.serve(|_| {
                     completed.send(Instant::now()).unwrap();
                     Ok(())
-                })
+                });
+                (result, signin.deadline)
             });
             let _stop = Cancel(&cancel);
-            let mut held = send(port, &valid).unwrap();
             assert_eq!(receive(&mut held), Ok((200, FINISH.into())));
-            assert!(server.join().unwrap().is_ok());
+            let (result, deadline) = server.join().unwrap();
+            assert!(result.is_ok());
             // `complete` gives up once the deadline has passed, so it must start before then.
             let started = completion.recv_timeout(Duration::from_secs(5)).unwrap();
             assert!(

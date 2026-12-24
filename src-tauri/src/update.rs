@@ -1207,7 +1207,7 @@ fn wait_for_exit(_pid: u32, _timeout: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_https::{authority, closed_port_url, Answer, Server, REFUSAL};
+    use crate::test_https::{authority, closed_port_url, Answer, Server, PATIENCE};
     use lizzie_core::api::{UpdateDownloadPhase, UpdateDownloadView};
     use lizzie_core::engine::gtp::LaunchSpec;
     use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
@@ -1329,10 +1329,9 @@ mod tests {
         };
         Offer { release, key, asset }
     }
-    /// Gives an address up after 400 ms without an answer, longer where a closed port takes
-    /// longer to refuse.
+    /// Gives an address up after [`PATIENCE`] without an answer.
     fn client() -> HttpFetch {
-        HttpFetch::build(&NetworkSettings::default(), Duration::from_millis(400) + REFUSAL, vec![authority()]).unwrap()
+        HttpFetch::build(&NetworkSettings::default(), PATIENCE, vec![authority()]).unwrap()
     }
 
     /// A package of the wrong size from one address is fetched again from the next, whose
@@ -1457,8 +1456,7 @@ mod tests {
         let cancel = job.cancel.clone();
         let fetch = CancelHttpFetch::build_adaptive(&NetworkSettings::default(), vec![authority()], cancel).unwrap();
         let policy = r::AdaptivePolicy {
-            no_data_switch_timeout: Duration::from_millis(400),
-            stall_timeout: Duration::from_millis(1200),
+            no_data_switch_timeout: PATIENCE,
             connect_retries: 0,
             retry_delay: Duration::ZERO,
             ..r::AdaptivePolicy::default()
