@@ -104,6 +104,10 @@ pub fn closed_port_url(path: &str) -> String {
 /// address up sooner sees no answer rather than a refusal.
 pub const REFUSAL: Duration = Duration::from_secs(if cfg!(windows) { 3 } else { 0 });
 
+/// How long a client under test waits for an answer or for data before it gives an address up:
+/// longer than a busy computer keeps an address that does answer waiting, and than [`REFUSAL`].
+pub const PATIENCE: Duration = Duration::from_millis(3400);
+
 fn server_config() -> rustls::ServerConfig {
     let certificate = CertificateDer::from(include_bytes!("test_https/server.der").to_vec());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(include_bytes!("test_https/server.key.der").to_vec()));
