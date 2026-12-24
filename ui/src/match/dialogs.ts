@@ -210,12 +210,14 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
   const record = shownRecord();
   // The engine boxes: "[n]name" of each configured engine (EngineManager.java:4432), those of
   // another 引擎类别 than the record needs greyed.
-  const blackChoice = gameEngineSelect("match.engineBlack", m.first_engine);
+  const blackChoice = gameEngineSelect("match.engineBlack", m.first_engine ?? 0);
   const black = blackChoice.select;
-  const white = gameEngineSelect("match.engineWhite", m.second_engine).select;
-  // A dialog with both on one engine moves 白 to the next entry that can play (or the previous at
-  // the end).
-  if (black.selectedIndex >= 0 && black.selectedIndex === white.selectedIndex) {
+  const white = gameEngineSelect("match.engineWhite", m.second_engine ?? 0).select;
+  // One engine chosen for both sides stays so. Without such a choice (none made yet, an entry
+  // gone or of another 引擎类别 than the record needs) a dialog with both on one engine moves 白 to
+  // the next entry that can play (or the previous at the end).
+  const remembered = m.first_engine === black.selectedIndex && m.second_engine === white.selectedIndex;
+  if (!remembered && black.selectedIndex >= 0 && black.selectedIndex === white.selectedIndex) {
     const b = black.selectedIndex;
     const playable = [...white.options].map((o, k) => (o.disabled || k === b ? -1 : k)).filter((k) => k >= 0);
     const other = playable.find((k) => k > b) ?? playable.at(-1);
@@ -391,8 +393,9 @@ export async function openEngineGameDialog(locate: "wrn" | "pda" | null = null):
     });
   }
   modeB.onchange = modeW.onchange = enableRows;
-  black.onchange = () => void run(matchValues({ settings: { first: identity(chosenEntry(black)) } }));
-  white.onchange = () => void run(matchValues({ settings: { second: identity(chosenEntry(white)) } }));
+  // Both sides are saved as shown, so one engine chosen for both is remembered as that.
+  black.onchange = white.onchange = () =>
+    void run(matchValues({ settings: { first: identity(chosenEntry(black)), second: identity(chosenEntry(white)) } }));
   // 当前局面续弈 and 加载开局SGF exclude each other; 加载开局SGF, 顺序/随机 and 允许后台计算 are
   // saved as they change.
   f.continuePlay.onchange = () => {

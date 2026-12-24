@@ -1340,7 +1340,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "EngineGameInfo.settingFirst": "การตั้งค่าเอนจินครั้งแรก:",
         "EngineGameInfo.settingSecond": "การตั้งค่าเอนจินที่สอง:",
         "EngineGameInfo.timeVisitsTips": "เคล็ดลับ: เนื่องจากความล่าช้าและช่วงเวลาในการรับตาเดินแนะนำ เวลาจึงน้อยลงและวิสิตอาจจะมากขึ้น",
-        "EngineManager.engineGameSameEngine": "ไม่สามารถเลือกเอนจินเดียวกันได้",
         "EngineManager.engineGameStartFailed": "ไม่สามารถเริ่มเกมเอนจินได้ กรุณายืนยันว่าเอนจินทั้งสองสามารถเริ่มได้ แล้วลองใหม่",
         "EngineManager.parseAdvcanceTimeSettingsFailed": "การตั้งค่าเวลาขั้นสูงในการแยกวิเคราะห์ล้มเหลว ไม่สามารถส่งเวลาซ้ายขวาไปยังเอนจินได้ เกมเอนจินยังคงสามารถดำเนินต่อไปได้",
         "EngineManager.sameEngineHint": "ไม่สามารถเลือกเอนจินเดียวกันได้",

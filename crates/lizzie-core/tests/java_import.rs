@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::appearance::ThemeSettings;
-use lizzie_core::api::{EngineProblem, ImportFailure, ImportReason, ImportStatus, ImportTarget, JavaImportView};
+use lizzie_core::api::{EngineProblem, ImportFailure, ImportReason, ImportStatus, ImportTarget, JavaImportView, MatchCommand};
 use lizzie_core::engine::gtp::{split_command, LaunchSpec};
 use lizzie_core::engine::profile::{EngineKomi, EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
@@ -18,8 +18,8 @@ use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::settings::{
     BigWinrateSettings, BigWinrateStyle, Config, DisplaySettings, EstimateStyle, FramePlacement, HawkeyeBranch,
-    HawkeyePeriod, Language, MoveRankMode, Onboarding, OnboardingStep, Persisted, ProblemSide, ProblemSort, ProxyMode, Storage,
-    SubBoardMode, WindowPlacement,
+    HawkeyePeriod, Language, MatchIdentity, MatchSettings, MoveRankMode, Onboarding, OnboardingStep, Persisted, ProblemSide,
+    ProblemSort, ProxyMode, Storage, SubBoardMode, WindowPlacement,
 };
 use lizzie_core::workbench::{Workbench, IMPORT_NEEDS_REPLACE, IMPORT_STALE, SETTINGS_SAVE_FAILED};
 use serde_json::json;
@@ -938,6 +938,39 @@ fn analysis_and_match_commands_without_credentials_still_come_over() {
     assert!(c.analysis_engine.command_customized);
     assert_eq!(c.matches.first.commands, "katago gtp -model /m.bin.gz");
     assert_eq!(c.matches.second.commands, "leelaz --gtp");
+}
+
+/// Java's sides replace the entries remembered here, which are remembered by their ids too.
+#[test]
+fn a_confirmed_java_reimport_replaces_the_remembered_match_entries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let config = json!({
+        "ui": {
+            "engine-pk-black-commands": "b gtp", "engine-pk-black-name": "B",
+            "engine-pk-white-commands": "b gtp", "engine-pk-white-name": "B",
+        },
+        "leelaz": { "engine-settings-list": [
+            { "id": "a", "name": "A", "command": "a gtp", "isDefault": true },
+            { "id": "b", "name": "B", "command": "b gtp", "isDefault": false },
+        ] },
+    });
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    // What is chosen after each import: A for both sides, then only for Black, so that the last
+    // import leaves White's choice as it is.
+    for (round, white) in [("first import", 0), ("import again", 1), ("import with White unchanged", 1)] {
+        let p = preview(&mut wb, &java);
+        wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+        let matches = wb.view(false).settings.matches;
+        assert_eq!((matches.first_engine, matches.second_engine), (Some(1), Some(1)), "{round}");
+        let chosen = |k: usize| MatchIdentity::of(&wb.config().engine.engines[k]);
+        let settings = MatchSettings { first: chosen(0), second: chosen(white), ..matches.settings };
+        wb.engine_match(MatchCommand::SetValues { settings, session: matches.session }).unwrap();
+        let matches = wb.view(false).settings.matches;
+        assert_eq!((matches.first_engine, matches.second_engine), (Some(0), Some(white as u32)));
+    }
 }
 
 #[test]

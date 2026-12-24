@@ -3883,9 +3883,16 @@ impl Mapped {
         let mut game = serde_json::to_value(&c.game).expect("settings serialize");
         for value in &self.game { value.set(&mut game); }
         c.game = serde_json::from_value(game).expect("typed imported game values");
+        let remembered = [c.matches.first.clone(), c.matches.second.clone()];
         let mut matches = serde_json::to_value(&c.matches).expect("settings serialize");
         for value in self.match_values(copy_credentials) { value.set(&mut matches); }
         c.matches = serde_json::from_value(matches).expect("typed imported match values");
+        // Java names a side's entry by its command and name: the id is the replaced entry's.
+        for (side, before) in [&mut c.matches.first, &mut c.matches.second].into_iter().zip(remembered) {
+            if *side != before {
+                side.id.clear();
+            }
+        }
         self.apply_contribution(&mut c.contribution, contribution);
         set!(c.recent_files, self.recent_files);
         set!(c.fox_kifu.last_name, self.fox_last_name);

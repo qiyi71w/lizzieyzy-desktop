@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::engine::profile::EngineProfile;
 use crate::engine::rules::RuleSet;
 
 /// Java DesktopTimeControl.SideMode.
@@ -12,11 +13,20 @@ pub enum MatchTimeMode {
     RawAdvanced,
 }
 
+/// The engine list entry last chosen for a side.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MatchIdentity {
+    /// Empty in Java's settings and those saved before it was: then the command and name tell.
+    pub id: String,
     pub commands: String,
     pub name: String,
+}
+
+impl MatchIdentity {
+    pub fn of(entry: &EngineProfile) -> Self {
+        Self { id: entry.id.clone(), commands: entry.command.clone(), name: entry.name.clone() }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]

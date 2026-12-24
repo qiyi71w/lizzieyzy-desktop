@@ -365,10 +365,11 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (引擎对局) at their row (only for an analysis-mode match; not while an engine match is playing
   or paused, nor while a game against the engine or an **AI Coach** (AI 陪练) session is on, since
   opening **Engine game** would end it). Opening **Engine game** this way does what opening it
-  always does: when Black and White name the same engine and the list holds at least two
-  engines, White moves to the next engine in the list (the previous one when it is the last), as
-  in Java's `NewEngineGameDialog`, and that choice is saved. **Phases** (分阶段) opens **Strength
-  estimate** (棋力评估) at that page, on its first divider, once the game can be estimated;
+  always does: one engine chosen for both Black and White is kept, but when the two boxes would
+  show the same engine without such a choice (none was made yet, a chosen engine was removed or
+  cannot play this record) and another engine can play, White moves to the next one in the list
+  (the last other one when Black's is the last), and that choice is saved. **Phases** (分阶段) opens
+  **Strength estimate** (棋力评估) at that page, on its first divider, once the game can be estimated;
   before that **Strength estimate** opens at the page that says what to do first (play more
   moves, analyse the game, or prepare the human-style model), and the entry does not count as
   opened; **Training mode** (训练方式) opens the **AI Coach** setup at that choice (not during an

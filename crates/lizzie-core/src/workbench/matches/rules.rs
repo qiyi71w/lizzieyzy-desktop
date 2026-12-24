@@ -247,12 +247,13 @@ impl RulesSnapshot {
                 &run.settings.second
             };
             let commands = crate::sanitize::sanitize(&identity.commands);
-            let label = if identity.name.is_empty() {
+            let name = &run.sides[index].name;
+            let label = if name.is_empty() {
                 commands
             } else if commands.is_empty() {
-                identity.name.clone()
+                name.clone()
             } else {
-                format!("{} ({commands})", identity.name)
+                format!("{name} ({commands})")
             };
             let rules = if phase == RulesPhase::Preparing {
                 SideRules::default()

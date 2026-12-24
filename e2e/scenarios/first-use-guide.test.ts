@@ -37,7 +37,7 @@ scenario("first use guide sets the language and does not open again", { blankHom
     o.ui.onboarding?.step === "Welcome" && o.view.settings.onboarding.state === "InProgress" && o.view.settings.active_language !== "EnUs");
 
   // The language list, opened by a click, then English chosen with the keyboard.
-  await s.input.click("guide.language");
+  await s.input.openSelect("guide.language");
   for (let i = 0; i < ENGLISH_DOWN; i++) await s.input.key("Down");
   await s.input.key("Return");
   await s.waitFor("the restart question for English", (o) => o.ui.targets.some((t) => t.key === "guide.language.restart"));

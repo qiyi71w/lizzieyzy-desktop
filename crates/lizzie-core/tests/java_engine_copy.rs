@@ -679,7 +679,7 @@ fn remembered_match_engines_follow_the_copied_engine() {
         }
         let mut wb = workbench(&product, Recorder::default());
         let view = wb.view(false).settings.matches;
-        assert_eq!((view.first_engine, view.second_engine), (1, 1), "copy {copy}");
+        assert_eq!((view.first_engine, view.second_engine), (Some(1), Some(1)), "copy {copy}");
         assert!(missing_files(&view.settings.first.commands).is_empty(), "copy {copy}: {}", view.settings.first.commands);
     }
 }
