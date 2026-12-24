@@ -508,10 +508,77 @@ fn focus_overlay(app: &AppHandle) {
 /// Closes an overlay, first giving back on macOS the menu bar and Dock as they were when it went
 /// full screen.
 fn close_overlay(overlay: &WebviewWindow) {
-    if cfg!(target_os = "macos") {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = overlay.with_webview(|page| outlive_close::keep(page.inner()));
         let _ = overlay.set_simple_fullscreen(false);
     }
     let _ = overlay.destroy();
+}
+
+/// macOS: leaving full screen resizes the page's view, for which WebKit queues a callback on the
+/// main run loop. With accessibility on, WebKit crashes when the view's last reference goes while
+/// that callback runs, as it can with the window destroyed right after. A reference of our own
+/// keeps the view until a whole turn of the run loop has passed since it left its window.
+#[cfg(target_os = "macos")]
+mod outlive_close {
+    use objc2::rc::Retained;
+    use objc2_app_kit::NSView;
+    use objc2_core_foundation::{
+        kCFRunLoopCommonModes, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, CFRunLoopObserverContext,
+    };
+    use std::cell::Cell;
+    use std::ffi::c_void;
+
+    struct Kept {
+        view: Retained<NSView>,
+        /// How deep the main run loop is nested: a callback can run it again, and the turns of
+        /// such an inner loop end before the callback does.
+        depth: Cell<u32>,
+        left_window: Cell<bool>,
+    }
+
+    /// Called on the main thread, as `with_webview` does, with the page's view.
+    pub fn keep(view: *mut c_void) {
+        let Some(run_loop) = CFRunLoop::main() else { return };
+        // SAFETY: wry's `inner` is the page's live WKWebView, an NSView.
+        let Some(view) = (unsafe { Retained::retain(view.cast::<NSView>()) }) else { return };
+        let depth = Cell::new(u32::from(run_loop.current_mode().is_some()));
+        let kept = Box::into_raw(Box::new(Kept { view, depth, left_window: Cell::new(false) }));
+        let mut context = CFRunLoopObserverContext {
+            version: 0,
+            info: kept.cast(),
+            retain: None,
+            release: None,
+            copyDescription: None,
+        };
+        let activities = CFRunLoopActivity::Entry | CFRunLoopActivity::BeforeWaiting | CFRunLoopActivity::Exit;
+        // SAFETY: the context is copied; `kept` lives until `turn` has invalidated the observer.
+        let observer = unsafe { CFRunLoopObserver::new(None, activities.0, true, 0, Some(turn), &mut context) };
+        match observer {
+            Some(observer) => run_loop.add_observer(Some(&observer), unsafe { kCFRunLoopCommonModes }),
+            // SAFETY: no observer took `kept`.
+            None => drop(unsafe { Box::from_raw(kept) }),
+        }
+    }
+
+    unsafe extern "C-unwind" fn turn(observer: *mut CFRunLoopObserver, activity: CFRunLoopActivity, info: *mut c_void) {
+        let info = info.cast::<Kept>();
+        // SAFETY: `keep` made it, and it is freed only below, after the last call.
+        let kept = unsafe { &*info };
+        let depth = kept.depth.get();
+        if activity == CFRunLoopActivity::Entry {
+            kept.depth.set(depth + 1);
+        } else if activity == CFRunLoopActivity::Exit {
+            kept.depth.set(depth.saturating_sub(1));
+        } else if depth <= 1 && kept.view.window().is_none() && kept.left_window.replace(true) {
+            // SAFETY: the observer is valid during its call; invalidated, it does not call again.
+            unsafe {
+                (*observer).invalidate();
+                drop(Box::from_raw(info));
+            }
+        }
+    }
 }
 
 /// Undoes an ended capture: every overlay goes, and the main window comes back (shown again when it
