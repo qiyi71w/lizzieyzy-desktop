@@ -31,8 +31,11 @@ export interface Input {
   clickAt(point: Point): Promise<void>;
   /** Presses a key or chord in xdotool's notation (`space`, `ctrl+o`, `End`). */
   key(spec: string): Promise<void>;
-  /** Gives the select box under `key` the keyboard focus, its value unchanged: a click opens its
-   *  list, Escape closes it again. */
+  /** Opens the list of the select box under `key` with a click, and waits until it shows. Returns
+   *  the list's window. */
+  openSelect(key: string): Promise<XWindow>;
+  /** Gives the select box under `key` the keyboard focus, its value unchanged: its list opens,
+   *  and Escape closes it again. */
   focusSelect(key: string): Promise<void>;
   /** Replaces the text of the field under `key`: click, select all, type. */
   type(key: string, text: string): Promise<void>;
@@ -145,12 +148,16 @@ export class XdotoolInput implements Input {
     await sleep(LAND_MS);
   }
 
-  async focusSelect(key: string): Promise<void> {
-    // The list is an X window of its own. Escape pressed before it shows would go to the page and
-    // close the dialog the box is in.
+  async openSelect(key: string): Promise<XWindow> {
+    // The list is an X window of its own. A key pressed before it shows would go to the page:
+    // Escape would close the dialog the box is in.
     const before = new Set((await this.#x.windowsOf(this.#pid)).map((w) => w.id));
     await this.click(key);
-    const list = await this.#wait(`the list of ${key} opened`, async () => (await this.#x.windowsOf(this.#pid)).find((w) => !before.has(w.id)), 10_000);
+    return this.#wait(`the list of ${key} opened`, async () => (await this.#x.windowsOf(this.#pid)).find((w) => !before.has(w.id)), 10_000);
+  }
+
+  async focusSelect(key: string): Promise<void> {
+    const list = await this.openSelect(key);
     await this.key("Escape");
     await this.#wait(`the list of ${key} closed`, async () => !(await this.#x.windowsOf(this.#pid)).some((w) => w.id === list.id), 10_000);
   }
