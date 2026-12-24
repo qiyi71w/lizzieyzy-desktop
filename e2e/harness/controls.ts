@@ -7,14 +7,13 @@ import { type Session, ScenarioFailure } from "./session.ts";
 const MAX_OPTIONS = 40;
 
 /** Chooses the option of the select box under `key` that `wanted` accepts (by the text it shows),
- *  with the keyboard: a click opens the box's list and Escape closes it again, leaving the box
- *  focused; Home goes to its first option, then Down steps on until the box shows that option. */
+ *  with the keyboard: Home goes to its first option, then Down steps on until the box shows that
+ *  option. */
 export async function chooseOption(s: Session, key: string, what: string, wanted: (text: string) => boolean): Promise<void> {
   const shown = async () => (await s.ui()).targets.find((t) => t.key === key)?.value ?? null;
   const now = await shown();
   if (now !== null && wanted(now)) return;
-  await s.input.click(key);
-  await s.input.key("Escape");
+  await s.input.focusSelect(key);
   await s.input.key("Home");
   let last: string | null = null;
   for (let step = 0; step < MAX_OPTIONS; step++) {
