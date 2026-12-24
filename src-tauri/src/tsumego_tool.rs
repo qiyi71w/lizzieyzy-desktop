@@ -13,6 +13,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use super::{Shared, State as AppState};
+use crate::storage::WebviewData;
 
 #[cfg(target_os = "linux")]
 mod wayland;
@@ -303,6 +304,7 @@ fn create(app: &AppHandle, main: &WebviewWindow, title: String) -> tauri::Result
         // macOS: as the main window's.
         .accept_first_mouse(true)
         .disable_drag_drop_handler()
+        .webview_data(app)
         .devtools(false)
         .on_navigation(move |url| local_page(url, dev.as_ref()))
         .on_new_window(|_, _| NewWindowResponse::Deny);
