@@ -144,7 +144,6 @@ function outcome(o: MatchOutcomeView): void {
 function noticeText(n: MatchNotice): string {
   const texts: Record<string, string> = {
     "EngineManager.engineGameStartFailed": t("EngineManager.engineGameStartFailed"),
-    "EngineManager.engineGameSameEngine": t("EngineManager.engineGameSameEngine"),
     "EngineManager.engineGameBlackSettingWrong": t("EngineManager.engineGameBlackSettingWrong"),
     "EngineManager.engineGameWhiteSettingWrong": t("EngineManager.engineGameWhiteSettingWrong"),
     "EngineManager.parseAdvcanceTimeSettingsFailed": t("EngineManager.parseAdvcanceTimeSettingsFailed"),

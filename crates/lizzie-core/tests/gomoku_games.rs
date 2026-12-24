@@ -912,6 +912,15 @@ fn an_engine_game_participant_found_to_be_of_another_category_once_ready_ends_it
 }
 
 #[test]
+fn the_stop_of_an_engine_game_names_which_of_two_participants_of_one_name_did_not_fit() {
+    let mut b = Bench::new(vec![katago("go"), unidentified("new", "KataGo")]);
+    b.open(GO_RECORD);
+    assert_eq!(b.start_match(genmove_match()), CommandResult::Done);
+    let outcome = b.wb.view(false).match_outcome.expect("the engine game ended once its engine was ready");
+    assert_eq!(outcome.category_stop.map(|s| s.engine), Some("KataGo (2)".into()));
+}
+
+#[test]
 fn an_engine_game_keeps_its_participants_when_one_moves_to_another_group() {
     let small = EngineProfile { name: "KataGo 13".into(), width: 13, height: 13, ..katago("small") };
     let mut b = Bench::new(vec![katago("go"), unidentified("new", "KataGomo new"), small]);

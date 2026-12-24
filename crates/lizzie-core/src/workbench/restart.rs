@@ -25,7 +25,8 @@
 //! that failed to start and its seat stays empty. (Java reconnects at once and without a limit.)
 //!
 //! A participant of an engine match that ends retires the match (unchanged); once the match is
-//! retired the participant starts again. Its failures to start are logged without the ordinary
+//! retired the participant starts again, unless its entry played itself and its other process
+//! still runs, which then takes its seat. Its failures to start are logged without the ordinary
 //! diagnostic, and it is not tried again.
 
 use std::collections::HashSet;
@@ -160,32 +161,39 @@ impl Workbench {
     }
 
     /// A match participant that ended during the match starts again after it; the one that held
-    /// the foreground seat takes it back when nothing else did meanwhile. Not tried again.
+    /// the foreground seat takes it back when nothing else did meanwhile. Not tried again. When
+    /// its entry still runs (it played itself), that process takes the seat instead.
     pub(super) fn restart_participant(&mut self, profile_id: &str, foreground: bool) {
-        if self.engines.instance_of(profile_id).is_some() {
+        let seat = foreground && self.engines.foreground().is_none();
+        let running = self.engines.instance_of(profile_id);
+        if running.is_some() && !seat {
             return;
         }
         let Some(profile) = self.config.engine.engines.iter().find(|p| p.id == profile_id).cloned() else {
             return;
         };
-        let seat = foreground && self.engines.foreground().is_none();
-        match self.engines.start(&profile, self.bootstrap(&profile)) {
-            Ok(instance) => {
-                self.log(false, format!("engine restart [{}] {}", profile.name, sanitize(&profile.command)));
-                self.restart.quiet.insert(instance);
-                if seat {
-                    let keep = self.config.engine.analysis.fast_engine_change;
-                    self.engines.set_foreground(Some(instance), keep);
-                    self.restart.restoring = Some(instance);
-                    self.sync_engine();
+        let instance = match running {
+            Some(instance) => instance,
+            None => match self.engines.start(&profile, self.bootstrap(&profile)) {
+                Ok(instance) => {
+                    self.log(false, format!("engine restart [{}] {}", profile.name, sanitize(&profile.command)));
+                    self.restart.quiet.insert(instance);
+                    instance
                 }
-            }
-            Err(f) => {
-                if seat {
-                    self.engines.foreground_launch_failed(&profile, &f);
+                Err(f) => {
+                    if seat {
+                        self.engines.foreground_launch_failed(&profile, &f);
+                    }
+                    self.log(true, format!("engine restart [{}] failed: {}", profile.name, sanitize(&f.message)));
+                    return;
                 }
-                self.log(true, format!("engine restart [{}] failed: {}", profile.name, sanitize(&f.message)));
-            }
+            },
+        };
+        if seat {
+            let keep = self.config.engine.analysis.fast_engine_change;
+            self.engines.set_foreground(Some(instance), keep);
+            self.restart.restoring = Some(instance);
+            self.sync_engine();
         }
     }
 

@@ -17,6 +17,7 @@ struct Process {
     sent: Vec<String>,
     /// Launched for a 自建算力 profile (`LaunchSpec.cloud`).
     cloud: bool,
+    terminated: bool,
 }
 #[derive(Clone, Default)]
 struct World(Arc<Mutex<Vec<Process>>>);
@@ -26,6 +27,10 @@ impl World {
     }
     fn ids(&self) -> Vec<InstanceId> {
         self.0.lock().unwrap().iter().map(|p| p.id).collect()
+    }
+    /// The processes not terminated.
+    fn running(&self) -> Vec<InstanceId> {
+        self.0.lock().unwrap().iter().filter(|p| !p.terminated).map(|p| p.id).collect()
     }
 }
 struct Io(World, InstanceId);
@@ -42,7 +47,9 @@ impl EngineIo for Io {
             .push(line.into());
         Ok(())
     }
-    fn terminate(self: Box<Self>) {}
+    fn terminate(self: Box<Self>) {
+        self.0 .0.lock().unwrap().iter_mut().find(|p| p.id == self.1).unwrap().terminated = true;
+    }
 }
 struct Launch(World);
 impl Launcher for Launch {
@@ -635,6 +642,168 @@ fn a_participant_replacement_that_fails_to_start_is_quiet_and_not_retried() {
     m.wb.engine_tick(Instant::now() + Duration::from_secs(60));
     m.serve(&|_, _| None);
     assert_eq!(m.world.ids().len(), count, "not tried again");
+}
+
+/// An engine game of entry `first` against entry `second`.
+fn start_between(m: &mut Match, first: &str, second: &str, session: MatchSessionSettings) {
+    let result = m.command(MatchCommand::Start {
+        settings: MatchSettings { rules: "chinese".into(), ..MatchSettings::default() },
+        session,
+        first_engine: first.into(),
+        second_engine: second.into(),
+    });
+    assert_eq!(result, CommandResult::Done);
+}
+
+#[test]
+fn one_entry_plays_itself_as_two_numbered_processes_and_keeps_one_afterwards() {
+    let mut m = Match::new();
+    start_between(&mut m, "one", "one", batch());
+    m.serve(&|_, _| None);
+    assert_eq!(m.world.running().len(), 2, "one process per side");
+    let view = m.wb.inspect().engine_match.unwrap();
+    assert_eq!((view.first_name.as_str(), view.second_name.as_str()), ("First (1)", "First (2)"));
+    let first = m.mover();
+    m.finish_turn("resign");
+    let jobs = m.wb.take_background_saves();
+    let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
+    assert!(sgf.text.contains("PB[First (1)]") && sgf.text.contains("PW[First (2)]"));
+    assert!(sgf.path.display().to_string().contains("First (1)_VS_First (2)_"), "{:?}", sgf.path);
+    m.successor();
+    // Colours exchanged: the number stays with the engine, and so does its process.
+    assert_ne!(m.mover(), first);
+    m.finish_turn("resign");
+    let jobs = m.wb.take_background_saves();
+    let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
+    assert!(sgf.text.contains("PB[First (2)]") && sgf.text.contains("PW[First (1)]"));
+    let summary = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "txt")).unwrap();
+    assert!(summary.text.contains("First (1)") && summary.text.contains("First (2)"));
+    assert_eq!(m.phase(), None);
+
+    // The other process ended; the one in front stays, and the next match starts only one more.
+    let front = m.wb.view(false).engine.foreground.expect("an engine stays in front");
+    assert!(front.ready);
+    assert_eq!(m.world.running(), [front.instance]);
+    start_between(&mut m, "one", "one", genmove());
+    assert_eq!((m.world.running().len(), m.world.ids().len()), (2, 3));
+}
+
+#[test]
+fn two_entries_of_one_name_are_numbered_only_in_the_game() {
+    let mut m = Match::with_profiles(
+        None,
+        ["one", "two"].map(|id| EngineProfile { command: format!("/opt/{id} gtp"), ..participant(id, "KataGo") }).into(),
+    );
+    start_between(&mut m, "one", "two", genmove());
+    m.serve(&|_, _| None);
+    let view = m.wb.inspect().engine_match.unwrap();
+    assert_eq!((view.first_name.as_str(), view.second_name.as_str()), ("KataGo (1)", "KataGo (2)"));
+    assert_eq!((view.first_engine, view.second_engine), (0, 1));
+    let matches = &m.wb.config().matches;
+    assert_eq!((matches.first.name.as_str(), matches.second.name.as_str()), ("KataGo", "KataGo"));
+}
+
+#[test]
+fn the_other_process_of_an_entry_playing_itself_takes_the_seat_of_one_that_ended() {
+    let mut m = Match::new();
+    start_between(&mut m, "one", "one", batch());
+    m.serve(&|_, _| None);
+    let ended = m.mover();
+    m.wb.engine_input(ended, EngineInput::Exited(Some(1)));
+    m.serve(&|_, _| None);
+    assert_eq!(m.phase(), None);
+    assert_eq!(m.world.ids().len(), 2, "nothing starts: the entry still runs");
+    let fg = m.wb.view(false).engine.foreground.expect("the other process is in front");
+    assert_ne!(fg.instance, ended);
+    assert!(fg.ready);
+}
+
+#[test]
+fn the_same_engine_is_remembered_for_both_sides_only_when_it_was_chosen_for_both() {
+    let chosen = |m: &mut Match| {
+        let matches = m.wb.view(false).settings.matches;
+        (matches.first_engine, matches.second_engine)
+    };
+    let mut m = Match::new();
+    assert_eq!(chosen(&mut m), (None, None), "nothing chosen yet");
+    start_between(&mut m, "one", "one", genmove());
+    assert_eq!(chosen(&mut m), (Some(0), Some(0)));
+
+    // Both entries have one command: with White's gone, Black's is found for it too.
+    let mut m = Match::new();
+    start_between(&mut m, "one", "two", genmove());
+    assert_eq!(chosen(&mut m), (Some(0), Some(1)));
+    m.serve(&|_, _| None);
+    m.command(MatchCommand::Stop);
+    m.serve(&|_, _| None);
+    m.finish_turn("pass");
+    let left = m.wb.config().engine.engines[..1].to_vec();
+    m.wb.save_engine_settings(left, EngineStartup::Default).unwrap();
+    assert_eq!(chosen(&mut m), (Some(0), None));
+}
+
+/// Two entries may share their name and command and differ in the rest (their server, say).
+#[test]
+fn entries_alike_in_name_and_command_are_remembered_apart() {
+    let chosen = |m: &mut Match| {
+        let matches = m.wb.view(false).settings.matches;
+        (matches.first_engine, matches.second_engine)
+    };
+    let entry = |id| EngineProfile { command: "/opt/katago gtp".into(), ..participant(id, "KataGo") };
+    let alike = || Match::with_profiles(None, ["one", "two", "three"].map(entry).into());
+    let mut m = alike();
+    start_between(&mut m, "three", "two", genmove());
+    assert_eq!(chosen(&mut m), (Some(2), Some(1)));
+
+    // An entry chosen for both sides is gone: another one like it was not chosen for both.
+    let mut m = alike();
+    start_between(&mut m, "one", "one", genmove());
+    assert_eq!(chosen(&mut m), (Some(0), Some(0)));
+    m.serve(&|_, _| None);
+    m.command(MatchCommand::Stop);
+    m.finish_turn("pass");
+    let left = m.wb.config().engine.engines[1..].to_vec();
+    m.wb.save_engine_settings(left, EngineStartup::Default).unwrap();
+    assert_eq!(chosen(&mut m).1, None);
+}
+
+/// Settings saved before the entry's id was, and Java's, name an entry by its command and name.
+#[test]
+fn an_entry_remembered_without_its_id_is_found_by_its_command_and_name() {
+    let saved: MatchSettings = serde_json::from_value(serde_json::json!({
+        "first": { "commands": "/opt/katago gtp", "name": "Second" },
+        "second": { "commands": "/opt/katago gtp", "name": "Second" },
+    }))
+    .unwrap();
+    let mut m = Match::new();
+    m.command(MatchCommand::SetValues { settings: saved, session: genmove() });
+    let matches = m.wb.view(false).settings.matches;
+    assert_eq!((matches.first_engine, matches.second_engine), (Some(1), Some(1)));
+}
+
+#[test]
+fn the_toolbar_start_pairs_two_entries_unless_one_was_chosen_for_both() {
+    let sides = |m: &Match| m.wb.inspect().engine_match.map(|v| (v.first_engine, v.second_engine));
+    let values = |m: &mut Match, first: &str, second: &str| {
+        let identity = |name: &str| lizzie_core::settings::MatchIdentity {
+            commands: if name.is_empty() { String::new() } else { "/opt/katago gtp".into() },
+            name: name.into(),
+            ..Default::default()
+        };
+        let settings = MatchSettings { first: identity(first), second: identity(second), ..MatchSettings::default() };
+        m.command(MatchCommand::SetValues { settings, session: genmove() });
+    };
+    for (first, second, expected) in [
+        ("", "", (0, 1)),
+        ("", "First", (0, 1)),
+        ("Second", "", (1, 0)),
+        ("Second", "Second", (1, 1)),
+    ] {
+        let mut m = Match::new();
+        values(&mut m, first, second);
+        assert_eq!(m.command(MatchCommand::StartToolbar), CommandResult::Done);
+        assert_eq!(sides(&m), Some(expected), "{first:?} / {second:?}");
+    }
 }
 
 #[test]

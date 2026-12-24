@@ -477,7 +477,7 @@ fn write_settings(dir: &Path, commands: &[String]) -> Config {
             ..EngineProfile::default()
         })
         .collect();
-    let side = |i: usize| MatchIdentity { commands: commands[i].clone(), name: format!("iKataGo {i}") };
+    let side = |i: usize| MatchIdentity { commands: commands[i].clone(), name: format!("iKataGo {i}"), ..MatchIdentity::default() };
     config.matches.first = side(0);
     config.matches.second = side(commands.len() - 1);
     settings::save_config(&storage.config_file, &config, &storage.resources_dir).unwrap();
@@ -501,7 +501,7 @@ fn sides(config: &Config) -> [&str; 2] {
 /// The entries the 引擎对战 settings select, by position in the engine list.
 fn selected(wb: &mut Workbench) -> [u32; 2] {
     let matches = wb.view(false).settings.matches;
-    [matches.first_engine, matches.second_engine]
+    [matches.first_engine, matches.second_engine].map(|entry| entry.expect("a chosen entry"))
 }
 
 #[test]

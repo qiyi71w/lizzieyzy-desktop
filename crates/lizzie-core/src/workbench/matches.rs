@@ -96,7 +96,8 @@ struct Run {
     komi_in_flight: Option<f64>,
     komi_awaiting: Vec<(u64, u64)>,
     /// Participants that ended unexpectedly (profile id, whether it held the foreground seat):
-    /// restarted once the match is retired (EngineManager.java:5403-5506, 8845-9093).
+    /// restarted once the match is retired (EngineManager.java:5403-5506, 8845-9093), or replaced
+    /// by their entry's other process ([`Workbench::restart_participant`]).
     failed: Vec<(String, bool)>,
     /// 对局参数会话 of an analysis-mode batch; a Genmove batch leaves the parameters alone.
     parameters: Option<parameters::ParameterSession>,
@@ -167,6 +168,15 @@ fn recorded_pk_side(rec: &GameRecord) -> Option<Option<Stone>> {
 /// `Board.isKataBoard` as read: a KataGo record (`G`) or an engine game a KataGo engine scored.
 fn recorded_kata(rec: &GameRecord) -> bool {
     recorded_dz(rec).any(|v| matches!(v, "G" | "KB" | "KW"))
+}
+/// The participants' names in the game, its record and its files: two equal ones are numbered,
+/// the first engine (1) and the second (2), whichever colour each plays.
+fn participant_names(first: &str, second: &str) -> [String; 2] {
+    if first == second {
+        [format!("{first} (1)"), format!("{second} (2)")]
+    } else {
+        [first.into(), second.into()]
+    }
 }
 fn safe(value: &str) -> String {
     value
@@ -382,9 +392,6 @@ impl Workbench {
                     return Ok(refused("EngineManager.setupModeActive"));
                 }
                 self.validate_match(&settings, &session)?;
-                if first_engine == second_engine {
-                    return Ok(refused("EngineManager.engineGameSameEngine"));
-                }
                 // The chosen entries where the list has them now; a removed one is not replaced.
                 let mut profiles = Vec::new();
                 for id in [&first_engine, &second_engine] {
@@ -407,14 +414,8 @@ impl Workbench {
                     }
                     _ => None,
                 };
-                settings.first = MatchIdentity {
-                    commands: profiles[0].command.clone(),
-                    name: profiles[0].name.clone(),
-                };
-                settings.second = MatchIdentity {
-                    commands: profiles[1].command.clone(),
-                    name: profiles[1].name.clone(),
-                };
+                settings.first = MatchIdentity::of(&profiles[0]);
+                settings.second = MatchIdentity::of(&profiles[1]);
                 if session.kind == GameKind::Analysis {
                     for (seconds, visits, first_visits) in [
                         (session.first_seconds, session.first_visits, session.first_move_visits),
@@ -461,9 +462,13 @@ impl Workbench {
                         self.engines.terminate(id);
                     }
                 }
-                let mut seats = Vec::new();
-                for profile in &profiles {
-                    let id = match self.engines.instance_of(&profile.id) {
+                let names = participant_names(&profiles[0].name, &profiles[1].name);
+                let mut seats: Vec<Participant> = Vec::new();
+                for (profile, name) in profiles.iter().zip(&names) {
+                    // An entry playing itself has one process per side.
+                    let running =
+                        self.engines.instance_of(&profile.id).filter(|id| seats.iter().all(|p| p.instance != *id));
+                    let id = match running {
                         Some(id) => id,
                         // An engine started for the match plays with its own side for the 激进度
                         // (the toolbar's 黑方／白方 belongs to analysis and 人机对弈).
@@ -471,7 +476,6 @@ impl Workbench {
                             Ok(id) => id,
                             Err(_) => {
                                 for p in &seats {
-                                    let p: &Participant = p;
                                     self.engines.release_game(p.reservation, &[]);
                                 }
                                 return Ok(refused("EngineManager.engineGameStartFailed"));
@@ -482,7 +486,6 @@ impl Workbench {
                         Ok(r) => r,
                         Err(_) => {
                             for p in &seats {
-                                let p: &Participant = p;
                                 self.engines.release_game(p.reservation, &[]);
                             }
                             return Ok(refused("EngineManager.engineGameStartFailed"));
@@ -492,7 +495,7 @@ impl Workbench {
                         profile: profile.id.clone(),
                         instance: id,
                         reservation,
-                        name: profile.name.clone(),
+                        name: name.clone(),
                         setup: false,
                         rules: rules::SideRules::default(),
                         awaiting: Vec::new(),
@@ -519,7 +522,7 @@ impl Workbench {
                     .join("EngineGames");
                 if session.batch_enabled {
                     folder = folder.join(if session.batch_name.is_empty() {
-                        safe(&format!("{}_VS_{}_{timestamp}", profiles[0].name, profiles[1].name))
+                        safe(&format!("{}_VS_{}_{timestamp}", names[0], names[1]))
                     } else {
                         safe(&session.batch_name)
                     });
@@ -587,8 +590,16 @@ impl Workbench {
             }
             MatchCommand::StartToolbar => {
                 let view = self.match_settings_view();
-                let id = |index: u32| self.config.engine.engines.get(index as usize).map_or_else(String::new, |p| p.id.clone());
-                let (first_engine, second_engine) = (id(view.first_engine), id(view.second_engine));
+                let engines = &self.config.engine.engines;
+                // Without a remembered choice of one entry for both, White takes another than Black's.
+                let first = view.first_engine.unwrap_or(0);
+                let second = match view.second_engine {
+                    Some(second) if view.first_engine.is_some() || second != first => second,
+                    _ if first as usize + 1 < engines.len() => first + 1,
+                    _ => first.saturating_sub(1),
+                };
+                let id = |index: u32| engines.get(index as usize).map_or_else(String::new, |p| p.id.clone());
+                let (first_engine, second_engine) = (id(first), id(second));
                 self.engine_match(MatchCommand::Start {
                     settings: view.settings,
                     session: view.session,
@@ -779,14 +790,30 @@ impl Workbench {
         self.save_persisted()
     }
     pub(super) fn match_settings_view(&self) -> MatchSettingsView {
-        let resolve = |identity: &MatchIdentity| -> u32 {
-            let profiles = &self.config.engine.engines;
+        let profiles = &self.config.engine.engines;
+        // An entry no longer found by its id is looked for by its command, as one replaced by an
+        // import; settings without ids are always.
+        let resolve = |identity: &MatchIdentity| -> Option<usize> {
+            if *identity == MatchIdentity::default() {
+                return None;
+            }
             profiles
                 .iter()
-                .position(|p| p.command == identity.commands && p.name == identity.name)
+                .position(|p| !identity.id.is_empty() && p.id == identity.id)
+                .or_else(|| profiles.iter().position(|p| p.command == identity.commands && p.name == identity.name))
                 .or_else(|| profiles.iter().position(|p| p.command == identity.commands))
-                .unwrap_or(0) as u32
         };
+        let (first, second) = (&self.config.matches.first, &self.config.matches.second);
+        let first_engine = resolve(first);
+        // One entry found for both sides counts only when that very entry was chosen for both:
+        // otherwise the one chosen is gone and another merely has its command. An import may leave
+        // only one side with an id.
+        let same = (&first.commands, &first.name) == (&second.commands, &second.name);
+        let second_engine = resolve(second).filter(|&i| {
+            let named = |side: &MatchIdentity| side.id.is_empty() || side.id == profiles[i].id;
+            first_engine != Some(i) || (same && named(first) && named(second))
+        });
+        let (first_engine, second_engine) = (first_engine.map(|i| i as u32), second_engine.map(|i| i as u32));
         use crate::engine::rules::{KataRules, MatchRuleOption};
         let stored = KataRules::parse(&self.config.matches.rules).filter(KataRules::has_required_fields);
         let rules_corrupt = !self.config.matches.rules.trim().is_empty() && stored.is_none();
@@ -809,8 +836,8 @@ impl Workbench {
             rules_corrupt,
             settings: self.config.matches.clone(),
             session: self.persisted.matches.clone(),
-            first_engine: resolve(&self.config.matches.first),
-            second_engine: resolve(&self.config.matches.second),
+            first_engine,
+            second_engine,
             openings: self.matches.openings.iter().map(|(path, _)| path.clone()).collect(),
         }
     }
@@ -987,6 +1014,7 @@ impl Workbench {
             // as Go); an engine now known to be of another 引擎类别 plays no game on it: nothing is
             // sent to it.
             if let Some(stop) = self.category_stop(id) {
+                let stop = CategoryStopView { engine: p.name.clone(), ..stop };
                 self.log(true, format!("an engine game participant is of another category: {stop:?}"));
                 self.matches.run.as_mut().unwrap().category_stop = Some(stop);
                 self.match_end(MatchEnd::CategoryMismatch, None);
@@ -1309,9 +1337,9 @@ impl Workbench {
                 self.match_retirement();
                 None
             }
-            // A participant that ends retires the match and starts again after it; like Java
-            // (`Leelaz.finishTerminatedReaderIncarnation`, participant recovery HANDLED) its end
-            // is logged, not shown as an engine failure.
+            // A participant that ends retires the match and is restarted or replaced after it; like
+            // Java (`Leelaz.finishTerminatedReaderIncarnation`, participant recovery HANDLED) its
+            // end is logged, not shown as an engine failure.
             RuntimeEvent::Failed(f) => {
                 let Some(r) = self
                     .matches
@@ -1915,9 +1943,18 @@ impl Workbench {
         self.match_release();
     }
     /// The match is over and retired: participants that ended during it start again, synced to
-    /// the position then current when one held the foreground seat.
+    /// the position then current when one held the foreground seat. An entry that played itself
+    /// keeps one process, the foreground one when it is there.
     fn match_closed(&mut self) {
         let Some(run) = self.matches.run.take() else { return };
+        let [first, second] = &run.sides;
+        if first.profile == second.profile
+            && self.engines.phase(first.instance).is_some()
+            && self.engines.phase(second.instance).is_some()
+        {
+            let extra = if self.engines.foreground() == Some(second.instance) { first } else { second };
+            self.engines.terminate(extra.instance);
+        }
         for (profile, foreground) in run.failed {
             self.restart_participant(&profile, foreground);
         }
