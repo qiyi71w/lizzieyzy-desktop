@@ -303,7 +303,8 @@ export async function mountWindowBar(host: HTMLElement, { toBottom = true }: Win
   titleDetail.className = "title-detail";
   title.append(titleGame, titleDetail);
   host.append(title);
-  new ResizeObserver(layoutTitle).observe(title);
+  // The border box: layoutTitle sets the title's padding, which changes its content box.
+  new ResizeObserver(layoutTitle).observe(title, { box: "border-box" });
   // Pressing the bar's free space or the title moves the window; a double press maximizes it. The
   // analysis takes the pointer for its tooltip, so it is a drag region of its own.
   host.toggleAttribute("data-tauri-drag-region", true);
