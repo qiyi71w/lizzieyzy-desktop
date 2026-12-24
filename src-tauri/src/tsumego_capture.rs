@@ -518,8 +518,8 @@ fn close_overlay(overlay: &WebviewWindow) {
 
 /// macOS: leaving full screen resizes the page's view, for which WebKit queues a callback on the
 /// main run loop. With accessibility on, WebKit crashes when the view's last reference goes while
-/// that callback runs, as it can with the window destroyed right after. A reference of our own
-/// keeps the view until a whole turn of the run loop has passed since it left its window.
+/// that callback runs, as it can with the window destroyed right after. A reference of our own keeps
+/// the view until the run loop has twice come to rest with the view out of its window.
 #[cfg(target_os = "macos")]
 mod outlive_close {
     use objc2::rc::Retained;
@@ -532,8 +532,8 @@ mod outlive_close {
 
     struct Kept {
         view: Retained<NSView>,
-        /// How deep the main run loop is nested: a callback can run it again, and the turns of
-        /// such an inner loop end before the callback does.
+        /// Main run loops seen running, one inside the other: in the common modes, since [`keep`],
+        /// with one counted for whatever ran then. An inner one can rest while a callback is on.
         depth: Cell<u32>,
         left_window: Cell<bool>,
     }
