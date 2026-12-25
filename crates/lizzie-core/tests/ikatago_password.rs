@@ -283,6 +283,47 @@ fn the_launched_client_gets_the_saved_password_while_the_failure_logs_and_settin
     assert_eq!(files_holding(dir.path(), secret, &[&program]), Vec::<PathBuf>::new());
 }
 
+/// The client itself prints the password when its login fails (`failed to connect to … with
+/// password: …`), whatever characters it holds; so may a GTP answer.
+#[test]
+fn a_password_the_client_prints_is_masked_whole_in_the_failure_the_console_and_the_logs() {
+    for (secret, stored) in [
+        ("plain-tailZ", true),
+        ("two words tailZ", true),
+        ("a,b;c&d}tailZ", true),
+        ("it's \"quoted\" \\ tailZ", true),
+        // Typed into the command and not taken by the store, the client gets it from there.
+        ("typed, tailZ", false),
+    ] {
+        for answer in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let port = if stored { Port::with(&[("Alice", secret)]) } else { Port::store(&[], &["Alice"]) };
+            let mut bench = bench(dir.path(), port);
+            bench.wb.set_full_trace(true, None).unwrap();
+            let program = fake_program(dir.path(), "client", "ikatago");
+            let printed = if answer {
+                "printf '?1 login with %s refused\\n\\n' \"$6\""
+            } else {
+                "echo \"DEBUG failed to connect to 192.0.2.1:22 with password: $6 : ssh: unable to authenticate\" >&2\necho \"note $6\""
+            };
+            std::fs::write(&program, format!("#!/bin/sh\n{printed}\nsleep 0.2\nexit 3\n")).unwrap();
+            bench.save(&[command(&program, Some("Alice"), if stored { PLACEHOLDER } else { secret })]);
+            bench.wb.start_engines();
+            let failure = bench.failure();
+            let shown = format!("{} {}", failure.message, failure.output.join("\n"));
+            assert!(shown.contains(if answer { "refused" } else { "unable to authenticate" }), "{shown}");
+            let console: Vec<_> = bench.wb.console_since(0).into_iter().map(|l| l.text).collect();
+            assert!(!console.is_empty());
+            let log = bench.log.lock().unwrap().clone();
+            for text in [&shown, &console.join("\n"), &log] {
+                assert!(!text.contains("tailZ"), "{secret}: {text}");
+            }
+            let files = files_holding(&dir.path().join("data"), "tailZ", &[]);
+            assert!(files.is_empty(), "{secret}: {files:?}");
+        }
+    }
+}
+
 #[test]
 fn the_gtp_configuration_start_is_given_the_saved_command() {
     let dir = tempfile::tempdir().unwrap();
@@ -456,6 +497,44 @@ fn a_remote_ikatago_entry_runs_with_its_saved_password_or_is_refused_before_conn
     let other = format!("~/katago gtp --username Alice --password {PLACEHOLDER}");
     let (_, remotes) = remote_bench(dir.path(), Port::with(&[("Alice", "pw")]), &other);
     assert_eq!(*remotes.0.lock().unwrap(), [other]);
+}
+
+#[test]
+fn a_password_a_remote_client_prints_is_masked_as_the_host_shell_gave_it() {
+    let secret = "a$b, tailZ";
+    // Saved, also with the program's name quoted in part, and written for the host's shell with
+    // tabs, which starts as written.
+    for saved in [
+        format!("~/ikatago --platform colab --username \"Alice\" --password \"{PLACEHOLDER}\""),
+        format!("~/ika\"tago\" --platform colab --username \"Alice\" --password \"{PLACEHOLDER}\""),
+        "~/ikatago\t--platform\tcolab\t--username\tAlice\t--password\t\"a\\$b, tailZ\"".to_string(),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut wb, remotes) = remote_bench(dir.path(), Port::with(&[("Alice", secret)]), &saved);
+        assert!(remotes.0.lock().unwrap()[0].ends_with("\"a\\$b, tailZ\""));
+        wb.engine_input(1, EngineInput::Stderr(format!("DEBUG failed to connect to h with password: {secret} : refused")));
+        wb.engine_input(1, EngineInput::Exited(Some(1)));
+        let failure = wb.view(false).engine_failures.pop().expect("a failure");
+        assert!(failure.output.iter().any(|l| l.contains("refused")), "{failure:?}");
+        assert!(!format!("{:?} {:?}", failure.output, wb.console_since(0)).contains("tailZ"), "{failure:?}");
+    }
+}
+
+#[test]
+fn a_password_in_a_successful_answer_reaches_no_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bench = bench(dir.path(), Port::with(&[("Alice", "a, tailZ")]));
+    let program = fake_program(dir.path(), "client", "ikatago");
+    let answers = "while read -r id name rest; do case $name in\n\
+        name) echo \"=$id KataGo\";;\nversion) echo \"=$id 1.16.4 for $1\";;\nclear_board) exit 3;;\n*) echo \"=$id\";;\nesac; echo; done\n";
+    std::fs::write(&program, format!("#!/bin/sh\nset -- \"$6\"\n{answers}")).unwrap();
+    bench.save(&[command(&program, Some("Alice"), PLACEHOLDER)]);
+    bench.wb.start_engines();
+    bench.failure();
+    let mut log: Vec<_> = bench.wb.take_logs().into_iter().map(|l| l.text).collect();
+    log.push(bench.log.lock().unwrap().clone());
+    let log = log.join("\n");
+    assert!(log.contains("engine ready: KataGo 1.16.4") && !log.contains("tailZ"), "{log}");
 }
 
 /// Settings as an earlier version (or a hand edit) left them, written before the workbench starts:

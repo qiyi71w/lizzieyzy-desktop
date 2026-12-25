@@ -3000,6 +3000,7 @@ dependencies = [
 name = "lizzieyzy-tauri"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "base64 0.22.1",
  "bytes",
  "chrono",
@@ -3007,6 +3008,7 @@ dependencies = [
  "fontdb",
  "fs2",
  "futures-util",
+ "gdk",
  "gtk",
  "http",
  "hyper-util",
@@ -3014,6 +3016,7 @@ dependencies = [
  "libc",
  "lizzie-core",
  "minisign",
+ "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-core-graphics",

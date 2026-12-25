@@ -1,4 +1,4 @@
-// Pure validation and feedback mapping for 死活围墙 (the 死活分析 bar and its tests). Keeps the
+// Pure validation and feedback mapping for 死活围墙 (the panel and its tests). Keeps the
 // wall distance field aligned with `lizzie_core::tsumego::max_wall_distance` and names the
 // product message of each `TsumegoFrameFailure`.
 import type { BoardSize, TsumegoFrameFailure } from "../contract/generated.ts";

@@ -481,12 +481,13 @@ pub struct InfoLine {
     pub ownership: Option<Vec<f64>>,
 }
 
-const STREAM_TAGS: [&str; 5] = [
+const STREAM_TAGS: [&str; 6] = [
     "ownership",
     "ownershipStdev",
     "pvVisits",
     "pvEdgeVisits",
     "movesOwnership",
+    "movesOwnershipStdev",
 ];
 
 /// The `points` numbers after the stream tag `tag`, or nothing when the line has fewer.

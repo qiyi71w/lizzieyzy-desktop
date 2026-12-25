@@ -90,6 +90,28 @@ impl DecodedImage {
             rgba: &self.rgba,
         }
     }
+
+    /// A picture the system already decoded (the clipboard's), within the same pixel limits.
+    pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self, ImageRejection> {
+        check_dimensions(width, height)?;
+        if rgba.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+            return Err(ImageRejection::Corrupt);
+        }
+        Ok(Self::opaque(width, height, rgba))
+    }
+
+    fn opaque(width: u32, height: u32, mut rgba: Vec<u8>) -> Self {
+        for px in rgba.chunks_exact_mut(4) {
+            let a = u32::from(px[3]);
+            if a < 255 {
+                for c in &mut px[..3] {
+                    *c = ((u32::from(*c) * a + 255 * (255 - a) + 127) / 255) as u8;
+                }
+                px[3] = 255;
+            }
+        }
+        Self { width, height, rgba }
+    }
 }
 
 /// Whether a file of `len` bytes is worth reading at all.
@@ -99,6 +121,16 @@ pub fn check_size(len: u64) -> Result<(), ImageRejection> {
         n if n > MAX_IMAGE_BYTES as u64 => Err(ImageRejection::too_large()),
         _ => Ok(()),
     }
+}
+
+fn check_dimensions(width: u32, height: u32) -> Result<(), ImageRejection> {
+    if width == 0 || height == 0 {
+        return Err(ImageRejection::Corrupt);
+    }
+    if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return Err(ImageRejection::too_many_pixels(width, height));
+    }
+    Ok(())
 }
 
 fn rejection(e: &ImageError) -> ImageRejection {
@@ -126,12 +158,7 @@ pub fn decode_image(bytes: &[u8]) -> Result<DecodedImage, ImageRejection> {
     reader.limits(limits);
     let decoder = reader.into_decoder().map_err(|e| rejection(&e))?;
     let (width, height) = decoder.dimensions();
-    if width == 0 || height == 0 {
-        return Err(ImageRejection::Corrupt);
-    }
-    if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
-        return Err(ImageRejection::too_many_pixels(width, height));
-    }
+    check_dimensions(width, height)?;
     if !container_whole(format, bytes) {
         return Err(ImageRejection::Corrupt);
     }
@@ -139,17 +166,7 @@ pub fn decode_image(bytes: &[u8]) -> Result<DecodedImage, ImageRejection> {
         ImageError::Limits(_) => ImageRejection::too_many_pixels(width, height),
         e => rejection(&e),
     })?;
-    let mut rgba = image.into_rgba8().into_raw();
-    for px in rgba.chunks_exact_mut(4) {
-        let a = u32::from(px[3]);
-        if a < 255 {
-            for c in &mut px[..3] {
-                *c = ((u32::from(*c) * a + 255 * (255 - a) + 127) / 255) as u8;
-            }
-            px[3] = 255;
-        }
-    }
-    Ok(DecodedImage { width, height, rgba })
+    Ok(DecodedImage::opaque(width, height, image.into_rgba8().into_raw()))
 }
 
 /// Whether the file is whole, so that a picture cut short or damaged is refused before the decoder

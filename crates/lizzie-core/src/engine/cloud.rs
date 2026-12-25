@@ -942,7 +942,11 @@ async fn run_custom(
         _ => return Some("Custom cloud WebSocket connection failed"),
     };
     let mut adapter = custom::Adapter::default();
+    // A server that never tells its version leaves the restricted query, and with it the engine,
+    // waiting: past this it counts as one that cannot restrict.
+    let mut version_due: Option<Instant> = None;
     loop {
+        version_due = adapter.asking().then(|| version_due.unwrap_or_else(|| Instant::now() + Duration::from_secs(10)));
         tokio::select! {
             biased;
             _ = cancel.changed() => return None,
@@ -966,12 +970,24 @@ async fn run_custom(
                 Some(Write::Progress(_)) => {},
                 None => return None,
             },
+            _ = tokio::time::sleep_until(version_due.unwrap_or_else(Instant::now)), if version_due.is_some() => {
+                adapter.restricting_told(None, output);
+            }
             message = socket.next() => match message {
                 Some(Ok(Message::Text(text))) => {
                     diagnostics.trace_payload(EndpointCategory::Protocol, "recv", &text);
                     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-                        if adapter.response(line, output).is_err() {
+                        let Ok(next) = adapter.response(line, output) else {
                             return Some("Custom cloud returned an invalid analysis response");
+                        };
+                        // The query held back until the server said it can restrict a search.
+                        if let Some(payload) = next {
+                            diagnostics.trace_payload(EndpointCategory::Protocol, "send", &payload);
+                            if send(&mut socket, Message::Text(payload.into()), cancel).await.is_err() {
+                                if *cancel.borrow() { return None; }
+                                return Some("Custom cloud request failed; rebuilding the current position");
+                            }
+                            adapter.sent(output);
                         }
                     }
                 }

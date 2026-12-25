@@ -70,7 +70,7 @@ export function rgbaPicture(bytes: ArrayBuffer): Promise<ImageBitmap> {
 const MARGIN = 16;
 const GUIDE_TOP = 12;
 /** Over a screen picture: the floating bar's distance from the edge, and the room round it the
- *  pointer or the grid entering moves it to the other edge. */
+ *  dragged corner or the grid entering moves it to the other edge. */
 const DOCK_GAP = 12;
 const DOCK_ROOM = 24;
 /** The magnifier's side; it shows the picture twice as large as the layer does, and at least at
@@ -154,6 +154,7 @@ export async function calibrate(
   const title = document.createElement("span");
   title.className = "calib-title";
   title.textContent = product("calibTitle");
+  if (screen) title.title = product("calibMoveTip");
   // The summary keeps the room of the longest it says, so the bar wraps alike at every step and the
   // picture under it stays where it is.
   const summary = document.createElement("span");
@@ -468,7 +469,7 @@ export async function calibrate(
       line(g, 0, y, width, y);
       line(g, x, 0, x, height);
     }
-    if (screen) placeDock(grid, toStage);
+    if (screen) placeDock(toStage);
     paintLens(toStage);
     showGuide();
     const count = grid && stones && stones.length === grid.columns * grid.rows ? stoneCounts(stones) : null;
@@ -524,25 +525,54 @@ export async function calibrate(
     lens.style.top = `${Math.max(0, Math.min(top, fit.stage.height - size))}px`;
   };
 
-  /** Over a screen picture the bar moves to the other edge when the grid comes under it, or the
-   *  pointer while it marks a point or drags a corner (pressing the bar's buttons stays possible
-   *  while adjusting). */
-  const placeDock = (grid: CalibrationGrid | null, toStage: (p: Pixel) => Pixel) => {
+  /** Over a screen picture the bar moves to the other edge when the finished grid comes under it,
+   *  or the corner being dragged, unless the user has placed it. While points are marked it stays: a
+   *  pointer coming near may be on its way to the bar's buttons, and the grid of the last step
+   *  follows the pointer. */
+  const placeDock = (toStage: (p: Pixel) => Pixel) => {
+    if (state.step !== "adjust" || !state.grid || placed) return;
     const { width, height } = fit.stage;
     const w = dock.offsetWidth;
     const h = dock.offsetHeight;
     const zone = (top: number): Box => ({ x: (width - w) / 2 - DOCK_ROOM, y: top - DOCK_ROOM, w: w + 2 * DOCK_ROOM, h: h + 2 * DOCK_ROOM });
-    let area: Box | null = null;
-    if (grid) {
-      const corners = gridCorners(grid).map(toStage);
-      area = { x: corners[0][0], y: corners[0][1], w: corners[3][0] - corners[0][0], h: corners[3][1] - corners[0][1] };
-    }
-    const aiming = cursor && onPicture(cursor) && (state.step !== "adjust" || drag !== null) ? toStage(cursor) : null;
+    const corners = gridCorners(state.grid).map(toStage);
+    const area: Box = { x: corners[0][0], y: corners[0][1], w: corners[3][0] - corners[0][0], h: corners[3][1] - corners[0][1] };
+    const aiming = cursor && drag ? toStage(cursor) : null;
     const next = dockEdge(edge, { top: zone(DOCK_GAP), bottom: zone(height - DOCK_GAP - h) }, aiming, area);
+    setEdge(next);
+  };
+  const setEdge = (next: Edge) => {
     if (next === edge) return;
     edge = next;
     dock.dataset.edge = edge;
   };
+  // Anything on the bar but a control drags it, to reach a point under it; it stays where it is
+  // dropped. The guide keeps to its side towards the middle of the screen, so both stay in view.
+  let placed = false;
+  let grab: { id: number; dx: number; dy: number } | null = null;
+  if (screen) {
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest(".tb-cap")) return;
+      const at = bar.getBoundingClientRect();
+      grab = { id: e.pointerId, dx: e.clientX - at.left, dy: e.clientY - at.top };
+      bar.setPointerCapture(e.pointerId);
+    });
+    bar.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== grab?.id) return;
+      placed = true;
+      const { left, top, width, height } = fit.stage;
+      const w = bar.offsetWidth;
+      const h = bar.offsetHeight;
+      const x = Math.max(0, Math.min(e.clientX - grab.dx - left, width - w));
+      const y = Math.max(0, Math.min(e.clientY - grab.dy - top, height - h));
+      setEdge(y + h / 2 < height / 2 ? "top" : "bottom");
+      dock.style.left = `${x + w / 2}px`;
+      dock.style.top = edge === "top" ? `${y}px` : "auto";
+      dock.style.bottom = edge === "bottom" ? `${height - y - h}px` : "auto";
+    });
+    // However the drag ends, the capture goes with it.
+    bar.addEventListener("lostpointercapture", () => { grab = null; });
+  }
 
   const update = () => {
     requestPreview();

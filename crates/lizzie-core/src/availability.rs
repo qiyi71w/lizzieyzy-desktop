@@ -97,6 +97,7 @@ pub const TABLE: &[FeatureRow] = &[
             "menu.captureTsumeGo",
             "menu.pasteTsumegoImage",
             "menu.openTsumegoImage",
+            "menu.previousTsumego",
         ],
         unavailable: &[(GOMOKU, "gomokuUnavailableTsumego")],
     },
@@ -288,11 +289,21 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         },
         C::Edit { op } => edit_feature(op),
         C::Tsumego { op } => match op {
-            TsumegoCommand::Exit { .. } => None,
+            TsumegoCommand::Exit => None,
             TsumegoCommand::Enter
+            | TsumegoCommand::PickTarget { .. }
+            | TsumegoCommand::StartProof { .. }
+            | TsumegoCommand::SetProofThreats { .. }
+            | TsumegoCommand::StopProof { .. }
+            | TsumegoCommand::TryProof { .. }
+            | TsumegoCommand::PlayCandidate { .. }
+            | TsumegoCommand::BrowseProof { .. }
+            | TsumegoCommand::TryBranch { .. }
+            | TsumegoCommand::SelectTarget { .. }
             | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }
             | TsumegoCommand::CheckImport
+            | TsumegoCommand::PreviousProblem
             | TsumegoCommand::ToggleProblemStone { .. }
             | TsumegoCommand::SetProblemStone { .. }
             | TsumegoCommand::ClearProblem
@@ -300,12 +311,13 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
             | TsumegoCommand::AlignProblem { .. }
             | TsumegoCommand::NudgeProblem { .. }
             | TsumegoCommand::SetFrameSettings { .. }
-            | TsumegoCommand::StartAnalysis
-            | TsumegoCommand::SwitchToEditing
+            | TsumegoCommand::SetWall { .. }
+            | TsumegoCommand::EditProblem
+            | TsumegoCommand::FinishProblem
             | TsumegoCommand::KeepOnMainBoard
             | TsumegoCommand::ExportProblemSgf { .. }
             | TsumegoCommand::ExportProblemSgfTo { .. }
-            | TsumegoCommand::SwitchMode { .. }
+            | TsumegoCommand::IsolateProblem
             | TsumegoCommand::AddStudyRegion { .. }
             | TsumegoCommand::UndoStudyRegion
             | TsumegoCommand::ClearStudyRegions

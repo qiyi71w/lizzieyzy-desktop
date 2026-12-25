@@ -523,7 +523,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     earlier one, and a scan with an empty password field keeps it too.
   - Starting the engine gives the client the saved password in place of `{saved-password}`. The
     engine list shows the command with the placeholder; failure messages, logs and diagnostics show
-    it with the password masked (`--password <redacted>`). A local engine gets the saved password
+    it with the password masked (`--password <redacted>`). The client prints the password itself
+    when its login fails; that text is masked as a whole, whatever characters the password holds, in
+    the failure message, the GTP console, the logs, diagnostics and the performance page's
+    benchmark output. A local engine gets the saved password
     only when none of its arguments after the program holds a backtick, `$(`, a tab or a line
     break, even inside quotes, or consists only of `;`, `&`, `|`, `<` and `>`: such a command (for
     example one whose user name holds a backtick) is started as written, the client gets
@@ -841,7 +844,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   application Quit.
 - Logs, the full-log files, failure details and exported diagnostics pass through a port of
   Java's credential sanitizer (`--password …`, `token=…`, JSON credential keys, authorization
-  headers, URL user info, encoded forms); the live console shows raw traffic like Java. Text
+  headers, URL user info, encoded forms); the live console shows raw traffic like Java, except
+  an iKataGo engine's password. Text
   around the masked values stays as written: Java also decoded `\\`, `\"` and `\u…` escapes
   in any text holding one, turning `\\server\share` into `\server\share`. Only a credential
   that escapes hid (`passw\u006frd=…`) is written in the decoded text, masked. A value between

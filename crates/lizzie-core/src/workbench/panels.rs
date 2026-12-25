@@ -402,6 +402,18 @@ impl Workbench {
         Ok(())
     }
 
+    /// The 死活分析 panel's window closed, or the program did: the next one opens there. Nothing is
+    /// written after 重置界面位置.
+    pub fn record_tsumego_panel(&mut self, placement: WindowPlacement) -> Result<(), ApiError> {
+        if self.persist_reset.is_some() || self.persisted.tsumego_panel == Some(placement) { return Ok(()); }
+        let previous = self.persisted.tsumego_panel.replace(placement);
+        if let Err(error) = self.save_persisted() {
+            self.persisted.tsumego_panel = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// GTP 控制台 moved or resized while not maximized: its latest normal bounds, kept for
     /// [`Self::record_gtp_console`] (a maximized window shows other bounds, Java `noneMax`).
     pub fn track_gtp_console(&mut self, normal: WindowPlacement) {

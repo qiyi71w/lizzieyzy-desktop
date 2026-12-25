@@ -790,8 +790,8 @@ pub enum Command {
     SetCaptureSensitivity {
         sensitivity: i32,
     },
-    /// 抓取前隐藏主窗口 switched in 抓取死活题 or its 参数设置; `None` goes back to following the
-    /// displays (恢复默认).
+    /// 抓取前隐藏主窗口 switched in 抓取死活题 or its 参数设置; `None` goes back to the default, on
+    /// (恢复默认).
     SetCaptureHideMainWindow {
         hide: Option<bool>,
     },
@@ -1267,32 +1267,30 @@ pub enum CommandResult {
         generated_config: Option<String>,
         unchecked_config: Option<String>,
     },
-    /// 死活题 could not frame the position and left the record unchanged.
+    /// 死活围墙 does not fit the problem: what was in place stays, or a problem just changed in
+    /// 改题 goes on without the wall it had.
     TsumegoNotFramed { reason: TsumegoFrameFailure },
     /// Structured outcome of entering 死活分析 ([`TsumegoCommand::Enter`]).
     TsumegoEntered { outcome: TsumegoEnterOutcome },
-    /// 死活分析 applied a frame from pure 原题面 (`StartAnalysis` or `SetFrameSettings` in 分析态).
+    /// 死活分析 put the problem inside a wall, or changed the one it has.
     TsumegoFrameApplied {
         attacker: Stone,
         komi: f64,
         no_room: Vec<Stone>,
-        /// True when rebuilding the frame in 分析态 reset previously played trial variations.
+        /// True when trial moves went with the board they were played on.
         variations_reset: bool,
     },
-    /// Leaving 死活分析 (via `Exit` or a cross-action trigger) requires user confirmation because
-    /// 原题面 has unsaved edits or comes from an unsaved capture. An agreed discard sends
-    /// `TsumegoCommand::Exit` with this `problem`. `mode` is the session's mode when asked:
-    /// 仅导出原题面, the way to keep 原题面, is on 死活围墙's bar only.
-    TsumegoNeedsDiscardConfirmation { problem: TsumegoProblemTag, mode: TsumegoMode },
     /// Choosing a file for 仅导出原题面 SGF appended `.sgf` and that file already exists; ask,
     /// then send `TsumegoCommand::ExportProblemSgfTo` with this path.
     NeedsTsumegoProblemOverwriteConfirmation { path: String },
-    /// 局部研究 → 死活围墙 without a chosen region on a position no frame fits as a whole: a
-    /// local region has to be chosen first.
+    /// 隔离为死活题 without a chosen region on a position no wall fits as a whole: a local region has
+    /// to be chosen first. The study stays as it is.
     TsumegoStudyNeedsRegion,
-    /// 切换先手 started 局部研究 again from its start position; `variations_reset` when trial
-    /// moves went with it.
-    TsumegoStudyRestarted { variations_reset: bool },
+    /// `TsumegoCommand::SelectTarget` on a stone that cannot join the selection.
+    TsumegoTargetRefused { reason: TsumegoTargetRefusal },
+    /// 试下 of the problem, or 局部研究 after 切换先手, began again from its start position;
+    /// `variations_reset` when trial moves went with it.
+    TsumegoRestarted { variations_reset: bool },
     /// 平衡贴目 locked `komi` (the lead it was computed from was already there or just arrived).
     TsumegoKomiBalanced { komi: f64 },
     /// Answer to [`Command::ClickReview`]; `None` when no move on the current line, the current
@@ -2063,6 +2061,8 @@ pub struct WorkbenchView {
     pub human_sl_continuation: Option<HumanSlContinuation>,
     /// Active 死活分析 reversible session projection (`None` outside 死活分析).
     pub tsumego: Option<TsumegoSessionView>,
+    /// 回到上一题 has a problem to go back to ([`TsumegoCommand::PreviousProblem`]).
+    pub previous_problem: bool,
     /// 读秒 countdown voices to play (`sound/<n>.wav`), once each.
     pub byoyomi_voices: Vec<u8>,
     /// The session rules could not be applied to an engine taking part; ask whether to analyse
@@ -2354,8 +2354,8 @@ pub enum ImportTarget {
     StrengthPhaseBounds,
     /// The model directories of `strength-models` (棋力评估 导入模型).
     StrengthModels,
-    /// 死活题: `ui.tsume-go-to-play`, `tsume-go-attaker`, `tsume-go-ko-threat`,
-    /// `tsume-go-wall-distance`, `show-tsume-go-menu`.
+    /// 死活题: `ui.tsume-go-attaker`, `tsume-go-ko-threat`, `tsume-go-wall-distance`,
+    /// `show-tsume-go-menu`.
     Tsumego,
     /// 抓取死活题 参数设置: `ui.capture-black-offset`, `capture-black-percent`,
     /// `capture-white-offset`, `capture-white-percent`, `capture-gray-percent`.

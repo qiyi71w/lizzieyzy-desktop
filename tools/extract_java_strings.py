@@ -176,6 +176,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtTooltip": "补齐或升级 NVIDIA 运行库、TensorRT 引擎和 HumanSL CUDA companion，不会改变任何引擎条目。",
         "AutoSetup.tensorRtRepairConfirmMessage": "将下载或升级约 %s 的 TensorRT 组件，不会改变当前引擎条目。\n\n%s",
         "FunctionSearch.description.engine.configuration": "打开引擎设置，配置可用引擎。",
+        "FunctionSearch.description.game.tsumego": "在局部局面上试下，引擎分析每个新局面；棋盘为空时先摆题。",
         # Deep analysis settings title & product name spelling (see above).
         "AnalysisSettings.title": "精析设置",
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next 将重启棋盘同步工具以安装 readboard %s。是否继续？",
@@ -256,6 +257,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtTooltip": "補齊或升級 NVIDIA 執行庫、TensorRT 引擎和 HumanSL CUDA companion，不會改變任何引擎條目。",
         "AutoSetup.tensorRtRepairConfirmMessage": "將下載或升級約 %s 的 TensorRT 元件，不會改變目前引擎條目。\n\n%s",
         "FunctionSearch.description.engine.configuration": "開啟引擎設定，設定可用的引擎。",
+        "FunctionSearch.description.game.tsumego": "在局部局面上試下，引擎分析每個新局面；棋盤為空時先擺題。",
         # Deep analysis settings title & product name spelling (see above).
         "AnalysisSettings.title": "精析設定",
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next 將重啟棋盤同步工具以安裝 readboard %s。是否繼續？",
@@ -499,7 +501,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "SetKataRules.title": "KataGo rule settings (KataGo v1.3 or later)",
         "SetLeelaEngines.lblRam": "Max RAM limit  (MiB,default 2048,range 128 to 131072):",
         "TsumeGoFrame.rdoAutoDetect": "Auto detect",
-        "TsumeGoFrame.rdoKeepOn": "Keep on",
         # Names that said something else (see above).
         "Byoyomi.newGame.saveTime": "Main time (min)",
         "ContributeView.btnSaveGameRecords": "Save all games",
@@ -565,6 +566,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtTooltip": "Download or repair NVIDIA runtime, TensorRT engine, and HumanSL CUDA companion without changing engine entries.",
         "AutoSetup.tensorRtRepairConfirmMessage": "This downloads or upgrades about %s of TensorRT components. It will not change your current engine entry.\n\n%s",
         "FunctionSearch.description.engine.configuration": "Open engine settings to configure available engines.",
+        "FunctionSearch.description.game.tsumego": "Play moves on a local position while the engine analyzes each one; an empty board starts with setting up the problem.",
         # Deep analysis settings title & product name spelling (see above).
         "AnalysisSettings.title": "Deep analysis settings",
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next will restart board synchronization to install readboard %s. Continue?",
@@ -697,6 +699,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.tensorRtRepairConfirmMessage": "約 %s の TensorRT コンポーネントをダウンロードまたは更新します。現在のエンジン項目は変更しません。\n\n%s",
         "EngineThreadPolicy.selectTarget": "測定前に対象のエンジン項目を保存または選択してください。",
         "FunctionSearch.description.engine.configuration": "エンジン設定を開き、使用可能なエンジンを設定します。",
+        "FunctionSearch.description.game.tsumego": "局所の局面で試し打ちし、エンジンが各局面を解析します。盤が空なら先に問題図を作ります。",
         # Deep analysis settings title & product name spelling (see above).
         "AnalysisSettings.title": "詳細解析の設定",
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next は、リードボード %s をインストールするためにボードの同期を再開します。続く？",
@@ -1032,6 +1035,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.repairTensorRtTooltip": "NVIDIA 런타임, TensorRT 엔진, HumanSL CUDA companion을 보완하거나 업그레이드합니다. 엔진 항목은 변경하지 않습니다.",
         "AutoSetup.tensorRtRepairConfirmMessage": "약 %s의 TensorRT 구성 요소를 다운로드하거나 업그레이드합니다. 현재 엔진 항목은 변경하지 않습니다.\n\n%s",
         "FunctionSearch.description.engine.configuration": "엔진 설정을 열어 사용할 엔진을 설정합니다.",
+        "FunctionSearch.description.game.tsumego": "부분 국면에서 직접 두어 보면 엔진이 국면마다 분석합니다. 바둑판이 비어 있으면 먼저 문제를 놓습니다.",
         # Deep analysis settings title & product name spelling (see above).
         "AnalysisSettings.title": "정밀 분석 설정",
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next은 리드 보드 %s을 설치하기 위해 보드 동기화를 다시 시작합니다. 계속하다?",
@@ -1601,6 +1605,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "AutoSetup.tensorRtRepairConfirmMessage": "จะดาวน์โหลดหรืออัปเกรดคอมโพเนนต์ TensorRT ประมาณ %s และจะไม่เปลี่ยนเอนจินในรายการที่ใช้อยู่\n\n%s",
         "EngineThreadPolicy.selectTarget": "โปรดบันทึกหรือเลือกเอนจินในรายการเป้าหมายให้ชัดเจนก่อนทดสอบ",
         "FunctionSearch.description.engine.configuration": "เปิดการตั้งค่าเอนจินเพื่อตั้งค่าเอนจินที่ใช้งานได้",
+        "FunctionSearch.description.game.tsumego": "ทดลองเดินบนรูปเฉพาะส่วนโดยเอนจินวิเคราะห์ทุกตำแหน่ง หากกระดานว่างให้จัดโจทย์ก่อน",
         # Deep analysis settings title & product name spelling (see above).
         "AnalysisSettings.title": "การตั้งค่าการวิเคราะห์แบบละเอียด",
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next จะรีสตาร์ทการซิงโครไนซ์บอร์ดเพื่อติดตั้งบอร์ดอ่าน %s ดำเนินการต่อ?",

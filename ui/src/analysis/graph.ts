@@ -31,6 +31,8 @@ const i = Math.trunc;
 export interface GraphScene {
   nodes: Map<number, TreeNodeView>;
   current: number;
+  /** The end of the current line (the view's `line_end`). */
+  end: number;
   /** Stored results by node (the view's `history`). */
   history: Map<number, HistoryPoint>;
   display: DisplaySettings;
@@ -645,9 +647,9 @@ export function paintGraph(g: CanvasRenderingContext2D, r: Rect, s: GraphScene):
 
   const cur = s.current;
   if (!nodes.has(cur)) return bare();
-  const variationTop = isMainTrunk(nodes, cur) ? null : findTop(nodes, cur);
+  const end = s.end;
+  const variationTop = isMainTrunk(nodes, end) ? null : findTop(nodes, end);
   let numMoves = variationTop === null ? 0 : depth(nodes, variationTop) + moveNumber(nodes, variationTop) - 1;
-  const end = lineEnd(nodes, cur);
   if (numMoves < moveNumber(nodes, end) - 1) numMoves = moveNumber(nodes, end) - 1;
   if (numMoves < 1) return bare();
   const geo = graphGeom(W0, H0, numMoves);
@@ -1370,17 +1372,16 @@ export function graphTarget(h: GraphHits, x: number, y: number): number | null {
 }
 
 /** LizzieFrame.goToWinrateGraphTarget (LizzieFrame.java:10413-10500): the node browsing ends on for
- *  a graph target, or null when Java would not move. Backward or forward along the line; a click
- *  (not a drag, `withinBranch`) on the shown main trunk goes there through the fork. A drag going
- *  back stops at the first node of the branch it is in. */
-export function graphDestination(nodes: Map<number, TreeNodeView>, current: number, target: number, withinBranch: boolean): number | null {
+ *  a graph target, or null when Java would not move. Backward or forward along the line that ends at
+ *  `end`; a click (not a drag, `withinBranch`) on the shown main trunk goes there through the fork. A
+ *  drag going back stops at the first node of the branch it is in. */
+export function graphDestination(nodes: Map<number, TreeNodeView>, current: number, end: number, target: number, withinBranch: boolean): number | null {
   if (current === target || !nodes.has(current) || !nodes.has(target)) return null;
-  const reachable = (from: number, backwards: boolean) => {
-    for (let n: number | null | undefined = from; n !== null && n !== undefined; n = backwards ? parentOf(nodes, n) : nextOf(nodes, n))
-      if (n === target) return true;
-    return false;
+  const follows = (n: number | null, ancestor: number) => {
+    while (n !== null && n !== ancestor) n = parentOf(nodes, n);
+    return n === ancestor;
   };
-  if (reachable(current, true)) {
+  if (follows(current, target)) {
     let n = current;
     while (n !== target) {
       if (withinBranch && !isFirstChild(nodes, n)) break;
@@ -1388,10 +1389,7 @@ export function graphDestination(nodes: Map<number, TreeNodeView>, current: numb
     }
     return n === current ? null : n;
   }
-  if (reachable(current, false)) return target;
-  if (!withinBranch && !isMainTrunk(nodes, current) && isMainTrunk(nodes, target)) {
-    const fork = findTop(nodes, current);
-    if (fork !== target && reachable(fork, false)) return target;
-  }
+  if (follows(end, target) && follows(target, current)) return target;
+  if (!withinBranch && !isMainTrunk(nodes, end) && isMainTrunk(nodes, target) && follows(target, findTop(nodes, end))) return target;
   return null;
 }

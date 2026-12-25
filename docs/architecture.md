@@ -40,16 +40,67 @@ document edit operation; one rules seam (`GameRules`) decides whether a move is 
 stones it removes. Readers take the game type from what they read (`GM` in SGF; GIB and online
 sources are always Go) and place each move as Java does while reading.
 
+The tsumego tool window presents a versioned snapshot of the main window's controls. It
+relays field edits and control activations rather than issuing workbench commands or choosing
+file paths. The main window checks the tool instance, current document, node, session state
+and modal ownership before applying an action. Updates are full snapshots, so a missed
+intermediate update does not leave a partial panel. The tool window can also ask for its own window
+to be moved, minimized, closed or fitted to its content; closing is passed to the main window, which
+leaves the session. Moving, minimizing and restoring keep the same session; leaving it disposes of
+the tool. Window geometry stays outside the record, in the persist file.
+
 Reversible tsumego analysis sessions live in the core (`Command::Tsumego`, projected via
 `WorkbenchView.tsumego`), independent of Tauri and DOM. Entering a session moves the pre-session
 document, cursor, komi, komi-changed flag, session rules context, pause state, search region and
 primary/secondary analysis stores into an atomic snapshot and allocates fresh session document ids,
 so returning to the original record restores every node stamp and cached engine result without
-loss. Inside the session, the pure problem position is kept separate from tsumego frame parameters
-across explicit editing (engines declaratively paused with a live pure-function frame preview) and
-analysis (derived framed record with frame komi and optional box-only `allow` search region
-covering the problem interior and placed ko-threat points) phases. Session entry is refused during
+loss. Inside the session, the pure problem position is kept separate from tsumego frame parameters.
+A problem is either played on or edited (`TsumegoPhase`). Editing sets the trial aside whole
+(document, cursor, komi, wall, target and both analysis stores) and finishing puts it back unless
+the stones or the side to play changed. The wall is a derived record with its own komi. Both boards
+share one move tree: a wall change replays it from the new board under a fresh document id, and
+moves the board does not allow are set aside inside the record (`Node::order` keeps their places
+among the other variations, also while those are edited), out of reach of
+navigation, analysis and saving, until a board allows them again.
+
+The foreground engine analyses the shown position through the ordinary analysis path. The session
+contributes a search region per position, which the runtime marks as required: an engine instance
+that is not known to keep both players to it, by its dialect, version and transport, or that
+refuses it, is not asked to analyse, and the projection says why. A custom cloud service gets
+the region as `avoidMoves` for both players after it reported a version that applies it. The
+workbench projects at most three legal interior candidates from the current report; the board,
+list, previews and commands all read that projection, while stored analysis and root statistics
+stay intact. Session entry is refused during
 active games, engine matches, AI Coach sessions, whole-game analysis and on Gomoku records;
-cross-action triggers (opening a record, starting a new board, switching game type, or starting a
-game, engine match or AI Coach session) guard unsaved problem edits with a confirmation result or
-cleanly close a clean session before continuing.
+what takes the record's place (opening a record, starting a new board, switching game type, or
+starting a game, engine match or AI Coach session) is run on the record the session set aside
+(`workbench/tsumego/leaving.rs`). The session ends only once the record was replaced, changed or
+taken by a game; on a question, a refusal or a failed read it stays, or is put back, as it was. A
+game, engine match or AI Coach session takes the record when play begins: until its rules are
+accepted and its engines are ready the session waits with a copy of the record, and both come back
+when the start fails, before the engines are released. An open request belongs to the problem it
+was made for. The board sync helper keeps working against the record set aside; its writes are
+dropped while a problem is solved, and a new board it asks for waits for that record. The
+problem of a session that ends, or that another problem replaces, is kept in memory as the previous
+problem, with its trial tree, position, wall and an unfinished edit; engine results are made again.
+A local study left for a problem (isolated from it, imported or recalled) stays in the session with
+its document and both analysis stores, behind whatever problems follow, until it is returned to or
+the session ends; the previous problem never carries one.
+
+The workbench binds target selection to a version of the problem, record position, rules,
+turn, range and selection. A target is a set of chains of one color, each identified by a stone
+and, for a trial stone, the move that placed it; chains that join are projected as one.
+The full-size original position and its available record history
+are separate from the framed record. The latter supplies trial moves, including passes,
+and a check on captures. Replay uses the original intersections and ko restriction. A setup
+edit or a cut-out study starts a new position without inferred history. Neither frame komi
+nor temporary study komi participates in the target projection. The search range limits
+trial moves, not the flood used to count liberties. A mismatch suspends the projection until
+the user returns to a corresponding position.
+
+[Local proof](adr/0015-tsumego-proof.md) runs on an immutable input outside the workbench
+lock. The desktop coalesces progress; the workbench accepts replies for the current request
+and position only. A trial's moves
+belong to the temporary document, not the setup or the pre-session record.
+Paired ko exchanges belong to the proof tree only. Replay checks the remaining budget,
+next player and lifted ban. Mutual life requires separate survival strategies after each fill.

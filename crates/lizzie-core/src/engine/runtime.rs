@@ -25,6 +25,7 @@ use ts_rs::TS;
 use super::diagnosis::{HostSystem, StartupDiagnosis};
 use super::dialect::{CategoryChoice, EngineCategory, KomiChannel};
 use super::gtp::{self, Dialect, Frame, Framer, InfoLine, LaunchSpec};
+use super::ikatago::Secrets;
 use super::profile::{CustomPdaMode, CustomPdaSettings, EngineProfile};
 use super::raw_net::{self, RawNetMode, RawNetView};
 use super::rules::KataRules;
@@ -40,6 +41,9 @@ pub use game::GenmoveReply;
 pub use speed_model::{ModelIdentity, ModelLookup};
 
 pub type InstanceId = u64;
+
+/// How a transport refuses an analysis whose region its engine cannot be given.
+pub(super) const REGION_REFUSED: &str = "restricted analysis is not supported";
 
 /// What a process produced.
 #[derive(Clone, Debug, PartialEq)]
@@ -642,6 +646,8 @@ struct Worker {
     /// Report stderr as its own event (stdout and stderr stay distinguishable); its exit output
     /// is then its stderr alone.
     separate_stderr: bool,
+    /// What its output may show of an iKataGo password.
+    secrets: Secrets,
     /// The SSH host it runs on (精析设置's 远程引擎).
     remote: Option<SshSettings>,
     /// A consumer read an answer from it ([`Engines::worker_answered`]).
@@ -753,6 +759,8 @@ struct Instance {
     phase: Phase,
     gtp_name: String,
     version: String,
+    /// This engine refused a region it was sent.
+    region_refused: bool,
     kind: EngineKind,
     no_analyze: bool,
     commands: Vec<String>,
@@ -785,6 +793,8 @@ struct Instance {
     syncing: Option<TargetKey>,
     synced: bool,
     output_tail: VecDeque<String>,
+    /// What its output may show of an iKataGo password.
+    secrets: Secrets,
     /// When the start was asked for (the loading hint's elapsed time).
     started_at: SystemTime,
     /// While starting: the last line it printed on stderr, KataGo's log time stamp removed.
@@ -1106,14 +1116,27 @@ pub enum FocusCapability {
     Failed,
 }
 
+/// Whether an engine's analysis can be kept to any set of points for both colours and a given
+/// number of moves ([`SearchRegion`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionCapability {
+    /// Its version says nothing.
+    Unknown,
+    Supported,
+    Unsupported,
+}
+
 /// 强制计算区域 (`LizzieFrame.allowcoords` / `avoidcoords`): the foreground engine's analysis
 /// only considers (`allow`) or never considers (`avoid`) these points for both colours, up to
-/// `until_move` moves deep (Java sends at least 1).
+/// `until_move` moves deep (Java sends at least 1). A required one binds the secondary engine too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchRegion {
     pub allow: bool,
     pub points: Vec<Point>,
     pub until_move: u32,
+    /// The analysis is wrong without it: an engine that cannot be kept to it does not analyse.
+    /// Another region is left out for such an engine.
+    pub required: bool,
 }
 
 /// 选点重点研究: extra search directed into `points` (`focus … 0.5`), for one instance and one
@@ -1206,7 +1229,7 @@ pub struct Engines {
 impl Instance {
     fn display_name(&self) -> String {
         if self.profile.name.is_empty() {
-            self.gtp_name.clone()
+            self.secrets.mask(&self.gtp_name).into_owned()
         } else {
             self.profile.name.clone()
         }
@@ -1271,6 +1294,23 @@ impl Instance {
             .filter_map(|s| s.parse().ok())
             .collect();
         self.kind == EngineKind::KataGo && self.category().is_go() && v.len() == 2 && (v[0] > 1 || v[1] > 10)
+    }
+
+    /// Whether the analysis command keeps to a region. KataGo before 1.6 reads `allow` and
+    /// ignores it, Leela Zero before 0.17 drops the arguments: neither says so.
+    fn region_capability(&self) -> RegionCapability {
+        let first = match self.dialect() {
+            _ if self.region_refused => return RegionCapability::Unsupported,
+            Some(Dialect::Kata) => (1, 6),
+            Some(Dialect::Leela | Dialect::Sai) => (0, 17),
+            _ => return RegionCapability::Unsupported,
+        };
+        let mut numbers = self.version.split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse::<u32>().ok());
+        match numbers.next().zip(numbers.next()) {
+            Some(version) if version >= first => RegionCapability::Supported,
+            Some(_) => RegionCapability::Unsupported,
+            None => RegionCapability::Unknown,
+        }
     }
 
     /// `supportRootInfo`: KataGo 1.16.4 and later report `rootInfo`. KataGomo refuses the
@@ -1479,9 +1519,21 @@ impl Engines {
         }
     }
 
-    /// GTP `name` and `version` answers and the kind decided from them.
+    /// GTP `name` and `version` answers, passwords masked, and the kind decided from them.
     pub fn identity(&self, id: InstanceId) -> Option<(String, String, EngineKind)> {
-        self.get(id).map(|i| (i.gtp_name.clone(), i.version.clone(), i.kind))
+        self.get(id).map(|i| {
+            (i.secrets.mask(&i.gtp_name).into_owned(), i.secrets.mask(&i.version).into_owned(), i.kind)
+        })
+    }
+
+    /// The stopped searches of `id`, one still to be stopped among them, report no more: lines on
+    /// their way are dropped.
+    pub fn forget_stopped_searches(&mut self, id: InstanceId) {
+        let wanted = self.wish_of(id).is_some_and(|(_, analyse)| *analyse);
+        if let Some(inst) = self.get_mut(id) {
+            let running = inst.stream.filter(|_| wanted);
+            inst.requests.retain(|(n, _)| Some(*n) == running);
+        }
     }
 
     pub fn display_name(&self, id: InstanceId) -> Option<String> {
@@ -1502,6 +1554,12 @@ impl Engines {
     /// Whether the foreground engine is analysing this node (Java `isPondering`).
     pub fn analysing(&self, doc: u64, node: NodeId) -> bool {
         self.foreground.is_some_and(|id| self.analysing_by(id, doc, node))
+    }
+
+    pub(crate) fn foreground_rejected(&self, doc: u64, node: NodeId) -> bool {
+        let Some((target, _)) = &self.wish else { return false };
+        target.doc == doc && target.node == node
+            && self.foreground.and_then(|id| self.get(id)).is_some_and(|i| i.rejected == Some(target.key()))
     }
 
     /// When the foreground engine's current search of this node began: its results' `elapsed`
@@ -1584,6 +1642,11 @@ impl Engines {
         self.get(id).map_or(FocusCapability::Unknown, |i| i.focus)
     }
 
+    /// Whether instance `id`'s analysis can be kept to a region.
+    pub fn region_capability(&self, id: InstanceId) -> RegionCapability {
+        self.get(id).map_or(RegionCapability::Unknown, Instance::region_capability)
+    }
+
     /// The focus points instance `id`'s current analysis stream was accepted with.
     pub fn installed_focus(&self, id: InstanceId) -> &[Point] {
         self.get(id).map_or(&[], |i| &i.installed_focus)
@@ -1642,13 +1705,18 @@ impl Engines {
     /// Every engine process of this runtime starts here, after the checks of
     /// [`Self::launch_refusal`] (Java `configureBundledProcessBuilder`): a refused engine's
     /// process never exists. An iKataGo client gets its saved password in its arguments here
-    /// only; `spec`, kept for messages and logs, keeps the placeholder.
-    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> Result<Box<dyn EngineIo>, LaunchError> {
+    /// only; `spec`, kept for messages and logs, keeps the placeholder. With the process comes
+    /// what of the password its output may show.
+    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> Result<(Box<dyn EngineIo>, Secrets), LaunchError> {
         if let Some(refusal) = self.packaged_refusal(spec) {
             return Err(LaunchError::refused(refusal));
         }
         let spec = super::ikatago::launch_spec(spec, self.ikatago_passwords.as_deref()).map_err(LaunchError::refused)?;
-        self.launcher.launch(id, &spec).map_err(|e| LaunchError::failed(e.to_string()))
+        let secrets = Secrets::of(&spec);
+        match self.launcher.launch(id, &spec) {
+            Ok(io) => Ok((io, secrets)),
+            Err(e) => Err(LaunchError::failed(secrets.mask(&e.to_string()).into_owned())),
+        }
     }
 
     pub fn roots(&self) -> &[PathBuf] {
@@ -1755,20 +1823,23 @@ impl Engines {
     /// 强制计算区域 and 选点重点研究 of the foreground engine, taking effect with the next
     /// [`want`](Self::want): a request whose arguments differ is sent again. When only the focus
     /// changes, the same analysis request is re-sent with other `focus` points, which KataGo
-    /// continues with the same search tree (no restart, no `clear_board`).
+    /// continues with the same search tree (no restart, no `clear_board`). A required region is
+    /// the secondary engine's too, with its next [`want_secondary`](Self::want_secondary).
     pub fn set_search(&mut self, region: Option<SearchRegion>, focus: Option<SearchFocus>) {
         self.region = region;
         self.focus = focus;
     }
 
-    /// The region and focus arguments for a request of instance `id` at `target`: only the
-    /// foreground engine has them, a region only for engines whose analysis command takes
-    /// `allow` / `avoid`, the focus only for its own instance, position and a supporting engine.
+    /// The region instance `id`'s analysis is given.
+    fn region_for(&self, id: InstanceId) -> Option<&SearchRegion> {
+        self.region.as_ref().filter(|r| r.required || self.foreground == Some(id))
+    }
+
+    /// The region and focus arguments for a request of instance `id` at `target`: a region only
+    /// for engines whose analysis command takes `allow` / `avoid`, the focus only for its own
+    /// instance, position and a supporting engine.
     fn search_args(&self, id: InstanceId, target: &Target, inst: &Instance) -> StreamArgs {
         let mut args = StreamArgs::default();
-        if self.foreground != Some(id) {
-            return args;
-        }
         let size = target.record.size;
         let names = |points: &[Point]| {
             let mut names: Vec<String> = points
@@ -1779,7 +1850,7 @@ impl Engines {
             names.dedup();
             names
         };
-        if let Some(region) = &self.region {
+        if let Some(region) = self.region_for(id).filter(|_| !inst.region_refused) {
             let list = names(&region.points);
             if !list.is_empty() && !matches!(inst.dialect(), None | Some(Dialect::Leela011)) {
                 let kind = if region.allow { "allow" } else { "avoid" };
@@ -1968,7 +2039,7 @@ impl Engines {
         } else {
             "Fox.pdaUnknown"
         };
-        let (io, queued) = match check {
+        let (launched, queued) = match check {
             Some(check) => {
                 self.checks.push(check);
                 (None, Some(Vec::new()))
@@ -1982,6 +2053,7 @@ impl Engines {
                 None,
             ),
         };
+        let (io, secrets) = launched.unzip();
         self.instances.push(Instance {
             id,
             profile: profile.clone(),
@@ -1990,10 +2062,12 @@ impl Engines {
             fox_pda_compatibility,
             b11: matches!(speed, speed_model::SpeedModel::Known(true)),
             io,
+            secrets: secrets.unwrap_or_default(),
             queued,
             phase: Phase::Starting,
             gtp_name: String::new(),
             version: String::new(),
+            region_refused: false,
             kind: EngineKind::Other,
             no_analyze: false,
             commands: Vec::new(),
@@ -2111,7 +2185,7 @@ impl Engines {
         if let Some(index) = self.workers.iter().position(|w| w.id == id && w.queued.is_some()) {
             let launched = self.launch(id, &checked.spec);
             match launched {
-                Ok(mut io) => {
+                Ok((mut io, secrets)) => {
                     for line in self.workers[index].queued.take().unwrap_or_default() {
                         if let Err(e) = io.send(&line) {
                             io.terminate(); self.terminate(id);
@@ -2119,6 +2193,7 @@ impl Engines {
                         }
                     }
                     self.workers[index].io = Some(io);
+                    self.workers[index].secrets = secrets;
                     return vec![RuntimeEvent::WorkerReady { instance: id }];
                 }
                 Err(e) => {
@@ -2142,7 +2217,7 @@ impl Engines {
                 self.trace(&name, "--", &format!("launch failed: {}", e.message));
                 vec![self.fail(id, failure)]
             }
-            Ok(mut io) => {
+            Ok((mut io, secrets)) => {
                 inst.launch_threads = launch_threads(&inst.profile.command, &checked.spec);
                 inst.dynamic_pda = checked.spec.katago_setting(DYNAMIC_PDA_SETTING).is_some();
                 inst.fox_pda_compatibility = fox_pda_compatibility;
@@ -2152,6 +2227,7 @@ impl Engines {
                     }
                 }
                 inst.io = Some(io);
+                inst.secrets = secrets;
                 Vec::new()
             }
         }
@@ -2159,7 +2235,8 @@ impl Engines {
 
     /// Makes `id` (or nothing) the foreground engine. The previous foreground engine stops
     /// analysing; it keeps running when `keep_previous` (fast engine change) and is ended
-    /// otherwise. An instance taken from the secondary seat leaves it.
+    /// otherwise. An instance taken from the secondary seat leaves it. The new one gets the
+    /// position and analyses at the next [`want`](Self::want), which knows its rules and limits.
     pub fn set_foreground(&mut self, id: Option<InstanceId>, keep_previous: bool) {
         let previous = self.foreground;
         if previous == id {
@@ -2170,6 +2247,9 @@ impl Engines {
             self.secondary_wish = None;
         }
         self.foreground = id;
+        if let Some((_, analyse)) = &mut self.wish {
+            *analyse = false;
+        }
         if let Some(id) = id {
             self.failed_foreground = None;
             if let Some(i) = self.get(id) {
@@ -2389,8 +2469,12 @@ impl Engines {
         true
     }
 
+    pub fn raw_net_mode(&self) -> RawNetMode {
+        self.foreground.and_then(|id| self.get(id)).map_or(RawNetMode::Off, |i| i.raw_mode)
+    }
+
     pub fn raw_net_active(&self) -> bool {
-        self.foreground.and_then(|id| self.get(id)).is_some_and(|i| i.raw_mode != RawNetMode::Off)
+        self.raw_net_mode() != RawNetMode::Off
     }
 
     /// The foreground engine's pure-network answer for `target`.
@@ -2522,6 +2606,10 @@ impl Engines {
                     let started = same_search.filter(|_| commands.is_empty()).map(|r| r.started);
                     let dialect = inst.dialect();
                     let root_info = inst.supports_root_info();
+                    // An analysis that has to keep to a region is not made without it.
+                    let permitted = self.region_for(id).is_none_or(|r| {
+                        !r.required || (!args.region.is_empty() && inst.region_capability() == RegionCapability::Supported)
+                    });
                     if commands.is_empty() {
                         self.get_mut(id).unwrap().synced = true;
                     } else {
@@ -2538,7 +2626,9 @@ impl Engines {
                         self.stop_stream(id);
                         let inst = self.get(id).unwrap();
                         let revision = inst.raw_revision;
-                        if analyse && inst.raw_requested != Some((key, revision)) {
+                        // The right board shows nothing of an engine that cannot keep to the region.
+                        let shown = permitted || self.foreground == Some(id);
+                        if analyse && shown && inst.raw_requested != Some((key, revision)) {
                             let request = Request {
                                 key, to_play: target.record.node(target.node).to_play,
                                 size: target.record.size, started: Instant::now(),
@@ -2561,7 +2651,7 @@ impl Engines {
                         if inst.next_id > first_new { inst.fence = Some(inst.next_id - 1); }
                         return;
                     }
-                    match (analyse, dialect) {
+                    match (analyse && permitted, dialect) {
                         (true, Some(d)) if !streaming_here => {
                             let to_play = target.record.node(target.node).to_play;
                             let color = if to_play == Stone::Black { "B" } else { "W" };
@@ -3246,9 +3336,11 @@ impl Engines {
         let (name, phase) = (inst.display_name(), inst.phase);
         match input {
             EngineInput::Stderr(line) => {
-                push_tail(&mut inst.output_tail, &line);
+                // Read as printed, shown and kept without the password.
+                let masked = inst.secrets.mask(&line);
+                push_tail(&mut inst.output_tail, &masked);
                 if phase == Phase::Starting {
-                    let shown = without_log_stamp(&line).trim();
+                    let shown = without_log_stamp(&masked).trim();
                     if !shown.is_empty() {
                         inst.tuning |= TUNING_MARKERS.iter().any(|m| shown.contains(m));
                         inst.startup_line = Some(shown.to_string());
@@ -3270,8 +3362,8 @@ impl Engines {
                 }
                 self.finish_raw(id, &mut events);
                 self.summary(id, &line, &mut events);
-                self.trace(&name, "!!", &line);
-                self.console_record(name, phase, ConsoleKind::Error, line);
+                self.trace(&name, "!!", &masked);
+                self.console_record(name, phase, ConsoleKind::Error, masked.into_owned());
             }
             EngineInput::Exited(code) => {
                 let message = match code {
@@ -3310,13 +3402,23 @@ impl Engines {
                     events.push(RuntimeEvent::CustomPda { instance: id });
                 }
                 inst.framer.feed(&line, &mut frames);
+                // Read as printed, shown and kept without the password. An error answer is only
+                // ever told, never read for numbers.
+                let masked = inst.secrets.mask(&line);
+                for f in &mut frames {
+                    if let Frame::Response { ok: false, text, .. } = f {
+                        if let Cow::Owned(told) = inst.secrets.mask(text) {
+                            *text = told;
+                        }
+                    }
+                }
                 let is_info = line.starts_with("info ");
                 if !is_info {
-                    push_tail(&mut inst.output_tail, &line);
+                    push_tail(&mut inst.output_tail, &masked);
                 }
-                self.trace(&name, "<<", &line);
+                self.trace(&name, "<<", &masked);
                 if !is_info && !line.trim().is_empty() {
-                    self.console_record(name, phase, ConsoleKind::Output, line);
+                    self.console_record(name, phase, ConsoleKind::Output, masked.into_owned());
                 }
                 for f in frames {
                     if let Frame::Response { id: n, ok, .. } = &f {
@@ -3443,8 +3545,24 @@ impl Engines {
                 if inst.note_pda_text(&text) {
                     events.push(RuntimeEvent::CustomPda { instance: id });
                 }
-                if inst.stream == Some(n) && !matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
+                let current_stream = inst.stream == Some(n);
+                let ponder = matches!(inst.waiting.get(&n), Some(Purpose::Ponder));
+                if current_stream && !ponder {
                     inst.stream = None;
+                }
+                let reason = text.trim();
+                // A transport learns it from its server, maybe once the stream was opened or ended.
+                let unrestricted = !ok && reason == REGION_REFUSED;
+                if unrestricted || (!ok && current_stream && !ponder) {
+                    // The header already released the Analyze fence. A rejected stream must
+                    // still be recorded before pumping the same position again.
+                    if unrestricted || (!inst.stream_region.is_empty() && reason.starts_with("Could not parse analyze arguments")) {
+                        inst.region_refused = true;
+                    } else {
+                        inst.rejected = inst.request(n).map(|request| request.key);
+                    }
+                    inst.requests.retain(|(request, _)| *request != n);
+                    events.push(RuntimeEvent::Synced { instance: id });
                 }
                 // The stream that searched the installed focus points ended.
                 if inst.installed_from == Some(n) {
@@ -3486,7 +3604,7 @@ impl Engines {
                             .parse::<u32>()
                             .ok()
                             .filter(|v| (1..=1024).contains(v))
-                            .ok_or_else(|| format!("Invalid KataGo numSearchThreads response: {payload}"))
+                            .ok_or_else(|| format!("Invalid KataGo numSearchThreads response: {}", inst.secrets.mask(payload)))
                     };
                     if let Ok(threads) = result {
                         inst.threads_confirmed = Some(threads);
@@ -4770,7 +4888,7 @@ impl Engines {
         let id = self.next_instance;
         self.next_instance += 1;
         self.trace(name, "--", &format!("start {shown}"));
-        let io = self.launch(id, &spec)?;
+        let (io, secrets) = self.launch(id, &spec)?;
         // Java `AnalysisResourceCoordinator` `process-started` (the sanitizer removes secrets).
         self.diagnostics.debug(DiagnosticModule::Engine, || {
             format!("engine event=process-started purpose={name} pid=-1 command={shown}")
@@ -4783,6 +4901,7 @@ impl Engines {
             queued: None,
             report_diagnostics: false,
             separate_stderr: false,
+            secrets,
             remote: ssh.cloned(),
             answered: false,
         });
@@ -4844,7 +4963,7 @@ impl Engines {
         self.checks.push(LaunchCheck { instance: id, command: configured.into(), policy: policy.clone(),
             roots: self.roots.clone(), spec, apple: None, measured: Some(hardware.clone()),
             whole_game: saved.map(|p| p.command.clone()) });
-        self.workers.push(Worker { id, name: "WholeGameAnalysis".into(), io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, remote: None, answered: false });
+        self.workers.push(Worker { id, name: "WholeGameAnalysis".into(), io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, secrets: Secrets::default(), remote: None, answered: false });
         Ok(id)
     }
 
@@ -4874,16 +4993,20 @@ impl Engines {
         let during_startup = !w.answered;
         match input {
             EngineInput::Stdout(line) => {
-                // Answers are JSON objects; anything else it prints there (a loader error before
-                // its first answer, as `AnalysisEngine.read` records) is output like stderr,
-                // unless its consumer keeps the streams apart.
-                if !w.separate_stderr && !line.trim().is_empty() && !line.trim_start().starts_with('{') {
-                    push_tail(&mut w.tail, &line);
+                // Answers are JSON objects, read as printed; anything else it prints there (a
+                // loader error before its first answer, as `AnalysisEngine.read` records) is
+                // output like stderr, unless its consumer keeps the streams apart.
+                let answer = line.trim_start().starts_with('{');
+                let masked = w.secrets.mask(&line);
+                if !w.separate_stderr && !line.trim().is_empty() && !answer {
+                    push_tail(&mut w.tail, &masked);
                 }
-                self.trace(&name, "<<", &line);
+                self.trace(&name, "<<", &masked);
+                let line = if answer { line } else { masked.into_owned() };
                 events.push(RuntimeEvent::WorkerLine { instance: id, line });
             }
             EngineInput::Stderr(line) => {
+                let line = w.secrets.mask(&line).into_owned();
                 push_tail(&mut w.tail, &line);
                 let report = w.report_diagnostics;
                 let separate = w.separate_stderr;

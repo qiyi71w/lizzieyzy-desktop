@@ -709,21 +709,19 @@ impl Default for TsumegoSettings {
 }
 
 impl TsumegoSettings {
-    /// Whether 抓取死活题 hides the main window before the screen is captured, when the capture
-    /// takes `pictures` pictures: as the user chose, else when it takes one (one display, or a
-    /// desktop taken whole, where the window would be in the picture with the problem) and not
-    /// with several (each display has its own picture; the problem is usually on another display).
-    pub fn hides_main_window(&self, pictures: usize) -> bool {
-        self.hide_main_window.unwrap_or(pictures <= 1)
+    /// Whether 抓取死活题 hides the main window before the screen is captured: as the user chose,
+    /// else always. The window's own board would be found as the problem on whichever display it
+    /// is, or cover the problem.
+    pub fn hides_main_window(&self) -> bool {
+        self.hide_main_window.unwrap_or(true)
     }
 }
 
-/// The 死活题 dialog (`tsume-go-to-play` 1, `tsume-go-attaker` 1, `tsume-go-ko-threat` 1,
-/// `tsume-go-wall-distance` 1) plus the modern `allow_box_only` option (default `false`).
+/// 死活围墙's parameters (`tsume-go-attaker` 1, `tsume-go-ko-threat` 1, `tsume-go-wall-distance`
+/// 1) plus the modern `allow_box_only` option (default `false`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TsumegoFrameSettings {
-    pub to_play: crate::tsumego::TsumegoToPlay,
     pub attacker: crate::tsumego::TsumegoAttacker,
     pub ko_threat: crate::tsumego::TsumegoKoThreat,
     /// 墙面间距: empty lines between the problem stones and the enclosing wall (`>= 1`).
@@ -735,7 +733,6 @@ pub struct TsumegoFrameSettings {
 impl Default for TsumegoFrameSettings {
     fn default() -> Self {
         Self {
-            to_play: Default::default(),
             attacker: Default::default(),
             ko_threat: Default::default(),
             wall_distance: 1,
@@ -2684,6 +2681,8 @@ pub struct Persisted {
     /// GTP 控制台 was shown when the application last closed and opens again at start (Java
     /// `persistedUi.gtp-console-opened`, not imported).
     pub gtp_console_open: bool,
+    /// Where the 死活分析 panel's window last was (physical pixels). Its height follows its content.
+    pub tsumego_panel: Option<WindowPlacement>,
 }
 
 /// File locations inside the storage roots ([`crate::storage`]): which files belong to the

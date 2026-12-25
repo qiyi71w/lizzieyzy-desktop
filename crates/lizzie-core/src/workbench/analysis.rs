@@ -97,10 +97,10 @@ pub(super) enum SessionRules {
 /// Analysis stored for the open document (`BoardData` of every node). Each result keeps the
 /// stamp of the node it was made for: after an edit only results whose node is still in the
 /// record with the same stamp (the same position) count.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct AnalysisStore {
     doc: u64,
-    nodes: HashMap<NodeId, (u64, NodeAnalysisView)>,
+    nodes: HashMap<NodeId, (u64, NodeAnalysisView, Option<InstanceId>)>,
     /// The Kata形势 ownership (`BoardData.estimateArray`), Black-positive: read from a saved
     /// payload, or reported live while ownership was requested.
     ownership: HashMap<NodeId, Vec<f64>>,
@@ -179,7 +179,7 @@ impl AnalysisStore {
     }
 
     pub(super) fn get(&self, rec: &GameRecord, node: NodeId) -> Option<&NodeAnalysisView> {
-        let (stamp, view) = self.nodes.get(&node)?;
+        let (stamp, view, _) = self.nodes.get(&node)?;
         (rec.contains(node) && rec.node(node).stamp == *stamp).then_some(view)
     }
 
@@ -191,7 +191,7 @@ impl AnalysisStore {
     /// Replaces the node's result and its ownership (none when the result has none).
     pub(super) fn insert(&mut self, node: NodeId, stamp: u64, view: NodeAnalysisView, ownership: Option<Vec<f64>>) {
         let after = (stamp, view.visits > 0);
-        let before = self.nodes.insert(node, (stamp, view)).map(|(s, v)| (s, v.visits > 0));
+        let before = self.nodes.insert(node, (stamp, view, None)).map(|(s, v, _)| (s, v.visits > 0));
         if before != Some(after) {
             self.node_changed(node);
         }
@@ -240,7 +240,7 @@ impl AnalysisStore {
         limit: usize,
         tracked: &[Point],
     ) {
-        let previous = self.nodes.get(&node).filter(|(s, _)| *s == stamp).map(|(_, v)| v);
+        let previous = self.nodes.get(&node).filter(|(s, _, _)| *s == stamp).map(|(_, v, _)| v);
         let since = self.kept_since.remove(&node).unwrap_or_default();
         let mut kept = HashMap::new();
         let mut attended = Vec::new();
@@ -303,7 +303,7 @@ impl AnalysisStore {
     /// limited again with no previous one, so nothing stays kept and only the points tracked now
     /// stay beyond `limit`.
     pub(super) fn refocus(&mut self, node: NodeId, limit: usize, tracked: &[Point]) {
-        let Some((_, view)) = self.nodes.get_mut(&node) else {
+        let Some((_, view, _)) = self.nodes.get_mut(&node) else {
             return;
         };
         for c in &mut view.candidates {
@@ -326,7 +326,7 @@ impl AnalysisStore {
     pub(super) fn retain_valid(&mut self, rec: &GameRecord) {
         self.changed();
         self.nodes
-            .retain(|&node, (stamp, _)| rec.contains(node) && rec.node(node).stamp == *stamp);
+            .retain(|&node, (stamp, _, _)| rec.contains(node) && rec.node(node).stamp == *stamp);
         let nodes = &self.nodes;
         self.ownership.retain(|node, _| nodes.contains_key(node));
         self.metadata.retain(|node, _| nodes.contains_key(node));
@@ -430,6 +430,28 @@ impl AnalysisStore {
         self.retain_valid(rec);
     }
 
+    /// Every result moved out with the record it is for, another document's; [`Self::put_back`]
+    /// takes them back with that record.
+    pub(super) fn take_out(&mut self) -> AnalysisStore {
+        let emptied = AnalysisStore { doc: self.doc, coverage: self.coverage, ..AnalysisStore::default() };
+        let taken = std::mem::replace(self, emptied);
+        self.changed();
+        taken
+    }
+
+    /// The results `kept` holds instead of the ones here, for the record opened again.
+    pub(super) fn put_back(&mut self, kept: AnalysisStore) {
+        *self = AnalysisStore { doc: self.doc, coverage: self.coverage, ..kept };
+        self.changed();
+    }
+
+    /// Every node of `rec` took a new stamp for the same position: the results follow.
+    pub(super) fn restamp(&mut self, rec: &GameRecord) {
+        for (&node, (stamp, _, _)) in &mut self.nodes {
+            *stamp = rec.node(node).stamp;
+        }
+    }
+
     /// `clearBestMovesInfomationAfter(start)`: every node's analysis is gone.
     pub(super) fn erase_all(&mut self) {
         self.reset(self.doc);
@@ -445,7 +467,7 @@ impl AnalysisStore {
 
     /// Some result carries a KataGo score (`Board.isContainsKataData`).
     pub(super) fn has_scores(&self) -> bool {
-        self.nodes.values().any(|(_, v)| v.score_lead.is_some())
+        self.nodes.values().any(|(_, v, _)| v.score_lead.is_some())
     }
 
     pub(super) fn pda(&self, node: NodeId) -> f64 {
@@ -722,12 +744,17 @@ impl Workbench {
         match &self.session_rules {
             SessionRules::Unspecified => true,
             _ if self.rules_overridden() => true,
-            SessionRules::Valid { rules, .. } => [Some(fg), secondary]
-                .into_iter()
-                .flatten()
+            SessionRules::Valid { rules, .. } => self
+                .analysing_engines(fg, secondary)
                 .all(|id| self.engines.rules_outcome(id, rules, self.rules_revision) == RulesOutcome::Confirmed),
             SessionRules::Invalid { .. } => false,
         }
+    }
+
+    /// The engines of a rules key that analyse now: a problem being solved leaves the secondary
+    /// one out.
+    fn analysing_engines(&self, fg: InstanceId, secondary: Option<InstanceId>) -> impl Iterator<Item = InstanceId> {
+        [Some(fg), secondary.filter(|_| !self.tsumego_solving())].into_iter().flatten()
     }
 
     /// Asks once per (rules target, engines) when the declared rules cannot be applied
@@ -749,7 +776,7 @@ impl Workbench {
         let (declared, target_key, failure, engine) = match &self.session_rules {
             SessionRules::Invalid { raw } => (Some(raw.clone()), None, "INVALID_DECLARATION", fg),
             SessionRules::Valid { raw, rules, .. } => {
-                let failed = [Some(fg), secondary].into_iter().flatten().find_map(|id| {
+                let failed = self.analysing_engines(fg, secondary).find_map(|id| {
                     match self.engines.rules_outcome(id, rules, self.rules_revision) {
                         RulesOutcome::Failed(f) => Some((id, f)),
                         _ => None,
@@ -1015,6 +1042,7 @@ impl Workbench {
     /// neither engine analyses, in every mode. A waiting analysis engine warm-up decides again on
     /// the changed state.
     pub(super) fn sync_engine(&mut self) {
+        self.follow_trail();
         self.sync_engine_wishes();
         self.settle_new_game_rules();
         self.settle_awaited_engine_rules();
@@ -1057,9 +1085,7 @@ impl Workbench {
         if self.side_hold.is_some_and(|l| l != here) {
             self.side_hold = None;
         }
-        // 起始局面设置模式 and 死活分析 编题态 pause both engines' desired analysis without closing
-        // them or sending intermediate board rebuilds on each stone click; leaving resumes/syncs
-        // cleanly.
+        // Setup and problem editing keep both engines idle.
         if self.setup_mode() || self.tsumego_editing() {
             self.sync_search(false);
             self.engines.want_secondary(None, false);
@@ -1103,21 +1129,23 @@ impl Workbench {
         let gma_holds = self.gma_holds_analysis();
         let free = !hold
             && !self.benchmark_running()
-            && self.side_hold.is_none()
             && !self.quick_holds_foreground()
             && !self.flash_holds_foreground()
             && !self.whole_game_holds_foreground()
             && !self.batch_holds_foreground()
             && !gma_holds
-            && self.rules_permit_analysis()
             && !self.category_mismatch(self.engines.foreground());
-        let analyse = free && !self.paused && self.limit_stop.is_none();
+        // A problem is analysed by the foreground engine alone, within what 试下 keeps to.
+        let solving = self.tsumego_solving();
+        let searchable = self.sync_trial_region();
+        let ordinary = free && searchable && self.side_hold.is_none() && self.rules_permit_analysis();
+        let analyse = ordinary && !self.paused && self.limit_stop.is_none();
         // Turning Kata形势 on searches this position for its estimate even while the user's
         // pause or a limit stops the analysis; the search stops again once it has arrived.
-        let fetch = self.estimate_fetch_here() && free && !self.engines.raw_net_active();
+        let fetch = self.estimate_fetch_here() && ordinary && !solving && !self.engines.raw_net_active();
         let target = self.analysis_target();
         self.sync_search(analyse);
-        if self.double_engine() {
+        if self.double_engine() && !solving {
             // The secondary engine of another 引擎类别 alone stops.
             let secondary = self.secondary_limit_stop.is_none() && !self.category_mismatch(self.engines.secondary());
             self.engines.want_secondary(Some(target.clone()), analyse && secondary);
@@ -1649,12 +1677,13 @@ impl Workbench {
     }
 
     /// Ordinary analysis, the one 分析 黑 / 白 decides about: not a game, an engine match, AI
-    /// 陪练 or any 自动分析 run (`isPlayingAgainstLeelaz`, `isAutoAna`).
+    /// 陪练, a problem being solved or any 自动分析 run (`isPlayingAgainstLeelaz`, `isAutoAna`).
     fn side_choice_applies(&self) -> bool {
         self.play_analyse().is_none()
             && self.match_analyse().is_none()
             && self.human_sl_analyse().is_none()
             && !self.auto_analysis_running()
+            && !self.tsumego_solving()
     }
 
     /// Before the user's move or browsing step lands on `node`: running ordinary analysis waits
@@ -2168,8 +2197,21 @@ impl Workbench {
 
     /// GtpConsolePane send. Like Java, `komi <v>` sets the game komi (on a Gomoku record, whose
     /// engines' `komi` is the 和棋归属, the draw bias, rounded and held to −10…+10) and `undo`
-    /// steps back in the record; other board-changing commands are refused.
+    /// steps back in the record; other board-changing commands are refused. While a problem is
+    /// solved only commands that ask or set something are taken, as any other may search, and the
+    /// secondary engine is sent nothing.
     pub fn send_gtp(&mut self, command: &str) -> Result<Option<&'static str>, ApiError> {
+        let solving = self.tsumego_solving();
+        let word = command.split_whitespace().next().unwrap_or("");
+        let asks_or_sets = matches!(
+            word,
+            "" | "name" | "version" | "protocol_version" | "list_commands" | "known_command" | "showboard" | "printsgf" | "cputime"
+                | "stop" | "komi" | "undo" | "time_settings" | "kata-time_settings" | "lz-setoption"
+                | "pda" | "getpda" | "dympdacap" | "getdympdacap"
+        ) || ["kata-get-", "kata-set-", "kata-list-"].iter().any(|kind| word.starts_with(kind));
+        if solving && !asks_or_sets {
+            return Ok(Some(super::tsumego::TSUMEGO_REFUSED));
+        }
         if self.fox_owns_board() || self.fox_holds_engine() {
             let words: Vec<_> = command.split_whitespace().collect();
             if let ["kata-set-param", "playoutDoublingAdvantage", value] = words.as_slice() {
@@ -2198,7 +2240,7 @@ impl Workbench {
             }
             _ => {}
         }
-        match self.engines.send_user(command, self.double_engine()) {
+        match self.engines.send_user(command, self.double_engine() && !solving) {
             Ok(()) => Ok(None),
             Err(UserCommandError::Empty) => Ok(Some("")),
             Err(UserCommandError::NoEngine) => Ok(Some("LizzieFrame.setParamNoEngineHint")),
@@ -2297,7 +2339,7 @@ impl Workbench {
     pub(super) fn refresh_pv_captures(&mut self) {
         let length = self.config.engine.analysis.limit_branch_length;
         let record = self.doc.record.clone();
-        for (node, (_, result)) in self.store.nodes.iter_mut().chain(self.secondary_store.nodes.iter_mut()) {
+        for (node, (_, result, _)) in self.store.nodes.iter_mut().chain(self.secondary_store.nodes.iter_mut()) {
             fill_pv_captures(result, &record, *node, length);
         }
     }
@@ -2666,18 +2708,22 @@ impl Workbench {
                     };
                     let rec = &self.doc.record;
                     let cache = self.config.engine.analysis.enable_lizzie_cache;
+                    let frame_session = self.tsumego_solving();
                     let store = if secondary {
                         &mut self.secondary_store
                     } else {
                         &mut self.store
                     };
-                    let replace = automatic || in_game || tracked || store.takes_place(rec, node, &result, cache, pda);
+                    let replace = automatic || in_game || tracked || store.takes_place(rec, node, &result, cache, pda)
+                        || (frame_session && !secondary
+                            && store.nodes.get(&node).and_then(|(_, _, source)| *source) != Some(instance));
                     let owned = ownership.is_some();
                     if replace {
                         let mut result = result;
                         let limit = self.config.engine.analysis.limit_branch_length;
                         fill_pv_captures(&mut result, rec, node, limit);
                         store.update(node, stamp, result, ownership, shown, &tracked_points);
+                        store.nodes.get_mut(&node).unwrap().2 = Some(instance);
                         store.made_with(node, pda, wrn);
                     } else if let Some(ownership) = ownership {
                         store.adopt_ownership(rec, node, &result, ownership);
@@ -3019,7 +3065,28 @@ impl Workbench {
             }
             return Some(result);
         }
+        if !self.session_shows(self.cursor) {
+            return None;
+        }
         self.shown_analysis(&self.store)
+    }
+
+    /// Whether the foreground engine's result for `node` is shown: always outside 死活分析, whose
+    /// problems show none while this engine may not analyse them.
+    pub(super) fn session_shows(&self, node: NodeId) -> bool {
+        use crate::api::TsumegoAnalysis as A;
+        if !self.tsumego_active() {
+            return true;
+        }
+        let solving = self.tsumego_solving();
+        let shown = match self.tsumego_analysis() {
+            None | Some(A::Unrestricted) => false,
+            Some(A::Running | A::Stopped | A::Limit | A::Busy) => true,
+            Some(_) => !solving,
+        };
+        // A result of an engine that is no longer in front says nothing about this one's.
+        let source = || self.store.nodes.get(&node).and_then(|(_, _, source)| *source);
+        shown && (!solving || source() == self.engines.foreground())
     }
 
     /// `store`'s result for the current node as the displays show it.
@@ -3029,7 +3096,9 @@ impl Workbench {
 
     pub(super) fn shown_analysis_at(&self, store: &AnalysisStore, node: NodeId) -> Option<NodeAnalysisView> {
         let s = store.get(&self.doc.record, node)?;
-        Some(self.shown_analysis_value(s))
+        let mut shown = self.shown_analysis_value(s);
+        self.project_trial_moves(node, &mut shown);
+        Some(shown)
     }
 
     pub(super) fn shown_analysis_value(&self, s: &NodeAnalysisView) -> NodeAnalysisView {
@@ -3080,13 +3149,16 @@ impl Workbench {
 
     /// 双引擎模式's right board (`boardRenderer2`): the secondary engine's results of the current
     /// node, the marks drawn from them, its pure network and its Kata形势 (`estimateArray2`, the
-    /// previous position's until this one has its own).
+    /// previous position's until this one has its own). An engine that cannot be kept to the
+    /// session's region shows none of its results, which are of the whole board.
     pub(super) fn secondary_view(&self) -> Option<SecondaryView> {
         if !self.double_engine() {
             return None;
         }
         let rec = &self.doc.record;
-        let store = &self.secondary_store;
+        let unrestricted = self.secondary_unrestricted();
+        let none = AnalysisStore::default();
+        let store = if unrestricted { &none } else { &self.secondary_store };
         let ownership = self.estimate_state().shown.then(|| {
             store
                 .ownership(rec, self.cursor)
@@ -3099,6 +3171,7 @@ impl Workbench {
             raw_net: self
                 .engines
                 .secondary()
+                .filter(|_| !unrestricted)
                 .and_then(|s| self.engines.raw_net_view_of(s, &self.analysis_target())),
             ownership: ownership.flatten(),
             history: self.history_of(store),
@@ -3108,8 +3181,8 @@ impl Workbench {
     /// The current line (root to the line end) and, off the trunk, the rest of the main trunk.
     pub(super) fn graph_nodes(&self) -> Vec<NodeId> {
         let rec = &self.doc.record;
-        let mut nodes = rec.path_to(rec.line_end(self.cursor));
-        if !rec.is_main_trunk(self.cursor) {
+        let mut nodes = self.trail().unwrap_or_else(|| rec.path_to(rec.line_end(self.cursor)));
+        if !rec.is_main_trunk(nodes[nodes.len() - 1]) {
             let mut line = nodes.clone();
             line.sort_unstable();
             let trunk = rec.path_to(rec.line_end(ROOT));
@@ -3187,8 +3260,12 @@ impl Workbench {
             ranks,
             rank_corner: display::shows_ranks(s) && (s.move_rank == 0 || s.move_rank > 1),
             ranks_after_numbers: rank_override,
-            next_move: display::next_move_info(rec, node, s,
-                self.config.engine.analysis.limit_branch_length, analysis),
+            // A recorded continuation is not an engine recommendation for a framed problem.
+            next_move: if self.has_applied_frame() {
+                None
+            } else {
+                display::next_move_info(rec, node, s, self.config.engine.analysis.limit_branch_length, analysis)
+            },
             info_order_sample: display::info_order_sample(s, rec.node(node).to_play, self.komi),
         }
     }

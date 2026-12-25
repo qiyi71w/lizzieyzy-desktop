@@ -1,5 +1,5 @@
-//! 打开图片 and 粘贴图片识图: a picture of a problem comes from a file the system chooser picks or
-//! from the clipboard image the page read, is checked and decoded by the core
+//! 打开图片 and 粘贴图片识图: a picture of a problem comes from a file the system chooser picks,
+//! decoded by the core, or from the clipboard, decoded by the system; it is checked by the core
 //! (`lizzie_core::tsumego::image`), and is held here while the page calibrates its grid
 //! (`ui/src/tsumego/calibration`). The page asks for the stones at a grid as it changes, and for
 //! the finished problem, which it then enters into 死活分析 like a screen capture's.
@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex};
 use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::settings::CaptureSettings;
 use lizzie_core::tsumego::capture::CapturedProblem;
-use lizzie_core::tsumego::image::{check_size, decode_image, DecodedImage, PictureLoad, MAX_IMAGE_BYTES};
+use lizzie_core::tsumego::image::{check_size, decode_image, DecodedImage, ImageRejection, PictureLoad, MAX_IMAGE_BYTES};
 use lizzie_core::tsumego::recognize::{detect_grid, recognize, CalibrationGrid};
-use tauri::ipc::{InvokeBody, Request, Response};
+use serde::Serialize;
+use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
@@ -26,29 +27,20 @@ fn unavailable(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorKind::Unavailable, message)
 }
 
-/// Decodes `bytes` off the UI threads and, when it is a picture within bounds, holds it with the
-/// grid found in it.
-async fn load(app: &AppHandle, bytes: Vec<u8>) -> Result<PictureLoad, ApiError> {
-    let decoded = tauri::async_runtime::spawn_blocking(move || {
-        decode_image(&bytes).map(|image| {
-            let detected = detect_grid(&image.picture());
-            (image, detected)
-        })
-    })
-    .await
-    .map_err(|e| unavailable(e.to_string()))?;
-    Ok(match decoded {
-        Ok((image, detected)) => {
+/// Holds a picture within bounds, with the grid found in it. Not on the UI thread.
+fn hold(app: &AppHandle, decoded: Result<DecodedImage, ImageRejection>) -> PictureLoad {
+    match decoded {
+        Ok(image) => {
             let load = PictureLoad::Loaded {
                 width: image.width,
                 height: image.height,
-                detected,
+                detected: detect_grid(&image.picture()),
             };
             *app.state::<ImportedPicture>().0.lock().unwrap() = Some(Arc::new(image));
             load
         }
         Err(reason) => PictureLoad::Rejected { reason },
-    })
+    }
 }
 
 /// 打开图片: the system chooser for one PNG, JPEG, WebP or BMP file, which is read only when its
@@ -86,21 +78,54 @@ pub async fn tsumego_image_open(app: AppHandle) -> Result<PictureLoad, ApiError>
     .map_err(|e| unavailable(e.to_string()))?
     .map_err(|e| unavailable(e.to_string()))?;
     match read {
-        Ok(bytes) => load(&app, bytes).await,
+        Ok(bytes) => tauri::async_runtime::spawn_blocking(move || hold(&app, decode_image(&bytes)))
+            .await
+            .map_err(|e| unavailable(e.to_string())),
         Err(rejected) => Ok(rejected),
     }
 }
 
-/// 粘贴图片识图: the clipboard image the page read, as the raw body of the call.
-#[tauri::command]
-pub async fn tsumego_image_paste(app: AppHandle, request: Request<'_>) -> Result<PictureLoad, ApiError> {
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err(ApiError::new(ErrorKind::InvalidArgument, "expected the picture's bytes"));
-    };
-    if let Err(reason) = check_size(bytes.len() as u64) {
-        return Ok(PictureLoad::Rejected { reason });
+/// What the clipboard gave 粘贴图片识图.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(tag = "type")]
+pub enum Pasted {
+    /// A picture, held for calibration or refused.
+    Picture { load: PictureLoad },
+    Text,
+    /// Neither a picture nor text.
+    Empty,
+    /// The clipboard, or the picture it offers, did not arrive.
+    Unreadable,
+}
+
+/// What a clipboard without a picture to take comes to: `image` is why it gave none.
+fn without_picture(image: &arboard::Error, text: Result<String, arboard::Error>) -> Pasted {
+    use arboard::Error::ContentNotAvailable;
+    match (image, text) {
+        (_, Ok(text)) if !text.is_empty() => Pasted::Text,
+        (ContentNotAvailable, Ok(_) | Err(ContentNotAvailable)) => Pasted::Empty,
+        _ => Pasted::Unreadable,
     }
-    load(&app, bytes.clone()).await
+}
+
+/// 粘贴图片识图: the picture on the system clipboard, else what is there instead. Read here and not
+/// by the page, which may only while its own window has the keyboard: 死活分析's may have it.
+#[tauri::command]
+pub async fn tsumego_image_paste(app: AppHandle) -> Result<Pasted, ApiError> {
+    // What this program itself copied is handed over by the UI thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(mut clipboard) = arboard::Clipboard::new() else { return Pasted::Unreadable; };
+        match clipboard.get_image() {
+            Ok(image) => {
+                let side = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+                let image = DecodedImage::from_rgba(side(image.width), side(image.height), image.bytes.into_owned());
+                Pasted::Picture { load: hold(&app, image) }
+            }
+            Err(error) => without_picture(&error, clipboard.get_text()),
+        }
+    })
+    .await
+    .map_err(|e| unavailable(e.to_string()))
 }
 
 fn held(app: &AppHandle) -> Option<Arc<DecodedImage>> {
@@ -176,4 +201,20 @@ pub async fn tsumego_image_problem(
 #[tauri::command]
 pub fn tsumego_image_close(app: AppHandle) {
     app.state::<ImportedPicture>().0.lock().unwrap().take();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arboard::Error::{ClipboardOccupied, ContentNotAvailable, ConversionFailure};
+
+    #[test]
+    fn a_clipboard_without_a_picture_is_text_empty_or_unreadable() {
+        assert_eq!(without_picture(&ContentNotAvailable, Ok("(;B[dd])".into())), Pasted::Text);
+        assert_eq!(without_picture(&ContentNotAvailable, Err(ContentNotAvailable)), Pasted::Empty);
+        assert_eq!(without_picture(&ConversionFailure, Ok("(;B[dd])".into())), Pasted::Text, "its picture is damaged, its text is not");
+        assert_eq!(without_picture(&ConversionFailure, Err(ContentNotAvailable)), Pasted::Unreadable);
+        assert_eq!(without_picture(&ContentNotAvailable, Err(ClipboardOccupied)), Pasted::Unreadable);
+        assert_eq!(without_picture(&ClipboardOccupied, Err(ClipboardOccupied)), Pasted::Unreadable);
+    }
 }

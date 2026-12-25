@@ -209,7 +209,7 @@ export function screenFit(stage: { width: number; height: number }, picture: { w
 
 export type Edge = "top" | "bottom";
 
-/** The edge of a screen picture the floating bar sits at: it keeps `edge` until the pointer or
+/** The edge of a screen picture the floating bar sits at: it keeps `edge` until `pointer` or
  *  the grid comes under it there (`zones`: where it sits at each edge, with room round it), then
  *  moves to the other edge if that one is clear. */
 export function dockEdge(edge: Edge, zones: Record<Edge, Box>, pointer: Pixel | null, grid: Box | null): Edge {

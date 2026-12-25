@@ -4,7 +4,7 @@
 //! settings backward compatibility, 抓取前隐藏主窗口, and workbench 死活分析 session commands
 //! through the public `Workbench::tsumego` operation.
 
-use lizzie_core::api::{CommandResult, TsumegoCommand, TsumegoEnterOutcome, TsumegoFrameFailure, TsumegoPhase};
+use lizzie_core::api::{CommandResult, TsumegoCommand, TsumegoEnterOutcome, TsumegoPhase};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
@@ -12,7 +12,7 @@ use lizzie_core::record::{BoardSize, GameRecord, Point, RecordFormat, Stone, ROO
 use lizzie_core::settings::{Storage, TsumegoFrameSettings, TsumegoSettings};
 use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::tsumego::{
-    build_frame, max_wall_distance, Frame, FrameOptions, FrameOutcome, TsumegoAttacker, TsumegoKoThreat, TsumegoToPlay,
+    build_frame, max_wall_distance, Frame, FrameOptions, FrameOutcome, TsumegoAttacker, TsumegoKoThreat,
     MAX_FRAME_KOMI, MIN_WALL_DISTANCE,
 };
 use lizzie_core::workbench::{OpenOrigin, Workbench};
@@ -58,9 +58,8 @@ fn black_surrounds_white() -> Vec<Option<Stone>> {
     ])
 }
 
-fn options(wall: i32, attacker: TsumegoAttacker, ko: TsumegoKoThreat, to_play: TsumegoToPlay) -> FrameOptions {
+fn options(wall: i32, attacker: TsumegoAttacker, ko: TsumegoKoThreat) -> FrameOptions {
     FrameOptions {
-        to_play,
         attacker,
         ko_threat: ko,
         wall_distance: wall,
@@ -68,7 +67,7 @@ fn options(wall: i32, attacker: TsumegoAttacker, ko: TsumegoKoThreat, to_play: T
 }
 
 fn plain(wall: i32) -> FrameOptions {
-    options(wall, TsumegoAttacker::Auto, TsumegoKoThreat::None, TsumegoToPlay::Keep)
+    options(wall, TsumegoAttacker::Auto, TsumegoKoThreat::None)
 }
 
 fn at_of(size: BoardSize, stones: &[Option<Stone>], x: u16, y: u16) -> Option<Stone> {
@@ -407,7 +406,7 @@ fn automatic_attacker_detects_outer_enclosure_on_corner_edge_and_center_problems
         SIZE,
         &corner_big_white_dragon,
         true,
-        &options(1, TsumegoAttacker::White, TsumegoKoThreat::None, TsumegoToPlay::Keep),
+        &options(1, TsumegoAttacker::White, TsumegoKoThreat::None),
     )
     .into_frame()
     .unwrap();
@@ -416,7 +415,7 @@ fn automatic_attacker_detects_outer_enclosure_on_corner_edge_and_center_problems
         SIZE,
         &swap_colors(&corner_big_white_dragon),
         false,
-        &options(1, TsumegoAttacker::Black, TsumegoKoThreat::None, TsumegoToPlay::Keep),
+        &options(1, TsumegoAttacker::Black, TsumegoKoThreat::None),
     )
     .into_frame()
     .unwrap();
@@ -458,7 +457,7 @@ fn empty_board_all_edges_touched_and_invalid_wall_distance_return_structured_out
             SIZE,
             &full,
             true,
-            &options(1, TsumegoAttacker::Auto, TsumegoKoThreat::Both, TsumegoToPlay::Keep),
+            &options(1, TsumegoAttacker::Auto, TsumegoKoThreat::Both),
         ),
         FrameOutcome::AllEdgesTouched { .. }
     ));
@@ -590,7 +589,7 @@ fn square_and_nonsquare_boards_preserve_invariants_across_all_four_directions() 
                 TsumegoKoThreat::Defender,
                 TsumegoKoThreat::Both,
             ] {
-                let opts = options(1, TsumegoAttacker::Auto, ko, TsumegoToPlay::Keep);
+                let opts = options(1, TsumegoAttacker::Auto, ko);
                 let FrameOutcome::Built(frame) = build_frame(size, stones, true, &opts) else {
                     panic!("{size:?} {label} {ko:?}: expected Built");
                 };
@@ -706,7 +705,7 @@ fn ko_threats_scan_all_corners_and_safe_edges_and_only_report_no_room_when_genui
             ],
         ),
     ]);
-    let both = options(1, TsumegoAttacker::Auto, TsumegoKoThreat::Both, TsumegoToPlay::Keep);
+    let both = options(1, TsumegoAttacker::Auto, TsumegoKoThreat::Both);
     let bottom_frame = build_frame(SIZE, &large_bottom, true, &both).into_frame().unwrap();
     assert_eq!(bottom_frame.attacker, B);
     assert!(
@@ -755,7 +754,7 @@ fn ko_threats_scan_all_corners_and_safe_edges_and_only_report_no_room_when_genui
         s21,
         &top_strip,
         true,
-        &options(1, TsumegoAttacker::Black, TsumegoKoThreat::Both, TsumegoToPlay::Keep),
+        &options(1, TsumegoAttacker::Black, TsumegoKoThreat::Both),
     )
     .into_frame()
     .unwrap();
@@ -793,7 +792,7 @@ fn ko_threats_scan_all_corners_and_safe_edges_and_only_report_no_room_when_genui
             size,
             &corner_stone,
             true,
-            &options(wall, TsumegoAttacker::Black, TsumegoKoThreat::Both, TsumegoToPlay::Keep),
+            &options(wall, TsumegoAttacker::Black, TsumegoKoThreat::Both),
         )
         .into_frame()
         .unwrap();
@@ -816,21 +815,11 @@ fn wall_distance_moves_wall_side_to_play_and_komi_stay_symmetric() {
     assert_frame_invariants(SIZE, &black_surrounds_white(), 1, &close);
     assert_frame_invariants(SIZE, &black_surrounds_white(), 3, &far);
 
-    // Side to play is kept or forced.
-    let to_play = |black: bool, choice| {
-        build_frame(
-            SIZE,
-            &black_surrounds_white(),
-            black,
-            &options(1, TsumegoAttacker::Auto, TsumegoKoThreat::None, choice),
-        )
-        .into_frame()
-        .unwrap()
-        .black_to_play
-    };
-    assert!(!to_play(false, TsumegoToPlay::Keep));
-    assert!(to_play(false, TsumegoToPlay::Black));
-    assert!(!to_play(true, TsumegoToPlay::White));
+    // The side to play is the problem's.
+    for black in [true, false] {
+        let frame = build_frame(SIZE, &black_surrounds_white(), black, &plain(1)).into_frame().unwrap();
+        assert_eq!(frame.black_to_play, black);
+    }
 
     // Komi negates symmetrically when attacker swaps colour.
     let corner = board(&[
@@ -842,7 +831,7 @@ fn wall_distance_moves_wall_side_to_play_and_komi_stay_symmetric() {
         SIZE,
         &corner,
         true,
-        &options(1, TsumegoAttacker::White, TsumegoKoThreat::None, TsumegoToPlay::Keep),
+        &options(1, TsumegoAttacker::White, TsumegoKoThreat::None),
     )
     .into_frame()
     .unwrap();
@@ -856,7 +845,7 @@ fn wall_distance_moves_wall_side_to_play_and_komi_stay_symmetric() {
         SIZE,
         &black_surrounds_white(),
         true,
-        &options(1, TsumegoAttacker::White, TsumegoKoThreat::None, TsumegoToPlay::Keep),
+        &options(1, TsumegoAttacker::White, TsumegoKoThreat::None),
     )
     .into_frame()
     .unwrap();
@@ -867,9 +856,9 @@ fn wall_distance_moves_wall_side_to_play_and_komi_stay_symmetric() {
 // ---------------------------------------------------------------------------- 5. Settings compatibility
 
 #[test]
-fn tsumego_frame_settings_load_legacy_without_allow_box_only_and_round_trip() {
-    // Legacy config JSON saved before `allowBoxOnly` existed must deserialize cleanly with
-    // `allow_box_only = false`.
+fn tsumego_frame_settings_load_older_files_and_round_trip() {
+    // Saved while a wall could force the side to play and before `allowBoxOnly` existed: the
+    // first is ignored and the second is off.
     let legacy_json = r#"{
         "toPlay": "White",
         "attacker": "Black",
@@ -880,7 +869,6 @@ fn tsumego_frame_settings_load_legacy_without_allow_box_only_and_round_trip() {
     assert_eq!(
         loaded,
         TsumegoFrameSettings {
-            to_play: TsumegoToPlay::White,
             attacker: TsumegoAttacker::Black,
             ko_threat: TsumegoKoThreat::Defender,
             wall_distance: 3,
@@ -888,9 +876,10 @@ fn tsumego_frame_settings_load_legacy_without_allow_box_only_and_round_trip() {
         }
     );
 
-    // Full `TsumegoSettings` legacy blob without `allowBoxOnly`.
+    // So is the switch for reading imported pictures.
     let legacy_tsumego = r#"{
         "frame": { "toPlay": "Black", "attacker": "Auto", "koThreat": "Both", "wallDistance": 2 },
+        "localImportReading": false,
         "showButton": false
     }"#;
     let loaded_group: TsumegoSettings = serde_json::from_str(legacy_tsumego).expect("legacy group loads");
@@ -900,7 +889,6 @@ fn tsumego_frame_settings_load_legacy_without_allow_box_only_and_round_trip() {
 
     // New settings with `allow_box_only = true` round-trip cleanly through JSON and `Storage`.
     let modern = TsumegoFrameSettings {
-        to_play: TsumegoToPlay::Keep,
         attacker: TsumegoAttacker::White,
         ko_threat: TsumegoKoThreat::Attacker,
         wall_distance: 4,
@@ -915,16 +903,12 @@ fn tsumego_frame_settings_load_legacy_without_allow_box_only_and_round_trip() {
 // ---------------------------------------------------------------------------- 抓取前隐藏主窗口
 
 #[test]
-fn hiding_the_main_window_follows_the_pictures_taken_until_chosen_and_the_choice_is_kept() {
+fn the_main_window_hides_until_chosen_otherwise_and_the_choice_is_kept() {
     // Settings saved before the option existed load with no choice made.
     let legacy: TsumegoSettings =
         serde_json::from_str(r#"{"showButton": false, "capture": {"blackOffset": 100}}"#).expect("legacy group loads");
     assert_eq!(legacy.hide_main_window, None);
-    // No choice: hidden when the capture takes one picture (one display, or a Wayland desktop taken
-    // whole), left in view with a picture of each of several displays.
-    assert!(legacy.hides_main_window(1));
-    assert!(!legacy.hides_main_window(2));
-    assert!(!legacy.hides_main_window(3));
+    assert!(legacy.hides_main_window());
 
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = opened(tmp.path(), "(;SZ[19])");
@@ -933,19 +917,18 @@ fn hiding_the_main_window_follows_the_pictures_taken_until_chosen_and_the_choice
         !wb.set_capture_hide_main_window(Some(false)).unwrap(),
         "the same choice changes nothing"
     );
-    // A choice holds whatever the displays, and after a restart.
+    // A choice holds after a restart.
     let mut wb = opened(tmp.path(), "(;SZ[19])");
     assert_eq!(wb.config().tsumego.hide_main_window, Some(false));
-    assert!(!wb.config().tsumego.hides_main_window(1));
+    assert!(!wb.config().tsumego.hides_main_window());
     assert!(wb.set_capture_hide_main_window(Some(true)).unwrap());
     let mut wb = opened(tmp.path(), "(;SZ[19])");
-    assert!(wb.config().tsumego.hides_main_window(3));
-    // 恢复默认: the pictures taken decide again.
+    assert!(wb.config().tsumego.hides_main_window());
+    // 恢复默认: no choice again.
     assert!(wb.set_capture_hide_main_window(None).unwrap());
     let wb = opened(tmp.path(), "(;SZ[19])");
     assert_eq!(wb.config().tsumego.hide_main_window, None);
-    assert!(wb.config().tsumego.hides_main_window(1));
-    assert!(!wb.config().tsumego.hides_main_window(2));
+    assert!(wb.config().tsumego.hides_main_window());
 }
 
 #[test]
@@ -1001,7 +984,6 @@ fn rec(wb: &Workbench) -> &GameRecord {
 
 fn frame_settings(wall: i32) -> TsumegoFrameSettings {
     TsumegoFrameSettings {
-        to_play: TsumegoToPlay::Keep,
         attacker: TsumegoAttacker::Auto,
         ko_threat: TsumegoKoThreat::None,
         wall_distance: wall,
@@ -1028,7 +1010,7 @@ fn analysis_frames_the_entered_position_and_saves_the_chosen_frame_settings() {
     assert_eq!(
         wb.tsumego(TsumegoCommand::Enter).unwrap(),
         CommandResult::TsumegoEntered {
-            outcome: TsumegoEnterOutcome::EditingLocal,
+            outcome: TsumegoEnterOutcome::Trial,
         }
     );
     let mut chosen = frame_settings(1);
@@ -1038,7 +1020,7 @@ fn analysis_frames_the_entered_position_and_saves_the_chosen_frame_settings() {
         CommandResult::Done
     );
     assert_eq!(
-        wb.tsumego(TsumegoCommand::StartAnalysis).unwrap(),
+        wb.tsumego(TsumegoCommand::SetWall { on: true }).unwrap(),
         CommandResult::TsumegoFrameApplied {
             attacker: expected.attacker,
             komi: expected.komi,
@@ -1064,7 +1046,7 @@ fn analysis_frames_the_entered_position_and_saves_the_chosen_frame_settings() {
 }
 
 #[test]
-fn analysis_of_an_empty_problem_is_refused_and_stays_in_editing() {
+fn an_empty_problem_cannot_be_completed_and_stays_in_editing() {
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = opened(tmp.path(), "(;SZ[19])");
     assert_eq!(
@@ -1075,10 +1057,8 @@ fn analysis_of_an_empty_problem_is_refused_and_stays_in_editing() {
     );
     let saved = wb.config().tsumego.frame;
     assert_eq!(
-        wb.tsumego(TsumegoCommand::StartAnalysis).unwrap(),
-        CommandResult::TsumegoNotFramed {
-            reason: TsumegoFrameFailure::EmptyBoard,
-        }
+        wb.tsumego(TsumegoCommand::FinishProblem).unwrap(),
+        CommandResult::Refused { message_key: "product.tsumegoEmptyProblem".into() }
     );
     assert_eq!(wb.view(false).tsumego.unwrap().phase, TsumegoPhase::Editing);
     assert!(rec(&wb).position(ROOT).stones.iter().all(|s| s.is_none()));
@@ -1093,7 +1073,6 @@ fn captured(direction: u8, width: u16, height: u16, stones: Vec<u8>) -> TsumegoC
             height,
             stones,
         },
-        discard: None,
     }
 }
 
@@ -1108,7 +1087,7 @@ fn a_captured_problem_goes_to_its_corner_with_black_to_play() {
         (3, [(0, 17), (2, 17), (1, 18)]),
         (4, [(16, 17), (18, 17), (17, 18)]),
     ] {
-        assert_eq!(capture_discarding(&mut wb, captured(direction, 3, 2, stones.clone())), CommandResult::Done);
+        assert_eq!(wb.tsumego(captured(direction, 3, 2, stones.clone())).unwrap(), CommandResult::Done);
         let r = rec(&wb);
         assert_eq!(r.size, SIZE);
         assert_eq!(r.node(ROOT).to_play, B);
@@ -1134,17 +1113,4 @@ fn a_capture_wider_than_the_board_opens_a_square_board_of_its_width() {
         "rows that do not match the size"
     );
     assert!(wb.tsumego(captured(5, 3, 2, vec![0; 6])).is_err(), "no such corner");
-}
-
-/// Sends a capture, agreeing to drop the unsaved 原题面 of the capture before when asked.
-fn capture_discarding(wb: &mut Workbench, mut command: TsumegoCommand) -> CommandResult {
-    match wb.tsumego(command.clone()).unwrap() {
-        CommandResult::TsumegoNeedsDiscardConfirmation { problem, .. } => {
-            if let TsumegoCommand::EnterCaptured { discard, .. } = &mut command {
-                *discard = Some(problem);
-            }
-            wb.tsumego(command).unwrap()
-        }
-        other => other,
-    }
 }

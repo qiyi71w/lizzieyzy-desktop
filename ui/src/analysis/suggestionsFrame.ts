@@ -50,6 +50,8 @@ export interface FramePayload {
   rows: FrameCell[][];
   /** The actual move's row (its 实战 cells and tooltips), -1 without one. */
   actualRow: number;
+  /** The separate proof recommendation row, -1 without one. */
+  proofRow: number;
   /** The 实战 note (AnalysisFrame.actual), which 序号's content width allows for. */
   actualNote: string;
   list: boolean;
@@ -499,14 +501,17 @@ export function bootFrame(): void {
       else th.removeAttribute("aria-sort");
     });
     while (body.rows.length > data.rows.length) body.deleteRow(body.rows.length - 1);
-    const actualRow = data.actualRow;
+    const { actualRow, proofRow, headers } = data;
     data.rows.forEach((cells, k) => {
       const row = body.rows[k] ?? body.insertRow();
       const actual = k === actualRow;
+      const proof = k === proofRow;
       row.classList.toggle("actual", actual);
+      row.classList.toggle("proof", proof);
       while (row.cells.length > cells.length) row.deleteCell(row.cells.length - 1);
       cells.forEach((c, column) => {
         const cell = row.cells[column] ?? row.insertCell();
+        if (column === 0) cell.colSpan = proof ? headers.length : 1;
         // As the main window's list: the actual move's cells in parts (actualParts) with their
         // Java text as a tooltip, the others as they are.
         if (cell.dataset.text !== c.text) {

@@ -150,16 +150,27 @@ Additions that are not part of the newer release's changes:
   missing room for a placed threat; and frame komi is balanced to a half-integer from the exact
   outside area difference (kept within ±150). See
   [Tsumego frame](play-and-training.md#tsumego-frame).
-- **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) session with a bar under the
-  workbench instead of Java's centred **Tsumego frame** dialog over the board, whose **Confirm**
-  replaced the open record. The problem is edited on the board (left click Black, right click
-  White) with a translucent preview of the frame, Enter analyses it, and **Back to game record**
-  (返回原谱) restores the record set aside with its engine results; leaving with an unsaved
-  original problem asks first. Shift+E on stones that reach all four edges starts a **Local study**
+- A [tsumego](play-and-training.md#tsumego-frame) needs no frame: moves are played on the problem
+  itself while the engine analyses each position with both players' first moves kept near it, and
+  the wall is an option. With an engine that cannot be kept to those points, the panel says so
+  instead of analysing.
+- Local tsumego verification checks a selected group without an engine. A proved first move
+  can be tried even when a frame cannot be built.
+  The verifier can compare virtual ko budgets and identify snapback and limited seki.
+- **Tsumego frame** (死活题) opens a **Tsumego analysis** (死活分析) window. The board and
+  bottom toolbar keep their space. Closing the window goes back to the game record. In
+  Java, the centred **Tsumego frame** dialog covered the board and its **Confirm**
+  replaced the open record. A local position is played on and analysed at once, its stones can be
+  corrected on the board in **Edit problem** (改题; left click Black, right click White), a wall is
+  added and removed in the panel, and **Back to game record**
+  (返回原谱) restores the record set aside with its engine results. Leaving does not ask about the
+  problem: **Back to previous problem** (回到上一题) brings it back with its trial moves, position and
+  wall until the program quits. Shift+E on stones that reach all four edges starts a **Local study**
   (局部研究) of the real position instead of doing nothing: the engine's search is confined to
   dragged areas, with a move depth and a locked **Balance komi** (平衡贴目) that the record never
-  keeps. **Capture Tsumego** (抓取死活题) puts the captured problem into such a session for
-  checking instead of opening the frame dialog. See
+  keeps. The stones of an area can be isolated as a tsumego and the study returned to afterwards.
+  **Capture Tsumego** (抓取死活题) puts the captured problem into such a session
+  instead of opening the frame dialog. See
   [Tsumego frame](play-and-training.md#tsumego-frame) and
   [Local study](play-and-training.md#local-study).
 - **Capture Tsumego** reads stones against the board's own colour measured in the marked grid,
@@ -168,7 +179,7 @@ Additions that are not part of the newer release's changes:
   and a problem taller than it is wide keeps its bottom rows. **Settings** (参数设置) checks each
   value against the range its label gives and stays open on a wrong one (Java saved nothing and
   closed), and offers **Restore defaults** (恢复默认). **Open tsumego picture** (打开图片) and
-  **Paste tsumego picture** (粘贴图片识图), with Ctrl+V / Cmd+V in **Edit** (编题), read a problem from a
+  **Paste tsumego picture** (粘贴图片识图), with Ctrl+V / Cmd+V in **Edit problem**, read a problem from a
   picture file or the clipboard, which Java could not; the grid is found in the picture or marked
   with three clicks, then adjusted with corner handles and a magnifier. See
   [problem pictures](play-and-training.md#tsumego-pictures).
@@ -177,8 +188,8 @@ Additions that are not part of the newer release's changes:
   window), and the problem is marked on whichever display shows it, with the same alignment as a
   picture file and right-click a step back; Java covered the primary screen only, re-captured it
   while the pointer moved, and a mistaken click meant starting again. **Hide the main window
-  before capturing** (抓取前隐藏主窗口) chooses whether the main window hides first (by default only
-  with one display, and always on Wayland, where the desktop is one picture), and a hidden window
+  before capturing** (抓取前隐藏主窗口) chooses whether the main window hides first (on by
+  default), and a hidden window
   is waited for only until it has gone, two seconds at most (on Wayland, which does not tell, 0.3
   seconds); Java always minimised it and waited a fixed 600 ms. Escape
   after Shift+T ends the capture without opening the instructions window again. See [Capture

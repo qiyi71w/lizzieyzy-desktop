@@ -86,10 +86,20 @@ fn addresses_record(command: &Command) -> bool {
         },
         C::Tsumego { op } => match op {
             // Asking whether a picture could come in changes nothing.
-            TsumegoCommand::Exit { .. } | TsumegoCommand::CheckImport => false,
+            TsumegoCommand::Exit | TsumegoCommand::CheckImport => false,
             TsumegoCommand::Enter
+            | TsumegoCommand::PickTarget { .. }
+            | TsumegoCommand::StartProof { .. }
+            | TsumegoCommand::SetProofThreats { .. }
+            | TsumegoCommand::StopProof { .. }
+            | TsumegoCommand::TryProof { .. }
+            | TsumegoCommand::PlayCandidate { .. }
+            | TsumegoCommand::BrowseProof { .. }
+            | TsumegoCommand::TryBranch { .. }
+            | TsumegoCommand::SelectTarget { .. }
             | TsumegoCommand::EnterLocalStudy
             | TsumegoCommand::EnterCaptured { .. }
+            | TsumegoCommand::PreviousProblem
             | TsumegoCommand::ToggleProblemStone { .. }
             | TsumegoCommand::SetProblemStone { .. }
             | TsumegoCommand::ClearProblem
@@ -97,12 +107,13 @@ fn addresses_record(command: &Command) -> bool {
             | TsumegoCommand::AlignProblem { .. }
             | TsumegoCommand::NudgeProblem { .. }
             | TsumegoCommand::SetFrameSettings { .. }
-            | TsumegoCommand::StartAnalysis
-            | TsumegoCommand::SwitchToEditing
+            | TsumegoCommand::SetWall { .. }
+            | TsumegoCommand::EditProblem
+            | TsumegoCommand::FinishProblem
             | TsumegoCommand::KeepOnMainBoard
             | TsumegoCommand::ExportProblemSgf { .. }
             | TsumegoCommand::ExportProblemSgfTo { .. }
-            | TsumegoCommand::SwitchMode { .. }
+            | TsumegoCommand::IsolateProblem
             | TsumegoCommand::AddStudyRegion { .. }
             | TsumegoCommand::UndoStudyRegion
             | TsumegoCommand::ClearStudyRegions

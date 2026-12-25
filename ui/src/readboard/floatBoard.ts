@@ -105,7 +105,8 @@ function hovered(v: WorkbenchView, f: FloatBoardView): { order: number | null; p
   const d = v.settings.display;
   // FloatBoard.isMouseOver plus FloatBoardRenderer's preview conditions: the side to move's
   // candidates and 鼠标悬停显示变化图 on, no pure network, policy, scoring or setup mode.
-  const allowed = candidatesShownFor(at ? at.to_play : v.position.to_play) && d.suggestionVariations && v.rawNet === null && !boardUi.policy && !v.score && !v.editing.setup_mode;
+  const side = at ? at.to_play : v.position.to_play;
+  const allowed = candidatesShownFor(side) && d.suggestionVariations && v.rawNet === null && !boardUi.policy && !v.score && !v.editing.setup_mode;
   const c = allowed && cursor.hover !== null ? candidates.find((c) => c.point && pointKey(c.point) === cursor.hover) : undefined;
   if (!c?.point) {
     cursor.frozen = null;

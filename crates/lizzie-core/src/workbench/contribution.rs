@@ -1513,7 +1513,6 @@ impl Workbench {
             path: path.to_string_lossy().into_owned(),
             export: None,
             tsumego_problem_export: false,
-            tsumego_problem_revision: None,
         });
         self.contribution
             .saves

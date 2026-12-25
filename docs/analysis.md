@@ -3,6 +3,16 @@
 Candidates, analysis information, the analysis modes, **Problem moves** (问题手), **Hawk Eye** (超级鹰眼)
 and rules.
 
+For a [tsumego](play-and-training.md#tsumego-frame) only the engine's legal moves inside the
+problem become candidates. Without a wall both players' first seven moves of the search are kept
+to the calculation range; with one, the search covers the walled board, or only the points inside
+the wall and its ko threats, which are never offered as candidates.
+
+For a selected tsumego target, [local verification](play-and-training.md#tsumego-frame)
+checks replies independently of engine visits, ownership and win rate. A local verdict
+assumes play stays in the marked range. It does not predict the result of the full game.
+Each virtual threat assumes a compulsory outside reply. The budgets are independent of engine candidates.
+
 On a Gomoku record, **Kata Position** (Kata形势), **Final score** (终局点目), **Hawk Eye**,
 **Continue ladder** (自动补完征子) and **Contribute** (跑谱贡献) are unavailable: their menu
 items and toolbar and bottom-bar buttons are greyed out with the reason as their tooltip, function
@@ -401,7 +411,8 @@ record's saved analysis is unchanged.
   calculation region** (设置强制计算区域) / **Set a region to exclude from analysis** (设置强制不计算区域) lights its button and
   the next drag on the board selects the intersections inside the rectangle (Alt+drag always selects
   a calculation region; Alt+click clears an existing region, like **Clear region** (清除强制区域)). The
-  foreground KataGo request then carries `allow`/`avoid` for both colours; the depth comes from each
+  foreground KataGo request then carries `allow`/`avoid` for both colours (`avoidMoves` with
+  `untilDepth` to a custom cloud service); the depth comes from each
   button's popup (**Limit variation all moves** (限制整个搜索过程) 999, **Limit variation first move**
   (仅限制第一手) 1, or **Limit variation moves** (自定义限制手数), saved as `select-*-moves`). The board shades
   the region. A toolbar or Alt selection stays for later positions until cleared; a right-click
@@ -411,7 +422,8 @@ record's saved analysis is unchanged.
   belong to the open record only (**Batch analyze**'s searches of its own records never carry them).
   Stored results of the position give way to the next restricted live result. A
   [**Local study**](play-and-training.md#local-study) (局部研究) confines the search to its own dragged
-  areas and move depth while it runs. **Back to game record** (返回原谱) brings the region and the
+  areas and move depth while it runs, in **Double engine mode** the secondary engine's too; the
+  regions above are the foreground engine's only. **Back to game record** (返回原谱) brings the region and the
   settings above back unchanged; **Keep on main board** (保留到主棋盘) leaves the kept record without
   a region, the saved depth settings unchanged.
 - <a id="track-point"></a>Move focus (right-click **Evaluate this point** (评估此点) / **Cancel

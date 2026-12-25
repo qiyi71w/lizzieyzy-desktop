@@ -9,17 +9,17 @@
 //! [`Workbench::komi`](super::super::Workbench) changes, `GameInfo::komi` never does, so saving or
 //! keeping the study always writes the original komi.
 //!
-//! Leaving the study for 死活围墙 keeps it ([`KeptStudy`]): its document, browsing position,
+//! Leaving the study for a problem keeps it ([`KeptStudy`]): its document, browsing position,
 //! komi, pause and both engines' analysis, to be put back as they were.
 
 use std::sync::Arc;
 
 use super::super::analysis::AnalysisStore;
 use super::super::{Document, Workbench};
-use super::{build_preview, frame_options, refused, session_frame, RulesContext, TsumegoProblem, TsumegoSession};
+use super::{frame_options, refused, session_frame, RulesContext, TsumegoProblem, TsumegoSession};
 use crate::api::{
     ApiError, CommandResult, ErrorKind, RegionCommand, TsumegoBalanceUnavailable, TsumegoMode, TsumegoPhase,
-    TsumegoProblemTag, TsumegoStudyRegion, TsumegoStudyView,
+    TsumegoStudyRegion, TsumegoStudyView,
 };
 use crate::engine::runtime::Phase;
 use crate::record::{BoardSize, DocumentEdit, GameInfo, GameRecord, NodeId, NodeKind, Point, Position, Stone, ROOT};
@@ -96,15 +96,9 @@ impl StudyStart {
         }
     }
 
-    /// The start position as a clean 原题面 at `revision`.
+    /// The start position as 原题面 at `revision`.
     fn problem(&self, revision: u64) -> TsumegoProblem {
-        TsumegoProblem {
-            size: self.size,
-            stones: self.stones.clone(),
-            to_play: self.to_play,
-            dirty: false,
-            revision,
-        }
+        TsumegoProblem::new(self.size, self.stones.clone(), self.to_play, revision)
     }
 
     /// The study's record with `to_play` to play at its start, and that start. With the record's
@@ -203,7 +197,7 @@ impl LocalStudy {
     }
 }
 
-/// A 局部研究 the session left for 死活围墙, with everything to put back.
+/// A 局部研究 the session left for a problem, with everything to put back.
 pub(super) struct KeptStudy {
     study: LocalStudy,
     /// The session's 原题面 while the study ran: what its size and the next picture go by.
@@ -312,6 +306,7 @@ impl Workbench {
             komi_locked: study.komi_locked,
             balancing: study.balancing.is_some(),
             balance_unavailable: self.balance_unavailable(),
+            secondary_unrestricted: self.secondary_unrestricted(),
         })
     }
 
@@ -324,23 +319,17 @@ impl Workbench {
 
     /// Starts a session in 局部研究 on the current position of the open record.
     pub(super) fn tsumego_begin_study(&mut self) {
-        let origin = self.capture_origin_snapshot();
+        let origin = self.set_record_aside();
         let start = StudyStart::of_record(&origin.doc.record, origin.cursor, origin.komi);
         let problem = start.problem(0);
         let frame = super::session_frame(self.config.tsumego.frame, start.size);
         let (komi, komi_changed) = (origin.komi, origin.komi_changed);
         self.tsumego_session = Some(TsumegoSession {
-            id: self.doc.id,
-            origin,
+            target: Default::default(),
             mode: TsumegoMode::LocalStudy,
-            phase: TsumegoPhase::Analyzing,
-            problem,
-            frame,
-            preview: None,
-            applied: None,
             study: Some(LocalStudy::new(start, self.default_study_depth())),
-            kept_study: None,
             record_position: true,
+            ..TsumegoSession::new(self.doc.id, origin, problem, frame)
         });
         self.install_study(komi, komi_changed);
     }
@@ -352,18 +341,8 @@ impl Workbench {
         self.install_session_document(record, komi, komi_changed);
         self.cursor = start;
         self.study_mut().unwrap().start_node = start;
-        self.resume_study_analysis();
+        self.resume_session_analysis();
         self.apply_study_region();
-    }
-
-    /// The study analyses: the user's pause and any limit stop end.
-    fn resume_study_analysis(&mut self) {
-        self.paused = false;
-        self.limit_stop = None;
-        self.limit_search = None;
-        self.secondary_limit_stop = None;
-        self.side_hold = None;
-        self.empty_board_resumed = None;
     }
 
     /// Hands the study's regions and depth to the engine (no region: the whole board).
@@ -376,6 +355,19 @@ impl Workbench {
             self.set_session_allow_region(points, Some(depth));
         }
         self.sync_engine();
+    }
+
+    /// The study's regions or depth changed. What the second engine found under the ones before
+    /// is no result of these, and the engine may not analyse with them at all: it goes at once,
+    /// and what a stopped search still reports is not taken.
+    fn change_study_region(&mut self) {
+        if self.region_required() || !self.study().expect("active local study").regions.is_empty() {
+            self.secondary_store.erase_all();
+            if let Some(secondary) = self.engines.secondary() {
+                self.engines.forget_stopped_searches(secondary);
+            }
+        }
+        self.apply_study_region();
     }
 
     // ------------------------------------------------------------------ regions and depth
@@ -394,8 +386,8 @@ impl Workbench {
         };
         self.study_mut().unwrap().regions.push(region);
         // Choosing a region asks for analysis, as 强制计算区域 does.
-        self.resume_study_analysis();
-        self.apply_study_region();
+        self.resume_session_analysis();
+        self.change_study_region();
         Ok(CommandResult::Done)
     }
 
@@ -406,7 +398,7 @@ impl Workbench {
         if study.regions.pop().is_none() {
             return Ok(CommandResult::Unchanged);
         }
-        self.apply_study_region();
+        self.change_study_region();
         Ok(CommandResult::Done)
     }
 
@@ -418,7 +410,7 @@ impl Workbench {
             return Ok(CommandResult::Unchanged);
         }
         study.regions.clear();
-        self.apply_study_region();
+        self.change_study_region();
         Ok(CommandResult::Done)
     }
 
@@ -433,7 +425,7 @@ impl Workbench {
             return Ok(CommandResult::Unchanged);
         }
         study.depth = depth;
-        self.apply_study_region();
+        self.change_study_region();
         Ok(CommandResult::Done)
     }
 
@@ -473,7 +465,7 @@ impl Workbench {
         self.cursor = start;
         self.study_mut().unwrap().start_node = start;
         self.apply_study_region();
-        Ok(CommandResult::TsumegoStudyRestarted { variations_reset })
+        Ok(CommandResult::TsumegoRestarted { variations_reset })
     }
 
     // ------------------------------------------------------------------ 平衡贴目
@@ -513,7 +505,7 @@ impl Workbench {
             }
         }
         self.engines.stop_raw_net();
-        self.resume_study_analysis();
+        self.resume_session_analysis();
         self.sync_engine();
         Ok(CommandResult::Done)
     }
@@ -608,29 +600,33 @@ impl Workbench {
         self.sync_engine();
     }
 
-    // ------------------------------------------------------------------ 局部研究 ↔ 死活围墙
+    // ------------------------------------------------------------------ 局部研究 ↔ a problem
 
-    /// 局部研究 → 死活围墙 (and 隔离为纯净死活题); see [`crate::api::TsumegoCommand::SwitchMode`].
-    pub(super) fn tsumego_study_to_frame(&mut self) -> Result<CommandResult, ApiError> {
+    /// 隔离为死活题; see [`crate::api::TsumegoCommand::IsolateProblem`].
+    pub(super) fn tsumego_isolate_problem(&mut self) -> Result<CommandResult, ApiError> {
+        if !self.tsumego_studying() {
+            return Ok(CommandResult::Unchanged);
+        }
+        if let Some(refusal) = self.tsumego_engine_moving() {
+            return Ok(refusal);
+        }
         let study = self.study().expect("active local study");
         let record = &self.doc.record;
         let size = record.size;
         let position = record.position(self.cursor);
         let to_play = record.node(self.cursor).to_play;
         let stones = if study.regions.is_empty() {
-            // The shown position as a whole, when a frame fits it (an empty board always does).
+            // The shown position as a whole, when a wall fits it; a board without stones goes on to
+            // 改题 unless it is too small for any wall.
             let probe = FrameOptions {
                 wall_distance: MIN_WALL_DISTANCE,
                 ..frame_options(&self.tsumego_session.as_ref().unwrap().frame)
             };
-            let empty = position.stones.iter().all(Option::is_none);
-            if !empty
-                && matches!(
-                    build_frame(size, &position.stones, to_play == Stone::Black, &probe),
-                    FrameOutcome::AllEdgesTouched { .. }
-                )
-            {
-                return Ok(CommandResult::TsumegoStudyNeedsRegion);
+            match build_frame(size, &position.stones, to_play == Stone::Black, &probe) {
+                FrameOutcome::Built(_) | FrameOutcome::EmptyBoard => {}
+                FrameOutcome::AllEdgesTouched { .. } | FrameOutcome::InvalidWallDistance { .. } => {
+                    return Ok(CommandResult::TsumegoStudyNeedsRegion);
+                }
             }
             position.stones
         } else {
@@ -644,25 +640,18 @@ impl Workbench {
         };
 
         let session = self.tsumego_session.as_ref().unwrap();
-        let problem = TsumegoProblem {
-            size,
-            stones,
-            to_play,
-            dirty: session.problem.dirty,
-            revision: session.problem.revision + 1,
-        };
-        let origin_komi = session.origin.komi;
+        let problem = TsumegoProblem::new(size, stones, to_play, session.problem.revision + 1);
         self.tsumego_park_study();
         let session = self.tsumego_session.as_mut().unwrap();
-        session.preview = Some(build_preview(&problem, &session.frame));
         session.mode = TsumegoMode::Frame;
-        session.phase = TsumegoPhase::Editing;
-        session.applied = None;
-        let record = problem.to_record(origin_komi);
         session.problem = problem;
-        self.clear_session_region();
-        self.install_session_document(record, origin_komi, false);
-        self.sync_engine();
+        let kept = session.kept_study.as_ref().unwrap();
+        session.target = if kept.study.regions.is_empty() {
+            super::target::Selection::from_record(&kept.doc.record, kept.cursor)
+        } else {
+            Default::default()
+        };
+        self.begin_problem();
         Ok(CommandResult::Done)
     }
 
@@ -672,6 +661,7 @@ impl Workbench {
         self.end_balancing();
         let rules = self.take_rules_context();
         let session = self.tsumego_session.as_mut().expect("active tsumego session");
+        session.turn += 1;
         let study = session.study.take().expect("active local study");
         session.kept_study = Some(Box::new(KeptStudy {
             study,
@@ -687,28 +677,18 @@ impl Workbench {
         }));
     }
 
-    /// 死活围墙 → 局部研究; see [`crate::api::TsumegoCommand::SwitchMode`].
-    pub(super) fn tsumego_frame_to_study(&mut self, discard: Option<TsumegoProblemTag>) -> Result<CommandResult, ApiError> {
-        let session = self.tsumego_session.as_mut().expect("active tsumego session");
-        let back_to_record = session.kept_study.is_some() || session.record_position;
-        if back_to_record && session.problem.dirty && discard != Some(session.problem_tag()) {
-            return Ok(session.discard_question());
-        }
+    /// From a problem to 局部研究; see [`crate::api::TsumegoCommand::EnterLocalStudy`].
+    pub(super) fn tsumego_problem_to_study(&mut self) {
+        self.keep_problem();
         let depth = self.default_study_depth();
         let session = self.tsumego_session.as_mut().unwrap();
         session.mode = TsumegoMode::LocalStudy;
         session.phase = TsumegoPhase::Analyzing;
-        session.preview = None;
-        session.applied = None;
         if let Some(kept) = session.kept_study.take() {
-            // Back to the study as it was left, with its 原题面 (whatever replaced it was
-            // discarded) and the frame settings fitted to its board again.
+            // Back to the study as it was left, with its 原题面 and the frame settings fitted to
+            // its board again.
             let kept = *kept;
-            session.problem = TsumegoProblem {
-                dirty: false,
-                revision: session.problem.revision + 1,
-                ..kept.problem
-            };
+            session.problem = TsumegoProblem { revision: session.problem.revision + 1, ..kept.problem };
             session.frame = session_frame(session.frame, session.problem.size);
             session.study = Some(kept.study);
             let prev = self.doc.id;
@@ -733,7 +713,7 @@ impl Workbench {
             self.side_hold = None;
             self.empty_board_resumed = None;
             self.apply_study_region();
-            return Ok(CommandResult::Done);
+            return;
         }
         let origin_komi = session.origin.komi;
         let start = if session.record_position {
@@ -744,14 +724,12 @@ impl Workbench {
             session.frame = session_frame(session.frame, start.size);
             start
         } else {
-            // A problem set up or captured in the session: the study is of it, and it stays
-            // the session's problem (unsaved edits still ask before the session ends).
+            // A problem set up or captured in the session: the study is of it.
             StudyStart::of_problem(&session.problem, &session.origin.doc.record, origin_komi)
         };
         session.study = Some(LocalStudy::new(start, depth));
         let komi_changed = session.origin.komi_changed;
         self.install_study(origin_komi, komi_changed);
-        Ok(CommandResult::Done)
     }
 
     /// 保留到主棋盘 from 局部研究: the record takes the game komi again, and analysis made with a

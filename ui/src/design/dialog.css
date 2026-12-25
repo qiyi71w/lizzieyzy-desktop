@@ -106,7 +106,13 @@
 }
 :where(.option-dialog > .modal-buttons) {
   flex: none;
+  flex-wrap: wrap;
   padding-top: 12px;
+}
+:where(.option-dialog > .modal-buttons > button) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* A message that closes by itself */
 :where(.timed-notice) {

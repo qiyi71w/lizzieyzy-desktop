@@ -517,9 +517,9 @@ fn tsumego_waits_for_the_game_and_its_komi_reaches_the_restored_engine() {
 
     assert_eq!(
         b.run(enter),
-        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::EditingLocal }
+        CommandResult::TsumegoEntered { outcome: TsumegoEnterOutcome::Trial }
     );
-    let applied = b.run(Command::Tsumego { op: TsumegoCommand::StartAnalysis });
+    let applied = b.run(Command::Tsumego { op: TsumegoCommand::SetWall { on: true } });
     let CommandResult::TsumegoFrameApplied { komi, .. } = applied else { panic!("{applied:?}") };
     assert_eq!(b.wb.document().record.info.komi, komi);
     assert!(komi != 7.5, "the frame sets its own komi: {komi}");
@@ -916,4 +916,68 @@ fn strength_preparation_stops_for_a_game_and_follows_review_afterwards() {
     let status = b.wb.view(false).strength.status;
     assert_eq!(status.key, "HumanSL40.preparing", "{status:?}");
     assert_eq!(status.total, 61, "it prepares the record shown, all of its moves");
+}
+
+/// A problem of 死活分析 → AI 陪练 as a new game: the problem waits while the companion gets ready
+/// and is back when that is cancelled; once the game begins it is the one 回到上一题 gives back.
+#[test]
+fn ai_coach_takes_the_place_of_a_problem_only_once_it_begins() {
+    let mut b = Bench::new();
+    b.open_sgf("(;SZ[19]AB[aa][ab][bb]AW[ca][cb];B[pp])");
+    let review = (b.wb.document().id, b.wb.document().revision);
+    let tsumego = |b: &mut Bench, op| b.run(Command::Tsumego { op });
+    assert!(matches!(tsumego(&mut b, TsumegoCommand::Enter), CommandResult::TsumegoEntered { .. }));
+    assert_eq!(b.run(play(Point { x: 0, y: 2 })), CommandResult::Done);
+    b.serve(&|_, _| None);
+    let shown = |b: &mut Bench| (b.wb.cursor(), b.wb.view(false).position.stones, b.wb.record_text("t"));
+    let problem = (b.wb.document().id, shown(&mut b));
+
+    assert_eq!(b.run(ai_coach(PlayerColor::Black)), CommandResult::Done);
+    assert_eq!((b.wb.document().id, b.wb.document().revision), review, "the coach gets ready on the record");
+    assert!(!b.wb.view(false).previous_problem);
+    assert_eq!(b.run(Command::HumanSl { op: HumanSlCommand::CancelPreparation }), CommandResult::Done);
+    let sent = b.serve(&|_, _| None);
+    assert_eq!((b.wb.document().id, shown(&mut b)), problem, "cancelled, the problem is back");
+    assert!(sent.iter().any(|(_, c)| c.starts_with("kata-analyze")), "and analysed: {sent:?}");
+
+    assert_eq!(b.run(ai_coach(PlayerColor::Black)), CommandResult::Done);
+    let worker = b.world.worker();
+    b.worker_answer(worker, "D4");
+    b.serve(&|_, _| None);
+    let v = b.wb.view(false);
+    assert_eq!(v.human_sl.map(|s| s.phase), Some(HumanSlPhase::Playing));
+    assert!(v.tsumego.is_none() && v.previous_problem);
+    assert_eq!(b.stones(), 0);
+    assert!(matches!(tsumego(&mut b, TsumegoCommand::PreviousProblem), CommandResult::Refused { .. }), "not during the game");
+    assert_eq!(b.run(Command::HumanSl { op: HumanSlCommand::Abort }), CommandResult::Done);
+    b.serve(&|_, _| None);
+    assert_eq!(tsumego(&mut b, TsumegoCommand::PreviousProblem), CommandResult::Done);
+    assert_eq!(shown(&mut b), problem.1);
+}
+
+/// AI 陪练 given up while it got ready, with an engine that cannot be given back: the problem does
+/// not wait for that.
+#[test]
+fn a_problem_is_back_after_ai_coach_also_when_the_engine_is_not() {
+    let mut b = Bench::new();
+    b.open_sgf("(;SZ[19]AB[aa][ab][bb]AW[ca][cb];B[pp])");
+    b.run(Command::Tsumego { op: TsumegoCommand::Enter });
+    b.run(play(Point { x: 0, y: 2 }));
+    b.serve(&|_, _| None);
+    let problem = (b.wb.document().id, b.wb.cursor(), b.wb.record_text("t"));
+    assert_eq!(b.run(ai_coach(PlayerColor::Black)), CommandResult::Done);
+    b.run(Command::HumanSl { op: HumanSlCommand::CancelPreparation });
+    b.serve(&|_, c| (c == "name").then(|| "?no".into()));
+    let v = b.wb.view(false);
+    assert_eq!(v.human_sl.map(|s| s.phase), Some(HumanSlPhase::CleanupPending));
+    assert!(v.human_sl_notices.contains(&HumanSlNotice::ExitRecoveryFailed));
+    assert!(v.tsumego.is_some());
+    assert_eq!((b.wb.document().id, b.wb.cursor(), b.wb.record_text("t")), problem);
+    // The engine is given back later: the problem is analysed again.
+    b.run(Command::HumanSl { op: HumanSlCommand::Finish });
+    let sent = b.serve(&|_, _| None);
+    let v = b.wb.view(false);
+    assert!(v.human_sl.is_none() && !v.engine.paused);
+    assert_eq!((b.wb.document().id, b.wb.cursor(), b.wb.record_text("t")), problem);
+    assert!(sent.iter().any(|(_, c)| c.starts_with("kata-analyze")), "{sent:?}");
 }

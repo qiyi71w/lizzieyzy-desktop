@@ -79,13 +79,16 @@
    "FunctionSearch.description.menu.readBoardJava": "Open Board synchronization tool(Simplified): select a board on the screen and sync its position into the current game record.",
    "Menu.localStudy": "Local study",
    "FunctionSearch.aliases.game.local-study": "local study|local life and death|mark an area|balance komi|Local study",
-   "FunctionSearch.description.game.local-study": "Study a local position of the real game in tsumego analysis: every stone stays, the engine searches only the marked areas, and komi can be balanced.",
+   "FunctionSearch.description.game.local-study": "Study a local position of the real game with controls of its own: every stone stays, the engine searches only the marked areas, and komi can be balanced. The stones of an area can be isolated as a tsumego, and Back to local study returns to the study.",
    "Menu.openTsumegoImage": "Open tsumego picture",
    "Menu.pasteTsumegoImage": "Paste tsumego picture",
    "FunctionSearch.aliases.menu.openTsumegoImage": "open picture|open image|recognize picture|picture to problem|Open tsumego picture",
    "FunctionSearch.description.menu.openTsumegoImage": "Open a picture of a tsumego (PNG, JPEG, WebP or BMP), align the board grid, and check the stones read in tsumego analysis.",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "paste picture|paste image|clipboard picture|screenshot|recognize picture|Paste tsumego picture",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "Read the tsumego picture on the clipboard: align the board grid and check the stones read in tsumego analysis."
+   "FunctionSearch.description.menu.pasteTsumegoImage": "Read the tsumego picture on the clipboard: align the board grid and check the stones read in tsumego analysis.",
+   "Menu.previousTsumego": "Back to previous problem",
+   "FunctionSearch.aliases.menu.previousTsumego": "previous problem|last problem|restore problem|recover problem|closed by mistake|Back to previous problem",
+   "FunctionSearch.description.menu.previousTsumego": "Go back to the tsumego you last left or replaced, with its stones, side to play, trial branches, position and wall as they were. It is not kept after you quit the program."
   },
   "JaJp": {
    "AutoSetup.navEngineList": "エンジン一覧",
@@ -166,13 +169,16 @@
    "FunctionSearch.description.menu.readBoardJava": "碁盤同期ツール (簡易版) を開きます。画面上の碁盤を範囲選択し、その局面を現在の棋譜に同期します。",
    "Menu.localStudy": "局所検討",
    "FunctionSearch.aliases.game.local-study": "局所の死活|実戦の死活|範囲選択|コミを均衡|局所検討",
-   "FunctionSearch.description.game.local-study": "詰碁解析で実戦の局所を検討します。盤上の石はすべて残し、エンジンは選んだ範囲だけを読みます。コミを均衡させることもできます。",
+   "FunctionSearch.description.game.local-study": "実戦の局所を専用のパネルで検討します。盤上の石はすべて残し、エンジンは選んだ範囲だけを読みます。コミを均衡させることもできます。範囲の石を詰碁に切り出し、「局所検討に戻る」で検討に戻れます。",
    "Menu.openTsumegoImage": "詰碁の画像を開く",
    "Menu.pasteTsumegoImage": "詰碁の画像を貼り付け",
    "FunctionSearch.aliases.menu.openTsumegoImage": "画像を開く|画像認識|画像から問題|詰碁の画像を開く",
    "FunctionSearch.description.menu.openTsumegoImage": "詰碁の画像（PNG、JPEG、WebP、BMP）を開き、盤面の位置を合わせて石を読み取り、詰碁解析で確認します。",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "画像を貼り付け|クリップボードの画像|スクリーンショット|画像認識|詰碁の画像を貼り付け",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "クリップボードの詰碁の画像を読み取ります。盤面の位置を合わせて石を読み取り、詰碁解析で確認します。"
+   "FunctionSearch.description.menu.pasteTsumegoImage": "クリップボードの詰碁の画像を読み取ります。盤面の位置を合わせて石を読み取り、詰碁解析で確認します。",
+   "Menu.previousTsumego": "前の問題に戻る",
+   "FunctionSearch.aliases.menu.previousTsumego": "前の問題|問題を復元|問題を元に戻す|間違えて閉じた|前の問題に戻る",
+   "FunctionSearch.description.menu.previousTsumego": "最後に離れた、または別の問題に替えた詰碁に戻ります。問題図、手番、試し打ちの分岐、現在の位置、囲いは離れたときのままです。プログラムを終了すると残りません。"
   },
   "KoKr": {
    "AutoSetup.navEngineList": "엔진 목록",
@@ -253,13 +259,16 @@
    "FunctionSearch.description.menu.readBoardJava": "바둑판 동기화 도구(간단한)를 엽니다. 화면의 바둑판을 선택해 그 국면을 현재 기보에 동기화합니다.",
    "Menu.localStudy": "부분 연구",
    "FunctionSearch.aliases.game.local-study": "부분 사활|실전 사활|영역 선택|덤 균형|부분 연구",
-   "FunctionSearch.description.game.local-study": "사활 분석에서 실전의 부분 국면을 연구합니다. 모든 돌을 그대로 두고 엔진은 선택한 영역에서만 계산하며 덤 균형도 맞출 수 있습니다.",
+   "FunctionSearch.description.game.local-study": "실전의 부분 국면을 전용 패널에서 연구합니다. 모든 돌을 그대로 두고 엔진은 선택한 영역에서만 계산하며 덤 균형도 맞출 수 있습니다. 영역의 돌을 사활 문제로 분리하고 '부분 연구로 돌아가기'로 연구에 돌아올 수 있습니다.",
    "Menu.openTsumegoImage": "사활 그림 열기",
    "Menu.pasteTsumegoImage": "사활 그림 붙여넣기",
    "FunctionSearch.aliases.menu.openTsumegoImage": "그림 열기|이미지 열기|그림 인식|그림으로 문제 만들기|사활 그림 열기",
    "FunctionSearch.description.menu.openTsumegoImage": "사활 문제 그림(PNG, JPEG, WebP, BMP)을 열어 바둑판 격자를 맞추고 읽은 돌을 사활 분석에서 확인합니다.",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "그림 붙여넣기|이미지 붙여넣기|클립보드 그림|스크린샷|그림 인식|사활 그림 붙여넣기",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "클립보드의 사활 문제 그림을 읽습니다. 바둑판 격자를 맞추고 읽은 돌을 사활 분석에서 확인합니다."
+   "FunctionSearch.description.menu.pasteTsumegoImage": "클립보드의 사활 문제 그림을 읽습니다. 바둑판 격자를 맞추고 읽은 돌을 사활 분석에서 확인합니다.",
+   "Menu.previousTsumego": "이전 문제로 돌아가기",
+   "FunctionSearch.aliases.menu.previousTsumego": "이전 문제|문제 복원|문제 되찾기|실수로 닫은 문제|이전 문제로 돌아가기",
+   "FunctionSearch.description.menu.previousTsumego": "마지막으로 떠났거나 다른 문제로 바꾼 사활 문제로 돌아갑니다. 문제의 돌, 선수, 시험 착수 분기, 현재 위치, 울타리가 떠날 때 그대로입니다. 프로그램을 종료하면 남지 않습니다."
   },
   "ThTh": {
    "AutoSetup.navEngineList": "รายการเอนจิน",
@@ -340,13 +349,16 @@
    "FunctionSearch.description.menu.readBoardJava": "เปิดเครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย): เลือกกระดานบนหน้าจอแล้วซิงค์ตำแหน่งหมากเข้าบันทึกหมากปัจจุบัน",
    "Menu.localStudy": "ศึกษาเฉพาะส่วน",
    "FunctionSearch.aliases.game.local-study": "ศึกษาเป็นตาย|เลือกพื้นที่|โคมิสมดุล|ศึกษาเฉพาะส่วน",
-   "FunctionSearch.description.game.local-study": "ศึกษาส่วนหนึ่งของเกมจริงในการวิเคราะห์สึเมโกะ หมากทั้งกระดานยังอยู่ เอนจินคิดเฉพาะพื้นที่ที่เลือก และปรับโคมิให้สมดุลได้",
+   "FunctionSearch.description.game.local-study": "ศึกษาส่วนหนึ่งของเกมจริงในแผงเฉพาะ หมากทั้งกระดานยังอยู่ เอนจินคิดเฉพาะพื้นที่ที่เลือก และปรับโคมิให้สมดุลได้ แยกหมากในพื้นที่เป็นโจทย์สึเมโกะได้ แล้วกด \"กลับไปศึกษาเฉพาะส่วน\" เพื่อกลับมาศึกษาต่อ",
    "Menu.openTsumegoImage": "เปิดภาพโจทย์",
    "Menu.pasteTsumegoImage": "วางภาพโจทย์",
    "FunctionSearch.aliases.menu.openTsumegoImage": "เปิดภาพ|อ่านภาพ|ภาพเป็นโจทย์|เปิดภาพโจทย์",
    "FunctionSearch.description.menu.openTsumegoImage": "เปิดภาพโจทย์สึเมโกะ (PNG, JPEG, WebP หรือ BMP) จัดตารางให้ตรงกระดาน แล้วตรวจหมากที่อ่านได้ในการวิเคราะห์สึเมโกะ",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "วางภาพ|ภาพในคลิปบอร์ด|ภาพหน้าจอ|อ่านภาพ|วางภาพโจทย์",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "อ่านภาพโจทย์สึเมโกะในคลิปบอร์ด จัดตารางให้ตรงกระดาน แล้วตรวจหมากที่อ่านได้ในการวิเคราะห์สึเมโกะ"
+   "FunctionSearch.description.menu.pasteTsumegoImage": "อ่านภาพโจทย์สึเมโกะในคลิปบอร์ด จัดตารางให้ตรงกระดาน แล้วตรวจหมากที่อ่านได้ในการวิเคราะห์สึเมโกะ",
+   "Menu.previousTsumego": "กลับไปโจทย์ก่อนหน้า",
+   "FunctionSearch.aliases.menu.previousTsumego": "โจทย์ก่อนหน้า|กู้คืนโจทย์|ปิดโจทย์ผิด|กลับไปโจทย์ก่อนหน้า",
+   "FunctionSearch.description.menu.previousTsumego": "กลับไปยังโจทย์สึเมโกะที่เพิ่งออกมาหรือเปลี่ยนไป โดยหมาก ฝ่ายเดินก่อน กิ่งที่ทดลอง ตำแหน่งปัจจุบัน และกำแพงยังเหมือนเดิม เมื่อปิดโปรแกรมแล้วจะไม่เก็บไว้"
   },
   "ZhCn": {
    "AutoSetup.navEngineList": "引擎列表",
@@ -427,13 +439,16 @@
    "FunctionSearch.description.menu.readBoardJava": "打开棋盘同步工具(简易版)：框选屏幕上的棋盘，把它的局面同步到当前棋谱。",
    "Menu.localStudy": "局部研究",
    "FunctionSearch.aliases.game.local-study": "局部死活|实战死活|框选区域|平衡贴目|局部研究",
-   "FunctionSearch.description.game.local-study": "在死活分析中研究实战局部：保留全盘棋子，引擎只在框选区域内计算，并可平衡贴目。",
+   "FunctionSearch.description.game.local-study": "在专用的面板里研究实战局部：保留全盘棋子，引擎只在框选区域内计算，并可平衡贴目。区域里的棋子可以隔离为死活题，再用「返回局部研究」回来。",
    "Menu.openTsumegoImage": "打开图片",
    "Menu.pasteTsumegoImage": "粘贴图片识图",
    "FunctionSearch.aliases.menu.openTsumegoImage": "打开图片|识图|图片识别|图片转题目|打开死活题图片",
    "FunctionSearch.description.menu.openTsumegoImage": "打开一张死活题图片（PNG、JPEG、WebP、BMP），标定棋盘后识别棋子，在死活分析中核对修改。",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "粘贴图片|剪贴板图片|截图识别|识图|粘贴图片识图",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "识别剪贴板里的死活题图片：标定棋盘后识别棋子，在死活分析中核对修改。"
+   "FunctionSearch.description.menu.pasteTsumegoImage": "识别剪贴板里的死活题图片：标定棋盘后识别棋子，在死活分析中核对修改。",
+   "Menu.previousTsumego": "回到上一题",
+   "FunctionSearch.aliases.menu.previousTsumego": "上一题|找回题目|恢复题目|误关死活题|回到上一题",
+   "FunctionSearch.description.menu.previousTsumego": "回到最近一次离开或换掉的死活题，题面、先手、试下分支、当前位置和围墙都和离开时一样。退出程序后不再保留。"
   },
   "ZhTw": {
    "AutoSetup.navEngineList": "引擎列表",
@@ -514,13 +529,16 @@
    "FunctionSearch.description.menu.readBoardJava": "開啟棋盤同步工具(簡易版)：框選螢幕上的棋盤，將它的局面同步到目前棋譜。",
    "Menu.localStudy": "局部研究",
    "FunctionSearch.aliases.game.local-study": "局部死活|實戰死活|框選區域|平衡貼目|局部研究",
-   "FunctionSearch.description.game.local-study": "在死活分析中研究實戰局部：保留全盤棋子，引擎只在框選區域內計算，並可平衡貼目。",
+   "FunctionSearch.description.game.local-study": "在專用的面板裡研究實戰局部：保留全盤棋子，引擎只在框選區域內計算，並可平衡貼目。區域裡的棋子可以隔離為死活題，再用「返回局部研究」回來。",
    "Menu.openTsumegoImage": "開啟圖片",
    "Menu.pasteTsumegoImage": "貼上圖片辨識",
    "FunctionSearch.aliases.menu.openTsumegoImage": "開啟圖片|識圖|圖片辨識|圖片轉題目|開啟死活題圖片",
    "FunctionSearch.description.menu.openTsumegoImage": "開啟一張死活題圖片（PNG、JPEG、WebP、BMP），標定棋盤後辨識棋子，在死活分析中核對修改。",
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "貼上圖片|剪貼簿圖片|截圖辨識|識圖|貼上圖片辨識",
-   "FunctionSearch.description.menu.pasteTsumegoImage": "辨識剪貼簿裡的死活題圖片：標定棋盤後辨識棋子，在死活分析中核對修改。"
+   "FunctionSearch.description.menu.pasteTsumegoImage": "辨識剪貼簿裡的死活題圖片：標定棋盤後辨識棋子，在死活分析中核對修改。",
+   "Menu.previousTsumego": "回到上一題",
+   "FunctionSearch.aliases.menu.previousTsumego": "上一題|找回題目|恢復題目|誤關死活題|回到上一題",
+   "FunctionSearch.description.menu.previousTsumego": "回到最近一次離開或換掉的死活題，題面、先手、試下分支、目前位置和圍牆都和離開時一樣。結束程式後不再保留。"
   }
  }
 }

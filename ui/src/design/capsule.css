@@ -87,6 +87,20 @@
   background-color: transparent;
 }
 
+/* A native button as a segment has the segment's look, not the dialog button's edge, height and
+   washes (base.css). */
+button.tb-pill,
+button.tb-icon {
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+button.tb-pill:is(:hover, :active),
+button.tb-icon:is(:hover, :active) {
+  background-image: none;
+}
+
 /* Text segments. */
 .tb-pill {
   display: inline-flex;

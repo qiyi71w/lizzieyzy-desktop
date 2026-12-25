@@ -4,7 +4,8 @@
 //! `--username` (case kept) through a [`PasswordPort`], which the desktop backs with the system
 //! credential store. Only the arguments of the process being started get the real password
 //! ([`launch_spec`]); failure messages, logs, diagnostics and every shown command keep the
-//! placeholder. Other programs' commands are never changed, whatever they carry. A password
+//! placeholder, and what the client prints of the password is masked ([`Secrets`]). Other
+//! programs' commands are never changed, whatever they carry. A password
 //! typed into an iKataGo command (an earlier version's settings, a Java import, a hand-written
 //! command) moves into the credential store where it can keep it ([`migrate`]).
 
@@ -13,6 +14,7 @@ use std::borrow::Cow;
 use super::diagnosis::StartupDiagnosis;
 use super::gtp::{self, CommandToken, LaunchSpec};
 use crate::api::SshPasswordState;
+use crate::sanitize::REDACTED;
 use crate::settings::Config;
 
 /// What a saved iKataGo command carries in place of its password.
@@ -262,6 +264,84 @@ pub fn launch_spec<'a>(
     let mut launch = spec.clone();
     launch.args[at] = password;
     Ok(Cow::Owned(launch))
+}
+
+/// The passwords in an iKataGo client's started command, as its output may print them. The client
+/// names the password when its login fails (`failed to connect to … with password: …`), so what
+/// it prints is shown and kept only through [`Self::mask`]. Empty for every other program.
+#[derive(Default)]
+pub struct Secrets(Vec<String>);
+
+impl Secrets {
+    /// Those of `launched`, the launch as [`launch_spec`] gives it to the process.
+    pub fn of(launched: &LaunchSpec) -> Secrets {
+        let mut texts: Vec<String> = Vec::new();
+        if let Some(remote) = &launched.remote {
+            let command = remote.command.as_str();
+            // As the program recognises it, and as the host's shell, which takes any whitespace
+            // between arguments.
+            if gtp::command_tokens(command).iter().any(|t| is_ikatago_program(&t.value))
+                || command.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'')).any(is_ikatago_program)
+            {
+                for (at, option) in command.match_indices(PASSWORD) {
+                    let rest = &command[at + option.len()..];
+                    if let Some(value) = rest.strip_prefix(|c: char| c == '=' || c.is_whitespace()) {
+                        texts.extend(shell_word(value.trim_start()));
+                    }
+                }
+            }
+        } else if launched.cloud.is_none() && is_ikatago_program(&launched.program) {
+            let args = || launched.args.iter().map(String::as_str);
+            texts.extend(password_values(args()).map(|at| launched.args[at].clone()));
+            texts.extend(args().filter_map(|a| a.strip_prefix(PASSWORD)?.strip_prefix('=')).map(String::from));
+        }
+        texts.retain(|t| !t.is_empty() && t != PLACEHOLDER);
+        // The longest first: one may hold another.
+        texts.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        texts.dedup();
+        Secrets(texts)
+    }
+
+    /// `text` with every password in it masked, whatever characters the password holds.
+    pub fn mask<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        let mut masked = Cow::Borrowed(text);
+        for secret in &self.0 {
+            if masked.contains(secret.as_str()) {
+                masked = Cow::Owned(masked.replace(secret.as_str(), REDACTED));
+            }
+        }
+        masked
+    }
+}
+
+/// The first word of `text`, a POSIX shell command line: as written, without the quotes around
+/// it, and as the argument the shell makes of it.
+fn shell_word(text: &str) -> [String; 2] {
+    let (mut written, mut value) = (String::new(), String::new());
+    let mut quote = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c.is_whitespace() || SHELL_OPERATORS.contains(&c) => break,
+            _ if c == '\\' && quote != Some('\'') => {
+                written.push(c);
+                let Some(next) = chars.next() else { break };
+                written.push(next);
+                // Between double quotes a backslash only escapes these.
+                if quote.is_some() && !matches!(next, '"' | '\\' | '$' | '`') {
+                    value.push(c);
+                }
+                value.push(next);
+            }
+            _ => {
+                written.push(c);
+                value.push(c);
+            }
+        }
+    }
+    [written, value]
 }
 
 /// The password kept for `user_name`, or the refusal for a command without one.

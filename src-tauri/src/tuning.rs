@@ -29,6 +29,8 @@ fn registry() -> &'static Mutex<BTreeMap<u64, Arc<Mutex<Child>>>> {
 struct Process {
     id: u64,
     child: Arc<Mutex<Child>>,
+    /// What its output may show of an iKataGo password.
+    secrets: ikatago::Secrets,
 }
 impl Drop for Process {
     fn drop(&mut self) {
@@ -46,6 +48,7 @@ fn spawn(spec: &LaunchSpec, passwords: Option<&dyn PasswordPort>) -> Result<Proc
         return Err("Application is exiting".into());
     }
     let spec = ikatago::launch_spec(spec, passwords).map_err(|refusal| refusal.to_string())?;
+    let secrets = ikatago::Secrets::of(&spec);
     let mut cmd = Command::new(&spec.program);
     cmd.args(&spec.args)
         .stdin(Stdio::piped())
@@ -74,7 +77,7 @@ fn spawn(spec: &LaunchSpec, passwords: Option<&dyn PasswordPort>) -> Result<Proc
         return Err("Application is exiting".into());
     }
     children.insert(id, child.clone());
-    Ok(Process { id, child })
+    Ok(Process { id, child, secrets })
 }
 /// Called on every application exit path; returns only after helper processes are reaped.
 pub fn shutdown() {
@@ -141,7 +144,7 @@ fn collect(
             return Err("AutoSetup.benchmarkFailed".into());
         }
         if let Ok(line) = rx.recv_timeout(Duration::from_millis(30)) {
-            progress(&line);
+            progress(&process.secrets.mask(&line));
             if output.len() < 16 * 1024 * 1024 {
                 output.push_str(&line);
                 output.push('\n');
@@ -154,7 +157,7 @@ fn collect(
     let _ = a.join();
     let _ = b.join();
     for line in rx {
-        progress(&line);
+        progress(&process.secrets.mask(&line));
         if output.len() < 16 * 1024 * 1024 {
             output.push_str(&line);
             output.push('\n');
@@ -583,7 +586,7 @@ impl gtp_config::Session for GtpSession {
                 return if success == Some(true) {
                     Ok(payload)
                 } else {
-                    Err(payload)
+                    Err(self.process.secrets.mask(&payload).into_owned())
                 };
             } else {
                 if !payload.is_empty() {
@@ -789,5 +792,27 @@ mod tests {
             ["--platform", "colab", "--username", "Alice", "--password", "s3cret"]
         );
         assert_eq!(spec.args.last().map(String::as_str), Some("{saved-password}"), "the spec keeps the placeholder");
+    }
+
+    #[test]
+    fn a_password_the_client_prints_reaches_neither_the_benchmark_output_nor_a_refused_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = fake_client(dir.path());
+        let prints = "echo \"failed with password: $6 : refused\" >&2\nprintf '?1 login with %s refused\\n\\n' \"$6\"\n";
+        std::fs::write(&program, format!("#!/bin/sh\n{prints}")).unwrap();
+        let passwords = Adapter::new(Store::memory("tuning-print-test", Some(Vault::default())));
+        passwords.scan_write("Alice", "a, tailZ");
+        let spec = LaunchSpec {
+            program: program.to_string_lossy().into_owned(),
+            args: ["--platform", "colab", "--username", "Alice", "--password", "{saved-password}"].map(String::from).to_vec(),
+            ..LaunchSpec::default()
+        };
+        let mut shown = Vec::new();
+        collect(&spec, Some(&*passwords), &AtomicBool::new(false), Duration::from_secs(10), |line| shown.push(line.to_string())).unwrap();
+        assert!(shown.iter().filter(|l| l.contains("refused")).count() == 2 && !shown.concat().contains("tailZ"), "{shown:?}");
+        // Asked, it reads the request before it answers and ends.
+        std::fs::write(&program, format!("#!/bin/sh\nread -r _\n{prints}")).unwrap();
+        let answer = gtp_config::Session::request(&mut GtpSession::open(&spec, &*passwords).unwrap(), "name").unwrap_err();
+        assert!(answer.contains("refused") && !answer.contains("tailZ"), "{answer}");
     }
 }

@@ -72,9 +72,9 @@ export const OTHER_RECORD: CommandResult = Object.freeze({ type: "Unchanged" });
  *  page shows (app.ts shownRecord). A command that acts on the open record does nothing, and
  *  answers `OTHER_RECORD`, when the core has another record open by then; commands of no record
  *  (settings, engines, layouts) run whatever is open. Null names no record. */
-export async function dispatch(command: Command, document: number | null): Promise<CommandResult> {
+export async function dispatch(command: Command, document: number | null, toolPosition?: { revision: number; node: number }): Promise<CommandResult> {
   if (chooses(command)) nativeDialog();
-  const reply = await invoke<CommandReply>("dispatch_command", { command, document });
+  const reply = await invoke<CommandReply>("dispatch_command", { command, document, toolPosition });
   if (reply.replaced) replaced = reply.replaced;
   return reply.other_record ? OTHER_RECORD : reply.result;
 }

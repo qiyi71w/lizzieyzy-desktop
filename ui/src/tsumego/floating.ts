@@ -1,0 +1,451 @@
+import { invoke } from "@tauri-apps/api/core";
+import { emitTo, listen } from "@tauri-apps/api/event";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { fromTool, shownRecord, state } from "../app";
+import { dialogOpen } from "../dialogs";
+import { attend } from "./candidates";
+import { type Attention, dismissMenu, dropTyped, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
+import { currentToolInput, currentToolWindow, guardPress, type ToolInput, type ToolSnapshot } from "./wire";
+
+interface ToolReport {
+  controls: unknown[];
+  focused: string | null;
+  rect: { x: number; y: number; w: number; h: number };
+}
+
+type Message = ToolInput | { kind: "close" | "minimized"; token: string }
+  | { kind: "report"; token: string; version: number; report: ToolReport };
+
+let toolConfirmation: (() => boolean) | undefined;
+
+/** Save with an async action so its answer cannot outlive the tool that opened it. */
+export function currentToolConfirmation(): (() => boolean) | undefined {
+  return toolConfirmation;
+}
+
+function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
+  const code = action.key;
+  const ctrlKey = !!action.ctrl;
+  const metaKey = !!action.meta;
+  const shiftKey = !!action.shift;
+  if (action.alt || !(
+    ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) ||
+    (code === "KeyB" && !ctrlKey && !metaKey) ||
+    (["Home", "End", "PageUp", "PageDown", "Enter", "Space"].includes(code) && !ctrlKey && !metaKey && !shiftKey) ||
+    (["KeyT", "KeyE"].includes(code) && shiftKey && !ctrlKey && !metaKey) ||
+    (code === "KeyV" && (ctrlKey || metaKey) && !shiftKey && state.view?.tsumego?.phase === "Editing")
+  )) return;
+  const key = code.startsWith("Key") ? code.slice(3) : code === "Space" ? " " : code;
+  document.dispatchEvent(new KeyboardEvent("keydown", { code, key, ctrlKey, metaKey, shiftKey, cancelable: true }));
+}
+
+export interface FloatingPanel {
+  /** A session starts: its own window opens, with the keyboard on `first`. */
+  open(first: string): void;
+  /** Another page of the session: the keyboard goes to `first`, unless the panel is minimized. */
+  turn(first: string): void;
+  /** Brings the panel back from minimized, with the keyboard on `first`. */
+  restore(first: string): void;
+  publish(force?: boolean): void;
+  close(): void;
+  /** Moves the keyboard to a control, wherever the panel is shown. */
+  focus(key: string): void;
+  /** Whether `field` holds text typed in the panel's own window and not yet entered. */
+  editing(field: HTMLInputElement): boolean;
+  /** The text typed in `field` was taken or replaced: it is no draft any more. */
+  settled(field: HTMLInputElement): void;
+  /** Another problem or study takes the place of the one the typed numbers were for: they go. */
+  forget(): void;
+  report(): ToolReport | null;
+}
+
+/** The main webview owns the real controls. The tool gets their presentation, never a
+ *  workbench or file command. Recheck visibility, identity and modality before activation.
+ *  `leave` ends the session, for every way of closing the panel. */
+export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: HTMLButtonElement, close: HTMLButtonElement, leave: () => void): FloatingPanel {
+  const place = overlay(panel, grip);
+  const controls = new Map<string, HTMLElement>();
+  for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
+  const fields = [...panel.querySelectorAll("input")];
+  /** Fields holding text typed in the panel's own window and not entered, with what they held before. */
+  const drafts = new Map<HTMLInputElement, string>();
+  let token = "";
+  /** A session runs, whether or not the panel is minimized. */
+  let running = false;
+  let minimized = false;
+  let ready = false;
+  let opened = false;
+  let version = 0;
+  let sequence = 0;
+  let context = "";
+  let report: ToolReport | null = null;
+  let stop: (() => void) | undefined;
+  let timeout = 0;
+  let focus: string | null = null;
+  /** What the pointer or the keyboard is on, as the window showing the panel last said. */
+  let attention = NO_ATTENTION;
+  let pending = Promise.resolve();
+
+  /** The name the window has. */
+  let named = "";
+
+  function native(action: string, nonce = token) {
+    const title = panel.getAttribute("aria-label")!;
+    if (action === "open") named = title;
+    return invoke("tsumego_tool", { action, nonce, title });
+  }
+
+  /** The system calls an open window what the panel's title bar does. */
+  function rename() {
+    const title = panel.getAttribute("aria-label")!;
+    if (title === named) return;
+    named = title;
+    void WebviewWindow.getByLabel("tsumego-tool").then((w) => w?.setTitle(title)).catch((error) => console.warn("Tsumego tool:", error));
+  }
+
+  // Serialize lifecycle operations. A late open or close must not steal the next session.
+  function enqueue(task: () => Promise<void>) {
+    const owner = token;
+    pending = pending.then(task).catch((error) => {
+      console.warn("Tsumego tool:", error);
+      if (owner && token === owner) recover();
+    });
+  }
+
+  function release() {
+    const owner = token;
+    token = "";
+    window.clearTimeout(timeout);
+    stop?.();
+    stop = undefined;
+    ready = opened = false;
+    report = null;
+    if (owner) enqueue(async () => { await native("close", owner); });
+  }
+
+  /** Shows the panel over the workbench, without its own window. */
+  function fallback() {
+    if (!running || minimized) return;
+    panel.hidden = false;
+    place();
+    if (focus) controls.get(focus)?.focus();
+  }
+
+  function recover() {
+    release();
+    fallback();
+  }
+
+  const blocked = () => panel.inert || dialogOpen();
+
+  /** The window must say what it shows; while it is away for a reason of ours it need not. */
+  function expectReport() {
+    window.clearTimeout(timeout);
+    if (token && !report && !minimized) timeout = window.setTimeout(() => suspended || document.hidden ? expectReport() : recover(), 8000);
+  }
+
+  /** Nothing is pointed at in a panel that is away or behind a dialog. */
+  function regard(next: Attention) {
+    attention = next;
+    attend(running && !minimized && !blocked() ? attention : NO_ATTENTION);
+  }
+
+  function minimizedNow() {
+    minimized = true;
+    for (const [field, value] of drafts) field.value = value;
+    drafts.clear();
+    report = null;
+    window.clearTimeout(timeout);
+    regard(NO_ATTENTION);
+  }
+
+  // The panel over the workbench is its own document's; in its own window tool.ts does the same.
+  const follow = trailFollower(panel);
+  const watch = watchAttention(panel, (next) => { if (!token) regard(next); });
+  const press = (button: HTMLElement) => button.click();
+  document.addEventListener("pointerdown", (e) => {
+    if (running && !token) dismissMenu(panel, e.target, press);
+  }, true);
+  // Enter and Space press the focused button, once per press, and go no further (Space would
+  // toggle the analysis, Enter start it).
+  panel.addEventListener("keydown", (e) => {
+    if (menuKey(panel, e, press)) {
+      e.stopPropagation();
+      e.preventDefault();
+      return;
+    }
+    const b = e.target;
+    if (!(b instanceof HTMLButtonElement) || (e.key !== "Enter" && e.key !== " ") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (!e.repeat && !b.disabled) b.click();
+    // A hidden focused button no longer receives auto-repeat. Keep this press local.
+    if (panel.hidden && !e.repeat) {
+      const swallow = (next: KeyboardEvent) => {
+        if (next.code === e.code && next.repeat) {
+          next.stopImmediatePropagation();
+          next.preventDefault();
+        }
+      };
+      const release = () => {
+        document.removeEventListener("keydown", swallow, true);
+        document.removeEventListener("keyup", release, true);
+        window.removeEventListener("blur", release);
+      };
+      document.addEventListener("keydown", swallow, true);
+      document.addEventListener("keyup", release, true);
+      window.addEventListener("blur", release);
+    }
+  });
+
+  function updateContext() {
+    const v = state.view;
+    // Progress repaints through the observer.
+    const session = v?.tsumego;
+    const proof = session?.target?.proof;
+    const next = v && session ? JSON.stringify([v.document.id, v.document.revision, v.position.node, session,
+      v.engine.foreground?.instance, blocked()],
+      function (key, value) {
+        return this === proof && key === "used" ? undefined : value;
+      }) : "";
+    if (next !== context) {
+      context = next;
+      version++;
+      dirty = true;
+    }
+  }
+
+  guardPress(panel, () => {
+    updateContext();
+    return running && !token && !blocked() ? version : undefined;
+  });
+
+  let suspended = false;
+  function visibility(show: boolean, activate: boolean) {
+    const owner = token;
+    enqueue(async () => {
+      if (owner !== token || !running || show === suspended) return;
+      await native(show ? "show" : "hide");
+      if (activate && running && owner === token && !blocked()) await native("focus");
+    });
+  }
+  let dirty = false;
+  // One snapshot at a time: a later one overtaking would drop the focus the earlier one gives.
+  let sending = false;
+  let waiting: ToolSnapshot | null = null;
+  function post(data: ToolSnapshot) {
+    if (sending) {
+      waiting = { ...data, focus: data.focus ?? (waiting?.token === data.token ? waiting.focus : null) };
+      return;
+    }
+    sending = true;
+    void emitTo("tsumego-tool", `tsumego-tool-data:${data.token}`, data).catch(() => {
+      if (token === data.token) recover();
+    }).finally(() => {
+      sending = false;
+      const next = waiting;
+      waiting = null;
+      if (next && next.token === token) post(next);
+    });
+  }
+  function publish(force = false) {
+    if (!running || minimized) return;
+    if (!token) {
+      follow();
+      watch.refresh();
+      return;
+    }
+    if (!ready || !opened) return;
+    rename();
+    updateContext();
+    const away = blocked();
+    if (away !== suspended) {
+      suspended = away;
+      visibility(!away, false);
+      regard(attention);
+    }
+    if (!force && !dirty && !focus) return;
+    dirty = false;
+    const root = document.documentElement;
+    const copy = panel.cloneNode(true) as HTMLElement;
+    copy.hidden = false;
+    copy.lang = root.lang;
+    copy.removeAttribute("style");
+    const data: ToolSnapshot = {
+      token, version, sequence: ++sequence, html: copy.outerHTML, focus,
+      disabled: away,
+      // Whether the main window is maximized says nothing of the panel's own.
+      theme: Object.fromEntries([...root.attributes].filter(a => a.name.startsWith("data-") && a.name !== "data-maximized" && a.name !== "data-fullscreen").map(a => [a.name, a.value])),
+      styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
+      values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
+    };
+    focus = null;
+    post(data);
+  }
+
+  function reveal() {
+    if (!ready || !opened || !running) return;
+    publish(true);
+    if (!suspended) visibility(true, true);
+  }
+
+  function receive(msg: Message) {
+    if (!token || msg.token !== token) return;
+    if (msg.kind === "ready") {
+      ready = true;
+      reveal();
+      return;
+    }
+    if (!running) return;
+    if (msg.kind === "close") {
+      if (!blocked()) leave();
+      return;
+    }
+    if (msg.kind === "minimized") return minimizedNow();
+    if (msg.kind === "attention") return regard({ list: msg.list, key: msg.key });
+    updateContext();
+    if (msg.kind === "report") {
+      if (msg.version === version) {
+        window.clearTimeout(timeout);
+        report = msg.report;
+      }
+      return;
+    }
+    if (msg.kind !== "action") return;
+    const view = state.view;
+    if (!view?.tsumego || blocked() || shownRecord() !== view.document.id) return publish(true);
+    if (!currentToolInput(msg, token, version, true)) return publish(true);
+    const before = toolConfirmation;
+    toolConfirmation = () => currentToolWindow(token, msg.token, running);
+    try {
+      fromTool(view, () => activate(msg));
+    } finally {
+      toolConfirmation = before;
+    }
+    publish(true);
+  }
+
+  function activate(msg: Extract<ToolInput, { kind: "action" }>) {
+    // Proof choices and suggested moves are mounted on demand, unlike the permanent controls above.
+    const target = controls.get(msg.key) ?? panel.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(msg.key)}"]`);
+    if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
+    const field = controls.get(msg.field ?? msg.key);
+    if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
+      if (msg.event === "draft") drafts.set(field, drafts.get(field) ?? field.value);
+      else if (msg.event === "change" || msg.key.startsWith(`${field.dataset.key}.`)) drafts.delete(field);
+      field.value = msg.value;
+      if (msg.event === "change") field.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (msg.event === "click") target?.click();
+    if (msg.event === "key") relayKey(msg);
+  }
+
+  minimize.addEventListener("click", () => {
+    dropTyped(panel);
+    minimizedNow();
+    panel.hidden = true;
+  });
+  close.addEventListener("click", () => {
+    dropTyped(panel);
+    leave();
+  });
+  // Paint sets ARIA state even when only visits changed. Do not resend identical controls.
+  const changed = new MutationObserver((changes) => {
+    if (changes.some(c => c.type !== "attributes" || (c.target as Element).getAttribute(c.attributeName!) !== c.oldValue)) publish(true);
+  });
+  changed.observe(panel, { subtree: true, attributeOldValue: true, childList: true, characterData: true });
+  changed.observe(document.documentElement, { attributeOldValue: true });
+  return {
+    publish,
+    open(first) {
+      running = true;
+      minimized = suspended = false;
+      focus = first;
+      version++;
+      token = crypto.randomUUID();
+      const owner = token;
+      enqueue(async () => {
+        if (owner !== token) return;
+        const unlisten = await listen<Message>(`tsumego-tool-input:${owner}`, e => receive(e.payload));
+        if (owner !== token) return unlisten();
+        stop = unlisten;
+        await native("open");
+        if (owner !== token) return;
+        opened = true;
+        reveal();
+      });
+      expectReport();
+    },
+    turn(first) {
+      focus = first;
+      version++;
+      if (!token) return fallback();
+      publish(true);
+      if (ready && opened && !suspended) visibility(true, true);
+    },
+    restore(first) {
+      minimized = false;
+      focus = first;
+      version++;
+      if (!token) return fallback();
+      report = null;
+      expectReport();
+      publish(true);
+      enqueue(async () => { await native("restore"); });
+    },
+    close() {
+      running = false;
+      version++;
+      panel.hidden = true;
+      regard(NO_ATTENTION);
+      release();
+    },
+    focus(key: string) {
+      if (token) {
+        focus = key;
+        publish(true);
+      } else panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    },
+    editing: (field: HTMLInputElement) => drafts.has(field),
+    settled: (field: HTMLInputElement) => { drafts.delete(field); },
+    forget() {
+      dropTyped(panel);
+      drafts.clear();
+    },
+    report: () => report,
+  };
+}
+
+function overlay(panel: HTMLElement, grip: HTMLElement) {
+  const main = document.getElementById("main")!;
+  let position: { x: number; y: number } | null = null;
+  let drag: { id: number; dx: number; dy: number } | null = null;
+
+  function place() {
+    if (panel.hidden) return;
+    const bounds = main.getBoundingClientRect();
+    panel.style.maxHeight = `${bounds.height}px`;
+    const x = position?.x ?? window.innerWidth - panel.offsetWidth - 6;
+    const y = position?.y ?? bounds.top;
+    panel.style.left = `${Math.max(0, Math.min(x, window.innerWidth - panel.offsetWidth))}px`;
+    panel.style.top = `${Math.max(bounds.top, Math.min(y, bounds.bottom - panel.offsetHeight))}px`;
+  }
+
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest("button")) return;
+    e.preventDefault();
+    drag = { id: e.pointerId, dx: e.clientX - panel.offsetLeft, dy: e.clientY - panel.offsetTop };
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== drag?.id) return;
+    position = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
+    place();
+  });
+  grip.addEventListener("lostpointercapture", () => { drag = null; });
+  const observer = new ResizeObserver(place);
+  observer.observe(main);
+  observer.observe(panel);
+  window.addEventListener("resize", place);
+  return place;
+}

@@ -10,6 +10,7 @@ use super::analysis::AnalysisStore;
 use super::Workbench;
 use crate::api::{ApiError, CommandResult, EditCommand, EditTarget, EditingView, ErrorKind};
 use crate::browse::{self, Navigation};
+use crate::engine::rules::KataRules;
 use crate::record::{
     Applied, BoardSize, DocumentEdit, EditError, GameRecord, GameType, GomokuRule, NodeId, NodeKind, PlayRules, Point,
     Stone, GOMOKU_SIZES, ROOT,
@@ -32,10 +33,23 @@ const GOMOKU_DEFAULT_SIZE: BoardSize = BoardSize { width: 15, height: 15 };
 pub(super) struct EditState {
     record: Arc<GameRecord>,
     cursor: NodeId,
+    /// Set when the open record is another document's: the stored analysis goes with each record.
+    analysis: Option<KeptAnalysis>,
+}
+
+/// Both engines' stored analysis of a record set aside, and the komi and rules it was made under.
+#[derive(Clone)]
+pub(super) struct KeptAnalysis {
+    pub(super) primary: AnalysisStore,
+    pub(super) secondary: AnalysisStore,
+    pub(super) komi: f64,
+    pub(super) rules: Option<KataRules>,
+    pub(super) rules_revision: u64,
 }
 
 /// 试下: the record and position it started from, and the stored analysis of both engines for
 /// what it set aside, which comes back with it.
+#[derive(Clone)]
 struct Trial {
     kept: EditState,
     analysis: AnalysisStore,
@@ -43,7 +57,7 @@ struct Trial {
 }
 
 /// Delete/edit undo cache, setup mode and 试下; reset when another record is adopted.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Editing {
     setup_mode: bool,
     before: Option<EditState>,
@@ -53,13 +67,23 @@ pub(super) struct Editing {
 
 impl Editing {
     /// Creates an editing state with a single undo target (`before`), used when 保留到主棋盘
-    /// adopts a 死活分析 record while keeping the pre-session record on the standard undo stack.
-    pub(super) fn with_undo(record: Arc<GameRecord>, cursor: NodeId) -> Self {
+    /// adopts a 死活分析 record (`opened`) while keeping the pre-session record and its stored
+    /// analysis on the standard undo stack. They are two documents' records: they are parted so
+    /// that nothing analysed on one can be taken for a node of the other across undo and redo.
+    pub(super) fn with_undo(
+        mut record: GameRecord,
+        cursor: NodeId,
+        mut analysis: KeptAnalysis,
+        opened: &mut GameRecord,
+    ) -> Self {
+        analysis.primary.retain_valid(&record);
+        analysis.secondary.retain_valid(&record);
+        record.part_from(opened);
+        analysis.primary.restamp(&record);
+        analysis.secondary.restamp(&record);
         Self {
-            setup_mode: false,
-            before: Some(EditState { record, cursor }),
-            after: None,
-            trial: None,
+            before: Some(EditState { record: Arc::new(record), cursor, analysis: Some(analysis) }),
+            ..Self::default()
         }
     }
 }
@@ -117,18 +141,14 @@ impl Workbench {
                 return Ok(applied);
             }
         }
-        let record = Arc::make_mut(&mut self.doc.record);
-        record.set_branch_numbering(self.config.display.branch_numbers_from_one);
-        let applied = record.apply(&edit)?;
+        Arc::make_mut(&mut self.doc.record).set_branch_numbering(self.config.display.branch_numbers_from_one);
+        let applied = self.doc.apply(&edit)?;
         if move_played {
             // `Board.clearAfterMove`: the recorded priority points belong to the position
             // before the move; no command is sent.
             self.priority_points.clear();
             self.priority_engine = None;
             self.priority_at = None;
-        }
-        if applied.content {
-            self.doc.revision += 1;
         }
         if applied.changed {
             self.retain_valid_analysis();
@@ -218,6 +238,7 @@ impl Workbench {
         self.editing.before = Some(EditState {
             record: self.doc.record.clone(),
             cursor: self.cursor,
+            analysis: None,
         });
         self.editing.after = None;
     }
@@ -244,6 +265,21 @@ impl Workbench {
     /// Runs one editing command; during a game only the human's moves and annotations go
     /// through, and a human move asks the engine for its answer.
     pub fn edit(&mut self, op: EditCommand) -> Result<CommandResult, ApiError> {
+        let replaces = matches!(op,
+            EditCommand::NewBoard { .. } | EditCommand::ClearBoard | EditCommand::SetBoardSize { .. }
+            | EditCommand::NewRecord { .. } | EditCommand::SetGameType { .. }
+        );
+        if replaces && self.tsumego_active() {
+            return self.leaving_tsumego(|wb| wb.edit(op));
+        }
+        if self.picking_target() && matches!(op,
+            EditCommand::Play { .. } | EditCommand::Pass | EditCommand::Insert { .. }
+            | EditCommand::EditStone { .. } | EditCommand::ChangeTurn | EditCommand::PlayBestMove
+            | EditCommand::PlayVariation { .. } | EditCommand::AddVariationAsBranch { .. }
+            | EditCommand::ContinueLadder | EditCommand::SetupStone { .. }
+        ) {
+            return Ok(CommandResult::Unchanged);
+        }
         if let Some(refusal) = self.contribution_edit_refusal(&op) {
             return Ok(refusal);
         }
@@ -354,6 +390,9 @@ impl Workbench {
                 }
             }
             EditCommand::PlayBestMove => {
+                if self.tsumego_active() && !self.tsumego_studying() {
+                    return self.play_tsumego_best_move();
+                }
                 let best = self
                     .current_analysis()
                     .and_then(|a| a.candidates.into_iter().min_by_key(|c| c.order))
@@ -577,6 +616,9 @@ impl Workbench {
     /// `Board.place` at the current node; returns whether the browsing position or the record
     /// changed.
     fn play(&mut self, point: Point, color: Option<Stone>) -> bool {
+        if self.forbidden_trial_recapture(point, color) {
+            return false;
+        }
         let to_play = self.doc.record.node(self.cursor).to_play;
         let rules = self.play_rules();
         let edit = DocumentEdit::Play {
@@ -609,6 +651,7 @@ impl Workbench {
         self.editing.before = Some(EditState {
             record: before,
             cursor: self.cursor,
+            analysis: None,
         });
         self.editing.after = None;
         let node = applied.node.filter(|&n| self.doc.record.contains(n)).unwrap_or(ROOT);
@@ -622,7 +665,7 @@ impl Workbench {
         if self.tsumego_holds(node) {
             return done(false);
         }
-        if let Some(answer) = self.confirmation(!self.doc.record.node(node).children.is_empty(), confirmed) {
+        if let Some(answer) = self.confirmation(self.doc.record.has_continuations(node), confirmed) {
             return Ok(answer);
         }
         if node == ROOT {
@@ -640,7 +683,7 @@ impl Workbench {
     }
 
     /// `cleanedit` (`undo`) / `reedit`: swaps the open record with the kept one; the record being
-    /// left becomes the other direction's.
+    /// left becomes the other direction's, with its stored analysis when the kept one has its own.
     fn restore(&mut self, undo: bool) -> bool {
         let slot = if undo {
             self.editing.before.take()
@@ -648,9 +691,17 @@ impl Workbench {
             self.editing.after.take()
         };
         let Some(kept) = slot else { return false };
+        let analysis = kept.analysis.is_some().then(|| KeptAnalysis {
+            primary: self.store.take_out(),
+            secondary: self.secondary_store.take_out(),
+            komi: self.komi,
+            rules: self.target_rules().cloned(),
+            rules_revision: self.rules_revision,
+        });
         let leaving = EditState {
             record: self.doc.record.clone(),
             cursor: self.cursor,
+            analysis,
         };
         if undo {
             self.editing.after = Some(leaving);
@@ -667,8 +718,10 @@ impl Workbench {
     /// 棋谱规则, when they are others than the ones chosen since, the session rules again. A kept
     /// record of another 棋类 or 五子棋规则 (kept before the empty record's game type or the rule
     /// changed) brings its own game and rules back: no result of the other one is kept for the
-    /// nodes the two share.
+    /// nodes the two share. Stored analysis kept with the record comes back with it unless the
+    /// komi or the rules the engines are given are others than it was made under.
     fn reinstate(&mut self, kept: EditState) {
+        let rules_revision = self.rules_revision;
         let before = self.doc.record.rules();
         let declared = self.doc.record.info.rules.clone();
         let mut record = (*kept.record).clone();
@@ -687,6 +740,14 @@ impl Workbench {
             self.game_rules_changed();
         } else if self.doc.record.info.rules != declared {
             self.game_rules_changed();
+        }
+        if let Some(analysis) = kept.analysis {
+            let same_rules = rules_revision == analysis.rules_revision
+                || self.target_rules().is_some_and(|rules| analysis.rules.as_ref() == Some(rules));
+            if same_rules && self.komi == analysis.komi {
+                self.store.put_back(analysis.primary);
+                self.secondary_store.put_back(analysis.secondary);
+            }
         }
         self.retain_valid_analysis();
         let cursor = Some(kept.cursor)
@@ -728,6 +789,7 @@ impl Workbench {
             kept: EditState {
                 record: self.doc.record.clone(),
                 cursor: self.cursor,
+                analysis: None,
             },
             analysis: self.store.split_off(&removed),
             secondary: self.secondary_store.split_off(&removed),

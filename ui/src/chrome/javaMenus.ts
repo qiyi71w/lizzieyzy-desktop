@@ -1491,6 +1491,11 @@ export const JAVA_MENUS: TopMenu[] = [
     "id": "menu.pasteTsumegoImage"
    },
    {
+    "t": "item",
+    "key": "Menu.previousTsumego",
+    "id": "menu.previousTsumego"
+   },
+   {
     "t": "sep"
    },
    {

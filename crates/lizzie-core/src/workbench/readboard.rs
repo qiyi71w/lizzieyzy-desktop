@@ -49,6 +49,8 @@ struct Helper {
     /// runtime's own error when it never becomes the tool. `None` once the protocol began, and
     /// for the native helper.
     start_output: Option<Vec<String>>,
+    /// The new board it asked for while a problem was solved ([`SyncTarget`]).
+    waiting_board: Option<GameRecord>,
 }
 
 /// How many lines of [`Helper::start_output`] are kept (a runtime's start error is a few lines).
@@ -183,21 +185,48 @@ fn helper_language(language: Language) -> &'static str {
 /// The record as the session sees it: reads of the open document, writes as record edits. While
 /// 野狐 AI 直连 owns the board every write is dropped, as Java's `Board` drops the helper thread's
 /// `place` / `addStone` / `reopen` / `clear` / `setHistory` (`FoxLiveSession.rejectOrdinaryMutation`).
+///
+/// While a problem of 死活分析 is solved the session goes on seeing the record set aside, and its
+/// writes are dropped as well: the helper's next frame brings the record up to date afterwards. A
+/// new board is not asked for again, so it waits for the record (返回原谱).
 struct SyncTarget<'a> {
     wb: &'a mut Workbench,
+    waiting_board: &'a mut Option<GameRecord>,
+}
+
+impl SyncTarget<'_> {
+    fn read_only(&self) -> bool {
+        self.wb.fox_owns_board() || self.wb.readboard_waits()
+    }
+
+    fn new_board(&mut self, size: BoardSize) {
+        if self.wb.readboard_waits() {
+            *self.waiting_board = Some(GameRecord::empty(size, self.wb.own_komi().0));
+        } else if !self.wb.fox_owns_board() {
+            self.wb.new_board(size);
+        }
+    }
 }
 
 impl SyncBoard for SyncTarget<'_> {
     fn record(&self) -> &GameRecord {
-        &self.wb.doc.record
+        match &self.waiting_board {
+            Some(board) if self.wb.readboard_waits() => board,
+            _ if self.wb.readboard_waits() => &self.wb.own_document().record,
+            _ => &self.wb.doc.record,
+        }
     }
 
     fn cursor(&self) -> NodeId {
-        self.wb.cursor
+        match self.waiting_board {
+            Some(_) if self.wb.readboard_waits() => ROOT,
+            _ if self.wb.readboard_waits() => self.wb.own_cursor(),
+            _ => self.wb.cursor,
+        }
     }
 
     fn place_for_sync(&mut self, color: Stone, point: Point) -> Option<NodeId> {
-        if self.wb.fox_owns_board() {
+        if self.read_only() {
             return None;
         }
         let at = self.main_end();
@@ -211,7 +240,7 @@ impl SyncBoard for SyncTarget<'_> {
     }
 
     fn rebuild(&mut self, snapshot: RebuiltSnapshot) -> NodeId {
-        if self.wb.fox_owns_board() {
+        if self.read_only() {
             return ROOT;
         }
         let (comment, properties) =
@@ -234,11 +263,13 @@ impl SyncBoard for SyncTarget<'_> {
     }
 
     fn move_to(&mut self, node: NodeId) {
-        self.wb.move_to(node);
+        if !self.wb.readboard_waits() {
+            self.wb.move_to(node);
+        }
     }
 
     fn discard_failed_move(&mut self, node: NodeId) -> Option<NodeId> {
-        if self.wb.fox_owns_board() || self.main_end() != node {
+        if self.read_only() || self.main_end() != node {
             return None;
         }
         let parent = self.wb.doc.record.parent(node)?;
@@ -252,20 +283,15 @@ impl SyncBoard for SyncTarget<'_> {
     }
 
     fn clear_board(&mut self) {
-        if !self.wb.fox_owns_board() {
-            let size = self.wb.doc.record.size;
-            self.wb.new_board(size);
-        }
+        self.new_board(self.record().size);
     }
 
     fn reopen(&mut self, width: u8, height: u8) {
-        if !self.wb.fox_owns_board() {
-            self.wb.new_board(BoardSize { width: width.into(), height: height.into() });
-        }
+        self.new_board(BoardSize { width: width.into(), height: height.into() });
     }
 
     fn change_next_turn(&mut self) {
-        if self.wb.fox_owns_board() {
+        if self.read_only() {
             return;
         }
         if let Err(e) = self.wb.run_edit(EditCommand::ChangeTurn) {
@@ -547,6 +573,18 @@ impl Workbench {
         self.readboard.gma.busy() || self.readboard.normal_intent
     }
 
+    /// The helper's board is the record 死活分析 set aside: a problem is solved, or waits for a start
+    /// that may come to nothing.
+    fn readboard_waits(&self) -> bool {
+        self.tsumego_solving() || self.tsumego_aside.is_some()
+    }
+
+    /// Takes the size of the board the helper asked for meanwhile: for the record coming back, or
+    /// to drop it with a record that was replaced.
+    pub(super) fn readboard_waiting_board(&mut self) -> Option<BoardSize> {
+        self.readboard.helper.as_mut()?.waiting_board.take().map(|board| board.size)
+    }
+
     /// The helper syncs a board (`LizzieFrame.syncBoard`), also while its session is running.
     pub(super) fn readboard_syncing(&self) -> bool {
         match &self.readboard.helper {
@@ -560,12 +598,14 @@ impl Workbench {
     /// dropped while a `place` is unresolved, or it became a variation behind the synced line
     /// (one-way sync at the main end).
     pub(super) fn readboard_before_play(&mut self, at: NodeId, color: Stone, point: Point) -> Option<Applied> {
-        if self.readboard.applying {
+        // A trial move is not one of the synced board.
+        if self.readboard.applying || self.readboard_waits() {
             return None;
         }
         let mut helper = self.readboard.helper.take()?;
         self.readboard.session_syncing = helper.session.sync_board();
-        let gate = helper.session.place_gate(&SyncTarget { wb: self }, point, color, Instant::now());
+        let board = SyncTarget { wb: self, waiting_board: &mut helper.waiting_board };
+        let gate = helper.session.place_gate(&board, point, color, Instant::now());
         self.readboard.session_syncing = false;
         self.readboard.helper = Some(helper);
         match gate {
@@ -588,7 +628,7 @@ impl Workbench {
     /// A stone played at the main end by anything but the session: the helper is asked to click
     /// it (`place x y`) when both boards are synced.
     pub(super) fn readboard_after_play(&mut self, point: Point) {
-        if self.readboard.applying {
+        if self.readboard.applying || self.readboard_waits() {
             return;
         }
         let now = Instant::now();
@@ -799,6 +839,7 @@ impl Workbench {
                     session: ReadBoardSession::new(self.readboard_settings(), kind),
                     logging: LoggingControl::for_launch(logging.as_ref()),
                     start_output: (kind == HelperKind::Simplified).then(Vec::new),
+                    waiting_board: None,
                 });
                 true
             }
@@ -921,7 +962,8 @@ impl Workbench {
         self.readboard.session_syncing = helper.session.sync_board();
         let ctx = self.readboard_context();
         self.readboard.applying = true;
-        let events = f(&mut helper.session, &mut SyncTarget { wb: self }, &ctx);
+        let mut board = SyncTarget { wb: self, waiting_board: &mut helper.waiting_board };
+        let events = f(&mut helper.session, &mut board, &ctx);
         self.readboard.session_syncing = false;
         self.readboard.applying = false;
         self.readboard.helper = Some(helper);
@@ -1044,7 +1086,7 @@ impl Workbench {
             to_play: n.to_play,
             snapshot: n.kind == NodeKind::Snapshot,
             next_moves: super::next_moves(rec, node),
-            analysis: self.shown_analysis_at(&self.store, node),
+            analysis: if self.session_shows(node) { self.shown_analysis_at(&self.store, node) } else { None },
             board: self.overlay_at(&self.store, node),
             ownership: ownership.flatten(),
         }

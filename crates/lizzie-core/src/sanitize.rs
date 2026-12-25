@@ -24,7 +24,8 @@ use std::sync::LazyLock;
 use fancy_regex::Regex;
 
 pub const FAILURE_MARKER: &str = "[redaction-failed]";
-const REDACTED: &str = "<redacted>";
+/// What stands in a text where a credential was.
+pub const REDACTED: &str = "<redacted>";
 const MAX_CANONICALIZATION_PASSES: usize = 16;
 const MAX_PERCENT_ENCODING_LAYERS: usize = 4;
 const MAX_PERCENT_ENCODING_SCAN_LAYERS: usize = 64;

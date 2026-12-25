@@ -4,9 +4,10 @@
 //! be marked on whichever display shows it. 抓取前隐藏主窗口 hides the main window first; the
 //! capture then waits only until the window has left the screen, at most [`HIDE_LIMIT`].
 //! Finishing the calibration on any overlay reports the problem to the main window, which enters
-//! it into 死活分析's 编题态.
+//! it into 死活分析.
 //! Finishing, Escape or closing any overlay ends the whole capture: every overlay goes and the
-//! main window comes back with the focus.
+//! main window comes back with the focus. The solver tool window stays out of the picture and
+//! returns only if it is still wanted when the capture ends.
 //!
 //! A Wayland desktop lets no program read the screen or place a window on a given display: there
 //! the desktop portal's one picture of the whole desktop is calibrated in one overlay, fitted to it
@@ -16,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lizzie_core::api::{ApiError, ErrorKind};
-use lizzie_core::settings::{CaptureSettings, Language, TsumegoSettings};
+use lizzie_core::settings::{CaptureSettings, Language};
 use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::tsumego::image::DecodedImage;
 use lizzie_core::tsumego::recognize::{detect_grid, CalibrationGrid, DetectedGrid};
@@ -31,6 +32,7 @@ use crate::screen::{self, Display, Pictures};
 use crate::storage::WebviewData;
 use crate::tsumego_image::{picture_response, read_problem, read_stones};
 use crate::State;
+use crate::tsumego_tool;
 
 /// The overlays' window labels: this, then the capture's number and the overlay's place among
 /// its overlays.
@@ -88,6 +90,7 @@ enum Stage {
 /// What ending a capture undoes: the overlays to close, and whether the main window was hidden.
 #[derive(Debug, PartialEq)]
 struct Ended {
+    capture: u64,
     overlays: Vec<String>,
     main_hidden: bool,
 }
@@ -157,10 +160,12 @@ impl Session {
         match std::mem::take(&mut self.stage) {
             Stage::Idle => None,
             Stage::Starting { main_hidden } => Some(Ended {
+                capture,
                 overlays: Vec::new(),
                 main_hidden,
             }),
             Stage::Open { overlays, main_hidden } => Some(Ended {
+                capture,
                 overlays: overlays.into_iter().map(|o| o.label).collect(),
                 main_hidden,
             }),
@@ -193,19 +198,19 @@ fn wait_until(mut gone: impl FnMut() -> bool, mut sleep: impl FnMut(Duration)) -
     true
 }
 
-/// Hides the main window and returns once it has left the screen: the window system no longer
+/// Hides a window and returns once it has left the screen: the window system no longer
 /// shows it (on X11 the server has unmapped it, on macOS the window server no longer lists it on
 /// screen, on Windows the desktop has been composed without it, with the hiding animation off, on
 /// Wayland the compositor's animation has had [`PORTAL_HIDE`]).
 /// After [`HIDE_LIMIT`] it returns anyway and the capture goes ahead, the window possibly still in
 /// the picture.
-fn hide_main(main: &WebviewWindow) {
+fn hide_window(window: &WebviewWindow) {
     #[cfg(windows)]
-    set_transitions(main, false);
-    let _ = main.hide();
-    let mut off_screen = off_screen_check(main);
+    set_transitions(window, false);
+    let _ = window.hide();
+    let mut off_screen = off_screen_check(window);
     wait_until(
-        || main.is_visible().is_ok_and(|shown| !shown) && off_screen(),
+        || window.is_visible().is_ok_and(|shown| !shown) && off_screen(),
         std::thread::sleep,
     );
     // SAFETY: no arguments; it returns once the desktop has been composed again.
@@ -407,6 +412,14 @@ fn build_overlay(
 /// overlays for capture `capture`. An overlay built after that capture has ended (one of its
 /// overlays closed while the others were still appearing) is closed at once, and no more are built.
 async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
+    // The actual native capture owns suspension, including starts that bypass the current UI.
+    if let Some(tool) = tsumego_tool::suspend_for_capture(app, capture).await.map_err(unavailable)? {
+        tauri::async_runtime::spawn_blocking(move || {
+            hide_window(&tool);
+            #[cfg(windows)]
+            set_transitions(&tool, true);
+        }).await.map_err(|e| unavailable(e.to_string()))?;
+    }
     let (displays, full_screen) = displays(app)?;
     let hide = app
         .state::<State>()
@@ -415,7 +428,7 @@ async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
         .unwrap()
         .config()
         .tsumego
-        .hides_main_window(pictures(displays.len()));
+        .hides_main_window();
     if let Some(main) = app.get_webview_window("main").filter(|_| hide) {
         #[cfg(target_os = "linux")]
         tauri::async_runtime::spawn_blocking(screen::permit)
@@ -423,7 +436,7 @@ async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
             .map_err(|e| unavailable(e.to_string()))?
             .map_err(unavailable)?;
         app.state::<Capture>().0.lock().unwrap().hid_main();
-        tauri::async_runtime::spawn_blocking(move || hide_main(&main))
+        tauri::async_runtime::spawn_blocking(move || hide_window(&main))
             .await
             .map_err(|e| unavailable(e.to_string()))?;
     }
@@ -473,7 +486,9 @@ async fn open(app: &AppHandle, capture: u64) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Gives the focus to the overlay on the display under the pointer.
+/// Gives the focus to the overlay on the display under the pointer, to its page as well as its
+/// window: on Windows an overlay in front can leave the keyboard with the bare window, and Escape
+/// never reaches the page.
 fn focus_overlay(app: &AppHandle) {
     let pointer = app.cursor_position().ok().map(|p| (p.x, p.y));
     let label = app
@@ -485,16 +500,85 @@ fn focus_overlay(app: &AppHandle) {
         .map(str::to_owned);
     if let Some(overlay) = label.and_then(|l| app.get_webview_window(&l)) {
         let _ = overlay.set_focus();
+        let page: &tauri::Webview = overlay.as_ref();
+        let _ = page.set_focus();
     }
 }
 
 /// Closes an overlay, first giving back on macOS the menu bar and Dock as they were when it went
 /// full screen.
 fn close_overlay(overlay: &WebviewWindow) {
-    if cfg!(target_os = "macos") {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = overlay.with_webview(|page| outlive_close::keep(page.inner()));
         let _ = overlay.set_simple_fullscreen(false);
     }
     let _ = overlay.destroy();
+}
+
+/// macOS: leaving full screen resizes the page's view, for which WebKit queues a callback on the
+/// main run loop. With accessibility on, WebKit crashes when the view's last reference goes while
+/// that callback runs, as it can with the window destroyed right after. A reference of our own keeps
+/// the view until the run loop has twice come to rest with the view out of its window.
+#[cfg(target_os = "macos")]
+mod outlive_close {
+    use objc2::rc::Retained;
+    use objc2_app_kit::NSView;
+    use objc2_core_foundation::{
+        kCFRunLoopCommonModes, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, CFRunLoopObserverContext,
+    };
+    use std::cell::Cell;
+    use std::ffi::c_void;
+
+    struct Kept {
+        view: Retained<NSView>,
+        /// Main run loops seen running, one inside the other: in the common modes, since [`keep`],
+        /// with one counted for whatever ran then. An inner one can rest while a callback is on.
+        depth: Cell<u32>,
+        left_window: Cell<bool>,
+    }
+
+    /// Called on the main thread, as `with_webview` does, with the page's view.
+    pub fn keep(view: *mut c_void) {
+        let Some(run_loop) = CFRunLoop::main() else { return };
+        // SAFETY: wry's `inner` is the page's live WKWebView, an NSView.
+        let Some(view) = (unsafe { Retained::retain(view.cast::<NSView>()) }) else { return };
+        let depth = Cell::new(u32::from(run_loop.current_mode().is_some()));
+        let kept = Box::into_raw(Box::new(Kept { view, depth, left_window: Cell::new(false) }));
+        let mut context = CFRunLoopObserverContext {
+            version: 0,
+            info: kept.cast(),
+            retain: None,
+            release: None,
+            copyDescription: None,
+        };
+        let activities = CFRunLoopActivity::Entry | CFRunLoopActivity::BeforeWaiting | CFRunLoopActivity::Exit;
+        // SAFETY: the context is copied; `kept` lives until `turn` has invalidated the observer.
+        let observer = unsafe { CFRunLoopObserver::new(None, activities.0, true, 0, Some(turn), &mut context) };
+        match observer {
+            Some(observer) => run_loop.add_observer(Some(&observer), unsafe { kCFRunLoopCommonModes }),
+            // SAFETY: no observer took `kept`.
+            None => drop(unsafe { Box::from_raw(kept) }),
+        }
+    }
+
+    unsafe extern "C-unwind" fn turn(observer: *mut CFRunLoopObserver, activity: CFRunLoopActivity, info: *mut c_void) {
+        let info = info.cast::<Kept>();
+        // SAFETY: `keep` made it, and it is freed only below, after the last call.
+        let kept = unsafe { &*info };
+        let depth = kept.depth.get();
+        if activity == CFRunLoopActivity::Entry {
+            kept.depth.set(depth + 1);
+        } else if activity == CFRunLoopActivity::Exit {
+            kept.depth.set(depth.saturating_sub(1));
+        } else if depth <= 1 && kept.view.window().is_none() && kept.left_window.replace(true) {
+            // SAFETY: the observer is valid during its call; invalidated, it does not call again.
+            unsafe {
+                (*observer).invalidate();
+                drop(Box::from_raw(info));
+            }
+        }
+    }
 }
 
 /// Undoes an ended capture: every overlay goes, and the main window comes back (shown again when it
@@ -517,6 +601,7 @@ fn finish(app: &AppHandle, ended: Option<Ended>) -> bool {
         let _ = main.unminimize();
         let _ = main.set_focus();
     }
+    tsumego_tool::resume_after_capture(app, ended.capture);
     true
 }
 
@@ -641,31 +726,10 @@ pub fn overlay_closing(app: &AppHandle, label: &str) {
     end_from(app, label);
 }
 
-/// 抓取前隐藏主窗口 as a capture would take it now, and as it is until the user chooses.
-#[derive(Serialize)]
-pub struct HideMainWindow {
-    hide: bool,
-    by_default: bool,
-}
-
-/// How many pictures a capture over `displays` displays takes: one of each, or where the desktop
-/// portal takes the screen, one of the whole desktop.
-fn pictures(displays: usize) -> usize {
-    #[cfg(target_os = "linux")]
-    if screen::through_portal() {
-        return 1;
-    }
-    displays
-}
-
+/// 抓取前隐藏主窗口 as a capture would take it now.
 #[tauri::command]
-pub fn tsumego_capture_hide_main(app: AppHandle) -> HideMainWindow {
-    let pictures = pictures(displays(&app).map_or(1, |(d, _)| d.len()));
-    let chosen = app.state::<State>().workbench.lock().unwrap().config().tsumego;
-    HideMainWindow {
-        hide: chosen.hides_main_window(pictures),
-        by_default: TsumegoSettings::default().hides_main_window(pictures),
-    }
+pub fn tsumego_capture_hide_main(app: AppHandle) -> bool {
+    app.state::<State>().workbench.lock().unwrap().config().tsumego.hides_main_window()
 }
 
 #[cfg(test)]
@@ -760,6 +824,7 @@ mod tests {
         assert_eq!(
             s.end_from(&second),
             Some(Ended {
+                capture: c,
                 overlays: vec![first.clone(), second.clone()],
                 main_hidden: true
             })
@@ -772,6 +837,7 @@ mod tests {
         assert_eq!(
             s.end_from(&overlay_label(c, 0)),
             Some(Ended {
+                capture: c,
                 overlays: vec![overlay_label(c, 0)],
                 main_hidden: false
             })
@@ -783,6 +849,7 @@ mod tests {
         assert_eq!(
             s.end(capture),
             Some(Ended {
+                capture,
                 overlays: vec![],
                 main_hidden: true
             })

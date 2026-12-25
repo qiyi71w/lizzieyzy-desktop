@@ -4,9 +4,9 @@
 // (mouseOverCoordinate, through the board's hover) and each table's clickOrder / selectedorder.
 // Values come from the core projections; nothing is converted by side here.
 import { invoke } from "@tauri-apps/api/core";
-import { navigate, state } from "../app";
+import { navigate, nextOnLine, state } from "../app";
 import type { CandidateView, HistoryPoint, Navigation, Point, ShownValues, WorkbenchView } from "../contract/generated";
-import { t } from "../i18n";
+import { product, t } from "../i18n";
 import { frameCoordinate, playouts, themeFonts } from "../workbench/paint";
 import { appearance, frameMetrics } from "../appearance/state";
 import { customFont } from "../appearance/model";
@@ -15,9 +15,10 @@ import { autoReplayed, setAutoReplayed } from "../display/autoplay";
 import { replayLength, stopReplayOf } from "../display/replay";
 import { changeFromBest, lossLevel, withChange } from "../workbench/wording";
 import { drawRateName } from "./drawRate";
+import { proofFirst } from "../tsumego/model";
 
 /** One row of a table model (`data2`), as Java's MoveData. */
-interface TableRow {
+interface AnalysisRow {
   point: Point | null;
   /** Candidate rank; -100 for an actual move outside the candidates. */
   order: number;
@@ -43,6 +44,13 @@ interface TableRow {
   bestScore: number | null;
 }
 
+type ProofRow = { proof: true; point: Point; actual: false };
+type TableRow = AnalysisRow | ProofRow;
+
+function analysisRow(row: TableRow): row is AnalysisRow {
+  return !("proof" in row);
+}
+
 /** The 独立选点列表 windows: the primary engine's (AnalysisFrame index 1) and, in 双引擎模式, the
  *  secondary engine's (index 2). */
 export type FrameId = "frame" | "sub";
@@ -59,7 +67,7 @@ export interface ShownVariation {
 export interface TablesHost {
   /** Shows the boards' variation at `point` (mouseOverCoordinate): a candidate's, or the actual
    *  move's with the next position's variation; null shows none. */
-  showVariation(point: Point | null): void;
+  showVariation(point: Point | null, proof?: boolean): void;
   /** The variations the boards show: the main (left) board's and, in 双引擎模式, the right
    *  board's (boardRenderer2). */
   variations(): { left: ShownVariation | null; right: ShownVariation | null };
@@ -69,6 +77,7 @@ export interface TablesHost {
 let host: TablesHost | null = null;
 /** LizzieFrame.suggestionclick. */
 let suggestionClick: Point | null = null;
+let suggestionIsProof = false;
 /** clickOrder / selectedorder of each table (row indices, as Java keeps them). */
 const selection: Record<Table, { click: number; selected: number }> = {
   main: { click: -1, selected: -1 },
@@ -168,17 +177,17 @@ export function resetFrame(id: FrameId, closing: boolean): void {
 
 // ------------------------------------------------------------------ rows
 
-/** The first child when it is a placed move (hasRealMoveCoordinates), with its analysis from
- *  `history` (the secondary engine's for the 副引擎 list). */
+/** The next node of the current line when it is a placed move (hasRealMoveCoordinates), with its
+ *  analysis from `history` (the secondary engine's for the 副引擎 list). */
 function nextMove(v: WorkbenchView, history: HistoryPoint[]): { point: Point; analysis: HistoryPoint | null } | null {
-  const id = state.nodes.get(v.position.node)?.children[0];
+  const id = nextOnLine(v.position.node);
   const child = id === undefined ? undefined : state.nodes.get(id);
   const point = v.position.next_moves[0];
   if (!child || child.pass || (child.kind !== "Black" && child.kind !== "White") || !point) return null;
   return { point, analysis: history.find((p) => p.node === id) ?? null };
 }
 
-function candidateRow(c: CandidateView): TableRow {
+function candidateRow(c: CandidateView): AnalysisRow {
   return {
     point: c.point,
     order: c.order,
@@ -208,11 +217,16 @@ function buildRows(v: WorkbenchView, table: Table): TableRow[] {
   // The secondary window lists the secondary engine's candidates (bestMoves2).
   const analysis = table === "sub" ? v.secondary?.analysis ?? null : v.analysis;
   const rows = (analysis?.candidates ?? []).map(candidateRow);
+  if (v.tsumego?.mode === "Frame") {
+    // A played continuation is not a problem recommendation.
+    const proof = table === "sub" ? null : proofFirst(v.tsumego);
+    return proof ? [{ proof: true, point: proof, actual: false }, ...rows] : rows;
+  }
   const next = frame && !v.settings.display.frameShowNext ? null : nextMove(v, table === "sub" ? v.secondary?.history ?? [] : v.history);
   if (!next || !rows.length) return rows;
   const best = rows[0];
   const actual = { actual: true, bestWinrate: best.winrate, bestScore: best.score };
-  const fromNext = (h: HistoryPoint, order: number, visits: number, prior: number | null): TableRow => ({
+  const fromNext = (h: HistoryPoint, order: number, visits: number, prior: number | null): AnalysisRow => ({
     point: next.point,
     order,
     visits,
@@ -242,10 +256,12 @@ function buildRows(v: WorkbenchView, table: Table): TableRow[] {
   return rows;
 }
 
-/** MoveData.getAllocationVisits over the model, inserted rows included. */
-const totalAllocation = (rows: TableRow[]) => rows.reduce((s, r) => s + r.allocation, 0);
+/** What 占比 is a share of: MoveData.getAllocationVisits over the model, inserted rows included. A
+ *  problem lists only some of the engine's moves, whose shares are of the whole report. */
+const totalAllocation = (v: WorkbenchView, rows: TableRow[]) =>
+  v.tsumego?.mode === "Frame" && v.analysis ? v.analysis.visits : rows.reduce((s, r) => s + (analysisRow(r) ? r.allocation : 0), 0);
 
-function orderLabel(r: TableRow, frame: boolean): string {
+function orderLabel(r: AnalysisRow, frame: boolean): string {
   if (r.order === -100) return t("AnalysisFrame.actual");
   if (r.actual) return `${r.order + 1}(${t("AnalysisFrame.actual")})`;
   return !frame && !r.point ? "Pass" : String(r.order + 1);
@@ -270,9 +286,9 @@ function colourCells(v: WorkbenchView, table: Table, rows: TableRow[], cells: st
   const d = v.settings.display;
   actualLevel[table] = null;
   return rows.map((r, k) => {
-    const isSelect = samePoint(r.point, suggestionClick);
+    const isSelect = samePoint(r.point, suggestionClick) && ("proof" in r) === suggestionIsProof;
     const isChanged = isSelect && selection[table].selected >= 0 && selection[table].selected !== k;
-    let fg = "", bg = "";
+    let fg = "proof" in r ? "var(--ds-accent-text)" : "", bg = "";
     if (isSelect) {
       fg = "var(--ds-accent-text)";
       bg = "var(--ds-accent-soft)";
@@ -298,7 +314,8 @@ function leftClick(table: Table, row: number) {
   branches.clear();
   if (!r.point) return touched();
   const s = selection[table];
-  if (s.click !== -1 && s.selected >= 0 && samePoint(r.point, suggestionClick)) {
+  const proof = "proof" in r;
+  if (s.click !== -1 && s.selected >= 0 && samePoint(r.point, suggestionClick) && proof === suggestionIsProof) {
     if (table === "main") clearMainPreview();
     else {
       suggestionClick = null;
@@ -310,7 +327,8 @@ function leftClick(table: Table, row: number) {
     s.click = row;
     s.selected = row;
     suggestionClick = r.point;
-    host?.showVariation(r.point);
+    suggestionIsProof = proof;
+    host?.showVariation(r.point, proof);
   }
   touched();
 }
@@ -324,6 +342,7 @@ function rightClick(table: Table, row: number) {
   const s = selection[table];
   if (s.selected !== row) {
     suggestionClick = r.point;
+    suggestionIsProof = "proof" in r;
     host?.showVariation(null);
     s.selected = row;
   } else {
@@ -470,10 +489,12 @@ export function frameHover(v: WorkbenchView, id: FrameId, row: number): void {
     }
     return;
   }
-  if (!r.point || (s.selected >= 0 && samePoint(r.point, suggestionClick))) return;
+  const proof = "proof" in r;
+  if (!r.point || (s.selected >= 0 && samePoint(r.point, suggestionClick) && proof === suggestionIsProof)) return;
   s.selected = row;
   suggestionClick = r.point;
-  host?.showVariation(r.point);
+  suggestionIsProof = proof;
+  host?.showVariation(r.point, proof);
   touched();
 }
 
@@ -671,10 +692,12 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
     report();
   }
   const all = buildRows(v, "main");
-  const total = totalAllocation(all);
-  mainRows = all.slice(0, 20);
-  const changes = mainRows.map((r) => rowChanges(r, hasScore && r.shown.score_lead !== null));
+  const total = totalAllocation(v, all);
+  const firstAnalysis = all.findIndex(analysisRow);
+  mainRows = firstAnalysis < 0 ? all : all.slice(0, 20 + firstAnalysis);
+  const changes = mainRows.map((r) => rowChanges(r, hasScore && analysisRow(r) && r.shown.score_lead !== null));
   mainCells = mainRows.map((r, k) => {
+    if ("proof" in r) return [`${product("tsumegoProofSource")} · ${frameCoordinate(r.point, v.settings.display.coordinateStyle, v.document.size.width, v.document.size.height)}`];
     const cells = [
       orderLabel(r, false),
       withChange(r.shown.winrate, changes[k].winrate),
@@ -698,9 +721,12 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
     row.dataset.point = r.point ? `${r.point.x},${r.point.y}` : "pass";
     row.style.height = `${mainRowHeight}px`;
     row.classList.toggle("actual", r.actual);
+    const proof = "proof" in r;
+    row.classList.toggle("proof", proof);
     while (row.cells.length > cells.length) row.deleteCell(row.cells.length - 1);
     cells.forEach((c, column) => {
       const cell = row.cells[column] ?? row.insertCell();
+      if (column === 0) cell.colSpan = proof ? columns : 1;
       if (cell.dataset.text !== c.text) {
         cell.dataset.text = c.text;
         cell.replaceChildren(...(r.actual ? actualParts(c.text, column === 0) : [c.text]));
@@ -717,7 +743,8 @@ export function renderMainTable(host: HTMLElement, v: WorkbenchView): void {
 /** Everything the main table draws from besides the view's analysis and history. */
 export function mainTableSignature(v: WorkbenchView): string {
   const d = v.settings.display;
-  return `${revision}:${d.winLossThresholds.join(",")}:${d.scoreLossThresholds.join(",")}`;
+  const proof = proofFirst(v.tsumego);
+  return `${revision}:${d.winLossThresholds.join(",")}:${d.scoreLossThresholds.join(",")}:${v.tsumego?.mode === "Frame"}:${proof?.x},${proof?.y}:${proof ? d.coordinateStyle : ""}`;
 }
 
 // ------------------------------------------------------------------ 独立选点列表 rows
@@ -746,7 +773,7 @@ export function frameNine(v: WorkbenchView, id: FrameId): boolean {
 
 /** Collections.sort by sortnum, descending and stable (AnalysisFrame.java:948-989); a missing
  *  value sorts last, as Java's -10000 placeholder does. */
-const SORT_KEYS: Record<number, (r: TableRow) => number | null> = {
+const SORT_KEYS: Record<number, (r: AnalysisRow) => number | null> = {
   2: (r) => r.lcb,
   3: (r) => r.winrate,
   4: (r) => r.visits,
@@ -761,12 +788,15 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
   const d = v.settings.display;
   const rows = buildRows(v, id);
   const key = SORT_KEYS[frames[id].sort];
-  if (key) rows.sort((a, b) => (key(b) ?? -Infinity) - (key(a) ?? -Infinity) || 0);
+  if (key) rows.sort((a, b) => analysisRow(a) && analysisRow(b)
+    ? (key(b) ?? -Infinity) - (key(a) ?? -Infinity) || 0
+    : Number(analysisRow(a)) - Number(analysisRow(b)));
   frames[id].rows = rows;
-  const total = totalAllocation(rows);
+  const total = totalAllocation(v, rows);
   const { width, height } = v.document.size;
-  const changes = rows.map((r) => rowChanges(r, nine && r.sideToMove.score_lead !== null));
+  const changes = rows.map((r) => rowChanges(r, nine && analysisRow(r) && r.sideToMove.score_lead !== null));
   const cells = (frames[id].cells = rows.map((r, k) => {
+    if ("proof" in r) return [`${product("tsumegoProofSource")} · ${frameCoordinate(r.point, d.coordinateStyle, width, height)}`];
     const cells = [
       orderLabel(r, true),
       frameCoordinate(r.point, d.coordinateStyle, width, height),
@@ -784,7 +814,7 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
     }
     return cells;
   }));
-  const draws = rows.some((r) => r.draw !== null);
+  const draws = rows.some((r) => analysisRow(r) && r.draw !== null);
   const headers = [
     t("AnalysisFrame.column1"), t("AnalysisFrame.column2"), t("AnalysisFrame.column3"), t("AnalysisFrame.column4"),
     t("AnalysisFrame.column5"), t("AnalysisFrame.column6"), t("AnalysisFrame.column7"),
@@ -797,6 +827,8 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
   const bars: FrameBar[] = [];
   if (best.length) {
     const allocation = best.reduce((s, c) => s + c.allocation_visits, 0);
+    // A problem's few moves have their shares of the whole report, as in the table above.
+    const whole = v.tsumego?.mode === "Frame" ? analysis!.visits : allocation;
     const maxAllocation = Math.max(...best.map((c) => c.allocation_visits));
     const maxVisits = Math.max(...best.map((c) => c.visits));
     let spread = 0;
@@ -809,7 +841,7 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
     for (const c of best)
       bars.push({
         ratio: maxAllocation > 0 ? c.allocation_visits / maxAllocation : 0,
-        text: `${(allocation > 0 ? (c.allocation_visits / allocation) * 100 : 0).toFixed(2)}%`,
+        text: `${(whole > 0 ? (c.allocation_visits / whole) * 100 : 0).toFixed(2)}%`,
       });
   }
   return {
@@ -820,6 +852,7 @@ export function framePayload(v: WorkbenchView, id: FrameId, nine: boolean, layou
     layout,
     rows: colourCells(v, id, rows, cells, 5, changes),
     actualRow: rows.findIndex((r) => r.actual),
+    proofRow: rows.findIndex((r) => "proof" in r),
     actualNote: t("AnalysisFrame.actual"),
     list: d.bestMovesList,
     graph: d.bestMovesGraph,

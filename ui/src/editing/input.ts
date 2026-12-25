@@ -13,6 +13,7 @@ import { deleteWithPrompt, edit, editing } from "./state";
 import { humanSlGameActive } from "../humansl/state";
 import { priorityMenuEntries } from "../engine/customPda";
 import { pressStone } from "../display/clickReview";
+import { clickTarget, endPicking } from "../tsumego/verify";
 
 /** What the workbench knows about the board panel. */
 export interface BoardHost {
@@ -211,7 +212,11 @@ function leftPress(detail: number, point: Point | null, onNames: boolean, drag =
     void edit({ op: "Play", point, color: null });
     return;
   }
-  void edit({ op: "Play", point, color: editing.placement === "alternate" ? null : editing.placement });
+  playPoint(point, editing.placement === "alternate" ? null : editing.placement);
+}
+
+function playPoint(point: Point, color: Stone | null): void {
+  void edit({ op: "Play", point, color });
 }
 
 function rightPress(clientX: number, clientY: number, point: Point | null): void {
@@ -220,7 +225,7 @@ function rightPress(clientX: number, clientY: number, point: Point | null): void
   // and a stone opens its menu whatever show-right-menu says; not during a game (java:9628).
   if (point && editing.placement !== "alternate" && !v.game) {
     if (stoneOn(point)) openContextMenu(clientX, clientY, stoneMenu(point));
-    else void edit({ op: "Play", point, color: editing.placement === "Black" ? "White" : "Black" });
+    else playPoint(point, editing.placement === "Black" ? "White" : "Black");
     return;
   }
   // openRightClickMenu (java:3079), else undoForRightClick.
@@ -232,12 +237,28 @@ function rightPress(clientX: number, clientY: number, point: Point | null): void
   openContextMenu(clientX, clientY, stoneOn(point) ? stoneMenu(point) : pointMenu(point));
 }
 
+/** A target pick owns the press and its follow-up clicks/releases, not the record editor. */
+let targetLeftSequence = false;
+let targetMiddlePress = false;
+
 /** Input.mousePressed / IndependentMainBoard.mousePressed: a press at `point` (null off the grid);
  *  a popup opens at the main-window client point (`clientX`, `clientY`); `onNames` when it is on
  *  the players' names under the board. True when the press started a region selection
- *  (selectPressed), which the pressed surface drags to its release. */
-export function pressBoard(point: Point | null, button: number, detail: number, altKey: boolean, clientX: number, clientY: number, onNames: boolean): boolean {
+ *  (selectPressed), which the pressed surface drags to its release. A press from another window
+ *  names the target version it showed (`seen`). */
+export function pressBoard(point: Point | null, button: number, detail: number, altKey: boolean, clientX: number, clientY: number, onNames: boolean, seen?: string): boolean {
   if (!state.view || (button !== 0 && button !== 1 && button !== 2)) return false;
+  const target = state.view.tsumego?.target;
+  // While 选棋块 is on every press is a pick; after it only the rest of that click is swallowed.
+  const followsPick = !target?.picking && button === 0 && detail > 1 && targetLeftSequence;
+  if (button === 0) targetLeftSequence = !!target?.picking || followsPick;
+  if (button === 1) targetMiddlePress = !!target?.picking;
+  if (target?.picking || followsPick) {
+    if (moving) finishMove(null);
+    if (button === 2) endPicking();
+    else if (button === 0 && !followsPick && point) clickTarget(point, seen);
+    return false;
+  }
   // processCommentMousePressed: a press on the board closes the comment edit pane.
   commitComment();
   if (button === 1) return false;
@@ -249,7 +270,7 @@ export function pressBoard(point: Point | null, button: number, detail: number, 
     else if (button === 0 && onNames) toggleNameWinrates();
     return false;
   }
-  // 死活分析's 编题态: a left press puts a black stone, a right press a white one; pressing a stone of
+  // 死活分析's 改题: a left press puts a black stone, a right press a white one; pressing a stone of
   // that colour removes it, one of the other colour turns it (the core's ToggleProblemStone).
   if (state.view.tsumego?.phase === "Editing") {
     if (point) void run({ type: "Tsumego", op: { op: "ToggleProblemStone", point, color: button === 2 ? "White" : "Black" } });
@@ -283,14 +304,14 @@ export function pressBoard(point: Point | null, button: number, detail: number, 
  *  one ends a stone dragged with 启用拖动棋子 at `point` (DraggedReleased). */
 export function releaseBoard(point: Point | null, button: number): void {
   if (button === 1) {
-    if (contextMenuShowing()) return;
+    if (targetMiddlePress || state.view?.tsumego?.target?.picking || contextMenuShowing()) return;
     const moves = host.previewMoves();
     if (moves) void edit({ op: "PlayVariation", moves });
     return;
   }
   if (button !== 0 || !moving || moving.picked) return;
   const v = state.view;
-  if (v && !v.editing.trying && v.settings.edit.allowDrag) finishMove(point);
+  if (v && !v.tsumego?.target?.picking && !v.editing.trying && v.settings.edit.allowDrag) finishMove(point);
   else finishMove(null);
 }
 
@@ -338,6 +359,7 @@ function studyRange(): Range | null {
 /** A selection press dragged over `range` (selectDragged) with `point` the intersection under
  *  the pointer, or null off the grid (the study's region runs to it). */
 export function dragSelection(range: Range | null, point: Point | null): void {
+  if (state.view?.tsumego?.target?.picking) return;
   if (!studyPress) {
     selectionDragged(range);
     return;
@@ -350,6 +372,11 @@ export function dragSelection(range: Range | null, point: Point | null): void {
  *  with Alt where it was pressed, is mouseClicked's 清除区域). The study's press adds its region
  *  or plays. */
 export function endSelection(range: Range | null, point: Point | null, altClick: boolean): void {
+  if (state.view?.tsumego?.target?.picking) {
+    studyPress = null;
+    selectionReleased(null);
+    return;
+  }
   const press = studyPress;
   if (!press) {
     selectionReleased(range);
@@ -440,10 +467,9 @@ export function handleEditKey(e: KeyboardEvent): boolean {
     case "Comma": {
       // Alt+, is genmove (engine play).
       if (e.altKey) return false;
-      // playCurrentVariation, else playBestMove.
       const moves = host?.previewMoves();
-      if (moves) void edit({ op: "PlayVariation", moves });
-      else command("menu.playBestMove");
+      if (!moves) command("menu.playBestMove");
+      else void edit({ op: "PlayVariation", moves });
       return true;
     }
     case "KeyI":

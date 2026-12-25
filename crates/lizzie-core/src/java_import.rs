@@ -331,8 +331,7 @@ pub struct Mapped {
     pub strength_background: Option<bool>,
     /// `ui.strength-phase-bounds` (`StrengthDialogHost.PHASE_BOUNDS_KEY`).
     pub strength_phase_bounds: Option<[u32; 2]>,
-    /// 死活题 (`TsumeGoFrame`; a value outside the dialog's choices acts as 继承 / 自动检测 / 无).
-    pub tsumego_to_play: Option<crate::tsumego::TsumegoToPlay>,
+    /// 死活题 (`TsumeGoFrame`; a value outside the dialog's choices acts as 自动检测 / 无).
     pub tsumego_attacker: Option<crate::tsumego::TsumegoAttacker>,
     pub tsumego_ko_threat: Option<crate::tsumego::TsumegoKoThreat>,
     pub tsumego_wall_distance: Option<i32>,
@@ -1429,17 +1428,8 @@ const SIMPLE: &[(&str, &str, ImportTarget, Kind)] = &[
         ImportTarget::StrengthBackground,
         Kind::Bool(|m, v| m.strength_background = Some(v)),
     ),
-    // 死活题 (`Config.java:1819, 2105-2114`). An unknown 先手方 or 进攻方 selects no radio button and
-    // builds like 继承 / 自动检测; an unknown 劫材 value adds no ko threats.
-    (
-        "ui",
-        "tsume-go-to-play",
-        ImportTarget::Tsumego,
-        Kind::I32(|m, v| {
-            use crate::tsumego::TsumegoToPlay as P;
-            m.tsumego_to_play = Some(match v { 2 => P::Black, 3 => P::White, _ => P::Keep });
-        }),
-    ),
+    // 死活题 (`Config.java:1819, 2105-2114`). An unknown 进攻方 selects no radio button and builds
+    // like 自动检测; an unknown 劫材 value adds no ko threats.
     (
         "ui",
         "tsume-go-attaker",
@@ -4036,7 +4026,6 @@ impl Mapped {
         set!(c.strength.humansl_background, self.strength_background);
         set!(c.strength.phase_bounds, self.strength_phase_bounds);
         let ts = &mut c.tsumego;
-        set!(ts.frame.to_play, self.tsumego_to_play);
         set!(ts.frame.attacker, self.tsumego_attacker);
         set!(ts.frame.ko_threat, self.tsumego_ko_threat);
         set!(ts.frame.wall_distance, self.tsumego_wall_distance);
@@ -4501,8 +4490,7 @@ impl Mapped {
             out.push(ImportTarget::StrengthPhaseBounds);
         }
         let ts = &config.tsumego;
-        if self.tsumego_to_play.is_some_and(|v| v != ts.frame.to_play)
-            || self.tsumego_attacker.is_some_and(|v| v != ts.frame.attacker)
+        if self.tsumego_attacker.is_some_and(|v| v != ts.frame.attacker)
             || self.tsumego_ko_threat.is_some_and(|v| v != ts.frame.ko_threat)
             || self.tsumego_wall_distance.is_some_and(|v| v != ts.frame.wall_distance)
             || self.tsumego_show_button.is_some_and(|v| v != ts.show_button)

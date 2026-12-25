@@ -22,6 +22,7 @@ import type {
   ThemeSettings,
   TrackingSettings,
   TreeNodeView,
+  TsumegoTargetView,
   WinrateReading,
 } from "../contract/generated";
 import { format, language, product, t } from "../i18n";
@@ -33,7 +34,6 @@ import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
 import { drawRateChange, ELLIPSIS, gamePanel, lead as leadOf, nameEnds, NAME_LIMIT, previousMove, type GamePanelFacts, type PanelFigure } from "./wording";
 import { drawRateName, drawRateText } from "../analysis/drawRate";
 import { RecentCache } from "./recentCache";
-import type { FrameGhost } from "../tsumego/model";
 
 const COLS = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
 const COLS_WITH_I = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -248,6 +248,8 @@ export interface PreviewVariation {
   pv_visits: number[];
   /** Moves shown: limit-branch-length, or the branch replay's displayed length. */
   length: number;
+  /** A proved first move uses the problem's effective turn, with no AI PV statistics. */
+  proofSide?: Stone;
 }
 
 /** What the main board shows for the current node. */
@@ -322,8 +324,10 @@ export interface BoardScene {
   review: "ranks" | "last" | null;
   /** AI 陪练's hint and 看 AI 推荐 marks (main board only; BoardRenderer.coachMarks). */
   coach: CoachMarks | null;
-  /** 死活分析's 围墙预览 over 原题面 in 编题态 (main board only). */
-  frame: FrameGhost | null;
+  /** The real scope and strings of the current 死活分析 position (main board only). */
+  target: TsumegoTargetView | null;
+  /** The proof recommendation, separate from the engine's candidate ranking. */
+  proofFirst?: Point | null;
 }
 
 /** What the main board drew, for the acceptance probe. */
@@ -377,8 +381,9 @@ export interface BoardReport {
   forbidden: Point[];
   /** The coach marks drawn: the hint's area and the marked point. */
   coach: CoachMarks | null;
-  /** The 围墙预览 drawn: its translucent stones and the ko threats marked among them. */
-  frame: { ghosts: number; koThreats: number } | null;
+  /** Inclusive scope and the target markers actually drawn on the board. */
+  target: { from: Point; to: Point; stones: Point[]; liberties: Point[] } | null;
+  proofFirst: Point | null;
 }
 
 export const images: Record<string, HTMLImageElement> = {};
@@ -1335,6 +1340,52 @@ function playVariation(stones: (Stone | null)[], toPlay: Stone, cols: number, v:
   return { stones: out, numbers, visits, captured, last, pass, toPlay: color };
 }
 
+/** Capture display for an already validated proof placement. Find adjacent opponent strings
+ *  whose last liberty was the played point; legality belongs to the core. */
+function proofCaptures(stones: (Stone | null)[], cols: number, point: Point, side: Stone): Point[] {
+  const played = point.y * cols + point.x;
+  const neighbour = (p: number, direction: number): number => {
+    if (direction === 0) return p % cols > 0 ? p - 1 : -1;
+    if (direction === 1) return p % cols + 1 < cols ? p + 1 : -1;
+    if (direction === 2) return p >= cols ? p - cols : -1;
+    return p + cols < stones.length ? p + cols : -1;
+  };
+  const seen = new Set<number>();
+  const captured: Point[] = [];
+  for (let d = 0; d < 4; d++) {
+    const root = neighbour(played, d);
+    if (root < 0) continue;
+    const color = stones[root];
+    if (!color || color === side || seen.has(root)) continue;
+    const group = [root];
+    seen.add(root);
+    let live = false;
+    for (const p of group) {
+      for (let k = 0; k < 4; k++) {
+        const q = neighbour(p, k);
+        if (q < 0 || q === played) continue;
+        if (!stones[q]) live = true;
+        else if (stones[q] === color && !seen.has(q)) {
+          seen.add(q);
+          group.push(q);
+        }
+      }
+    }
+    if (!live) for (const p of group) captured.push({ x: p % cols, y: Math.floor(p / cols) });
+  }
+  return captured;
+}
+
+function drawProofRing(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  g.save();
+  const radius = r * 1.18;
+  g.strokeStyle = "#19382e";
+  strokeCircle(g, x, y, radius, Math.max(3, r * 0.25));
+  g.strokeStyle = "#c9f3d7";
+  strokeCircle(g, x, y, radius, Math.max(1.5, r * 0.12));
+  g.restore();
+}
+
 /** BoardRenderer.drawPass (BoardRenderer.java:504-523): translucent disc at the centre. */
 function drawPassDisc(g: CanvasRenderingContext2D, ox: number, oy: number, geo: BoardGeom, blackToPlay: boolean) {
   const r = geo.stoneRadius;
@@ -1412,27 +1463,64 @@ function drawPreviewStones(g: CanvasRenderingContext2D, preview: Preview, px: (p
   }
 }
 
-/** 死活分析's 围墙预览 in 编题态: the stones the frame would add on the points 原题面 leaves empty,
- *  in the theme's stones at 40 % opacity, so 原题面 (drawn solid) stands out; each ko threat among
- *  them carries a hollow square in the other colour, as a square mark does. */
-function drawFrameGhost(g: CanvasRenderingContext2D, ghost: FrameGhost, stones: (Stone | null)[], cols: number, px: (p: number) => number, py: (p: number) => number, r: number): BoardReport["frame"] {
+/** A dashed cell boundary, paired arcs on stones and small diamonds for liberties. A dark
+ *  keyline under a light stroke keeps them legible on either stone colour and on custom wood;
+ *  the arcs leave the stone centre and its upper-right rank badge alone. */
+function drawTsumegoTarget(g: CanvasRenderingContext2D, target: TsumegoTargetView, geo: BoardGeom, X: (x: number) => number, Y: (y: number) => number, shown: (Stone | null)[]): BoardReport["target"] {
+  const { from, to } = target;
+  const { square, stoneRadius, cols } = geo;
+  const squareY = geo.squareY ?? square;
+  const left = X(from.x) + 0.5 - square / 2;
+  const top = Y(from.y) + 0.5 - squareY / 2;
+  const w = (to.x - from.x + 1) * square;
+  const h = (to.y - from.y + 1) * squareY;
+  const stroke = Math.max(1, stoneRadius * 0.095);
+  const stones: Point[] = [];
+  const liberties: Point[] = [];
   g.save();
-  g.globalAlpha = 0.4;
-  let ghosts = 0;
-  ghost.stones.forEach((stone, p) => {
-    if (!stone || stones[p]) return;
-    drawStone(g, px(p), py(p), r, stone === "Black", p % cols, i(p / cols), false, false);
-    ghosts++;
-  });
-  g.globalAlpha = 0.85;
-  g.lineWidth = Math.max(1.5, r / 10);
-  for (const k of ghost.koThreats) {
-    const p = k.y * cols + k.x;
-    g.strokeStyle = ghost.stones[p] === "Black" ? "#fff" : "#000";
-    g.strokeRect(px(p) - r * 0.35, py(p) - r * 0.35, r * 0.7, r * 0.7);
+  const outlined = () => {
+    g.strokeStyle = "#19382e";
+    g.lineWidth = stroke + 1.4;
+    g.stroke();
+    g.strokeStyle = "#c9f3d7";
+    g.lineWidth = stroke;
+    g.stroke();
+  };
+  g.setLineDash([Math.max(3, square * 0.24), Math.max(2, square * 0.14)]);
+  g.beginPath();
+  g.rect(left, top, w, h);
+  outlined();
+  g.setLineDash([]);
+  g.lineCap = "round";
+  g.beginPath();
+  const radius = stoneRadius * 0.82;
+  const arcStart = Math.PI / 10;
+  const dx = radius * Math.cos(arcStart), dy = radius * Math.sin(arcStart);
+  for (const p of target.stones) {
+    if (shown[p.y * cols + p.x] !== target.color) continue;
+    const x = X(p.x) + 0.5, y = Y(p.y) + 0.5;
+    g.moveTo(x + dx, y + dy);
+    g.arc(x, y, radius, arcStart, arcStart + 0.3 * Math.PI);
+    g.moveTo(x - dx, y - dy);
+    g.arc(x, y, radius, arcStart + Math.PI, arcStart + 1.3 * Math.PI);
+    stones.push(p);
   }
+  outlined();
+  g.beginPath();
+  const half = Math.max(1.25, stoneRadius * 0.16);
+  for (const p of target.liberties) {
+    if (shown[p.y * cols + p.x]) continue;
+    const x = X(p.x) + square * 0.27, y = Y(p.y) + squareY * 0.27;
+    g.moveTo(x, y - half);
+    g.lineTo(x + half, y);
+    g.lineTo(x, y + half);
+    g.lineTo(x - half, y);
+    g.closePath();
+    liberties.push(p);
+  }
+  outlined();
   g.restore();
-  return { ghosts, koThreats: ghost.koThreats.length };
+  return { from, to, stones, liberties };
 }
 
 /** drawFloatCapturedPoint (VariationPreviewGenerator.java:192-215, 287-313): on 棋盘同步工具's float
@@ -1687,7 +1775,7 @@ function drawUnimportant(g: CanvasRenderingContext2D, s: BoardScene, geo: BoardG
     if (!draw) continue;
     const ratio = max > 0 ? Math.min(1, c.allocation_visits / max) : 0;
     const alphaRatio = Math.max(0, Math.log(ratio) / 5 + 1);
-    g.fillStyle = hsb(k === 0 ? look.bestHue : RED_HUE + (GREEN_HUE - RED_HUE) * hueFraction(ratio, s), 1, 0.85, i(MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * alphaRatio));
+    g.fillStyle = hsb(k === 0 && !s.proofFirst ? look.bestHue : RED_HUE + (GREEN_HUE - RED_HUE) * hueFraction(ratio, s), 1, 0.85, i(MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * alphaRatio));
     fillCircle(g, X(pt.x), Y(pt.y), r + 1);
     g.strokeStyle = `rgba(0,0,0,${i(48 + 48 * alphaRatio) / 255})`;
     strokeCircle(g, X(pt.x), Y(pt.y), r + 1, (r + 1) / 26.5);
@@ -1751,17 +1839,18 @@ function drawCandidateDiscs(g: CanvasRenderingContext2D, geo: BoardGeom, shown: 
     if (!skipNumbers) woodDisc(g, x, y, r + 1, ratio < 0.05 && !hovered && !needShow ? 0.8 : 1);
     const onNext = next.some((n) => n.x === c.point!.x && n.y === c.point!.y);
     const alphaRatio = Math.max(0, Math.log(ratio) / 5 + 1);
-    g.fillStyle = hsb(k === 0 ? look.bestHue : RED_HUE + (GREEN_HUE - RED_HUE) * fraction, 1, 0.85, i(MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * alphaRatio));
+    g.fillStyle = hsb(k === 0 && !s.proofFirst ? look.bestHue : RED_HUE + (GREEN_HUE - RED_HUE) * fraction, 1, 0.85, i(MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * alphaRatio));
     fillCircle(g, x, y, r + 1);
-    if (k === 0 && s.display.blueRing) {
+    const primary = k === 0 && !s.proofFirst;
+    if (primary && s.display.blueRing) {
       g.strokeStyle = onNext ? "rgba(0,0,255,0.667)" : "#00f";
       strokeCircle(g, x, y, r + 2, (r + 2) / 15);
       report.bestRing = "blue";
     } else if (!onNext) {
       g.strokeStyle = `rgba(0,0,0,${i(48 + 48 * alphaRatio) / 255})`;
       strokeCircle(g, x, y, r + 1, (r + 1) / 26.5);
-      if (k === 0) report.bestRing = "plain";
-    } else if (k === 0) report.bestRing = "plain";
+      if (primary) report.bestRing = "plain";
+    } else if (primary) report.bestRing = "plain";
   }
 }
 
@@ -2025,7 +2114,8 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     forbidden: [],
     review: null,
     coach: null,
-    frame: null,
+    target: null,
+    proofFirst: null,
   };
   // drawWoodenBoard (BoardRenderer.java:3620-3651): a custom board image gets a (0,0,0,50) wash.
   Object.assign(surface, { x: ox, y: oy, size: geo.size, image: look.board, custom: look.customBoard });
@@ -2094,7 +2184,12 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
   if (layer?.source === "rawNet") report.ownership = layer.style;
   else if (layer) report.estimate = { style: layer.style, source: layer.source };
   if (layer && below) drawOwnership(g, layer.ownership, s.stones, cols, layer.style, X, Y, sq, true);
-  const preview = s.preview ? playVariation(s.stones, s.toPlay, cols, s.preview, s.preview.length, d.removeDeadInVariation) : null;
+  const variation = s.preview;
+  const preview = variation ? playVariation(s.stones, variation.proofSide ?? s.toPlay, cols,
+    variation.proofSide && d.removeDeadInVariation
+      ? { ...variation, pv_captures: [proofCaptures(s.stones, cols, variation.pv[0]!, variation.proofSide)] }
+      : variation,
+    variation.length, d.removeDeadInVariation) : null;
   const stones = preview?.stones ?? s.stones;
   /** The points whose shadow the stone pass already drew under every stone. */
   const shadowed = new Set<number>();
@@ -2111,7 +2206,6 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
     const highlight = look.highlight && !layers.float;
     for (const p of shadowed) drawStone(g, px(p), py(p), r, stones[p] === "Black", p % cols, i(p / cols), false, highlight);
   }
-  if (s.frame && layers.stones) report.frame = drawFrameGhost(g, s.frame, s.stones, cols, px, py, r);
   // 禁手点: a translucent square of the board's red on each, under the 落子矩形; not while a
   // variation shows other stones.
   if (s.forbidden.length && !preview) drawForbidden(g, s, X, Y, sq, report);
@@ -2194,6 +2288,13 @@ export function paintBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origin: 
   if (s.coach && (s.coach.area || s.coach.point)) {
     drawCoachMarks(g, s.coach, X, Y, sq, squareY);
     report.coach = s.coach;
+  }
+  if (s.target && s.target.status !== "Outside" && layers.stones) {
+    report.target = drawTsumegoTarget(g, s.target, geo, X, Y, stones);
+  }
+  if (s.proofFirst && layers.stones && (!branch || s.preview?.proofSide)) {
+    drawProofRing(g, X(s.proofFirst.x), Y(s.proofFirst.y), r);
+    report.proofFirst = s.proofFirst;
   }
   return report;
 }
@@ -2589,6 +2690,8 @@ export interface SubBoardScene {
   heat: NodeAnalysisView | null;
   /** The sub board's own candidate index (bestmovesNum). */
   candidate: number;
+  /** Proof preview is its own source, never an AI candidate with made-up values. */
+  proof?: { point: Point; side: Stone } | null;
   /** Wheel-stepped length; null shows the whole variation (SHOW_NORMAL_BOARD). */
   length: number | null;
   /** The pointer rests on the sub board with no-refresh-on-sub (isMouseOver). */
@@ -2612,6 +2715,7 @@ export interface SubBoardReport {
   label: number | null;
   /** The candidate whose variation is drawn. */
   target: Point | null;
+  proofFirst?: boolean;
   branchLength: number | null;
   numbers: { x: number; y: number; text: string; red: boolean }[];
   heat: { x: number; y: number; size: number }[];
@@ -2688,16 +2792,19 @@ export function paintSubBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origi
   if (s.mode === "Policy" || s.mode === "Visits") drawSubHeat(g, s, X, Y, sq, report);
   // drawBranch (SubBoardRenderer.java:857-1020); maybeCleanBranch clears it while the side to
   // move's candidates are hidden.
-  let branch: { preview: Preview; candidate: CandidateView } | null = null;
-  if (s.mode === "Variation" && s.candidatesShown && s.engine) {
+  let branch: { preview: Preview; point: Point | null } | null = null;
+  if (s.mode === "Variation" && (s.proof || (s.candidatesShown && s.engine))) {
     const candidates = s.analysis?.candidates ?? [];
     const enough = candidates.length >= (s.order ?? 0) + 1;
     const index = enough ? Math.min(s.candidate, candidates.length - 1) : s.candidate;
-    const c = enough ? candidates[index] : undefined;
-    if (c) {
-      const full = s.branchLimit > 0 ? Math.min(s.branchLimit, c.pv.length) : c.pv.length;
-      const preview = playVariation(s.stones, s.toPlay, cols, c, s.length ?? full, s.removeDead);
-      branch = { preview, candidate: c };
+    const c = s.proof ? null : enough ? candidates[index] : null;
+    const proof = s.proof;
+    const move = proof ? { point: proof.point, pv: [proof.point],
+      pv_captures: s.removeDead ? [proofCaptures(s.stones, cols, proof.point, proof.side)] : [] } : c;
+    if (move) {
+      const full = s.branchLimit > 0 ? Math.min(s.branchLimit, move.pv.length) : move.pv.length;
+      const preview = playVariation(s.stones, proof?.side ?? s.toPlay, cols, move, s.length ?? full, s.removeDead);
+      branch = { preview, point: move.point };
       for (let p = 0; p < preview.stones.length; p++) {
         const captured = preview.captured.get(p);
         const stone = preview.stones[p];
@@ -2718,16 +2825,21 @@ export function paintSubBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origi
           fillCircle(g, px(p), py(p), r);
         } else if (stone) flatStone(p, stone);
       }
-      report.target = c.point;
+      report.target = move.point;
       report.branchLength = s.length;
     }
-    // The rank of the shown variation, also while there is none (publishUnavailableBranchNumber).
-    g.fillStyle = "#000";
-    g.font = `bold ${i((r * 3) / 2)}px ${GRAPH_FONT}`;
-    g.textAlign = "left";
-    g.textBaseline = "alphabetic";
-    g.fillText(String(index + 1), ox + geo.size - i((r * 9) / 5), oy + geo.size - i(r / 5));
-    report.label = index + 1;
+    if (proof) {
+      drawProofRing(g, X(proof.point.x), Y(proof.point.y), r);
+      report.proofFirst = true;
+    } else {
+      // The rank of the shown variation, also while there is none (publishUnavailableBranchNumber).
+      g.fillStyle = "#000";
+      g.font = `bold ${i((r * 3) / 2)}px ${GRAPH_FONT}`;
+      g.textAlign = "left";
+      g.textBaseline = "alphabetic";
+      g.fillText(String(index + 1), ox + geo.size - i((r * 9) / 5), oy + geo.size - i(r / 5));
+      report.label = index + 1;
+    }
   }
   if (layer && above) drawOwnership(g, layer.ownership, s.stones, cols, layer.style, X, Y, sq, false);
   if (branch) drawSubNumbers(g, geo, ox, oy, branch, px, py, s, report);
@@ -2736,9 +2848,9 @@ export function paintSubBoard(g: CanvasRenderingContext2D, geo: BoardGeom, origi
 }
 
 /** SubBoardRenderer.drawMoveNumbers (SubBoardRenderer.java:1118-1225). */
-function drawSubNumbers(g: CanvasRenderingContext2D, geo: BoardGeom, ox: number, oy: number, branch: { preview: Preview; candidate: CandidateView }, px: (p: number) => number, py: (p: number) => number, s: SubBoardScene, report: SubBoardReport) {
+function drawSubNumbers(g: CanvasRenderingContext2D, geo: BoardGeom, ox: number, oy: number, branch: { preview: Preview; point: Point | null }, px: (p: number) => number, py: (p: number) => number, s: SubBoardScene, report: SubBoardReport) {
   const r = geo.stoneRadius;
-  const { preview, candidate } = branch;
+  const { preview, point } = branch;
   if (preview.pass) {
     const black = preview.toPlay === "Black";
     g.fillStyle = black ? "rgba(255,255,255,0.588)" : "rgba(0,0,0,0.588)";
@@ -2748,7 +2860,7 @@ function drawSubNumbers(g: CanvasRenderingContext2D, geo: BoardGeom, ox: number,
     g.fillStyle = black ? "#000" : "#fff";
     jString(g, t("BoardRenderer.pass"), ox + i(geo.size / 2), oy + i(geo.size / 2), UI_FONT, r * 4, r * 6);
   }
-  const first = candidate.point ? candidate.point.y * s.cols + candidate.point.x : -1;
+  const first = point ? point.y * s.cols + point.x : -1;
   for (const [p, n] of preview.numbers) {
     const red = s.length !== null ? p === preview.last : p === first;
     g.fillStyle = red ? "#f00" : preview.stones[p] === "Black" ? "#fff" : "#000";

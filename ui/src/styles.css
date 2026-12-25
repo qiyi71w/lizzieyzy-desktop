@@ -415,6 +415,9 @@ body {
 #table td:last-child {
   padding-right: 12px;
 }
+#table tr.proof td {
+  font-weight: 600;
+}
 /* The actual move's row shows all its figures: its rank with a smaller 实战 note under it, each
    value with its change after it in smaller type (actualParts). A figure cell too narrow for both
    breaks between them, and only there. */

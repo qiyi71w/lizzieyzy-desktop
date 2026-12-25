@@ -127,7 +127,6 @@ export function reviewScene(scene: BoardScene): BoardScene | null {
     forbidden: [],
     review: r.ranks ? "ranks" : "last",
     coach: null,
-    frame: null,
   };
 }
 

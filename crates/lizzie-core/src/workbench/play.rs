@@ -256,7 +256,15 @@ impl Workbench {
                 Step::Playing => None,
             },
             // Comments and marks leave the game alone; a new board replaces the record, which ends
-            // the game first.
+            // the game first, once it has begun: until then a 死活分析 session may come back.
+            EditCommand::NewBoard { .. }
+            | EditCommand::NewRecord { .. }
+            | EditCommand::ClearBoard
+            | EditCommand::SetBoardSize { .. }
+                if self.tsumego_aside.is_some() =>
+            {
+                Some(refused(WAIT_ENGINE))
+            }
             EditCommand::SetComment { .. }
             | EditCommand::ToggleMark { .. }
             | EditCommand::ClearMarks
@@ -344,6 +352,9 @@ impl Workbench {
     // -------------------------------------------------------------------- commands
 
     pub fn game(&mut self, op: GameCommand) -> Result<CommandResult, ApiError> {
+        if matches!(op, GameCommand::Start { .. } | GameCommand::Continue { .. }) && self.tsumego_active() {
+            return self.starting_over_tsumego(|wb| wb.game(op));
+        }
         if self.fox_owns_board() || self.fox_holds_engine() { return Ok(refused("Fox.conflict")); }
         if self.match_active() { return Ok(refused(PLAY_MODE)); }
         if self.human_sl_active() { return Ok(refused("AnalysisSettings.reuseStatus.human_sl_game")); }
@@ -804,6 +815,7 @@ impl Workbench {
 
     /// Setup answered: the game has started.
     fn play_started(&mut self) {
+        self.keep_left_problem();
         let Some(s) = self.play.session.as_mut() else { return };
         s.step = Step::Playing;
         if s.settings.limit_my_time {
@@ -948,6 +960,8 @@ impl Workbench {
             }
         }
         self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved, forbidden: None, category_stop: None, draw: None });
+        // A game that never began leaves the 死活分析 it was asked for in, with its record.
+        self.step_back();
         self.play_give_back();
         self.sync_engine();
     }
@@ -1179,14 +1193,15 @@ impl Workbench {
     /// Who may move from the analysis of the current position now (`notifyAutoPlay`: 自动落子 on
     /// and on for the side to move): `Some(true)` a 分析模式 game's engine, `Some(false)`
     /// 棋盘同步工具's ordinary 自动落子 outside a game. Nobody during 终局点目, while 棋盘同步工具's
-    /// GMA holds 自动落子, or while a viewer's Web 试下 runs: like a desktop move, 自动落子 does
-    /// not write into the record then and resumes with its settings when the 试下 ends (Java
-    /// still plays on the 试下's anchor).
+    /// GMA holds 自动落子, or while a viewer's Web 试下 or a problem of 死活分析 runs: like a
+    /// desktop move, 自动落子 does not write into the record then and resumes with its settings
+    /// afterwards (Java still plays on the 试下's anchor).
     fn analysis_mover(&self) -> Option<bool> {
         let to_play = self.to_play();
         let a = &self.persisted.autoplay;
         let side = if to_play == Stone::Black { a.black } else { a.white };
-        if !self.play.autoplay || !side || self.scoring.is_some() || self.readboard_holds_autoplay() || self.web_trial_active() {
+        let held = self.scoring.is_some() || self.readboard_holds_autoplay() || self.web_trial_active() || self.tsumego_solving();
+        if !self.play.autoplay || !side || held {
             return None;
         }
         match &self.play.session {
@@ -1293,6 +1308,11 @@ impl Workbench {
                 self.sync_engine();
             }
         }
+    }
+
+    /// The engine is choosing the move [`Self::manual_engine_move`] asked it for.
+    pub(super) fn manual_move_pending(&self) -> bool {
+        self.play.manual.is_some()
     }
 
     /// Alt+, (`LizzieFrame.genmove`): the engine plays the side to move once, outside a game.

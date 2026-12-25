@@ -1,7 +1,7 @@
 // UI controller: holds the latest projection from Rust and sends commands. Commands are sent one
 // at a time in the order the user issued them (like Swing's event queue), so a quick Down/Up pair
 // can never be applied in the opposite order.
-import { lastReplaced, nativeDialog } from "./contract/client";
+import { dispatch, lastReplaced, nativeDialog, OTHER_RECORD } from "./contract/client";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
 import { product, registerProduct, t } from "./i18n";
@@ -14,8 +14,6 @@ import { isUnavailableRefusal } from "./availability/table";
 import "./availability/text";
 import { followByoyomiSounds } from "./sound/byoyomiSounds";
 import { followStoneSounds, playStoneSound } from "./sound/stoneSounds";
-import { dispatchLeavingTsumego } from "./tsumego/exitGuard";
-import { tsumegoExitIo } from "./tsumego/confirm";
 
 /** A file open whose file is not there (the core's FILE_NOT_FOUND); `{0}` is the full path. Java
  *  says failedToOpenFile for this as for any failure. */
@@ -45,7 +43,7 @@ export const state = {
   view: null as WorkbenchView | null,
   nodes: new Map<number, TreeNodeView>(),
   root: 0,
-  /** Nodes on the current line: root to current, then first children to the line end. */
+  /** Nodes on the current line: from the root through the current one to the core's `line_end`. */
   line: new Set<number>(),
   /** Node count of the main line (first children from the root). */
   mainLineNodes: 1,
@@ -70,6 +68,12 @@ export function registerViewHandler(handler: (view: WorkbenchView) => void): () 
   return () => void viewHandlers.delete(handler);
 }
 
+/** The node after `node` on the current line: in 试下 the selected line's, whichever child that is;
+ *  elsewhere the first child. */
+export function nextOnLine(node: number): number | undefined {
+  return state.nodes.get(node)?.children.find((n) => state.line.has(n));
+}
+
 /** Applies a published view; stale ones (lower `seq`) are ignored. */
 export function apply(view: WorkbenchView): void {
   if (state.view && view.seq <= state.view.seq) return;
@@ -82,11 +86,7 @@ export function apply(view: WorkbenchView): void {
   }
   if (view.human_sl_levels) state.humanSlLevels = view.human_sl_levels;
   const line = new Set(view.position.path);
-  for (let n: number | undefined = view.position.node; n !== undefined && n !== view.position.line_end; ) {
-    n = state.nodes.get(n)?.children[0];
-    if (n !== undefined) line.add(n);
-  }
-  line.add(view.position.line_end);
+  for (let n: number | null = view.position.line_end; n !== null && !line.has(n); n = state.nodes.get(n)?.parent ?? null) line.add(n);
   state.line = line;
   state.view = view;
   const outcome = view.open_outcome;
@@ -183,15 +183,26 @@ export function anotherRecordShown(record: number | null): Promise<void> {
   return promise;
 }
 
+// Only synchronous requests from this control activation carry its displayed position.
+let toolPosition: { revision: number; node: number } | undefined;
+export function fromTool(view: WorkbenchView, activate: () => void) {
+  const previous = toolPosition;
+  toolPosition = { revision: view.document.revision, node: view.position.node };
+  try { activate(); } finally { toolPosition = previous; }
+}
+
 /** Sends a command after the previously issued ones, for `record` (the record shown now unless
  *  the caller took it earlier, as a dialog does when it opens). Errors are shown, not thrown. A
  *  refusal is shown too, unless `presented` returns true for its message key: the caller then
  *  shows it. */
 export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<CommandResult | null> {
+  const position = toolPosition;
   const next = queue.then(async () => {
     try {
-      // An action that would end a 死活分析 session with unsaved 原题面 asks first.
-      const result = await dispatchLeavingTsumego(command, record, tsumegoExitIo);
+      const result = position && command.type === "Tsumego"
+        ? await dispatch(command, record, position)
+        : await dispatch(command, record);
+      if (position && result === OTHER_RECORD) return null;
       if (result.type === "Refused" && !presented?.(result.message_key)) {
         const messages: Record<string, string> = {
           "SetKataRules.notKataGoHint": t("SetKataRules.notKataGoHint"),
@@ -207,6 +218,9 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "SpinAndMirror.noneSquareError": t("SpinAndMirror.noneSquareError"),
           // What 死活分析 refuses while it runs (返回原谱 or 保留到主棋盘 first).
           "product.tsumegoActionUnavailable": product("tsumegoActionUnavailable"),
+          "product.tsumegoEmptyProblem": product("tsumegoEmptyProblem"),
+          // 死活分析 waits for the move the engine is choosing for the record.
+          "product.tsumegoEngineMoving": product("tsumegoEngineMoving"),
           // 局部研究's 平衡贴目 without an engine that gives a score lead.
           "product.tsumegoBalanceNoEngine": product("tsumegoBalanceNoEngine"),
           "product.tsumegoBalanceNotKataGo": product("tsumegoBalanceNotKataGo"),
@@ -279,18 +293,15 @@ export function navigate(nav: Navigation): void {
   run({ type: "Navigate", nav });
 }
 
-/** "从剪贴板粘贴棋谱": confirm before replacing a record that has content (LizzieFrame.pasteSgf).
- *  The answer goes to the record the question was about: the one shown, or the record a
- *  死活分析 session the paste ended gave back. A record opened meanwhile is left alone. */
-export async function pasteRecord(): Promise<void> {
-  const record = shownRecord();
-  const before = lastReplaced();
+/** "从剪贴板粘贴棋谱" into `record`, the one shown when the user asked for it: confirm before
+ *  replacing a record that has content (LizzieFrame.pasteSgf). The answer goes to it too (during
+ *  死活分析 the question is about the record set aside, and the session goes on until it is
+ *  answered). A record or problem opened meanwhile is left alone. */
+export async function pasteRecord(record: number | null = shownRecord()): Promise<void> {
   const r = await run({ type: "PasteRecord", confirmed: false }, record);
   if (r?.type !== "NeedsConfirmation") return;
-  const replaced = lastReplaced();
-  const asked = replaced !== before && replaced ? replaced.document : record;
   if (await confirm(t("LizzieFrame.pasteSgfReplaceTitle"), t("LizzieFrame.pasteSgfReplaceMessage"))) {
-    await run({ type: "PasteRecord", confirmed: true }, asked);
+    await run({ type: "PasteRecord", confirmed: true }, record);
   }
 }
 

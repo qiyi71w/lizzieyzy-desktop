@@ -1,0 +1,13 @@
+body {
+  overflow: hidden;
+  background: var(--ds-panel);
+}
+
+/* The panel is as high as its content and no higher than the window, which follows it (tool.ts). */
+body > .ts-panel {
+  inset: 0 0 auto;
+  width: 342px;
+  max-height: 100vh;
+  border-radius: 0;
+  box-shadow: none;
+}

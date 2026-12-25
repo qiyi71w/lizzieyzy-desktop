@@ -61,9 +61,9 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   analyzing** (分析棋局时自动准备) (`strength-humansl-background-enabled`; the models in Java's
   `strength-models/` folder are copied into this client's, once, keeping their names) and
   **Phases** (分阶段) boundaries (`strength-phase-bounds`, imported only when usable as described
-  under **Strength estimate**), the **Tsumego frame** (死活题) choices (`tsume-go-to-play`,
-  `tsume-go-attaker`, `tsume-go-ko-threat`, `tsume-go-wall-distance`; an unknown choice acts like
-  Java's **Keep on** (继承) / **Auto detect** (自动检测) / **None** (无)), the **Tsumego** (死活)
+  under **Strength estimate**), the **Tsumego frame** (死活题) choices (`tsume-go-attaker`,
+  `tsume-go-ko-threat`, `tsume-go-wall-distance`; an unknown choice acts like
+  Java's **Auto detect** (自动检测) / **None** (无)), the **Tsumego** (死活)
   toolbar button (`show-tsume-go-menu`) and the **Capture Tsumego** (抓取死活题) thresholds
   (`capture-*`, the gray offset under Java's `capture-gray-percent`) — only values Java itself
   accepts. **Sensitivity** (灵敏度), which this client adds to the **Capture Tsumego**
