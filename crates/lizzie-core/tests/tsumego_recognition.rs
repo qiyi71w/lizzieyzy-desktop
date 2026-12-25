@@ -572,6 +572,138 @@ fn a_board_cropped_to_its_edges_keeps_its_outer_lines() {
     }
 }
 
+/// A desktop's icons in `columns` x `rows` places 76 x 98 pixels apart: a bright picture of bars,
+/// each with two lines of a label under it.
+fn icons(screen: &mut Canvas, columns: i32, rows: i32) {
+    for row in 0..rows {
+        for column in 0..columns {
+            let (x, y) = (38 + column * 76, 8 + row * 98);
+            let shade = (60 + (column * 53 + row * 31) % 180) as u8;
+            screen.rect(x - 24, y, x + 23, y + 47, [shade, 220 - shade / 2, 235]);
+            for bar in 0..3 {
+                screen.rect(x - 14, y + 11 + bar * 12, x + 13, y + 13 + bar * 12, [250, 250, 250]);
+            }
+            for line in 0..2 {
+                for letter in 0..9 - line * 3 {
+                    let (lx, ly) = (x - 32 + line * 10 + letter * 7, y + 54 + line * 15);
+                    screen.rect(lx, ly, lx, ly + 8, [245, 245, 245]);
+                    screen.rect(lx, ly + (letter + column) % 3 * 4, lx + 4, ly + (letter + column) % 3 * 4, [245, 245, 245]);
+                }
+            }
+        }
+    }
+}
+
+/// A window at `(x, y)` showing `picture` under a light title bar 30 pixels high, with a thin border.
+fn window(screen: &mut Canvas, picture: &Canvas, x: u32, y: u32) {
+    let (left, top) = (x as i32, y as i32);
+    let (right, bottom) = (left + picture.w as i32 + 1, top + 31 + picture.h as i32);
+    screen.rect(left, top, right, bottom, [120, 120, 120]);
+    screen.rect(left + 1, top + 1, right - 1, top + 30, [243, 243, 243]);
+    for letter in 0..14 {
+        screen.rect(left + 30 + letter * 7, top + 11, left + 31 + letter * 7, top + 20, [30, 30, 30]);
+    }
+    screen.rect(right - 90, top + 15, right - 80, top + 15, [30, 30, 30]);
+    screen.blit(picture, x + 1, y + 31);
+}
+
+#[test]
+fn a_problem_in_a_window_is_found_among_desktop_icons_and_without_its_title_bar() {
+    // The problem's window on one screen with a desktop full of icons, or on a plain ground: the
+    // icons, the window's border and its title bar are no part of the board.
+    for (style, cell) in [(WOOD, 32.0), (WHITE_PAPER, 36.0), (DARK_THEME, 27.5)] {
+        for (ground, with_icons) in [([8, 20, 50], true), ([214, 215, 217], false), ([32, 32, 32], false)] {
+            let mut d = Drawing::new(style, grid(28.0, 28.0, cell, 9, 9));
+            d.stones = vec![(5, 0, B), (6, 0, B), (7, 0, W), (6, 1, B), (7, 1, W), (8, 1, W), (7, 2, B), (8, 2, B)];
+            let (w, h) = size_for(&d);
+            let picture = d.draw(w, h);
+            let mut screen = Canvas::new(1600, 1000, ground);
+            if with_icons {
+                icons(&mut screen, 8, 10);
+                assert_eq!(detect_grid(&screen.picture()), None, "icons alone");
+            }
+            window(&mut screen, &picture, 1000, 420);
+            let shown = Drawing { grid: grid(1029.0, 479.0, cell, 9, 9), ..d };
+            assert_found(&shown, &screen, 1);
+        }
+    }
+}
+
+#[test]
+fn a_board_crowded_with_stones_keeps_every_line() {
+    // Two points in three hold a stone, whole stretches of a line among them, alone and on a
+    // desktop with icons.
+    for style in [WOOD, WHITE_PAPER, DARK_THEME] {
+        let mut d = Drawing::new(style, grid(30.0, 30.0, 26.0, 19, 19));
+        let mut seed: u32 = 7;
+        for r in 0..19 {
+            for c in 0..19 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                match (seed >> 16) % 3 {
+                    0 => d.stones.push((c, r, B)),
+                    1 => d.stones.push((c, r, W)),
+                    _ => {}
+                }
+            }
+        }
+        let (w, h) = size_for(&d);
+        let picture = d.draw(w, h);
+        assert_found(&d, &picture, 1);
+        let mut screen = Canvas::new(1600, 1000, [8, 20, 50]);
+        icons(&mut screen, 8, 10);
+        window(&mut screen, &picture, 900, 300);
+        let shown = Drawing { grid: grid(931.0, 361.0, 26.0, 19, 19), ..d };
+        assert_found(&shown, &screen, 1);
+    }
+}
+
+#[test]
+fn the_larger_board_is_found_beside_a_small_preview_and_partly_covered() {
+    // A board program's window: the board, half its stones placed and a menu open over it, and a
+    // small preview of the same position beside it.
+    let mut d = Drawing::new(WOOD, grid(30.0, 30.0, 28.0, 19, 19));
+    d.stones = (0..19).flat_map(|r| (0..19).filter(move |c| (r + c) % 2 == 0).map(move |c| (c, r, B))).collect();
+    let (w, h) = size_for(&d);
+    let mut screen = Canvas::new(1100, 760, [43, 43, 45]);
+    screen.blit(&d.draw(w, h), 100, 100);
+    let small = Drawing { grid: grid(8.0, 8.0, 11.0, 19, 19), ..Drawing::new(WOOD, d.grid) };
+    let (w, h) = size_for(&small);
+    screen.blit(&small.draw(w, h), 800, 450);
+    screen.rect(130, 100, 330, 300, [250, 250, 250]);
+    let found = detect_grid(&screen.picture()).expect("a grid").grid;
+    assert!((found.cell_width - 28.0).abs() < 0.3, "{found:?}");
+}
+
+#[test]
+fn a_small_board_on_a_shaded_frame_gains_no_line_from_its_stones() {
+    // Ten pixels a square, stones on every other point of the last line, and the board's border
+    // shaded just below it: a stone's lower half is no line down to that border.
+    for shade in [[30, 28, 24], [190, 180, 160]] {
+        let mut d = Drawing::new(WOOD, grid(8.0, 8.0, 10.0, 19, 19));
+        d.stones = (0..19).flat_map(|r| (0..19).filter(move |c| (r + c) % 2 == 0).map(move |c| (c, r, B))).collect();
+        let (w, h) = size_for(&d);
+        let mut screen = Canvas::new(500, 400, shade);
+        screen.rect(100, 100 + h as i32, 100 + w as i32, 101 + h as i32, [10, 10, 10]);
+        screen.blit(&d.draw(w, h), 100, 100);
+        let found = detect_grid(&screen.picture()).expect("a grid").grid;
+        assert_eq!((found.columns, found.rows), (19, 19), "{found:?}");
+    }
+}
+
+#[test]
+fn faint_lines_in_a_noisy_or_compressed_picture_are_found() {
+    let faint = Style { line: [170, 135, 65], ..WOOD };
+    for style in [WOOD, faint, DARK_THEME, WHITE_PAPER] {
+        let mut d = Drawing::new(style, grid(33.0, 31.0, 25.0, 11, 9));
+        d.stones = vec![(2, 2, B), (3, 2, W), (8, 6, B), (6, 5, W)];
+        let (w, h) = size_for(&d);
+        let mut canvas = d.draw(w, h);
+        canvas.noise(6);
+        assert_found(&d, &canvas, 1);
+        assert_found(&d, &canvas.jpeg(70), 1);
+    }
+}
+
 #[test]
 fn pictures_without_a_regular_grid_find_none() {
     let (w, h) = (360u32, 300u32);

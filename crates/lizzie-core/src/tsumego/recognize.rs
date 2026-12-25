@@ -8,8 +8,10 @@
 //! letters) and the line directions; on a board as light as the white stones (a book scan) a white
 //! stone is a round outline with no lines inside it.
 //!
-//! [`detect_grid`] looks for a grid in a whole picture: the rows and columns where thin lines run,
-//! their period and extent, and which sides end at a board edge. It finds nothing in a picture
+//! [`detect_grid`] looks for a grid in a whole picture, which may be a screen full of other things:
+//! it takes the places where long thin lines cross one another, finds the lines' period and extent
+//! in each, and keeps the rows and columns that lines really join, so neither things standing in
+//! rows (desktop icons) nor a window's own border count as a board. It finds nothing in a picture
 //! without a regular grid, and the grid is then marked by hand.
 
 use serde::{Deserialize, Serialize};
@@ -491,77 +493,471 @@ fn run(profile: &[f64], spacing: f64) -> Option<Run> {
     })
 }
 
-/// Lines along `axis` within `span` across: the polarity (dark or light lines) that repeats most
-/// clearly, with its run. `known` keeps a polarity and spacing found before.
-fn lines(l: &Luma, axis: Axis, span: (usize, usize), known: Option<(bool, f64)>) -> Option<(bool, Run)> {
-    let mut found: Option<(f64, bool, Run)> = None;
-    for dark in [true, false] {
-        if known.is_some_and(|(d, _)| d != dark) {
-            continue;
+/// The dark (or light) lines along `axis` within `span` across, at `spacing` when it is known.
+fn lines(l: &Luma, axis: Axis, span: (usize, usize), dark: bool, spacing: Option<f64>) -> Option<Run> {
+    let p = profile(l, axis, span, dark);
+    if p.iter().copied().fold(0.0, f64::max) < 4.0 {
+        return None;
+    }
+    let spacing = match spacing {
+        Some(spacing) => spacing,
+        None => period(&p, 6).filter(|(_, clarity)| *clarity >= 0.3)?.0,
+    };
+    run(&p, spacing)
+}
+
+/// How far a line at `here` differs from both its sides at the closer of the two.
+fn contrast_between(here: f32, a: f32, b: f32, dark: bool) -> f32 {
+    if dark { a.min(b) - here } else { here - a.max(b) }
+}
+
+/// How strongly a thin line along `axis` runs through the pixel `(x, y)`; 0 where its sides are
+/// off the picture.
+fn line_at(l: &Luma, axis: Axis, x: usize, y: usize, dark: bool) -> f32 {
+    let (p, length, step) = match axis {
+        Axis::Rows => (y, l.height, l.width),
+        Axis::Columns => (x, l.width, 1),
+    };
+    let i = y * l.width + x;
+    let here = l.values[i];
+    let side = |s: usize| {
+        if p >= s && p + s < length {
+            contrast_between(here, l.values[i - s * step], l.values[i + s * step], dark)
+        } else {
+            0.0
         }
-        let p = profile(l, axis, span, dark);
-        if p.iter().copied().fold(0.0, f64::max) < 4.0 {
-            continue;
-        }
-        let (spacing, score) = match known {
-            Some((_, spacing)) => (spacing, 1.0),
-            None => match period(&p, 6) {
-                Some(found) if found.1 >= 0.3 => found,
-                _ => continue,
-            },
-        };
-        if let Some(r) = run(&p, spacing) {
-            if found.as_ref().is_none_or(|(s, _, _)| score > *s) {
-                found = Some((score, dark, r));
+    };
+    side(SIDE).max(side(WIDE)).max(0.0)
+}
+
+/// The contrast a pixel needs to be part of a traced line.
+const TRACE_CONTRAST: f32 = 6.0;
+
+/// The shortest line traced, in pixels: longer than the strokes of ordinary text.
+const TRACE_LENGTH: i32 = 16;
+
+/// The gap a traced line runs on through: where another line, up to seven pixels thick, crosses it.
+const TRACE_GAP: i32 = 8;
+
+/// Follows the pixels of one row or column and gives the stretches that are mostly line.
+#[derive(Clone, Copy, Default)]
+struct Tracer {
+    start: usize,
+    end: usize,
+    score: i32,
+    best: i32,
+}
+
+impl Tracer {
+    fn step(&mut self, position: usize, on: bool) -> Option<(usize, usize)> {
+        if on {
+            if self.score == 0 {
+                self.start = position;
+            }
+            self.score += 1;
+            if self.score > self.best {
+                self.best = self.score;
+                self.end = position;
+            }
+        } else if self.score > 0 {
+            self.score -= 1;
+            if self.score == 0 || self.best - self.score > TRACE_GAP {
+                return self.finish();
             }
         }
+        None
     }
-    found.map(|(_, dark, r)| (dark, r))
+
+    fn finish(&mut self) -> Option<(usize, usize)> {
+        let done = std::mem::take(self);
+        (done.best >= TRACE_LENGTH).then_some((done.start, done.end))
+    }
+}
+
+/// A part of the picture, its last column and row included.
+#[derive(Clone, Copy, Debug)]
+struct Area {
+    left: usize,
+    top: usize,
+    right: usize,
+    bottom: usize,
+}
+
+/// The most places looked at closely for each polarity.
+const MAX_GROUPS: usize = 6;
+
+/// The places where long dark (or light) lines cross one another, those with the most line first.
+/// A board's lines are all joined through their crossings; what stands beside the board is not.
+fn crossing_lines(l: &Luma, dark: bool) -> Vec<Area> {
+    let mut across: Vec<Area> = Vec::new();
+    let mut down: Vec<Area> = Vec::new();
+    let mut columns = vec![Tracer::default(); l.width];
+    for y in 0..l.height {
+        let mut row = Tracer::default();
+        for (x, column) in columns.iter_mut().enumerate() {
+            if let Some((left, right)) = row.step(x, line_at(l, Axis::Rows, x, y, dark) >= TRACE_CONTRAST) {
+                across.push(Area { left, right, top: y, bottom: y });
+            }
+            if let Some((top, bottom)) = column.step(y, line_at(l, Axis::Columns, x, y, dark) >= TRACE_CONTRAST) {
+                down.push(Area { left: x, right: x, top, bottom });
+            }
+        }
+        if let Some((left, right)) = row.finish() {
+            across.push(Area { left, right, top: y, bottom: y });
+        }
+    }
+    for (x, column) in columns.iter_mut().enumerate() {
+        if let Some((top, bottom)) = column.finish() {
+            down.push(Area { left: x, right: x, top, bottom });
+        }
+    }
+    // Which line across covers each pixel (0: none), to join the lines down that meet it.
+    let mut covered = vec![0u32; l.values.len()];
+    for (i, s) in across.iter().enumerate() {
+        covered[s.top * l.width + s.left..=s.top * l.width + s.right].fill(i as u32 + 1);
+    }
+    let mut parent: Vec<usize> = (0..across.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let mut met: Vec<Option<usize>> = Vec::with_capacity(down.len());
+    for s in &down {
+        let mut first = None;
+        for y in s.top..=s.bottom {
+            if let Some(i) = (covered[y * l.width + s.left] as usize).checked_sub(1) {
+                let i = root(&mut parent, i);
+                let f = *first.get_or_insert(i);
+                parent[i] = f;
+            }
+        }
+        met.push(first);
+    }
+    // Each group's area, how many lines it has each way and their length.
+    let mut groups: Vec<Option<(Area, [usize; 2], usize)>> = vec![None; across.len()];
+    let owners: Vec<Option<usize>> = (0..across.len()).map(Some).chain(met).collect();
+    for (i, (s, owner)) in across.iter().chain(&down).zip(owners).enumerate() {
+        let Some(owner) = owner else { continue };
+        let (area, counts, length) = groups[root(&mut parent, owner)].get_or_insert((*s, [0, 0], 0));
+        area.left = area.left.min(s.left);
+        area.top = area.top.min(s.top);
+        area.right = area.right.max(s.right);
+        area.bottom = area.bottom.max(s.bottom);
+        counts[usize::from(i >= across.len())] += 1;
+        *length += s.right - s.left + s.bottom - s.top;
+    }
+    let mut groups: Vec<(Area, usize)> = groups
+        .into_iter()
+        .flatten()
+        .filter(|(_, counts, _)| counts[0] >= 3 && counts[1] >= 3)
+        .map(|(area, _, length)| (area, length))
+        .collect();
+    groups.sort_by_key(|g| std::cmp::Reverse(g.1));
+    groups.truncate(MAX_GROUPS);
+    groups.into_iter().map(|g| g.0).collect()
+}
+
+/// A grid of dark or of light lines.
+#[derive(Clone, Copy)]
+struct Lattice {
+    grid: CalibrationGrid,
+    dark: bool,
+}
+
+fn near_square_and_large_enough(grid: &CalibrationGrid) -> bool {
+    (3..=MAX_GRID_LINES).contains(&grid.columns)
+        && (3..=MAX_GRID_LINES).contains(&grid.rows)
+        && grid.cell_width >= 6.0
+        && grid.cell_height >= 6.0
+        && (0.75..=1.34).contains(&(grid.cell_width / grid.cell_height))
+}
+
+/// The rows and columns where dark (or light) lines repeat, taking `l` as a whole.
+fn repeating_lines(l: &Luma, dark: bool) -> Option<Lattice> {
+    let (w, h) = (l.width, l.height);
+    // First across the whole picture, then each axis again within the other's extent.
+    let rows = lines(l, Axis::Rows, (0, w), dark, None)?;
+    let columns = lines(l, Axis::Columns, (0, h), dark, None)?;
+    let extent = |r: &Run, limit: usize| {
+        let margin = r.spacing * 0.3;
+        ((r.first - margin).max(0.0) as usize, ((r.last() + margin).ceil() as usize).min(limit))
+    };
+    let rows = lines(l, Axis::Rows, extent(&columns, w), dark, Some(rows.spacing))?;
+    let columns = lines(l, Axis::Columns, extent(&rows, h), dark, Some(columns.spacing))?;
+    let grid = CalibrationGrid {
+        left: columns.first,
+        top: rows.first,
+        cell_width: columns.spacing,
+        cell_height: rows.spacing,
+        columns: u16::try_from(columns.count).ok()?,
+        rows: u16::try_from(rows.count).ok()?,
+    };
+    near_square_and_large_enough(&grid).then_some(Lattice { grid, dark })
+}
+
+/// The dark (or light) lines repeating within `area` of the picture.
+fn repeating_lines_in(l: &Luma, area: &Area, dark: bool) -> Option<Lattice> {
+    // The outermost lines keep the pixels beside them, which they are told by.
+    let margin = WIDE + 1;
+    let (left, top) = (area.left.saturating_sub(margin), area.top.saturating_sub(margin));
+    let (right, bottom) = ((area.right + margin).min(l.width - 1), (area.bottom + margin).min(l.height - 1));
+    let part = Luma {
+        width: right - left + 1,
+        height: bottom - top + 1,
+        values: (top..=bottom).flat_map(|y| &l.values[y * l.width + left..=y * l.width + right]).copied().collect(),
+    };
+    let mut found = repeating_lines(&part, dark)?;
+    found.grid.left += left as f64;
+    found.grid.top += top as f64;
+    Some(found)
+}
+
+/// One side of a grid's square, between two neighbouring intersections.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    /// A line runs along it.
+    Line,
+    /// Stones at both ends cover it.
+    Covered,
+    Missing,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    lines: usize,
+    missing: usize,
+}
+
+impl Tally {
+    fn of(sides: impl Iterator<Item = Side>) -> Tally {
+        sides.fold(Tally::default(), |t, s| Tally {
+            lines: t.lines + usize::from(s == Side::Line),
+            missing: t.missing + usize::from(s == Side::Missing),
+        })
+    }
+}
+
+/// Checks a lattice against the picture side by side: a board's neighbouring intersections are
+/// joined by a line unless stones cover it.
+struct Joints<'a> {
+    picture: &'a Picture<'a>,
+    luma: &'a Luma,
+    lattice: Lattice,
+    ground: Background,
+    settings: CaptureSettings,
+    /// The contrast that counts as this grid's line.
+    least: f32,
+}
+
+impl<'a> Joints<'a> {
+    fn new(picture: &'a Picture<'a>, luma: &'a Luma, lattice: Lattice) -> Option<Joints<'a>> {
+        let mut joints = Joints {
+            picture,
+            luma,
+            lattice,
+            ground: background(picture, &lattice.grid)?,
+            settings: CaptureSettings::default(),
+            least: TRACE_CONTRAST,
+        };
+        // Halfway along a side only stones at both its ends hide the line: the clearer quarter of
+        // the sides shows how strong this grid's lines are, and wood grain is far fainter.
+        let (columns, rows) = (i32::from(lattice.grid.columns), i32::from(lattice.grid.rows));
+        let halfway = |axis, c, r| (-1..=1).map(|off| joints.contrast_at(axis, c, r, 0.5, off)).fold(0.0, f32::max);
+        let across = (0..rows).flat_map(|r| (0..columns - 1).map(move |c| (Axis::Rows, c, r)));
+        let down = (0..columns).flat_map(|c| (0..rows - 1).map(move |r| (Axis::Columns, c, r)));
+        let mut strengths: Vec<f32> = across.chain(down).map(|(axis, c, r)| halfway(axis, c, r)).collect();
+        strengths.sort_by(|a, b| b.total_cmp(a));
+        joints.least = (strengths[strengths.len() / 4] * 0.3).max(TRACE_CONTRAST);
+        Some(joints)
+    }
+
+    /// The line's contrast at the share `along` of the way from intersection `(c, r)` to the next
+    /// one along `axis` (rows: to the right, columns: down), `off` pixels beside the lattice.
+    fn contrast_at(&self, axis: Axis, c: i32, r: i32, along: f64, off: i64) -> f32 {
+        let grid = &self.lattice.grid;
+        let (x, y) = match axis {
+            Axis::Rows => grid.at(f64::from(c) + along, f64::from(r)),
+            Axis::Columns => grid.at(f64::from(c), f64::from(r) + along),
+        };
+        let (x, y) = (x.round() as i64, y.round() as i64);
+        let (x, y) = if axis == Axis::Rows { (x, y + off) } else { (x + off, y) };
+        if x < 0 || y < 0 || x as usize >= self.luma.width || y as usize >= self.luma.height {
+            return 0.0;
+        }
+        line_at(self.luma, axis, x as usize, y as usize, self.lattice.dark)
+    }
+
+    /// Whether a line runs mostly unbroken over the part `from..=to` of the way from `(c, r)` to
+    /// the next intersection along `axis`, up to two pixels off the lattice.
+    fn runs(&self, axis: Axis, c: i32, r: i32, from: f64, to: f64) -> bool {
+        let grid = &self.lattice.grid;
+        let cell = if axis == Axis::Rows { grid.cell_width } else { grid.cell_height };
+        let samples = (cell * (to - from)).clamp(3.0, 80.0) as i32;
+        (-2..=2).any(|off| {
+            let (mut score, mut best) = (0, 0);
+            for i in 0..=samples {
+                let along = from + (to - from) * f64::from(i) / f64::from(samples);
+                // A pixel lost to noise does not break a line.
+                if self.contrast_at(axis, c, r, along, off) >= self.least {
+                    score += 1;
+                    best = best.max(score);
+                } else {
+                    score = (score - 2).max(0);
+                }
+            }
+            best * 5 >= (samples + 1) * 3
+        })
+    }
+
+    fn stone(&self, c: i32, r: i32) -> bool {
+        let (x, y) = self.lattice.grid.at(f64::from(c), f64::from(r));
+        let cell = self.lattice.grid.cell_width.min(self.lattice.grid.cell_height);
+        let t = contrast(&self.settings).max(self.ground.noise * 4.0);
+        classify(self.picture, x, y, cell, &self.ground, &self.settings, t) != 0
+    }
+
+    fn side(&self, axis: Axis, c: i32, r: i32) -> Side {
+        let next = match axis {
+            Axis::Rows => (c + 1, r),
+            Axis::Columns => (c, r + 1),
+        };
+        if self.runs(axis, c, r, 0.1, 0.9) {
+            return Side::Line;
+        }
+        // A stone at one end leaves the other half to see; a line broken without one is none.
+        let shown = match (self.stone(c, r), self.stone(next.0, next.1)) {
+            (true, true) => return Side::Covered,
+            (true, false) => self.runs(axis, c, r, 0.5, 0.9),
+            (false, true) => self.runs(axis, c, r, 0.1, 0.5),
+            (false, false) => false,
+        };
+        if shown { Side::Line } else { Side::Missing }
+    }
+
+    /// The sides along line `at` of `axis`, between the crossing lines `span`.
+    fn along(&self, axis: Axis, at: i32, span: (i32, i32)) -> Tally {
+        Tally::of((span.0..span.1).map(|k| match axis {
+            Axis::Rows => self.side(axis, k, at),
+            Axis::Columns => self.side(axis, at, k),
+        }))
+    }
+
+    /// The sides joining line `at` of `axis` to line `at + 1`, on the crossing lines `span`.
+    fn between(&self, axis: Axis, at: i32, span: (i32, i32)) -> Tally {
+        Tally::of((span.0..=span.1).map(|k| match axis {
+            Axis::Rows => self.side(Axis::Columns, k, at),
+            Axis::Columns => self.side(Axis::Rows, at, k),
+        }))
+    }
+
+    /// The first and last line of `axis` that are joined to one another, walking outwards from the
+    /// best joined of the lines `from`, on the crossing lines `span`.
+    fn joined(&self, axis: Axis, from: (i32, i32), span: (i32, i32)) -> (i32, i32) {
+        let support = |at: i32| self.along(axis, at, span).lines + self.between(axis, at - 1, span).lines + self.between(axis, at, span).lines;
+        let core = (from.0..=from.1).max_by_key(|&at| support(at)).unwrap_or(from.0);
+        let walk = |step: i32| {
+            let (mut last, mut at, mut unsure) = (core, core, 0);
+            while (at - core).abs() < i32::from(MAX_GRID_LINES) {
+                at += step;
+                let joints = self.between(axis, at.min(at - step), span);
+                let line = self.along(axis, at, span);
+                if joints.lines >= 2 && joints.lines >= joints.missing && line.lines >= line.missing.max(1) {
+                    last = at;
+                    unsure = 0;
+                } else if joints.lines >= joints.missing && line.missing == 0 && unsure < 2 {
+                    // Stones cover what would show it, or dark or white surroundings look like
+                    // stones: only a line further out can tell.
+                    unsure += 1;
+                } else {
+                    break;
+                }
+            }
+            last
+        };
+        (walk(-1), walk(1))
+    }
+
+    /// The lattice with the rows and columns that lines join, and the length of line it shows, less
+    /// what is missing, in pixels. `None` when too little shows.
+    fn settle(&self) -> Option<(Lattice, f64)> {
+        let grid = self.lattice.grid;
+        let mut columns = (0, i32::from(grid.columns) - 1);
+        let mut rows = (0, i32::from(grid.rows) - 1);
+        for _ in 0..2 {
+            rows = self.joined(Axis::Rows, rows, columns);
+            columns = self.joined(Axis::Columns, columns, rows);
+        }
+        let (left, top) = grid.at(f64::from(columns.0), f64::from(rows.0));
+        let grid = CalibrationGrid {
+            left,
+            top,
+            columns: (columns.1 - columns.0 + 1) as u16,
+            rows: (rows.1 - rows.0 + 1) as u16,
+            ..grid
+        };
+        if !near_square_and_large_enough(&grid) {
+            return None;
+        }
+        let mut length = 0.0;
+        for (axis, at, span, cell) in [(Axis::Rows, rows, columns, grid.cell_width), (Axis::Columns, columns, rows, grid.cell_height)] {
+            let (mut lines, mut missing) = (0, 0);
+            for k in at.0..=at.1 {
+                let t = self.along(axis, k, span);
+                lines += t.lines;
+                missing += t.missing;
+            }
+            // Three sides in five at least.
+            if lines == 0 || missing * 3 > lines * 2 {
+                return None;
+            }
+            length += (lines - missing) as f64 * cell;
+        }
+        Some((Lattice { grid, ..self.lattice }, length))
+    }
 }
 
 /// Finds a regular grid of thin lines in `picture`: where its lines start, their spacing and
-/// count, and the corner its board edges point to. `None` without a clear grid of at least three
-/// lines each way and near-square squares; the grid is then marked by hand.
+/// count, and the corner its board edges point to. Of several, the one showing the most line. `None`
+/// without a clear grid of at least three lines each way and near-square squares; the grid is then
+/// marked by hand.
 pub fn detect_grid(picture: &Picture) -> Option<DetectedGrid> {
     let (w, h) = (picture.width as usize, picture.height as usize);
     if w < 24 || h < 24 || picture.rgba.len() < w * h * 4 {
         return None;
     }
     let l = Luma::new(picture);
-    // First across the whole picture, then each axis again within the other's extent.
-    let (dark_rows, rows) = lines(&l, Axis::Rows, (0, w), None)?;
-    let (dark_columns, columns) = lines(&l, Axis::Columns, (0, h), None)?;
-    let extent = |r: &Run, limit: usize| {
-        let margin = r.spacing * 0.3;
-        ((r.first - margin).max(0.0) as usize, ((r.last() + margin).ceil() as usize).min(limit))
-    };
-    let (_, rows) = lines(&l, Axis::Rows, extent(&columns, w), Some((dark_rows, rows.spacing)))?;
-    let (_, columns) = lines(&l, Axis::Columns, extent(&rows, h), Some((dark_columns, columns.spacing)))?;
-    let usable = |r: &Run| (3..=usize::from(MAX_GRID_LINES)).contains(&r.count) && r.spacing >= 6.0;
-    if !(0.75..=1.34).contains(&(columns.spacing / rows.spacing)) || !usable(&rows) || !usable(&columns) {
-        return None;
-    }
-    let grid = CalibrationGrid {
-        left: columns.first,
-        top: rows.first,
-        cell_width: columns.spacing,
-        cell_height: rows.spacing,
-        columns: columns.count as u16,
-        rows: rows.count as u16,
-    };
+    // Of light lines too: a dark theme's board. And in the picture as a whole: stones may leave
+    // no long lines crossing one another.
+    let candidates = [true, false].into_iter().flat_map(|dark| {
+        let mut found: Vec<Lattice> = crossing_lines(&l, dark).iter().filter_map(|area| repeating_lines_in(&l, area, dark)).collect();
+        found.extend(repeating_lines(&l, dark));
+        found
+    });
+    // A grid the size of an icon is a drawing on it, not a board to read.
+    let least = w.min(h) as f64 / 20.0;
+    let (found, _) = candidates
+        .filter_map(|lattice| Joints::new(picture, &l, lattice)?.settle())
+        .filter(|(Lattice { grid, .. }, _)| {
+            f64::from(grid.columns - 1) * grid.cell_width >= least && f64::from(grid.rows - 1) * grid.cell_height >= least
+        })
+        .reduce(|best, next| if next.1 > best.1 { next } else { best })?;
     Some(DetectedGrid {
-        grid,
-        direction: direction(board_edges(&l, &grid, dark_rows, dark_columns)),
+        grid: found.grid,
+        direction: direction(board_edges(&l, &found)),
     })
 }
 
 /// Which sides of `grid` are board edges (top, right, bottom, left): the lines crossing that side
 /// stop at it while the picture goes on. A side whose lines run on past it, or that the picture
 /// cuts off, is open.
-fn board_edges(l: &Luma, grid: &CalibrationGrid, dark_rows: bool, dark_columns: bool) -> [bool; 4] {
+fn board_edges(l: &Luma, lattice: &Lattice) -> [bool; 4] {
+    let Lattice { grid, dark } = *lattice;
     // A line's contrast at (x, y): a horizontal line's against the pixels above and below it, a
     // vertical line's against those beside it.
-    let response = |x: f64, y: f64, horizontal: bool, dark: bool| -> Option<f64> {
+    let response = |x: f64, y: f64, horizontal: bool| -> Option<f64> {
         let (x, y, s) = (x.round() as i64, y.round() as i64, SIDE as i64);
         let (a, b) = if horizontal { ((x, y - s), (x, y + s)) } else { ((x - s, y), (x + s, y)) };
         let inside = |(x, y): (i64, i64)| x >= 0 && y >= 0 && (x as usize) < l.width && (y as usize) < l.height;
@@ -574,14 +970,14 @@ fn board_edges(l: &Luma, grid: &CalibrationGrid, dark_rows: bool, dark_columns: 
     };
     // Whether the lines crossing a side carry on past it: each crossing line's contrast (the
     // strongest within two pixels) just outside the side against just inside.
-    let carries_on = |crossing: &[f64], outside: f64, inside: f64, vertical: bool, dark: bool| -> bool {
+    let carries_on = |crossing: &[f64], outside: f64, inside: f64, vertical: bool| -> bool {
         let (mut lit, mut considered) = (0, 0);
         for &c in crossing {
             let strongest = |fixed: f64| {
                 (-2..=2)
                     .filter_map(|o| {
                         let c = c + f64::from(o);
-                        if vertical { response(c, fixed, false, dark) } else { response(fixed, c, true, dark) }
+                        if vertical { response(c, fixed, false) } else { response(fixed, c, true) }
                     })
                     .reduce(f64::max)
             };
@@ -604,10 +1000,10 @@ fn board_edges(l: &Luma, grid: &CalibrationGrid, dark_rows: bool, dark_columns: 
     let bottom = grid.top + f64::from(grid.rows - 1) * grid.cell_height;
     let (dy, dx) = (grid.cell_height * 0.45, grid.cell_width * 0.45);
     [
-        !carries_on(&xs, grid.top - dy, grid.top + dy, true, dark_columns),
-        !carries_on(&ys, right + dx, right - dx, false, dark_rows),
-        !carries_on(&xs, bottom + dy, bottom - dy, true, dark_columns),
-        !carries_on(&ys, grid.left - dx, grid.left + dx, false, dark_rows),
+        !carries_on(&xs, grid.top - dy, grid.top + dy, true),
+        !carries_on(&ys, right + dx, right - dx, false),
+        !carries_on(&xs, bottom + dy, bottom - dy, true),
+        !carries_on(&ys, grid.left - dx, grid.left + dx, false),
     ]
 }
 
