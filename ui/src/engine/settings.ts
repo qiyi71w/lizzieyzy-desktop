@@ -438,6 +438,9 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   const reportSpeedTestError = (key: string) => {
     if (body.isConnected && (key === "Network.githubAcceleratorInvalid" || key === "Network.downloadSiteUnavailable")) {
       refuseDownload(key);
+      // Focusing the control alone can leave the reason below the scroller.
+      const field = key === "Network.githubAcceleratorInvalid" ? customPrefix : source;
+      field.closest(".ds-row")?.scrollIntoView({ block: "nearest" });
       return;
     }
     const reason = refusalText(key, t("WindowsUpdate.page.title"));
@@ -475,8 +478,8 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
     if (startingSpeedTest || startedRun > (current?.run ?? 0)) return;
     const draft: DownloadSettings = { source: sourceOf(source.value), customPrefix: customPrefix.value };
     const plan = speedTestPlan(draft, sites());
-    if (plan.blocked === "custom") { refuseCustom(); return; }
-    if (plan.blocked === "site") { showPage("advanced"); sourceError.show(source, product("downloadSiteNotUsed")); source.focus(); return; }
+    if (plan.blocked === "custom") { reportSpeedTestError("Network.githubAcceleratorInvalid"); return; }
+    if (plan.blocked === "site") { reportSpeedTestError("Network.downloadSiteUnavailable"); return; }
     startingSpeedTest = true;
     const reply = await run({ type: "Resource", op: { type: "StartDownloadSpeedTest", settings: draft } }, undefined, () => true);
     startingSpeedTest = false;
