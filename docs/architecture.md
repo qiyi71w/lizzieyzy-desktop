@@ -45,10 +45,15 @@ relays field edits and control activations rather than issuing workbench command
 file paths. The main window checks the tool instance, current document, node, session state
 and modal ownership before applying an action. Number edits belong to a problem or study
 turn and a node in its move tree. Rebuilding the wall can replace the document while retaining
-both. The tool numbers edits and presses in input order. A press carries the pending edit so
-the main window can take it even before the draft arrives. Snapshots say which edits have
-been consumed; the tool keeps newer text locally until it is taken or its owner changes.
-Rendering a snapshot never sends an edit. Updates are full snapshots, so a missed intermediate update
+both. The tool sends edits and presses to the relay in input order. A press carries the
+pending text, so a newer draft can remain visible while the main window applies the press.
+Snapshots report consumed edits. Rendering a snapshot never sends an edit.
+
+When a tool command changes a number, the desktop reply includes the sequence of the
+view sent to the main window. The panel waits for that view or a later one before applying
+the next number or switching pages. This also covers komi changes within one document.
+Typing and the workbench command queue remain independent of that wait. A change of
+owner cancels pending input. Updates are full snapshots, so a missed intermediate update
 does not leave a partial panel. The tool window can also ask for its own window
 to be moved, minimized, closed or fitted to its content; closing is passed to the main window, which
 leaves the session. Moving, minimizing and restoring keep the same session; leaving it disposes of

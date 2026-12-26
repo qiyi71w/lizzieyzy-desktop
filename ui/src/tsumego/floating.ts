@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { anotherRecordShown, fromTool, shownRecord, state } from "../app";
+import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { attend } from "./candidates";
 import { type Attention, dismissMenu, dropTyped, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
@@ -66,10 +66,13 @@ export interface FloatingPanel {
 export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: HTMLButtonElement, close: HTMLButtonElement, leave: () => void): FloatingPanel {
   const place = overlay(panel, grip);
   const latest = new Map<HTMLInputElement, number>();
+  // Drafts are previews. They cannot supersede a confirmation still in transit.
+  const previews = new Map<HTMLInputElement, { id: number; value: string }>();
   const presses = new Map<HTMLInputElement, number>();
   let editOwner = "";
   let editEpoch = 0;
   let numberCommand: Promise<unknown> | undefined;
+  let waitingView: { seq: number; resolve: () => void } | undefined;
   const controls = new Map<string, HTMLElement>();
   for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
   const fields = [...panel.querySelectorAll("input")];
@@ -161,6 +164,9 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
   function discardEdits() {
     for (const [field, value] of drafts) field.value = value;
     drafts.clear();
+    previews.clear();
+    waitingView?.resolve();
+    waitingView = undefined;
     latest.clear();
     presses.clear();
     numberCommand = undefined;
@@ -283,6 +289,10 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (!ready || !opened) return;
     rename();
     updateContext();
+    if (waitingView && state.view && state.view.seq >= waitingView.seq) {
+      waitingView.resolve();
+      waitingView = undefined;
+    }
     const away = blocked();
     if (away !== suspended) {
       suspended = away;
@@ -302,7 +312,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       // Whether the main window is maximized says nothing of the panel's own.
       theme: Object.fromEntries([...root.attributes].filter(a => a.name.startsWith("data-") && a.name !== "data-maximized" && a.name !== "data-fullscreen").map(a => [a.name, a.value])),
       styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
-      values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
+      values: Object.fromEntries(fields.map(f => [f.dataset.key!, previews.get(f)?.value ?? f.value])),
       editEpoch,
       consumed: Object.fromEntries(Array.from(latest, ([field, id]) =>
         [field.dataset.key!, drafts.has(field) ? id - 1 : id])),
@@ -317,7 +327,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (!suspended) visibility(true, true);
   }
 
-  function receive(msg: Message) {
+  function receive(msg: Message, admittedPage?: number) {
     if (!token || msg.token !== token) return;
     if (msg.kind === "ready") {
       ready = true;
@@ -346,24 +356,33 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       (msg.key === `${msg.field}.up` || msg.key === `${msg.field}.down`);
     const numeric = step || msg.event === "draft" || msg.event === "change";
     if ((numeric || msg.field !== undefined) && msg.editEpoch !== editEpoch) return publish(true);
-    if (!numeric && !currentToolInput(msg, token, version, running)) return publish(true);
-    // Keep accepting text locally. Bind the next numeric input only once the
-    // previous command has returned and its replacement record is on screen.
-    if (numeric && numberCommand) {
-      void numberCommand.then(() => receive(msg));
+    // Admit a page switch against the version where it was made. Finishing a
+    // preceding edit may advance that version; the page and owner must still match.
+    const page = msg.event === "click" && (msg.key === "tsumego.toTrail" || msg.key === "tsumego.more");
+    if (admittedPage !== undefined && admittedPage !== editEpoch) return publish(true);
+    if (!numeric && admittedPage === undefined && !currentToolInput(msg, token, version, running)) return publish(true);
+    if ((numeric || page || msg.field !== undefined) && numberCommand) {
+      const owner = editEpoch;
+      void numberCommand.then(() => {
+        if (owner === editEpoch) receive(msg, page ? owner : undefined);
+      });
       return;
     }
-    if (shownRecord() !== view.document.id) {
-      if (numeric) void anotherRecordShown(view.document.id).then(() => receive(msg));
-      return publish(true);
-    }
+    if (shownRecord() !== view.document.id) return publish(true);
     const before = toolConfirmation;
     toolConfirmation = () => currentToolWindow(token, msg.token, running);
     try {
       const issued = fromTool(view, () => activate(msg));
       if (issued && (numeric || msg.field !== undefined)) {
-        numberCommand = issued;
-        void issued.then(() => { if (numberCommand === issued) numberCommand = undefined; });
+        const owner = editEpoch;
+        const done = issued.then(seq => {
+          if (owner !== editEpoch || seq === undefined || !state.view || state.view.seq >= seq) return;
+          const { promise, resolve } = Promise.withResolvers<void>();
+          waitingView = { seq, resolve };
+          return promise;
+        });
+        numberCommand = done;
+        void done.then(() => { if (numberCommand === done) numberCommand = undefined; });
       }
     } finally {
       toolConfirmation = before;
@@ -379,13 +398,22 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       const field = controls.get(msg.field ?? msg.key);
       if (!(field instanceof HTMLInputElement) || field.closest("[hidden]") !== panel || field.disabled || field.readOnly) return;
       const seen = latest.get(field) ?? 0;
+      const preview = previews.get(field);
+      if (msg.event === "draft") {
+        if (msg.edit && msg.edit > (preview?.id ?? seen) && typeof msg.value === "string") {
+          previews.set(field, { id: msg.edit, value: msg.value });
+        }
+        return;
+      }
       if (msg.event === "click") {
         if (!msg.press || msg.press <= (presses.get(field) ?? 0) || msg.press <= seen) return;
+        if (preview && msg.press < preview.id && msg.edit !== undefined && msg.edit <= seen) return;
         presses.set(field, msg.press);
       } else if (!msg.edit) return;
       if (msg.edit !== undefined) {
         if (typeof msg.value !== "string" || msg.edit < seen) return;
         if (msg.edit > seen) {
+          if (preview && preview.id <= msg.edit) previews.delete(field);
           latest.set(field, msg.edit);
           drafts.set(field, drafts.get(field) ?? field.value);
           field.value = msg.value;

@@ -16,7 +16,7 @@ const FRAME: TsumegoFrameSettings = { attacker: "Auto", koThreat: "None", wallDi
 const OTHER: TsumegoFrameSettings = { attacker: "White", koThreat: "None", wallDistance: 5, allowBoxOnly: false };
 
 /** A session whose first problem is open on its second page in the panel's own window. */
-async function open(walled = false) {
+async function open(walled = false, study = false) {
   let receive = (_event: { payload: unknown }) => {};
   let token = "";
   let shown!: ToolSnapshot;
@@ -35,10 +35,17 @@ async function open(walled = false) {
   let now = problem(0);
   let other = { ...problem(1), frame: OTHER };
   let hold: Promise<void> | null = null;
+  let seq = 0;
+  let komi = 6.5;
+  let held = false;
+  channel.numberView = undefined;
+  let showFirst = false;
   const view = () => {
     const tsumego = {
-      mode: "Frame", phase: "Analyzing", turn: now.turn, analysis: "Stopped", nothing_to_offer: false, board_size: { width: 19, height: 19 },
-      problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 7.5, origin_has_moves: false, study: null, study_kept: false,
+      mode: study ? "LocalStudy" : "Frame", phase: "Analyzing", turn: now.turn, analysis: "Stopped", nothing_to_offer: false, board_size: { width: 19, height: 19 },
+      problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 6.5, origin_has_moves: false, study_kept: false,
+      study: study ? { regions: [], depth: 8, to_play: "Black", origin_to_play: "Black", komi, komi_locked: komi !== 6.5,
+        balancing: false, balance_unavailable: null, secondary_unrestricted: false } : null,
       wall_distance_min: 1, wall_distance_max: 16, frame: now.frame, trail: { steps: [], shown: 0, hidden: 0 },
       applied: walled ? { attacker: "Black", to_play: "Black", komi: 0, no_room: [], allow_box_only: false, problem_points: [], ko_threat_points: [] } : null,
       target: {
@@ -48,6 +55,7 @@ async function open(walled = false) {
     };
     shownDocument = document;
     channel.state.view = {
+      seq: ++seq,
       document: { id: document, revision }, position: { node }, engine: { foreground: null }, previous_problem: true,
       settings: { display: { coordinateStyle: "Normal" } }, tsumego,
     };
@@ -59,6 +67,11 @@ async function open(walled = false) {
     // The desktop rejects tool commands captured for a document that has already been replaced.
     if (walled && shownDocument !== document) return null;
     sent.push(op);
+    channel.numberView = undefined;
+    if (op.op === "SetStudyKomi") {
+      if (op.komi === 13) return { type: "Unchanged" };
+      komi = op.komi;
+    }
     const waits = hold;
     const at = now;
     if (op.op === "SetProofThreats") Object.assign(at, { black: op.black, white: op.white }), revision++;
@@ -70,15 +83,18 @@ async function open(walled = false) {
       [now, other] = [{ ...other, turn: now.turn + 1 }, now];
       document++;
     }
-    if (waits) await waits;
+    if (waits) {
+      if (showFirst) view();
+      await waits;
+    }
+    channel.numberView = seq + 1;
+    if (held) return { type: "Done" };
     if (holdView) {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      channel.replacement = { document, shown: promise };
+      channel.replacement = document;
       setImmediate(() => {
         channel.replacement = null;
         holdView = false;
         view();
-        resolve();
       });
     } else view();
     return { type: "Done" } satisfies CommandResult;
@@ -116,8 +132,13 @@ async function open(walled = false) {
       await settled();
     },
     delayView() { holdView = true; },
+    pauseViews() { held = true; },
+    async resumeViews(skip = false) { held = false; if (skip) seq++; view(); await settled(); },
+    async modal() { channel.dialog = true; view(); channel.dialog = false; view(); await settled(); },
+    komi: () => komi,
     /** The answers and views of what is sent from here on wait for the returned call. */
-    hold() {
+    hold(publishFirst = false) {
+      showFirst = publishFirst;
       const { promise, resolve } = Promise.withResolvers<void>();
       hold = promise;
       return async () => {
@@ -134,14 +155,14 @@ async function open(walled = false) {
     threats: () => [now.black, now.white],
     count: (op: TsumegoCommand["op"]) => sent.filter((c) => c.op === op).length,
   };
-  await w.press("tsumego.more");
+  if (!study) await w.press("tsumego.more");
   return w;
 }
 
 const WALL = "tsumego.wall";
 const BLACK = "tsumego.proof.blackThreats";
 
-async function wallEditor(holdEnter = false) {
+async function wallEditor(holdEnter = false, showFirst = false) {
   const w = await open(holdEnter);
   let field = document.createElement("input");
   field.dataset.key = WALL;
@@ -169,7 +190,7 @@ async function wallEditor(holdEnter = false) {
     refresh();
   };
   await type("5");
-  const answer = holdEnter ? w.hold() : null;
+  const answer = holdEnter ? w.hold(showFirst) : null;
   field.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
   await settled();
   assert.equal(w.frame().wallDistance, 5);
@@ -177,6 +198,10 @@ async function wallEditor(holdEnter = false) {
   return {
     w, type, refresh, answer, value: () => field.value,
     press: (key: string) => w.act({ event: "click", key, version, editEpoch, ...edits.press(field) }),
+    holdPress(key: string) {
+      const msg = { event: "click", key, version, editEpoch, ...edits.press(field) } as const;
+      return () => w.act(msg);
+    },
     delay() { delay = true; },
     async deliver(newestFirst = false) {
       delay = false;
@@ -248,6 +273,38 @@ test("an option takes an in-flight wall edit without a second change on blur", a
   assert.equal(ed.w.count("SetFrameSettings"), 2);
 });
 
+for (const delayed of [false, true]) {
+  test(`a step takes 3 even if the next draft arrives ${delayed ? "before" : "after"} it`, async () => {
+    const ed = await wallEditor();
+    await ed.type("3");
+    const step = ed.holdPress(`${WALL}.up`);
+    if (!delayed) await step();
+    await ed.type("7");
+    if (delayed) await step();
+    ed.refresh();
+    assert.equal(ed.value(), "7");
+    await ed.w.minimizeAndRestore();
+    ed.refresh();
+    assert.deepEqual([ed.value(), ed.w.frame().wallDistance], ["4", 4]);
+    assert.deepEqual(ed.w.sent, [5, 4].map(wallDistance => ({ op: "SetFrameSettings", settings: { ...FRAME, wallDistance } })));
+  });
+}
+
+for (const tab of [true, false]) {
+  test(`return to the trail before the answer ${tab ? "keeps the Tab confirmation" : "discards the draft"}`, async () => {
+    const ed = await wallEditor(true, true);
+    await ed.type("3");
+    if (tab) await ed.tab();
+    await ed.w.press("tsumego.toTrail");
+    await ed.answer!();
+    await ed.w.press("tsumego.more");
+    ed.refresh();
+    const distance = tab ? 3 : 5;
+    assert.deepEqual([ed.value(), ed.w.frame().wallDistance], [String(distance), distance]);
+    assert.equal(ed.w.count("SetFrameSettings"), tab ? 2 : 1);
+  });
+}
+
 test("a repeated step message is inert and an older press cannot replace the next edit", async () => {
   const w = await open();
   const step = { key: `${WALL}.down`, field: WALL, press: 2, edit: 1, value: "5", event: "click" } as const;
@@ -257,6 +314,54 @@ test("a repeated step message is inert and an older press cannot replace the nex
   await w.act({ ...step, press: 3 });
   assert.deepEqual([w.value(WALL), w.frame().wallDistance, w.count("SetFrameSettings")], ["7", 4, 1]);
 });
+
+test("a step from the displayed number also survives a newer unconfirmed draft", async () => {
+  const ed = await wallEditor();
+  const step = ed.holdPress(`${WALL}.up`);
+  await ed.type("7");
+  await step();
+  ed.refresh();
+  assert.equal(ed.value(), "7");
+  await ed.w.minimizeAndRestore();
+  ed.refresh();
+  assert.deepEqual([ed.value(), ed.w.frame().wallDistance, ed.w.count("SetFrameSettings")], ["6", 6, 2]);
+});
+
+const KOMI = "tsumego.studyKomiField";
+
+for (const skip of [false, true]) {
+  test(`the same document's ${skip ? "later" : "matching"} view releases a second komi confirmation`, async () => {
+    const w = await open(false, true);
+    w.pauseViews();
+    await w.enter(KOMI, "9.5");
+    await w.enter(KOMI, "6.5");
+    assert.equal(w.komi(), 9.5);
+    await w.resumeViews(skip);
+    assert.deepEqual([w.value(KOMI), w.komi()], ["6.5", 6.5]);
+    assert.deepEqual(w.sent, [9.5, 6.5].map(komi => ({ op: "SetStudyKomi", komi })));
+  });
+}
+
+test("an unchanged answer needs no view to accept another edit", async () => {
+  const w = await open(false, true);
+  await w.enter(KOMI, "13");
+  await w.enter(KOMI, "9.5");
+  assert.equal(w.komi(), 9.5);
+});
+
+for (const boundary of ["move", "modal", "minimizeAndRestore"] as const) {
+  test(`a queued komi cannot cross ${boundary} or block the new owner`, async () => {
+    const w = await open(false, true);
+    w.pauseViews();
+    await w.enter(KOMI, "9.5");
+    await w.enter(KOMI, "6.5");
+    await w[boundary]();
+    await w.resumeViews();
+    assert.equal(w.komi(), 9.5);
+    await w.enter(KOMI, "7");
+    assert.deepEqual([w.komi(), w.count("SetStudyKomi")], [7, 2]);
+  });
+}
 
 test("a second confirmation waits for the replaced record's view, not only the answer", async () => {
   const ed = await wallEditor(true);

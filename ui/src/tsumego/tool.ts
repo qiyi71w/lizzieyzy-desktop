@@ -221,11 +221,17 @@ function disconnected(error: unknown): void {
   void connect();
 }
 
+// Await only delivery to the relay, not a command or a paint. Independent
+// invocations can otherwise start in the reverse of the user's input order.
+let delivery = Promise.resolve();
+
 function send(action: Omit<Extract<ToolInput, { kind: "action" }>, "kind" | "token" | "version">): void {
   if (!snapshot || !connected || snapshot.disabled || applying) return;
   const editEpoch = action.edit !== undefined || action.press !== undefined ? snapshot.editEpoch : undefined;
   const input: ToolInput = { kind: "action", token: snapshot.token, version: snapshot.version, editEpoch, ...action };
-  void invoke("tsumego_tool_input", { input }).catch(disconnected);
+  delivery = delivery.then(async () => {
+    if (connected && snapshot?.token === input.token) await invoke("tsumego_tool_input", { input });
+  }).catch(disconnected);
 }
 
 /** Tells the main window what the pointer or the keyboard is on. It outlives a version: the rows
@@ -250,7 +256,12 @@ function clickAt(target: EventTarget | null): HTMLElement | null {
 const windowRequests: Record<string, "minimize" | "close"> = { "tsumego.minimize": "minimize", "tsumego.close": "close" };
 function askWindow(request: { kind: "drag" | "minimize" | "close" } | { kind: "height"; height: number }): void {
   if (!snapshot || !connected) return;
-  void invoke("tsumego_tool_window", { token: snapshot.token, request }).catch(disconnected);
+  const token = snapshot.token;
+  if (request.kind === "minimize" || request.kind === "close") {
+    delivery = delivery.then(async () => {
+      if (connected && snapshot?.token === token) await invoke("tsumego_tool_window", { token, request });
+    }).catch(disconnected);
+  } else void invoke("tsumego_tool_window", { token, request }).catch(disconnected);
 }
 
 let height = 0;
