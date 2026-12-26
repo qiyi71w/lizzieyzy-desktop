@@ -3,7 +3,7 @@ use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::ScreenToClient,
     UI::{HiDpi::GetDpiForWindow, Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-        WindowsAndMessaging::{GetClientRect, HTCLIENT, HTMAXBUTTON, WM_NCDESTROY, WM_NCHITTEST}},
+        WindowsAndMessaging::{GetClientRect, GetWindow, GW_CHILD, HTCLIENT, HTMAXBUTTON, HTTRANSPARENT, WM_NCDESTROY, WM_NCHITTEST}},
 };
 
 pub(super) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
@@ -12,7 +12,14 @@ pub(super) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     window.run_on_main_thread(move || {
         if let Ok(hwnd) = target.hwnd() {
             // SAFETY: this is the window's owning thread. No borrowed data is retained.
-            unsafe { let _ = SetWindowSubclass(hwnd, Some(caption), 1, compact as usize); }
+            unsafe {
+                let _ = SetWindowSubclass(hwnd, Some(caption), 1, compact as usize);
+                // Let the parent receive nonclient moves over the maximize button
+                // instead of the full-client Wry container consuming them.
+                if let Ok(child) = GetWindow(hwnd, GW_CHILD) {
+                    let _ = SetWindowSubclass(child, Some(caption), 2, compact as usize);
+                }
+            }
         }
     })
 }
@@ -38,7 +45,7 @@ unsafe extern "system" fn caption(
         let width = if compact != 0 { ((f64::from(rect.right) / scale - 48.0) / 3.0).clamp(24.0, 46.0) } else { 46.0 };
         let right = f64::from(rect.right - point.x) / scale;
         if point.y >= 0 && f64::from(point.y) < 32.0 * scale && right > width && right <= width * 2.0 {
-            return LRESULT(HTMAXBUTTON as isize);
+            return LRESULT(if id == 2 { HTTRANSPARENT as isize } else { HTMAXBUTTON as isize });
         }
         result
     }
