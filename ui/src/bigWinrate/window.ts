@@ -496,9 +496,9 @@ export function bootBigWinrate(): void {
   const openMenu = (x: number, y: number, keyboard: boolean) => {
     if (!data) return;
     fillMenu();
-    // Keep the menu below the native traffic lights, including when a pointer menu
-    // near the bottom would otherwise be clamped into the title bar.
-    const top = document.documentElement.dataset.os === "mac" ? barHeight : 0;
+    // Keep both the Mac traffic lights and the native Windows maximize target clear.
+    const os = document.documentElement.dataset.os;
+    const top = os === "mac" || os === "windows" ? barHeight : 0;
     y = Math.max(y, top);
     const wasHidden = menu.hidden;
     menu.hidden = false;
