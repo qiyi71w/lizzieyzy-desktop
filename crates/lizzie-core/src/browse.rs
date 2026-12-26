@@ -103,8 +103,8 @@ fn branch_candidates(rec: &GameRecord, id: NodeId) -> Vec<NodeId> {
     level
 }
 
-/// `BoardHistoryNode.findChildOfPreviousWithVariation`.
-fn child_of_previous_with_variation(rec: &GameRecord, id: NodeId) -> Option<NodeId> {
+/// The child on the path from the nearest fork to `id`, possibly `id` itself.
+pub(crate) fn child_of_previous_with_variation(rec: &GameRecord, id: NodeId) -> Option<NodeId> {
     let mut node = id;
     while let Some(p) = rec.parent(node) {
         if has_variations(rec, p) {
