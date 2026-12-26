@@ -13,7 +13,8 @@ thread_local! {
 
 pub(super) fn install(view: &tauri::Webview, colors: [u32; 4]) -> tauri::Result<()> {
     let target = view.clone();
-    let compact = matches!(view.label(), crate::big_winrate::LABEL | crate::control_panel::LABEL);
+    let compact = matches!(view.label(), crate::big_winrate::LABEL | crate::control_panel::LABEL
+        | crate::SUGGESTIONS_WINDOW | crate::SUGGESTIONS_SUB_WINDOW);
     let console = view.label() == crate::gtp_console::LABEL;
     view.run_on_main_thread(move || {
         let Ok(hwnd) = target.window().hwnd() else { return };
