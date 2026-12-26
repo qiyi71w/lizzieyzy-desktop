@@ -137,6 +137,8 @@ function segment(s: string, x: number, y: number, width: number, height: number,
     : s === "b" ? vertical(right, top + gap, middle - gap)
     : s === "e" ? vertical(left, middle + gap, bottom - gap)
     : vertical(right, middle + gap, bottom - gap);
+  // Rounding both edges of a one-pixel segment can erase it entirely.
+  if (height < 16) return points;
   return points.map(([px, py]) => [Math.round(px), Math.round(py)]);
 }
 
@@ -220,8 +222,15 @@ export function bootBigWinrate(): void {
     const fallback = t(black ? "BigWinrateWindow.black" : "BigWinrateWindow.white");
     const name = (black ? p.names.black : p.names.white) || null;
     const inset = height < 48 ? 1 : Math.max(6, Math.floor(height / 16));
-    const room = width - 2 * inset;
+    // If stacking leaves less than a digit row, reserve a column for up to
+    // three digits. Names and readings never change the column boundary.
+    const compact = height < 48;
+    const inline = compact && height < c.sizeS + 14;
+    const figureWidth = inline ? Math.min(Math.floor(width / 2), height * 2) : width;
+    const figureX = x + width - figureWidth;
+    const room = (inline ? width - figureWidth : width) - 2 * inset;
     let size = Math.max(c.sizeS, height / 10);
+    if (inline) size = Math.min(size, Math.max(1, height - 2 * inset));
     g.font = `400 ${size}px ${p.labelFont}`;
     const natural = g.measureText(fallback).width;
     if (natural > room) {
@@ -238,11 +247,11 @@ export function bootBigWinrate(): void {
     const lm = g.measureText(label);
     // In a shallow card use the ink bounds instead of spending the digit band on
     // the font's extra line spacing. Keep the same metrics for names and fallback.
-    const compact = height < 48;
     const metrics = compact ? g.measureText(fallback) : lm;
     const ascent = compact ? metrics.actualBoundingBoxAscent : metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent;
     const descent = compact ? metrics.actualBoundingBoxDescent : metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent;
-    const baseline = y + inset + ascent;
+    const labelTop = inline ? y + (height - ascent - descent) / 2 : y + inset;
+    const baseline = labelTop + ascent;
     let stone: Box | null = null;
     if (marked) {
       // Centred on the height of the label's digits, as the hawk-eye statistics place theirs.
@@ -262,10 +271,10 @@ export function bootBigWinrate(): void {
     g.textBaseline = "alphabetic";
     g.fillText(label, x + inset + lead, baseline);
     g.globalAlpha = 1;
-    const labelBox = { x: x + inset, y: y + inset, w: lead + lm.width, h: ascent + descent };
+    const labelBox = { x: x + inset, y: labelTop, w: lead + lm.width, h: ascent + descent };
     // The figure goes where Java puts it, unless that would run into the name: then it takes the
     // room between the name and the card's lower inset.
-    const bandTop = labelBox.y + labelBox.h + (compact ? 1 : Math.max(2, inset / 2));
+    const bandTop = inline ? y + inset : labelBox.y + labelBox.h + (compact ? 1 : Math.max(2, inset / 2));
     const bandBottom = y + height - inset;
     const band = Math.max(1, bandBottom - bandTop);
     const figure = black ? p.figures.black : p.figures.white;
@@ -274,7 +283,7 @@ export function bootBigWinrate(): void {
       g.font = `600 100px ${p.figureFont}`;
       const width100 = Math.max(1, g.measureText(figure).width);
       const digit100 = Math.max(1, g.measureText("0").actualBoundingBoxAscent);
-      let fontSize = Math.max(8, Math.min((100 * width * 0.8) / width100, (100 * height * 0.62) / digit100));
+      let fontSize = Math.max(8, Math.min((100 * figureWidth * 0.8) / width100, (100 * height * 0.62) / digit100));
       let digit = (digit100 * fontSize) / 100;
       let baseline = y + (height + digit) / 2 + height / 30;
       if (baseline - digit < bandTop || baseline > bandBottom) {
@@ -284,7 +293,7 @@ export function bootBigWinrate(): void {
       }
       g.font = `600 ${fontSize}px ${p.figureFont}`;
       const w = g.measureText(figure).width;
-      const left = x + (width - w) / 2;
+      const left = figureX + (figureWidth - w) / 2;
       g.fillStyle = c.ink[side];
       g.globalAlpha = p.figures.dim ? DIM_PLAIN : 1;
       g.fillText(figure, left, baseline);
@@ -294,7 +303,7 @@ export function bootBigWinrate(): void {
     } else {
       // At least two cells; a short figure is right-aligned, as on a clock.
       const cells = Math.max(2, figure.length);
-      let cellHeight = Math.min(height * 0.62, (width * 0.78) / (cells * 0.68));
+      let cellHeight = Math.min(height * 0.62, (figureWidth * 0.78) / (cells * 0.68));
       let top = y + (height - cellHeight) / 2 + height * 0.04;
       if (top < bandTop || top + cellHeight > bandBottom) {
         cellHeight = Math.min(cellHeight, band);
@@ -303,7 +312,7 @@ export function bootBigWinrate(): void {
       const cellWidth = cellHeight * 0.55;
       const spacing = cellWidth * 0.18;
       const total = cells * cellWidth + (cells - 1) * spacing;
-      const left = x + (width - total) / 2 + cellHeight * 0.04;
+      const left = figureX + (figureWidth - total) / 2 + cellHeight * 0.04;
       const offset = cells - figure.length;
       for (let cell = 0; cell < cells; cell++) {
         const ch = cell < offset ? " " : figure[cell - offset];
