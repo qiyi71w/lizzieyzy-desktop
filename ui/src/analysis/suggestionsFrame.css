@@ -32,6 +32,7 @@ body {
   right: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
   background-color: var(--ws-table-ground);
   color: var(--ds-text);
 }

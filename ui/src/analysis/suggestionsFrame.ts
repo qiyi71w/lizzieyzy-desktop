@@ -339,7 +339,9 @@ export function bootFrame(): void {
   const relayout = () => {
     if (!preferred.length) return;
     const rank = Math.min(preferred[0], rankFit);
-    applyWidths([rank, ...layoutColumns(preferred.slice(1), top.clientWidth - rank)]);
+    // Rows can arrive before or after the first layout. A vertical scrollbar uses the
+    // trailing cell padding; it must not change the widths written back on close.
+    applyWidths([rank, ...layoutColumns(preferred.slice(1), content.clientWidth - rank)]);
     send({ type: "columns", widths });
   };
   bindColumnResize(headRow, () => widths, applyWidths, (w) => {
