@@ -444,7 +444,7 @@ export function bootFrame(): void {
     g.textBaseline = "alphabetic";
     g.font = `${size}px ${face}`;
     g.fillStyle = token("--ds-text");
-    g.fillText(data.stats, 8, 15);
+    g.fillText(data.stats, 8, Math.max(15, size));
     if (!data.graph) return;
     g.fillStyle = token("--ds-panel");
     g.fillRect(0, strip - 1, w, h - strip + 1);
@@ -479,7 +479,8 @@ export function bootFrame(): void {
       g.font = `${Number.parseFloat(token("--ds-size")) || 12}px ${token("--ds-font")}`;
       shared = 8 + Math.ceil(g.measureText(data.stats!).width) + 16 + boxRow.offsetWidth + 8 <= bottom.clientWidth;
     }
-    boxRow.style.top = `${shared ? 0 : BOTTOM - 3}px`;
+    const line = Math.max(BOTTOM - 3, Math.ceil(1.4 * parseFloat(token("--ds-size"))));
+    boxRow.style.top = `${shared ? 0 : line}px`;
     strip = boxRow.offsetTop + boxRow.offsetHeight + 1;
     const h = content.clientHeight;
     const bottomHeight = !data.list ? h : data.graph ? Math.max(strip, Math.floor(h / 2)) : strip;

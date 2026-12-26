@@ -21,8 +21,8 @@ body {
 /* Scroll the table and its totals together when a small saved window cannot fit them. */
 #frame-content > div {
   position: relative;
-  min-width: max(650px, calc(52 * var(--ds-size)));
-  min-height: max(160px, calc(12 * var(--ds-size)));
+  min-width: calc(44 * var(--ds-size));
+  min-height: max(140px, calc(9 * var(--ds-size)));
   height: 100%;
 }
 #top {
