@@ -1,12 +1,13 @@
 // Declares a scenario: one node:test test that runs one fresh application session within the
 // 90 s hard limit, records its result (PASS, FAIL, BLOCKED or SKIP) and cleans up after it.
 
-import { readdirSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { REPO } from "./assets.ts";
 import { Blocked, RESULT_FILE, type ScenarioResult, type Status } from "./results.ts";
 import { Session, type SessionOptions } from "./session.ts";
+import { checkFrames } from "./windowFrame.ts";
 
 /** A scenario's whole budget: launch, steps, failure evidence and cleanup. */
 export const HARD_LIMIT_MS = 90_000;
@@ -62,6 +63,7 @@ export function scenario(name: string, options: ScenarioOptions, body: (s: Sessi
         // The page errors as they stand at the end, read after the last step; a scenario that
         // ends with the application's own exit (`appEnded`) read them last before it.
         if (!session.ended) await session.ui();
+        checkFrames(readFileSync(join(dir, "frames.jsonl"), "utf8"), "linux");
       })();
       // The steps may keep running past their time until their next wait notices the session
       // closed; what they do then no longer counts.

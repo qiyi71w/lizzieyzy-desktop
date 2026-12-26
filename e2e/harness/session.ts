@@ -162,6 +162,7 @@ export class Session {
       GDK_BACKEND: "x11",
       LANG: "C.UTF-8",
       NO_AT_BRIDGE: "1",
+      LIZZIEYZY_TAURI_FRAMES: join(this.dir, "frames.jsonl"),
       WEBKIT_DISABLE_COMPOSITING_MODE: "1",
     });
 

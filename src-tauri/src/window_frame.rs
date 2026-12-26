@@ -22,11 +22,17 @@ pub(super) fn policy(label: &str, mac: bool) -> Option<Frame> {
         tsumego_tool::LABEL => return Some(Frame { product_bar: true, overlay: false, scalable: false }),
         independent::MAIN | independent::SUB => (false, true),
         floatboard::LABEL => (false, false),
-        _ if label.starts_with(tsumego_capture::WINDOW_PREFIX) => (false, false),
+        _ if capture_label(label) => (false, false),
         _ => return None,
     };
     Some(Frame { product_bar, overlay: product_bar && mac, scalable })
 }
+fn capture_label(label: &str) -> bool {
+    label.strip_prefix(tsumego_capture::WINDOW_PREFIX)
+        .and_then(|id| id.split_once('-'))
+        .is_some_and(|(capture, place)| capture.parse::<u64>().is_ok() && place.parse::<usize>().is_ok())
+}
+
 
 /// Only local single-page windows using the scoped controls. The general window plugin's
 /// commands accept a target label, so granting those to another page would also grant access
@@ -48,11 +54,34 @@ fn tool_frame(label: &str) -> Result<Frame, String> {
 pub(super) fn builder<'a>(app: &'a AppHandle, label: &str, page: &str)
     -> tauri::Result<WebviewWindowBuilder<'a, Wry, AppHandle>>
 {
-    let frame = tool_frame(label).map_err(std::io::Error::other)?;
-    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
-        .decorations(frame.overlay)
-        .resizable(frame.scalable)
-        .maximizable(frame.scalable);
+    apply(WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into())), label)
+}
+
+fn classified(label: &str) -> tauri::Result<Frame> {
+    policy(label, cfg!(target_os = "macos"))
+        .ok_or_else(|| std::io::Error::other(format!("unclassified window: {label}")).into())
+}
+
+pub(super) fn apply<'a>(builder: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str)
+    -> tauri::Result<WebviewWindowBuilder<'a, Wry, AppHandle>>
+{
+    let frame = classified(label)?;
+    // The panel fits one height at a time on GTK. It has no user resize controls.
+    let fitted = label == tsumego_tool::LABEL && cfg!(target_os = "linux");
+    let builder = builder.decorations(frame.overlay).resizable(frame.scalable || fitted);
+    let builder = if frame.product_bar { builder.maximizable(frame.scalable) } else { builder };
+    #[cfg(target_os = "macos")]
+    let builder = if frame.overlay {
+        builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true)
+    } else { builder };
+    Ok(builder)
+}
+
+/// A single native window containing the local toolbar and an isolated remote webview.
+pub(super) fn browser(app: &AppHandle) -> tauri::Result<tauri::window::WindowBuilder<'_, Wry, AppHandle>> {
+    let frame = classified(yike_browser::BROWSER)?;
+    let builder = tauri::window::WindowBuilder::new(app, yike_browser::BROWSER)
+        .decorations(frame.overlay).resizable(frame.scalable).maximizable(frame.scalable);
     #[cfg(target_os = "macos")]
     let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
     Ok(builder)
@@ -122,7 +151,12 @@ mod tests {
     #[test]
     fn ordinary_and_fixed_frames_keep_one_bar_with_the_right_controls() {
         for mac in [false, true] {
-            for (label, scalable) in [("gtp-console", true), ("hawkeye", true), ("batch-table", false), ("portable-start", false)] {
+            for (label, scalable) in [
+                ("main", true), ("online-kifu", true), ("yike-browser", true), ("commentary", true),
+                ("hawkeye", true), ("hawkeye-sub", true), ("suggestions", true), ("suggestions-sub", true),
+                ("gtp-console", true), ("control-panel", true), ("big-winrate", true),
+                ("batch-table", false), ("portable-start", false),
+            ] {
                 let frame = policy(label, mac).unwrap();
                 assert!(frame.product_bar, "{label}");
                 assert_eq!(frame.overlay, mac, "{label}");
@@ -140,7 +174,10 @@ mod tests {
             let frame = policy(label, true).unwrap();
             assert!(!frame.product_bar && !frame.overlay && !frame.allows(&Action::Close));
         }
-        assert!(policy("unknown", false).is_none());
+        let panel = policy("tsumego-tool", true).unwrap();
+        assert!(panel.product_bar && !panel.overlay && !panel.scalable);
+        assert!(classified("unknown").is_err());
+        assert!(classified("tsumego-capture-other").is_err());
         assert!(policy("yike-page", false).is_none());
     }
 

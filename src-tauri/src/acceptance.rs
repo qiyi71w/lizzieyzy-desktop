@@ -136,11 +136,64 @@ struct Request {
 pub fn page_errors() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("acceptance-page-errors")
         .js_init_script(include_str!("acceptance_page.js"))
+        .on_window_ready(|window| {
+            if FRAMES.is_some() {
+                frame_event(&window, None);
+            }
+        })
+        .on_page_load(|view, payload| {
+            if FRAMES.is_some() && view.label() != crate::yike_browser::PAGE
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+            {
+                let _ = view.eval(include_str!("acceptance_frame.js"));
+            }
+        })
         .build()
 }
 
+// A dedicated acceptance journal includes pre-main windows and windows already closed
+// at the next channel request. The native event is independent of the page and builder.
+static FRAMES: LazyLock<Option<Mutex<File>>> = LazyLock::new(|| {
+    let path = std::env::var_os("LIZZIEYZY_TAURI_FRAMES")?;
+    Some(Mutex::new(OpenOptions::new().create(true).append(true).open(path).expect("frame journal")))
+});
+
+fn frame_event(window: &tauri::Window, page: Option<&Value>) {
+    let Some(log) = FRAMES.as_ref() else { return };
+    let label = window.label();
+    let mut event = json!({
+        "label": label,
+        "frame": crate::window_frame::policy(label, cfg!(target_os = "macos")),
+    });
+    if let Some(page) = page {
+        event["page"] = page.clone();
+        event["decorated"] = json!(window.is_decorated().ok());
+        event["resizable"] = json!(window.is_resizable().ok());
+        event["layout"] = json!(crate::window_button_layout());
+        // tao's GTK is_maximizable always returns true, including for fixed windows.
+        #[cfg(not(target_os = "linux"))]
+        { event["maximizable"] = json!(window.is_maximizable().ok()); }
+        #[cfg(target_os = "macos")]
+        { event["overlay"] = json!(overlay(window)); }
+    }
+    writeln!(log.lock().unwrap(), "{event}").expect("write frame report");
+}
+
+#[cfg(target_os = "macos")]
+fn overlay(window: &tauri::Window) -> Option<bool> {
+    use objc2_app_kit::{NSWindow, NSWindowStyleMask, NSWindowTitleVisibility};
+    // SAFETY: synchronous command on the main thread, with the calling window live.
+    let native = unsafe { &*window.ns_window().ok()?.cast::<NSWindow>() };
+    Some(native.styleMask().contains(NSWindowStyleMask::FullSizeContentView)
+        && native.titlebarAppearsTransparent() && native.titleVisibility() == NSWindowTitleVisibility::Hidden)
+}
+
 #[tauri::command]
-pub fn acceptance_ui_report(report: Value) {
+pub fn acceptance_ui_report(webview: tauri::Webview, report: Value) {
+    if let Some(page) = report.get("frameProbe") {
+        frame_event(&webview.window(), Some(page));
+        return;
+    }
     if let Some(tx) = UI_REPLY.lock().unwrap().take() {
         let _ = tx.send(report);
     }
@@ -199,8 +252,11 @@ fn handle(app: &AppHandle, line: &str) -> Value {
             }
         }
         Some("windows") => {
+            let (tx, rx) = mpsc::channel();
+            let _ = app.run_on_main_thread(move || { let _ = tx.send(crate::window_button_layout()); });
+            let layout = rx.recv_timeout(Duration::from_secs(2)).ok();
             let windows: Vec<Value> = app
-                .webview_windows()
+                .windows()
                 .into_iter()
                 .map(|(label, w)| {
                     json!({
@@ -210,6 +266,7 @@ fn handle(app: &AppHandle, line: &str) -> Value {
                         "maximized": w.is_maximized().ok(),
                         "decorated": w.is_decorated().ok(),
                         "resizable": w.is_resizable().ok(),
+                        "layout": layout,
                         "frame": super::window_frame::policy(&label, cfg!(target_os = "macos")),
                         "position": w.outer_position().ok().map(|p| [p.x, p.y]),
                         "size": w.inner_size().ok().map(|s| [s.width, s.height]),

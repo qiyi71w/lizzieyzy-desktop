@@ -72,7 +72,7 @@ use lizzie_core::storage::StorageRoots;
 use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -2506,7 +2506,7 @@ async fn open_hawkeye(
         return Ok(layout);
     }
     let (bounds, scale) = hawkeye_bounds(&app, &state, sub, chinese);
-    let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("hawkeye.html".into()))
+    let builder = window_frame::builder(&app, label, "hawkeye.html").map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title)
@@ -2516,15 +2516,6 @@ async fn open_hawkeye(
         .visible(false)
         .always_on_top(on_top)
         .disable_drag_drop_handler();
-    // The page's window bar is the title bar, as on the main window and 在线棋谱.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        builder = builder.decorations(false);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    }
     let window = builder
         .build()
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the hawk eye failed: {e}")))?;
@@ -2604,20 +2595,11 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
         height = height.min((size.height - 24.0).max(1.0));
         bounds = Some((origin.x, origin.y, size.width, size.height));
     }
-    let mut builder = WebviewWindowBuilder::new(&app, "commentary", WebviewUrl::App("commentary.html".into()))
+    let mut builder = window_frame::builder(&app, "commentary", "commentary.html").map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title).inner_size(width, height).min_inner_size(760.0_f64.min(width), 540.0_f64.min(height))
-        .resizable(true).always_on_top(false).disable_drag_drop_handler();
-    // The page's window bar is the title bar, as on the main window and 在线棋谱.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        builder = builder.decorations(false);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    }
+        .always_on_top(false).disable_drag_drop_handler();
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(|_| ApiError::new(ErrorKind::Unavailable, "Teacher.error.generic"))?;
     }
@@ -3032,8 +3014,7 @@ fn start(
     // macOS: a press that brings the window forward also acts, as on Windows and Linux, so going
     // between it and 死活分析's window takes one press.
     let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app).accept_first_mouse(true);
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let main = main.decorations(false);
+    let main = window_frame::apply(main, &config.label)?;
     let window = main.build()?;
     if let Some(p) = placement {
         #[cfg(not(target_os = "windows"))]

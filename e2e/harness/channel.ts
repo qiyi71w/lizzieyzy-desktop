@@ -13,6 +13,7 @@ export interface WindowInfo {
   maximized: boolean | null;
   decorated: boolean | null;
   resizable: boolean | null;
+  layout: string | null;
   frame: { product_bar: boolean; overlay: boolean; scalable: boolean } | null;
   position: [number, number] | null;
   size: [number, number] | null;
