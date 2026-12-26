@@ -65,7 +65,7 @@ let fieldErrors = 0;
 
 /** 校验不通过 (DESIGN.md Dialogs) in a row of 综合设置: `show` marks the field and puts the reason
  *  on a line at the end of the row; editing any of the row's `fields` takes both away. */
-function rowError(rowEl: HTMLElement, fields: HTMLElement[]): { show(field: HTMLElement, reason: string): void } {
+function rowError(rowEl: HTMLElement, fields: HTMLElement[]): { show(field: HTMLElement, reason: string): void; clear(): void } {
   const line = document.createElement("span");
   line.className = "settings-field-error"; line.id = `settings-field-error-${++fieldErrors}`; line.setAttribute("role", "alert"); line.hidden = true;
   rowEl.append(line);
@@ -75,6 +75,7 @@ function rowError(rowEl: HTMLElement, fields: HTMLElement[]): { show(field: HTML
   };
   for (const field of fields) field.addEventListener("input", clear);
   return {
+    clear,
     show(field, reason) {
       clear();
       field.classList.add("invalid"); field.setAttribute("aria-invalid", "true"); field.setAttribute("aria-errormessage", line.id);
@@ -432,19 +433,59 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   keepAutoBtn.dataset.key = "settings.download.speedTest.keepAuto";
   speedTestFooter.append(speedTestStatus, keepAutoBtn);
   speedTestPanel.append(speedTestList, speedTestFooter);
+  const speedTestError = rowError(speedTestRow, [speedTestBtn]);
   speedTestRow.append(speedTestPanel);
-  const toggleSpeedTest = async () => {
-    const current = resourceView()?.speedTest;
-    if (current?.running) {
-      if (!current.cancelling) await resourceCommand({ type: "CancelDownloadSpeedTest", run: current.run });
+  const reportSpeedTestError = (key: string) => {
+    if (body.isConnected && (key === "Network.githubAcceleratorInvalid" || key === "Network.downloadSiteUnavailable")) {
+      refuseDownload(key);
       return;
     }
+    const reason = refusalText(key, t("WindowsUpdate.page.title"));
+    const text = key === "AutoSetup.failed" || reason === key ? product("speedTestFailOther") : reason;
+    if (!body.isConnected) { void message(product("speedTestTitle"), text, "warning"); return; }
+    showPage("advanced");
+    speedTestError.show(speedTestBtn, text);
+    speedTestBtn.focus();
+    speedTestRow.scrollIntoView({ block: "start" });
+  };
+  // A start reply can precede its view (even across close). Keep the assigned id until
+  // the view catches up; a delayed stop must never look up a replacement run.
+  let startingSpeedTest = false;
+  let startedRun = 0;
+  let stoppingRun = 0;
+  const stopSpeedTest = async (id: number) => {
+    if (stoppingRun === id) return;
+    stoppingRun = id;
+    const reply = await run({ type: "Resource", op: { type: "CancelDownloadSpeedTest", run: id } }, undefined, () => true);
+    stoppingRun = 0;
+    // Only the core's cancel result confirms this id is no longer active. The last
+    // rendered view may still show Stop until the final measurements arrive.
+    if (reply?.type === "Refused") reportSpeedTestError(reply.message_key);
+    else if (reply?.type === "Resource" && reply.result.type === "Refused" && reply.result.message_key !== "AutoSetup.taskStale") {
+      reportSpeedTestError(reply.result.message_key);
+    }
+  };
+  const toggleSpeedTest = async () => {
+    const current = resourceView()?.speedTest;
+    speedTestError.clear();
+    if (current?.running) {
+      if (!current.cancelling) await stopSpeedTest(current.run);
+      return;
+    }
+    if (startingSpeedTest || startedRun > (current?.run ?? 0)) return;
     const draft: DownloadSettings = { source: sourceOf(source.value), customPrefix: customPrefix.value };
     const plan = speedTestPlan(draft, sites());
     if (plan.blocked === "custom") { refuseCustom(); return; }
     if (plan.blocked === "site") { showPage("advanced"); sourceError.show(source, product("downloadSiteNotUsed")); source.focus(); return; }
-    const result = await resourceCommand({ type: "StartDownloadSpeedTest", settings: draft });
-    if (result?.type === "Refused") refuseDownload(result.message_key);
+    startingSpeedTest = true;
+    const reply = await run({ type: "Resource", op: { type: "StartDownloadSpeedTest", settings: draft } }, undefined, () => true);
+    startingSpeedTest = false;
+    const result = reply?.type === "Resource" ? reply.result : reply;
+    if (result?.type === "Refused") reportSpeedTestError(result.message_key);
+    if (result?.type === "Started") {
+      startedRun = result.task;
+      if (!body.isConnected) await stopSpeedTest(startedRun);
+    }
   };
   // 日志与分析刷新 (3279-3310): 控制台隐藏时仍记录 GTP, 自动检测引擎是否存活 and the two refresh intervals.
   groupTitle(advanced, t("ConfigDialog2.modern.engineHealth.title"), t("ConfigDialog2.modern.engineHealth.subtitle"));
@@ -755,7 +796,8 @@ async function openSettings(section: SettingsSection, onOpened?: (body: HTMLElem
   await dialog.closed;
   stopFollowing();
   const activeSpeedTest = resourceView()?.speedTest;
-  if (activeSpeedTest?.running) void resourceCommand({ type: "CancelDownloadSpeedTest", run: activeSpeedTest.run });
+  if (startedRun > (activeSpeedTest?.run ?? 0)) void stopSpeedTest(startedRun);
+  else if (activeSpeedTest?.running && !activeSpeedTest.cancelling) void stopSpeedTest(activeSpeedTest.run);
   stoneSounds.closed();
   byoyomiSounds.closed();
   openingLibraries.closed();
