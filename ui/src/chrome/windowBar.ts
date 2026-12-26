@@ -371,6 +371,30 @@ interface BarState { scalable: boolean; maximized: boolean; fullscreen: boolean 
 const operate = (action: WindowButton | "drag" | { resize: ResizeDirection }) => invoke<void>("product_bar", { action });
 const frameState = () => invoke<BarState>("product_bar", { action: "state" });
 
+// Keep the DOM button for its localized accessible name and keyboard activation.
+function nativeCaption(host: HTMLElement): void {
+  const button = host.querySelector<HTMLButtonElement>("button.maximize");
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!button || !ctx) return;
+  const update = () => {
+    const style = getComputedStyle(host);
+    const rgb = (...layers: string[]) => {
+      for (const layer of layers) {
+        ctx.fillStyle = layer;
+        ctx.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return r | (g << 8) | (b << 16);
+    };
+    const bg = style.backgroundColor;
+    const caption = [rgb(bg), rgb(bg, style.getPropertyValue("--ds-hover")),
+      rgb(getComputedStyle(button).color), rgb(style.getPropertyValue("--ds-text"))];
+    void invoke("product_bar", { action: { caption } });
+  };
+  new MutationObserver(update).observe(document.documentElement, { attributes: true });
+  update();
+}
+
 /** A menu-free bar for a window created by window_frame::builder. The shell sets the complete
  *  system title at creation. Pass that same localized text after setting the page language. */
 export async function mountProductBar(host: HTMLElement, text: string): Promise<void> {
@@ -386,6 +410,7 @@ export async function mountProductBar(host: HTMLElement, text: string): Promise<
   host.append(mark, heading);
   const state = await frameState();
   await mountControls(host, state.scalable, true, operate, (resize) => operate({ resize }));
+  if (os === "windows" && state.scalable) nativeCaption(host);
   paintFrame(state.maximized, state.fullscreen);
   window.addEventListener("resize", async () => {
     const next = await frameState();

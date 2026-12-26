@@ -139,11 +139,15 @@ pub(super) enum Action {
     Maximize,
     Close,
     Resize(String),
+    #[cfg(windows)]
+    Caption([u32; 4]),
 }
 
 impl Frame {
     fn allows(&self, action: &Action) -> bool {
         self.product_bar && match action {
+            #[cfg(windows)]
+            Action::Caption(_) => self.scalable,
             Action::Maximize => self.scalable,
             Action::Resize(_) => self.scalable && !self.overlay,
             Action::State | Action::Drag | Action::Minimize | Action::Close => true,
@@ -169,11 +173,13 @@ pub(super) async fn product_bar(webview: tauri::Webview, action: Action) -> Resu
         return Err(format!("unsupported window operation for {}", window.label()));
     }
     let run = || -> tauri::Result<Option<BarState>> {
-        #[cfg(windows)]
-        if window.label() == gtp_console::LABEL && matches!(action, Action::State) {
-            crate::window_frame_snap::install(&webview)?;
-        }
         match action {
+            #[cfg(windows)]
+            Action::Caption(colors) if window.label() == gtp_console::LABEL => {
+                crate::window_frame_snap::install(&webview, colors)?;
+            }
+            #[cfg(windows)]
+            Action::Caption(_) => (),
             Action::State => return Ok(Some(BarState {
                 scalable: frame.scalable,
                 maximized: window.is_maximized()?,
