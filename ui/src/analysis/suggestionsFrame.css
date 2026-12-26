@@ -111,6 +111,9 @@ body {
 }
 
 #bottom {
+  /* Before its first paint the canvas is 300 × 150. Contain it so the viewport does
+     not reserve a temporary scrollbar while measuring the column widths. */
+  overflow: hidden;
   position: absolute;
   left: 0;
   right: 0;
