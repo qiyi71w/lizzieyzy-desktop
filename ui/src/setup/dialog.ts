@@ -570,7 +570,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     show(origin.page);
     void resourceCommand(origin.op, origin.key, origin.spot);
   });
-  const changeSource = action("setup.download.changeSource", product("dlChangeSource"), () => openSettingsAt("config.download.source"));
+  const changeSource = action("setup.download.changeSource", product("dlChangeSource"), () => openSettingsAt("config.download.source", frame.parentElement ?? undefined));
   // The benchmark's line comes from the output 性能优化 gathers, whichever view handler runs
   // first: it is drawn again once that output has taken the view in.
   const unsubscribeOutput = onTuningChange(() => paintProgress());

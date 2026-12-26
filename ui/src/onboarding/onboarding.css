@@ -2,12 +2,6 @@
    its pages are grouped rows (design/dialog.css) under a page head, at most 640 px wide, scrolling
    between the title and the footer. */
 
-/* While 引擎设置 is open above it, the guide leaves the modal layer and waits under that window. */
-.ob-modal.ob-under {
-  position: fixed;
-  z-index: 24;
-}
-
 /* The step list: a step's name, then its tick once passed. Its scroll bar has room of its own, so
    a list that scrolls (a small window) does not take that room from the names (guide.ts `fitNav`
    widens the list by that room, which WebKit leaves out of its width). */

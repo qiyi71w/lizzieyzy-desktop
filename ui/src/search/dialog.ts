@@ -476,6 +476,7 @@ export function openSearchDialog(): SearchDialog {
   browse.addEventListener("click", () => {
     expanded = true;
     layout();
+    categories.focus({ preventScroll: true });
     void refresh();
   });
   results.addEventListener("click", (e) => {

@@ -647,6 +647,7 @@ export function openSettings(host: Host): SettingsDialog {
     const layer = el("div", "modal ts-overlay ts-notice-layer");
     layer.onmousedown = (e) => { if (e.target === layer) e.preventDefault(); };
     const card = el("div", "modal-box ts-notice");
+    card.tabIndex = -1;
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-modal", "true");
     card.setAttribute("aria-label", t("Teacher.chatgpt.usingPlan"));
