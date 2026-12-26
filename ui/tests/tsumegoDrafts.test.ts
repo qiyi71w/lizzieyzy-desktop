@@ -36,7 +36,7 @@ async function open() {
   const view = () => {
     const tsumego = {
       mode: "Frame", phase: "Analyzing", turn: now.turn, analysis: "Stopped", nothing_to_offer: false, board_size: { width: 19, height: 19 },
-      problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 7.5, study: null, study_kept: false,
+      problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 7.5, origin_has_moves: false, study: null, study_kept: false,
       wall_distance_min: 1, wall_distance_max: 16, frame: now.frame, applied: null, trail: { steps: [], shown: 0, hidden: 0 },
       target: {
         version: `${document}:${revision}`, picking: false, color: "White", status: "Ready", anchors: [{ x: 0, y: 0 }], stones: [{ x: 0, y: 0 }],

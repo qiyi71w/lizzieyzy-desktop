@@ -645,14 +645,13 @@ impl Workbench {
         self.engines
             .foreground()
             .and_then(|f| self.engines.confirmed_rules(f))
-            .map_or(0, |r| r.white_handicap_bonus(self.handicap_stones(self.cursor)))
+            .map_or(0, |r| r.white_handicap_bonus(Self::handicap_stones(&self.doc.record, self.cursor)))
     }
 
     /// The handicap stones of the game up to `node` (`countBlackHandicapStones`): the Black moves
     /// played before White's first move, with the starting position's Black stones; none when the
     /// starting position has White stones.
-    pub(super) fn handicap_stones(&self, node: NodeId) -> u32 {
-        let rec = &self.doc.record;
+    pub(super) fn handicap_stones(rec: &GameRecord, node: NodeId) -> u32 {
         let mut count = 0u32;
         for n in rec.path_to(node).into_iter().rev() {
             match rec.node(n).kind {

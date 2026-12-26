@@ -322,13 +322,15 @@ available again.
   HumanSL model is a file of this computer. The choice is remembered with the last started game; an
   entry removed since then follows the running engine again. Unlike Java, AI Coach does not use the
   **Deep analysis settings** (精析设置): neither their analysis command, their remote engine nor
-  their rules. **Rules** is not a choice: it names the coach rules the game will take, fixed when
-  the game starts, by the name the board's rules caption gives them, and it follows the way the
-  game starts. A game on a new board shows the startup rules when they are applied at KataGo
+  their rules. **Rules** is not a choice. During a tsumego session, **Start from current
+  position** (从当前局面开始) shows the rules to be restored with the original record and White's
+  handicap compensation under those rules. The engine still has to confirm them before play.
+  If the record follows the engine's rules, the usual rule selection below applies.
+  A game on a new board shows the startup rules when they are applied at KataGo
   startup and a KataGo is in front, because that game sets the engine back to them (`Rules applied
   when starting on a new board; change them in KataGo rule settings`, see
   [new boards](records.md#new-board-rules)); otherwise, and with **Start from current
-  position** (从当前局面开始) on, it shows the rules the running engine reported (`The
+  position** outside a session, it shows the rules the running engine reported (`The
   running engine's rules; change them in KataGo rule settings`, see the [rules
   panel](analysis.md#rules-panel)); before the engine reported any, the rules applied at KataGo
   startup; without either, the 2027 Chinese rules, which the row says. The komi shown follows
@@ -347,9 +349,11 @@ available again.
   dialog disables the rest and says how many the board takes, and a remembered handicap larger than
   that is lowered to it. Earlier versions placed stones on 19×19 only, so a handicap game on another
   board started without stones (Java does the same). **Start from current position**
-  (only when the current position has moves) continues the current record in a new variation, with
-  no handicap and the record's komi (the **Handicap** is disabled and the colour can be chosen);
-  otherwise a new record is started. When the engine has not taken the record's rules and the rules
+  continues the current record in a new variation once at least one move has been
+  played, with no handicap added and the record's komi (**Handicap** is disabled and the colour
+  can be chosen). During a tsumego session, this option uses the position and komi of the record
+  set aside when the session began. Trial moves, the frame and local study komi do not count.
+  With the option off, a new record is started. When the engine has not taken the record's rules and the rules
   question was not answered with going on under the engine's rules, starting from the current
   position asks that question again and waits: **Use engine's rules** (按引擎规则继续) starts the
   game under the engine's rules at that position, and **Don't go on** (不继续) does not start it.

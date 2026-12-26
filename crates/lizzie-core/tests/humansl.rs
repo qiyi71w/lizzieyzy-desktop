@@ -3785,6 +3785,66 @@ fn without_a_running_engine_declared_rules_are_not_taken() {
     assert_eq!(companion_args(&f), None);
 }
 
+fn open_at_first_move(f: &mut Fixture, text: &str) {
+    let ticket = f.wb.begin_open(lizzie_core::workbench::OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
+    let record = lizzie_core::formats::sgf::read(text).unwrap();
+    assert!(f.wb.complete_open(ticket, Ok((lizzie_core::record::RecordFormat::Sgf, record))));
+    f.wb.navigate(Navigation::First);
+    assert!(f.wb.navigate(Navigation::Forward(1)));
+}
+
+#[test]
+fn an_interrupted_continuation_returns_both_problems_and_the_record() {
+    for cause in ["unconfirmed", "declined", "cancel", "exit"] {
+        let mut f = fixture(true);
+        let fg = (cause == "declined").then(|| foreground(&mut f));
+        let rules = if matches!(cause, "unconfirmed" | "declined") { "RU[Japanese]" } else { "" };
+        open_at_first_move(&mut f, &format!("(;SZ[19]KM[6.5]{rules};B[cc];W[dd])"));
+        if let Some(id) = fg {
+            serve(&mut f, id, false);
+            let prompt = f.wb.inspect().rules_prompt.unwrap();
+            assert!(f.wb.answer_rules_prompt(prompt.prompt, false));
+        }
+        let record = open_record(&f);
+        f.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        f.wb.edit(EditCommand::Pass).unwrap();
+        let previous = f.wb.record_text("problem");
+        f.wb.tsumego(TsumegoCommand::Exit).unwrap();
+        f.wb.tsumego(TsumegoCommand::Enter).unwrap();
+        f.wb.tsumego(TsumegoCommand::SetWall { on: true }).unwrap();
+        let problem = open_record(&f);
+        assert_ne!(previous, f.wb.record_text("problem"));
+
+        let command = HumanSlCommand::Start {
+            settings: settings(PlayerColor::White),
+            from_current: true,
+            advanced_visible: false,
+            stop_batch: false,
+            engine: None,
+        };
+        assert_eq!(f.wb.human_sl(command).unwrap(), CommandResult::Done, "{cause}");
+        match cause {
+            "unconfirmed" => assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRulesUnconfirmed")),
+            "declined" => {
+                let prompt = f.wb.inspect().rules_prompt.unwrap();
+                assert!(f.wb.answer_rules_prompt(prompt.prompt, false));
+                assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRulesDeclined"));
+            }
+            "cancel" => assert_eq!(f.wb.human_sl(HumanSlCommand::CancelPreparation).unwrap(), CommandResult::Done),
+            _ => {
+                f.wb.engine_input(f.world.worker(), EngineInput::Exited(Some(1)));
+                assert!(start_failure(&f).is_some());
+            }
+        }
+        assert_eq!(open_record(&f), problem, "{cause}");
+        assert!(f.wb.inspect().tsumego.unwrap().applied.is_some());
+        assert_eq!(f.wb.tsumego(TsumegoCommand::PreviousProblem).unwrap(), CommandResult::Done);
+        assert_eq!(f.wb.record_text("problem"), previous, "{cause}");
+        f.wb.tsumego(TsumegoCommand::Exit).unwrap();
+        assert_eq!(open_record(&f), record, "{cause}");
+    }
+}
+
 /// An entry identified as a Gomoku or Caro engine (KataGomo) is not a Go engine, whatever its
 /// command looks like: chosen for AI 陪练 on a Go record it is refused before anything starts.
 #[test]
@@ -3882,6 +3942,68 @@ fn serve_taking_once(f: &mut Fixture, id: InstanceId, held: &mut String) -> Vec<
 fn saved_ru(f: &Fixture) -> Option<String> {
     let text = lizzie_core::formats::sgf_write::write(&f.wb.document().record, "LizzieYzy Next: test", None);
     lizzie_core::formats::sgf::read(&text).unwrap().info.rules
+}
+
+#[test]
+fn coach_continuation_shows_the_records_rules_when_the_problem_uses_other_rules() {
+    let mut f = fixture(true);
+    let fg = foreground(&mut f);
+    let mut held = CHINESE.to_string();
+    open_at_first_move(&mut f, "(;SZ[19]KM[7.5]RU[cn]HA[2]AB[aa][ba]PL[W];W[cc];B[dd])");
+    serve_taking(&mut f, fg, &mut held);
+    f.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    serve_taking(&mut f, fg, &mut held);
+    f.wb.set_kata_rules("japanese", 7.5, None, false).unwrap();
+    serve_taking(&mut f, fg, &mut held);
+    assert_eq!(serde_json::from_str::<Value>(&held).unwrap()["scoring"], "TERRITORY");
+    let shown = f.wb.inspect().settings.human_sl.current_rules;
+    assert_eq!((shown.caption_key, shown.record_bonus), ("LizzieFrame.currentRules.chinese", Some(2)));
+    assert_eq!(shown.source, HumanSlRulesSource::Origin);
+
+    f.wb.human_sl(HumanSlCommand::Start {
+        settings: settings(PlayerColor::Black),
+        from_current: true,
+        advanced_visible: false,
+        stop_batch: false,
+        engine: None,
+    }).unwrap();
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRulesUnconfirmed"));
+    assert!(f.wb.inspect().tsumego.is_some());
+    assert_eq!(companion_args(&f), None);
+    f.wb.tsumego(TsumegoCommand::Exit).unwrap();
+    serve_taking(&mut f, fg, &mut held);
+    assert_eq!(saved_ru(&f).as_deref(), Some("cn"));
+    assert_eq!(f.wb.inspect().settings.human_sl.current_rules.source, HumanSlRulesSource::Engine);
+}
+
+#[test]
+fn coach_from_a_walled_problem_uses_the_records_position_rules_and_handicap() {
+    let mut f = fixture(true);
+    let fg = foreground(&mut f);
+    open_at_first_move(&mut f, "(;SZ[19]KM[7]RU[cn]HA[2]AB[aa][ba]PL[W];W[cc];B[dd])");
+    serve(&mut f, fg, false);
+    let origin = (f.wb.document().id, f.wb.cursor(), f.wb.inspect().position.stones);
+    f.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    f.wb.tsumego(TsumegoCommand::SetWall { on: true }).unwrap();
+    f.wb.tsumego(TsumegoCommand::Exit).unwrap();
+    f.wb.tsumego(TsumegoCommand::PreviousProblem).unwrap();
+    serve(&mut f, fg, false);
+    let shown = f.wb.inspect();
+    assert_eq!(shown.position.move_number, 0);
+    assert_ne!(shown.komi, 7.0);
+    let session = shown.tsumego.unwrap();
+    assert!(session.origin_has_moves && session.origin_komi == 7.0);
+    let rules = shown.settings.human_sl.current_rules;
+    assert_eq!((rules.caption_key, rules.record_bonus), ("LizzieFrame.currentRules.chinese2027", Some(2)));
+
+    let id = start(&mut f, settings(PlayerColor::Black), true);
+    ready(&mut f, id);
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    let game = f.wb.inspect();
+    assert!(game.tsumego.is_none() && game.previous_problem);
+    assert_eq!((game.document.id, f.wb.cursor(), game.position.stones), origin);
+    assert_eq!(game.komi, 7.0);
+    assert_eq!(saved_ru(&f).as_deref(), Some("cn"));
 }
 
 /// The rules the companion is asked under: 陪练规则, read from the question the player's first
