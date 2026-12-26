@@ -11,6 +11,9 @@ export interface WindowInfo {
   visible: boolean | null;
   focused: boolean | null;
   maximized: boolean | null;
+  decorated: boolean | null;
+  resizable: boolean | null;
+  frame: { product_bar: boolean; overlay: boolean; scalable: boolean } | null;
   position: [number, number] | null;
   size: [number, number] | null;
 }

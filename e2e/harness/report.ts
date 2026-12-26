@@ -4,6 +4,7 @@
 
 import type { LayoutDefinition, LayoutId, PanelArrangement } from "../../ui/src/contract/generated.ts";
 import type { PageErrors } from "./results.ts";
+import type { FrameReport } from "./windowFrame.ts";
 
 export interface Box {
   x: number;
@@ -100,12 +101,20 @@ export interface UiReport {
    *  end and its controls (in the window's client coordinates). */
   gtpConsole: {
     shown: boolean;
-    window: { tail: string; command: string; controls: { key: string; text: string; x: number; y: number; width: number; height: number }[] } | null;
+    window: {
+      width: number; height: number;
+      frame: FrameReport;
+      tail: string; command: string;
+      controls: { key: string; text: string; x: number; y: number; width: number; height: number }[];
+    } | null;
   };
   /** 超级鹰眼's window: its title and what it last reported (its page, the list rows shown and its
    *  controls, in the window's client coordinates); null while closed. */
   hawkeye: {
-    primary: { title: string; report: { topPage: number; rows: string[][]; targets: { key: string; text: string; x: number; y: number }[] } | null } | null;
+    primary: { title: string; report: {
+      frame: FrameReport;
+      topPage: number; rows: string[][]; targets: { key: string; text: string; x: number; y: number }[];
+    } | null } | null;
   };
   /** Acceptance builds: the labelled choices of the open dialogs (src-tauri/src/acceptance_page.js). */
   dialogChoices?: { text: string; checked: boolean | null; x: number; y: number; w: number; h: number }[];

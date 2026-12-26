@@ -1,4 +1,4 @@
-//! GTP 控制台 (Java `GtpConsolePane`, a non-modal JDialog owned by the main frame): a decorated,
+//! GTP 控制台 (Java `GtpConsolePane`, a non-modal JDialog owned by the main frame): a
 //! resizable window of its own, so it can be moved off the main window and onto another screen.
 //! It is built at its first opening and afterwards hidden and shown again; its close box hides it
 //! and the text it shows stays. Its latest normal bounds (followed as it is moved and resized
@@ -9,7 +9,7 @@
 use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::settings::WindowPlacement;
 use lizzie_core::workbench::Workbench;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use crate::appearance::Grounded;
 use crate::storage::WebviewData;
 
@@ -115,14 +115,12 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     let (width, height) = placement.map_or(DEFAULT_INNER, |p| (f64::from(p.width) / scale, f64::from(p.height) / scale));
     // The position goes to the builder: a window manager may place a mapped window again over a
     // later move.
-    let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("gtpconsole.html".into()))
+    let mut builder = super::window_frame::builder(app, LABEL, "gtpconsole.html").map_err(unavailable)?
         .grounded(app)
         .webview_data(app)
         .title(title)
         .inner_size(width.max(MIN_INNER.0), height.max(MIN_INNER.1))
         .min_inner_size(MIN_INNER.0, MIN_INNER.1)
-        .decorations(true)
-        .resizable(true)
         .always_on_top(false)
         .disable_drag_drop_handler();
     if let Some(p) = placement {

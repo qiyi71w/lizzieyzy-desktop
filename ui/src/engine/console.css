@@ -3,10 +3,20 @@
 body {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  background: var(--ds-panel);
+}
+.window-bar {
+  border-bottom: 1px solid var(--ds-line);
+}
+main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   gap: 8px;
   padding: 12px;
   overflow: hidden;
-  background: var(--ds-panel);
 }
 .gtp-output {
   flex: 1;

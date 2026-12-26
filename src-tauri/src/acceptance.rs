@@ -208,6 +208,9 @@ fn handle(app: &AppHandle, line: &str) -> Value {
                         "visible": w.is_visible().ok(),
                         "focused": w.is_focused().ok(),
                         "maximized": w.is_maximized().ok(),
+                        "decorated": w.is_decorated().ok(),
+                        "resizable": w.is_resizable().ok(),
+                        "frame": super::window_frame::policy(&label, cfg!(target_os = "macos")),
                         "position": w.outer_position().ok().map(|p| [p.x, p.y]),
                         "size": w.inner_size().ok().map(|s| [s.width, s.height]),
                     })

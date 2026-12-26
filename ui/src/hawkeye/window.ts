@@ -13,7 +13,7 @@ import { bindColumnResize, layoutColumns, namedFace } from "../analysis/suggesti
 import { icon } from "../design/icons";
 import { os } from "../design/theme";
 import { activateFirst, bindMenuRows, menuKey } from "../chrome/menuKeys";
-import { mountWindowBar, setWindowTitle } from "../chrome/windowBar";
+import { frameReport, mountWindowBar, setWindowTitle } from "../chrome/windowBar";
 import { frameCoordinate, playouts } from "../workbench/paint";
 import { mountCharts, tabList, type ChartPanel } from "./charts";
 import { dialogTargets, openDialog, openSetThreshold, openStatisticsThreshold, openMatchAiHelp, refreshDialogs } from "./dialogs";
@@ -928,6 +928,7 @@ function mount(send: (input: HawkeyeInput) => void, bar: HTMLElement, content: H
     const rows = page === 2 ? detail.texts() : page === 1 ? [...black.texts(), ...white.texts()] : [];
     const rowMiddles = page === 2 ? detail.rowMiddles() : page === 1 ? [...black.rowMiddles(), ...white.rowMiddles()] : [];
     const r: HawkeyeReport = {
+      frame: frameReport(),
       topPage: page,
       chart: data.settings.chart,
       rows,
