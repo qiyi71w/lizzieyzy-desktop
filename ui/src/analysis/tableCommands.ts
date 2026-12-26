@@ -11,7 +11,7 @@ import { navigate, run, sendingForWindow, state } from "../app";
 import { toggleHawkeye } from "../hawkeye/commands";
 import { COMMANDS, setDisplay, type CommandEntry } from "../commands";
 import type { DisplaySettings, Format, WorkbenchView } from "../contract/generated";
-import { t } from "../i18n";
+import { language, t } from "../i18n";
 import { FRAME_DATA_EVENT, FRAME_INPUT_EVENT, FRAME_LABEL, SUB_FRAME_INPUT_EVENT, SUB_FRAME_LABEL, type FrameInput, type FramePayload } from "./suggestionsFrame";
 import { FRAME_WIDTHS, frameClick, frameHover, frameLeave, frameNine, framePayload, frameSortBy, frameWheel, resetFrame, type FrameId } from "./table";
 
@@ -28,6 +28,7 @@ interface OpenFrame {
   document: number;
   title: string;
   lastSent: string;
+  report?: Extract<FrameInput, { type: "report" }>;
 }
 
 const windows: Record<FrameId, OpenFrame | null> = { frame: null, sub: null };
@@ -158,6 +159,9 @@ function frameInput(id: FrameId, input: FrameInput): void {
   const open = windows[id];
   if (!v || !open) return;
   switch (input.type) {
+    case "report":
+      open.report = input;
+      break;
     case "ready":
       open.lastSent = "";
       if (open.columns.length) open.widths = open.columns;
@@ -222,7 +226,11 @@ export function relayFrame(v: WorkbenchView): void {
   for (const id of ["frame", "sub"] as const) {
     const open = windows[id];
     if (!open) continue;
-    const payload = framePayload(v, id, open.nine, open.layout, open.widths);
+    const payload = {
+      ...framePayload(v, id, open.nine, open.layout, open.widths),
+      language: language(),
+      title: shownTitle(open.title, v.settings.display.suggestionsOnTop),
+    };
     const text = JSON.stringify(payload);
     if (text === open.lastSent) continue;
     open.lastSent = text;
@@ -272,6 +280,8 @@ export function framesReport() {
   return {
     main: windows.frame !== null,
     sub: sub !== null,
+    mainPage: windows.frame?.report,
+    subPage: sub?.report,
     subTitle: sub ? shownTitle(sub.title, !!state.view?.settings.display.suggestionsOnTop) : null,
   };
 }

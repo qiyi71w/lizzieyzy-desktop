@@ -2289,7 +2289,8 @@ async fn open_suggestions_frame(
         return Ok(columns);
     }
     let ((x, y, width, height), columns) = frame_bounds(&app, &state, nine);
-    WebviewWindowBuilder::new(&app, SUGGESTIONS_WINDOW, WebviewUrl::App("suggestions.html".into()))
+    window_frame::builder(&app, SUGGESTIONS_WINDOW, "suggestions.html")
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title)
@@ -2331,7 +2332,8 @@ async fn open_suggestions_sub(
         let _ = window.set_position(tauri::LogicalPosition::new(x, y));
         return Ok(columns);
     }
-    WebviewWindowBuilder::new(&app, SUGGESTIONS_SUB_WINDOW, WebviewUrl::App("suggestions.html".into()))
+    window_frame::builder(&app, SUGGESTIONS_SUB_WINDOW, "suggestions.html")
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title)
@@ -3220,12 +3222,6 @@ pub fn run() {
             WindowEvent::CloseRequested { .. } if window.label() == big_winrate::LABEL => {
                 big_winrate::closing(window.app_handle());
             }
-            // On Linux 黑白胜率大字 is refitted to its kept whole size as GTK reports its frame,
-            // until the user has it.
-            #[cfg(target_os = "linux")]
-            WindowEvent::Resized(_) if window.label() == big_winrate::LABEL => big_winrate::resized(window.app_handle()),
-            #[cfg(target_os = "linux")]
-            WindowEvent::Focused(false) if window.label() == big_winrate::LABEL => big_winrate::settled(),
             WindowEvent::CloseRequested { .. } if window.label() == "commentary" => {}
             // 棋盘同步工具's float board has no close of its own: the helper shows and hides it,
             // and Alt+F4 there must not take the main window's exit path.

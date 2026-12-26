@@ -96,7 +96,7 @@ export interface UiReport {
    *  selected one. */
   functionSearch?: { open: { query: string; rows: string[]; selected: string | null; activateEnabled: boolean } | null };
   /** 黑白胜率大字: whether it is open, and its window's cards as drawn. */
-  bigWinrate: { shown: boolean; window: { cards: { side: "black" | "white"; figure: { text: string } }[] } | null };
+  bigWinrate: { shown: boolean; window: { frame: FrameReport; cards: { side: "black" | "white"; figure: { text: string } }[] } | null };
   /** GTP 控制台: whether it is shown, and what its window last reported: the protocol text's
    *  end and its controls (in the window's client coordinates). */
   gtpConsole: {

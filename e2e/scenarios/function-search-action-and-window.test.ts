@@ -5,6 +5,7 @@
 
 import type { Point } from "../../ui/src/contract/generated.ts";
 import { boardClientPoint } from "../harness/board.ts";
+import { matchesFrame } from "../harness/windowFrame.ts";
 import { scenario } from "../harness/scenario.ts";
 import type { Session } from "../harness/session.ts";
 
@@ -54,5 +55,9 @@ scenario("function search runs an action and opens a window", {}, async (s) => {
 
   if ((await s.windows()).some((w) => w.label === BIG_WINRATE && w.visible)) throw new Error("黑白胜率大字 was open before the search");
   await searchAndRun(s, "big", "menu.bigWinrateWindow");
-  await s.until("the 黑白胜率大字 window opened", async () => (await s.windows()).some((w) => w.label === BIG_WINRATE && w.visible));
+  await s.until("the 黑白胜率大字 window opened with its bar", async () => {
+    const window = (await s.windows()).find((w) => w.label === BIG_WINRATE && w.visible);
+    const page = (await s.ui()).bigWinrate.window;
+    return window && page && matchesFrame(window, page.frame, "linux");
+  });
 });

@@ -766,8 +766,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     from **View** > **Appearance theme** (外观主题) or on the page, leaves the theme's file as it
     is. Every window follows at once and opens on the chosen colours' ground. The product's
     title bar shows the theme's colours on every platform, including Windows 10. This includes
-    the main window, **Online kifu**, **AI Commentary**, the Yike web window, **Hawk Eye** and
-    **GTP console** (GTP 控制台). Native title bars and system dialogs follow **Appearance**
+    the main window, **Online kifu**, **AI Commentary**, the Yike web window, **Hawk Eye**,
+    **GTP console** (GTP 控制台), both independent candidates lists, the independent game
+    control panel and the large win rates. Native title bars and system dialogs follow **Appearance**
     (macOS title bars not yet checked on a Mac).
   - **Kaya** (`kaya`), **Walnut** (`walnut`) and **Yunzi** (`yunzi`) are bundled themes of this
     program, not Java's: a pale straight-grained board with matte slate black stones and
@@ -994,7 +995,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   length of the Java button text (2 for `|<`, `>|`, `<<`, `>>`; 1 for `<`, `>`; the length of the
   **Back** / **Draw** text in the UI language, for example 2 in Chinese and 4 for English Back /
   Draw)
-  and half its inner height, about 51 px at the default size in Chinese. The arrows are drawn to
+  and half its inner height, about 47 px at the default size in Chinese. The arrows are drawn to
   fill that size, as Java's characters fill their font size.
 - **Large win rates** (**Window > Large win rates**; also found by function
   search; no default shortcut): a separate window (title bar, resizable) owned by the main

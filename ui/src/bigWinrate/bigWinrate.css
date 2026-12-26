@@ -1,4 +1,4 @@
-/* 黑白胜率大字: the picture fills the window; the right-click menu is the main window's dropdown
+/* 黑白胜率大字: the picture fills the space below the bar; the right-click menu is the main window's dropdown
    (.mi rows with a check column, menuKeys.ts), drawn inside the window. */
 @font-face {
   font-family: "Lizzie Winrate";
@@ -11,9 +11,6 @@ body {
   background: var(--ds-panel);
 }
 #bw-canvas {
-  position: fixed;
-  left: 0;
-  top: 0;
   display: block;
 }
 #bw-canvas:focus-visible {

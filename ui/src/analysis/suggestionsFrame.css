@@ -9,7 +9,21 @@ body {
   overflow: hidden;
 }
 body {
+  display: flex;
+  flex-direction: column;
   background: var(--ds-panel);
+}
+#frame-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+/* Scroll the table and its totals together when a small saved window cannot fit them. */
+#frame-content > div {
+  position: relative;
+  min-width: max(650px, calc(52 * var(--ds-size)));
+  min-height: max(160px, calc(12 * var(--ds-size)));
+  height: 100%;
 }
 #top {
   position: absolute;
@@ -123,7 +137,7 @@ body {
 #bottom label {
   display: inline-flex;
   align-items: center;
-  height: 21px;
+  height: max(21px, calc(var(--ds-size) * 1.4));
   white-space: nowrap;
 }
 #bottom input[type="checkbox"] {
