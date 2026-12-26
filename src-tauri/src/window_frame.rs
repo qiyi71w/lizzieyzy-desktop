@@ -68,8 +68,29 @@ pub(super) fn init_display() {
         .is_some_and(|display| display.type_().name() == "GdkWaylandDisplay"));
 }
 
-/// Mutter includes the temporary GTK title bar in the first Wayland size if
-/// mapped before tao removes decorations. X11 needs the builder's initial placement.
+/// GTK can include the temporary title bar in the first mapped size. Map
+/// resizable tools after removing it, then restore their position on X11.
+pub(super) fn open_at(
+    builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
+    position: Option<tauri::Position>,
+) -> tauri::Result<tauri::WebviewWindow> {
+    #[cfg(target_os = "linux")]
+    {
+        let window = builder.visible(false).build()?;
+        window.show()?;
+        if let Some(at) = position {
+            let _ = window.set_position(at);
+        }
+        Ok(window)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = position;
+        builder.build()
+    }
+}
+
+/// Fixed tools keep the builder's placement except on native Wayland.
 pub(super) fn open(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> tauri::Result<tauri::WebviewWindow> {
     #[cfg(target_os = "linux")]
     let builder = if WAYLAND.get() == Some(&true) { builder.visible(false) } else { builder };

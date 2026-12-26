@@ -2298,7 +2298,7 @@ async fn open_suggestions_frame(
         .position(f64::from(x), f64::from(y))
         .always_on_top(on_top)
         .disable_drag_drop_handler();
-    window_frame::open(builder)
+    window_frame::open_at(builder, Some(tauri::LogicalPosition::new(x, y).into()))
         .map_err(|e| {
             ApiError::new(
                 ErrorKind::Unavailable,
@@ -2341,7 +2341,7 @@ async fn open_suggestions_sub(
         .position(f64::from(x), f64::from(y))
         .always_on_top(on_top)
         .disable_drag_drop_handler();
-    window_frame::open(builder)
+    window_frame::open_at(builder, Some(tauri::LogicalPosition::new(x, y).into()))
         .map_err(|e| {
             ApiError::new(
                 ErrorKind::Unavailable,

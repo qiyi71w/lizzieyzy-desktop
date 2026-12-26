@@ -69,7 +69,8 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(unavailable)?;
     }
-    let window = super::window_frame::open(builder).map_err(unavailable)?;
+    let position = at.map(|(x, y)| tauri::LogicalPosition::new(x, y).into());
+    let window = super::window_frame::open_at(builder, position).map_err(unavailable)?;
     // Even without a title bar Windows reserves an invisible resize frame.
     // Measure this HWND at its current DPI, not the frame of the previous run.
     #[cfg(target_os = "windows")]

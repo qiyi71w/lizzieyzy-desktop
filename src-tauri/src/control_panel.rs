@@ -82,7 +82,7 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(unavailable)?;
     }
-    let window = super::window_frame::open(builder).map_err(unavailable)?;
+    let window = super::window_frame::open_at(builder, position.map(Into::into)).map_err(unavailable)?;
     let _ = window.set_focus();
     Ok(())
 }
