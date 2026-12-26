@@ -7,7 +7,7 @@ use windows::Win32::{
             HTMAXBUTTON, HTTRANSPARENT, WM_NCDESTROY, WM_NCHITTEST, WM_PARENTNOTIFY, WM_CREATE}},
 };
 
-pub(super) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+pub(super) fn install(window: &tauri::Webview) -> tauri::Result<()> {
     use windows::core::Interface;
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings9;
     window.with_webview(|platform| {
@@ -24,7 +24,7 @@ pub(super) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     let compact = matches!(window.label(), crate::big_winrate::LABEL | crate::control_panel::LABEL);
     let target = window.clone();
     window.run_on_main_thread(move || {
-        if let Ok(hwnd) = target.hwnd() {
+        if let Ok(hwnd) = target.window().hwnd() {
             // SAFETY: this is the window's owning thread. No borrowed data is retained.
             unsafe {
                 let _ = SetWindowSubclass(hwnd, Some(caption), 1, compact as usize);
