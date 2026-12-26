@@ -497,6 +497,9 @@ export function buildUpdateSection(host: HTMLElement): void {
   });
   const buttons = el("div", "engine-actions update-actions");
   buttons.dataset.settingTarget = "menu.checkUpdate";
+  // While the group holds focus, Enter must not invoke the settings dialog's default action.
+  buttons.setAttribute("role", "group");
+  buttons.setAttribute("aria-label", t("WindowsUpdate.page.title"));
   buttons.tabIndex = -1;
   buttons.append(checkNow, updateNow, retry, changeSource, pause, cancel, release);
   host.append(buttons);
