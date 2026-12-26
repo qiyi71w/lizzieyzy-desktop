@@ -44,6 +44,8 @@ function reconcileAttributes(target: Element, source: Element): void {
     if (name !== "type" && !source.hasAttribute(name)) target.removeAttribute(name);
   }
   for (const { name, value, namespaceURI } of source.attributes) {
+    // The minimize tip belongs to the bar: a native title popup can outlive the hidden window.
+    if (name === "title" && source.getAttribute("data-key") === "tsumego.minimize") continue;
     const allowed = source.namespaceURI === SVG ? Object.hasOwn(svgAttributes, name) :
       Object.hasOwn(attributes, name) || name.startsWith("aria-");
     if (namespaceURI === null && allowed && target.getAttribute(name) !== value) {
@@ -269,10 +271,25 @@ function fit(): void {
   askWindow({ kind: "height", height });
 }
 
+// WebKit can retain :hover across hide/show without a pointerleave. Keep the reset outside
+// the reconciled panel so that a new snapshot cannot bring the highlight or tip back.
+function resetMinimizeHover(): void {
+  document.body.classList.add("ts-hover-reset");
+  panel.addEventListener("pointermove", resumeHover);
+}
+
+function resumeHover(): void {
+  // WebKit can still send the last coordinates after visibilitychange to hidden.
+  if (document.hidden) return;
+  panel.removeEventListener("pointermove", resumeHover);
+  document.body.classList.remove("ts-hover-reset");
+}
+
 function click(control: HTMLElement): void {
   const request = windowRequests[control.dataset.key!];
   if (request) {
     if (snapshot?.disabled) return;
+    if (request === "minimize") resetMinimizeHover();
     numbers.reset();
     dropTyped(panel);
     askWindow({ kind: request });
@@ -398,7 +415,7 @@ window.addEventListener("blur", () => {
   queueReport();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
+  if (document.hidden) return resetMinimizeHover();
   lastReport = "";
   queueReport();
 });

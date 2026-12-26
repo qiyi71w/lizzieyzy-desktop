@@ -11,3 +11,30 @@ body > .ts-panel {
   border-radius: 0;
   box-shadow: none;
 }
+
+.ts-hover-reset .window-buttons .minimize:hover {
+  background: transparent;
+  color: var(--ds-text-2);
+}
+
+/* Use the title's space, leaving the buttons and the analysis controls clear. */
+.ts-bar { position: relative; }
+.ts-bar .minimize::after {
+  content: attr(aria-label);
+  position: absolute;
+  inset: 0 74px 0 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: var(--ds-chrome);
+  color: var(--ds-text);
+  font-size: var(--ds-size-s);
+  visibility: hidden;
+}
+.ts-bar .leading .minimize::after { inset: 0 0 0 74px; }
+/* Windows has two 46px window buttons. */
+:root[data-os="windows"] .ts-bar .minimize::after { right: 92px; }
+body:not(.ts-hover-reset) .ts-bar .minimize:hover::after {
+  visibility: visible;
+  transition: visibility 0s 500ms;
+}

@@ -756,8 +756,9 @@ available again.
     window), also when it comes back from **Minimize** (最小化) or after a restart. Where you drag it, it
     stays while it is on the screen. It cannot move up to make room for its content there: it ends at
     the screen's end and scrolls earlier, and is higher again once you drag it up.
-    **Minimize** takes it off the screen; Shift+E or the **Tsumego** button brings it back
-    with the keyboard. It has no taskbar button of its own. Minimizing the main window hides it
+    Hover over **Minimize** to see the restore shortcut in the title bar. Minimizing clears the
+    tip and hides the panel. Shift+E or the **Tsumego** button brings it back with keyboard focus.
+    It has no taskbar button of its own. Minimizing the main window hides it
     too, and restoring the main window brings it back unless you had minimized it yourself.
     Closing it is **Back to game record** (返回原谱). Moving, minimizing and restoring it keep the
     moves and the running analysis. If the window cannot be opened, the same panel appears inside
