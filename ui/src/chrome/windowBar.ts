@@ -386,7 +386,7 @@ export async function mountProductBar(host: HTMLElement, text: string): Promise<
   host.append(mark, heading);
   const state = await frameState();
   await mountControls(host, state.scalable, true, operate, (resize) => operate({ resize }));
-  if (state.scalable && root.dataset.os === "windows") {
+  if (state.scalable && document.documentElement.dataset.os === "windows") {
     host.querySelector<HTMLElement>('[data-key="window.maximize"]')?.style.setProperty("-webkit-app-region", "drag");
   }
   paintFrame(state.maximized, state.fullscreen);
