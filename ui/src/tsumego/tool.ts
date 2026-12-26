@@ -275,10 +275,13 @@ function fit(): void {
 // the reconciled panel so that a new snapshot cannot bring the highlight or tip back.
 function resetMinimizeHover(): void {
   document.body.classList.add("ts-hover-reset");
-  panel.addEventListener("pointermove", resumeHover, { once: true });
+  panel.addEventListener("pointermove", resumeHover);
 }
 
 function resumeHover(): void {
+  // WebKit can still send the last coordinates after visibilitychange to hidden.
+  if (document.hidden) return;
+  panel.removeEventListener("pointermove", resumeHover);
   document.body.classList.remove("ts-hover-reset");
 }
 
