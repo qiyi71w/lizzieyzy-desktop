@@ -500,9 +500,9 @@ export function bootBigWinrate(): void {
     // near the bottom would otherwise be clamped into the title bar.
     const top = document.documentElement.dataset.os === "mac" ? barHeight : 0;
     y = Math.max(y, top);
-    if (menu.offsetWidth > window.innerWidth || menu.offsetHeight > window.innerHeight - top) {
+    const wasHidden = menu.hidden;
     menu.hidden = false;
-    if (menu.offsetWidth > window.innerWidth || menu.offsetHeight > window.innerHeight) {
+    if (menu.offsetWidth > window.innerWidth || menu.offsetHeight > window.innerHeight - top) {
       menu.hidden = wasHidden;
       closeMenu();
       void popupSystemMenu(x, y).catch((e: unknown) => console.error("large win rates menu failed", e));
