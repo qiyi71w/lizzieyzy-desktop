@@ -129,7 +129,7 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(unavailable)?;
     }
-    let window = builder.build().map_err(unavailable)?;
+    let window = super::window_frame::open(builder).map_err(unavailable)?;
     if let Some(p) = placement {
         // Windows (tao): the builder's logical position goes to the first screen it falls on at
         // that screen's own scale, which on screens with different scaling can be another one

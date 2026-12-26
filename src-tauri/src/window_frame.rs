@@ -57,6 +57,17 @@ pub(super) fn builder<'a>(app: &'a AppHandle, label: &str, page: &str)
     apply(WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into())), label)
 }
 
+/// GTK otherwise maps the window with a temporary title bar before tao removes
+/// decorations. Mutter then includes the title bar's height in the saved bounds.
+pub(super) fn open(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> tauri::Result<tauri::WebviewWindow> {
+    #[cfg(target_os = "linux")]
+    let builder = builder.visible(false);
+    let window = builder.build()?;
+    #[cfg(target_os = "linux")]
+    window.show()?;
+    Ok(window)
+}
+
 fn classified(label: &str) -> tauri::Result<Frame> {
     policy(label, cfg!(target_os = "macos"))
         .ok_or_else(|| std::io::Error::other(format!("unclassified window: {label}")).into())

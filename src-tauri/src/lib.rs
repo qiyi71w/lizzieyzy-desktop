@@ -2289,7 +2289,7 @@ async fn open_suggestions_frame(
         return Ok(columns);
     }
     let ((x, y, width, height), columns) = frame_bounds(&app, &state, nine);
-    window_frame::builder(&app, SUGGESTIONS_WINDOW, "suggestions.html")
+    let builder = window_frame::builder(&app, SUGGESTIONS_WINDOW, "suggestions.html")
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
@@ -2297,8 +2297,8 @@ async fn open_suggestions_frame(
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
         .always_on_top(on_top)
-        .disable_drag_drop_handler()
-        .build()
+        .disable_drag_drop_handler();
+    window_frame::open(builder)
         .map_err(|e| {
             ApiError::new(
                 ErrorKind::Unavailable,
@@ -2332,7 +2332,7 @@ async fn open_suggestions_sub(
         let _ = window.set_position(tauri::LogicalPosition::new(x, y));
         return Ok(columns);
     }
-    window_frame::builder(&app, SUGGESTIONS_SUB_WINDOW, "suggestions.html")
+    let builder = window_frame::builder(&app, SUGGESTIONS_SUB_WINDOW, "suggestions.html")
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
@@ -2340,8 +2340,8 @@ async fn open_suggestions_sub(
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
         .always_on_top(on_top)
-        .disable_drag_drop_handler()
-        .build()
+        .disable_drag_drop_handler();
+    window_frame::open(builder)
         .map_err(|e| {
             ApiError::new(
                 ErrorKind::Unavailable,
@@ -2642,8 +2642,7 @@ async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result
             builder = builder.position(pos.x + (size.width - width) / 2.0, pos.y + (size.height - height) / 2.0);
         }
     }
-    builder
-        .build()
+    window_frame::open(builder)
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the batch table failed: {e}")))?;
     Ok(())
 }

@@ -63,12 +63,12 @@ pub fn open(app: &AppHandle, existing: ExistingData, start: Start) -> tauri::Res
         quit: AtomicBool::new(false),
     });
     let bar_height = if cfg!(target_os = "macos") { 30.0 } else { 32.0 };
-    crate::window_frame::builder(app, LABEL, "portable.html")?
+    let builder = crate::window_frame::builder(app, LABEL, "portable.html")?
         .title("LizzieYzy Next")
         .inner_size(560.0, 360.0 + bar_height)
         .center()
-        .webview_data(app)
-        .build()?;
+        .webview_data(app);
+    crate::window_frame::open(builder)?;
     Ok(())
 }
 

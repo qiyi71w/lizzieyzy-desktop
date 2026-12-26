@@ -69,7 +69,7 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(unavailable)?;
     }
-    let window = builder.build().map_err(unavailable)?;
+    let window = super::window_frame::open(builder).map_err(unavailable)?;
     // On macOS the runtime sets the floating level before it makes the window a child of the main
     // window, and AppKit gives a child its parent's level: a window opened with 窗口置顶 would be an
     // ordinary one. The saved setting goes through the same switch as the right-click menu's, now
