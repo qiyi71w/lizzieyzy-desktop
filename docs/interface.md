@@ -768,12 +768,12 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     starts with **Silver** under **Java Classic**, **Morandi** under **Java Soft** and **Modern**
     otherwise, so the interface looks as it did. Changing **Appearance** or **Interface theme**,
     from **View** > **Appearance theme** (外观主题) or on the page, leaves the theme's file as it
-    is. Every window follows at once and opens on the chosen colours' ground. The windows that
-    draw their own title bar (the main window, **Online kifu**, **AI Commentary** and the Yike web
-    window) show it in
-    the theme's colours on every platform, including Windows 10; the native title bars of the
-    other windows and system dialogs follow **Appearance** (macOS title bars not yet checked on a
-    Mac).
+    is. Every window follows at once and opens on the chosen colours' ground. The product's
+    title bar shows the theme's colours on every platform, including Windows 10. This includes
+    the main window, **Online kifu**, **AI Commentary**, the Yike web window, **Hawk Eye**,
+    **GTP console** (GTP 控制台), both windows of **Independent candidates list** (独立选点列表),
+    **Independent game control panel** (独立棋局控制面板) and **Large win rates** (黑白胜率大字).
+    Native title bars and system dialogs follow **Appearance**.
   - **Kaya** (`kaya`), **Walnut** (`walnut`) and **Yunzi** (`yunzi`) are bundled themes of this
     program, not Java's: a pale straight-grained board with matte slate black stones and
     clam-shell white stones; a mid-brown walnut board with matte stones; a bamboo board with yunzi
@@ -999,7 +999,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   length of the Java button text (2 for `|<`, `>|`, `<<`, `>>`; 1 for `<`, `>`; the length of the
   **Back** / **Draw** text in the UI language, for example 2 in Chinese and 4 for English Back /
   Draw)
-  and half its inner height, about 51 px at the default size in Chinese. The arrows are drawn to
+  and half its inner height, about 47 px at the default size in Chinese. The arrows are drawn to
   fill that size, as Java's characters fill their font size.
 - **Large win rates** (**Window > Large win rates**; also found by function
   search; no default shortcut): a separate window (title bar, resizable) owned by the main

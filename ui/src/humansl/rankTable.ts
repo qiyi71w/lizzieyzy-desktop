@@ -4,7 +4,7 @@
 // the pick, Enter or Space (or a click on a row) chooses it and closes the table; Escape, the close
 // box and 关闭 close it without a choice.
 import type { CoachLevel, CoachLevelView } from "../contract/generated";
-import { closeBox, openModalLayer } from "../dialogs";
+import { closeBox, openModalLayer, trapTab } from "../dialogs";
 import { footer } from "../engine/controls";
 import { t } from "../i18n";
 import { levelGrade, levelKataGo } from "./state";
@@ -171,6 +171,7 @@ export function openRankTable(
   });
   box.addEventListener("keydown", (e) => {
     e.stopPropagation();
+    trapTab(e, box);
     if (e.key === "Escape") {
       e.preventDefault();
       close(null);

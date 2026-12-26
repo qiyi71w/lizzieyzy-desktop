@@ -113,7 +113,8 @@ export interface ToolSnapshot {
   editEpoch: number;
   theme: Record<string, string>;
   styles: Record<string, string>;
-  focus: string | null;
+  /** Only a handoff from the workbench carries its input modality. */
+  focus: { key: string; keyboard?: boolean } | null;
   disabled: boolean;
 }
 

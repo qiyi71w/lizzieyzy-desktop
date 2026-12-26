@@ -2,6 +2,7 @@
 // win-rate reading into the two figures and sends them, with the players' names, the style, 窗口置顶
 // and the fonts, only when something the window shows changed; the window draws them and reports
 // its right-click menu choices and what it drew.
+import type { frameReport } from "../chrome/windowBar";
 import type { BigWinrateStyle, Language, WinrateReading } from "../contract/generated";
 
 /** Main window → window: what to draw. */
@@ -47,6 +48,7 @@ export interface BigWinratePayload {
 }
 
 export interface BigWinrateReport {
+  frame: ReturnType<typeof frameReport>;
   width: number;
   height: number;
   style: BigWinrateStyle;

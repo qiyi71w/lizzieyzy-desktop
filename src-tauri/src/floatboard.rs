@@ -4,7 +4,7 @@
 //! dialog that is never disposed; the application's exit destroys it.
 use lizzie_core::api::{ApiError, ErrorKind};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 use crate::storage::WebviewData;
 
@@ -45,12 +45,10 @@ pub(super) async fn show_float_board(app: AppHandle, x: i32, y: i32, width: i32,
         window.show().map_err(unavailable)?;
         return Ok(placed(false));
     }
-    let builder = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("floatboard.html".into()))
+    let builder = super::window_frame::builder(&app, LABEL, "floatboard.html").map_err(unavailable)?
         .title("FloatBoard")
-        .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .resizable(false)
         .shadow(false)
         .visible(false)
         .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)

@@ -6,6 +6,7 @@
 // and the next start asks again.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import "./design/window";
+import { mountProductBar } from "./chrome/windowBar";
 import { formatBytes } from "./bytes";
 import type { Language } from "./contract/generated";
 import { button, footer, primaryButton } from "./engine/controls";
@@ -146,6 +147,9 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 export async function bootPortableStart(): Promise<void> {
   const view = await invoke<FirstStartView>("portable_start_view");
   setLanguage(view.language);
+  const heading = document.createElement("div");
+  document.body.append(heading);
+  await mountProductBar(heading, document.title);
   const content = element("main", "portable-content");
   const bar = element("footer", "portable-footer");
   document.body.append(content, bar);

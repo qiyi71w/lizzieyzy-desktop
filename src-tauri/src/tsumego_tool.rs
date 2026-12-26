@@ -10,7 +10,7 @@ use lizzie_core::workbench::Workbench;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Url, WebviewWindow};
 
 use super::{Shared, State as AppState};
 use crate::storage::WebviewData;
@@ -289,17 +289,12 @@ fn local_page(url: &Url, dev: Option<&Url>) -> bool {
 
 fn create(app: &AppHandle, main: &WebviewWindow, title: String) -> tauri::Result<WebviewWindow> {
     let dev = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PAGE.into()))
+    let window = super::window_frame::builder(app, LABEL, PAGE)?
         .title(title)
         .inner_size(WIDTH, 600.0)
         .visible(false)
         .focused(false)
-        .decorations(false)
-        // GTK never makes a window that cannot be resized lower than it was created: there `sync`
-        // gives it one size at a time instead.
-        .resizable(cfg!(target_os = "linux"))
         .minimizable(false)
-        .maximizable(false)
         .skip_taskbar(true)
         // macOS: as the main window's.
         .accept_first_mouse(true)
@@ -737,6 +732,8 @@ pub(super) async fn tsumego_tool_window(app: AppHandle, token: String, request: 
                 Ok(())
             }
             Request::Height { .. } => {
+                #[cfg(feature = "acceptance")]
+                crate::acceptance::panel_frame(&window);
                 #[cfg(target_os = "linux")]
                 wayland::grown(app);
                 sync(app).map_err(message)

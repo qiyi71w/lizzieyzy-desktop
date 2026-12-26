@@ -8,7 +8,7 @@ import { registerViewHandler, run, state } from "../app";
 import { COMMANDS } from "../commands";
 import type { ImportTarget, Onboarding, OnboardingStep } from "../contract/generated";
 import { icon } from "../design/icons";
-import { closeBox, dialogOpen, openModalLayer, options } from "../dialogs";
+import { closeBox, dialogOpen, isTab, openModalLayer, options, trapTab } from "../dialogs";
 import { openSettingsAt } from "../engine/settingsTargets";
 import { product, t } from "../i18n";
 import { openEngineSettings as openEngineWindow } from "../setup/dialog";
@@ -86,8 +86,6 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   foot.append(bar);
   frame.append(heading, layout, foot);
   overlay.append(frame);
-  // A press on the scrim leaves the focus where it is, so Escape and Tab still reach the guide.
-  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) e.preventDefault(); });
 
   const pages = new Map<OnboardingStep, Step>();
   let current: OnboardingStep = first;
@@ -239,7 +237,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
    *  引擎设置 is above the guide. */
   function regainFocus(to: Element | null = lastFocus, fromFrame = false) {
     const now = document.activeElement;
-    if (!open || busy || overlay.inert || (now && now !== document.body && !(fromFrame && now === frame))) return;
+    if (!open || busy || overlay.inert || frame.inert || (now && now !== document.body && !(fromFrame && now === frame))) return;
     const key = lastFocus?.dataset.key;
     const redrawn = key ? frame.querySelector(`[data-key="${CSS.escape(key)}"]`) : null;
     (usable(to) ? to : usable(redrawn) ? redrawn : usable(primary) ? primary : frame).focus();
@@ -301,41 +299,41 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     end_();
   }
 
-  // Another window above the guide (引擎设置, or 综合设置 at 下载源): the guide steps out of the
-  // modal layer (so that window takes input), its scrim staying over the workbench and itself
-  // inert, and comes back once `shown` (which opens the window and resolves once it is closed
-  // again) is over.
-  let closeLayer = () => {};
+  // Lend the guide's layer, not the workbench. A nested confirmation can then
+  // restore the layer without also enabling the waiting guide or the menus.
   async function above(shown: () => Promise<void>) {
-    closeLayer();
-    overlay.classList.add("ob-under");
-    overlay.inert = true;
-    document.body.append(overlay);
-    await shown();
-    overlay.classList.remove("ob-under");
-    overlay.inert = false;
-    if (!open) { overlay.remove(); return; }
-    closeLayer = openModalLayer(overlay);
-    if (state.view) page(current).update?.(state.view);
-    drawFoot();
-    frame.focus();
+    const opener = lastFocus;
+    frame.inert = true;
+    try {
+      await shown();
+    } finally {
+      if (open) {
+        if (state.view) page(current).update?.(state.view);
+        drawFoot();
+        frame.inert = false;
+        regainFocus(opener);
+      }
+    }
   }
   const aboveEngineSettings = (pageName?: Parameters<typeof openEngineWindow>[0]) => above(async () => {
-    await openEngineWindow(pageName);
-    const engineWindow = document.querySelector('[data-key="auto-setup"]');
-    if (engineWindow) {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      const watch = new MutationObserver(() => { if (!engineWindow.isConnected) { watch.disconnect(); resolve(); } });
-      watch.observe(document.body, { childList: true });
-      await promise;
-    }
+    // The tool mounts synchronously, before its resource inspection finishes.
+    const ready = openEngineWindow(pageName);
+    const tool = document.querySelector<HTMLElement>('[data-key="auto-setup"]')!;
+    overlay.append(tool);
+    tool.inert = false; // An existing window was under the guide.
+    tool.addEventListener("keydown", (e) => trapTab(e, tool));
+    tool.focus();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const watch = new MutationObserver(() => { if (!tool.isConnected) { watch.disconnect(); resolve(); } });
+    watch.observe(overlay, { childList: true });
+    await Promise.all([ready, promise]);
   });
   // A download no address delivered: 综合设置 (a modal dialog) at 下载源, until it is closed.
   const aboveDownloadSource = () => above(async () => {
-    await openSettingsAt("config.download.source");
-    if (!dialogOpen()) return;
+    await openSettingsAt("config.download.source", overlay);
+    if (!dialogOpen(overlay)) return;
     const { promise, resolve } = Promise.withResolvers<void>();
-    const watch = new MutationObserver(() => { if (!dialogOpen()) { watch.disconnect(); resolve(); } });
+    const watch = new MutationObserver(() => { if (!dialogOpen(overlay)) { watch.disconnect(); resolve(); } });
     watch.observe(document.getElementById("dialog")!, { childList: true, subtree: true });
     await promise;
   });
@@ -381,7 +379,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       primary.click();
       return;
     }
-    if (e.key === "Tab") {
+    if (isTab(e)) {
       const items = focusables(frame).filter((item) => item !== close);
       const at = items.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();
@@ -424,7 +422,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       nav: { width: nav.offsetWidth, client: nav.clientWidth, scroll: nav.scrollWidth, names: [...nav.querySelectorAll<HTMLElement>(".ob-nav-name")].map((n) => [n.textContent, Math.round(n.getBoundingClientRect().width), Math.round(n.getBoundingClientRect().height)]) },
     }),
   };
-  closeLayer = openModalLayer(overlay);
+  const closeLayer = openModalLayer(overlay);
   void go(first);
   // The first control of the page takes the focus (a page without any: the main button).
   (focusables(content)[0] ?? (primary.disabled ? frame : primary)).focus();

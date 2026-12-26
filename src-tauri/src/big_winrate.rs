@@ -1,14 +1,12 @@
-//! 黑白胜率大字 (Java `BigWinrateWindow`, a JDialog owned by the main frame): a decorated, resizable
+//! 黑白胜率大字 (Java `BigWinrateWindow`, a JDialog owned by the main frame): a resizable
 //! window showing Black's and White's win rates in large figures. The main window opens and closes
 //! it from 显示 > 黑白胜率大字, feeds it what to show and applies its 窗口置顶. Its bounds are kept
 //! with its settings when it closes and when the application exits; closing it ends its page, so
 //! nothing it listened to or timed outlives it.
-use std::sync::Mutex;
-
 use lizzie_core::api::{ApiError, ErrorKind};
-use lizzie_core::settings::{BigWinrateFit, BigWinrateSettings};
+use lizzie_core::settings::BigWinrateSettings;
 use lizzie_core::workbench::Workbench;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use crate::appearance::Grounded;
 use crate::storage::WebviewData;
 
@@ -23,9 +21,6 @@ const DEFAULT_OUTER: [i32; 2] = [520, 260];
 const MIN_INNER: (f64, f64) = (120.0, 60.0);
 /// How much of saved bounds must lie on a screen that is still there (Java `onScreen`).
 const VISIBLE: (f64, f64) = (80.0, 40.0);
-/// The open window's fit to its kept whole size: on Linux, while it was opened with a kept frame.
-static FIT: Mutex<Option<BigWinrateFit>> = Mutex::new(None);
-
 fn unavailable(e: tauri::Error) -> ApiError {
     ApiError::new(ErrorKind::Unavailable, format!("opening the large win rates window failed: {e}"))
 }
@@ -50,7 +45,7 @@ pub(super) async fn toggle_big_winrate(app: AppHandle, state: tauri::State<'_, S
 fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError> {
     let settings = shared.workbench.lock().unwrap().config().big_winrate;
     let main = app.get_webview_window("main");
-    let (at, outer) = match settings.bounds.filter(|b| BigWinrateSettings::usable(*b)) {
+    let (at, outer) = match settings.window_bounds() {
         Some([x, y, w, h]) => {
             let size = (f64::from(w), f64::from(h));
             let at = (f64::from(x), f64::from(y));
@@ -58,24 +53,14 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
         }
         None => (main.as_ref().and_then(|m| centred(m, DEFAULT_OUTER)), DEFAULT_OUTER),
     };
-    // Java's bounds are the whole window's: the frame comes off the content. GTK tells a window's
-    // frame only once the window is shown (tao's sizes right after building are not the window's
-    // yet), so on Linux the window opens with the frame kept with the bounds taken off, and is
-    // refitted as GTK reports it (`resized`): the decorations may have changed since.
-    #[cfg(target_os = "linux")]
-    let fit = settings.frame.map(|frame| BigWinrateFit::new(outer, frame));
-    #[cfg(not(target_os = "linux"))]
-    let fit: Option<BigWinrateFit> = None;
-    *FIT.lock().unwrap() = fit;
-    let content = fit.map_or(outer, |fit| fit.content());
-    let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("bigwinrate.html".into()))
+    // The product bar occupies part of the client area. A saved native frame belongs
+    // to the old window and does not reduce the new window's whole size.
+    let mut builder = super::window_frame::builder(app, LABEL, "bigwinrate.html").map_err(unavailable)?
         .grounded(app)
         .webview_data(app)
         .title(title)
-        .inner_size(f64::from(content[0]), f64::from(content[1]))
+        .inner_size(f64::from(outer[0]), f64::from(outer[1]))
         .min_inner_size(MIN_INNER.0, MIN_INNER.1)
-        .decorations(true)
-        .resizable(true)
         .always_on_top(settings.on_top)
         .disable_drag_drop_handler();
     if let Some((x, y)) = at {
@@ -84,7 +69,26 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(unavailable)?;
     }
-    let window = builder.build().map_err(unavailable)?;
+    let position = at.map(|(x, y)| tauri::LogicalPosition::new(x, y).into());
+    let window = super::window_frame::open_at(builder, position).map_err(unavailable)?;
+    // Even without a title bar Windows reserves an invisible resize frame.
+    // Measure this HWND at its current DPI, not the frame of the previous run.
+    #[cfg(target_os = "windows")]
+    {
+        let scale = window.scale_factor().map_err(unavailable)?;
+        let whole = window.outer_size().map_err(unavailable)?;
+        let client = window.inner_size().map_err(unavailable)?;
+        // window_bounds already checked the whole-window minimum. Applying it
+        // again to the client would grow the smallest saved window by its frame.
+        let inner = |logical: i32, total: u32, content: u32| {
+            let pixels = (f64::from(logical) * scale).round() as u32;
+            pixels.saturating_sub(total.saturating_sub(content))
+        };
+        window.set_size(tauri::PhysicalSize::new(
+            inner(outer[0], whole.width, client.width),
+            inner(outer[1], whole.height, client.height),
+        )).map_err(unavailable)?;
+    }
     // On macOS the runtime sets the floating level before it makes the window a child of the main
     // window, and AppKit gives a child its parent's level: a window opened with 窗口置顶 would be an
     // ordinary one. The saved setting goes through the same switch as the right-click menu's, now
@@ -92,15 +96,6 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     #[cfg(target_os = "macos")]
     if settings.on_top {
         super::on_top::switch(&window, true)?;
-    }
-    if fit.is_none() {
-        let scale = window.scale_factor().map_err(unavailable)?;
-        let (o, i) = (window.outer_size().map_err(unavailable)?, window.inner_size().map_err(unavailable)?);
-        let (dw, dh) = (f64::from(o.width.saturating_sub(i.width)) / scale, f64::from(o.height.saturating_sub(i.height)) / scale);
-        if dw > 0.0 || dh > 0.0 {
-            let size = LogicalSize::new((f64::from(outer[0]) - dw).max(MIN_INNER.0), (f64::from(outer[1]) - dh).max(MIN_INNER.1));
-            window.set_size(size).map_err(unavailable)?;
-        }
     }
     let _ = window.set_focus();
     Ok(())
@@ -148,47 +143,14 @@ fn measure(window: &WebviewWindow) -> Option<([i32; 2], [i32; 2], [i32; 2])> {
     Some(([at.x, at.y], [size.width, size.height], [content.width, content.height]))
 }
 
-/// The whole window's bounds in logical pixels, as Java keeps them, and its frame. A refitted
-/// window the user has not resized keeps the whole size it was opened at.
+/// Record the whole window in logical pixels, including the product bar.
 fn bounds(window: &WebviewWindow) -> Option<([i32; 4], [i32; 2])> {
-    let (at, outer, content) = measure(window)?;
-    let frame = BigWinrateSettings::frame_of(outer, content);
-    let [w, h] = FIT.lock().unwrap().map_or(outer, |fit| fit.kept_outer(outer, content));
-    Some(([at[0], at[1], w, h], frame))
+    let (at, [w, h], content) = measure(window)?;
+    Some(([at[0], at[1], w, h], BigWinrateSettings::frame_of([w, h], content)))
 }
 
-/// GTK reported the window's size: it is refitted while its frame is not the one it was opened
-/// with and its size is still the one asked for. The content is GTK's own size of the window
-/// less its client-side decorations, the size the content is asked for by, which is current as
-/// GTK reports the window; the page is given its allocation only afterwards.
-#[cfg(target_os = "linux")]
-pub(super) fn resized(app: &AppHandle) {
-    use gtk::prelude::GtkWindowExt;
-    if FIT.lock().unwrap().is_none() {
-        return;
-    }
-    let Some(window) = app.get_webview_window(LABEL) else { return };
-    let (Ok(scale), Ok(size), Ok(gtk)) = (window.scale_factor(), window.outer_size(), window.gtk_window()) else { return };
-    let outer = size.to_logical::<i32>(scale);
-    let content = gtk.size();
-    let asked = FIT.lock().unwrap().as_mut().and_then(|fit| fit.measured([outer.width, outer.height], [content.0, content.1]));
-    if let Some([w, h]) = asked {
-        let _ = window.set_size(LogicalSize::new(f64::from(w), f64::from(h)));
-    }
-}
-
-/// The window lost the focus: it is the user's now and is not refitted any more.
-#[cfg(target_os = "linux")]
-pub(super) fn settled() {
-    if let Some(fit) = FIT.lock().unwrap().as_mut() {
-        fit.settle();
-    }
-}
-
-/// Keeps the window's bounds as it closes; its fit ends with it.
 fn record(shared: &Shared, window: &WebviewWindow) {
     let Some((b, frame)) = bounds(window) else { return };
-    *FIT.lock().unwrap() = None;
     let result = shared.workbench.lock().unwrap().record_big_winrate_bounds(b, frame);
     if let Err(error) = result {
         shared.log.warn(&error.message);

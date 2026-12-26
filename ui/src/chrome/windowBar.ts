@@ -188,6 +188,10 @@ export function titleReport(): { game: string; cut: boolean; tooltip: string; de
 async function syncFrame(): Promise<void> {
   const window = getCurrentWindow();
   const [maximized, fullscreen] = await Promise.all([window.isMaximized(), window.isFullscreen()]);
+  paintFrame(maximized, fullscreen);
+}
+
+function paintFrame(maximized: boolean, fullscreen: boolean): void {
   const root = document.documentElement;
   root.toggleAttribute("data-maximized", maximized);
   root.toggleAttribute("data-fullscreen", fullscreen);
@@ -212,15 +216,14 @@ export function windowButton(name: WindowButton): HTMLButtonElement {
 }
 
 /** The window buttons of one side of the bar, in the desktop's order. */
-function windowButtons(names: WindowButton[], leading: boolean): HTMLElement {
-  const window = getCurrentWindow();
+function windowButtons(names: WindowButton[], leading: boolean, press: (name: WindowButton) => Promise<void>): HTMLElement {
   const group = document.createElement("div");
   group.className = leading ? "window-buttons leading" : "window-buttons";
   for (const name of names) {
     const button = windowButton(name);
     button.tabIndex = -1;
     button.dataset.key = `window.${name}`;
-    button.onclick = () => void (name === "minimize" ? window.minimize() : name === "maximize" ? window.toggleMaximize() : window.close());
+    button.onclick = () => void press(name);
     buttons.set(name, button);
     group.append(button);
   }
@@ -247,7 +250,7 @@ export async function closesAtStart(): Promise<boolean> {
  *  controls under the band show it too. The layer is a child of the root element, outside the body
  *  a modal dialog makes inert, so it stays over dialogs as well. A page whose bottom is not the
  *  window's (`toBottom` false) has only the top and side edges. */
-function bindResizeEdges(toBottom: boolean): void {
+function bindResizeEdges(toBottom: boolean, resize: (direction: ResizeDirection) => Promise<void>): void {
   const root = document.documentElement;
   // -1 within `reach` of the start of a side of length `size`, 1 within it of the end, else 0.
   const side = (at: number, size: number, reach: number) => (at < reach ? -1 : at >= size - reach ? 1 : 0);
@@ -285,7 +288,7 @@ function bindResizeEdges(toBottom: boolean): void {
     // The press belongs to the window's edge, not to what lies under it.
     e.preventDefault();
     e.stopImmediatePropagation();
-    void getCurrentWindow().startResizeDragging(direction);
+    void resize(direction);
   }, true);
 }
 
@@ -295,7 +298,6 @@ function appMark(): HTMLElement {
   mark.className = "app-mark";
   mark.title = "LizzieYzy Next";
   mark.setAttribute("aria-hidden", "true");
-  mark.setAttribute("data-tauri-drag-region", "");
   const img = document.createElement("img");
   img.src = "/assets/app-icon.png";
   img.alt = "";
@@ -314,7 +316,9 @@ export interface WindowBarOptions {
  *  window buttons and the resize edges to the bar that already holds the menus. */
 export async function mountWindowBar(host: HTMLElement, { toBottom = true }: WindowBarOptions = {}): Promise<void> {
   bar = host;
-  host.prepend(appMark());
+  const mark = appMark();
+  mark.setAttribute("data-tauri-drag-region", "");
+  host.prepend(mark);
   title = document.createElement("div");
   title.id = "windowTitle";
   titleGame.className = "title-game";
@@ -335,14 +339,120 @@ export async function mountWindowBar(host: HTMLElement, { toBottom = true }: Win
   // A dialog over the page leaves the bar inert: the window comes back on screen, where the
   // dialog's buttons show and the bar moves it again once the dialog closes.
   whileBlocked(() => void invoke("keep_on_screen"));
-  if (os === "windows") host.append(windowButtons(["minimize", "maximize", "close"], false));
+  const window = getCurrentWindow();
+  await mountControls(host, true, toBottom,
+    (name) => name === "minimize" ? window.minimize() : name === "maximize" ? window.toggleMaximize() : window.close(),
+    (direction) => window.startResizeDragging(direction));
+  await syncFrame();
+  await window.onResized(() => void syncFrame());
+}
+
+async function mountControls(host: HTMLElement, scalable: boolean, toBottom: boolean,
+  press: (name: WindowButton) => Promise<void>, resize: (direction: ResizeDirection) => Promise<void>): Promise<void> {
+  if (os === "mac") return;
+  const [leading, trailing]: [WindowButton[], WindowButton[]] = os === "linux"
+    ? await buttonSides() : [[], ["minimize", "maximize", "close"]];
+  const append = (side: WindowButton[], first: boolean) => {
+    const names = scalable ? side : side.filter((name) => name !== "maximize");
+    if (names.length) host.append(windowButtons(names, first, press));
+  };
+  append(leading, true);
+  append(trailing, false);
   if (os === "linux") {
     document.documentElement.dataset.frame = "own";
-    const [leading, trailing] = await buttonSides();
-    if (leading.length) host.append(windowButtons(leading, true));
-    if (trailing.length) host.append(windowButtons(trailing, false));
-    bindResizeEdges(toBottom);
+    if (scalable) bindResizeEdges(toBottom, resize);
   }
-  await syncFrame();
-  await getCurrentWindow().onResized(() => void syncFrame());
+}
+
+interface BarState { scalable: boolean; maximized: boolean; fullscreen: boolean }
+
+/** Local tool pages use only the caller-bound command: neither window plugin actions nor its
+ *  automatic drag regions (which also call that plugin) are authorized on these pages. */
+const operate = (action: WindowButton | "drag" | { resize: ResizeDirection }) => invoke<void>("product_bar", { action });
+const frameState = () => invoke<BarState>("product_bar", { action: "state" });
+
+// Keep the DOM button for its localized accessible name and keyboard activation.
+function nativeCaption(host: HTMLElement): void {
+  const button = host.querySelector<HTMLButtonElement>("button.maximize");
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!button || !ctx) return;
+  const update = () => {
+    const style = getComputedStyle(host);
+    const rgb = (...layers: string[]) => {
+      for (const layer of layers) {
+        ctx.fillStyle = layer;
+        ctx.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return r | (g << 8) | (b << 16);
+    };
+    const bg = style.backgroundColor;
+    const caption = [rgb(bg), rgb(bg, style.getPropertyValue("--ds-hover")),
+      rgb(getComputedStyle(button).color), rgb(style.getPropertyValue("--ds-text"))];
+    void invoke("product_bar", { action: { caption } });
+  };
+  new MutationObserver(update).observe(document.documentElement, { attributes: true });
+  update();
+}
+
+/** A menu-free bar for a window created by window_frame::builder. The shell sets the complete
+ *  system title at creation. Pass that same localized text after setting the page language. */
+export async function mountProductBar(host: HTMLElement, text: string): Promise<void> {
+  const mark = appMark();
+  const heading = document.createElement("div");
+  heading.id = "windowTitle";
+  heading.style.justifyContent = "center";
+  heading.style.paddingInline = "2px";
+  heading.title = document.title = text;
+  const caption = document.createElement("span");
+  caption.textContent = text;
+  heading.append(caption);
+  host.classList.add("window-bar");
+  host.append(mark, heading);
+  const state = await frameState();
+  await mountControls(host, state.scalable, true, operate, (resize) => operate({ resize }));
+  // Center on the whole bar, not the space left by asymmetric window controls.
+  // A long caption uses the full slot and lets its existing ellipsis take over.
+  const center = new ResizeObserver(() => {
+    const bar = host.getBoundingClientRect();
+    const slot = heading.getBoundingClientRect();
+    const offset = (bar.left + bar.right - slot.left - slot.right) / 2;
+    const room = Math.max(0, (slot.width - caption.getBoundingClientRect().width) / 2 - 2);
+    caption.style.transform = `translateX(${Math.max(-room, Math.min(room, offset))}px)`;
+  });
+  center.observe(host);
+  center.observe(heading);
+  center.observe(caption);
+  if (os === "windows" && state.scalable) nativeCaption(host);
+  paintFrame(state.maximized, state.fullscreen);
+  window.addEventListener("resize", async () => {
+    const next = await frameState();
+    paintFrame(next.maximized, next.fullscreen);
+  });
+  // Mirror the desktop drag gesture. On macOS the second press is cancellable until release.
+  let second: MouseEvent | null = null;
+  host.addEventListener("mousedown", (event) => {
+    second = null;
+    if (event.button !== 0 || (event.target as Element).closest(".window-buttons")) return;
+    event.preventDefault();
+    if (event.detail === 1) void operate("drag");
+    if (event.detail !== 2 || !state.scalable) return;
+    if (os === "mac") second = event;
+    else void operate("maximize");
+  });
+  host.addEventListener("mouseup", (event) => {
+    if (second && event.button === 0 && event.clientX === second.clientX && event.clientY === second.clientY) void operate("maximize");
+    second = null;
+  });
+}
+
+/** The laid-out bar and its affordances, independently of the shell's policy. */
+export function frameReport() {
+  const bars = [...document.querySelectorAll<HTMLElement>(".window-bar")].filter((el) => el.getClientRects().length);
+  return {
+    bars: bars.length,
+    barHeight: bars[0]?.getBoundingClientRect().height ?? 0,
+    maximize: !!document.querySelector('[data-key="window.maximize"]')?.getClientRects().length,
+    edges: !!document.querySelector(".window-edge"),
+  };
 }

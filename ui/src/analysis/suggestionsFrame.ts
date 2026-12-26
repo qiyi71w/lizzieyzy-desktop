@@ -5,7 +5,10 @@
 // index 2), started by suggestions.html with the design base and its stylesheet. Also the JTable
 // column layout shared with the main window's 选点列表, and the face rule both windows' lists
 // follow; the main window loads this module for those, so it imports no style sheets.
-import { emitTo } from "@tauri-apps/api/event";
+import { frameReport, mountProductBar } from "../chrome/windowBar";
+import { setLanguage } from "../i18n";
+import type { Language } from "../contract/generated";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { appMenuKey } from "../appMenuKey";
 import { holdable } from "../contract/client";
@@ -72,6 +75,7 @@ export type FrameInput = FrameAction & { record: number | null };
 
 export type FrameAction =
   | { type: "ready" }
+  | { type: "report"; frame: ReturnType<typeof frameReport>; title: string; cut: boolean }
   | { type: "hover"; row: number }
   | { type: "leave" }
   | { type: "click"; row: number; right: boolean }
@@ -252,6 +256,9 @@ export function actualParts(text: string, rank: boolean): (string | HTMLElement)
 }
 
 export function bootFrame(): void {
+  const bar = document.createElement("div");
+  const viewport = document.createElement("div");
+  viewport.id = "frame-content";
   const top = document.createElement("div");
   top.id = "top";
   const table = document.createElement("table");
@@ -290,7 +297,10 @@ export function bootFrame(): void {
     boxRow.append(label);
     boxes.set(key, input);
   }
-  document.body.append(top, bottom);
+  const content = document.createElement("div");
+  content.append(top, bottom);
+  viewport.append(content);
+  document.body.append(bar, viewport);
 
   let data: FramePayload | null = null;
   let layout = -1;
@@ -305,6 +315,21 @@ export function bootFrame(): void {
   const inputEvent = self.label === SUB_FRAME_LABEL ? SUB_FRAME_INPUT_EVENT : FRAME_INPUT_EVENT;
   const send = (action: FrameAction) => void emitTo("main", inputEvent, { ...action, record: data?.document ?? null } satisfies FrameInput);
 
+  // Only the acceptance channel requests page geometry. Measure after layout and on
+  // title changes, never on each analysis update.
+  let probed = false;
+  const report = () => {
+    if (!probed) return;
+    const heading = bar.querySelector<HTMLElement>("#windowTitle");
+    const caption = heading?.firstElementChild;
+    if (heading && caption) send({ type: "report", frame: frameReport(), title: heading.title, cut: caption.scrollWidth > caption.clientWidth });
+  };
+  void listen("acceptance-probe", () => {
+    if (probed) return;
+    probed = true;
+    report();
+  });
+
   const applyWidths = (w: number[]) => {
     widths = w;
     table.style.width = `${w.reduce((s, x) => s + x, 0)}px`;
@@ -314,8 +339,13 @@ export function bootFrame(): void {
   const relayout = () => {
     if (!preferred.length) return;
     const rank = Math.min(preferred[0], rankFit);
-    applyWidths([rank, ...layoutColumns(preferred.slice(1), top.clientWidth - rank)]);
-    send({ type: "columns", widths });
+    // Rows can arrive before or after the first layout. A vertical scrollbar uses the
+    // trailing cell padding; it must not change the widths written back on close.
+    const width = content.clientWidth;
+    applyWidths([rank, ...layoutColumns(preferred.slice(1), width - rank)]);
+    // A wider scrolling surface is for reading only. Keep the user's preferred
+    // widths until a column drag or a resize that actually fits the table.
+    send({ type: "columns", widths: width > viewport.clientWidth ? preferred : widths });
   };
   bindColumnResize(headRow, () => widths, applyWidths, (w) => {
     preferred = w;
@@ -390,6 +420,8 @@ export function bootFrame(): void {
     if (ev.deltaY !== 0) send({ type: "wheel", down: ev.deltaY > 0 });
   }, { passive: true });
   document.addEventListener("keydown", (ev) => {
+    // Space still activates the focused button; window shortcuts belong to the list.
+    if (ev.code === "Space" && bar.contains(ev.target as Node)) return;
     if (!appMenuKey(ev) && ["KeyU", "KeyQ", "KeyY", "Space", "ArrowUp", "ArrowDown"].includes(ev.code)) {
       ev.preventDefault();
       send({ type: "key", code: ev.code });
@@ -418,7 +450,7 @@ export function bootFrame(): void {
     g.textBaseline = "alphabetic";
     g.font = `${size}px ${face}`;
     g.fillStyle = token("--ds-text");
-    g.fillText(data.stats, 8, 15);
+    g.fillText(data.stats, 8, Math.max(15, size));
     if (!data.graph) return;
     g.fillStyle = token("--ds-panel");
     g.fillRect(0, strip - 1, w, h - strip + 1);
@@ -453,9 +485,10 @@ export function bootFrame(): void {
       g.font = `${Number.parseFloat(token("--ds-size")) || 12}px ${token("--ds-font")}`;
       shared = 8 + Math.ceil(g.measureText(data.stats!).width) + 16 + boxRow.offsetWidth + 8 <= bottom.clientWidth;
     }
-    boxRow.style.top = `${shared ? 0 : BOTTOM - 3}px`;
+    const line = Math.max(BOTTOM - 3, Math.ceil(1.4 * parseFloat(token("--ds-size"))));
+    boxRow.style.top = `${shared ? 0 : line}px`;
     strip = boxRow.offsetTop + boxRow.offsetHeight + 1;
-    const h = window.innerHeight;
+    const h = content.clientHeight;
     const bottomHeight = !data.list ? h : data.graph ? Math.max(strip, Math.floor(h / 2)) : strip;
     top.hidden = !data.list;
     top.style.height = `${h - bottomHeight}px`;
@@ -527,7 +560,17 @@ export function bootFrame(): void {
   };
 
   // Only the rows sent to this window: the global listener would take the other window's too.
-  const take = holdable((payload: FramePayload) => {
+  type Message = FramePayload & { language: Language; title: string };
+  const take = holdable((payload: Message) => {
+    if (!bar.hasChildNodes()) {
+      setLanguage(payload.language);
+      void mountProductBar(bar, payload.title).then(report);
+    } else if (document.title !== payload.title) {
+      const heading = bar.querySelector<HTMLElement>("#windowTitle")!;
+      heading.title = document.title = payload.title;
+      heading.firstElementChild!.textContent = payload.title;
+      report();
+    }
     data = payload;
     const root = document.documentElement.style;
     // The session's 界面字体大小 sizes the type scale, Config.menuHeight the rows; a font the theme
@@ -539,10 +582,11 @@ export function bootFrame(): void {
     else root.removeProperty("--af-ui-font");
     render();
   });
-  void self.listen<FramePayload>(FRAME_DATA_EVENT, (e) => take(e.payload)).then(() => send({ type: "ready" }));
+  void self.listen<Message>(FRAME_DATA_EVENT, (e) => take(e.payload)).then(() => send({ type: "ready" }));
   window.addEventListener("resize", () => {
     place();
     relayout();
     paintBottom();
+    report();
   });
 }

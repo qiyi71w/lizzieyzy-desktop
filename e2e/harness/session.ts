@@ -115,6 +115,12 @@ export class Session {
     return this.#input;
   }
 
+  /** The isolated application window for standalone rendering tools. */
+  async mainWindow(): Promise<{ display: string; id: string }> {
+    if (!this.#display) throw new Error("the display has not started");
+    return { display: this.#display.name, id: (await this.#mainWindow()).id };
+  }
+
   /** The current start ended on purpose (`appEnded`) and none followed: the page can no longer
    *  be read. */
   get ended(): boolean {
@@ -156,6 +162,7 @@ export class Session {
       GDK_BACKEND: "x11",
       LANG: "C.UTF-8",
       NO_AT_BRIDGE: "1",
+      LIZZIEYZY_TAURI_FRAMES: join(this.dir, "frames.jsonl"),
       WEBKIT_DISABLE_COMPOSITING_MODE: "1",
     });
 

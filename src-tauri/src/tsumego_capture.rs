@@ -24,7 +24,7 @@ use lizzie_core::tsumego::recognize::{detect_grid, CalibrationGrid, DetectedGrid
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow,
 };
 
 use crate::appearance::Grounded;
@@ -378,14 +378,12 @@ fn build_overlay(
     display: Option<&Display>,
     full_screen: bool,
 ) -> tauri::Result<WebviewWindow> {
-    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("capture.html".into()))
+    let mut builder = super::window_frame::builder(app, label, "capture.html")?
         .grounded(app)
         .webview_data(app)
         .title("")
-        .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .resizable(false)
         .visible(false)
         .focused(false)
         .disable_drag_drop_handler();

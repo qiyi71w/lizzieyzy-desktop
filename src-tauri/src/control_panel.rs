@@ -1,10 +1,10 @@
-//! 独立棋局控制面板 (Java `Controller`, a JDialog owned by the main frame): a decorated, resizable
+//! 独立棋局控制面板 (Java `Controller`, a JDialog owned by the main frame): a resizable
 //! window that is not always on top. It is built at its first opening and afterwards hidden and
 //! shown again (`LizzieFrame.openController`); its close box hides it. Its bounds are kept for the
 //! next opening and written at exit; whether it is shown at exit is kept for the next start.
 use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::workbench::Workbench;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use crate::appearance::Grounded;
 use crate::storage::WebviewData;
 
@@ -58,7 +58,10 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     let saved = shared.workbench.lock().unwrap().persisted().control_panel;
     let main = app.get_webview_window("main");
     let scale = main.as_ref().and_then(|m| m.scale_factor().ok()).unwrap_or(1.0);
+    #[cfg(not(target_os = "windows"))]
     let outer = PhysicalSize::new((DEFAULT_OUTER.0 * scale) as u32, (DEFAULT_OUTER.1 * scale) as u32);
+    #[cfg(target_os = "windows")]
+    let outer = tauri::LogicalSize::new(DEFAULT_OUTER.0, DEFAULT_OUTER.1).to_physical::<u32>(scale);
     let (position, size) = match saved {
         // The placement's size is the content's, as `super::window_placement` reads it.
         Some(p) => (Some(PhysicalPosition::new(p.x, p.y)), PhysicalSize::new(p.width.max(1), p.height.max(1))),
@@ -69,13 +72,11 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
             (centred, outer)
         }
     };
-    let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("control.html".into()))
+    let mut builder = super::window_frame::builder(app, LABEL, "control.html").map_err(unavailable)?
         .grounded(app)
         .webview_data(app)
         .title(title)
         .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)
-        .decorations(true)
-        .resizable(true)
         .always_on_top(false)
         .disable_drag_drop_handler();
     if let Some(at) = position {
@@ -84,14 +85,22 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(unavailable)?;
     }
-    let window = builder.build().map_err(unavailable)?;
-    if saved.is_none() {
-        // Java's size is the whole window's: the frame comes off the content.
-        let (o, i) = (window.outer_size().map_err(unavailable)?, window.inner_size().map_err(unavailable)?);
-        let (dw, dh) = (o.width.saturating_sub(i.width), o.height.saturating_sub(i.height));
-        if dw > 0 || dh > 0 {
-            window.set_size(PhysicalSize::new(outer.width.saturating_sub(dw).max(1), outer.height.saturating_sub(dh).max(1))).map_err(unavailable)?;
-        }
+    let window = super::window_frame::open_at(builder, position.map(Into::into)).map_err(unavailable)?;
+    #[cfg(target_os = "windows")]
+    {
+        // Only the first opening specifies the whole window. Measure this HWND's
+        // resize frame; subsequent placements already contain physical client pixels.
+        let client = if saved.is_some() {
+            size
+        } else {
+            let whole = window.outer_size().map_err(unavailable)?;
+            let inner = window.inner_size().map_err(unavailable)?;
+            PhysicalSize::new(
+                outer.width.saturating_sub(whole.width.saturating_sub(inner.width)),
+                outer.height.saturating_sub(whole.height.saturating_sub(inner.height)),
+            )
+        };
+        window.set_size(client).map_err(unavailable)?;
     }
     let _ = window.set_focus();
     Ok(())

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { bindSystemPaste, systemPasteKey } from "../chrome/paste";
-import { type Attention, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
+import { type Attention, bindPanelFocusRing, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
 import { guardPress, numberEdits, onPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
 import "../design/stage.css";
@@ -156,7 +156,8 @@ function receive(next: ToolSnapshot): void {
       numbers.show(field, next, !next.disabled && !field.closest("[hidden]") && !field.disabled);
     }
     if (!next.disabled && next.focus !== null) {
-      const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
+      if (next.focus.keyboard !== undefined) ring.show(next.focus.keyboard);
+      const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus.key)}"]`);
       control?.focus();
     } else {
       // Reordering or removing rows must not strand the keyboard on the document body.
@@ -241,6 +242,7 @@ function attend(next: Attention): void {
   const input: ToolInput = { kind: "attention", token: snapshot.token, ...next };
   void invoke("tsumego_tool_input", { input }).catch(disconnected);
 }
+const ring = bindPanelFocusRing();
 const attention = watchAttention(panel, attend);
 const followTrail = trailFollower(panel);
 
@@ -350,7 +352,8 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     return;
   }
-  if (event.key === "Tab") return;
+  // X11 can report Shift+Tab as ISO_Left_Tab on the Tab key.
+  if (event.key === "Tab" || event.code === "Tab") return;
   if (!connected || snapshot?.disabled) {
     event.preventDefault();
     return;

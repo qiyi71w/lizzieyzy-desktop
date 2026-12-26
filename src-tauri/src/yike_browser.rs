@@ -14,7 +14,6 @@ use lizzie_core::settings::WindowPlacement;
 use serde::Deserialize;
 use tauri::plugin::TauriPlugin;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
-use tauri::window::WindowBuilder;
 use tauri::{
     AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Url,
     Webview, WebviewUrl, Window, WindowEvent, Wry,
@@ -330,21 +329,12 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     // The saved size goes in at creation: set on the built frameless window, Windows measures the
     // frame with the creation-time inset and the content grows by the difference.
     let (width, height) = opening_size(&app, bounds, screen);
-    let mut builder = WindowBuilder::new(&app, BROWSER)
+    let builder = super::window_frame::browser(&app).map_err(failed)?
         .grounded(&app)
         .title(title)
         .inner_size(width, height)
         .position(DEFAULT_POSITION.0, DEFAULT_POSITION.1)
         .visible(false);
-    // The toolbar's window bar is the title bar, as on the main window.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        builder = builder.decorations(false);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    }
     let window = builder.build().map_err(failed)?;
     if let Some(p) = bounds {
         let _ = window.set_position(PhysicalPosition::new(p.x, p.y));

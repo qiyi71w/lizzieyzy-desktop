@@ -1,6 +1,7 @@
 // GTP 控制台 window ↔ main window contract. The window reads the console lines from the core itself
 // (engine_console, the engine-console event); the main window sends it the session's language and
 // type size and the foreground engine's commands, and runs the commands sent from it.
+import type { frameReport } from "../chrome/windowBar";
 import type { Language } from "../contract/generated";
 
 /** src-tauri gtp_console::LABEL. */
@@ -29,6 +30,7 @@ export interface ConsoleReport {
   /** The window's content size. */
   width: number;
   height: number;
+  frame: ReturnType<typeof frameReport>;
   /** The output's last characters and how many lines it holds. */
   tail: string;
   lines: number;

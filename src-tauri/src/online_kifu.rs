@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use lizzie_core::api::{ApiError, ErrorKind};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::appearance::Grounded;
 use crate::storage::WebviewData;
@@ -68,24 +68,14 @@ pub async fn open_online_kifu(app: AppHandle, request: Request, on_top: bool) ->
             bounds = Some((origin.x, origin.y, size.width, size.height));
         }
     }
-    let mut builder = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("online.html".into()))
+    let mut builder = super::window_frame::builder(&app, WINDOW, "online.html").map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(&request.title)
         .inner_size(width, height)
         .min_inner_size(520.0, 400.0)
-        .resizable(true)
         .always_on_top(on_top)
         .disable_drag_drop_handler();
-    // The page's window bar is the title bar, as on the main window.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        builder = builder.decorations(false);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    }
     if let Some((x, y, w, h)) = position.or(bounds) {
         let (mut x, mut y) = (x + (w - width) / 2.0, y + (h - height) / 2.0);
         if let Some((bx, by, bw, bh)) = bounds {

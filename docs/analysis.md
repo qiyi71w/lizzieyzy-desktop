@@ -249,7 +249,8 @@ record's saved analysis is unchanged.
   both. Hovering a point shows each engine's own variation, clicking either board plays there.
   **Independent candidates list** (`U`) opens a main-engine and a secondary-engine window side by
   side, each with its own engine's candidates, actual move and score columns (also from saved
-  results without an engine); closing either closes both. Saving writes the secondary analysis as
+  results without an engine). Dragging or resizing a window acts on that list alone. `Q` keeps
+  both on top or releases both, and closing either closes both. Saving writes the secondary analysis as
   `LZ2` / `LZOP2` (and its summary in comments with **Append candidate info to comment**); opening a
   record that has it in **Default mode** asks whether to switch. Leaving the mode stops the
   secondary analysis but keeps the engine for the next time; the mode is remembered across restarts,
@@ -514,7 +515,8 @@ record's saved analysis is unchanged.
   (finished ones leave the list), with the current record's progress, **Add Files** (增加棋谱),
   **Clear** (清空) (which stops a running batch first), and per-row **Prior** (优先) / **Up** (上移) /
   **Down** (下移) / **Delete** (删除); it opens by itself when **Batch analyze** of several records
-  starts, and closing it leaves the batch running. A record that cannot be read ends **Batch
+  starts. This fixed-size window can be moved or minimized. Closing it leaves the batch
+  running. A record that cannot be read ends **Batch
   analyze** naming that file, as in Java; **Batch deep analysis** reports it and goes on
   with the next record (Java analyses the previous record again and saves it under the
   unreadable file's name). Unreadable records and any save that fails are listed when the batch

@@ -15,6 +15,9 @@ mod diagnostics;
 mod floatboard;
 mod fox_kifu;
 mod gtp_console;
+mod window_frame;
+#[cfg(windows)]
+mod window_frame_snap;
 mod ikatago;
 mod independent;
 mod interfaces;
@@ -72,7 +75,7 @@ use lizzie_core::storage::StorageRoots;
 use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -2332,15 +2335,16 @@ async fn open_suggestions_frame(
         return Ok(columns);
     }
     let ((x, y, width, height), columns) = frame_bounds(&app, &state, nine);
-    WebviewWindowBuilder::new(&app, SUGGESTIONS_WINDOW, WebviewUrl::App("suggestions.html".into()))
+    let builder = window_frame::builder(&app, SUGGESTIONS_WINDOW, "suggestions.html")
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
         .always_on_top(on_top)
-        .disable_drag_drop_handler()
-        .build()
+        .disable_drag_drop_handler();
+    window_frame::open_at(builder, Some(tauri::LogicalPosition::new(x, y).into()))
         .map_err(|e| {
             ApiError::new(
                 ErrorKind::Unavailable,
@@ -2374,15 +2378,16 @@ async fn open_suggestions_sub(
         let _ = window.set_position(tauri::LogicalPosition::new(x, y));
         return Ok(columns);
     }
-    WebviewWindowBuilder::new(&app, SUGGESTIONS_SUB_WINDOW, WebviewUrl::App("suggestions.html".into()))
+    let builder = window_frame::builder(&app, SUGGESTIONS_SUB_WINDOW, "suggestions.html")
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title)
         .inner_size(f64::from(width), f64::from(height))
         .position(f64::from(x), f64::from(y))
         .always_on_top(on_top)
-        .disable_drag_drop_handler()
-        .build()
+        .disable_drag_drop_handler();
+    window_frame::open_at(builder, Some(tauri::LogicalPosition::new(x, y).into()))
         .map_err(|e| {
             ApiError::new(
                 ErrorKind::Unavailable,
@@ -2547,7 +2552,7 @@ async fn open_hawkeye(
         return Ok(layout);
     }
     let (bounds, scale) = hawkeye_bounds(&app, &state, sub, chinese);
-    let mut builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("hawkeye.html".into()))
+    let builder = window_frame::builder(&app, label, "hawkeye.html").map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title)
@@ -2557,15 +2562,6 @@ async fn open_hawkeye(
         .visible(false)
         .always_on_top(on_top)
         .disable_drag_drop_handler();
-    // The page's window bar is the title bar, as on the main window and 在线棋谱.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        builder = builder.decorations(false);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    }
     let window = builder
         .build()
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the hawk eye failed: {e}")))?;
@@ -2645,20 +2641,11 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
         height = height.min((size.height - 24.0).max(1.0));
         bounds = Some((origin.x, origin.y, size.width, size.height));
     }
-    let mut builder = WebviewWindowBuilder::new(&app, "commentary", WebviewUrl::App("commentary.html".into()))
+    let mut builder = window_frame::builder(&app, "commentary", "commentary.html").map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title).inner_size(width, height).min_inner_size(760.0_f64.min(width), 540.0_f64.min(height))
-        .resizable(true).always_on_top(false).disable_drag_drop_handler();
-    // The page's window bar is the title bar, as on the main window and 在线棋谱.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        builder = builder.decorations(false);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    }
+        .always_on_top(false).disable_drag_drop_handler();
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(|_| ApiError::new(ErrorKind::Unavailable, "Teacher.error.generic"))?;
     }
@@ -2674,8 +2661,8 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
     Ok(())
 }
 
-/// Opens 批量分析进度表 (`openAnalysisTable`), or brings the open one forward: a fixed 617 x 317
-/// window centred on the main window (`setLocationRelativeTo(Lizzie.frame)`, not resizable).
+/// Opens 批量分析进度表 (`openAnalysisTable`) with a fixed 617 x 317 content area centred
+/// on the main window, or brings the open one forward.
 /// Async: building a window inside a synchronous command deadlocks on Windows.
 #[tauri::command]
 async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result<(), ApiError> {
@@ -2685,13 +2672,14 @@ async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result
         let _ = window.set_focus();
         return Ok(());
     }
-    let (width, height) = (617.0, 317.0);
-    let mut builder = WebviewWindowBuilder::new(&app, BATCH_WINDOW, WebviewUrl::App("batch.html".into()))
+    let bar_height = if cfg!(target_os = "macos") { 30.0 } else { 32.0 };
+    let (width, height) = (617.0, 317.0 + bar_height);
+    let mut builder = window_frame::builder(&app, BATCH_WINDOW, "batch.html")
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title)
         .inner_size(width, height)
-        .resizable(false)
         .always_on_top(on_top)
         .disable_drag_drop_handler();
     if let Some(main) = app.get_webview_window("main") {
@@ -2700,8 +2688,7 @@ async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result
             builder = builder.position(pos.x + (size.width - width) / 2.0, pos.y + (size.height - height) / 2.0);
         }
     }
-    builder
-        .build()
+    window_frame::open(builder)
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, format!("opening the batch table failed: {e}")))?;
     Ok(())
 }
@@ -3112,8 +3099,7 @@ fn start(
     // macOS: a press that brings the window forward also acts, as on Windows and Linux, so going
     // between it and 死活分析's window takes one press.
     let main = WebviewWindowBuilder::from_config(app, config)?.webview_data(app).accept_first_mouse(true);
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let main = main.decorations(false);
+    let main = window_frame::apply(main, &config.label)?;
     let window = main.build()?;
     if let Some(p) = placement {
         #[cfg(not(target_os = "windows"))]
@@ -3185,6 +3171,8 @@ pub fn run() {
         .manage(appearance::Ground::default())
         .manage(tsumego_tool::Host::default())
         .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            window_frame::init_display();
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
             let roots = roots.ok_or("the system names no folders for the program's settings and data")?;
@@ -3303,12 +3291,6 @@ pub fn run() {
             WindowEvent::CloseRequested { .. } if window.label() == big_winrate::LABEL => {
                 big_winrate::closing(window.app_handle());
             }
-            // On Linux 黑白胜率大字 is refitted to its kept whole size as GTK reports its frame,
-            // until the user has it.
-            #[cfg(target_os = "linux")]
-            WindowEvent::Resized(_) if window.label() == big_winrate::LABEL => big_winrate::resized(window.app_handle()),
-            #[cfg(target_os = "linux")]
-            WindowEvent::Focused(false) if window.label() == big_winrate::LABEL => big_winrate::settled(),
             WindowEvent::CloseRequested { .. } if window.label() == "commentary" => {}
             // 棋盘同步工具's float board has no close of its own: the helper shows and hides it,
             // and Alt+F4 there must not take the main window's exit path.
@@ -3475,6 +3457,7 @@ macro_rules! command_handler {
             read_clipboard_text,
             write_clipboard_text,
             window_button_layout,
+            window_frame::product_bar,
             keep_on_screen,
             gtk_cancel_first,
             portable_start::portable_start_view,

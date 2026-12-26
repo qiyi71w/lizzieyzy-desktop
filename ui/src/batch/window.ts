@@ -4,6 +4,7 @@
 import "../design/window";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { mountProductBar } from "../chrome/windowBar";
 import type { BatchMove } from "../contract/generated";
 import { product, registerProduct, setLanguage, t } from "../i18n";
 import { BATCH_DATA_EVENT, BATCH_INPUT_EVENT, type BatchButton, type BatchInput, type BatchPayload, type BatchReport } from "./model";
@@ -69,7 +70,8 @@ export function bootBatchTable(): void {
   const empty = document.createElement("div");
   empty.className = "bt-empty";
   scroll.append(empty);
-  document.body.append(bar, scroll);
+  const title = document.createElement("div");
+  document.body.append(title, bar, scroll);
 
   let lastReport = "";
   const report = (rows: string[][]) => {
@@ -91,7 +93,6 @@ export function bootBatchTable(): void {
   };
 
   const render = (p: BatchPayload) => {
-    setLanguage(p.language);
     // resetAnalysisMode: 暂停/继续 and 开始/结束 wait while a 批量精析 runs.
     const flash = p.running?.mode === "Flash";
     for (const [key, text] of BUTTONS) {
@@ -113,14 +114,20 @@ export function bootBatchTable(): void {
         const number = document.createElement("td");
         number.textContent = row === 0 ? t("AnalysisTable.current") : String(row + 1);
         const name = document.createElement("td");
-        name.textContent = item.name;
+        const file = document.createElement("span");
+        file.className = "bt-file";
+        file.textContent = file.title = item.name;
+        const record = document.createElement("div");
+        record.className = "bt-record";
+        record.append(file);
+        name.append(record);
         // The record is analysed in the background, not on the main board: its progress shows here.
         const r = p.running;
         if (row === 0 && r && r.item === item.id && !r.loading) {
           const progress = document.createElement("span");
           progress.className = "bt-progress";
           progress.textContent = `${r.done}/${r.total}`;
-          name.append(progress);
+          record.append(progress);
         }
         tr.append(number, name);
         for (const [label, action, enabled] of ROW_ACTIONS) {
@@ -145,5 +152,11 @@ export function bootBatchTable(): void {
 
   document.addEventListener("contextmenu", (e) => e.preventDefault());
   const self = getCurrentWebviewWindow();
-  void self.listen<BatchPayload>(BATCH_DATA_EVENT, (e) => render(e.payload)).then(() => send({ type: "ready" }));
+  let mounted: Promise<void> | undefined;
+  void self.listen<BatchPayload>(BATCH_DATA_EVENT, async ({ payload }) => {
+    setLanguage(payload.language);
+    mounted ??= mountProductBar(title, t("AnalysisTable.title"));
+    await mounted;
+    render(payload);
+  }).then(() => send({ type: "ready" }));
 }

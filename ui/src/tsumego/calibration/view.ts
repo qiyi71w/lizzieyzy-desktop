@@ -9,7 +9,7 @@
 // and reads the stones; this layer holds only the calibration being made and the sensitivity
 // draft.
 import type { CalibrationGrid, CaptureSettings, CapturedProblem, DetectedGrid } from "../../contract/generated";
-import { openModalLayer } from "../../dialogs";
+import { isTab, openModalLayer } from "../../dialogs";
 import { stepper } from "../../design/stepper";
 import { onThemeChange, token } from "../../design/theme";
 import { product } from "../../i18n";
@@ -650,7 +650,7 @@ export async function calibrate(
     } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
       e.preventDefault();
       void complete();
-    } else if (e.key === "Tab") {
+    } else if (isTab(e)) {
       e.preventDefault();
       const items = [...bar.querySelectorAll<HTMLElement>("button, input")].filter((el) => el.getClientRects().length > 0);
       const at = items.indexOf(document.activeElement as HTMLElement);

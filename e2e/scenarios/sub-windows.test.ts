@@ -9,6 +9,7 @@ import { clickInWindow } from "../harness/controls.ts";
 import { engineReady, gtpCommands } from "../harness/engine.ts";
 import { scenario } from "../harness/scenario.ts";
 import { ENGINE_ID } from "../harness/session.ts";
+import { matchesFrame } from "../harness/windowFrame.ts";
 
 /** The windows' labels (src-tauri). */
 const HAWKEYE = "hawkeye";
@@ -27,13 +28,17 @@ scenario("hawkeye and GTP console windows show the engine's data", { engine: tru
   const hawkeyeControl = (key: string, maximized: boolean) =>
     s.until(`the hawkeye window ${maximized ? "maximized" : "at its normal size"} with ${key}`, async () => {
       const window = await hawkeyeWindow();
-      const targets = (await s.ui()).hawkeye.primary?.report?.targets;
+      const report = (await s.ui()).hawkeye.primary?.report;
+      if (!window || !report || !matchesFrame(window, report.frame, "linux")) return false;
+      const targets = report.targets;
       const target = targets?.find((t) => t.key === key);
       // The close button is at the bar's right end: elsewhere, the report is of the size before,
       // as the first one is, made while the window was hidden.
       const close = targets?.find((t) => t.key === "window.close");
       const settled = !!window?.size && !!close && Math.abs(window.size[0] - close.x) < 150;
-      return window?.maximized === maximized && settled && target;
+      const bar = ["minimize", "maximize", "close"].every((name) =>
+        targets?.filter((t) => t.key === `window.${name}` && t.y > 0 && t.y < 32).length === 1);
+      return window.maximized === maximized && settled && bar && target;
     });
   const openHawkeye = async () => {
     await s.input.click("Menu.analyze");
@@ -67,14 +72,26 @@ scenario("hawkeye and GTP console windows show the engine's data", { engine: tru
   });
   await closeHawkeye();
 
-  await s.input.click("Menu.window");
-  await s.input.click("Menu.panel");
-  await s.input.click("Menu.gtpPanel");
-  const field = await s.until("the GTP console open with its command field", async () => {
-    const open = (await s.windows()).some((w) => w.label === CONSOLE && w.visible);
-    const control = (await s.ui()).gtpConsole.window?.controls.find((c) => c.key === "gtp.command");
-    return open && control && { x: control.x + control.width / 2, y: control.y + control.height / 2 };
+  const openConsole = async () => {
+    await s.input.click("Menu.window");
+    await s.input.click("Menu.panel");
+    await s.input.click("Menu.gtpPanel");
+  };
+  const consoleControl = (key: string, maximized: boolean) => s.until(`GTP console ${key}, maximized=${maximized}`, async () => {
+    const window = (await s.windows()).find((w) => w.label === CONSOLE && w.visible);
+    const { shown, window: report } = (await s.ui()).gtpConsole;
+    if (!shown || !report || window?.maximized !== maximized || !matchesFrame(window, report.frame, "linux")) return false;
+    if (report.width !== window.size?.[0] || report.height !== window.size[1]) return false;
+    const controls = report.controls;
+    if (!["minimize", "maximize", "close"].every((name) => controls.filter((c) =>
+      c.key === `window.${name}` && c.width > 0 && c.height > 0 && c.y >= 0 && c.y + c.height <= 32).length === 1)) return false;
+    const control = controls.find((c) => c.key === key);
+    return control && { x: control.x + control.width / 2, y: control.y + control.height / 2 };
   });
+  await openConsole();
+  await clickInWindow(s, CONSOLE, await consoleControl("window.maximize", false));
+  await clickInWindow(s, CONSOLE, await consoleControl("window.maximize", true));
+  const field = await consoleControl("gtp.command", false);
   const sentBefore = gtpCommands(s).filter((c) => c === COMMAND).length;
   await clickInWindow(s, CONSOLE, field);
   await s.input.text(COMMAND);
@@ -85,4 +102,16 @@ scenario("hawkeye and GTP console windows show the engine's data", { engine: tru
     return sent >= 0 && /\n =/.test(tail.slice(sent));
   });
   await s.until(`the engine's log having ${COMMAND}`, async () => gtpCommands(s).filter((c) => c === COMMAND).length > sentBefore);
+  await clickInWindow(s, CONSOLE, await consoleControl("window.close", false));
+  await s.until("the console hidden and unchecked", async () =>
+    !(await s.ui()).gtpConsole.shown && (await s.windows()).some((w) => w.label === CONSOLE && w.visible === false));
+  await openConsole();
+  await clickInWindow(s, CONSOLE, await consoleControl("gtp.command", false));
+  await s.input.text("protocol_version");
+  await s.input.key("Return");
+  await s.until("a fresh reply after the earlier command", async () => {
+    const tail = (await s.ui()).gtpConsole.window?.tail ?? "";
+    const sent = tail.lastIndexOf("> protocol_version");
+    return sent >= 0 && tail.slice(0, sent).includes(`> ${COMMAND}`) && /\n =\d* 2\b/.test(tail.slice(sent));
+  });
 });

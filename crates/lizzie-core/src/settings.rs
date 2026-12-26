@@ -2244,11 +2244,7 @@ pub struct BigWinrateSettings {
     /// were kept or they are too small to use ([`BigWinrateSettings::usable`]).
     #[serde(deserialize_with = "stored_big_winrate_bounds")]
     pub bounds: Option<[i32; 4]>,
-    /// How much of the whole window its frame took when the bounds were kept (width, height in
-    /// logical pixels): the whole size less the content's. Where the window system tells a new
-    /// window's frame only once it is shown (GTK: a title bar, or on Wayland its own header bar
-    /// and shadow), the window opens with the bounds less this frame and comes back at the
-    /// whole size it closed at. Not one of Java's settings; importing Java's bounds leaves it.
+    /// Native frame measured at save time, retained for compatibility with decorated windows.
     #[serde(deserialize_with = "lenient")]
     pub frame: Option<[i32; 2]>,
 }
@@ -2265,80 +2261,10 @@ impl BigWinrateSettings {
         [(outer[0] - content[0]).max(0), (outer[1] - content[1]).max(0)]
     }
 
-    /// The content that makes a window with `frame` `outer` whole, no smaller than 120 × 60.
-    pub fn content_for(outer: [i32; 2], frame: [i32; 2]) -> [i32; 2] {
-        [(outer[0] - frame[0].max(0)).max(120), (outer[1] - frame[1].max(0)).max(60)]
-    }
-}
-
-/// Opening 黑白胜率大字 at its kept whole size where the window system tells a window's frame only
-/// once the window is shown (GTK). The window opens with the kept frame taken off the whole size.
-/// When the frame it gets turns out different (its decorations changed since it was closed), its
-/// content is set again so the whole window has the kept size, and while its size stays the one
-/// asked for, closing it keeps that whole size: only the user resizing it changes the size kept.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BigWinrateFit {
-    /// The whole size to keep.
-    outer: [i32; 2],
-    /// The frame the content was asked for with.
-    frame: [i32; 2],
-    /// The content asked for, and the one asked for before it (its size may still be reported).
-    content: [i32; 2],
-    earlier: Option<[i32; 2]>,
-    /// How many more times the content may be set again; none once another size was given.
-    refits: u8,
-}
-
-impl BigWinrateFit {
-    /// Measures that keep disagreeing must not keep resizing the window.
-    const REFITS: u8 = 2;
-
-    /// A window to open `outer` whole, its frame thought to be `frame`.
-    pub fn new(outer: [i32; 2], frame: [i32; 2]) -> Self {
-        let content = BigWinrateSettings::content_for(outer, frame);
-        Self { outer, frame, content, earlier: None, refits: Self::REFITS }
-    }
-
-    /// The content to ask for.
-    pub fn content(&self) -> [i32; 2] {
-        self.content
-    }
-
-    /// The window system reports the window `outer` whole around `content`: the content to ask
-    /// for when its frame is not the one it was asked for with. A report of the content asked for
-    /// before is an old one; any other content means the window was given another size, and it
-    /// is left alone from then on.
-    pub fn measured(&mut self, outer: [i32; 2], content: [i32; 2]) -> Option<[i32; 2]> {
-        if self.refits == 0 || content != self.content {
-            if self.earlier != Some(content) {
-                self.refits = 0;
-            }
-            return None;
-        }
-        let frame = BigWinrateSettings::frame_of(outer, content);
-        if frame == self.frame {
-            return None;
-        }
-        let asked = BigWinrateSettings::content_for(self.outer, frame);
-        self.frame = frame;
-        self.refits -= 1;
-        if asked == self.content {
-            return None;
-        }
-        self.earlier = Some(self.content);
-        self.content = asked;
-        Some(asked)
-    }
-
-    /// No more refitting (the window was left for the user).
-    pub fn settle(&mut self) {
-        self.refits = 0;
-    }
-
-    /// The whole size to keep as the window, `outer` whole around `content`, closes: the size it
-    /// was opened at while it still has the content asked for, else its own.
-    pub fn kept_outer(&self, outer: [i32; 2], content: [i32; 2]) -> [i32; 2] {
-        if content == self.content { self.outer } else { outer }
+    /// The product bar is inside the saved whole window, even for bounds written by a
+    /// version with a native title bar. Its former frame is not a client-area inset.
+    pub fn window_bounds(&self) -> Option<[i32; 4]> {
+        self.bounds.filter(|b| Self::usable(*b))
     }
 }
 

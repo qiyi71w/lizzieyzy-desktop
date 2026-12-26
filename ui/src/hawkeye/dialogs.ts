@@ -6,7 +6,7 @@
 // with its close box, grouped rows, the footer band; hawkeye.css places them in the window.
 import type { Command, DisplaySettings, HawkeyeSettings } from "../contract/generated";
 import { icon } from "../design/icons";
-import { closeBox } from "../dialogs";
+import { closeBox, trapTab } from "../dialogs";
 import { type FooterButtons, footer, row, switchRow } from "../engine/controls";
 import { product, registerProduct, t } from "../i18n";
 import { type HawkeyePayload, settingsCommand } from "./model";
@@ -63,6 +63,7 @@ interface Panel {
   titleKey: string;
   el: HTMLElement;
   modal: HTMLElement | null;
+  dismiss(): void;
   /** What had the focus when the panel opened; it gets the focus back when the panel closes. */
   previous: HTMLElement | null;
 }
@@ -88,7 +89,7 @@ function close(panel: Panel): void {
   const k = panels.indexOf(panel);
   if (k < 0) return;
   panels.splice(k, 1);
-  const focused = panel.el.contains(document.activeElement);
+  const focused = panel.modal || panel.el.contains(document.activeElement);
   panel.el.remove();
   panel.modal?.remove();
   if (!focused) return;
@@ -103,6 +104,20 @@ function close(panel: Panel): void {
 
 function closeKind(titleKey: string): void {
   for (const panel of panels.filter((p) => p.titleKey === titleKey)) close(panel);
+}
+
+/** A press on the window bar can leave focus outside the modal message. The bar
+ *  keeps its buttons, but the message still owns Tab, Escape and the frame's keys. */
+export function modalKey(ev: KeyboardEvent): boolean {
+  const top = panels.at(-1);
+  if (!top?.modal) return false;
+  if (ev.key === "Escape") {
+    ev.preventDefault();
+    top.dismiss();
+  } else {
+    trapTab(ev, top.el);
+  }
+  return true;
 }
 
 /** A dialog panel with a title bar, centred in the window (setLocationRelativeTo(owner)). The
@@ -134,12 +149,12 @@ function openPanel(
     modal.addEventListener("mousedown", (ev) => ev.preventDefault());
     layer.append(modal);
   }
-  const panel: Panel = { titleKey, el, modal, previous };
+  const panel: Panel = { titleKey, el, modal, previous, dismiss: () => (options.dismiss ?? close)(panel) };
   const bar = document.createElement("div");
   bar.className = "hkd-title modal-title";
   const caption = document.createElement("span");
   caption.textContent = title;
-  const closeButton = closeBox(() => (options.dismiss ?? close)(panel));
+  const closeButton = closeBox(panel.dismiss);
   closeButton.dataset.key = `${keyPrefix}.close`;
   bar.append(caption, closeButton);
   body.classList.add("hkd-body", "modal-body");
@@ -156,19 +171,9 @@ function openPanel(
   // the last.
   el.addEventListener("keydown", (ev) => {
     ev.stopPropagation();
-    if (ev.key === "Escape") {
+    if (!modalKey(ev) && ev.key === "Escape") {
       ev.preventDefault();
-      (options.dismiss ?? close)(panel);
-    } else if (ev.key === "Tab" && modal) {
-      ev.preventDefault();
-      const items = [
-        ...el.querySelectorAll<HTMLElement>(
-          "button:not(:disabled):not([tabindex='-1']), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex='0']",
-        ),
-      ].filter((c) => c.getClientRects().length > 0);
-      const at = items.findIndex((c) => c === document.activeElement);
-      const next = at < 0 ? items.at(ev.shiftKey ? -1 : 0) : items[(at + (ev.shiftKey ? -1 : 1) + items.length) % items.length];
-      (next ?? el).focus();
+      panel.dismiss();
     }
   });
   el.addEventListener("keyup", (ev) => ev.stopPropagation());

@@ -3,10 +3,20 @@
 body {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  background: var(--ds-panel);
+}
+.window-bar {
+  border-bottom: 1px solid var(--ds-line);
+}
+main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   gap: 8px;
   padding: 12px;
   overflow: hidden;
-  background: var(--ds-panel);
 }
 .gtp-output {
   flex: 1;
@@ -59,4 +69,15 @@ body {
 .gtp-row > select {
   flex: none;
   max-width: 180px;
+}
+
+/* At minimum height the command row can wrap onto two lines. Keep a whole line of
+   protocol text above them even at the largest interface type size. */
+@media (max-height: 192px) {
+  main {
+    gap: 4px;
+    padding-block: 4px;
+  }
+  .gtp-row { row-gap: 4px; }
+  .gtp-output { padding-block: 2px; }
 }

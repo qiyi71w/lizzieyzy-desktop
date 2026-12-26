@@ -1,0 +1,27 @@
+/* At the smallest stored sizes keep the drag region and all three buttons on the bar. */
+@media (max-width: 250px) {
+  .window-bar #windowTitle {
+    padding: 0 2px;
+  }
+  .window-bar .window-buttons {
+    margin: 0;
+    gap: 0;
+  }
+  /* Preserve the platform hit targets until only the mark and drag strip fit. */
+  :root .window-bar .window-buttons button {
+    max-width: max(24px, calc((100vw - 48px) / 3));
+  }
+}
+@media (max-width: 156px) {
+  :root:not([data-os="mac"]) .window-bar {
+    padding-left: 2px;
+    gap: 0;
+  }
+  :root[data-os="linux"] .window-bar {
+    padding-right: 2px;
+  }
+  .window-bar .app-mark {
+    width: 18px;
+    margin: 0;
+  }
+}

@@ -1,5 +1,23 @@
 // Pointer, focus and scrolling inside the panel, the same in its own window (tool.ts) and floating
 // over the workbench (floating.ts): each works on the panel's markup in its own document.
+import { onPress } from "./wire";
+
+/** The document receiving the gesture decides whether to show focus. Opening or restoring
+ *  the tool hands that decision across with the focus; ordinary refreshes keep it local. */
+export function bindPanelFocusRing() {
+  let keyboard = false;
+  function show(visible: boolean) {
+    if (keyboard === visible) return;
+    keyboard = visible;
+    document.body.classList.toggle("ts-keyboard", visible);
+  }
+  onPress(document, () => show(false));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta") return;
+    show(true);
+  }, true);
+  return { visible: () => keyboard, show };
+}
 
 /** What the pointer or the keyboard is on in the list of suggested moves. */
 export interface Attention {

@@ -3,7 +3,7 @@ use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::layout::{CustomLayout, Format};
 use lizzie_core::settings::{IndependentBoard, WindowPlacement};
 use lizzie_core::workbench::Workbench;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use crate::appearance::Grounded;
 use crate::storage::WebviewData;
 use super::{Shared, State};
@@ -122,10 +122,10 @@ pub(super) async fn open_independent_board(app: AppHandle, state: tauri::State<'
     // the desktop frames it first (Mutter on X11: a 37 px title bar whose height the board keeps or
     // loses; GNOME Wayland: GTK's own title bar and shadow) and it comes up at another size.
     // Built hidden, it is first shown undecorated, at its bounds.
-    let window = WebviewWindowBuilder::new(&app, label(board), WebviewUrl::App("board.html".into()))
+    let window = super::window_frame::builder(&app, label(board), "board.html").map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
-        .title(title).decorations(false).resizable(true).always_on_top(top).visible(cfg!(not(target_os = "linux")))
+        .title(title).always_on_top(top).visible(cfg!(not(target_os = "linux")))
         .inner_size(f64::from(bounds.width) / scale, f64::from(bounds.height) / scale)
         .position(f64::from(bounds.x) / scale, f64::from(bounds.y) / scale)
         .disable_drag_drop_handler().build()

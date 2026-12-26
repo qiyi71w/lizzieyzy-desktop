@@ -44,6 +44,9 @@ export function timedMessage(text: string, seconds: number): void {
  *  joins the dialog host, only the newest layer or dialog takes input and everything else is
  *  inert. A dialog opened over it gets the input until it closes. Returns the layer's close. */
 export function openModalLayer(layer: HTMLElement): () => void {
+  const previous = document.activeElement;
+  layer.addEventListener("mousedown", keepFocusOnScrim);
+  layer.addEventListener("click", focusPressedButton, true);
   host().append(layer);
   host().hidden = false;
   open++;
@@ -52,11 +55,42 @@ export function openModalLayer(layer: HTMLElement): () => void {
   return () => {
     if (closed) return;
     closed = true;
+    const wasTop = layer === host().lastElementChild;
+    layer.removeEventListener("mousedown", keepFocusOnScrim);
+    layer.removeEventListener("click", focusPressedButton, true);
     layer.remove();
     open--;
     host().hidden = open === 0;
     setModal();
+    if (!wasTop) return;
+    const owner = host().lastElementChild;
+    if (previous instanceof HTMLElement && previous.isConnected && (!owner || owner.contains(previous))) {
+      previous.focus({ preventScroll: true });
+    }
+    // The opener may have disappeared or become disabled while the child was open.
+    if (owner && !owner.contains(document.activeElement)) {
+      const box = owner.querySelector<HTMLElement>('[role="dialog"]') ?? owner;
+      (tabStops(box)[0] ?? box).focus({ preventScroll: true });
+    }
   };
+}
+
+function keepFocusOnScrim(e: MouseEvent): void {
+  if (e.target === e.currentTarget) e.preventDefault();
+}
+
+// WebKit can blur the field without focusing the button that opens the next dialog.
+// Give that press an opener before its click handler runs, as keyboard activation has.
+function focusPressedButton(e: MouseEvent): void {
+  if (document.activeElement === document.body && e.target instanceof Element) {
+    e.target.closest("button")?.focus({ preventScroll: true });
+  }
+}
+
+function tabStops(box: Element): HTMLElement[] {
+  // Skip the pointer-only close box, disabled controls and hidden settings pages.
+  return [...box.querySelectorAll<HTMLElement>("button, input, textarea, select, summary, a[href], [tabindex='0']")]
+    .filter((el) => !el.matches(":disabled, [tabindex='-1']") && !el.closest("[inert]") && el.getClientRects().length > 0);
 }
 
 /** A non-modal window that disables the main window while it is shown (WaitForAnalysis
@@ -87,12 +121,22 @@ interface Button<T = boolean> {
 function modalFrame(className: string): { overlay: HTMLDivElement; box: HTMLDivElement } {
   const overlay = document.createElement("div");
   overlay.className = "modal";
-  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) e.preventDefault(); });
   const box = document.createElement("div");
   box.className = className;
   box.tabIndex = -1;
   overlay.append(box);
   return { overlay, box };
+}
+
+/** Shift+Tab on X11 can have a different key (ISO_Left_Tab), but the same code. */
+export function isTab(e: KeyboardEvent): boolean {
+  return e.key === "Tab" || e.code === "Tab";
+}
+
+export function trapTab(e: KeyboardEvent, box: HTMLElement): void {
+  if (!isTab(e)) return;
+  e.preventDefault();
+  cycleFocus(tabStops(box), e.shiftKey);
 }
 
 /** Tab and Shift+Tab move among `items`; from the box itself they go to the first or the last.
@@ -112,7 +156,6 @@ function cycleFocus(items: HTMLElement[], back: boolean) {
  *  the default. Without an option Escape answers, the primary button moves to the end. */
 function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[], kind: "info" | "warning" | "error", dismissed: T, closeLabel = product("close")): Promise<T> {
   const { promise, resolve } = Promise.withResolvers<T>();
-  const previous = document.activeElement as HTMLElement | null;
   const { overlay, box } = modalFrame(`modal-box option-dialog ${kind}`);
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
@@ -130,11 +173,7 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
   const row = document.createElement("div");
   row.className = "modal-buttons";
   const close = (value: T) => {
-    overlay.remove();
-    open--;
-    host().hidden = open === 0;
-    setModal();
-    previous?.focus?.();
+    closeLayer();
     resolve(value);
   };
   const cancel = buttons.find((b) => b.value === dismissed);
@@ -175,19 +214,11 @@ function show<T>(title: string, body: HTMLElement | string, buttons: Button<T>[]
         content.scrollBy({ top: by });
       }
     }
-    if (e.key === "Tab") {
-      // Focus cycles through the dialog's own controls (a folded detail's summary among them);
-      // the close box is for the pointer.
-      e.preventDefault();
-      cycleFocus([...box.querySelectorAll<HTMLElement>("button:not(:disabled):not(.modal-close), input:not(:disabled), select:not(:disabled), summary")], e.shiftKey);
-    }
+    trapTab(e, box);
   });
   head.append(closeBox(() => close(dismissed), closeLabel));
   box.append(head, content, row);
-  host().append(overlay);
-  host().hidden = false;
-  open++;
-  setModal();
+  const closeLayer = openModalLayer(overlay);
   (row.querySelector<HTMLElement>("button.primary") ?? row.querySelector<HTMLElement>("button"))?.focus();
   return promise;
 }
@@ -271,7 +302,6 @@ export function closeBox(close: () => void, label = product("close")): HTMLButto
  *  the close box (`closeButton`). The title stays while the content scrolls, and the content's
  *  footer stays at its foot (design/dialog.css). */
 export function formPanel(title: string, body: HTMLElement, beforeClose: () => Promise<boolean> = async () => true): { close: () => Promise<void>; closed: Promise<void>; closeButton: HTMLButtonElement } {
-  const previous = document.activeElement as HTMLElement | null;
   const { overlay, box } = modalFrame("modal-box engine-dialog");
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
@@ -289,11 +319,7 @@ export function formPanel(title: string, body: HTMLElement, beforeClose: () => P
     try {
       if (!(await beforeClose())) return;
       closed = true;
-      overlay.remove();
-      open--;
-      host().hidden = open === 0;
-      setModal();
-      previous?.focus();
+      closeLayer();
       done.resolve();
     } finally { closing = false; }
   };
@@ -309,22 +335,12 @@ export function formPanel(title: string, body: HTMLElement, beforeClose: () => P
       const main = box.querySelector<HTMLButtonElement>(".ds-footer button.primary:not(:disabled)");
       if (main) { e.preventDefault(); main.click(); }
     }
-    if (e.key === "Tab") {
-      // Only rendered controls: 综合设置 keeps its other sections in the dialog, hidden. The close
-      // box is for the pointer; Escape is its key.
-      const items = [...box.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex='0']")]
-        .filter((el) => el !== x && el.getClientRects().length > 0);
-      e.preventDefault();
-      cycleFocus(items, e.shiftKey);
-    }
+    trapTab(e, box);
   });
   const x = closeBox(() => void close());
   head.append(x);
   box.append(head, body);
-  host().append(overlay);
-  host().hidden = false;
-  open++;
-  setModal();
+  const closeLayer = openModalLayer(overlay);
   // The first control, or the chosen one of its radio group, as Tab into the group would give.
   let first = box.querySelector<HTMLElement>(".modal-title ~ * :is(input:not(:disabled), button:not(:disabled), select:not(:disabled))");
   if (first instanceof HTMLInputElement && first.type === "radio" && !first.checked && first.name) {
