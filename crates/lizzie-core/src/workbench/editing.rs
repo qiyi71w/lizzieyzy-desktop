@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::analysis::AnalysisStore;
 use super::Workbench;
 use crate::api::{ApiError, CommandResult, EditCommand, EditTarget, EditingView, ErrorKind};
-use crate::browse::{self, Navigation};
+use crate::browse;
 use crate::engine::rules::KataRules;
 use crate::record::{
     Applied, BoardSize, DocumentEdit, EditError, GameRecord, GameType, GomokuRule, NodeId, NodeKind, PlayRules, Point,
@@ -350,8 +350,9 @@ impl Workbench {
                 self.delete(self.cursor, Some(target))
             }
             EditCommand::DeleteBranch { confirmed } => {
-                // `undoToChildOfPreviousWithVariation`, then `deleteMove` there.
-                let target = browse::navigate(&self.doc.record, self.cursor, Navigation::BranchStart);
+                // Unlike Shift+Up, deletion can start at the current node.
+                let target =
+                    browse::child_of_previous_with_variation(&self.doc.record, self.cursor).unwrap_or(self.cursor);
                 self.delete(target, confirmed)
             }
             EditCommand::MoveBranch { up } => {

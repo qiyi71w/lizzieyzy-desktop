@@ -223,6 +223,122 @@ fn delete_asks_while_moves_follow_and_undo_brings_them_back() {
 }
 
 #[test]
+fn delete_branch_without_a_fork_starts_at_the_current_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = opened(dir.path(), "(;SZ[9];B[ee];W[dd])");
+    wb.navigate(Navigation::Last);
+    assert_eq!(
+        edit(&mut wb, EditCommand::DeleteBranch { confirmed: None }),
+        CommandResult::Done
+    );
+    assert_eq!(line(rec(&wb), ROOT), ["B[ee]"]);
+    assert_eq!(Some(wb.cursor()), rec(&wb).main_child(ROOT));
+}
+
+#[test]
+fn deleting_a_nested_branch_preserves_siblings_through_undo_redo_and_save() {
+    // Compare ordered subtrees by content: node ids need not survive a file round trip.
+    fn compare(a: &GameRecord, at: NodeId, b: &GameRecord, expected: NodeId) {
+        let (left, right) = (a.node(at), b.node(expected));
+        assert_eq!(left.kind, right.kind);
+        assert_eq!(left.comment, right.comment);
+        assert_eq!(left.marks, right.marks);
+        assert_eq!(left.children.len(), right.children.len());
+        for (&child, &other) in left.children.iter().zip(&right.children) {
+            compare(a, child, b, other);
+        }
+    }
+
+    let before = "(;SZ[9];B[ee](;W[dd];B[cc])(;W[gg]C[fork](;B[ff]C[first]TR[aa])\
+                  (;B[gh]C[cut]SQ[bb];W[hh])(;B[fg]C[last]LB[cc:A])))";
+    let after = "(;SZ[9];B[ee](;W[dd];B[cc])(;W[gg]C[fork](;B[ff]C[first]TR[aa])(;B[fg]C[last]LB[cc:A])))";
+    let expected = sgf::read(after).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = opened(dir.path(), before);
+    let ee = rec(&wb).main_child(ROOT).unwrap();
+    let fork = rec(&wb).node(ee).children[1];
+    let cut = rec(&wb).node(fork).children[1];
+    wb.goto_node(cut).unwrap();
+    let target = asked(&mut wb, EditCommand::DeleteBranch { confirmed: None });
+    edit(
+        &mut wb,
+        EditCommand::DeleteBranch {
+            confirmed: Some(target),
+        },
+    );
+    assert_eq!(wb.cursor(), fork);
+    compare(rec(&wb), ROOT, &expected, ROOT);
+    edit(&mut wb, EditCommand::UndoEdit);
+    assert_eq!(wb.cursor(), cut);
+    compare(rec(&wb), ROOT, &sgf::read(before).unwrap(), ROOT);
+    edit(&mut wb, EditCommand::RedoEdit);
+    assert_eq!(wb.cursor(), fork);
+    compare(rec(&wb), ROOT, &expected, ROOT);
+
+    let path = dir.path().join("pruned.sgf");
+    let job = wb.begin_save(path.to_str().unwrap(), "LizzieYzy Next: test");
+    formats::write_record_file(&job.path, &job.text).unwrap();
+    wb.complete_save(job.ticket, Ok(()));
+    let (_, reopened) = formats::read_file(&path).unwrap();
+    compare(&reopened, ROOT, &expected, ROOT);
+}
+
+#[test]
+fn delete_branch_ignores_a_reply_after_moving_editing_or_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let sgf = "(;SZ[9];B[ee](;W[dd])(;W[gg];B[gh]))";
+    let mut wb = opened(dir.path(), sgf);
+    let gg = rec(&wb).node(rec(&wb).main_child(ROOT).unwrap()).children[1];
+    let request = EditCommand::DeleteBranch { confirmed: None };
+    let reply = |target| EditCommand::DeleteBranch {
+        confirmed: Some(target),
+    };
+    wb.goto_node(gg).unwrap();
+    let target = asked(&mut wb, request.clone());
+    open(&mut wb, sgf);
+    wb.goto_node(gg).unwrap();
+    assert_eq!(edit(&mut wb, reply(target)), CommandResult::Unchanged);
+
+    let target = asked(&mut wb, request.clone());
+    wb.navigate(Navigation::Forward(1)); // Same branch to delete, different cursor.
+    assert_eq!(edit(&mut wb, reply(target)), CommandResult::Unchanged);
+    let target = asked(&mut wb, request);
+    edit(
+        &mut wb,
+        EditCommand::ToggleMark {
+            point: p("aa"),
+            tool: MarkTool::Circle,
+        },
+    );
+    assert_eq!(edit(&mut wb, reply(target)), CommandResult::Unchanged);
+    assert_eq!(line(rec(&wb), gg), ["B[gh]"]);
+}
+
+#[test]
+fn delete_branch_at_first_variation_move_keeps_the_main_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = opened(dir.path(), "(;SZ[9])");
+    play(&mut wb, "ee");
+    let junction = wb.cursor();
+    play(&mut wb, "dd");
+    play(&mut wb, "cc");
+    wb.navigate(Navigation::Back(2));
+    play(&mut wb, "gg");
+    let leaf = wb.cursor();
+    wb.navigate(Navigation::BranchStart);
+    assert_eq!(wb.cursor(), junction);
+    wb.goto_node(leaf).unwrap();
+
+    assert_eq!(
+        edit(&mut wb, EditCommand::DeleteBranch { confirmed: None }),
+        CommandResult::Done
+    );
+    assert_eq!(wb.cursor(), junction);
+    assert!(!rec(&wb).contains(leaf));
+    assert_eq!(line(rec(&wb), ROOT), ["B[ee]", "W[dd]", "B[cc]"]);
+}
+
+#[test]
 fn deleting_a_branch_removes_only_that_branch() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = opened(dir.path(), "(;SZ[9];B[ee];W[dd](;B[cc];W[cd])(;B[gg];W[gh]))");

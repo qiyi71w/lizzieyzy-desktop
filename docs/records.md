@@ -166,8 +166,11 @@ Opening, browsing, saving, exporting and editing game records.
     played. What followed is played again and keeps its comments, markup, setup stones and other
     properties; stored analysis of the changed positions is dropped.
   - `Delete`/`Backspace` **Delete move** (删除一手) and `Shift+Delete` **Delete branch** (删除分支)
-    ask first (Java's **Delete** dialog) when moves follow; the bottom bar **Delete** does not
-    ask. An answer applies only to the record, content version and move it was asked for.
+    ask first when the move being removed has continuations. **Delete branch** removes the
+    current line from its first move after the nearest fork, even when you are on that move.
+    The cursor returns to the fork. With no earlier fork, deletion starts at the current move.
+    The bottom bar's **Delete** skips confirmation. An answer applies only to the record,
+    content version and move it was asked for.
     **Undo delete (also in the right-click menu)** (撤销删除(可在右键菜单中操作)) /
     **Redo delete (also in the right-click menu)** (恢复删除(可在右键菜单中操作)) (shown only when
     possible) and the context menu **Undo** (撤销编辑) / **Redo** (恢复编辑) /
