@@ -155,7 +155,8 @@ function receive(next: ToolSnapshot): void {
       }
     }
     if (!next.disabled && next.focus !== null) {
-      const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
+      if (next.focus.keyboard !== undefined) ring.show(next.focus.keyboard);
+      const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus.key)}"]`);
       control?.focus();
     } else {
       // Reordering or removing rows must not strand the keyboard on the document body.
@@ -233,7 +234,7 @@ function attend(next: Attention): void {
   const input: ToolInput = { kind: "attention", token: snapshot.token, ...next };
   void invoke("tsumego_tool_input", { input }).catch(disconnected);
 }
-bindPanelFocusRing();
+const ring = bindPanelFocusRing();
 const attention = watchAttention(panel, attend);
 const followTrail = trailFollower(panel);
 

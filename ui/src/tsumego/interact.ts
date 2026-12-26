@@ -2,14 +2,21 @@
 // over the workbench (floating.ts): each works on the panel's markup in its own document.
 import { onPress } from "./wire";
 
-/** Page changes and menu dismissal move focus even for a pointer. Keep the indication local
- *  to the receiving document, outside the panel markup replaced by tool snapshots. */
-export function bindPanelFocusRing(): void {
-  onPress(document, () => document.body.classList.remove("ts-keyboard"));
+/** The document receiving the gesture decides whether to show focus. Opening or restoring
+ *  the tool hands that decision across with the focus; ordinary refreshes keep it local. */
+export function bindPanelFocusRing() {
+  let keyboard = false;
+  function show(visible: boolean) {
+    if (keyboard === visible) return;
+    keyboard = visible;
+    document.body.classList.toggle("ts-keyboard", visible);
+  }
+  onPress(document, () => show(false));
   document.addEventListener("keydown", (event) => {
     if (event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta") return;
-    document.body.classList.add("ts-keyboard");
+    show(true);
   }, true);
+  return { visible: () => keyboard, show };
 }
 
 /** What the pointer or the keyboard is on in the list of suggested moves. */

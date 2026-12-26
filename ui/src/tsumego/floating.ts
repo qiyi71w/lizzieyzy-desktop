@@ -81,7 +81,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
   let report: ToolReport | null = null;
   let stop: (() => void) | undefined;
   let timeout = 0;
-  let focus: string | null = null;
+  let focus: ToolSnapshot["focus"] = null;
   /** What the pointer or the keyboard is on, as the window showing the panel last said. */
   let attention = NO_ATTENTION;
   let pending = Promise.resolve();
@@ -128,7 +128,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (!running || minimized) return;
     panel.hidden = false;
     place();
-    if (focus) controls.get(focus)?.focus();
+    if (focus) controls.get(focus.key)?.focus();
   }
 
   function recover() {
@@ -161,7 +161,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
 
   // The panel over the workbench is its own document's; in its own window tool.ts does the same.
   const follow = trailFollower(panel);
-  bindPanelFocusRing();
+  const ring = bindPanelFocusRing();
   const watch = watchAttention(panel, (next) => { if (!token) regard(next); });
   const press = (button: HTMLElement) => button.click();
   document.addEventListener("pointerdown", (e) => {
@@ -361,7 +361,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     open(first) {
       running = true;
       minimized = suspended = false;
-      focus = first;
+      focus = { key: first, keyboard: ring.visible() };
       version++;
       token = crypto.randomUUID();
       const owner = token;
@@ -378,7 +378,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       expectReport();
     },
     turn(first) {
-      focus = first;
+      focus = { key: first };
       version++;
       if (!token) return fallback();
       publish(true);
@@ -386,7 +386,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     },
     restore(first) {
       minimized = false;
-      focus = first;
+      focus = { key: first, keyboard: ring.visible() };
       version++;
       if (!token) return fallback();
       report = null;
@@ -403,7 +403,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     },
     focus(key: string) {
       if (token) {
-        focus = key;
+        focus = { key };
         publish(true);
       } else panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
     },
