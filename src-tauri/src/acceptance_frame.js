@@ -26,11 +26,14 @@
       maximize: controls.some((el) => el.dataset.key === "window.maximize" || el.classList.contains("maximize")),
       edges: !!document.querySelector(".window-edge"),
     };
+    if (window.__TAURI_INTERNALS__.metadata.currentWindow.label === "tsumego-tool") return frameProbe;
     const value = JSON.stringify(frameProbe);
     if (value === previous) return;
     previous = value;
     void window.__TAURI_INTERNALS__.invoke("acceptance_ui_report", { report: { frameProbe } });
   }
+  // The isolated panel cannot send application reports. The shell reads it after layout.
+  if (window.__TAURI_INTERNALS__.metadata.currentWindow.label === "tsumego-tool") return measure();
   function schedule() {
     if (!scheduled) requestAnimationFrame(measure);
     scheduled = true;

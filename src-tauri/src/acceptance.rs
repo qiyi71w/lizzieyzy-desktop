@@ -142,7 +142,7 @@ pub fn page_errors() -> TauriPlugin<Wry> {
             }
         })
         .on_page_load(|view, payload| {
-            if FRAMES.is_some() && view.label() != crate::yike_browser::PAGE
+            if FRAMES.is_some() && view.label() != crate::yike_browser::PAGE && view.label() != crate::tsumego_tool::LABEL
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
             {
                 let _ = view.eval(include_str!("acceptance_frame.js"));
@@ -178,6 +178,18 @@ fn frame_event(window: &tauri::Window, page: Option<&Value>) {
     }
     writeln!(log.lock().unwrap(), "{event}").expect("write frame report");
 }
+/// Called after the fitted panel publishes a measured height. Never grant it a report command.
+pub(crate) fn panel_frame(panel: &tauri::WebviewWindow) {
+    if FRAMES.is_none() { return; }
+    let webview: &tauri::Webview = panel.as_ref();
+    let window = webview.window();
+    let _ = panel.eval_with_callback(include_str!("acceptance_frame.js"), move |value| {
+        if let Ok(page) = serde_json::from_str::<Value>(&value) {
+            frame_event(&window, Some(&page));
+        }
+    });
+}
+
 
 #[cfg(target_os = "macos")]
 fn overlay(window: &tauri::Window) -> Option<bool> {

@@ -717,6 +717,8 @@ pub(super) async fn tsumego_tool_window(app: AppHandle, token: String, request: 
                 Ok(())
             }
             Request::Height { .. } => {
+                #[cfg(feature = "acceptance")]
+                crate::acceptance::panel_frame(&window);
                 #[cfg(target_os = "linux")]
                 wayland::grown(app);
                 sync(app).map_err(message)
