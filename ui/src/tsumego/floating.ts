@@ -342,9 +342,14 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
 
   type Action = Extract<ToolInput, { kind: "action" }>;
 
-  function editable(key: string) {
+  function activeField(key: string) {
     const field = controls.get(key);
-    return field instanceof HTMLInputElement && field.closest("[hidden]") === panel && !field.disabled && !field.readOnly ? field : undefined;
+    return field instanceof HTMLInputElement && field.closest("[hidden]") === panel && !field.disabled ? field : undefined;
+  }
+
+  function editable(key: string) {
+    const field = activeField(key);
+    return field?.readOnly ? undefined : field;
   }
 
   function currentPress(msg: Action, field: HTMLInputElement): msg is Action & { press: number } {
@@ -355,13 +360,16 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     return typeof msg.value === "string" && msg.edit >= seen && !(preview && msg.press < preview.id && msg.edit === seen);
   }
 
-  function canTurn(msg: Action) {
+  function pagePress(msg: Action): Action | undefined {
     const button = controls.get(msg.key);
     if (!(button instanceof HTMLButtonElement) || button.closest("[hidden]") !== panel ||
-        button.disabled || button.getAttribute("aria-disabled") === "true") return false;
-    if (msg.field === undefined) return true;
-    const field = editable(msg.field);
-    return field && currentPress(msg, field);
+        button.disabled || button.getAttribute("aria-disabled") === "true") return;
+    if (msg.field === undefined) return msg;
+    const field = activeField(msg.field);
+    if (!field || !currentPress(msg, field)) return;
+    // The tool can still report focus after a submission locked the field.
+    // Keep the button press alone, even if the field unlocks before execution.
+    return field.readOnly ? { ...msg, field: undefined, press: undefined, edit: undefined, value: undefined } : msg;
   }
 
   function receive(msg: Message, admitted?: number) {
@@ -406,7 +414,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (!numeric && admitted === undefined && !currentToolInput(msg, token, version, running)) return publish(true);
     // Check at admission and at execution. An intervening confirmation can
     // temporarily make its field read-only while its own answer is pending.
-    if (page && (!retained || !numberCommand) && !canTurn(msg)) return publish(true);
+    const action = page && (!retained || !numberCommand) ? pagePress(msg) : msg;
+    if (!action) return publish(true);
     if (replaces && controls.get(msg.key)?.getAttribute("aria-disabled") === "true") return publish(true);
     if ((ordered || page) && numberCommand) {
       const owner = ownerEpoch;
@@ -415,7 +424,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       void numberCommand.then(() => {
         if (owner === ownerEpoch && (confirmed || epoch === editEpoch)) {
           if (page) turning = false;
-          receive(msg, confirmed ? owner : undefined);
+          receive(action, confirmed ? owner : undefined);
         }
       });
       return;
@@ -424,10 +433,10 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     const before = toolConfirmation;
     toolConfirmation = () => currentToolWindow(token, msg.token, running);
     try {
-      const issued = fromTool(view, () => activate(msg));
+      const issued = fromTool(view, () => activate(action));
       // A retained step at a bound may leave its old text unconsumed.
-      if (retained && msg.editEpoch !== editEpoch && msg.field) {
-        const field = controls.get(msg.field);
+      if (retained && action.editEpoch !== editEpoch && action.field) {
+        const field = controls.get(action.field);
         if (field instanceof HTMLInputElement && drafts.has(field)) {
           field.value = drafts.get(field)!;
           drafts.delete(field);

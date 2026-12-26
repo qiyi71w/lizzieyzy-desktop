@@ -400,6 +400,33 @@ test("a page press keeps the allowance it took, not text typed after restore", a
   assert.equal(ed.w.count("SetProofThreats"), 1);
 });
 
+for (const focus of ["none", "field", "submitted", "newer"]) {
+  for (const hide of [false, true]) {
+    test(`a pending allowance keeps the turn with ${focus} focus metadata (hide: ${hide})`, async () => {
+      const w = await open(true);
+      const answer = w.hold();
+      const { version, editEpoch } = w.snapshot();
+      await w.act({ event: "draft", key: BLACK, edit: 1, value: "2" });
+      await w.act({ event: "change", key: BLACK, edit: 1, value: "2" });
+      // The tool may still show an editable field while the main window has locked it.
+      const text = focus === "submitted" ? { edit: 1, value: "2" } : focus === "newer" ? { edit: 2, value: "4" } : {};
+      await w.act({ event: "click", key: "tsumego.toTrail", version, editEpoch,
+        ...focus !== "none" && { field: BLACK, press: focus === "newer" ? 3 : 2, ...text } });
+      const edit = focus === "newer" ? 4 : 3;
+      await w.act({ event: "draft", key: WALL, edit, value: "3" });
+      await w.act({ event: "change", key: WALL, edit, value: "3" });
+      if (hide) await w.minimizeAndRestore();
+      if (focus === "field") w.pauseViews();
+      await answer();
+      if (focus === "field") await w.resumeViews();
+      assert.deepEqual(w.sent.map(c => c.op), ["SetProofThreats"]);
+      assert.deepEqual(w.threats(), [2, 0]);
+      await w.enter(WALL, "6");
+      assert.equal(w.count("SetFrameSettings"), 0, "the wall control is no longer on the active page");
+    });
+  }
+}
+
 test("a repeated step message is inert and an older press cannot replace the next edit", async () => {
   const w = await open();
   const step = { key: `${WALL}.down`, field: WALL, press: 2, edit: 1, value: "5", event: "click" } as const;
