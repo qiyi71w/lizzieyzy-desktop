@@ -504,9 +504,11 @@ pub(crate) fn validate_download_response(
     Ok(())
 }
 
+const CONTENT_CHECK_BYTES: usize = 512;
+
 /// Rejects an initial payload chunk that looks like an HTML/XML/JSON error page before overwriting `.part`.
 pub(crate) fn validate_first_chunk(chunk: &[u8]) -> ResourceResult<()> {
-    if looks_like_text_page(&chunk[..chunk.len().min(512)]) {
+    if looks_like_text_page(&chunk[..chunk.len().min(CONTENT_CHECK_BYTES)]) {
         return Err(ResourceError::UnexpectedContent(
             "Response looks like an HTML, XML or JSON page".into(),
         ));
@@ -561,7 +563,7 @@ fn from_address(
         validate_download_response(&response, offset, spec)?;
         let resumed = offset > 0 && response.status == 206;
         let mut buffer = [0; 64 * 1024];
-        let first_n = response
+        let mut first_n = response
             .body
             .read(&mut buffer)
             .map_err(|e| ResourceError::Interrupted(e.to_string()))?;
@@ -571,6 +573,22 @@ fn from_address(
             // until this response has delivered usable bytes and cancellation is checked.
             if first_n == 0 && spec.size != Some(0) {
                 return Err(ResourceError::Interrupted("Empty response body".into()));
+            }
+            // A short read can split an error-page marker. Collect the same bounded
+            // prefix regardless of how the server fragments a full response.
+            if response.status == 200 && first_n > 0 {
+                let limit = total.unwrap_or(u64::MAX).min(CONTENT_CHECK_BYTES as u64) as usize;
+                while first_n < limit {
+                    check_cancel(cancel)?;
+                    let n = response
+                        .body
+                        .read(&mut buffer[first_n..limit])
+                        .map_err(|e| ResourceError::Interrupted(e.to_string()))?;
+                    if n == 0 {
+                        break;
+                    }
+                    first_n += n;
+                }
             }
             validate_first_chunk(&buffer[..first_n])?;
             offset = 0;

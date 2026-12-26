@@ -1408,7 +1408,8 @@ mod tests {
             struct CancelOnRead(Box<dyn Read + Send>, Arc<AtomicBool>);
             impl Read for CancelOnRead {
                 fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-                    let n = self.0.read(buf)?;
+                    assert!(!self.1.load(Ordering::Acquire), "read again after cancellation");
+                    let n = self.0.read(&mut buf[..1])?;
                     assert!(n > 0);
                     self.1.store(true, Ordering::Release);
                     Ok(n)
