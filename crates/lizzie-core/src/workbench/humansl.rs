@@ -451,7 +451,7 @@ impl Workbench {
                 }
             }
         };
-        let coach = self.human_sl_rules();
+        let coach = self.human_sl_rules(self.komi);
         let komi = if settings.handicap > 0 {
             humansl::HANDICAP_KOMI
         } else {
@@ -552,10 +552,10 @@ impl Workbench {
     /// with the game's komi as the board names them; else KataGo's startup rules
     /// (启动时自动应用), the chosen rule set's when they are its; else the 2027 Chinese rules.
     /// Unlike Java, 精析设置's rules play no part: AI 陪练 is a game, not an analysis.
-    pub(super) fn human_sl_rules(&self) -> CoachRules {
+    pub(super) fn human_sl_rules(&self, komi: f64) -> CoachRules {
         if let Some(rules) = self.engines.foreground().and_then(|f| self.engines.confirmed_rules(f)) {
             return CoachRules {
-                set: RuleSet::of(rules, self.komi),
+                set: RuleSet::of(rules, komi),
                 rules: rules.clone(),
                 source: HumanSlRulesSource::Engine,
             };
@@ -563,7 +563,7 @@ impl Workbench {
         let e = &self.config.engine;
         if let Some(rules) = e.auto_load_kata_rules.then(|| KataRules::parse(&e.kata_rules)).flatten() {
             return CoachRules {
-                set: RuleSet::chosen(e).or_else(|| RuleSet::of(&rules, self.komi)),
+                set: RuleSet::chosen(e).or_else(|| RuleSet::of(&rules, komi)),
                 rules,
                 source: HumanSlRulesSource::Startup,
             };
@@ -587,7 +587,7 @@ impl Workbench {
                 rules,
                 source: HumanSlRulesSource::NewBoardStartup,
             },
-            None => self.human_sl_rules(),
+            None => self.human_sl_rules(self.komi),
         }
     }
 
@@ -757,7 +757,7 @@ impl Workbench {
         if self.rules_ahead_outcome(&wait.ahead) == RulesOutcome::Pending {
             self.give_up_rules_ahead(&wait.ahead);
         }
-        let coach = self.human_sl_rules();
+        let coach = self.human_sl_rules(self.komi);
         let komi = self.human_sl_even_komi(coach.set, self.foreground_new_game_komi());
         let s = self.human_sl.session.as_mut().unwrap();
         if s.settings.handicap == 0 {

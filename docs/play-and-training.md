@@ -347,9 +347,11 @@ available again.
   dialog disables the rest and says how many the board takes, and a remembered handicap larger than
   that is lowered to it. Earlier versions placed stones on 19×19 only, so a handicap game on another
   board started without stones (Java does the same). **Start from current position**
-  (only when the current position has moves) continues the current record in a new variation, with
-  no handicap and the record's komi (the **Handicap** is disabled and the colour can be chosen);
-  otherwise a new record is started. When the engine has not taken the record's rules and the rules
+  (从当前局面开始) continues the current record in a new variation once at least one move has been
+  played, with no handicap added and the record's komi (**Handicap** is disabled and the colour
+  can be chosen). During a tsumego session, this option uses the position and komi of the record
+  set aside when the session began. Trial moves, the frame and local study komi do not count.
+  With the option off, a new record is started. When the engine has not taken the record's rules and the rules
   question was not answered with going on under the engine's rules, starting from the current
   position asks that question again and waits: **Use engine's rules** (按引擎规则继续) starts the
   game under the engine's rules at that position, and **Don't go on** (不继续) does not start it.

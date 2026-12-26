@@ -5431,6 +5431,34 @@ fn a_problem_without_a_wall_takes_the_komi_of_the_record_it_comes_back_on() {
 }
 
 #[test]
+fn coach_continuation_follows_the_saved_cursor_even_when_the_same_problem_returns() {
+    let mut h = Harness::new();
+    h.open_sgf(&format!("(;SZ[19]KM[6.5]{CORNER};B[fd];W[fa])"));
+    h.wb.navigate(Navigation::First);
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    study_op(&mut h, TsumegoCommand::Enter);
+    wall_up(&mut h);
+    let check = |h: &mut Harness, moves, can_continue| {
+        let view = h.wb.view(false);
+        let session = view.tsumego.unwrap();
+        assert_eq!(view.position.move_number, moves);
+        assert_ne!(view.komi, 6.5);
+        assert_eq!(session.origin_komi, 6.5);
+        assert_eq!(session.origin_has_moves, can_continue);
+    };
+    check(&mut h, 0, true);
+    pass(&mut h);
+    back(&mut h);
+    assert!(h.wb.navigate(Navigation::First));
+    go_back(&mut h);
+    check(&mut h, 1, false);
+    back(&mut h);
+    assert!(h.wb.navigate(Navigation::Forward(1)));
+    go_back(&mut h);
+    check(&mut h, 1, true);
+}
+
+#[test]
 fn an_online_game_asked_for_in_a_session_ends_it_once_it_is_read() {
     let ask = |h: &mut Harness| {
         let open = OnlineCommand::Open { url: "https://example.com/a.sgf".into(), refresh_seconds: 0 };

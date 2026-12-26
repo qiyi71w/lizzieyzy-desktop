@@ -4569,6 +4569,10 @@ turn: number, board_size: BoardSize, problem_to_play: Stone, problem_stone_count
  */
 has_variations: boolean, origin_komi: number, 
 /**
+ * Whether a move has been played up to the saved cursor, regardless of later variations.
+ */
+origin_has_moves: boolean, 
+/**
  * 局部研究 as it stands (in [`TsumegoMode::LocalStudy`]).
  */
 study: TsumegoStudyView | null, 
