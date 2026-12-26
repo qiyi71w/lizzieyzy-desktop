@@ -77,13 +77,15 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
         let scale = window.scale_factor().map_err(unavailable)?;
         let whole = window.outer_size().map_err(unavailable)?;
         let client = window.inner_size().map_err(unavailable)?;
-        let inner = |logical: i32, minimum: f64, total: u32, content: u32| {
-            ((f64::from(logical) * scale).round() - f64::from(total.saturating_sub(content)))
-                .max((minimum * scale).round()) as u32
+        // window_bounds already checked the whole-window minimum. Applying it
+        // again to the client would grow the smallest saved window by its frame.
+        let inner = |logical: i32, total: u32, content: u32| {
+            let pixels = (f64::from(logical) * scale).round() as u32;
+            pixels.saturating_sub(total.saturating_sub(content))
         };
         window.set_size(tauri::PhysicalSize::new(
-            inner(outer[0], MIN_INNER.0, whole.width, client.width),
-            inner(outer[1], MIN_INNER.1, whole.height, client.height),
+            inner(outer[0], whole.width, client.width),
+            inner(outer[1], whole.height, client.height),
         )).map_err(unavailable)?;
     }
     // On macOS the runtime sets the floating level before it makes the window a child of the main
