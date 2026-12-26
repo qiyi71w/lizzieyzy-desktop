@@ -4,6 +4,7 @@
 // the figures, the players' names, the look, the window's size or the colours change. Its
 // right-click menu (also the menu key or Shift+F10) picks the look and 窗口置顶; the main window
 // runs the choice.
+import { frameReport, mountProductBar } from "../chrome/windowBar";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { CheckMenuItem, Menu, PredefinedMenuItem } from "@tauri-apps/api/menu";
@@ -23,6 +24,7 @@ import {
   type Box,
 } from "./model";
 import "../design/window";
+import "../chrome/compactTool.css";
 import "../design/stage.css";
 import "./bigWinrate.css";
 
@@ -161,6 +163,7 @@ function paintDigit(g: CanvasRenderingContext2D, c: string, x: number, y: number
 }
 
 export function bootBigWinrate(): void {
+  const bar = document.createElement("div");
   const canvas = document.createElement("canvas");
   canvas.id = "bw-canvas";
   canvas.setAttribute("role", "img");
@@ -168,9 +171,10 @@ export function bootBigWinrate(): void {
   const menu = document.createElement("div");
   menu.className = "bw-menu";
   menu.hidden = true;
-  document.body.append(canvas, menu);
+  document.body.append(bar, canvas, menu);
 
   let data: BigWinratePayload | null = null;
+  let barHeight = 0;
   let paints = 0;
   let drawn = "";
   let cards: BigWinrateCardReport[] = [];
@@ -184,7 +188,7 @@ export function bootBigWinrate(): void {
 
   const report = () => {
     if (!data || !probed) return;
-    const r = { width: window.innerWidth, height: window.innerHeight, style: data.style, paints, cards, tooltip, menu: menuReport };
+    const r = { frame: frameReport(), width: window.innerWidth, height: window.innerHeight, style: data.style, paints, cards, tooltip, menu: menuReport };
     const text = JSON.stringify(r);
     if (text === lastReport) return;
     lastReport = text;
@@ -215,7 +219,7 @@ export function bootBigWinrate(): void {
     // before the name says whose it is; on 简洁 the card's colour does.
     const fallback = t(black ? "BigWinrateWindow.black" : "BigWinrateWindow.white");
     const name = (black ? p.names.black : p.names.white) || null;
-    const inset = Math.max(6, Math.floor(height / 16));
+    const inset = height < 48 ? 1 : Math.max(6, Math.floor(height / 16));
     const room = width - 2 * inset;
     let size = Math.max(c.sizeS, height / 10);
     g.font = `400 ${size}px ${p.labelFont}`;
@@ -232,8 +236,12 @@ export function bootBigWinrate(): void {
     const marked = stoneSize > 0 && label !== "";
     const lead = marked ? stoneSize + stoneGap : 0;
     const lm = g.measureText(label);
-    const ascent = lm.fontBoundingBoxAscent ?? lm.actualBoundingBoxAscent;
-    const descent = lm.fontBoundingBoxDescent ?? lm.actualBoundingBoxDescent;
+    // In a shallow card use the ink bounds instead of spending the digit band on
+    // the font's extra line spacing. Keep the same metrics for names and fallback.
+    const compact = height < 48;
+    const metrics = compact ? g.measureText(fallback) : lm;
+    const ascent = compact ? metrics.actualBoundingBoxAscent : metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent;
+    const descent = compact ? metrics.actualBoundingBoxDescent : metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent;
     const baseline = y + inset + ascent;
     let stone: Box | null = null;
     if (marked) {
@@ -257,7 +265,7 @@ export function bootBigWinrate(): void {
     const labelBox = { x: x + inset, y: y + inset, w: lead + lm.width, h: ascent + descent };
     // The figure goes where Java puts it, unless that would run into the name: then it takes the
     // room between the name and the card's lower inset.
-    const bandTop = labelBox.y + labelBox.h + Math.max(2, inset / 2);
+    const bandTop = labelBox.y + labelBox.h + (compact ? 1 : Math.max(2, inset / 2));
     const bandBottom = y + height - inset;
     const band = Math.max(1, bandBottom - bandTop);
     const figure = black ? p.figures.black : p.figures.white;
@@ -304,12 +312,13 @@ export function bootBigWinrate(): void {
       // The slant leans the top right by 0.08 of the cell height.
       box = { x: left - cellWidth * 0.19 / 2, y: top, w: total + cellWidth * 0.19 + 0.08 * cellHeight, h: cellHeight };
     }
+    const clientBox = (box: Box) => round({ ...box, y: box.y + barHeight });
     return {
       side: black ? "black" : "white",
-      card: round({ x, y, w: width, h: height }),
-      label: { text: label, name, box: round(labelBox) },
-      stone: stone && round(stone),
-      figure: { text: figure, dim: p.figures.dim, box: round(box) },
+      card: clientBox({ x, y, w: width, h: height }),
+      label: { text: label, name, box: clientBox(labelBox) },
+      stone: stone && clientBox(stone),
+      figure: { text: figure, dim: p.figures.dim, box: clientBox(box) },
     };
   };
 
@@ -317,7 +326,7 @@ export function bootBigWinrate(): void {
   const paint = (force = false) => {
     if (!data) return;
     const w = window.innerWidth;
-    const h = window.innerHeight;
+    const h = window.innerHeight - barHeight;
     const dpr = window.devicePixelRatio || 1;
     const led = data.style === "Led";
     const key = JSON.stringify([data.figures, data.names, data.style, data.figureFont, data.labelFont, data.language, w, h, dpr]);
@@ -333,7 +342,7 @@ export function bootBigWinrate(): void {
     canvas.style.height = `${h}px`;
     const g = canvas.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const pad = Math.max(8, Math.floor(Math.min(w, h) / 18));
+    const pad = h < 60 ? 1 : Math.max(8, Math.floor(Math.min(w, h) / 18));
     const gap = Math.max(6, Math.floor(w / 30));
     const cardWidth = Math.max(1, Math.floor((w - 2 * pad - gap) / 2));
     const cardHeight = Math.max(1, h - 2 * pad);
@@ -507,7 +516,7 @@ export function bootBigWinrate(): void {
 
   document.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    if (!menu.contains(e.target as Node)) openMenu(e.clientX, e.clientY, false);
+    if (e.target === canvas) openMenu(e.clientX, e.clientY, false);
   });
   document.addEventListener("mousedown", (e) => {
     if (!menu.hidden && !menu.contains(e.target as Node)) closeMenu();
@@ -543,6 +552,10 @@ export function bootBigWinrate(): void {
     data = e.payload;
     setLanguage(data.language);
     applyTypeSizes(data.frameFontSize);
+    if (!bar.hasChildNodes()) {
+      void mountProductBar(bar, t("BigWinrateWindow.title")).then(report);
+      barHeight = bar.offsetHeight;
+    }
     if (!menu.hidden) {
       fillMenu();
       menuReport = measureMenu();

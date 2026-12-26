@@ -1,5 +1,6 @@
 // 独立棋局控制面板 (Controller.java) window ↔ main window contract. The window only shows its eight
 // buttons and reports which one was pressed; the main window runs the browsing command.
+import type { frameReport } from "../chrome/windowBar";
 import type { Language } from "../contract/generated";
 
 /** Main window → window: the session's UI language (i18n.setLanguage). */
@@ -17,6 +18,7 @@ export interface ControlPayload {
 export type ControlButton = "first" | "last" | "back5" | "forward5" | "back1" | "forward1" | "backToMain" | "painting";
 
 export interface ControlReport {
+  frame: ReturnType<typeof frameReport>;
   /** The window's content size. */
   width: number;
   height: number;

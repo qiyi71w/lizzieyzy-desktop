@@ -5,6 +5,7 @@
 // value.
 
 import { clickBoard } from "../harness/board.ts";
+import { matchesFrame } from "../harness/windowFrame.ts";
 import { engineReady } from "../harness/engine.ts";
 import { scenario } from "../harness/scenario.ts";
 import { ENGINE_ID, type Observation, ScenarioFailure, type Session } from "../harness/session.ts";
@@ -67,7 +68,7 @@ scenario("display menu switches black's win rate, coordinates and the large win 
     const window = (await s.windows()).find((w) => w.label === BIG_WINRATE);
     const big = (await s.ui()).bigWinrate;
     const figures = big.window?.cards.map((c) => `${c.side}:${c.figure.text}`).sort() ?? [];
-    return window?.visible && big.shown && figures.length === 2 && figures.every((f) => /^(black|white):\d+$/.test(f));
+    return window?.visible && big.shown && big.window && matchesFrame(window, big.window.frame, "linux") && figures.length === 2 && figures.every((f) => /^(black|white):\d+$/.test(f));
   });
   await s.input.click("Menu.window");
   await s.input.click("Menu.bigWinrateWindow");

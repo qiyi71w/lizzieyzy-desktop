@@ -32,9 +32,11 @@ pub(super) fn policy(label: &str, mac: bool) -> Option<Frame> {
 /// commands accept a target label, so granting those to another page would also grant access
 /// to other windows. This command has no target argument.
 fn authorized(label: &str) -> bool {
-    label == gtp_console::LABEL
-        || label == BATCH_WINDOW
-        || label == portable_start::LABEL
+    matches!(label,
+        gtp_console::LABEL
+        | BATCH_WINDOW | portable_start::LABEL
+        | SUGGESTIONS_WINDOW | SUGGESTIONS_SUB_WINDOW | control_panel::LABEL | big_winrate::LABEL
+    )
 }
 
 fn tool_frame(label: &str) -> Result<Frame, String> {
@@ -147,6 +149,9 @@ mod tests {
         assert!(authorized("gtp-console"));
         assert!(authorized("batch-table"));
         assert!(authorized("portable-start"));
+        for label in ["suggestions", "suggestions-sub", "control-panel", "big-winrate"] {
+            assert!(authorized(label), "{label}");
+        }
         for label in ["main", "yike-page", "yike-bar", "online-kifu", "hawkeye", "unknown"] {
             assert!(!authorized(label), "{label}");
         }

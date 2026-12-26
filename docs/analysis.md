@@ -249,7 +249,8 @@ record's saved analysis is unchanged.
   both. Hovering a point shows each engine's own variation, clicking either board plays there.
   **Independent candidates list** (`U`) opens a main-engine and a secondary-engine window side by
   side, each with its own engine's candidates, actual move and score columns (also from saved
-  results without an engine); closing either closes both. Saving writes the secondary analysis as
+  results without an engine). Dragging or resizing a window acts on that list alone. `Q` keeps
+  both on top or releases both, and closing either closes both. Saving writes the secondary analysis as
   `LZ2` / `LZOP2` (and its summary in comments with **Append candidate info to comment**); opening a
   record that has it in **Default mode** asks whether to switch. Leaving the mode stops the
   secondary analysis but keeps the engine for the next time; the mode is remembered across restarts,

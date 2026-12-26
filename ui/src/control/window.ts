@@ -8,12 +8,14 @@
 // fill that side as Java's characters fill their font size: each set (the six arrows, the two
 // named buttons' icons) is drawn in a square frame fitted to its strokes instead of the shared
 // 16-unit grid with its margin, scaled uniformly and centred, the stroke kept at 1.5/16 of the frame.
+import { frameReport, mountProductBar } from "../chrome/windowBar";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { icon, type IconName } from "../design/icons";
 import { product, registerProduct, setLanguage, t } from "../i18n";
 import { CONTROL_DATA_EVENT, CONTROL_INPUT_EVENT, type ControlButton, type ControlInput, type ControlPayload } from "./model";
 import "../design/window";
+import "../chrome/compactTool.css";
 import "./control.css";
 
 registerProduct({
@@ -41,6 +43,7 @@ const BUTTONS: [ControlButton, IconName, () => string, (() => string) | null][] 
 
 export function bootControlPanel(): void {
   const send = (input: ControlInput) => void emitTo("main", CONTROL_INPUT_EVENT, input);
+  const bar = document.createElement("div");
   const grid = document.createElement("div");
   grid.id = "cp-grid";
   const buttons = BUTTONS.map(([key, glyph, text, name]) => {
@@ -54,7 +57,7 @@ export function bootControlPanel(): void {
     grid.append(b);
     return { b, symbol, label, text, name };
   });
-  document.body.append(grid);
+  document.body.append(bar, grid);
 
   const ICON_STROKE = 1.5 / 16;
   const frame = (symbols: SVGSVGElement[]) => {
@@ -93,6 +96,7 @@ export function bootControlPanel(): void {
   let lastReport = "";
   const report = () => {
     const report = {
+      frame: frameReport(),
       width: window.innerWidth,
       height: window.innerHeight,
       buttons: buttons.map(({ b, symbol, label, name }) => {
@@ -129,6 +133,7 @@ export function bootControlPanel(): void {
 
   const render = (p: ControlPayload) => {
     setLanguage(p.language);
+    if (!bar.hasChildNodes()) void mountProductBar(bar, t("Controller.title")).then(report);
     for (const { b, label, text, name } of buttons) {
       label.textContent = text();
       if (name) { b.setAttribute("aria-label", name()); b.title = name(); }

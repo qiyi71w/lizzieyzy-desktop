@@ -9,7 +9,21 @@ body {
   overflow: hidden;
 }
 body {
+  display: flex;
+  flex-direction: column;
   background: var(--ds-panel);
+}
+#frame-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+/* Scroll the table and its totals together when a small saved window cannot fit them. */
+#frame-content > div {
+  position: relative;
+  min-width: calc(44 * var(--ds-size));
+  min-height: max(140px, calc(9 * var(--ds-size)));
+  height: 100%;
 }
 #top {
   position: absolute;
@@ -18,6 +32,7 @@ body {
   right: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
   background-color: var(--ws-table-ground);
   color: var(--ds-text);
 }
@@ -96,6 +111,9 @@ body {
 }
 
 #bottom {
+  /* Before its first paint the canvas is 300 × 150. Contain it so the viewport does
+     not reserve a temporary scrollbar while measuring the column widths. */
+  overflow: hidden;
   position: absolute;
   left: 0;
   right: 0;
@@ -123,7 +141,7 @@ body {
 #bottom label {
   display: inline-flex;
   align-items: center;
-  height: 21px;
+  height: max(21px, calc(var(--ds-size) * 1.4));
   white-space: nowrap;
 }
 #bottom input[type="checkbox"] {
