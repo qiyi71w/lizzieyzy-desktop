@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Command, CommentaryAccount, CommentaryModel, CommentaryView, Preferences, Provider } from "../contract/generated";
 import { format, product, t } from "../i18n";
 import { icon } from "../design/icons";
-import { closeBox } from "../dialogs";
+import { closeBox, trapTab } from "../dialogs";
 import { footer, groupTitle, row, segmented, switchRow } from "../engine/controls";
 import type { SettingsReport } from "./model";
 import { send } from "./send";
@@ -120,6 +120,7 @@ export function openSettings(host: Host): SettingsDialog {
   box.setAttribute("aria-label", t("Teacher.settings.title"));
   box.tabIndex = -1;
   overlay.append(box);
+  overlay.onmousedown = (e) => { if (e.target === overlay) e.preventDefault(); };
 
   // ------------------------------------------------------------- drafts
   let page: "connection" | "preferences" = "connection";
@@ -630,13 +631,8 @@ export function openSettings(host: Host): SettingsDialog {
       // getRootPane().setDefaultButton(saveButton)
       e.preventDefault();
       if (!save.disabled) save.click();
-    } else if (e.key === "Tab") {
-      const items = [...box.querySelectorAll<HTMLElement>("button:not(:disabled):not([tabindex='-1']), input:not(:disabled), select:not(:disabled)")].filter(
-        (x) => x.getClientRects().length > 0,
-      );
-      const at = items.indexOf(document.activeElement as HTMLElement);
-      e.preventDefault();
-      items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
+    } else {
+      trapTab(e, box);
     }
   });
 
@@ -649,13 +645,18 @@ export function openSettings(host: Host): SettingsDialog {
     if (statusKey !== "Teacher.chatgpt.welcome" || !account || welcomed.has(account)) return;
     welcomed.add(account);
     const layer = el("div", "modal ts-overlay ts-notice-layer");
+    layer.onmousedown = (e) => { if (e.target === layer) e.preventDefault(); };
     const card = el("div", "modal-box ts-notice");
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-modal", "true");
     card.setAttribute("aria-label", t("Teacher.chatgpt.usingPlan"));
+    const opener = document.activeElement;
+    box.inert = true;
     const close = () => {
       layer.remove();
-      box.focus();
+      box.inert = false;
+      if (opener instanceof HTMLElement && box.contains(opener)) opener.focus({ preventScroll: true });
+      if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
     };
     const x = closeBox(close);
     x.dataset.key = "commentary.welcome.close";
@@ -666,6 +667,7 @@ export function openSettings(host: Host): SettingsDialog {
     const buttons = el("div", "modal-buttons");
     buttons.append(closeButton);
     layer.onkeydown = (e) => {
+      trapTab(e, card);
       if ((e.key === "Escape" || e.key === "Enter") && !e.isComposing) {
         e.preventDefault();
         e.stopPropagation();

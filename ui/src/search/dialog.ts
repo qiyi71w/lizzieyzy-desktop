@@ -8,7 +8,7 @@ import { reasonText } from "../commands";
 import { searchFunctions } from "../contract/client";
 import { errorText } from "../errorText";
 import type { FunctionMatch, FunctionTarget, MatchLevel } from "../contract/generated";
-import { openModalLayer } from "../dialogs";
+import { isTab, openModalLayer } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { icon } from "../design/icons";
 import { reasonKey, resolveFunction, type Resolution } from "./targets";
@@ -495,7 +495,7 @@ export function openSearchDialog(): SearchDialog {
       close(null);
       return;
     }
-    if (e.key === "Tab") {
+    if (isTab(e)) {
       const items = [...surface.querySelectorAll<HTMLElement>("input, select, button:not(:disabled), .fs-results")].filter((el) => el.getClientRects().length > 0);
       const at = items.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();

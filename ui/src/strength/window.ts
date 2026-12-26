@@ -1,7 +1,7 @@
 // A modal JDialog of the 棋力评估 feature on the shared dialog frame: the title with its close
 // box, Esc closing it (AccessibilitySupport.installEscapeAction) and the keyboard kept inside
 // the dialog.
-import { closeBox, openModalLayer } from "../dialogs";
+import { closeBox, openModalLayer, trapTab } from "../dialogs";
 
 export interface StrengthWindow {
   box: HTMLDivElement;
@@ -11,7 +11,6 @@ export interface StrengthWindow {
 
 /** `onClose` runs once, for the close button, Esc and `close()` alike. */
 export function openWindow(title: string, cls: string, onClose: () => void): StrengthWindow {
-  const previous = document.activeElement as HTMLElement | null;
   const overlay = document.createElement("div");
   overlay.className = "modal";
   const box = document.createElement("div");
@@ -34,10 +33,6 @@ export function openWindow(title: string, cls: string, onClose: () => void): Str
     if (closed) return;
     closed = true;
     closeLayer();
-    // The control that opened this dialog may have gone with a rebuilt dashboard: the owner
-    // dialog below (the newest remaining modal) takes the focus then, like a Swing owner window.
-    if (previous?.isConnected) previous.focus();
-    else ownerFocus();
     onClose();
   };
   box.addEventListener("keydown", (e) => {
@@ -45,12 +40,8 @@ export function openWindow(title: string, cls: string, onClose: () => void): Str
     if (e.key === "Escape") {
       e.preventDefault();
       close();
-    } else if (e.key === "Tab") {
-      const items = [...box.querySelectorAll<HTMLElement>("button:not(:disabled):not([tabindex='-1']), input:not(:disabled), [tabindex='0']")]
-        .filter((el) => el.getClientRects().length > 0);
-      const at = items.indexOf(document.activeElement as HTMLElement);
-      e.preventDefault();
-      items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
+    } else {
+      trapTab(e, box);
     }
   });
   const closeLayer = openModalLayer(overlay);

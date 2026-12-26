@@ -8,7 +8,7 @@ import { registerViewHandler, run, state } from "../app";
 import { COMMANDS } from "../commands";
 import type { ImportTarget, Onboarding, OnboardingStep } from "../contract/generated";
 import { icon } from "../design/icons";
-import { closeBox, dialogOpen, openModalLayer, options } from "../dialogs";
+import { closeBox, dialogOpen, isTab, openModalLayer, options } from "../dialogs";
 import { openSettingsAt } from "../engine/settingsTargets";
 import { product, t } from "../i18n";
 import { openEngineSettings as openEngineWindow } from "../setup/dialog";
@@ -86,8 +86,6 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   foot.append(bar);
   frame.append(heading, layout, foot);
   overlay.append(frame);
-  // A press on the scrim leaves the focus where it is, so Escape and Tab still reach the guide.
-  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) e.preventDefault(); });
 
   const pages = new Map<OnboardingStep, Step>();
   let current: OnboardingStep = first;
@@ -381,7 +379,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       primary.click();
       return;
     }
-    if (e.key === "Tab") {
+    if (isTab(e)) {
       const items = focusables(frame).filter((item) => item !== close);
       const at = items.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();

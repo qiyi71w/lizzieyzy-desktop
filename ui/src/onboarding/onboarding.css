@@ -2,11 +2,6 @@
    its pages are grouped rows (design/dialog.css) under a page head, at most 640 px wide, scrolling
    between the title and the footer. */
 
-/* The window's own z-index (25, for 引擎设置 over the workbench) stays inside the guide's layer, so
-   a message box opened above the guide (跳过引导, the language question) shows above it. */
-.ob-modal {
-  isolation: isolate;
-}
 /* While 引擎设置 is open above it, the guide leaves the modal layer and waits under that window. */
 .ob-modal.ob-under {
   position: fixed;
