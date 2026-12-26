@@ -9,6 +9,7 @@ use windows::Win32::{Foundation::*, Graphics::Gdi::*, UI::{HiDpi::GetDpiForWindo
 struct Caption { colors: [u32; 4], hover: bool, pressed: bool, compact: bool, console: bool }
 thread_local! {
     static BUTTONS: RefCell<HashMap<isize, Caption>> = RefCell::new(HashMap::new());
+    static LISTS: RefCell<HashMap<isize, tauri::Webview>> = RefCell::new(HashMap::new());
 }
 
 pub(super) fn install(view: &tauri::Webview, colors: [u32; 4]) -> tauri::Result<()> {
@@ -24,6 +25,9 @@ pub(super) fn install(view: &tauri::Webview, colors: [u32; 4]) -> tauri::Result<
             BUTTONS.with_borrow_mut(|map| {
                 map.entry(hwnd.0 as isize).or_insert(Caption { colors, hover: false, pressed: false, compact, console }).colors = colors;
             });
+            if matches!(target.label(), crate::SUGGESTIONS_WINDOW | crate::SUGGESTIONS_SUB_WINDOW) {
+                LISTS.with_borrow_mut(|map| map.insert(hwnd.0 as isize, target));
+            }
             clip(hwnd);
         }
     })
@@ -102,6 +106,7 @@ unsafe extern "system" fn caption(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, id
         let key = hwnd.0 as isize;
         if msg == WM_NCDESTROY {
             BUTTONS.with_borrow_mut(|map| map.remove(&key));
+            LISTS.with_borrow_mut(|map| map.remove(&key));
             let _ = RemoveWindowSubclass(hwnd, Some(caption), id);
             return DefSubclassProc(hwnd, msg, w, l);
         }
@@ -115,6 +120,11 @@ unsafe extern "system" fn caption(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, id
             let _ = ReleaseCapture();
             let p = POINT { x: l.0 as i16 as i32, y: (l.0 >> 16) as i16 as i32 };
             if PtInRect(&button(hwnd), p).as_bool() {
+                // The native hit bypasses the list's DOM button. Restore its normal click
+                // focus so Space activates the button instead of the list shortcut.
+                if let Some(list) = LISTS.with_borrow(|map| map.get(&key).cloned()) {
+                    let _ = list.eval("document.querySelector('button.maximize')?.focus({preventScroll:true})");
+                }
                 let command = if IsZoomed(hwnd).as_bool() { SC_RESTORE } else { SC_MAXIMIZE };
                 let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(command as usize), LPARAM(0));
             }
