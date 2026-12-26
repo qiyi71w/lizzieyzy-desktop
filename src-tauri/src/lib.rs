@@ -3431,6 +3431,7 @@ macro_rules! command_handler {
             tsumego_tool::tsumego_tool,
             tsumego_tool::tsumego_tool_input,
             tsumego_tool::tsumego_tool_window,
+            tsumego_capture::tsumego_capture_access,
             tsumego_capture::start_tsumego_capture,
             tsumego_capture::tsumego_capture_overlay,
             tsumego_capture::tsumego_capture_picture,

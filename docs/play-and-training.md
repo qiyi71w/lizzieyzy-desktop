@@ -999,6 +999,8 @@ available again.
     under them, drag the bar anywhere else, where it then stays. Unless dragged, they move to the
     other edge once the grid is set and it, or the corner being dragged, comes under them and that
     edge is clear. Clicks pass through the guide to the picture.
+  - On macOS, the app checks its screen recording access each time you start a capture.
+    It shows where to allow access only if macOS reports it missing, once per app launch.
   - Enter or **Import problem** on any display, Escape or **Cancel** (取消), or closing
     any of the windows ends the capture on every display, brings the main window back with the
     focus and leaves the instructions closed. After confirmation the stones become the original problem of a
@@ -1006,7 +1008,7 @@ available again.
     none, exactly as for a picture file below, and a running session keeps the record it set aside
     first.
   - The client takes the pictures itself: GDI on Windows, Core Graphics on macOS (needs System
-    Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
+    Settings > Privacy & Security > Screen & System Audio Recording),
     `GetImage` for each display on X11. On Wayland the desktop portal's screenshot gives one
     picture of the whole desktop, shown in one full-screen window and fitted like a picture file;
     the bar has a place of its own there and cannot be dragged.
