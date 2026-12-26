@@ -70,6 +70,22 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
         builder = builder.parent(main).map_err(unavailable)?;
     }
     let window = super::window_frame::open(builder).map_err(unavailable)?;
+    // Even without a title bar Windows reserves an invisible resize frame.
+    // Measure this HWND at its current DPI, not the frame of the previous run.
+    #[cfg(target_os = "windows")]
+    {
+        let scale = window.scale_factor().map_err(unavailable)?;
+        let whole = window.outer_size().map_err(unavailable)?;
+        let client = window.inner_size().map_err(unavailable)?;
+        let inner = |logical: i32, minimum: f64, total: u32, content: u32| {
+            ((f64::from(logical) * scale).round() - f64::from(total.saturating_sub(content)))
+                .max((minimum * scale).round()) as u32
+        };
+        window.set_size(tauri::PhysicalSize::new(
+            inner(outer[0], MIN_INNER.0, whole.width, client.width),
+            inner(outer[1], MIN_INNER.1, whole.height, client.height),
+        )).map_err(unavailable)?;
+    }
     // On macOS the runtime sets the floating level before it makes the window a child of the main
     // window, and AppKit gives a child its parent's level: a window opened with 窗口置顶 would be an
     // ordinary one. The saved setting goes through the same switch as the right-click menu's, now
