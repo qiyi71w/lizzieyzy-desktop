@@ -653,8 +653,13 @@ fn scoped_input(input: &Value) -> Option<&str> {
     match kind {
         "ready" if allowed(&["kind", "token"]) => Some(kind),
         "action" if versioned()
-            && allowed(&["kind", "token", "version", "event", "key", "field", "value", "shift", "ctrl", "alt", "meta"])
+            && allowed(&[
+                "kind", "token", "version", "event", "key", "field", "value", "edit", "shift", "ctrl", "alt", "meta",
+            ])
             && matches!(fields.get("event").and_then(Value::as_str), Some("click" | "change" | "draft" | "key"))
+            && fields.get("edit").is_none_or(|id| {
+                id.is_u64() && matches!(fields["event"].as_str(), Some("draft" | "change"))
+            })
             && fields.get("key").is_some_and(Value::is_string)
             && ["field", "value"].iter().all(|name| fields.get(*name).is_none_or(Value::is_string))
             && ["shift", "ctrl", "alt", "meta"].iter().all(|name| fields.get(*name).is_none_or(Value::is_boolean)) => Some(kind),
@@ -821,6 +826,14 @@ mod tests {
     fn relay_accepts_controls_but_not_paths_dispatch_or_native_status() {
         let click = json!({"kind":"action", "token":"session", "version":1, "event":"click", "key":"clear"});
         assert_eq!(scoped_input(&click), Some("action"));
+        let mut draft = json!({
+            "kind":"action", "token":"session", "version":1, "event":"draft", "key":"tsumego.wall", "value":"3", "edit":4
+        });
+        assert_eq!(scoped_input(&draft), Some("action"));
+        draft["event"] = json!("change");
+        assert_eq!(scoped_input(&draft), Some("action"));
+        draft["edit"] = json!("4");
+        assert_eq!(scoped_input(&draft), None);
         assert_eq!(scoped_input(&json!({"kind":"ready"})), Some("ready"));
         assert_eq!(scoped_input(&json!({"kind":"attention", "token":"session", "list":true, "key":null})), Some("attention"));
         assert_eq!(scoped_input(&json!({"kind":"close", "token":"session"})), None);

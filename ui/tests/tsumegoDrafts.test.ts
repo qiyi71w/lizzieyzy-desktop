@@ -118,7 +118,7 @@ test("Enter and Tab submit two wall distances even if a ko change finishes durin
   const w = await open();
   const field = document.createElement("input");
   field.dataset.key = WALL;
-  const edits = numberEdits(() => true, (_, event, value) => void w.act({ key: WALL, event, value }));
+  const edits = numberEdits(() => true, (_, event, value, edit) => void w.act({ key: WALL, event, value, edit }));
   edits.bind(field);
   let version = w.snapshot().version;
   const refresh = () => {

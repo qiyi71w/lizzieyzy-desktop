@@ -64,6 +64,7 @@ export interface FloatingPanel {
  *  `leave` ends the session, for every way of closing the panel. */
 export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: HTMLButtonElement, close: HTMLButtonElement, leave: () => void): FloatingPanel {
   const place = overlay(panel, grip);
+  let edits: ToolSnapshot["edits"];
   const controls = new Map<string, HTMLElement>();
   for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
   const fields = [...panel.querySelectorAll("input")];
@@ -279,6 +280,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
       values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
       drafts: Array.from(drafts.keys(), field => field.dataset.key!),
+      edits,
     };
     focus = null;
     post(data);
@@ -332,6 +334,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
     const field = controls.get(msg.field ?? msg.key);
     if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
+      if (msg.edit !== undefined) edits = { ...edits, [field.dataset.key!]: msg.edit };
       if (msg.event === "draft") drafts.set(field, drafts.get(field) ?? field.value);
       else if (msg.event === "change" || msg.key.startsWith(`${field.dataset.key}.`)) drafts.delete(field);
       field.value = msg.value;
@@ -412,6 +415,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     forget() {
       dropTyped(panel);
       drafts.clear();
+      edits = undefined;
     },
     report: () => report,
   };

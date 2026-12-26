@@ -100,7 +100,7 @@ let applying = false;
 let connected = false;
 const numbers = numberEdits(
   field => connected && !applying && !snapshot?.disabled && !document.hidden && field.isConnected && !!fieldAt(field),
-  (field, event, value) => send({ key: field.dataset.key!, event, value }),
+  (field, event, value, edit) => send({ key: field.dataset.key!, event, value, edit }),
 );
 
 function applyTheme({ theme, styles }: ToolSnapshot): void {

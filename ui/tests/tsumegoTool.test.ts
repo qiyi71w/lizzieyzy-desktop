@@ -6,11 +6,16 @@ test("a number typed back after Enter goes on blur even without change, once per
   const changes: string[] = [];
   const field = Object.assign(new EventTarget(), { value: "3", dataset: { key: "wall" } }) as HTMLInputElement;
   let applying = false;
-  const edits = numberEdits(() => !applying, (_, event, value) => {
+  const drafts: { wall: string; edit: number }[] = [];
+  const edits = numberEdits(() => !applying, (_, event, value, edit) => {
     if (event === "change") changes.push(value);
+    else drafts.push({ wall: value, edit });
   });
   edits.bind(field);
-  const echo = (wall: string) => edits.show(field, { values: { wall }, drafts: ["wall"] }, false);
+  const echo = () => {
+    const { wall, edit } = drafts.shift()!;
+    edits.show(field, { values: { wall }, drafts: ["wall"], edits: { wall: edit } }, false);
+  };
   const type = (value: string) => {
     field.value = value;
     field.dispatchEvent(new Event("input"));
@@ -19,18 +24,21 @@ test("a number typed back after Enter goes on blur even without change, once per
   type("5");
   enter();
   enter();
-  echo("5");
+  echo();
   type("3");
-  echo("5"); // An older snapshot, then the draft echoed by the main window.
+  type("4");
+  type("3");
+  echo(); // The first 3 is not the last edit's receipt.
+  echo();
   assert.equal(field.value, "3");
-  echo("3");
+  echo();
   field.dispatchEvent(new Event("blur"));
   field.dispatchEvent(new Event("change"));
   assert.deepEqual(changes, ["5", "3"]);
 
   for (let i = 0; i < 2; i++) {
     type("16");
-    echo("16");
+    echo();
     field.dispatchEvent(new Event("change"));
     field.dispatchEvent(new Event("blur"));
   }
