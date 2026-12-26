@@ -396,6 +396,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     // Proof choices and suggested moves are mounted on demand, unlike the permanent controls above.
     const target = controls.get(msg.key) ?? panel.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(msg.key)}"]`);
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
+    const replaces = msg.event === "click" && target?.dataset.replaces;
+    if (replaces && target?.getAttribute("aria-disabled") === "true") return;
     if (msg.event === "draft" || msg.event === "change" || msg.field !== undefined) {
       const field = controls.get(msg.field ?? msg.key);
       if (!(field instanceof HTMLInputElement) || field.closest("[hidden]") !== panel || field.disabled || field.readOnly) return;
@@ -422,6 +424,20 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
         }
         if (msg.event === "change" && drafts.has(field)) field.dispatchEvent(new Event("change", { bubbles: true }));
       }
+    }
+    if (replaces) {
+      const field = controls.get(replaces);
+      if (!(field instanceof HTMLInputElement) || field.closest("[hidden]") !== panel || field.disabled || field.readOnly) return;
+      // The button supplies the value. Consume only the text preceding this
+      // press, including an edit carried by the press before its preview.
+      const preview = previews.get(field);
+      if (preview && (msg.press === undefined || preview.id < msg.press)) {
+        latest.set(field, preview.id);
+        previews.delete(field);
+      }
+      const original = drafts.get(field);
+      if (original !== undefined) field.value = original;
+      drafts.delete(field);
     }
     if (msg.event === "click") target?.click();
     if (msg.event === "key") relayKey(msg);

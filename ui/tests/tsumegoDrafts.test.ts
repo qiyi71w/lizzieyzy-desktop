@@ -335,6 +335,23 @@ const KOMI = "tsumego.studyKomiField";
 const DEPTH = "tsumego.depth";
 const RESET = "tsumego.resetKomi";
 
+for (const field of [DEPTH, KOMI]) {
+  test(`a button replaces the ${field} draft but not subsequent edits`, async () => {
+    const w = await open(false, true);
+    if (field === KOMI) await w.enter(KOMI, "8.5");
+    await w.type(field, "7");
+    const edit = field === KOMI ? 2 : 1;
+    await w.press(field === DEPTH ? `${DEPTH}.4` : RESET, field, "7");
+    assert.equal(w.snapshot().consumed[field], edit);
+    await w.act({ key: field, event: "change", value: "7", edit });
+    const expected = field === DEPTH ? 4 : 6.5;
+    assert.deepEqual([w.value(field), field === DEPTH ? w.depth() : w.komi()], [String(expected), expected]);
+    assert.deepEqual(w.sent.map(c => c.op), field === DEPTH ? ["SetStudyDepth"] : ["SetStudyKomi", "ResetStudyKomi"]);
+    await w.enter(field, "7");
+    assert.equal(field === DEPTH ? w.depth() : w.komi(), 7);
+  });
+}
+
 for (const delayed of [false, true]) {
   test(`button focus: depth confirmation ${delayed ? "before" : "after"} the preset view`, async () => {
     const w = await open(false, true);
