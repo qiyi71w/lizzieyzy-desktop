@@ -48,6 +48,10 @@ intermediate update does not leave a partial panel. The tool window can also ask
 to be moved, minimized, closed or fitted to its content; closing is passed to the main window, which
 leaves the session. Moving, minimizing and restoring keep the same session; leaving it disposes of
 the tool. Window geometry stays outside the record, in the persist file.
+The shell reads the saved position before opening the tool and saves its last placement
+before closing it. These workbench accesses run outside the UI thread's window callbacks.
+Conversely, starting board synchronization queries the main window's display scale before
+locking the workbench, so the two operations can overlap without waiting on each other.
 
 Reversible tsumego analysis sessions live in the core (`Command::Tsumego`, projected via
 `WorkbenchView.tsumego`), independent of Tauri and DOM. Entering a session moves the pre-session

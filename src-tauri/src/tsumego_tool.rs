@@ -559,10 +559,12 @@ fn valid_token(token: &str) -> bool {
 pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, nonce: Option<String>) -> Result<(), String> {
     let host = app.state::<Host>();
     let _serial = host.actions.lock().await;
+    // Read or save placement while actions are serialized, before asking the UI thread to
+    // change the window. The UI thread must not wait for the workbench in these callbacks.
     if let Action::Close = action {
+        let shared = app.state::<AppState>();
+        capture(&app, &shared, &mut shared.workbench.lock().unwrap());
         let destroyed = on_main(&app, |app| {
-            let shared = app.state::<AppState>();
-            capture(app, &shared, &mut shared.workbench.lock().unwrap());
             let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
             state.tool = None;
@@ -577,8 +579,8 @@ pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, 
     }
     if let Action::Open = action {
         let token = nonce.filter(|token| valid_token(token)).ok_or("invalid tool window nonce")?;
+        let saved = app.state::<AppState>().workbench.lock().unwrap().persisted().tsumego_panel;
         on_main(&app, move |app| {
-            let saved = app.state::<AppState>().workbench.lock().unwrap().persisted().tsumego_panel;
             let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
             if state.exiting {

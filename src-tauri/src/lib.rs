@@ -1473,13 +1473,17 @@ async fn run_command(
             Ok(result)
         }
         Command::ReadBoard { op } => {
+            // The simplified helper's font follows the main display. Querying the window can
+            // wait for the UI thread, so do it before taking the workbench lock.
+            let scale = if matches!(op, lizzie_core::api::ReadBoardCommand::Open) {
+                app.get_webview_window("main").and_then(|w| w.scale_factor().ok())
+            } else {
+                None
+            };
             let (result, install) = {
                 let mut wb = shared.workbench.lock().unwrap();
-                // Java's javaScaleFactor: 棋盘同步工具(简易版)'s font follows the display scale.
-                if matches!(op, lizzie_core::api::ReadBoardCommand::Open) {
-                    if let Some(scale) = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()) {
-                        wb.set_readboard_display_scale(scale);
-                    }
+                if let Some(scale) = scale {
+                    wb.set_readboard_display_scale(scale);
                 }
                 let result = wb.readboard(op)?;
                 (result, wb.take_readboard_install())
