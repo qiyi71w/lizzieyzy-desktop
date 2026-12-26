@@ -8,6 +8,11 @@
   inset: 0;
   z-index: 30;
 }
+/* Each host child paints as a unit, in the same order as its input ownership. Even a
+   sticky footer with its own z-index stays below the next layer's scrim. */
+:where(#dialog > *) {
+  isolation: isolate;
+}
 :where(.modal) {
   position: absolute;
   inset: 0;

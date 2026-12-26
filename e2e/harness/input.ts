@@ -29,6 +29,8 @@ export interface Input {
   click(key: string): Promise<void>;
   /** Clicks a point of the main window's client area (page report coordinates). */
   clickAt(point: Point): Promise<void>;
+  /** Turns the wheel over a point of the main window. */
+  wheel(point: Point, direction: "up" | "down", steps: number): Promise<void>;
   /** Presses a key or chord in xdotool's notation (`space`, `ctrl+o`, `End`). */
   key(spec: string): Promise<void>;
   /** Opens the list of the select box under `key` with a click, and waits until it shows. Returns
@@ -141,6 +143,13 @@ export class XdotoolInput implements Input {
 
   async click(key: string): Promise<void> {
     await this.clickAt(await this.#target(key));
+  }
+
+  async wheel(point: Point, direction: "up" | "down", steps: number): Promise<void> {
+    const main = await this.#main();
+    await this.#x.xdotool("mousemove", String(Math.round(main.x + point.x)), String(Math.round(main.y + point.y)),
+      "click", "--repeat", String(steps), direction === "down" ? "5" : "4");
+    await sleep(LAND_MS);
   }
 
   async key(spec: string): Promise<void> {

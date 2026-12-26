@@ -49,8 +49,8 @@ export function settingTargetAvailable(target: string): boolean {
 
 /** Opens 综合设置 at the actual control, without changing it or applying the draft.
  *  Resolves when the location is shown, not when the user later closes settings. */
-export function openSettingsAt(target: string): Promise<boolean> {
-  if (!settingTargetAvailable(target) || dialogOpen()) return Promise.resolve(false);
+export function openSettingsAt(target: string, owner?: HTMLElement): Promise<boolean> {
+  if (!settingTargetAvailable(target) || dialogOpen(owner)) return Promise.resolve(false);
   const section = targets.get(target)!;
   const { promise, resolve, reject } = Promise.withResolvers<boolean>();
   void openAnalysisSettings(section, (body) => {

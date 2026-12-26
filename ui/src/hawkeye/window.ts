@@ -16,7 +16,7 @@ import { activateFirst, bindMenuRows, menuKey } from "../chrome/menuKeys";
 import { mountWindowBar, setWindowTitle } from "../chrome/windowBar";
 import { frameCoordinate, playouts } from "../workbench/paint";
 import { mountCharts, tabList, type ChartPanel } from "./charts";
-import { dialogTargets, openDialog, openSetThreshold, openStatisticsThreshold, openMatchAiHelp, refreshDialogs } from "./dialogs";
+import { dialogTargets, modalKey, openDialog, openSetThreshold, openStatisticsThreshold, openMatchAiHelp, refreshDialogs } from "./dialogs";
 import {
   HAWKEYE_DATA_EVENT,
   HAWKEYE_INPUT_EVENT,
@@ -944,6 +944,7 @@ function mount(send: (input: HawkeyeInput) => void, bar: HTMLElement, content: H
   // Keys of the frame and its tables (MoveListFrame.java:1562-1690): Y closes, Q 总在最前, wherever
   // the focus is except in a field that takes typing.
   document.addEventListener("keydown", (ev) => {
+    if (modalKey(ev)) return;
     const target = ev.target;
     const typing =
       target instanceof HTMLTextAreaElement ||

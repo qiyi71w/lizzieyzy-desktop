@@ -5,6 +5,7 @@
 .fs-overlay {
   position: fixed;
   inset: 0;
+  background: var(--ds-scrim);
 }
 .fs-surface {
   position: absolute;

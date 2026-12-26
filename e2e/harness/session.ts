@@ -115,6 +115,12 @@ export class Session {
     return this.#input;
   }
 
+  /** The isolated application window for standalone rendering tools. */
+  async mainWindow(): Promise<{ display: string; id: string }> {
+    if (!this.#display) throw new Error("the display has not started");
+    return { display: this.#display.name, id: (await this.#mainWindow()).id };
+  }
+
   /** The current start ended on purpose (`appEnded`) and none followed: the page can no longer
    *  be read. */
   get ended(): boolean {

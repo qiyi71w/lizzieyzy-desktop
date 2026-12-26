@@ -9,7 +9,7 @@ import type { HumanSlNotice, HumanSlStartupStage, HumanSlTrainingSettings, Pace,
 import { icon } from "../design/icons";
 import { footer, groupTitle, row, segmented, switchRow } from "../engine/controls";
 import { diagnosisText } from "../engine/diagnosis";
-import { ask, closeBox, openModalLayer } from "../dialogs";
+import { ask, closeBox, openModalLayer, trapTab } from "../dialogs";
 import { format, product, registerProduct, t } from "../i18n";
 import { messageText } from "../errorText";
 import { openEngineSettings, resourceCommand, resourceView, type EngineSettingsPage } from "../setup/dialog";
@@ -354,7 +354,6 @@ export function openHumanSlDialog(locateMode = false): void {
   if (!view) return;
   const saved = view.settings.human_sl;
   const record = shownRecord();
-  const previous = document.activeElement as HTMLElement | null;
 
   let phase: Phase = "idle";
   let downloadTask: number | null = null;
@@ -925,7 +924,6 @@ export function openHumanSlDialog(locateMode = false): void {
     closeLayer();
     current = null;
     humanSlUi.focusDialog = null;
-    previous?.focus?.();
   }
 
   /** closeDialog: the download is cancelled, a startup stops (the core restores the foreground).
@@ -946,6 +944,7 @@ export function openHumanSlDialog(locateMode = false): void {
 
   box.addEventListener("keydown", (e) => {
     e.stopPropagation();
+    trapTab(e, box);
     if (e.key === "Escape") {
       e.preventDefault();
       void closeDialog();
