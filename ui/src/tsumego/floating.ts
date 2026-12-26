@@ -73,6 +73,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
   let editEpoch = 0;
   // Hiding expires wire drafts, not commands admitted for the same position.
   let ownerEpoch = 0;
+  // A page turn ends admission immediately, even if earlier numbers delay the click.
+  let turning = false;
   let numberCommand: Promise<unknown> | undefined;
   let waitingView: { seq: number; resolve: () => void } | undefined;
   const controls = new Map<string, HTMLElement>();
@@ -177,6 +179,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     latest.clear();
     presses.clear();
     numberCommand = undefined;
+    turning = false;
     ownerEpoch++;
   }
 
@@ -337,6 +340,30 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (!suspended) visibility(true, true);
   }
 
+  type Action = Extract<ToolInput, { kind: "action" }>;
+
+  function editable(key: string) {
+    const field = controls.get(key);
+    return field instanceof HTMLInputElement && field.closest("[hidden]") === panel && !field.disabled && !field.readOnly ? field : undefined;
+  }
+
+  function currentPress(msg: Action, field: HTMLInputElement): msg is Action & { press: number } {
+    const seen = latest.get(field) ?? 0;
+    const preview = previews.get(field);
+    if (!msg.press || msg.press <= (presses.get(field) ?? 0) || msg.press <= seen) return false;
+    if (msg.edit === undefined) return true;
+    return typeof msg.value === "string" && msg.edit >= seen && !(preview && msg.press < preview.id && msg.edit === seen);
+  }
+
+  function canTurn(msg: Action) {
+    const button = controls.get(msg.key);
+    if (!(button instanceof HTMLButtonElement) || button.closest("[hidden]") !== panel ||
+        button.disabled || button.getAttribute("aria-disabled") === "true") return false;
+    if (msg.field === undefined) return true;
+    const field = editable(msg.field);
+    return field && currentPress(msg, field);
+  }
+
   function receive(msg: Message, admitted?: number) {
     if (!token || msg.token !== token) return;
     if (msg.kind === "ready") {
@@ -360,6 +387,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       return;
     }
     if (msg.kind !== "action") return;
+    if (turning && admitted === undefined) return;
     const view = state.view;
     if (!view?.tsumego || blocked()) return publish(true);
     const step = msg.event === "click" && msg.field !== undefined &&
@@ -367,22 +395,27 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     const numeric = step || msg.event === "draft" || msg.event === "change";
     const replaces = msg.event === "click" && controls.get(msg.key)?.dataset.replaces;
     const ordered = numeric || replaces || msg.field !== undefined;
-    const confirmed = step || msg.event === "change" || !!replaces;
+    const page = msg.event === "click" && (msg.key === "tsumego.toTrail" || msg.key === "tsumego.more");
+    const confirmed = page || step || msg.event === "change" || !!replaces;
     const retained = admitted !== undefined && confirmed;
     if (minimized && !retained) return;
     if (!retained && (numeric || msg.field !== undefined) && msg.editEpoch !== editEpoch) return publish(true);
     // A preceding edit may advance the version after admission. Preserve only
     // numeric choices and page turns; other presses still need the exact version.
-    const page = msg.event === "click" && (msg.key === "tsumego.toTrail" || msg.key === "tsumego.more");
     if (admitted !== undefined && admitted !== ownerEpoch) return publish(true);
     if (!numeric && admitted === undefined && !currentToolInput(msg, token, version, running)) return publish(true);
+    // Check at admission and at execution. An intervening confirmation can
+    // temporarily make its field read-only while its own answer is pending.
+    if (page && (!retained || !numberCommand) && !canTurn(msg)) return publish(true);
     if (replaces && controls.get(msg.key)?.getAttribute("aria-disabled") === "true") return publish(true);
     if ((ordered || page) && numberCommand) {
       const owner = ownerEpoch;
       const epoch = editEpoch;
+      if (page) turning = true;
       void numberCommand.then(() => {
         if (owner === ownerEpoch && (confirmed || epoch === editEpoch)) {
-          receive(msg, page || confirmed ? owner : undefined);
+          if (page) turning = false;
+          receive(msg, confirmed ? owner : undefined);
         }
       });
       return;
@@ -417,14 +450,14 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     publish(true);
   }
 
-  function activate(msg: Extract<ToolInput, { kind: "action" }>) {
+  function activate(msg: Action) {
     // Proof choices and suggested moves are mounted on demand, unlike the permanent controls above.
     const target = controls.get(msg.key) ?? panel.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(msg.key)}"]`);
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
     const replaces = msg.event === "click" && target?.dataset.replaces;
     if (msg.event === "draft" || msg.event === "change" || msg.field !== undefined) {
-      const field = controls.get(msg.field ?? msg.key);
-      if (!(field instanceof HTMLInputElement) || field.closest("[hidden]") !== panel || field.disabled || field.readOnly) return;
+      const field = editable(msg.field ?? msg.key);
+      if (!field) return;
       const seen = latest.get(field) ?? 0;
       const preview = previews.get(field);
       if (msg.event === "draft") {
@@ -434,8 +467,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
         return;
       }
       if (msg.event === "click") {
-        if (!msg.press || msg.press <= (presses.get(field) ?? 0) || msg.press <= seen) return;
-        if (preview && msg.press < preview.id && msg.edit !== undefined && msg.edit <= seen) return;
+        if (!currentPress(msg, field)) return;
         presses.set(field, msg.press);
       } else if (!msg.edit) return;
       if (msg.edit !== undefined) {
@@ -450,8 +482,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       }
     }
     if (replaces) {
-      const field = controls.get(replaces);
-      if (!(field instanceof HTMLInputElement) || field.closest("[hidden]") !== panel || field.disabled || field.readOnly) return;
+      const field = editable(replaces);
+      if (!field) return;
       // The button supplies the value. Consume only the text preceding this
       // press, including an edit carried by the press before its preview.
       const preview = previews.get(field);

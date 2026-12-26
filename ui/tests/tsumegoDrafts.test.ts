@@ -16,7 +16,7 @@ const FRAME: TsumegoFrameSettings = { attacker: "Auto", koThreat: "None", wallDi
 const OTHER: TsumegoFrameSettings = { attacker: "White", koThreat: "None", wallDistance: 5, allowBoxOnly: false };
 
 /** A session whose first problem is open on its second page in the panel's own window. */
-async function open(walled = false, study = false) {
+async function open(walled = false, study = false, analysis = "Stopped") {
   let receive = (_event: { payload: unknown }) => {};
   let token = "";
   let shown!: ToolSnapshot;
@@ -43,7 +43,7 @@ async function open(walled = false, study = false) {
   let showFirst = false;
   const view = () => {
     const tsumego = {
-      mode: study ? "LocalStudy" : "Frame", phase: "Analyzing", turn: now.turn, analysis: "Stopped", nothing_to_offer: false, board_size: { width: 19, height: 19 },
+      mode: study ? "LocalStudy" : "Frame", phase: "Analyzing", turn: now.turn, analysis, nothing_to_offer: false, board_size: { width: 19, height: 19 },
       problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 6.5, origin_has_moves: false, study_kept: false,
       study: study ? { regions: [], depth, to_play: "Black", origin_to_play: "Black", komi, komi_locked: komi !== 6.5,
         balancing: false, balance_unavailable: null, secondary_unrestricted: false } : null,
@@ -309,6 +309,96 @@ for (const tab of [true, false]) {
     assert.equal(ed.w.count("SetFrameSettings"), tab ? 2 : 1);
   });
 }
+
+for (const first of ["page", "Tab"]) {
+  for (const answer of ["visible", "minimized", "restored"]) {
+    test(`${first} first fixes the wall distance even when the answer arrives ${answer}`, async () => {
+      const ed = await wallEditor(true, true);
+      if (first === "page") await ed.press("tsumego.toTrail");
+      await ed.type("3");
+      await ed.tab();
+      if (first === "Tab") await ed.w.press("tsumego.toTrail");
+      if (answer !== "visible") await ed.w.minimizeAndRestore(answer === "minimized" ? ed.answer! : undefined);
+      if (answer !== "minimized") await ed.answer!();
+      const trail = ed.w.snapshot().editEpoch;
+      await ed.w.press("tsumego.more");
+      ed.refresh();
+      const expected = first === "page" ? 5 : 3;
+      const writes = ed.w.sent.flatMap(c => c.op === "SetFrameSettings" ? [c.settings.wallDistance] : []);
+      assert.deepEqual([ed.value(), ed.w.frame().wallDistance, writes],
+        [String(expected), expected, first === "page" ? [5] : [5, 3]]);
+      assert.notEqual(ed.w.snapshot().editEpoch, trail, "the wall page reopened from the trail");
+    });
+  }
+}
+
+test("a turn waits through a preceding confirmation that temporarily locks the focused field", async () => {
+  const ed = await wallEditor(true, true);
+  await ed.w.enter(BLACK, "2");
+  await ed.w.press("tsumego.toTrail", BLACK);
+  await ed.answer!();
+  await ed.w.enter(WALL, "6");
+  assert.deepEqual(ed.w.threats(), [2, 0]);
+  assert.equal(ed.w.frame().wallDistance, 5);
+});
+
+test("leaving the trail seals its verification fields until the new page is shown", async () => {
+  const w = await open(false, false, "NoEngine");
+  await w.press("tsumego.toTrail");
+  w.pauseViews();
+  await w.enter(BLACK, "2");
+  await w.press("tsumego.more");
+  await w.minimizeAndRestore();
+  await w.enter(BLACK, "3");
+  await w.resumeViews();
+  assert.deepEqual(w.threats(), [2, 0]);
+  await w.enter(WALL, "4");
+  await w.enter(BLACK, "1");
+  assert.equal(w.frame().wallDistance, 4);
+  assert.deepEqual(w.threats(), [1, 0]);
+});
+
+test("a hidden, stale or invalid page press leaves the current page editable", async () => {
+  const ed = await wallEditor(true, true);
+  const key = "tsumego.toTrail";
+  await ed.w.press("tsumego.more");
+  await ed.w.act({ event: "click", key, version: ed.w.snapshot().version - 1 });
+  await ed.w.press(key, "tsumego.studyKomiField");
+  await ed.w.act({ event: "click", key, field: WALL, press: 1 });
+  const button = document.getElementById("bottombar")!.parentElement!.querySelector<HTMLButtonElement>(`button[data-key="${key}"]`)!;
+  button.disabled = true;
+  try {
+    await ed.w.press(key);
+  } finally {
+    button.disabled = false;
+  }
+  await ed.type("3");
+  await ed.tab();
+  await ed.answer!();
+  assert.equal(ed.w.frame().wallDistance, 3);
+});
+
+for (const change of ["move", "modal"] as const) {
+  test(`a ${change} cancels a waiting turn and lets the current page accept input`, async () => {
+    const ed = await wallEditor(true, true);
+    await ed.press("tsumego.toTrail");
+    await ed.w[change]();
+    await ed.answer!();
+    await ed.w.enter(WALL, "4");
+    assert.equal(ed.w.frame().wallDistance, 4);
+  });
+}
+
+test("a page press keeps the allowance it took, not text typed after restore", async () => {
+  const ed = await wallEditor(true, true);
+  await ed.w.type(BLACK, "2");
+  await ed.w.press("tsumego.toTrail", BLACK, "2");
+  await ed.w.minimizeAndRestore();
+  await ed.w.enter(BLACK, "3");
+  await ed.answer!();
+  assert.deepEqual(ed.w.threats(), [2, 0]);
+  assert.equal(ed.w.count("SetProofThreats"), 1);
+});
 
 test("a repeated step message is inert and an older press cannot replace the next edit", async () => {
   const w = await open();

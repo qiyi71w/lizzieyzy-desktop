@@ -53,7 +53,9 @@ When a tool command changes a number, the desktop reply includes the sequence of
 view sent to the main window. The panel waits for that view or a later one before applying
 the next number or switching pages. Depth presets and komi reset participate even
 when the field has no focus. They replace earlier drafts of the same parameter.
-Minimizing drops unconfirmed text but preserves the order of accepted inputs across restore.
+Once the main window accepts a page switch, it ignores further input from the old page.
+It applies earlier confirmations in order before showing the new page. Minimizing drops
+unconfirmed text but preserves both the confirmations and the switch across restore.
 Typing and the workbench command queue remain independent of that wait. A change of
 owner cancels pending input. Updates are full snapshots, so a missed intermediate update
 does not leave a partial panel. The tool window can also ask for its own window
