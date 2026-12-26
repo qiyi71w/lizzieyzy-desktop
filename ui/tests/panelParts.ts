@@ -30,6 +30,7 @@ export class Element extends EventTarget {
   };
   get outerHTML() { return ""; }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  set step(value: string) { this.setAttribute("step", value); }
   getAttribute(name: string) {
     if (name === "hidden") return this.hidden ? "" : null;
     return (name.startsWith("data-") ? this.dataset[camel(name)] : this.attributes.get(name)) ?? null;

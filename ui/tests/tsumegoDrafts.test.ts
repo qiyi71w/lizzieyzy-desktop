@@ -128,9 +128,10 @@ async function open(walled = false, study = false) {
     /** A press while `field`, holding `value`, has the keyboard: the window sends both. */
     press: (key: string, field?: string, value?: string) => act({ key, event: "click", field, value,
       edit: field ? typed.get(field) : undefined, press: field ? ++serial : undefined }),
-    async minimizeAndRestore() {
+    async minimizeAndRestore(whileHidden?: () => Promise<void>) {
       receive({ payload: { kind: "minimized", token } });
       await settled();
+      await whileHidden?.();
       focusTsumegoPanel();
       await settled();
     },
@@ -417,7 +418,39 @@ test("an unchanged answer needs no view to accept another edit", async () => {
   assert.equal(w.komi(), 9.5);
 });
 
-for (const boundary of ["move", "modal", "minimizeAndRestore"] as const) {
+for (const hidden of [false, true]) {
+  for (const action of ["draft", "change", "step"]) {
+    test(`${action} with komi view arriving ${hidden ? "while minimized" : "after restore"}`, async () => {
+      const w = await open(false, true);
+      w.pauseViews();
+      await w.enter(KOMI, "9.5");
+      await w.type(KOMI, "7.5");
+      if (action === "change") await w.act({ key: KOMI, event: "change", value: "7.5", edit: 2 });
+      if (action === "step") await w.press(`${KOMI}.up`, KOMI, "7.5");
+      await w.minimizeAndRestore(hidden ? () => w.resumeViews() : undefined);
+      if (!hidden) await w.resumeViews();
+      const expected = action === "draft" ? [9.5] : [9.5, action === "step" ? 8 : 7.5];
+      assert.deepEqual(w.sent, expected.map(komi => ({ op: "SetStudyKomi", komi })));
+      assert.deepEqual([w.value(KOMI), w.komi()], [String(expected.at(-1)), expected.at(-1)]);
+    });
+  }
+}
+
+for (const viewFirst of [false, true]) {
+  test(`restore cannot overtake an admitted confirmation (view first: ${viewFirst})`, async () => {
+    const w = await open(false, true);
+    const release = w.hold(viewFirst);
+    await w.enter(KOMI, "9.5");
+    await w.enter(KOMI, "7.5");
+    await w.minimizeAndRestore();
+    await w.enter(KOMI, "8");
+    assert.equal(w.komi(), 9.5);
+    await release();
+    assert.deepEqual(w.sent, [9.5, 7.5, 8].map(komi => ({ op: "SetStudyKomi", komi })));
+  });
+}
+
+for (const boundary of ["move", "modal"] as const) {
   test(`a queued komi cannot cross ${boundary} or block the new owner`, async () => {
     const w = await open(false, true);
     w.pauseViews();

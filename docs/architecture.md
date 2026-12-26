@@ -51,7 +51,9 @@ Snapshots report consumed edits. Rendering a snapshot never sends an edit.
 
 When a tool command changes a number, the desktop reply includes the sequence of the
 view sent to the main window. The panel waits for that view or a later one before applying
-the next number or switching pages. This also covers komi changes within one document.
+the next number or switching pages. Depth presets and komi reset participate even
+when the field has no focus. They replace earlier drafts of the same parameter.
+Minimizing drops unconfirmed text but preserves the order of accepted inputs across restore.
 Typing and the workbench command queue remain independent of that wait. A change of
 owner cancels pending input. Updates are full snapshots, so a missed intermediate update
 does not leave a partial panel. The tool window can also ask for its own window

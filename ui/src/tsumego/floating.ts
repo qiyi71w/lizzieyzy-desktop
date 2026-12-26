@@ -71,6 +71,8 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
   const presses = new Map<HTMLInputElement, number>();
   let editOwner = "";
   let editEpoch = 0;
+  // Hiding expires wire drafts, not commands admitted for the same position.
+  let ownerEpoch = 0;
   let numberCommand: Promise<unknown> | undefined;
   let waitingView: { seq: number; resolve: () => void } | undefined;
   const controls = new Map<string, HTMLElement>();
@@ -161,21 +163,26 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     attend(running && !minimized && !blocked() ? attention : NO_ATTENTION);
   }
 
-  function discardEdits() {
+  function discardDrafts() {
     for (const [field, value] of drafts) field.value = value;
     drafts.clear();
     previews.clear();
+    editEpoch++;
+  }
+
+  function discardEdits() {
+    discardDrafts();
     waitingView?.resolve();
     waitingView = undefined;
     latest.clear();
     presses.clear();
     numberCommand = undefined;
-    editEpoch++;
+    ownerEpoch++;
   }
 
   function minimizedNow() {
     minimized = true;
-    discardEdits();
+    discardDrafts();
     report = null;
     window.clearTimeout(timeout);
     regard(NO_ATTENTION);
@@ -280,7 +287,15 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     });
   }
   function publish(force = false) {
-    if (!running || minimized) return;
+    if (!running) return;
+    if (token) {
+      updateContext();
+      if (waitingView && state.view && state.view.seq >= waitingView.seq) {
+        waitingView.resolve();
+        waitingView = undefined;
+      }
+    }
+    if (minimized) return;
     if (!token) {
       follow();
       watch.refresh();
@@ -288,11 +303,6 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     }
     if (!ready || !opened) return;
     rename();
-    updateContext();
-    if (waitingView && state.view && state.view.seq >= waitingView.seq) {
-      waitingView.resolve();
-      waitingView = undefined;
-    }
     const away = blocked();
     if (away !== suspended) {
       suspended = away;
@@ -351,23 +361,29 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     }
     if (msg.kind !== "action") return;
     const view = state.view;
-    if (!view?.tsumego || blocked() || minimized) return publish(true);
+    if (!view?.tsumego || blocked()) return publish(true);
     const step = msg.event === "click" && msg.field !== undefined &&
       (msg.key === `${msg.field}.up` || msg.key === `${msg.field}.down`);
     const numeric = step || msg.event === "draft" || msg.event === "change";
     const replaces = msg.event === "click" && controls.get(msg.key)?.dataset.replaces;
     const ordered = numeric || replaces || msg.field !== undefined;
-    if ((numeric || msg.field !== undefined) && msg.editEpoch !== editEpoch) return publish(true);
+    const confirmed = step || msg.event === "change" || !!replaces;
+    const retained = admitted !== undefined && confirmed;
+    if (minimized && !retained) return;
+    if (!retained && (numeric || msg.field !== undefined) && msg.editEpoch !== editEpoch) return publish(true);
     // A preceding edit may advance the version after admission. Preserve only
     // numeric choices and page turns; other presses still need the exact version.
     const page = msg.event === "click" && (msg.key === "tsumego.toTrail" || msg.key === "tsumego.more");
-    if (admitted !== undefined && admitted !== editEpoch) return publish(true);
+    if (admitted !== undefined && admitted !== ownerEpoch) return publish(true);
     if (!numeric && admitted === undefined && !currentToolInput(msg, token, version, running)) return publish(true);
     if (replaces && controls.get(msg.key)?.getAttribute("aria-disabled") === "true") return publish(true);
     if ((ordered || page) && numberCommand) {
-      const owner = editEpoch;
+      const owner = ownerEpoch;
+      const epoch = editEpoch;
       void numberCommand.then(() => {
-        if (owner === editEpoch) receive(msg, page || replaces ? owner : undefined);
+        if (owner === ownerEpoch && (confirmed || epoch === editEpoch)) {
+          receive(msg, page || confirmed ? owner : undefined);
+        }
       });
       return;
     }
@@ -376,10 +392,18 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     toolConfirmation = () => currentToolWindow(token, msg.token, running);
     try {
       const issued = fromTool(view, () => activate(msg));
+      // A retained step at a bound may leave its old text unconsumed.
+      if (retained && msg.editEpoch !== editEpoch && msg.field) {
+        const field = controls.get(msg.field);
+        if (field instanceof HTMLInputElement && drafts.has(field)) {
+          field.value = drafts.get(field)!;
+          drafts.delete(field);
+        }
+      }
       if (issued && ordered) {
-        const owner = editEpoch;
+        const owner = ownerEpoch;
         const done = issued.then(seq => {
-          if (owner !== editEpoch || seq === undefined || !state.view || state.view.seq >= seq) return;
+          if (owner !== ownerEpoch || seq === undefined || !state.view || state.view.seq >= seq) return;
           const { promise, resolve } = Promise.withResolvers<void>();
           waitingView = { seq, resolve };
           return promise;
