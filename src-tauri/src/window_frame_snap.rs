@@ -3,7 +3,7 @@ use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::ScreenToClient,
     UI::{HiDpi::GetDpiForWindow, Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-        WindowsAndMessaging::{EnumChildWindows, GetClientRect, GetWindowThreadProcessId, HTCLIENT,
+        WindowsAndMessaging::{EnumChildWindows, GetAncestor, GA_ROOT, GetClientRect, GetWindowThreadProcessId, HTCLIENT,
             HTMAXBUTTON, HTTRANSPARENT, WM_NCDESTROY, WM_NCHITTEST, WM_PARENTNOTIFY, WM_CREATE}},
 };
 
@@ -57,6 +57,9 @@ unsafe extern "system" fn caption(
             child(HWND(l.0 as *mut _), LPARAM(compact as isize));
         }
         if message != WM_NCHITTEST || (id == 1 && result.0 != HTCLIENT as isize) { return result; }
+        // The WebView's nonclient island can be only as wide as the button.
+        // All geometry is relative to the top-level tool, not the child.
+        let hwnd = GetAncestor(hwnd, GA_ROOT);
         // Preserve tao's resize edges. Use signed screen coordinates on secondary displays.
         let mut point = POINT { x: l.0 as i16 as i32, y: (l.0 >> 16) as i16 as i32 };
         let mut rect = RECT::default();
