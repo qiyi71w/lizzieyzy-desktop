@@ -335,6 +335,28 @@ const KOMI = "tsumego.studyKomiField";
 const DEPTH = "tsumego.depth";
 const RESET = "tsumego.resetKomi";
 
+for (const delayed of [false, true]) {
+  test(`reset with field focus ${delayed ? "before" : "after"} the komi view`, async () => {
+    const w = await open(false, true);
+    await w.enter(KOMI, "8.5");
+    if (delayed) w.pauseViews();
+    await w.enter(KOMI, "9.5");
+    await w.press(RESET, KOMI);
+    if (delayed) await w.resumeViews();
+    assert.deepEqual([w.value(KOMI), w.komi()], ["6.5", 6.5]);
+    assert.deepEqual(w.sent.map(c => c.op), ["SetStudyKomi", "SetStudyKomi", "ResetStudyKomi"]);
+  });
+}
+
+test("a disabled reset cannot become admitted while waiting for a lock", async () => {
+  const w = await open(false, true);
+  w.pauseViews();
+  await w.enter(KOMI, "9.5");
+  await w.press(RESET, KOMI);
+  await w.resumeViews();
+  assert.equal(w.komi(), 9.5);
+});
+
 for (const field of [DEPTH, KOMI]) {
   test(`a button replaces the ${field} draft but not subsequent edits`, async () => {
     const w = await open(false, true);

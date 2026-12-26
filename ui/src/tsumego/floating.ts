@@ -327,7 +327,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (!suspended) visibility(true, true);
   }
 
-  function receive(msg: Message, admittedPage?: number) {
+  function receive(msg: Message, admitted?: number) {
     if (!token || msg.token !== token) return;
     if (msg.kind === "ready") {
       ready = true;
@@ -358,15 +358,16 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     const replaces = msg.event === "click" && controls.get(msg.key)?.dataset.replaces;
     const ordered = numeric || replaces || msg.field !== undefined;
     if ((numeric || msg.field !== undefined) && msg.editEpoch !== editEpoch) return publish(true);
-    // Admit a page switch against the version where it was made. Finishing a
-    // preceding edit may advance that version; the page and owner must still match.
+    // A preceding edit may advance the version after admission. Preserve only
+    // numeric choices and page turns; other presses still need the exact version.
     const page = msg.event === "click" && (msg.key === "tsumego.toTrail" || msg.key === "tsumego.more");
-    if (admittedPage !== undefined && admittedPage !== editEpoch) return publish(true);
-    if (!numeric && admittedPage === undefined && !currentToolInput(msg, token, version, running)) return publish(true);
+    if (admitted !== undefined && admitted !== editEpoch) return publish(true);
+    if (!numeric && admitted === undefined && !currentToolInput(msg, token, version, running)) return publish(true);
+    if (replaces && controls.get(msg.key)?.getAttribute("aria-disabled") === "true") return publish(true);
     if ((ordered || page) && numberCommand) {
       const owner = editEpoch;
       void numberCommand.then(() => {
-        if (owner === editEpoch) receive(msg, page ? owner : undefined);
+        if (owner === editEpoch) receive(msg, page || replaces ? owner : undefined);
       });
       return;
     }
@@ -397,7 +398,6 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     const target = controls.get(msg.key) ?? panel.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(msg.key)}"]`);
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
     const replaces = msg.event === "click" && target?.dataset.replaces;
-    if (replaces && target?.getAttribute("aria-disabled") === "true") return;
     if (msg.event === "draft" || msg.event === "change" || msg.field !== undefined) {
       const field = controls.get(msg.field ?? msg.key);
       if (!(field instanceof HTMLInputElement) || field.closest("[hidden]") !== panel || field.disabled || field.readOnly) return;
