@@ -2444,11 +2444,11 @@ handicap_komi: number,
 max_handicap: number, 
 /**
  * 陪练规则 as a game starting now on a new board would take them: the startup rules such a
- * board sets KataGo back to (启动时自动应用), else the same as `current_rules`.
+ * board sets KataGo back to (启动时自动应用), else the running engine's rules or their fallback.
  */
 rules: HumanSlRulesView, 
 /**
- * 陪练规则 as a game starting now from the current position would take them.
+ * Rules for continuing the record, including those a tsumego session will restore.
  */
 current_rules: HumanSlRulesView, 
 /**
@@ -2508,7 +2508,7 @@ bonus: Array<number>,
  */
 record_bonus: number | null, };
 
-export type HumanSlRulesSource = "Engine" | "NewBoardStartup" | "Startup" | "Default";
+export type HumanSlRulesSource = "Origin" | "Engine" | "NewBoardStartup" | "Startup" | "Default";
 
 export type HumanSlSettings = { modelPath: string | null, training: HumanSlTrainingSettings, advancedVisible: boolean, 
 /**
@@ -3795,7 +3795,7 @@ export type InstallForm = "Nsis" | "App" | "AppImage" | "PortableZip" | "Deb" | 
 
 export type FailureKind = "Fetch" | "InvalidCandidate" | "Unexpected" | "Outdated" | "Record";
 
-export type Unconfirmed = "ThirdPartyOnly" | "Outdated";
+export type Unconfirmed = "ThirdPartyOnly" | "WebsiteMirror" | "Outdated";
 
 export type Preferences = { rankMode: string, rankNum: number, styleIndex: number, densityIndex: number, paceIndex: number, variationIndex: number, };
 
@@ -4568,6 +4568,10 @@ turn: number, board_size: BoardSize, problem_to_play: Stone, problem_stone_count
  * Trial moves were played (in 改题: they wait).
  */
 has_variations: boolean, origin_komi: number, 
+/**
+ * Whether a move has been played up to the saved cursor, regardless of later variations.
+ */
+origin_has_moves: boolean, 
 /**
  * 局部研究 as it stands (in [`TsumegoMode::LocalStudy`]).
  */

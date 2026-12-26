@@ -592,7 +592,8 @@ export function openHumanSlDialog(locateMode = false): void {
     const hs = humanSl();
     if (fromCurrentOn()) {
       const bonus = hs.current_rules.record_bonus;
-      return { value: state.view?.komi, note: bonus === null ? product("humanSlKomiFromCurrent") : product("humanSlKomiFromCurrentBonus", bonusText(bonus)) };
+      const value = state.view?.tsumego?.origin_komi ?? state.view?.komi;
+      return { value, note: bonus === null ? product("humanSlKomiFromCurrent") : product("humanSlKomiFromCurrentBonus", bonusText(bonus)) };
     }
     const stones = handicap.selectedIndex;
     if (stones < 2) return { value: stones > 0 ? hs.handicap_komi : hs.even_komi, note: t("HumanSlTraining.komi.note") };
@@ -627,7 +628,7 @@ export function openHumanSlDialog(locateMode = false): void {
   }
 
   function canStartFromCurrent(): boolean {
-    return (state.view?.position.move_number ?? 0) > 0;
+    return state.view?.tsumego?.origin_has_moves ?? (state.view?.position.move_number ?? 0) > 0;
   }
 
   function modelInstalled(): boolean {

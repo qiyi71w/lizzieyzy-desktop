@@ -27,6 +27,8 @@ pub enum Answer {
     Redirect(String),
     /// A `200 OK` ignoring `Range` completely, with a custom `Content-Type` and body.
     Raw200 { content_type: String, body: Arc<Vec<u8>> },
+    /// Ignore the range and close after the headers, before the first promised byte.
+    Drop200(usize),
     /// A `206 Partial Content` with an explicit `Content-Range` header and body (for abnormal-range tests).
     Bad206 { content_range: Option<String>, body: Arc<Vec<u8>> },
 }
@@ -158,6 +160,11 @@ fn serve(stream: TcpStream, config: Arc<rustls::ServerConfig>, routes: &[(String
         Some(Answer::Silent) => return hold(tls),
         Some(Answer::Redirect(location)) => {
             let _ = write!(tls, "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            let _ = tls.flush();
+            return;
+        }
+        Some(Answer::Drop200(length)) => {
+            let _ = write!(tls, "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
             let _ = tls.flush();
             return;
         }

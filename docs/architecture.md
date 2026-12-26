@@ -43,11 +43,29 @@ sources are always Go) and place each move as Java does while reading.
 The tsumego tool window presents a versioned snapshot of the main window's controls. It
 relays field edits and control activations rather than issuing workbench commands or choosing
 file paths. The main window checks the tool instance, current document, node, session state
-and modal ownership before applying an action. Updates are full snapshots, so a missed
-intermediate update does not leave a partial panel. The tool window can also ask for its own window
+and modal ownership before applying an action. Number edits belong to a problem or study
+turn and a node in its move tree. Rebuilding the wall can replace the document while retaining
+both. The tool sends edits and presses to the relay in input order. A press carries the
+pending text, so a newer draft can remain visible while the main window applies the press.
+Snapshots report consumed edits. Rendering a snapshot never sends an edit.
+
+When a tool command changes a number, the desktop reply includes the sequence of the
+view sent to the main window. The panel waits for that view or a later one before applying
+the next number or switching pages. Depth presets and komi reset participate even
+when the field has no focus. They replace earlier drafts of the same parameter.
+Once the main window accepts a page switch, it ignores further input from the old page.
+It applies earlier confirmations in order before showing the new page. Minimizing drops
+unconfirmed text but preserves both the confirmations and the switch across restore.
+Typing and the workbench command queue remain independent of that wait. A change of
+owner cancels pending input. Updates are full snapshots, so a missed intermediate update
+does not leave a partial panel. The tool window can also ask for its own window
 to be moved, minimized, closed or fitted to its content; closing is passed to the main window, which
 leaves the session. Moving, minimizing and restoring keep the same session; leaving it disposes of
 the tool. Window geometry stays outside the record, in the persist file.
+The shell reads the saved position before opening the tool and saves its last placement
+before closing it. These workbench accesses run outside the UI thread's window callbacks.
+Conversely, starting board synchronization queries the main window's display scale before
+locking the workbench, so the two operations can overlap without waiting on each other.
 
 Reversible tsumego analysis sessions live in the core (`Command::Tsumego`, projected via
 `WorkbenchView.tsumego`), independent of Tauri and DOM. Entering a session moves the pre-session

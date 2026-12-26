@@ -241,7 +241,7 @@ pub enum CheckOutcome {
     SigningNotConfigured,
     /// The installation form updates through another route (not this client's handover).
     UnsupportedForm,
-    /// No newer release, and an official source gave every channel's current manifest.
+    /// No newer release, and GitHub directly supplied every current manifest.
     NoUpdate,
     /// No newer release was found, but the check cannot say this is the latest one.
     Unconfirmed(Unconfirmed),
@@ -270,6 +270,8 @@ pub enum Unconfirmed {
     /// A channel's current manifest came only through third-party accelerators: a signature
     /// proves who published it, not that no newer one exists.
     ThirdPartyOnly,
+    /// The website mirror supplied the current stable manifest, but GitHub did not confirm it.
+    WebsiteMirror,
     /// The sources gave only manifests older than the ones this installation already accepted.
     Outdated,
 }
@@ -396,12 +398,20 @@ pub struct ManifestCheck {
     pub accepted: AcceptedReleases,
 }
 
+/// For identical signed copies only: a direct GitHub read confirms the sequence, while a
+/// mirror copy takes precedence over an accelerator when explaining a lack of confirmation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ManifestOrigin {
+    Accelerator,
+    WebsiteMirror,
+    Github,
+}
+
 /// A signed manifest of the expected channel that a check read.
 #[derive(Clone, Debug)]
 struct Found {
     release: Release,
-    /// Read at the manifest's own address, not through an accelerator.
-    official: bool,
+    origin: ManifestOrigin,
 }
 
 /// What one check read ([`discover`]), to be judged against the releases accepted when it is
@@ -454,9 +464,8 @@ impl Discovery {
     /// manifests, the newest version above the installed one with a package for this installation
     /// is offered, a release before a test release of the same version. A release withdrawn by a
     /// higher sequence naming an earlier version is not offered, and nothing older is downloaded
-    /// in its place. With no newer version the check confirms this is the latest only when an
-    /// official source gave every current manifest; it never does from manifests older than the
-    /// accepted ones alone.
+    /// in its place. With no newer version, only a direct GitHub read of each channel's
+    /// current sequence can confirm that this is the latest version.
     pub fn settle(self, accepted: &AcceptedReleases) -> (CheckResult, AcceptedReleases) {
         let mut next = accepted.clone();
         let Discovery { answer, version, key, beta, found, failure, reads } = self;
@@ -481,18 +490,24 @@ impl Discovery {
             return (result(CheckOutcome::Conflict, [None; 2], reads), next);
         }
         let mut current = Vec::new();
-        let mut confirmed = true;
+        let mut unconfirmed = None;
         let mut missing = [None; 2];
         for c in 0..channels {
             let floor = accepted.get(CHANNELS[c]).map_or(0, |a| a.sequence);
-            let usable = || found[c].iter().filter(|f| f.release.sequence >= floor);
-            match usable().max_by_key(|f| f.release.sequence) {
+            let usable = found[c].iter().filter(|f| f.release.sequence >= floor);
+            match usable.max_by_key(|f| (f.release.sequence, f.origin)) {
                 Some(top) => {
                     if top.release.sequence > floor {
                         let release = AcceptedRelease { sequence: top.release.sequence, sha256: top.release.digest.clone() };
                         next.set(CHANNELS[c], release);
                     }
-                    confirmed &= usable().any(|f| f.official && f.release.sequence == top.release.sequence);
+                    match top.origin {
+                        ManifestOrigin::Github => {}
+                        ManifestOrigin::WebsiteMirror => unconfirmed = Some(Unconfirmed::WebsiteMirror),
+                        ManifestOrigin::Accelerator => {
+                            unconfirmed.get_or_insert(Unconfirmed::ThirdPartyOnly);
+                        }
+                    }
                     current.push(&top.release);
                 }
                 None if found[c].is_empty() => missing[c] = Some(failure[c].unwrap_or(FailureKind::Fetch)),
@@ -512,11 +527,7 @@ impl Discovery {
         } else if newer().next().is_some() {
             CheckOutcome::NoPackage
         } else if !current.is_empty() {
-            if confirmed {
-                CheckOutcome::NoUpdate
-            } else {
-                CheckOutcome::Unconfirmed(Unconfirmed::ThirdPartyOnly)
-            }
+            unconfirmed.map_or(CheckOutcome::NoUpdate, CheckOutcome::Unconfirmed)
         } else if missing.contains(&Some(FailureKind::Outdated)) {
             CheckOutcome::Unconfirmed(Unconfirmed::Outdated)
         } else if missing.contains(&Some(FailureKind::InvalidCandidate)) {
@@ -560,7 +571,7 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
         for &test in tests {
             let own = source.pointer(test).1;
             let candidates = check.route.candidates(own, &[]);
-            let chain = |urls| Chain { name: source.name, test, own: own.into(), urls };
+            let chain = |urls| Chain { name: source.name, test, github: Some(own), urls };
             if matches!(check.route, DownloadRoute::Accelerated(_)) {
                 chains.push(chain(candidates));
             } else {
@@ -569,7 +580,7 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
         }
     }
     if let Some(url) = &check.mirror {
-        chains.push(Chain { name: MIRROR_SOURCE, test: false, own: url.clone(), urls: vec![url.clone()] });
+        chains.push(Chain { name: MIRROR_SOURCE, test: false, github: None, urls: vec![url.clone()] });
     }
     let official = chains.len();
     for source in MANIFEST_SOURCES {
@@ -578,7 +589,7 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
             chains.extend(check.fallback.iter().map(|prefix| Chain {
                 name: source.name,
                 test,
-                own: own.into(),
+                github: Some(own),
                 urls: vec![format!("{prefix}{own}")],
             }));
         }
@@ -601,7 +612,12 @@ pub fn discover(check: &ManifestCheck, pubkey: &str, official_wait: Duration, fe
                     } else {
                         Ok((release.version.clone(), release.sequence))
                     };
-                    found[c].push(Found { release, official: url == chain.own });
+                    let origin = match chain.github {
+                        None => ManifestOrigin::WebsiteMirror,
+                        Some(address) if url == address => ManifestOrigin::Github,
+                        Some(_) => ManifestOrigin::Accelerator,
+                    };
+                    found[c].push(Found { release, origin });
                     used
                 }
                 Err((kind, why)) => {
@@ -622,8 +638,8 @@ struct Chain {
     /// [`ManifestRead::source`].
     name: &'static str,
     test: bool,
-    /// The manifest's own address: a read there is an official one.
-    own: String,
+    /// The direct GitHub address for a repository pointer; absent for the website mirror.
+    github: Option<&'static str>,
     urls: Vec<String>,
 }
 
@@ -780,7 +796,7 @@ mod tests {
 
     #[test]
     fn queued_timely_official_result_prevents_third_party_fallback_after_deadline() {
-        let chain = |test, url: &str| Chain { name: MANIFEST_SOURCES[0].name, test, own: String::new(), urls: vec![url.into()] };
+        let chain = |test, url: &str| Chain { name: MANIFEST_SOURCES[0].name, test, github: Some(""), urls: vec![url.into()] };
         let chains = vec![
             // Official: stable repo A fails first, stable repo B succeeds, beta stalls past deadline.
             chain(false, "https://official/stable-fail"),

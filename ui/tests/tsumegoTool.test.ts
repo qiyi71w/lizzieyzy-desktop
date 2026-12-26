@@ -1,6 +1,64 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { currentToolInput, currentToolWindow, onPress } from "../src/tsumego/wire.ts";
+import { currentToolInput, currentToolWindow, numberEdits, onPress } from "../src/tsumego/wire.ts";
+
+test("a number typed back after Enter goes on blur even without change, once per edit", () => {
+  const changes: string[] = [];
+  const field = Object.assign(new EventTarget(), { value: "3", dataset: { key: "wall" } }) as HTMLInputElement;
+  let applying = false;
+  const drafts: { wall: string; edit: number }[] = [];
+  const edits = numberEdits(() => !applying, (_, event, value, edit) => {
+    if (event === "change") changes.push(value);
+    else drafts.push({ wall: value, edit });
+  });
+  edits.bind(field);
+  edits.show(field, { values: { wall: "3" }, consumed: {}, editEpoch: 1 });
+  const echo = () => {
+    const { wall, edit } = drafts.shift()!;
+    edits.show(field, { values: { wall }, consumed: { wall: edit - 1 }, editEpoch: 1 });
+  };
+  const type = (value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input"));
+  };
+  const enter = () => field.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
+  type("5");
+  enter();
+  enter();
+  echo();
+  type("3");
+  type("4");
+  type("3");
+  echo(); // The first 3 is not the last edit's receipt.
+  echo();
+  assert.equal(field.value, "3");
+  echo();
+  field.dispatchEvent(new Event("blur"));
+  field.dispatchEvent(new Event("change"));
+  assert.deepEqual(changes, ["5", "3"]);
+
+  for (let i = 0; i < 2; i++) {
+    type("16");
+    echo();
+    field.dispatchEvent(new Event("change"));
+    field.dispatchEvent(new Event("blur"));
+  }
+  assert.deepEqual(changes, ["5", "3", "16", "16"]);
+
+  type("4");
+  applying = true;
+  field.dispatchEvent(new Event("blur"));
+  edits.show(field, { values: { wall: "4" }, consumed: {}, editEpoch: 2 });
+  applying = false;
+  field.dispatchEvent(new Event("change"));
+  enter();
+  type("3");
+  edits.reset();
+  field.dispatchEvent(new Event("blur"));
+  edits.show(field, { values: { wall: "2" }, consumed: {}, editEpoch: 3 });
+  assert.equal(field.value, "2");
+  assert.deepEqual(changes, ["5", "3", "16", "16"]);
+});
 
 test("tool clicks belong to the active session and enabled projection", () => {
   const clear = { kind: "action", event: "click", key: "tsumego.clear", token: "first", version: 4 } as const;

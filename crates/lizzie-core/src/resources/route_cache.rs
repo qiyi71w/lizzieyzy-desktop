@@ -16,6 +16,7 @@ use super::{
     CandidateTier, DownloadPlan, DownloadSourceInfo, DownloadSourceKind, SpeedTestEntry, SpeedTestTarget,
 };
 use crate::settings::{NetworkSettings, ProxyMode};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::Duration,
@@ -80,10 +81,8 @@ pub enum ProxyFingerprint {
     #[default]
     Direct,
     System,
-    Manual {
-        host: String,
-        port: u16,
-    },
+    /// SHA-256 of the trimmed, ASCII-lowercased host and decimal port (`host:port`).
+    Manual([u8; 32]),
 }
 
 impl ProxyFingerprint {
@@ -91,10 +90,11 @@ impl ProxyFingerprint {
         match settings.proxy_mode {
             ProxyMode::Direct => Self::Direct,
             ProxyMode::System => Self::System,
-            ProxyMode::Manual => Self::Manual {
-                host: settings.proxy_host.trim().to_ascii_lowercase(),
-                port: settings.proxy_port,
-            },
+            ProxyMode::Manual => {
+                let host = settings.proxy_host.trim().to_ascii_lowercase();
+                let endpoint = format!("{host}:{}", settings.proxy_port);
+                Self::Manual(Sha256::digest(endpoint.as_bytes()).into())
+            }
         }
     }
 }

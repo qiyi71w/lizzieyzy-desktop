@@ -1,11 +1,11 @@
 //! Java HumanSL model discovery: dedicated model paths only, never analysis weights.
 use super::{resources::HUMAN_SL_MODEL, Workbench};
 use crate::api::{
-    HumanSlEngineOption, HumanSlModelStatus, HumanSlModelView, HumanSlRulesView, HumanSlSettingsView,
+    HumanSlEngineOption, HumanSlModelStatus, HumanSlModelView, HumanSlRulesSource, HumanSlRulesView, HumanSlSettingsView,
 };
 use crate::engine::command_line::{named_file, CommandFile};
 use crate::engine::profile::EngineProfile;
-use crate::engine::rules::RuleSet;
+use crate::engine::rules::{KataRules, RuleSet};
 use crate::humansl::handicap;
 use crate::resources::{self as r, Model};
 use std::{
@@ -90,15 +90,24 @@ impl Workbench {
     pub(super) fn human_sl_settings_view(&self, new_game_komi: f64) -> HumanSlSettingsView {
         let path = self.human_sl_model_path();
         let coach = self.human_sl_new_board_rules();
-        let rules_view = |coach: &super::humansl::CoachRules| HumanSlRulesView {
-            caption_key: coach.set.map_or_else(|| coach.rules.summary_key(), RuleSet::caption_key),
-            source: coach.source,
+        let record_stones = Self::handicap_stones(&self.own_document().record, self.own_cursor());
+        let rules_view = |rules: &KataRules, set: Option<&RuleSet>, source| HumanSlRulesView {
+            caption_key: set.map_or_else(|| rules.summary_key(), RuleSet::caption_key),
+            source,
             bonus: (0..=handicap::MAX_HANDICAP)
-                .map(|stones| coach.rules.white_handicap_bonus(stones.into()) as u8)
+                .map(|stones| rules.white_handicap_bonus(stones.into()) as u8)
                 .collect(),
-            record_bonus: Some(self.handicap_stones(self.cursor))
+            record_bonus: Some(record_stones)
                 .filter(|&stones| stones >= 2)
-                .map(|stones| coach.rules.white_handicap_bonus(stones)),
+                .map(|stones| rules.white_handicap_bonus(stones)),
+        };
+        let komi = self.own_komi().0;
+        let current_rules = match self.tsumego_origin_rules() {
+            Some(rules) => rules_view(rules, RuleSet::of(rules, komi), HumanSlRulesSource::Origin),
+            None => {
+                let current = self.human_sl_rules(komi);
+                rules_view(&current.rules, current.set, current.source)
+            }
         };
         HumanSlSettingsView {
             model: HumanSlModelView {
@@ -114,8 +123,8 @@ impl Workbench {
             even_komi: self.human_sl_even_komi(coach.set, new_game_komi),
             handicap_komi: crate::humansl::HANDICAP_KOMI,
             max_handicap: handicap::max_handicap(self.doc.record.size),
-            rules: rules_view(&coach),
-            current_rules: rules_view(&self.human_sl_rules()),
+            rules: rules_view(&coach.rules, coach.set, coach.source),
+            current_rules,
             engine: self
                 .config
                 .human_sl

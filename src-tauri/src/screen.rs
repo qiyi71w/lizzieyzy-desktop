@@ -162,7 +162,7 @@ mod platform {
             kCGNullWindowID,
             CGWindowImageOption::Default,
         )
-        .ok_or("no screen picture (screen recording permission?)")?;
+        .ok_or("no screen picture")?;
         let image = Some(&*image);
         let (iw, ih, row) = (
             CGImage::width(image),

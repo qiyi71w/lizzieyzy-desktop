@@ -322,13 +322,15 @@ available again.
   HumanSL model is a file of this computer. The choice is remembered with the last started game; an
   entry removed since then follows the running engine again. Unlike Java, AI Coach does not use the
   **Deep analysis settings** (精析设置): neither their analysis command, their remote engine nor
-  their rules. **Rules** is not a choice: it names the coach rules the game will take, fixed when
-  the game starts, by the name the board's rules caption gives them, and it follows the way the
-  game starts. A game on a new board shows the startup rules when they are applied at KataGo
+  their rules. **Rules** is not a choice. During a tsumego session, **Start from current
+  position** (从当前局面开始) shows the rules to be restored with the original record and White's
+  handicap compensation under those rules. The engine still has to confirm them before play.
+  If the record follows the engine's rules, the usual rule selection below applies.
+  A game on a new board shows the startup rules when they are applied at KataGo
   startup and a KataGo is in front, because that game sets the engine back to them (`Rules applied
   when starting on a new board; change them in KataGo rule settings`, see
   [new boards](records.md#new-board-rules)); otherwise, and with **Start from current
-  position** (从当前局面开始) on, it shows the rules the running engine reported (`The
+  position** outside a session, it shows the rules the running engine reported (`The
   running engine's rules; change them in KataGo rule settings`, see the [rules
   panel](analysis.md#rules-panel)); before the engine reported any, the rules applied at KataGo
   startup; without either, the 2027 Chinese rules, which the row says. The komi shown follows
@@ -347,9 +349,11 @@ available again.
   dialog disables the rest and says how many the board takes, and a remembered handicap larger than
   that is lowered to it. Earlier versions placed stones on 19×19 only, so a handicap game on another
   board started without stones (Java does the same). **Start from current position**
-  (only when the current position has moves) continues the current record in a new variation, with
-  no handicap and the record's komi (the **Handicap** is disabled and the colour can be chosen);
-  otherwise a new record is started. When the engine has not taken the record's rules and the rules
+  continues the current record in a new variation once at least one move has been
+  played, with no handicap added and the record's komi (**Handicap** is disabled and the colour
+  can be chosen). During a tsumego session, this option uses the position and komi of the record
+  set aside when the session began. Trial moves, the frame and local study komi do not count.
+  With the option off, a new record is started. When the engine has not taken the record's rules and the rules
   question was not answered with going on under the engine's rules, starting from the current
   position asks that question again and waits: **Use engine's rules** (按引擎规则继续) starts the
   game under the engine's rules at that position, and **Don't go on** (不继续) does not start it.
@@ -752,8 +756,9 @@ available again.
     window), also when it comes back from **Minimize** (最小化) or after a restart. Where you drag it, it
     stays while it is on the screen. It cannot move up to make room for its content there: it ends at
     the screen's end and scrolls earlier, and is higher again once you drag it up.
-    **Minimize** takes it off the screen; Shift+E or the **Tsumego** button brings it back
-    with the keyboard. It has no taskbar button of its own. Minimizing the main window hides it
+    Hover over **Minimize** to see the restore shortcut in the title bar. Minimizing clears the
+    tip and hides the panel. Shift+E or the **Tsumego** button brings it back with keyboard focus.
+    It has no taskbar button of its own. Minimizing the main window hides it
     too, and restoring the main window brings it back unless you had minimized it yourself.
     Closing it is **Back to game record** (返回原谱). Moving, minimizing and restoring it keep the
     moves and the running analysis. If the window cannot be opened, the same panel appears inside
@@ -771,9 +776,11 @@ available again.
     [previous problem](#previous-problem); **Save**
     (保存) has **Keep on main board** (保留到主棋盘), **Save as SGF** (另存为 SGF) and **Export
     original problem** (仅导出原题面). Every control is reached with Tab; Space or Enter presses it,
-    and Space elsewhere starts and stops the analysis. A **Wall Distance** still being typed
-    counts when **Add wall** or another option is pressed; out of range, it is marked and nothing
-    changes. Minimizing or closing the panel drops a number that was not entered.
+    and Space elsewhere starts and stops the analysis. In a number field, press Enter or Tab to
+    apply the edit. Enter leaves the cursor in the field, so you can edit the number again and
+    press Tab to apply the new value. A **Wall Distance** still being typed counts when **Add wall**
+    or another option is pressed; out of range, it is marked and nothing changes. Minimizing or
+    closing the panel, or switching problems, drops a number that was not entered.
   - The problem's row switches its first player, the only one there is: the wall, the verification,
     the engine and the exported or kept problem all take it. Changing it starts the trial again.
   - **Edit problem**, on the problem's row and on the second page, shows only the editing tools:
@@ -992,6 +999,8 @@ available again.
     under them, drag the bar anywhere else, where it then stays. Unless dragged, they move to the
     other edge once the grid is set and it, or the corner being dragged, comes under them and that
     edge is clear. Clicks pass through the guide to the picture.
+  - On macOS, the app checks its screen recording access each time you start a capture.
+    It shows where to allow access only if macOS reports it missing, once per app launch.
   - Enter or **Import problem** on any display, Escape or **Cancel** (取消), or closing
     any of the windows ends the capture on every display, brings the main window back with the
     focus and leaves the instructions closed. After confirmation the stones become the original problem of a
@@ -999,7 +1008,7 @@ available again.
     none, exactly as for a picture file below, and a running session keeps the record it set aside
     first.
   - The client takes the pictures itself: GDI on Windows, Core Graphics on macOS (needs System
-    Settings > Privacy & Security > Screen & System Audio Recording; a one-time hint says so),
+    Settings > Privacy & Security > Screen & System Audio Recording),
     `GetImage` for each display on X11. On Wayland the desktop portal's screenshot gives one
     picture of the whole desktop, shown in one full-screen window and fitted like a picture file;
     the bar has a place of its own there and cannot be dragged.
@@ -1012,8 +1021,9 @@ available again.
   analysis** panel, function search) reads a problem from a PNG, JPEG, WebP or BMP file picked in
   the system's file dialog; **Paste tsumego picture** (粘贴图片识图; the same places) reads the
   picture on the clipboard, and with none there a note says to copy one first and nothing else
-  happens. In **Edit problem**, Ctrl+V (Cmd+V on macOS) does the same when the clipboard holds a picture,
-  pastes a game record as everywhere else when it holds text, and with neither shows the same note
+  happens. In **Edit problem**, with focus outside a field on the board or in the separate panel,
+  Ctrl+V (Cmd+V or **Edit** (编辑) > **Paste** (粘贴) on macOS) uses the picture even if the
+  clipboard also holds SGF. With text alone it pastes a game record, and with neither shows the same note
   and stays in the session. A clipboard that cannot be read, or whose picture does not arrive, shows
   `Couldn't read the clipboard. Copy the picture again, then paste.` instead. A file larger than
   32 MB, a file or clipboard picture of more than 12000 pixels a side or 25 megapixels in all, and

@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { bindSystemPaste, systemPasteKey } from "../chrome/paste";
 import { type Attention, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
-import { guardPress, onPress, type ToolInput, type ToolSnapshot } from "./wire";
+import { guardPress, numberEdits, onPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
 import "../design/stage.css";
 import "../design/icons.css";
@@ -44,6 +45,8 @@ function reconcileAttributes(target: Element, source: Element): void {
     if (name !== "type" && !source.hasAttribute(name)) target.removeAttribute(name);
   }
   for (const { name, value, namespaceURI } of source.attributes) {
+    // The minimize tip belongs to the bar: a native title popup can outlive the hidden window.
+    if (name === "title" && source.getAttribute("data-key") === "tsumego.minimize") continue;
     const allowed = source.namespaceURI === SVG ? Object.hasOwn(svgAttributes, name) :
       Object.hasOwn(attributes, name) || name.startsWith("aria-");
     if (namespaceURI === null && allowed && target.getAttribute(name) !== value) {
@@ -67,7 +70,10 @@ function makeNode(source: Element | Text): Element | Text {
   if (!(source instanceof Element)) return document.createTextNode(source.data);
   const node = document.createElementNS(source.namespaceURI, source.localName);
   if (node instanceof HTMLButtonElement) node.type = "button";
-  if (node instanceof HTMLInputElement) node.type = "text";
+  if (node instanceof HTMLInputElement) {
+    node.type = "text";
+    numbers.bind(node);
+  }
   return node;
 }
 
@@ -95,8 +101,10 @@ const panel = document.createElement("div");
 let snapshot: ToolSnapshot | null = null;
 let applying = false;
 let connected = false;
-let dirty = new WeakMap<HTMLInputElement, string>();
-const committed = new WeakMap<HTMLInputElement, string>();
+const numbers = numberEdits(
+  field => connected && !applying && !snapshot?.disabled && !document.hidden && field.isConnected && !field.disabled,
+  (field, event, value, edit) => send({ key: field.dataset.key!, event, value, edit }),
+);
 
 function applyTheme({ theme, styles }: ToolSnapshot): void {
   const root = document.documentElement;
@@ -127,7 +135,7 @@ function receive(next: ToolSnapshot): void {
 
   const newVersion = snapshot === null || next.token !== snapshot.token || next.version !== snapshot.version;
   const resumed = !connected;
-  if (!connected || newVersion) dirty = new WeakMap();
+  if (!connected || next.token !== snapshot?.token) numbers.reset();
   if (!connected || newVersion || next.disabled !== snapshot?.disabled) lastReport = "";
   window.clearTimeout(retryTimer);
   retryTimer = 0;
@@ -145,14 +153,7 @@ function receive(next: ToolSnapshot): void {
     if (panel.getAttribute("aria-disabled") !== disabled) panel.setAttribute("aria-disabled", disabled);
     if (!panel.isConnected) document.body.append(panel);
     for (const field of panel.querySelectorAll<HTMLInputElement>("input[data-key]")) {
-      const value = next.values[field.dataset.key!];
-      if (typeof value !== "string") continue;
-      if (dirty.has(field) && dirty.get(field) !== value) continue;
-      dirty.delete(field);
-      if (field.value !== value) {
-        field.value = value;
-        committed.set(field, value);
-      }
+      numbers.show(field, next, !next.disabled && !field.closest("[hidden]") && !field.disabled);
     }
     if (!next.disabled && next.focus !== null) {
       const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
@@ -220,10 +221,17 @@ function disconnected(error: unknown): void {
   void connect();
 }
 
+// Await only delivery to the relay, not a command or a paint. Independent
+// invocations can otherwise start in the reverse of the user's input order.
+let delivery = Promise.resolve();
+
 function send(action: Omit<Extract<ToolInput, { kind: "action" }>, "kind" | "token" | "version">): void {
   if (!snapshot || !connected || snapshot.disabled || applying) return;
-  const input: ToolInput = { kind: "action", token: snapshot.token, version: snapshot.version, ...action };
-  void invoke("tsumego_tool_input", { input }).catch(disconnected);
+  const editEpoch = action.edit !== undefined || action.press !== undefined ? snapshot.editEpoch : undefined;
+  const input: ToolInput = { kind: "action", token: snapshot.token, version: snapshot.version, editEpoch, ...action };
+  delivery = delivery.then(async () => {
+    if (connected && snapshot?.token === input.token) await invoke("tsumego_tool_input", { input });
+  }).catch(disconnected);
 }
 
 /** Tells the main window what the pointer or the keyboard is on. It outlives a version: the rows
@@ -248,7 +256,12 @@ function clickAt(target: EventTarget | null): HTMLElement | null {
 const windowRequests: Record<string, "minimize" | "close"> = { "tsumego.minimize": "minimize", "tsumego.close": "close" };
 function askWindow(request: { kind: "drag" | "minimize" | "close" } | { kind: "height"; height: number }): void {
   if (!snapshot || !connected) return;
-  void invoke("tsumego_tool_window", { token: snapshot.token, request }).catch(disconnected);
+  const token = snapshot.token;
+  if (request.kind === "minimize" || request.kind === "close") {
+    delivery = delivery.then(async () => {
+      if (connected && snapshot?.token === token) await invoke("tsumego_tool_window", { token, request });
+    }).catch(disconnected);
+  } else void invoke("tsumego_tool_window", { token, request }).catch(disconnected);
 }
 
 let height = 0;
@@ -271,16 +284,32 @@ function fit(): void {
   askWindow({ kind: "height", height });
 }
 
+// WebKit can retain :hover across hide/show without a pointerleave. Keep the reset outside
+// the reconciled panel so that a new snapshot cannot bring the highlight or tip back.
+function resetMinimizeHover(): void {
+  document.body.classList.add("ts-hover-reset");
+  panel.addEventListener("pointermove", resumeHover);
+}
+
+function resumeHover(): void {
+  // WebKit can still send the last coordinates after visibilitychange to hidden.
+  if (document.hidden) return;
+  panel.removeEventListener("pointermove", resumeHover);
+  document.body.classList.remove("ts-hover-reset");
+}
+
 function click(control: HTMLElement): void {
   const request = windowRequests[control.dataset.key!];
   if (request) {
     if (snapshot?.disabled) return;
+    if (request === "minimize") resetMinimizeHover();
+    numbers.reset();
     dropTyped(panel);
     askWindow({ kind: request });
     return;
   }
-  const active = fieldAt(document.activeElement) ?? fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null);
-  send({ key: control.dataset.key!, event: "click", field: active?.dataset.key, value: active?.value });
+  const active = fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null) ?? fieldAt(document.activeElement);
+  send({ key: control.dataset.key!, event: "click", ...active && numbers.press(active) });
 }
 
 function step(field: HTMLInputElement, up: boolean): void {
@@ -289,23 +318,6 @@ function step(field: HTMLInputElement, up: boolean): void {
   if (control) click(control);
 }
 
-function commit(field: HTMLInputElement, enter = false): void {
-  if (snapshot?.disabled || applying || !connected || (!enter && committed.get(field) === field.value)) return;
-  committed.set(field, field.value);
-  send({ key: field.dataset.key!, event: "change", value: field.value });
-}
-
-panel.addEventListener("input", (event) => {
-  const field = fieldAt(event.target);
-  if (!field || snapshot?.disabled || applying || !connected) return;
-  committed.delete(field);
-  dirty.set(field, field.value);
-  send({ key: field.dataset.key!, event: "draft", value: field.value });
-});
-panel.addEventListener("change", (event) => {
-  const field = fieldAt(event.target);
-  if (field) commit(field);
-});
 guardPress(panel, () => connected && !snapshot?.disabled ? snapshot?.version : undefined);
 panel.addEventListener("mousedown", (event) => {
   if (clickAt(event.target) || snapshot?.disabled || !connected) event.preventDefault();
@@ -328,8 +340,12 @@ panel.addEventListener("wheel", (event) => {
   step(field, event.deltaY < 0);
 }, { passive: false });
 
+// Relay the same versioned shortcut as Ctrl+V. Only the main window reads the clipboard.
+bindSystemPaste(() => !connected || !!snapshot?.disabled, () => send({ event: "key", key: "KeyV", ctrl: true }));
+
 window.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing) return;
+  if (systemPasteKey(event)) return;
   if (connected && !snapshot?.disabled && menuKey(panel, event, click)) {
     event.preventDefault();
     return;
@@ -350,10 +366,7 @@ window.addEventListener("keydown", (event) => {
   const target = event.target;
   if (target instanceof HTMLInputElement) {
     const field = fieldAt(target);
-    if (field && event.key === "Enter") {
-      event.preventDefault();
-      if (!event.repeat) commit(field, true);
-    } else if (field && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    if (field && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       step(field, event.key === "ArrowUp");
     }
@@ -363,7 +376,7 @@ window.addEventListener("keydown", (event) => {
   const activation = event.key === "Enter" || event.key === " ";
   if (!event.code) return;
   event.preventDefault();
-  if (activation && event.repeat) return;
+  if (event.repeat && (activation || (event.code === "KeyV" && (ctrl || meta)))) return;
   if (activation && !shift && !ctrl && !alt && !meta && target instanceof HTMLButtonElement) {
     if (!target.disabled && target.dataset.key) click(target);
     return;
@@ -419,7 +432,7 @@ window.addEventListener("blur", () => {
   queueReport();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
+  if (document.hidden) return resetMinimizeHover();
   lastReport = "";
   queueReport();
 });

@@ -8,7 +8,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, VecDeque},
     fs::{self, File},
-    io::{self, Cursor, Write},
+    io::{self, Cursor, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
@@ -518,7 +518,11 @@ impl Fetch for MemoryFetch {
             status,
             total_length,
             content_type: None,
-            content_range: None,
+            content_range: (status == 206).then(|| ContentRange {
+                start: offset.unwrap_or(0),
+                end: offset.unwrap_or(0) + data.len() as u64 - 1,
+                total: total_length.unwrap(),
+            }),
             body: Box::new(Cursor::new(data)),
         })
     }
@@ -561,17 +565,64 @@ fn complete_partial_moves_without_network_and_416_restarts_invalid_partial() {
     download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap();
     assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(5), None]);
 }
+
+#[test]
+fn ignored_range_checks_the_prefix_across_short_reads_before_overwriting() {
+    struct SplitBody(RefCell<Option<Box<dyn Read + Send>>>);
+    impl Fetch for SplitBody {
+        fn get(&self, _: &str, offset: Option<u64>) -> ResourceResult<FetchResponse> {
+            assert_eq!(offset, Some(5));
+            Ok(FetchResponse {
+                status: 200,
+                total_length: None,
+                content_type: Some("application/octet-stream".into()),
+                content_range: None,
+                body: self.0.take().expect("only one request"),
+            })
+        }
+    }
+    struct Disconnect;
+    impl Read for Disconnect {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::ConnectionReset.into())
+        }
+    }
+
+    let dir = TempDir::new().unwrap();
+    let part = dir.path().join("resource.zip.part");
+    let target = dir.path().join("resource.zip");
+    let data = b"valid short file!!";
+    fs::write(&part, &data[..5]).unwrap();
+    fs::write(&target, b"old").unwrap();
+    let run = |body: Box<dyn Read + Send>| {
+        let fetch = SplitBody(RefCell::new(Some(body)));
+        download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {})
+    };
+    for page in ["<html>error</html>", r#"{"error":"failed"}"#] {
+        let bytes = page.as_bytes();
+        let err = run(Box::new((&bytes[..1]).chain(&bytes[1..]))).unwrap_err();
+        assert!(matches!(err, ResourceError::UnexpectedContent(_)), "{err:?}");
+        assert_eq!(fs::read(&part).unwrap(), data[..5]);
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+    }
+    let err = run(Box::new((&data[..1]).chain(Disconnect))).unwrap_err();
+    assert!(matches!(err, ResourceError::Interrupted(_)));
+    assert_eq!(fs::read(&part).unwrap(), data[..5]);
+    assert_eq!(fs::read(&target).unwrap(), b"old");
+    run(Box::new((&data[..1]).chain(&data[1..]))).unwrap();
+    assert_eq!(fs::read(target).unwrap(), data);
+    assert!(!part.exists());
+}
+
 #[test]
 fn range_ignored_restarts_and_integrity_failure_discards_only_partial() {
     let dir = TempDir::new().unwrap();
     let data = b"whole package";
     fs::write(dir.path().join("resource.zip.part"), b"old").unwrap();
-    let fetch = MemoryFetch::new(vec![
-        (200, Some(data.len() as u64), data.to_vec()),
-        (200, Some(data.len() as u64), data.to_vec()),
-    ]);
+    let fetch = MemoryFetch::new(vec![(200, Some(data.len() as u64), data.to_vec())]);
     download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap();
-    assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(3), None]);
+    assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(3)]);
+    assert_eq!(fs::read(dir.path().join("resource.zip")).unwrap(), data);
     fs::write(dir.path().join("resource.zip"), b"previous target").unwrap();
     let fetch = MemoryFetch::new(vec![(200, Some(data.len() as u64), vec![b'X'; data.len()])]);
     let error = download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap_err();

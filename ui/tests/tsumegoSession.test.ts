@@ -31,6 +31,7 @@ function session(patch: Partial<TsumegoSessionView> = {}): TsumegoSessionView {
     applied: null,
     has_variations: false,
     origin_komi: 7.5,
+    origin_has_moves: false,
     study: null,
     trail: { steps: [], shown: 0, hidden: 0 },
     study_kept: false,

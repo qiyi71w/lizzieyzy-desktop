@@ -440,6 +440,7 @@ impl Workbench {
             applied: session.applied.as_ref().map(|a| a.to_view(session.frame.allow_box_only)),
             has_variations,
             origin_komi: session.origin.komi,
+            origin_has_moves: session.origin.doc.record.node(session.origin.cursor).move_number > 0,
             study: self.tsumego_study_view(session),
             study_kept: session.kept_study.is_some(),
         })

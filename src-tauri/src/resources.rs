@@ -1331,6 +1331,122 @@ mod tests {
             (result, sources)
         }
 
+        #[test]
+        fn ignored_range_requires_a_valid_first_chunk_before_replacing_the_prefix() {
+            let data = package();
+            let binary = |body| Answer::Raw200 { content_type: "application/octet-stream".into(), body };
+            let page = |header: &[u8]| {
+                let mut bytes = header.to_vec();
+                bytes.resize(data.len(), b' ');
+                binary(Arc::new(bytes))
+            };
+            let server = Server::start(vec![
+                ("/html", page(b"<!DOCTYPE html><html>Login</html>")),
+                ("/json", page(br#"{"error":"not found"}"#)),
+                ("/drop", Answer::Drop200(data.len())),
+                ("/empty", Answer::Status(200)),
+                ("/good", binary(data.clone())),
+            ]);
+            let dir = tempfile::tempdir().unwrap();
+            let part = dir.path().join("katago.zip.part");
+            let target = dir.path().join("katago.zip");
+            std::fs::write(&part, &data[..80_000]).unwrap();
+            std::fs::write(&target, b"previous").unwrap();
+            let mut requests = Vec::new();
+            for path in ["/html", "/json", "/drop", "/empty", "/good"] {
+                let mut spec = spec(vec![server.url(path)], &data);
+                if path == "/empty" {
+                    spec.size = None;
+                }
+                let (result, _) = run(dir.path(), &spec, &AtomicBool::new(false));
+                requests.push((path.to_owned(), Some(80_000)));
+                assert_eq!(server.requests(), requests, "{path}: {result:?}, part exists: {}", part.exists());
+                if path == "/good" {
+                    result.unwrap();
+                    assert_eq!(std::fs::read(&target).unwrap(), *data);
+                    assert!(!part.exists());
+                } else {
+                    let err = result.unwrap_err();
+                    if matches!(path, "/drop" | "/empty") {
+                        assert!(matches!(err, r::ResourceError::Interrupted(_)), "{err:?}");
+                    } else {
+                        assert!(matches!(err, r::ResourceError::UnexpectedContent(_)), "{err:?}");
+                    }
+                    assert_eq!(std::fs::read(&part).unwrap(), data[..80_000]);
+                    assert_eq!(std::fs::read(&target).unwrap(), b"previous");
+                }
+            }
+        }
+
+        #[test]
+        fn ignored_range_bad_digest_discards_only_the_replacement() {
+            let data = package();
+            let mut corrupt = data.to_vec();
+            corrupt[150_000] ^= 0xff;
+            let server = Server::start(vec![(
+                "/corrupt",
+                Answer::Raw200 {
+                    content_type: "application/octet-stream".into(),
+                    body: Arc::new(corrupt),
+                },
+            )]);
+            let dir = tempfile::tempdir().unwrap();
+            let part = dir.path().join("katago.zip.part");
+            let target = dir.path().join("katago.zip");
+            std::fs::write(&part, &data[..80_000]).unwrap();
+            std::fs::write(&target, b"previous").unwrap();
+            let spec = spec(vec![server.url("/corrupt")], &data);
+            let (result, _) = run(dir.path(), &spec, &AtomicBool::new(false));
+            assert!(matches!(result, Err(r::ResourceError::Integrity { .. })));
+            assert_eq!(server.requests(), [("/corrupt".into(), Some(80_000))]);
+            assert!(!part.exists());
+            assert_eq!(std::fs::read(target).unwrap(), b"previous");
+        }
+
+        #[test]
+        fn ignored_range_cancelled_during_first_read_preserves_the_prefix() {
+            struct CancelOnRead(Box<dyn Read + Send>, Arc<AtomicBool>);
+            impl Read for CancelOnRead {
+                fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                    assert!(!self.1.load(Ordering::Acquire), "read again after cancellation");
+                    let n = self.0.read(&mut buf[..1])?;
+                    assert!(n > 0);
+                    self.1.store(true, Ordering::Release);
+                    Ok(n)
+                }
+            }
+            struct CancellingFetch(Arc<AtomicBool>);
+            impl r::Fetch for CancellingFetch {
+                fn get(&self, url: &str, start: Option<u64>) -> r::ResourceResult<r::FetchResponse> {
+                    let mut response = client().get(url, start)?;
+                    response.body = Box::new(CancelOnRead(response.body, self.0.clone()));
+                    Ok(response)
+                }
+            }
+            let data = package();
+            let server = Server::start(vec![(
+                "/full",
+                Answer::Raw200 {
+                    content_type: "application/octet-stream".into(),
+                    body: data.clone(),
+                },
+            )]);
+            let dir = tempfile::tempdir().unwrap();
+            let part = dir.path().join("katago.zip.part");
+            let target = dir.path().join("katago.zip");
+            std::fs::write(&part, &data[..80_000]).unwrap();
+            std::fs::write(&target, b"previous").unwrap();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = CancellingFetch(cancel.clone());
+            let spec = spec(vec![server.url("/full"), server.url("/unused")], &data);
+            let err = r::download(&fetch, dir.path(), &spec, &cancel, |_| {}, |_, _| {}).unwrap_err();
+            assert!(matches!(err, r::ResourceError::Cancelled));
+            assert_eq!(std::fs::read(target).unwrap(), b"previous");
+            assert_eq!(std::fs::metadata(&part).unwrap().len(), 80_000);
+            assert_eq!(std::fs::read(part).unwrap(), data[..80_000]);
+            assert_eq!(server.requests(), [("/full".into(), Some(80_000))]);
+        }
+
         /// The first address fails in each way that gives it up; the second delivers the file,
         /// continuing what arrived from the first when there is any, and the file is verified.
         #[test]
@@ -1762,6 +1878,70 @@ mod tests {
 
         fn client(settings: &NetworkSettings, roots: Vec<reqwest::Certificate>, cancel: Arc<AtomicBool>) -> CancelHttpFetch {
             CancelHttpFetch::build_adaptive(settings, roots, cancel).unwrap()
+        }
+
+        fn short_resume_server(data: &Arc<Vec<u8>>) -> Server {
+            Server::start(vec![
+                (
+                    "/short",
+                    Answer::Bad206 {
+                        content_range: Some(format!("bytes 80000-89999/{}", data.len())),
+                        body: Arc::new(data[80_000..90_000].to_vec()),
+                    },
+                ),
+                ("/good", Answer::File(data.clone())),
+            ])
+        }
+
+        #[test]
+        fn short_resume_keeps_the_original_offset_for_the_next_source() {
+            let data = package();
+            let server = short_resume_server(&data);
+            let dir = tempfile::tempdir().unwrap();
+            let part = dir.path().join("katago.zip.part");
+            let target = dir.path().join("katago.zip");
+            std::fs::write(&part, &data[..80_000]).unwrap();
+            std::fs::write(&target, b"previous").unwrap();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let fetch = client(&NetworkSettings::default(), vec![authority()], cancel.clone());
+            let urls = vec![server.url("/short"), server.url("/good")];
+            let plan = r::DownloadPlan::from_urls(&urls, false);
+            r::download_adaptive(
+                &fetch,
+                &r::MonotonicClock::new(),
+                dir.path(),
+                &spec_for(urls, &data),
+                &plan,
+                &patient_policy(),
+                &cancel,
+                |_| {},
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(
+                server.requests(),
+                [("/short".into(), Some(80_000)), ("/good".into(), Some(80_000))]
+            );
+            assert_eq!(std::fs::read(target).unwrap(), *data);
+            assert!(!part.exists());
+        }
+
+        #[test]
+        fn short_resume_leaves_the_prefix_and_target_intact_in_download() {
+            let data = package();
+            let server = short_resume_server(&data);
+            let dir = tempfile::tempdir().unwrap();
+            let part = dir.path().join("katago.zip.part");
+            let target = dir.path().join("katago.zip");
+            std::fs::write(&part, &data[..80_000]).unwrap();
+            std::fs::write(&target, b"previous").unwrap();
+            let fetch = HttpFetch::build(&NetworkSettings::default(), HUNG, vec![authority()]).unwrap();
+            let spec = spec_for(vec![server.url("/short")], &data);
+            let err = r::download(&fetch, dir.path(), &spec, &AtomicBool::new(false), |_| {}, |_, _| {}).unwrap_err();
+            assert_eq!(server.requests(), [("/short".into(), Some(80_000))]);
+            assert_eq!(std::fs::read(target).unwrap(), b"previous");
+            assert!(matches!(err, r::ResourceError::InvalidRange(_)), "{err:?}, part exists: {}", part.exists());
+            assert_eq!(std::fs::read(part).unwrap(), data[..80_000]);
         }
 
         #[test]

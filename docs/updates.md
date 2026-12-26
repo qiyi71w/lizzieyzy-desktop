@@ -134,6 +134,13 @@ longer offers, or a custom address with a user name or password that an earlier 
 is not used and nothing is sent to it or to another accelerator in its place: downloads come from
 GitHub alone, and both places say so until another choice is made or the address is corrected.
 
+When resuming a download, the app accepts a partial response only if its range starts at the
+saved offset, ends at the file's last byte and agrees with any known file size. If the range
+ends early, the next source can still resume at the saved offset. If a source sends the whole
+file instead, the app checks the first block for an error page before starting over with that
+response. The downloader checks the completed file's expected size and digest, when available,
+before replacing the existing file.
+
 **Config > Advanced** also includes **Download speed test** in the same group. Before
 starting, it lists the destinations that the current choice permits: **GitHub only** contacts
 `github.com` alone (no third-party site); **Automatic** tests GitHub and any accelerator sites
@@ -145,6 +152,8 @@ to disk or changing download progress. HTTP errors, login or error pages, non-ma
 or lengths, and abnormal `Content-Range` responses are reported as failures rather than speeds.
 Each row shows **First byte** (首字节), **Speed** (速度) or the failure reason, and **Test speed**
 turns in place into **Stop test** (停止测速) while running and **Retest** (重新测速) afterwards.
+If the test cannot start, the reason appears here. Stopping the test or closing **Config**
+keeps completed measurements, including results that arrive just as you stop.
 **Use** (选择) and **Keep Automatic** (改回自动) only update the **Download source** draft on the
 page; nothing is saved until **Apply**.
 
@@ -169,6 +178,9 @@ Network or proxy changes clear cached routes and cooldowns immediately and disca
 from downloads or speed tests started before the change; under a chosen site or **Custom
 accelerator address**, that address is used first and GitHub is the only fallback; under **GitHub
 only**, only GitHub is contacted.
+The route cache identifies a manual proxy by a SHA-256 digest of its host and port. Surrounding
+spaces and ASCII letter case in the host do not affect reuse. The fingerprint and its debug
+output contain only the digest for a manual proxy.
 
 Under **Automatic**, when connecting takes more than 3 seconds or throughput stays below 1 MB/s for
 5 continuous seconds, the downloader probes remaining permitted candidates (at most 256 KiB per
@@ -235,8 +247,10 @@ reads its copy of the `tauri-stable` manifest, whether the update channel is **O
 `tauri-beta` manifest. It is the same signed file as on the pointers and counts as an official
 source, judged like the others: a newer manifest that GitHub gives wins over an older copy there.
 Like any official address, a usable copy there within 5 seconds also means no accelerator is asked
-for that channel, so while GitHub cannot be reached directly the mirror's copy is the newest that
-check sees. **GitHub only**, a chosen accelerator and a custom address never read it.
+for that channel. The mirror can supply an update, but it may lag behind GitHub. If no newer
+version is found, only a direct GitHub response with the same highest release sequence can
+confirm the mirror's manifest. **GitHub only**, a chosen accelerator and a custom address never
+read the mirror.
 
 Each channel numbers its releases with a release sequence, and every repository and mirror of a
 channel carries the same signed manifest for a given number (see
@@ -265,7 +279,8 @@ one of these:
 | --- | --- |
 | `An update is available.` | A current manifest names a newer version with a package for this installation. |
 | `A newer release exists, but no matching installable update is available.` | A current manifest names a newer version, but none has a package for this installation. |
-| `There is no newer version on the official channel.` (**Test**: `No verified official or test release is newer than the installed version.`) | No newer version, and GitHub (or the website mirror) gave every current manifest. |
+| `There is no newer version on the official channel.` (**Test**: `No verified official or test release is newer than the installed version.`) | No newer version, and GitHub directly supplied every current manifest. |
+| `No newer version was found. The official website mirror may be out of sync, …` | The mirror supplied the current **Official** manifest, but GitHub did not confirm its sequence directly. Check again later. |
 | `No newer version was found, but this time the update information came only through a third-party accelerator, …` | No newer version, but a current manifest came only through an accelerator: its signature shows who published it, not that nothing newer exists. **GitHub only** confirms it. |
 | `No newer version was found, but the update sources returned only release information older than what this program has already accepted, …` | Every signed manifest was older than the accepted one. |
 | `The update sources gave two different update manifests for the same release. …` | Two signed manifests of one channel have the same sequence but different contents, or one differs from the manifest accepted with that sequence. The check uses neither, whichever source or speed, and accepts nothing. |

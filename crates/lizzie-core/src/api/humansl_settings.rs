@@ -19,9 +19,9 @@ pub struct HumanSlSettingsView {
     /// [`crate::humansl::handicap::max_handicap`].
     pub max_handicap: u8,
     /// 陪练规则 as a game starting now on a new board would take them: the startup rules such a
-    /// board sets KataGo back to (启动时自动应用), else the same as `current_rules`.
+    /// board sets KataGo back to (启动时自动应用), else the running engine's rules or their fallback.
     pub rules: HumanSlRulesView,
-    /// 陪练规则 as a game starting now from the current position would take them.
+    /// Rules for continuing the record, including those a tsumego session will restore.
     pub current_rules: HumanSlRulesView,
     /// 引擎: the chosen engine entry's id; `None` follows the running engine, also when the
     /// chosen entry is no longer in the list.
@@ -64,6 +64,8 @@ pub struct HumanSlRulesView {
 /// Where 陪练规则 come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 pub enum HumanSlRulesSource {
+    /// Rules of the record set aside for tsumego, subject to engine confirmation on return.
+    Origin,
     /// The rules the running engine reported, as the board shows them.
     Engine,
     /// A new board sets a ready KataGo in the foreground back to KataGo's startup rules

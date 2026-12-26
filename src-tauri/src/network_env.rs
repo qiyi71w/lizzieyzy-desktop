@@ -9,7 +9,9 @@ use lizzie_core::{
     settings::{NetworkSettings, ProxyMode},
 };
 use sha2::{Digest, Sha256};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
+
+use crate::interfaces::{addresses, Families, InterfaceAddress};
 
 /// Captures the current network and proxy environment for route-cache scoping.
 pub fn capture(settings: &NetworkSettings) -> r::NetworkEnvironment {
@@ -19,7 +21,7 @@ pub fn capture(settings: &NetworkSettings) -> r::NetworkEnvironment {
     } else {
         None
     };
-    let network_id = fingerprint_from_interfaces(&active_interfaces());
+    let network_id = fingerprint_from_interfaces(&addresses(Families::All));
     r::NetworkEnvironment {
         proxy,
         system_proxy,
@@ -61,11 +63,11 @@ fn resolve_system_proxy() -> Option<String> {
 
 /// Hashes the canonical sorted set of active non-loopback interface addresses into an opaque
 /// SHA-256 digest so raw local IP addresses and interface names are never logged or persisted.
-pub(crate) fn fingerprint_from_interfaces(entries: &[(String, IpAddr)]) -> String {
-    let mut normalized: Vec<(String, IpAddr)> = entries
+fn fingerprint_from_interfaces(entries: &[InterfaceAddress]) -> String {
+    let mut normalized: Vec<(&str, IpAddr)> = entries
         .iter()
-        .filter(|(_, ip)| !ip.is_loopback() && !ip.is_unspecified())
-        .cloned()
+        .filter(|a| a.up && !a.loopback && !a.ip.is_loopback() && !a.ip.is_unspecified())
+        .map(|a| (a.name.as_str(), a.ip))
         .collect();
     if normalized.is_empty() {
         return String::new();
@@ -82,135 +84,40 @@ pub(crate) fn fingerprint_from_interfaces(entries: &[(String, IpAddr)]) -> Strin
     format!("{:x}", hasher.finalize())
 }
 
-#[cfg(unix)]
-fn active_interfaces() -> Vec<(String, IpAddr)> {
-    use std::ffi::CStr;
-    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: `getifaddrs` allocates a linked list valid until `freeifaddrs`; every pointer is
-    // checked for null before dereferencing.
-    unsafe {
-        if libc::getifaddrs(&mut list) != 0 {
-            return Vec::new();
-        }
-        let mut out = Vec::new();
-        let mut entry = list;
-        while let Some(e) = entry.as_ref() {
-            entry = e.ifa_next;
-            let flags = e.ifa_flags as libc::c_int;
-            if flags & libc::IFF_UP == 0 || flags & libc::IFF_LOOPBACK != 0 {
-                continue;
-            }
-            let Some(addr) = e.ifa_addr.as_ref() else { continue };
-            let ip = match i32::from(addr.sa_family) {
-                libc::AF_INET => {
-                    let v4 = &*(e.ifa_addr as *const libc::sockaddr_in);
-                    IpAddr::V4(Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)))
-                }
-                libc::AF_INET6 => {
-                    let v6 = &*(e.ifa_addr as *const libc::sockaddr_in6);
-                    IpAddr::V6(Ipv6Addr::from(v6.sin6_addr.s6_addr))
-                }
-                _ => continue,
-            };
-            let name = if e.ifa_name.is_null() {
-                String::new()
-            } else {
-                CStr::from_ptr(e.ifa_name).to_string_lossy().into_owned()
-            };
-            out.push((name, ip));
-        }
-        libc::freeifaddrs(list);
-        out
-    }
-}
-
-#[cfg(windows)]
-fn active_interfaces() -> Vec<(String, IpAddr)> {
-    use windows::Win32::NetworkManagement::IpHelper::{
-        GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
-        IF_TYPE_SOFTWARE_LOOPBACK, IP_ADAPTER_ADDRESSES_LH,
-    };
-    use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-    use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6};
-
-    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
-    let mut size = 32 * 1024u32;
-    for _ in 0..3 {
-        let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
-        let first = buffer.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
-        // SAFETY: `buffer` holds `size` bytes aligned for `IP_ADAPTER_ADDRESSES_LH` and lives
-        // throughout traversal.
-        let status = unsafe { GetAdaptersAddresses(u32::from(AF_UNSPEC.0), flags, None, Some(first), &mut size) };
-        if status == 111 {
-            continue;
-        }
-        if status != 0 {
-            return Vec::new();
-        }
-        let mut out = Vec::new();
-        let mut adapter = first.cast_const();
-        // SAFETY: pointers come from `GetAdaptersAddresses` inside `buffer` and are null-checked.
-        unsafe {
-            while let Some(a) = adapter.as_ref() {
-                adapter = a.Next;
-                if a.OperStatus != IfOperStatusUp || a.IfType == IF_TYPE_SOFTWARE_LOOPBACK {
-                    continue;
-                }
-                let name = a.AdapterName.to_string().unwrap_or_default();
-                let mut unicast = a.FirstUnicastAddress.cast_const();
-                while let Some(u) = unicast.as_ref() {
-                    unicast = u.Next;
-                    let Some(addr) = u.Address.lpSockaddr.as_ref() else {
-                        continue;
-                    };
-                    let ip = if addr.sa_family == AF_INET {
-                        let v4 = &*(u.Address.lpSockaddr as *const SOCKADDR_IN);
-                        IpAddr::V4(Ipv4Addr::from(u32::from_be(v4.sin_addr.S_un.S_addr)))
-                    } else if addr.sa_family == AF_INET6 {
-                        let v6 = &*(u.Address.lpSockaddr as *const SOCKADDR_IN6);
-                        IpAddr::V6(Ipv6Addr::from(v6.sin6_addr.u.Byte))
-                    } else {
-                        continue;
-                    };
-                    out.push((name.clone(), ip));
-                }
-            }
-        }
-        return out;
-    }
-    Vec::new()
-}
-
-#[cfg(not(any(unix, windows)))]
-fn active_interfaces() -> Vec<(String, IpAddr)> {
-    Vec::new()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn addr(name: &str, ip: &str) -> InterfaceAddress {
+        InterfaceAddress {
+            name: name.into(),
+            up: true,
+            loopback: false,
+            ip: ip.parse().unwrap(),
+        }
+    }
 
     #[test]
     fn fingerprint_is_order_independent_and_changes_on_interface_switch() {
+        let wlan = || addr("wlan0", "192.168.1.10");
+        let vpn = || addr("wg0", "2001:db8::1");
         let a = fingerprint_from_interfaces(&[
-            ("wlan0".into(), IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))),
-            ("lo".into(), IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            wlan(),
+            wlan(),
+            addr("lo", "127.0.0.1"),
+            addr("eth0", "::"),
+            InterfaceAddress { up: false, ..vpn() },
+            InterfaceAddress {
+                loopback: true,
+                ..vpn()
+            },
         ]);
-        let b = fingerprint_from_interfaces(&[
-            ("wlan0".into(), IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))),
-        ]);
+        let b = fingerprint_from_interfaces(&[wlan()]);
         assert_eq!(a, b, "loopback addresses must not affect fingerprint");
         assert_eq!(a.len(), 64, "fingerprint is an opaque sha256 hex digest");
         assert!(!a.contains("192.168.1.10"));
 
-        let c = fingerprint_from_interfaces(&[
-            ("wlan0".into(), IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))),
-            ("wg0".into(), IpAddr::V4(Ipv4Addr::new(10, 66, 0, 2))),
-        ]);
-        let c_reordered = fingerprint_from_interfaces(&[
-            ("wg0".into(), IpAddr::V4(Ipv4Addr::new(10, 66, 0, 2))),
-            ("wlan0".into(), IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))),
-        ]);
+        let c = fingerprint_from_interfaces(&[wlan(), vpn()]);
+        let c_reordered = fingerprint_from_interfaces(&[vpn(), wlan()]);
         assert_eq!(c, c_reordered);
         assert_ne!(a, c, "adding VPN interface must change network fingerprint");
     }
@@ -241,13 +148,7 @@ mod tests {
             proxy_host: "127.0.0.1".into(),
             proxy_port: 8888,
         });
-        assert_eq!(
-            manual.proxy,
-            r::ProxyFingerprint::Manual {
-                host: "127.0.0.1".into(),
-                port: 8888
-            }
-        );
+        assert!(matches!(manual.proxy, r::ProxyFingerprint::Manual(_)));
         assert_eq!(manual.system_proxy, None);
         assert_ne!(direct, manual);
     }
