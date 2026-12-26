@@ -242,8 +242,10 @@ reads its copy of the `tauri-stable` manifest, whether the update channel is **O
 `tauri-beta` manifest. It is the same signed file as on the pointers and counts as an official
 source, judged like the others: a newer manifest that GitHub gives wins over an older copy there.
 Like any official address, a usable copy there within 5 seconds also means no accelerator is asked
-for that channel, so while GitHub cannot be reached directly the mirror's copy is the newest that
-check sees. **GitHub only**, a chosen accelerator and a custom address never read it.
+for that channel. The mirror can supply an update, but it may lag behind GitHub. If no newer
+version is found, only a direct GitHub response with the same highest release sequence can
+confirm the mirror's manifest. **GitHub only**, a chosen accelerator and a custom address never
+read the mirror.
 
 Each channel numbers its releases with a release sequence, and every repository and mirror of a
 channel carries the same signed manifest for a given number (see
@@ -272,7 +274,8 @@ one of these:
 | --- | --- |
 | `An update is available.` | A current manifest names a newer version with a package for this installation. |
 | `A newer release exists, but no matching installable update is available.` | A current manifest names a newer version, but none has a package for this installation. |
-| `There is no newer version on the official channel.` (**Test**: `No verified official or test release is newer than the installed version.`) | No newer version, and GitHub (or the website mirror) gave every current manifest. |
+| `There is no newer version on the official channel.` (**Test**: `No verified official or test release is newer than the installed version.`) | No newer version, and GitHub directly supplied every current manifest. |
+| `No newer version was found. The official website mirror may be out of sync, …` | The mirror supplied the current **Official** manifest, but GitHub did not confirm its sequence directly. Check again later. |
 | `No newer version was found, but this time the update information came only through a third-party accelerator, …` | No newer version, but a current manifest came only through an accelerator: its signature shows who published it, not that nothing newer exists. **GitHub only** confirms it. |
 | `No newer version was found, but the update sources returned only release information older than what this program has already accepted, …` | Every signed manifest was older than the accepted one. |
 | `The update sources gave two different update manifests for the same release. …` | Two signed manifests of one channel have the same sequence but different contents, or one differs from the manifest accepted with that sequence. The check uses neither, whichever source or speed, and accepts nothing. |
