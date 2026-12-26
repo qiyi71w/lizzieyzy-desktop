@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { type Attention, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
+import { type Attention, bindPanelFocusRing, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
 import { guardPress, onPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
 import "../design/stage.css";
@@ -233,6 +233,7 @@ function attend(next: Attention): void {
   const input: ToolInput = { kind: "attention", token: snapshot.token, ...next };
   void invoke("tsumego_tool_input", { input }).catch(disconnected);
 }
+bindPanelFocusRing();
 const attention = watchAttention(panel, attend);
 const followTrail = trailFollower(panel);
 
@@ -334,7 +335,8 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     return;
   }
-  if (event.key === "Tab") return;
+  // X11 can report Shift+Tab as ISO_Left_Tab on the Tab key.
+  if (event.key === "Tab" || event.code === "Tab") return;
   if (!connected || snapshot?.disabled) {
     event.preventDefault();
     return;

@@ -1,5 +1,16 @@
 // Pointer, focus and scrolling inside the panel, the same in its own window (tool.ts) and floating
 // over the workbench (floating.ts): each works on the panel's markup in its own document.
+import { onPress } from "./wire";
+
+/** Page changes and menu dismissal move focus even for a pointer. Keep the indication local
+ *  to the receiving document, outside the panel markup replaced by tool snapshots. */
+export function bindPanelFocusRing(): void {
+  onPress(document, () => document.body.classList.remove("ts-keyboard"));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta") return;
+    document.body.classList.add("ts-keyboard");
+  }, true);
+}
 
 /** What the pointer or the keyboard is on in the list of suggested moves. */
 export interface Attention {

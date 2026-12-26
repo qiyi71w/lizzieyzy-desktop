@@ -321,6 +321,11 @@
   background-color: var(--ds-accent-soft);
 }
 .ts-panel button:focus-visible { outline-offset: -2px; }
+.ts-panel button:focus:not(.ts-bar button) { outline: none; }
+.ts-keyboard .ts-panel button:focus:not(.ts-bar button) {
+  outline: 1px solid var(--ds-text-2);
+  outline-offset: -3px;
+}
 .ts-panel .tb-cap {
   flex-wrap: wrap;
   max-width: 100%;

@@ -4,7 +4,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { attend } from "./candidates";
-import { type Attention, dismissMenu, dropTyped, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
+import { type Attention, bindPanelFocusRing, dismissMenu, dropTyped, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
 import { currentToolInput, currentToolWindow, guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 
 interface ToolReport {
@@ -161,6 +161,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
 
   // The panel over the workbench is its own document's; in its own window tool.ts does the same.
   const follow = trailFollower(panel);
+  bindPanelFocusRing();
   const watch = watchAttention(panel, (next) => { if (!token) regard(next); });
   const press = (button: HTMLElement) => button.click();
   document.addEventListener("pointerdown", (e) => {
