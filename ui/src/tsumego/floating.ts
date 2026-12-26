@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { fromTool, shownRecord, state } from "../app";
+import { anotherRecordShown, fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { attend } from "./candidates";
 import { type Attention, dismissMenu, dropTyped, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
@@ -65,14 +65,18 @@ export interface FloatingPanel {
  *  `leave` ends the session, for every way of closing the panel. */
 export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: HTMLButtonElement, close: HTMLButtonElement, leave: () => void): FloatingPanel {
   const place = overlay(panel, grip);
-  let edits: ToolSnapshot["edits"];
+  const latest = new Map<HTMLInputElement, number>();
+  const presses = new Map<HTMLInputElement, number>();
   let editOwner = "";
   let editEpoch = 0;
+  let numberCommand: Promise<unknown> | undefined;
   const controls = new Map<string, HTMLElement>();
   for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
   const fields = [...panel.querySelectorAll("input")];
   /** Fields holding text typed in the panel's own window and not entered, with what they held before. */
   const drafts = new Map<HTMLInputElement, string>();
+  // The stepper emits change only when it actually moves. A draft at a bound stays live.
+  for (const field of fields) field.addEventListener("change", () => drafts.delete(field), true);
   let token = "";
   /** A session runs, whether or not the panel is minimized. */
   let running = false;
@@ -157,7 +161,9 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
   function discardEdits() {
     for (const [field, value] of drafts) field.value = value;
     drafts.clear();
-    edits = undefined;
+    latest.clear();
+    presses.clear();
+    numberCommand = undefined;
     editEpoch++;
   }
 
@@ -220,9 +226,10 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
         return this === proof && key === "used" ? undefined : value;
       }) : "";
     if (next !== context) {
-      // A reply can advance the revision without moving to another problem or position.
-      const owner = v && session ? JSON.stringify([v.document.id, v.position.node, session.turn,
-        session.mode, session.phase, ui.second, away]) : "";
+      // A frame replays the same tree into a new document. The session's turn
+      // identifies the problem, and the retained node identifies the position.
+      const owner = v && session ? JSON.stringify([session.turn, session.mode, session.phase,
+        session.problem_to_play, v.position.node, ui.second, away]) : "";
       if (owner !== editOwner) {
         editOwner = owner;
         discardEdits();
@@ -296,8 +303,9 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       theme: Object.fromEntries([...root.attributes].filter(a => a.name.startsWith("data-") && a.name !== "data-maximized" && a.name !== "data-fullscreen").map(a => [a.name, a.value])),
       styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
       values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
-      drafts: Array.from(drafts.keys(), field => field.dataset.key!),
-      editEpoch, edits,
+      editEpoch,
+      consumed: Object.fromEntries(Array.from(latest, ([field, id]) =>
+        [field.dataset.key!, drafts.has(field) ? id - 1 : id])),
     };
     focus = null;
     post(data);
@@ -333,12 +341,30 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     }
     if (msg.kind !== "action") return;
     const view = state.view;
-    if (!view?.tsumego || blocked() || shownRecord() !== view.document.id) return publish(true);
-    if (!currentToolInput(msg, token, version, !minimized)) return publish(true);
+    if (!view?.tsumego || blocked() || minimized) return publish(true);
+    const step = msg.event === "click" && msg.field !== undefined &&
+      (msg.key === `${msg.field}.up` || msg.key === `${msg.field}.down`);
+    const numeric = step || msg.event === "draft" || msg.event === "change";
+    if ((numeric || msg.field !== undefined) && msg.editEpoch !== editEpoch) return publish(true);
+    if (!numeric && !currentToolInput(msg, token, version, running)) return publish(true);
+    // Keep accepting text locally. Bind the next numeric input only once the
+    // previous command has returned and its replacement record is on screen.
+    if (numeric && numberCommand) {
+      void numberCommand.then(() => receive(msg));
+      return;
+    }
+    if (shownRecord() !== view.document.id) {
+      if (numeric) void anotherRecordShown(view.document.id).then(() => receive(msg));
+      return publish(true);
+    }
     const before = toolConfirmation;
     toolConfirmation = () => currentToolWindow(token, msg.token, running);
     try {
-      fromTool(view, () => activate(msg));
+      const issued = fromTool(view, () => activate(msg));
+      if (issued && (numeric || msg.field !== undefined)) {
+        numberCommand = issued;
+        void issued.then(() => { if (numberCommand === issued) numberCommand = undefined; });
+      }
     } finally {
       toolConfirmation = before;
     }
@@ -349,20 +375,23 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     // Proof choices and suggested moves are mounted on demand, unlike the permanent controls above.
     const target = controls.get(msg.key) ?? panel.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(msg.key)}"]`);
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
-    const field = controls.get(msg.field ?? msg.key);
-    if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
+    if (msg.event === "draft" || msg.event === "change" || msg.field !== undefined) {
+      const field = controls.get(msg.field ?? msg.key);
+      if (!(field instanceof HTMLInputElement) || field.closest("[hidden]") !== panel || field.disabled || field.readOnly) return;
+      const seen = latest.get(field) ?? 0;
+      if (msg.event === "click") {
+        if (!msg.press || msg.press <= (presses.get(field) ?? 0) || msg.press <= seen) return;
+        presses.set(field, msg.press);
+      } else if (!msg.edit) return;
       if (msg.edit !== undefined) {
-        if (field.disabled || field.readOnly) return;
-        const key = field.dataset.key!;
-        const seen = edits?.[key];
-        if (seen !== undefined && msg.edit < seen) return;
-        if (msg.edit === seen && (msg.event === "draft" || !drafts.has(field))) return;
-        edits = { ...edits, [key]: msg.edit };
+        if (typeof msg.value !== "string" || msg.edit < seen) return;
+        if (msg.edit > seen) {
+          latest.set(field, msg.edit);
+          drafts.set(field, drafts.get(field) ?? field.value);
+          field.value = msg.value;
+        }
+        if (msg.event === "change" && drafts.has(field)) field.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      if (msg.event === "draft") drafts.set(field, drafts.get(field) ?? field.value);
-      else if (msg.event === "change" || msg.key.startsWith(`${field.dataset.key}.`)) drafts.delete(field);
-      field.value = msg.value;
-      if (msg.event === "change") field.dispatchEvent(new Event("change", { bubbles: true }));
     }
     if (msg.event === "click") target?.click();
     if (msg.event === "key") relayKey(msg);

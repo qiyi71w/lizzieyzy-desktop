@@ -102,7 +102,7 @@ let snapshot: ToolSnapshot | null = null;
 let applying = false;
 let connected = false;
 const numbers = numberEdits(
-  field => connected && !applying && !snapshot?.disabled && !document.hidden && field.isConnected && !!fieldAt(field),
+  field => connected && !applying && !snapshot?.disabled && !document.hidden && field.isConnected && !field.disabled,
   (field, event, value, edit) => send({ key: field.dataset.key!, event, value, edit }),
 );
 
@@ -153,7 +153,7 @@ function receive(next: ToolSnapshot): void {
     if (panel.getAttribute("aria-disabled") !== disabled) panel.setAttribute("aria-disabled", disabled);
     if (!panel.isConnected) document.body.append(panel);
     for (const field of panel.querySelectorAll<HTMLInputElement>("input[data-key]")) {
-      numbers.show(field, next, newVersion, !next.disabled && !field.closest("[hidden]") && !!fieldAt(field));
+      numbers.show(field, next, !next.disabled && !field.closest("[hidden]") && !field.disabled);
     }
     if (!next.disabled && next.focus !== null) {
       const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
@@ -222,8 +222,9 @@ function disconnected(error: unknown): void {
 }
 
 function send(action: Omit<Extract<ToolInput, { kind: "action" }>, "kind" | "token" | "version">): void {
-  if (!snapshot || !connected || snapshot.disabled || (applying && action.edit === undefined)) return;
-  const input: ToolInput = { kind: "action", token: snapshot.token, version: snapshot.version, ...action };
+  if (!snapshot || !connected || snapshot.disabled || applying) return;
+  const editEpoch = action.edit !== undefined || action.press !== undefined ? snapshot.editEpoch : undefined;
+  const input: ToolInput = { kind: "action", token: snapshot.token, version: snapshot.version, editEpoch, ...action };
   void invoke("tsumego_tool_input", { input }).catch(disconnected);
 }
 
@@ -296,8 +297,8 @@ function click(control: HTMLElement): void {
     askWindow({ kind: request });
     return;
   }
-  const active = fieldAt(document.activeElement) ?? fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null);
-  send({ key: control.dataset.key!, event: "click", field: active?.dataset.key, value: active?.value });
+  const active = fieldAt(control.closest(".ds-stepper")?.querySelector("input") ?? null) ?? fieldAt(document.activeElement);
+  send({ key: control.dataset.key!, event: "click", ...active && numbers.press(active) });
 }
 
 function step(field: HTMLInputElement, up: boolean): void {

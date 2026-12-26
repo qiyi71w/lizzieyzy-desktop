@@ -96,6 +96,7 @@ class ButtonElement extends Element {}
 
 export const channel = {
   state: { view: null as unknown },
+  replacement: null as { document: number; shown: Promise<void> } | null,
   run: async (_command: { op: TsumegoCommand }, _record?: number | null): Promise<CommandResult | null> => null,
   /** The panel's own window, when a test plays it (tauri's `invoke`, `listen` and `emitTo`). */
   invoke: async (_command: string, _args?: unknown): Promise<unknown> => null,
@@ -122,9 +123,15 @@ Object.assign(globalThis, {
 });
 const STANDINS: [RegExp, string][] = [
   [/\/app$/, `export const { state } = globalThis.channel;
-    export const run = (command, record) => globalThis.channel.run(command, record);
-    export const shownRecord = () => state.view?.document.id ?? null;
-    export const fromTool = (_view, act) => act();
+    let last;
+    export const run = (command, record) => last = globalThis.channel.run(command, record);
+    export const shownRecord = () => globalThis.channel.replacement?.document ?? state.view?.document.id ?? null;
+    export const fromTool = (_view, act) => {
+      const before = last;
+      act();
+      return last === before ? undefined : last;
+    };
+    export const anotherRecordShown = () => globalThis.channel.replacement.shown;
     export const registerViewHandler = () => () => {};
     export const pasteRecord = (record = shownRecord()) => run({ type: "PasteRecord", confirmed: false }, record);
     export const saveRecordAs = () => {}; export const saveStamp = () => "";`],

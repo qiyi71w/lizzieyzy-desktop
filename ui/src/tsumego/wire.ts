@@ -73,7 +73,14 @@ export function numberEdits(
       field.addEventListener("change", commit);
       field.addEventListener("blur", commit);
     },
-    show(field: HTMLInputElement, next: Pick<ToolSnapshot, "values" | "drafts" | "edits" | "editEpoch">, newVersion: boolean, editable = true) {
+    // A button can take the typed text before either the draft or blur arrives.
+    // Give the press its own order: the same focus can see several steps in a row.
+    press(field: HTMLInputElement) {
+      const key = field.dataset.key!;
+      const edit = edits.get(key);
+      return { field: key, press: ++serial, edit: edit?.id, value: edit?.value };
+    },
+    show(field: HTMLInputElement, next: Pick<ToolSnapshot, "values" | "consumed" | "editEpoch">, editable = true) {
       if (epoch !== next.editEpoch) {
         edits.clear();
         epoch = next.editEpoch;
@@ -82,17 +89,11 @@ export function numberEdits(
       const value = next.values[key];
       if (typeof value !== "string") return;
       const edit = edits.get(key);
-      if (edit) {
-        const seen = next.edits?.[key] === edit.id;
-        if (editable && (!seen || next.drafts.includes(key))) {
-          if (field.value !== edit.value) field.value = edit.value;
-          // The main window rejects input bearing an older command version. Carry
-          // forward only what it has yet to take, with the same edit number.
-          if (newVersion && (!seen || edit.sent)) send(field, edit.sent ? "change" : "draft", edit.value, edit.id);
-          return;
-        }
-        edits.delete(key);
+      if (editable && edit && edit.id > (next.consumed[key] ?? 0)) {
+        if (field.value !== edit.value) field.value = edit.value;
+        return;
       }
+      edits.delete(key);
       if (field.value !== value) field.value = value;
     },
     reset() { edits.clear(); },
@@ -106,12 +107,10 @@ export interface ToolSnapshot {
   sequence: number;
   html: string;
   values: Record<string, string>;
-  /** Fields still being edited, as distinct from entered or refused values. */
-  drafts: string[];
+  /** Latest edit taken or replaced per field. Earlier drafts can never become live again. */
+  consumed: Record<string, number>;
   /** A draft's lifetime, independent of the actionable snapshot version. */
   editEpoch: number;
-  /** Last tool edit seen per field in this epoch. */
-  edits?: Record<string, number>;
   theme: Record<string, string>;
   styles: Record<string, string>;
   focus: string | null;
@@ -125,6 +124,8 @@ export type ToolInput = { kind: "ready"; token?: string } | {
   key: string;
   value?: string;
   edit?: number;
+  editEpoch?: number;
+  press?: number;
   field?: string;
   event: "click" | "change" | "draft" | "key";
   shift?: boolean;

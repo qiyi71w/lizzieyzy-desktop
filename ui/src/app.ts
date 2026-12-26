@@ -186,9 +186,12 @@ export function anotherRecordShown(record: number | null): Promise<void> {
 // Only synchronous requests from this control activation carry its displayed position.
 let toolPosition: { revision: number; node: number } | undefined;
 export function fromTool(view: WorkbenchView, activate: () => void) {
+  const before = queue;
   const previous = toolPosition;
   toolPosition = { revision: view.document.revision, node: view.position.node };
   try { activate(); } finally { toolPosition = previous; }
+  // A subsequent number must bind to the view produced by this activation.
+  return queue === before ? undefined : queue;
 }
 
 /** Sends a command after the previously issued ones, for `record` (the record shown now unless

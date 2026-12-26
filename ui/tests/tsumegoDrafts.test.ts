@@ -16,7 +16,7 @@ const FRAME: TsumegoFrameSettings = { attacker: "Auto", koThreat: "None", wallDi
 const OTHER: TsumegoFrameSettings = { attacker: "White", koThreat: "None", wallDistance: 5, allowBoxOnly: false };
 
 /** A session whose first problem is open on its second page in the panel's own window. */
-async function open() {
+async function open(walled = false) {
   let receive = (_event: { payload: unknown }) => {};
   let token = "";
   let shown!: ToolSnapshot;
@@ -28,6 +28,7 @@ async function open() {
 
   const sent: TsumegoCommand[] = [];
   let document = 10;
+  let shownDocument = document;
   let revision = 0;
   let node = 0;
   const problem = (turn: number) => ({ turn, frame: FRAME, black: 0, white: 0 });
@@ -38,31 +39,48 @@ async function open() {
     const tsumego = {
       mode: "Frame", phase: "Analyzing", turn: now.turn, analysis: "Stopped", nothing_to_offer: false, board_size: { width: 19, height: 19 },
       problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 7.5, origin_has_moves: false, study: null, study_kept: false,
-      wall_distance_min: 1, wall_distance_max: 16, frame: now.frame, applied: null, trail: { steps: [], shown: 0, hidden: 0 },
+      wall_distance_min: 1, wall_distance_max: 16, frame: now.frame, trail: { steps: [], shown: 0, hidden: 0 },
+      applied: walled ? { attacker: "Black", to_play: "Black", komi: 0, no_room: [], allow_box_only: false, problem_points: [], ko_threat_points: [] } : null,
       target: {
         version: `${document}:${revision}`, picking: false, color: "White", status: "Ready", anchors: [{ x: 0, y: 0 }], stones: [{ x: 0, y: 0 }],
         black_threats: now.black, white_threats: now.white, proof: null,
       },
     };
+    shownDocument = document;
     channel.state.view = {
       document: { id: document, revision }, position: { node }, engine: { foreground: null }, previous_problem: true,
       settings: { display: { coordinateStyle: "Normal" } }, tsumego,
     };
     refreshTsumegoPanel(tsumego as never);
   };
+  let holdView = false;
   channel.run = async ({ op }) => {
     if (!op) return { type: "Done" };
+    // The desktop rejects tool commands captured for a document that has already been replaced.
+    if (walled && shownDocument !== document) return null;
     sent.push(op);
     const waits = hold;
     const at = now;
     if (op.op === "SetProofThreats") Object.assign(at, { black: op.black, white: op.white }), revision++;
-    if (op.op === "SetFrameSettings") at.frame = op.settings;
+    if (op.op === "SetFrameSettings") {
+      at.frame = op.settings;
+      if (walled) document++; // An applied wall replays the move tree into a fresh document.
+    }
     if (op.op === "PreviousProblem") {
       [now, other] = [{ ...other, turn: now.turn + 1 }, now];
       document++;
     }
     if (waits) await waits;
-    view();
+    if (holdView) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      channel.replacement = { document, shown: promise };
+      setImmediate(() => {
+        channel.replacement = null;
+        holdView = false;
+        view();
+        resolve();
+      });
+    } else view();
     return { type: "Done" } satisfies CommandResult;
   };
 
@@ -71,8 +89,10 @@ async function open() {
   await settled();
   receive({ payload: { kind: "ready", token } });
   await settled();
+  let serial = 0;
+  const typed = new Map<string, number>();
   const act = async (action: Partial<Extract<ToolInput, { kind: "action" }>>) => {
-    receive({ payload: { kind: "action", token, version: shown.version, ...action } });
+    receive({ payload: { kind: "action", token, version: shown.version, editEpoch: shown.editEpoch, ...action } });
     await settled();
   };
   const w = {
@@ -81,16 +101,21 @@ async function open() {
     snapshot: () => shown,
     /** What the window's fields show. */
     value: (key: string) => shown.values[key],
-    type: (key: string, value: string) => act({ key, event: "draft", value }),
-    enter: (key: string, value: string) => act({ key, event: "change", value }),
+    type: (key: string, value: string) => {
+      typed.set(key, ++serial);
+      return act({ key, event: "draft", value, edit: serial });
+    },
+    enter: (key: string, value: string) => act({ key, event: "change", value, edit: ++serial }),
     /** A press while `field`, holding `value`, has the keyboard: the window sends both. */
-    press: (key: string, field?: string, value?: string) => act({ key, event: "click", field, value }),
+    press: (key: string, field?: string, value?: string) => act({ key, event: "click", field, value,
+      edit: field ? typed.get(field) : undefined, press: field ? ++serial : undefined }),
     async minimizeAndRestore() {
       receive({ payload: { kind: "minimized", token } });
       await settled();
       focusTsumegoPanel();
       await settled();
     },
+    delayView() { holdView = true; },
     /** The answers and views of what is sent from here on wait for the returned call. */
     hold() {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -116,24 +141,25 @@ async function open() {
 const WALL = "tsumego.wall";
 const BLACK = "tsumego.proof.blackThreats";
 
-async function wallEditor() {
-  const w = await open();
+async function wallEditor(holdEnter = false) {
+  const w = await open(holdEnter);
   let field = document.createElement("input");
   field.dataset.key = WALL;
   const queued: Parameters<typeof w.act>[0][] = [];
   let delay = false;
   const edits = numberEdits(() => true, (_, event, value, edit) => {
-    const msg = { key: WALL, event, value, edit, version };
+    const msg = { key: WALL, event, value, edit, version, editEpoch };
     if (delay) queued.push(msg);
     else void w.act(msg);
   });
   edits.bind(field);
   let version = w.snapshot().version;
+  let editEpoch = w.snapshot().editEpoch;
   const refresh = () => {
     const snap = w.snapshot();
-    const changed = version !== snap.version;
     version = snap.version;
-    edits.show(field, snap, changed);
+    editEpoch = snap.editEpoch;
+    edits.show(field, snap);
   };
   refresh();
   const type = async (value: string) => {
@@ -143,12 +169,14 @@ async function wallEditor() {
     refresh();
   };
   await type("5");
+  const answer = holdEnter ? w.hold() : null;
   field.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
   await settled();
   assert.equal(w.frame().wallDistance, 5);
   refresh();
   return {
-    w, type, refresh, value: () => field.value,
+    w, type, refresh, answer, value: () => field.value,
+    press: (key: string) => w.act({ event: "click", key, version, editEpoch, ...edits.press(field) }),
     delay() { delay = true; },
     async deliver(newestFirst = false) {
       delay = false;
@@ -170,6 +198,76 @@ async function wallEditor() {
     },
   };
 }
+
+test("the reply to Enter rebuilds the wall at the same node while the next distance is being typed", async () => {
+  const ed = await wallEditor(true);
+  await ed.type("3");
+  await ed.answer!();
+  ed.refresh();
+  assert.equal(ed.value(), "3");
+  assert.equal(ed.w.frame().wallDistance, 5);
+  await ed.tab();
+  ed.refresh();
+  assert.deepEqual([ed.value(), ed.w.value(WALL), ed.w.frame().wallDistance], ["3", "3", 3]);
+  assert.deepEqual(ed.w.sent, [5, 3].map(wallDistance => ({ op: "SetFrameSettings", settings: { ...FRAME, wallDistance } })));
+});
+
+test("a step takes the typed distance even when it beats the draft to the main window", async () => {
+  const ed = await wallEditor();
+  ed.delay();
+  await ed.type("3");
+  await ed.press(`${WALL}.up`);
+  ed.refresh();
+  assert.equal(ed.w.frame().wallDistance, 4);
+  await ed.deliver();
+  ed.refresh();
+  await ed.tab();
+  ed.refresh();
+  assert.deepEqual([ed.value(), ed.w.value(WALL), ed.w.frame().wallDistance], ["4", "4", 4]);
+  assert.deepEqual(ed.w.sent, [5, 4].map(wallDistance => ({ op: "SetFrameSettings", settings: { ...FRAME, wallDistance } })));
+});
+
+test("Tab before the Enter reply targets the replacement frame without losing the next edit", async () => {
+  const ed = await wallEditor(true);
+  await ed.type("3");
+  await ed.tab();
+  await ed.answer!();
+  ed.refresh();
+  assert.deepEqual([ed.value(), ed.w.frame().wallDistance, ed.w.count("SetFrameSettings")], ["3", 3, 2]);
+});
+
+test("an option takes an in-flight wall edit without a second change on blur", async () => {
+  const ed = await wallEditor();
+  ed.delay();
+  await ed.type("3");
+  await ed.press("tsumego.ko.Both");
+  ed.refresh();
+  await ed.deliver();
+  await ed.tab();
+  assert.deepEqual(ed.w.frame(), { ...FRAME, koThreat: "Both", wallDistance: 3 });
+  assert.equal(ed.w.count("SetFrameSettings"), 2);
+});
+
+test("a repeated step message is inert and an older press cannot replace the next edit", async () => {
+  const w = await open();
+  const step = { key: `${WALL}.down`, field: WALL, press: 2, edit: 1, value: "5", event: "click" } as const;
+  await w.act(step);
+  await w.act(step);
+  await w.act({ key: WALL, edit: 4, value: "7", event: "draft" });
+  await w.act({ ...step, press: 3 });
+  assert.deepEqual([w.value(WALL), w.frame().wallDistance, w.count("SetFrameSettings")], ["7", 4, 1]);
+});
+
+test("a second confirmation waits for the replaced record's view, not only the answer", async () => {
+  const ed = await wallEditor(true);
+  ed.w.delayView();
+  await ed.type("3");
+  await ed.tab();
+  await ed.answer!();
+  await settled();
+  ed.refresh();
+  assert.deepEqual([ed.value(), ed.w.frame().wallDistance, ed.w.count("SetFrameSettings")], ["3", 3, 2]);
+});
 
 test("Enter and Tab submit two wall distances even if a ko change finishes during the second edit", async () => {
   const { w, type, refresh, tab } = await wallEditor();
