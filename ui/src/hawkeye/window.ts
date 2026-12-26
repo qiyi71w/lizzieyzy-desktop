@@ -3,7 +3,7 @@
 // window relays (model.ts) and reports input back; the core computes rows and statistics, this
 // window only formats, sorts (sortnum, issorted, isOriginOrder) and lays them out.
 import { invoke } from "@tauri-apps/api/core";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { appMenuKey } from "../appMenuKey";
 import { holdable } from "../contract/client";
@@ -906,9 +906,10 @@ function mount(send: (input: HawkeyeInput) => void, bar: HTMLElement, content: H
   };
 
   /** Acceptance automation: what is shown and where its controls are. */
+  let probed = false;
   let lastReport = "";
   const report = () => {
-    if (!data) return;
+    if (!probed || !data) return;
     // The statistics page, the charts and the dialogs list their own controls.
     const own = [bar, tabs, simplePage, detailPage, filter, menu]
       .flatMap((host) => [host, ...host.querySelectorAll<HTMLElement>("[data-key]")])
@@ -941,6 +942,11 @@ function mount(send: (input: HawkeyeInput) => void, bar: HTMLElement, content: H
     lastReport = text;
     send({ type: "report", report: r });
   };
+  void listen("acceptance-probe", () => {
+    if (probed) return;
+    probed = true;
+    report();
+  });
 
   // Keys of the frame and its tables (MoveListFrame.java:1562-1690): Y closes, Q 总在最前, wherever
   // the focus is except in a field that takes typing.
