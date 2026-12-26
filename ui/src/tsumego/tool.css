@@ -13,7 +13,7 @@ body > .ts-panel {
 }
 
 .ts-hover-reset .window-buttons .minimize:hover {
-  background-color: transparent;
+  background: transparent;
   color: var(--ds-text-2);
 }
 
@@ -32,6 +32,8 @@ body > .ts-panel {
   visibility: hidden;
 }
 .ts-bar .leading .minimize::after { inset: 0 0 0 74px; }
+/* Windows has two 46px window buttons. */
+:root[data-os="windows"] .ts-bar .minimize::after { right: 92px; }
 body:not(.ts-hover-reset) .ts-bar .minimize:hover::after {
   visibility: visible;
   transition: visibility 0s 500ms;
