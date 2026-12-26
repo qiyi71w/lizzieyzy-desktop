@@ -134,6 +134,13 @@ longer offers, or a custom address with a user name or password that an earlier 
 is not used and nothing is sent to it or to another accelerator in its place: downloads come from
 GitHub alone, and both places say so until another choice is made or the address is corrected.
 
+When resuming a download, the app accepts a partial response only if its range starts at the
+saved offset, ends at the file's last byte and agrees with any known file size. If the range
+ends early, the next source can still resume at the saved offset. If a source sends the whole
+file instead, the app checks the first block for an error page before starting over with that
+response. The downloader checks the completed file's expected size and digest, when available,
+before replacing the existing file.
+
 **Config > Advanced** also includes **Download speed test** in the same group. Before
 starting, it lists the destinations that the current choice permits: **GitHub only** contacts
 `github.com` alone (no third-party site); **Automatic** tests GitHub and any accelerator sites
