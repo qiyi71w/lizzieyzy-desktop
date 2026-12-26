@@ -57,14 +57,25 @@ pub(super) fn builder<'a>(app: &'a AppHandle, label: &str, page: &str)
     apply(WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into())), label)
 }
 
-/// GTK otherwise maps the window with a temporary title bar before tao removes
-/// decorations. Mutter then includes the title bar's height in the saved bounds.
+#[cfg(target_os = "linux")]
+static WAYLAND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Read GDK's chosen backend on the GTK thread, before opening any tools.
+#[cfg(target_os = "linux")]
+pub(super) fn init_display() {
+    use gtk::prelude::*;
+    WAYLAND.get_or_init(|| gtk::gdk::Display::default()
+        .is_some_and(|display| display.type_().name() == "GdkWaylandDisplay"));
+}
+
+/// Mutter includes the temporary GTK title bar in the first Wayland size if
+/// mapped before tao removes decorations. X11 needs the builder's initial placement.
 pub(super) fn open(builder: WebviewWindowBuilder<'_, Wry, AppHandle>) -> tauri::Result<tauri::WebviewWindow> {
     #[cfg(target_os = "linux")]
-    let builder = builder.visible(false);
+    let builder = if WAYLAND.get() == Some(&true) { builder.visible(false) } else { builder };
     let window = builder.build()?;
     #[cfg(target_os = "linux")]
-    window.show()?;
+    if WAYLAND.get() == Some(&true) { window.show()?; }
     Ok(window)
 }
 

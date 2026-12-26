@@ -3085,6 +3085,8 @@ pub fn run() {
         .manage(appearance::Ground::default())
         .manage(tsumego_tool::Host::default())
         .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            window_frame::init_display();
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
             let roots = roots.ok_or("the system names no folders for the program's settings and data")?;
