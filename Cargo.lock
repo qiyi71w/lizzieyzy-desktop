@@ -3044,7 +3044,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
- "webview2-com",
  "windows",
  "x11rb",
  "zbus",

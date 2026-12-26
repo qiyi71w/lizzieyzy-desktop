@@ -169,10 +169,6 @@ pub(super) async fn product_bar(webview: tauri::Webview, action: Action) -> Resu
         return Err(format!("unsupported window operation for {}", window.label()));
     }
     let run = || -> tauri::Result<Option<BarState>> {
-        #[cfg(windows)]
-        if frame.scalable && matches!(action, Action::State) {
-            crate::window_frame_snap::install(&webview)?;
-        }
         match action {
             Action::State => return Ok(Some(BarState {
                 scalable: frame.scalable,

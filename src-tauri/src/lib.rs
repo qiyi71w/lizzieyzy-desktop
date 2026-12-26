@@ -16,8 +16,6 @@ mod floatboard;
 mod fox_kifu;
 mod gtp_console;
 mod window_frame;
-#[cfg(windows)]
-mod window_frame_snap;
 mod ikatago;
 mod independent;
 mod kifu_web;
