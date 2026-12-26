@@ -3795,7 +3795,7 @@ export type InstallForm = "Nsis" | "App" | "AppImage" | "PortableZip" | "Deb" | 
 
 export type FailureKind = "Fetch" | "InvalidCandidate" | "Unexpected" | "Outdated" | "Record";
 
-export type Unconfirmed = "ThirdPartyOnly" | "Outdated";
+export type Unconfirmed = "ThirdPartyOnly" | "WebsiteMirror" | "Outdated";
 
 export type Preferences = { rankMode: string, rankNum: number, styleIndex: number, densityIndex: number, paceIndex: number, variationIndex: number, };
 
