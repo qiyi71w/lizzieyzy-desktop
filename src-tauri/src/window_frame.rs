@@ -178,7 +178,6 @@ pub(super) async fn product_bar(webview: tauri::Webview, action: Action) -> Resu
             Action::Caption(colors) => {
                 crate::window_frame_snap::install(&webview, colors)?;
             }
-            #[cfg(windows)]
             Action::State => return Ok(Some(BarState {
                 scalable: frame.scalable,
                 maximized: window.is_maximized()?,
