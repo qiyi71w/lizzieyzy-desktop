@@ -50,9 +50,11 @@ async function oneAtATime(flow: () => Promise<void>): Promise<void> {
 }
 
 /** A picture the core loaded (or refused) is calibrated and its problem entered. */
-async function calibrateLoaded(loaded: PictureLoad, record: number | null, current?: () => boolean): Promise<void> {
+async function calibrateLoaded(loaded: PictureLoad, record: number | null, toolCurrent?: () => boolean): Promise<void> {
+  // CheckImport tests availability, not ownership. The same tool can now show another problem.
+  const current = () => shownRecord() === record && toolCurrent?.() !== false;
   try {
-    if (loaded.type === "Cancelled" || current?.() === false) return;
+    if (loaded.type === "Cancelled" || !current()) return;
     if (loaded.type === "Rejected") {
       const why = rejectionMessage(loaded.reason);
       await message(t("Message.title"), product(why.key, ...why.args), "warning");
@@ -60,7 +62,7 @@ async function calibrateLoaded(loaded: PictureLoad, record: number | null, curre
     }
     const allowed = await importAllowed(record);
     const saved = state.view?.settings.tsumego.capture;
-    if (!allowed || !saved || current?.() === false) return;
+    if (!allowed || !saved || !current()) return;
     let result;
     try {
       result = await calibrate(heldPicture, loaded.detected, saved, { notify: messageNoModal });
@@ -69,7 +71,7 @@ async function calibrateLoaded(loaded: PictureLoad, record: number | null, curre
       await failed(e);
       return;
     }
-    if (!result || current?.() === false) return;
+    if (!result || !current()) return;
     // 灵敏度 tuned on the picture is kept for the next one.
     if (result.sensitivity !== saved.sensitivity) void run({ type: "SetCaptureSensitivity", sensitivity: result.sensitivity });
     await enterProblem(result.problem, record, current);

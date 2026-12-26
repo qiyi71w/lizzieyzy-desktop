@@ -81,3 +81,19 @@ test("an unavailable or empty clipboard never falls through to record replacemen
   }
   assert.deepEqual(sent, []);
 });
+
+test("a picture returned after a problem switch is released without starting an import", async () => {
+  const calls: string[] = [];
+  const image = Promise.withResolvers<unknown>();
+  channel.state.view = { document: { id: 1 }, tsumego: { mode: "Frame", phase: "Editing" } };
+  channel.invoke = async command => {
+    calls.push(command);
+    if (command === "tsumego_image_paste") return image.promise;
+  };
+  channel.run = async ({ op }) => { calls.push(op.op); return { type: "Done" }; };
+  const pending = pasteFromBoard();
+  channel.state.view = { document: { id: 2 }, settings: { tsumego: { capture: {} } } };
+  image.resolve({ type: "Picture", load: { type: "Loaded", width: 400, height: 400, detected: null } });
+  await pending;
+  assert.deepEqual(calls, ["tsumego_image_paste", "tsumego_image_close"]);
+});
