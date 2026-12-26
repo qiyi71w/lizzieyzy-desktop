@@ -514,7 +514,8 @@ record's saved analysis is unchanged.
   (finished ones leave the list), with the current record's progress, **Add Files** (增加棋谱),
   **Clear** (清空) (which stops a running batch first), and per-row **Prior** (优先) / **Up** (上移) /
   **Down** (下移) / **Delete** (删除); it opens by itself when **Batch analyze** of several records
-  starts, and closing it leaves the batch running. A record that cannot be read ends **Batch
+  starts. This fixed-size window can be moved or minimized. Closing it leaves the batch
+  running. A record that cannot be read ends **Batch
   analyze** naming that file, as in Java; **Batch deep analysis** reports it and goes on
   with the next record (Java analyses the previous record again and saves it under the
   unreadable file's name). Unreadable records and any save that fails are listed when the batch

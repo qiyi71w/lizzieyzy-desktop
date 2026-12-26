@@ -2631,8 +2631,8 @@ async fn open_commentary(app: AppHandle, title: String) -> Result<(), ApiError> 
     Ok(())
 }
 
-/// Opens 批量分析进度表 (`openAnalysisTable`), or brings the open one forward: a fixed 617 x 317
-/// window centred on the main window (`setLocationRelativeTo(Lizzie.frame)`, not resizable).
+/// Opens 批量分析进度表 (`openAnalysisTable`) with a fixed 617 x 317 content area centred
+/// on the main window, or brings the open one forward.
 /// Async: building a window inside a synchronous command deadlocks on Windows.
 #[tauri::command]
 async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result<(), ApiError> {
@@ -2642,13 +2642,14 @@ async fn open_batch_table(app: AppHandle, title: String, on_top: bool) -> Result
         let _ = window.set_focus();
         return Ok(());
     }
-    let (width, height) = (617.0, 317.0);
-    let mut builder = WebviewWindowBuilder::new(&app, BATCH_WINDOW, WebviewUrl::App("batch.html".into()))
+    let bar_height = if cfg!(target_os = "macos") { 30.0 } else { 32.0 };
+    let (width, height) = (617.0, 317.0 + bar_height);
+    let mut builder = window_frame::builder(&app, BATCH_WINDOW, "batch.html")
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?
         .grounded(&app)
         .webview_data(&app)
         .title(title)
         .inner_size(width, height)
-        .resizable(false)
         .always_on_top(on_top)
         .disable_drag_drop_handler();
     if let Some(main) = app.get_webview_window("main") {

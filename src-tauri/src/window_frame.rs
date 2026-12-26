@@ -33,6 +33,8 @@ pub(super) fn policy(label: &str, mac: bool) -> Option<Frame> {
 /// to other windows. This command has no target argument.
 fn authorized(label: &str) -> bool {
     label == gtp_console::LABEL
+        || label == BATCH_WINDOW
+        || label == portable_start::LABEL
 }
 
 fn tool_frame(label: &str) -> Result<Frame, String> {
@@ -143,7 +145,9 @@ mod tests {
     #[test]
     fn classification_is_not_authorization() {
         assert!(authorized("gtp-console"));
-        for label in ["main", "yike-page", "yike-bar", "online-kifu", "hawkeye", "batch-table", "portable-start", "unknown"] {
+        assert!(authorized("batch-table"));
+        assert!(authorized("portable-start"));
+        for label in ["main", "yike-page", "yike-bar", "online-kifu", "hawkeye", "unknown"] {
             assert!(!authorized(label), "{label}");
         }
     }

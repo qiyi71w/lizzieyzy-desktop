@@ -14,7 +14,7 @@ use lizzie_core::storage::portable::{CopyOutcome, ExistingData, NotCopied};
 use lizzie_core::storage::StorageRoots;
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager};
 
 use crate::storage::WebviewData;
 
@@ -62,10 +62,10 @@ pub fn open(app: &AppHandle, existing: ExistingData, start: Start) -> tauri::Res
         cancel: Arc::new(AtomicBool::new(false)),
         quit: AtomicBool::new(false),
     });
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("portable.html".into()))
+    let bar_height = if cfg!(target_os = "macos") { 30.0 } else { 32.0 };
+    crate::window_frame::builder(app, LABEL, "portable.html")?
         .title("LizzieYzy Next")
-        .inner_size(560.0, 360.0)
-        .resizable(false)
+        .inner_size(560.0, 360.0 + bar_height)
         .center()
         .webview_data(app)
         .build()?;

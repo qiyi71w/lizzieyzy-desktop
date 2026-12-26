@@ -69,7 +69,9 @@ settings, before the portable program has a `user-data` folder, it asks whether 
 data into the folder and shows the space needed. **Copy data** (复制数据) copies the installed
 program's settings, engines, saved games, logs and other data with a progress bar, then starts
 the program; the installed program's own folders are only read, never changed. **Cancel** (取消)
-stops the copy and removes what was copied. **Start empty** (从空白开始) starts with nothing
+stops the copy and removes what was copied. Closing the window during the copy stops it,
+removes the partial copy and quits. The next start asks again.
+**Start empty** (从空白开始) starts with nothing
 copied, and the question never comes back. Closing the question, or pressing Esc at it, quits;
 the next start asks again. Engine commands and other paths in the settings that lead into the
 installed program's `resources` folder point to the copies in `user-data\resources`; a path
