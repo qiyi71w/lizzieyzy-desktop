@@ -33,7 +33,7 @@ function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
     (code === "KeyB" && !ctrlKey && !metaKey) ||
     (["Home", "End", "PageUp", "PageDown", "Enter", "Space"].includes(code) && !ctrlKey && !metaKey && !shiftKey) ||
     (["KeyT", "KeyE"].includes(code) && shiftKey && !ctrlKey && !metaKey) ||
-    (code === "KeyV" && (ctrlKey || metaKey) && !shiftKey && state.view?.tsumego?.phase === "Editing")
+    (code === "KeyV" && (ctrlKey || metaKey) && !shiftKey)
   )) return;
   const key = code.startsWith("Key") ? code.slice(3) : code === "Space" ? " " : code;
   document.dispatchEvent(new KeyboardEvent("keydown", { code, key, ctrlKey, metaKey, shiftKey, cancelable: true }));

@@ -1021,8 +1021,9 @@ available again.
   analysis** panel, function search) reads a problem from a PNG, JPEG, WebP or BMP file picked in
   the system's file dialog; **Paste tsumego picture** (粘贴图片识图; the same places) reads the
   picture on the clipboard, and with none there a note says to copy one first and nothing else
-  happens. In **Edit problem**, Ctrl+V (Cmd+V on macOS) does the same when the clipboard holds a picture,
-  pastes a game record as everywhere else when it holds text, and with neither shows the same note
+  happens. In **Edit problem**, with focus outside a field on the board or in the separate panel,
+  Ctrl+V (Cmd+V or **Edit** (编辑) > **Paste** (粘贴) on macOS) uses the picture even if the
+  clipboard also holds SGF. With text alone it pastes a game record, and with neither shows the same note
   and stays in the session. A clipboard that cannot be read, or whose picture does not arrive, shows
   `Couldn't read the clipboard. Copy the picture again, then paste.` instead. A file larger than
   32 MB, a file or clipboard picture of more than 12000 pixels a side or 25 megapixels in all, and

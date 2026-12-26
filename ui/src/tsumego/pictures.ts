@@ -12,7 +12,7 @@ import { errorText } from "../errorText";
 import { product, t } from "../i18n";
 import { messageNoModal } from "../match/dialogs";
 import { calibrate, rgbaPicture, type PictureSource } from "./calibration/view";
-import { rejectionMessage } from "./calibration/source";
+import { pastesPictures, rejectionMessage } from "./calibration/source";
 import { currentToolConfirmation } from "./floating";
 import "./calibration/text";
 
@@ -128,8 +128,9 @@ export function pasteProblemPicture(): Promise<void> {
   });
 }
 
-/** Ctrl+V / Cmd+V in 改题: a picture is calibrated, a game record pasted as everywhere else. */
-export function pasteInEditing(): Promise<void> {
+/** System Paste and the board shortcut: only 改题 looks for an image before trying SGF. */
+export function pasteFromBoard(): Promise<void> {
+  if (!pastesPictures(state.view?.tsumego)) return pasteRecord();
   const current = currentToolConfirmation();
   return oneAtATime(() => paste(shownRecord(), current, pasteRecord));
 }

@@ -5,8 +5,9 @@ Opening, browsing, saving, exporting and editing game records.
 ## Opening and browsing
 
 - Open SGF and GIB files with the File menu, the toolbar button, `O`, a dropped file, a command
-  line argument, or File > recent records. Paste an SGF record with `Ctrl+V` (it asks before
-  replacing a record that has content). A file that is no longer there (moved, deleted, or on a
+  line argument, or File > recent records. With the board focused, paste an SGF record with
+  `Ctrl+V` (`Cmd+V` or **Edit** (编辑) > **Paste** (粘贴) on macOS). The program asks before
+  replacing a record that has content. A file that is no longer there (moved, deleted, or on a
   drive that is not connected) is reported as **File not found** (找不到文件) with its full path;
   Java shows **Failed to open file** (不能打开SGF文件) for every failure, which this client keeps
   for files that are there but cannot be read. The recent list keeps the entry either way, as in
