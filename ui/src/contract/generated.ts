@@ -2260,11 +2260,7 @@ export type BigWinrateSettings = { style: BigWinrateStyle, onTop: boolean,
  */
 bounds: [number, number, number, number] | null, 
 /**
- * How much of the whole window its frame took when the bounds were kept (width, height in
- * logical pixels): the whole size less the content's. Where the window system tells a new
- * window's frame only once it is shown (GTK: a title bar, or on Wayland its own header bar
- * and shadow), the window opens with the bounds less this frame and comes back at the
- * whole size it closed at. Not one of Java's settings; importing Java's bounds leaves it.
+ * Native frame measured at save time, retained for compatibility with decorated windows.
  */
 frame: [number, number] | null, };
 
