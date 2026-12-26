@@ -3945,6 +3945,38 @@ fn saved_ru(f: &Fixture) -> Option<String> {
 }
 
 #[test]
+fn coach_continuation_shows_the_records_rules_when_the_problem_uses_other_rules() {
+    let mut f = fixture(true);
+    let fg = foreground(&mut f);
+    let mut held = CHINESE.to_string();
+    open_at_first_move(&mut f, "(;SZ[19]KM[7.5]RU[cn]HA[2]AB[aa][ba]PL[W];W[cc];B[dd])");
+    serve_taking(&mut f, fg, &mut held);
+    f.wb.tsumego(TsumegoCommand::Enter).unwrap();
+    serve_taking(&mut f, fg, &mut held);
+    f.wb.set_kata_rules("japanese", 7.5, None, false).unwrap();
+    serve_taking(&mut f, fg, &mut held);
+    assert_eq!(serde_json::from_str::<Value>(&held).unwrap()["scoring"], "TERRITORY");
+    let shown = f.wb.inspect().settings.human_sl.current_rules;
+    assert_eq!((shown.caption_key, shown.record_bonus), ("LizzieFrame.currentRules.chinese", Some(2)));
+    assert_eq!(shown.source, HumanSlRulesSource::Origin);
+
+    f.wb.human_sl(HumanSlCommand::Start {
+        settings: settings(PlayerColor::Black),
+        from_current: true,
+        advanced_visible: false,
+        stop_batch: false,
+        engine: None,
+    }).unwrap();
+    assert_eq!(start_failure(&f).as_deref(), Some("product.humanSlRulesUnconfirmed"));
+    assert!(f.wb.inspect().tsumego.is_some());
+    assert_eq!(companion_args(&f), None);
+    f.wb.tsumego(TsumegoCommand::Exit).unwrap();
+    serve_taking(&mut f, fg, &mut held);
+    assert_eq!(saved_ru(&f).as_deref(), Some("cn"));
+    assert_eq!(f.wb.inspect().settings.human_sl.current_rules.source, HumanSlRulesSource::Engine);
+}
+
+#[test]
 fn coach_from_a_walled_problem_uses_the_records_position_rules_and_handicap() {
     let mut f = fixture(true);
     let fg = foreground(&mut f);

@@ -65,7 +65,7 @@ test("the curve spans the box: 0 % at the bottom, 100 % at the top, the last poi
 });
 
 test("coach rules note distinguishes new-board startup rules from running-engine rules in every language and switches with from-current", () => {
-  const sources: HumanSlRulesSource[] = ["Engine", "NewBoardStartup", "Startup", "Default"];
+  const sources: HumanSlRulesSource[] = ["Origin", "Engine", "NewBoardStartup", "Startup", "Default"];
   const view = {
     rules: { caption_key: "LizzieFrame.currentRules.chinese", source: "NewBoardStartup", bonus: [], record_bonus: null } as HumanSlRulesView,
     current_rules: { caption_key: "LizzieFrame.currentRules.japanese", source: "Engine", bonus: [], record_bonus: null } as HumanSlRulesView,

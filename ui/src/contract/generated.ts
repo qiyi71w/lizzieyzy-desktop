@@ -2444,11 +2444,11 @@ handicap_komi: number,
 max_handicap: number, 
 /**
  * 陪练规则 as a game starting now on a new board would take them: the startup rules such a
- * board sets KataGo back to (启动时自动应用), else the same as `current_rules`.
+ * board sets KataGo back to (启动时自动应用), else the running engine's rules or their fallback.
  */
 rules: HumanSlRulesView, 
 /**
- * 陪练规则 as a game starting now from the current position would take them.
+ * Rules for continuing the record, including those a tsumego session will restore.
  */
 current_rules: HumanSlRulesView, 
 /**
@@ -2508,7 +2508,7 @@ bonus: Array<number>,
  */
 record_bonus: number | null, };
 
-export type HumanSlRulesSource = "Engine" | "NewBoardStartup" | "Startup" | "Default";
+export type HumanSlRulesSource = "Origin" | "Engine" | "NewBoardStartup" | "Startup" | "Default";
 
 export type HumanSlSettings = { modelPath: string | null, training: HumanSlTrainingSettings, advancedVisible: boolean, 
 /**
