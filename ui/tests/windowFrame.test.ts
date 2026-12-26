@@ -32,7 +32,7 @@ test("a fixed window cannot advertise resizing, and a board has no bar", () => {
   assert.ok(!matchesFrame(board, page, "linux"));
 });
 
-test("the journal pairs each creation with its last layout, respecting GTK omissions and order", () => {
+test("the journal checks every mounted layout, respecting GTK omissions and order", () => {
   const shell = { ...native, layout: "close:menu,minimize" };
   const shown = { ...page, maximize: false, leading: ["window.close"], trailing: ["window.minimize"] };
   const log = (...events: unknown[]) => events.map((event) => JSON.stringify(event)).join("\n");
@@ -40,6 +40,7 @@ test("the journal pairs each creation with its last layout, respecting GTK omiss
   checkFrames(log(shell, { ...event, page: { ...shown, bars: 0 } }, event, shell, event), "linux");
   for (const wrong of [{ bars: 0 }, { bars: 2 }, { maximize: true }, { leading: [] }, { trailing: ["window.close"] }]) {
     assert.throws(() => checkFrames(log(shell, { ...event, page: { ...shown, ...wrong } }, shell, event), "linux"), /gtp-console/);
+    assert.throws(() => checkFrames(log(shell, event, { ...event, page: { ...shown, ...wrong } }, event), "linux"), /gtp-console/);
   }
   assert.throws(() => checkFrames(log(shell), "linux"), /gtp-console/);
   assert.throws(() => checkFrames(log({ label: "unregistered", frame: null }), "linux"), /unregistered/);

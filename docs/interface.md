@@ -767,9 +767,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     is. Every window follows at once and opens on the chosen colours' ground. The product's
     title bar shows the theme's colours on every platform, including Windows 10. This includes
     the main window, **Online kifu**, **AI Commentary**, the Yike web window, **Hawk Eye**,
-    **GTP console** (GTP 控制台), both independent candidates lists, the independent game
-    control panel and the large win rates. Native title bars and system dialogs follow **Appearance**
-    (macOS title bars not yet checked on a Mac).
+    **GTP console** (GTP 控制台), both windows of **Independent candidates list** (独立选点列表),
+    **Independent game control panel** (独立棋局控制面板) and **Large win rates** (黑白胜率大字).
+    Native title bars and system dialogs follow **Appearance**.
   - **Kaya** (`kaya`), **Walnut** (`walnut`) and **Yunzi** (`yunzi`) are bundled themes of this
     program, not Java's: a pale straight-grained board with matte slate black stones and
     clam-shell white stones; a mid-brown walnut board with matte stones; a bamboo board with yunzi

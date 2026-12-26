@@ -42,8 +42,9 @@ window or menu calls it makes); the main window keeps `core:default`. **Online k
 own title bars, list besides `listen` and `emit-to` the window commands their bars use: the title,
 the maximized and fullscreen state, minimize, maximize and restore (also by double click), close,
 dragging and edge resizing; **Online kifu** also show, unminimize and focus, which bring it
-forward at a tab. The GTP console, both independent candidates lists, the game control panel and
-the large win rates use `product_bar`, which acts only on the calling page's own window.
+forward at a tab. **GTP console** (GTP 控制台), both windows of **Independent candidates list**
+(独立选点列表), **Independent game control panel** (独立棋局控制面板) and **Large win rates**
+(黑白胜率大字) use `product_bar`, which acts only on the calling page's own window.
 `devtools.json` lets
 debug builds' developer-tools shortcut work in the child windows. The application's own
 `#[tauri::command]`s need no entry: without an app permission manifest, Tauri lets local pages

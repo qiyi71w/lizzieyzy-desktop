@@ -60,10 +60,11 @@ export function matchesFrame(window: Native, page: FrameReport, platform: Platfo
 }
 
 /** Check each incarnation separately, even when a label closes and reopens between probes.
- *  A page can report before its first payload mounts the bar. Use its last measured layout. */
+ *  Ignore startup reports only until the first valid layout for that creation. */
 export function checkFrames(journal: string, platform: Platform): void {
   type Event = Native & { page?: FrameReport & { leading: string[]; trailing: string[] } };
   const latest = new Map<string, Event>();
+  const mounted = new Set<string>();
   function verify(event: Event) {
     const want = expected(event, platform);
     if (!event.page || !want || !isDeepStrictEqual(want, event.page)) {
@@ -76,6 +77,9 @@ export function checkFrames(journal: string, platform: Platform): void {
     if (!event.frame) throw new Error(`${event.label}: unclassified window`);
     if (!event.page && previous) verify(previous);
     if (event.page && !previous) throw new Error(`${event.label}: missing creation event`);
+    if (!event.page) mounted.delete(event.label);
+    else if (mounted.has(event.label)) verify(event);
+    else if (isDeepStrictEqual(expected(event, platform), event.page)) mounted.add(event.label);
     latest.set(event.label, event);
   }
   latest.forEach(verify);

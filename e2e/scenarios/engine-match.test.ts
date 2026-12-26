@@ -30,7 +30,10 @@ scenario("two engine entries play a match until it is stopped", { engine: true, 
   const engineBox = (await s.ui()).targets.find((t) => t.key === "match.engineBlack")!;
   const inside = { x: engineBox.x, y: engineBox.y + 40 };
   await s.input.wheel(inside, "down", 10);
+  await s.waitFor("opening SGF checkbox in view", ({ ui }) => ui.targets.some((t) =>
+    t.key === "match.sgfStart" && ui.targets.some((b) => b.key === "match-dialog-ok" && t.y < b.y)));
   await s.input.click("match.sgfStart");
+  await s.waitFor("opening SGF enabled", ({ ui }) => ui.targets.some((t) => t.key === "match.sgfStart" && t.checked));
   await s.input.click("match-dialog-ok");
   await s.waitFor("the empty SGF selection reported over the match form", ({ view, ui }) =>
     view.engine_match === null && ui.dialogs.length === 2 && ui.dialogs[0].title === "引擎对局" &&
@@ -39,7 +42,10 @@ scenario("two engine entries play a match until it is stopped", { engine: true, 
   await s.input.key("Escape");
   await s.waitFor("back on the match form", ({ ui }) => ui.dialogs.length === 1 && ui.dialogs[0].title === "引擎对局");
   await s.input.click("match.sgfStart");
+  await s.waitFor("opening SGF disabled", ({ ui }) => ui.targets.some((t) => t.key === "match.sgfStart" && !t.checked));
   await s.input.wheel(inside, "up", 10);
+  await s.waitFor("engine choices back in view", ({ ui }) => ui.targets.some((t) =>
+    t.key === "match.engineBlack" && Math.abs(t.y - engineBox.y) < 2));
   await chooseOption(s, "match.engineWhite", `entry ${white}`, (text) => text.endsWith(`]${nameOf(white)}`));
   await s.input.click("match-dialog-ok");
   await s.waitFor(`a match of entry ${black} (Black) against entry ${white} (White), the dialog closed`, (o) => {

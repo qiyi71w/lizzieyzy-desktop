@@ -106,6 +106,12 @@ scenario("hawkeye and GTP console windows show the engine's data", { engine: tru
   await s.until("the console hidden and unchecked", async () =>
     !(await s.ui()).gtpConsole.shown && (await s.windows()).some((w) => w.label === CONSOLE && w.visible === false));
   await openConsole();
-  await consoleControl("gtp.command", false);
-  await s.until("the console kept the command", async () => (await s.ui()).gtpConsole.window?.tail.includes(`> ${COMMAND}`));
+  await clickInWindow(s, CONSOLE, await consoleControl("gtp.command", false));
+  await s.input.text("protocol_version");
+  await s.input.key("Return");
+  await s.until("a fresh reply after the earlier command", async () => {
+    const tail = (await s.ui()).gtpConsole.window?.tail ?? "";
+    const sent = tail.lastIndexOf("> protocol_version");
+    return sent >= 0 && tail.slice(0, sent).includes(`> ${COMMAND}`) && /\n =\d* 2\b/.test(tail.slice(sent));
+  });
 });

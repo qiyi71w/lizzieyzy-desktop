@@ -22,9 +22,11 @@ const themes = {
 };
 
 async function capture(name, depth) {
-  const { ui } = await s.waitFor(name, (o) => o.ui.dialogs.length === depth && o);
+  await s.waitFor(name, (o) => o.ui.dialogs.length === depth);
   // Park the pointer outside both the forms and their shadows before sampling.
   await s.input.clickAt({ x: 10, y: 100 });
+  const ui = await s.ui();
+  assert.equal(ui.dialogs.length, depth);
   const { display, id } = await s.mainWindow();
   const file = join(s.dir, `${name}.png`);
   execFileSync("import", ["-window", id, file], { env: { ...process.env, DISPLAY: display }, timeout: 5000 });
