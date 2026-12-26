@@ -6,20 +6,22 @@ use windows::Win32::{Foundation::*, Graphics::Gdi::*, UI::{HiDpi::GetDpiForWindo
     Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
 
 #[derive(Clone, Copy)]
-struct Caption { colors: [u32; 4], hover: bool, pressed: bool }
+struct Caption { colors: [u32; 4], hover: bool, pressed: bool, compact: bool, console: bool }
 thread_local! {
     static BUTTONS: RefCell<HashMap<isize, Caption>> = RefCell::new(HashMap::new());
 }
 
 pub(super) fn install(view: &tauri::Webview, colors: [u32; 4]) -> tauri::Result<()> {
     let target = view.clone();
+    let compact = matches!(view.label(), crate::big_winrate::LABEL | crate::control_panel::LABEL);
+    let console = view.label() == crate::gtp_console::LABEL;
     view.run_on_main_thread(move || {
         let Ok(hwnd) = target.window().hwnd() else { return };
         // SAFETY: the tool and its direct Wry child are live on this UI thread.
         unsafe {
             if !SetWindowSubclass(hwnd, Some(caption), 1, 0).as_bool() { return; }
             BUTTONS.with_borrow_mut(|map| {
-                map.entry(hwnd.0 as isize).or_insert(Caption { colors, hover: false, pressed: false }).colors = colors;
+                map.entry(hwnd.0 as isize).or_insert(Caption { colors, hover: false, pressed: false, compact, console }).colors = colors;
             });
             clip(hwnd);
         }
@@ -30,8 +32,18 @@ unsafe fn button(hwnd: HWND) -> RECT {
     let mut rect = RECT::default();
     unsafe { let _ = GetClientRect(hwnd, &mut rect); }
     let scale = unsafe { GetDpiForWindow(hwnd) } as f64 / 96.0;
-    let width = (46.0 * scale).round() as i32;
-    RECT { left: rect.right - 2 * width, right: rect.right - width, top: 0, bottom: (32.0 * scale).round() as i32 }
+    let state = BUTTONS.with_borrow(|map| map.get(&(hwnd.0 as isize)).copied());
+    // Mirror compactTool.css and the console's one-pixel bottom divider.
+    let width = if state.is_some_and(|s| s.compact) {
+        ((f64::from(rect.right) / scale - 48.0) / 3.0).clamp(24.0, 46.0)
+    } else { 46.0 };
+    let height = if state.is_some_and(|s| s.console) { 31.0 } else { 32.0 };
+    RECT {
+        left: rect.right - (2.0 * width * scale).round() as i32,
+        right: rect.right - (width * scale).round() as i32,
+        top: 0,
+        bottom: (height * scale).round() as i32,
+    }
 }
 
 unsafe fn clip(hwnd: HWND) {
