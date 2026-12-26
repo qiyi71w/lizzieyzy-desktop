@@ -29,7 +29,7 @@ registerProduct({
 /** The system's items a menu ends with: 编辑's text editing (the text fields' ⌘Z, ⌘C, ⌘V and the
  *  rest are theirs), and in 窗口, which takes the place of the 窗口 menu macOS gives every program,
  *  the system's window items (the system lists the open windows after them, see make). */
-function systemItems(uid: string): PredefinedMenuItemOptions[] {
+function systemItems(uid: string): (PredefinedMenuItemOptions | MenuItemOptions)[] {
   switch (uid) {
     case "Menu.edit":
       return [
@@ -39,7 +39,8 @@ function systemItems(uid: string): PredefinedMenuItemOptions[] {
         { item: "Separator" },
         { item: "Cut", text: product("macCut") },
         { item: "Copy", text: product("macCopy") },
-        { item: "Paste", text: product("macPaste") },
+        // Handled in install_macos_quit, where the key window (not the menu owner) is known.
+        { id: "workbench-paste", accelerator: "CmdOrCtrl+V", text: product("macPaste") },
         { item: "SelectAll", text: product("macSelectAll") },
       ];
     case "Menu.window":
@@ -305,7 +306,7 @@ type Reported = "-" | { text: string; kind: Spec["kind"] | "system"; checked: bo
 function report(list: Shown[]): Reported[] {
   return list.map(({ spec, items }) => spec.kind === "sep" ? "-" : {
     text: spec.text, kind: spec.kind, checked: spec.checked, enabled: spec.enabled,
-    items: spec.kind === "submenu" ? [...report(items), ...systemItems(spec.uid).map((o): Reported => o.item === "Separator" ? "-" : { text: o.text ?? "", kind: "system", checked: false, enabled: true })] : undefined,
+    items: spec.kind === "submenu" ? [...report(items), ...systemItems(spec.uid).map((o): Reported => "item" in o && o.item === "Separator" ? "-" : { text: o.text ?? "", kind: "system", checked: false, enabled: true })] : undefined,
   });
 }
 

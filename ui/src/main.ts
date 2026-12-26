@@ -3,7 +3,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { apply, copyRecord, exportRecord, navigate, nextOnLine, pasteRecord, run, saveRecord, saveRecordAs, state, subscribe, unavailable } from "./app";
+import { apply, copyRecord, exportRecord, navigate, nextOnLine, run, saveRecord, saveRecordAs, state, subscribe, unavailable } from "./app";
+import { pasteFromBoard } from "./tsumego/pictures";
+import { bindSystemPaste, systemPasteKey, textTarget } from "./chrome/paste";
 import { COMMANDS } from "./commands";
 import { buildBottomBar, layoutBottomBar } from "./chrome/bottombar";
 import { buildMenubar, menuOpen } from "./chrome/menubar";
@@ -570,11 +572,11 @@ function flash(text: string) {
 
 // ------------------------------------------------------------------ keyboard (Input.java:325-840)
 
-function textTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
-  return target instanceof HTMLInputElement && target.type !== "checkbox";
-}
+if (os === "mac") bindSystemPaste(() =>
+  dialogOpen() || flashWindowOpen() || menuOpen() || contextMenuOpen() || paintingOpen() || layoutEditing()
+  || !!document.activeElement?.closest("#recovery") || !!document.getElementById("menubar")?.closest("[inert]"),
+  pasteFromBoard,
+);
 
 /** Moves from the current node to the next (or previous) node with a comment, or to the line's
  *  end (root) without one (BoardHistoryNode.goToNextNodeWithComment / goToPreviousNodeWithComment). */
@@ -627,6 +629,7 @@ const JAVA_BOUND = new Set([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", " ", ",",
 
 document.addEventListener("keydown", (e) => {
   if (appMenuKey(e) || dialogOpen() || flashWindowOpen() || menuOpen() || contextMenuOpen() || textTarget(e.target)) return;
+  if (systemPasteKey(e)) return;
   // 自由涂鸦 holds the keys while it is open; ESC closes it.
   if (paintingKey(e)) {
     e.preventDefault();
@@ -660,7 +663,7 @@ document.addEventListener("keydown", (e) => {
     COMMANDS["menu.clearAllLizzieCache"].run();
   } else if (key === "V" && ctrl && !e.altKey) {
     e.preventDefault();
-    pasteRecord();
+    if (!e.repeat) void pasteFromBoard();
   } else if (key === "S") {
     // Input.java VK_S, in Java's order of precedence.
     e.preventDefault();

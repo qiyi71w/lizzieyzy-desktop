@@ -2784,16 +2784,56 @@ fn install_macos_quit(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
                 submenu.remove_at(index)?;
                 submenu.insert(&MenuItem::with_id(app, "quit", &quit_text, true, Some("Cmd+Q"))?, index)?;
                 app.set_menu(menu)?;
-                app.on_menu_event(|app, event| {
-                    if event.id().as_ref() == "quit" {
-                        app.exit(0);
-                    }
+                app.on_menu_event(|app, event| match event.id().as_ref() {
+                    "quit" => app.exit(0),
+                    "workbench-paste" => macos_paste(app),
+                    _ => {}
                 });
                 return Ok(());
             }
         }
     }
     Err(std::io::Error::other("Default macOS menu has no Quit item").into())
+}
+
+/// Edit > Paste and its key equivalent. Only the key window gets a chance to consume
+/// the action. Native controls and unrelated windows keep AppKit's responder chain.
+#[cfg(target_os = "macos")]
+fn macos_paste(app: &AppHandle) {
+    use objc2::{sel, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSEventType};
+
+    fn paste_text(mtm: MainThreadMarker) {
+        // SAFETY: paste: is the standard single-sender action. Nil target asks AppKit
+        // to select the current responder, as for the predefined Paste item.
+        unsafe { NSApplication::sharedApplication(mtm).sendAction_to_from(sel!(paste:), None, None) };
+    }
+
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let ns = NSApplication::sharedApplication(mtm);
+    if ns.currentEvent().is_some_and(|e| e.r#type() == NSEventType::KeyDown && e.isARepeat()) {
+        return;
+    }
+    let Some(window) = ["main", tsumego_tool::LABEL].into_iter()
+        .filter_map(|label| app.get_webview_window(label))
+        .find(|w| w.is_focused().unwrap_or(false)) else {
+        return paste_text(mtm);
+    };
+    let owner = window.clone();
+    // WKWebView calls back on the main thread. A cancelled event means either a
+    // product action or a blocked workbench; only a field leaves it uncancelled.
+    if let Err(error) = window.eval_with_callback(
+        "document.dispatchEvent(new Event('workbench-paste', {cancelable: true}))",
+        move |answer| {
+            if answer == "true" && owner.is_focused().unwrap_or(false) {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    paste_text(mtm);
+                }
+            }
+        },
+    ) {
+        eprintln!("Edit > Paste: {error}");
+    }
 }
 
 /// When this process was started as the portable update's helper, applies the update and

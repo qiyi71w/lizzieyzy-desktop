@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { bindSystemPaste, systemPasteKey } from "../chrome/paste";
 import { type Attention, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
 import { guardPress, numberEdits, onPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
@@ -327,8 +328,12 @@ panel.addEventListener("wheel", (event) => {
   step(field, event.deltaY < 0);
 }, { passive: false });
 
+// Relay the same versioned shortcut as Ctrl+V. Only the main window reads the clipboard.
+bindSystemPaste(() => !connected || !!snapshot?.disabled, () => send({ event: "key", key: "KeyV", ctrl: true }));
+
 window.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing) return;
+  if (systemPasteKey(event)) return;
   if (connected && !snapshot?.disabled && menuKey(panel, event, click)) {
     event.preventDefault();
     return;
@@ -359,7 +364,7 @@ window.addEventListener("keydown", (event) => {
   const activation = event.key === "Enter" || event.key === " ";
   if (!event.code) return;
   event.preventDefault();
-  if (activation && event.repeat) return;
+  if (event.repeat && (activation || (event.code === "KeyV" && (ctrl || meta)))) return;
   if (activation && !shift && !ctrl && !alt && !meta && target instanceof HTMLButtonElement) {
     if (!target.disabled && target.dataset.key) click(target);
     return;
