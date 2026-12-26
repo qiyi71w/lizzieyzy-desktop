@@ -66,7 +66,11 @@ impl r::Fetch for Fetch {
             status: if offset == 0 { 200 } else { 206 },
             total_length: Some(self.0.len() as u64),
             content_type: None,
-            content_range: None,
+            content_range: (offset > 0).then(|| r::ContentRange {
+                start: offset as u64,
+                end: self.0.len() as u64 - 1,
+                total: self.0.len() as u64,
+            }),
             body: Box::new(Cursor::new(self.0[offset..].to_vec())),
         })
     }
@@ -1991,7 +1995,11 @@ impl r::Fetch for NvidiaSource {
             status: if offset == 0 { 200 } else { 206 },
             total_length: Some(body.len() as u64),
             content_type: None,
-            content_range: None,
+            content_range: (offset > 0).then(|| r::ContentRange {
+                start: offset as u64,
+                end: body.len() as u64 - 1,
+                total: body.len() as u64,
+            }),
             body: Box::new(Cursor::new(body[offset..].to_vec())),
         })
     }

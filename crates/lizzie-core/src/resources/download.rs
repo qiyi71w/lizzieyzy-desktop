@@ -476,19 +476,21 @@ pub(crate) fn validate_download_response(
         )));
     }
     if response.status == 206 {
-        if let Some(cr) = response.content_range {
-            if cr.total == 0
-                || cr.start != offset
-                || cr.end < cr.start
-                || cr.end >= cr.total
-                || response.total_length.is_some_and(|tl| tl != cr.total)
-                || spec.size.is_some_and(|exp| cr.total != exp)
-            {
-                return Err(ResourceError::InvalidRange(format!(
-                    "Abnormal Content-Range: {}-{}/{}",
-                    cr.start, cr.end, cr.total
-                )));
-            }
+        let cr = response
+            .content_range
+            .ok_or_else(|| ResourceError::InvalidRange("Missing Content-Range".into()))?;
+        // Download requests are open-ended; bounded speed probes use their own validator.
+        if cr.total == 0
+            || cr.start != offset
+            || cr.end < cr.start
+            || cr.end != cr.total - 1
+            || response.total_length.is_some_and(|tl| tl != cr.total)
+            || spec.size.is_some_and(|exp| cr.total != exp)
+        {
+            return Err(ResourceError::InvalidRange(format!(
+                "Abnormal Content-Range: {}-{}/{}",
+                cr.start, cr.end, cr.total
+            )));
         }
     }
     if let (Some(exp), Some(tl)) = (spec.size, response.total_length) {
@@ -541,7 +543,6 @@ fn from_address(
         .unwrap_or(0);
     // Another address of this download wrote the partial file this one continues.
     let mut continues_another = offset > 0 && *written_here;
-    let mut restarted = false;
     loop {
         check_cancel(cancel)?;
         let mut response = fetch.get(url, (offset > 0).then_some(offset))?;
@@ -555,37 +556,26 @@ fn from_address(
             }
             fs::remove_file(part)?;
             offset = 0;
-            if restarted {
-                return Err(invalid("Server rejected a restarted download"));
-            }
-            restarted = true;
             continue;
         }
         validate_download_response(&response, offset, spec)?;
-        if offset > 0 && response.status == 200 {
-            // Server ignored Range with a valid 200: check the first bytes before discarding `.part`.
-            fs::remove_file(part)?;
-            offset = 0;
-            if restarted {
-                return Err(invalid("Server rejected a restarted download"));
-            }
-            restarted = true;
-            continue;
-        }
         let resumed = offset > 0 && response.status == 206;
         let mut buffer = [0; 64 * 1024];
         let first_n = response
             .body
             .read(&mut buffer)
             .map_err(|e| ResourceError::Interrupted(e.to_string()))?;
-        if !resumed && first_n > 0 {
-            validate_first_chunk(&buffer[..first_n])?;
-        }
-        if !resumed {
-            offset = 0;
-            *written_here = true;
-        }
         let total = spec.size.or(response.total_length);
+        if !resumed {
+            // A 200 that ignored Range already contains the replacement. Keep the prefix
+            // until this response has delivered usable bytes and cancellation is checked.
+            if first_n == 0 && spec.size != Some(0) {
+                return Err(ResourceError::Interrupted("Empty response body".into()));
+            }
+            validate_first_chunk(&buffer[..first_n])?;
+            offset = 0;
+        }
+        check_cancel(cancel)?;
         let mut output = OpenOptions::new()
             .write(true)
             .create(true)
@@ -598,9 +588,7 @@ fn from_address(
             check_cancel(cancel)?;
             output.write_all(&buffer[..first_n])?;
             bytes += first_n as u64;
-            if !resumed || offset > 0 {
-                *written_here = true;
-            }
+            *written_here = true;
             if last.is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(120)) || total == Some(bytes) {
                 progress(DownloadProgress::bytes_only(bytes, total));
                 last = Some(Instant::now());

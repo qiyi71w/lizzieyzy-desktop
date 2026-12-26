@@ -518,7 +518,11 @@ impl Fetch for MemoryFetch {
             status,
             total_length,
             content_type: None,
-            content_range: None,
+            content_range: (status == 206).then(|| ContentRange {
+                start: offset.unwrap_or(0),
+                end: offset.unwrap_or(0) + data.len() as u64 - 1,
+                total: total_length.unwrap(),
+            }),
             body: Box::new(Cursor::new(data)),
         })
     }
@@ -566,12 +570,10 @@ fn range_ignored_restarts_and_integrity_failure_discards_only_partial() {
     let dir = TempDir::new().unwrap();
     let data = b"whole package";
     fs::write(dir.path().join("resource.zip.part"), b"old").unwrap();
-    let fetch = MemoryFetch::new(vec![
-        (200, Some(data.len() as u64), data.to_vec()),
-        (200, Some(data.len() as u64), data.to_vec()),
-    ]);
+    let fetch = MemoryFetch::new(vec![(200, Some(data.len() as u64), data.to_vec())]);
     download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap();
-    assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(3), None]);
+    assert_eq!(fetch.offsets.borrow().as_slice(), &[Some(3)]);
+    assert_eq!(fs::read(dir.path().join("resource.zip")).unwrap(), data);
     fs::write(dir.path().join("resource.zip"), b"previous target").unwrap();
     let fetch = MemoryFetch::new(vec![(200, Some(data.len() as u64), vec![b'X'; data.len()])]);
     let error = download(&fetch, dir.path(), &spec(data), &cancelled(false), |_| {}, |_, _| {}).unwrap_err();
