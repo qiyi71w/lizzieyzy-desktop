@@ -766,9 +766,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 - GTP console (`E`; also **Window** (窗口) > **Panel** (面板) > **GTP console**, the function search,
   **Contribute**'s **Full Console** (完整控制台) and the analysis progress window's **GTP console**)
-  shows the engine traffic and sends commands. It is a window of its own (system title
-  bar, resizable, owned by the main window, so it minimizes with it and closes with the program)
-  that can be moved off the main window and onto another screen. Its close box, `Esc` (from any
+  shows the engine traffic and sends commands. Its resizable window uses the same title bar and
+  interface colours as the main window. It minimizes with the main window, closes with the
+  program and can move onto another screen. Its close box, `Esc` (from any
   of its controls) or the same entries again hide it, keeping its text, without stopping the
   engine. It opens again where it was and at the size it had, also after a restart, and a console
   shown when the program closed opens again at the next start (**Reset window positions**

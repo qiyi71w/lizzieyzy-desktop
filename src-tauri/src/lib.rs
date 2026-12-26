@@ -15,6 +15,7 @@ mod diagnostics;
 mod floatboard;
 mod fox_kifu;
 mod gtp_console;
+mod window_frame;
 mod ikatago;
 mod independent;
 mod kifu_web;
@@ -3391,6 +3392,7 @@ macro_rules! command_handler {
             read_clipboard_text,
             write_clipboard_text,
             window_button_layout,
+            window_frame::product_bar,
             keep_on_screen,
             gtk_cancel_first,
             portable_start::portable_start_view,

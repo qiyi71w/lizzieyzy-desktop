@@ -2,6 +2,7 @@
 // projection (WorkbenchView.hawkeye, one pane per window) with the settings it needs; the window
 // draws it and reports input back. Business state stays in the core: the window holds only page
 // layout, sort and hover state and the drafts of its open dialogs.
+import type { frameReport } from "../chrome/windowBar";
 import type {
   Command,
   CoordinateStyle,
@@ -94,6 +95,7 @@ export type HawkeyeInput =
   | { type: "report"; report: HawkeyeReport };
 
 export interface HawkeyeReport {
+  frame: ReturnType<typeof frameReport>;
   topPage: number;
   chart: number;
   rows: string[][];

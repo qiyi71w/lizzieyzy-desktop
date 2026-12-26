@@ -1,0 +1,150 @@
+//! Native half of the product bar. Classification describes the window, not the calling page's
+//! authority. In particular the web viewer's window and its remote page are different things.
+use super::{big_winrate, control_panel, floatboard, gtp_console, independent, online_kifu,
+    portable_start, tsumego_capture, tsumego_tool, yike_browser, BATCH_WINDOW, HAWKEYE_SUB_WINDOW,
+    HAWKEYE_WINDOW, SUGGESTIONS_SUB_WINDOW, SUGGESTIONS_WINDOW};
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder, Wry};
+
+#[derive(serde::Serialize)]
+pub(super) struct Frame {
+    product_bar: bool,
+    overlay: bool,
+    scalable: bool,
+}
+
+pub(super) fn policy(label: &str, mac: bool) -> Option<Frame> {
+    let (product_bar, scalable) = match label {
+        "main" | online_kifu::WINDOW | yike_browser::BROWSER | "commentary" | HAWKEYE_WINDOW
+        | HAWKEYE_SUB_WINDOW | SUGGESTIONS_WINDOW | SUGGESTIONS_SUB_WINDOW | gtp_console::LABEL
+        | control_panel::LABEL | big_winrate::LABEL => (true, true),
+        BATCH_WINDOW | portable_start::LABEL => (true, false),
+        // The fitted panel has its own buttons, including on macOS.
+        tsumego_tool::LABEL => return Some(Frame { product_bar: true, overlay: false, scalable: false }),
+        independent::MAIN | independent::SUB => (false, true),
+        floatboard::LABEL => (false, false),
+        _ if label.starts_with(tsumego_capture::WINDOW_PREFIX) => (false, false),
+        _ => return None,
+    };
+    Some(Frame { product_bar, overlay: product_bar && mac, scalable })
+}
+
+/// Only local single-page windows using the scoped controls. The general window plugin's
+/// commands accept a target label, so granting those to another page would also grant access
+/// to other windows. This command has no target argument.
+fn authorized(label: &str) -> bool {
+    label == gtp_console::LABEL
+}
+
+fn tool_frame(label: &str) -> Result<Frame, String> {
+    policy(label, cfg!(target_os = "macos"))
+        .filter(|frame| frame.product_bar && authorized(label))
+        .ok_or_else(|| format!("no product bar access for {label}"))
+}
+
+pub(super) fn builder<'a>(app: &'a AppHandle, label: &str, page: &str)
+    -> tauri::Result<WebviewWindowBuilder<'a, Wry, AppHandle>>
+{
+    let frame = tool_frame(label).map_err(std::io::Error::other)?;
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .decorations(frame.overlay)
+        .resizable(frame.scalable)
+        .maximizable(frame.scalable);
+    #[cfg(target_os = "macos")]
+    let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    Ok(builder)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Action {
+    State,
+    Drag,
+    Minimize,
+    Maximize,
+    Close,
+    Resize(String),
+}
+
+impl Frame {
+    fn allows(&self, action: &Action) -> bool {
+        self.product_bar && match action {
+            Action::Maximize => self.scalable,
+            Action::Resize(_) => self.scalable && !self.overlay,
+            Action::State | Action::Drag | Action::Minimize | Action::Close => true,
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+pub(super) struct BarState {
+    scalable: bool,
+    maximized: bool,
+    fullscreen: bool,
+}
+
+#[tauri::command]
+pub(super) async fn product_bar(webview: tauri::Webview, action: Action) -> Result<Option<BarState>, String> {
+    let window = webview.window();
+    if webview.label() != window.label() {
+        return Err("product bar requires a single-page window".into());
+    }
+    let frame = tool_frame(window.label())?;
+    if !frame.allows(&action) {
+        return Err(format!("unsupported window operation for {}", window.label()));
+    }
+    let run = || -> tauri::Result<Option<BarState>> {
+        match action {
+            Action::State => return Ok(Some(BarState {
+                scalable: frame.scalable,
+                maximized: window.is_maximized()?,
+                fullscreen: window.is_fullscreen()?,
+            })),
+            Action::Drag => window.start_dragging()?,
+            Action::Minimize => window.minimize()?,
+            Action::Maximize if window.is_maximized()? => window.unmaximize()?,
+            Action::Maximize => window.maximize()?,
+            Action::Close => window.close()?,
+            Action::Resize(edge) => window.start_resize_dragging(serde_json::from_value(edge.into())?)?,
+        }
+        Ok(None)
+    };
+    run().map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_and_fixed_frames_keep_one_bar_with_the_right_controls() {
+        for mac in [false, true] {
+            for (label, scalable) in [("gtp-console", true), ("hawkeye", true), ("batch-table", false), ("portable-start", false)] {
+                let frame = policy(label, mac).unwrap();
+                assert!(frame.product_bar, "{label}");
+                assert_eq!(frame.overlay, mac, "{label}");
+                assert_eq!(frame.scalable, scalable, "{label}");
+                assert_eq!(frame.allows(&Action::Maximize), scalable, "{label}");
+                assert_eq!(frame.allows(&Action::Resize("East".into())), scalable && !mac, "{label}");
+                assert!(frame.allows(&Action::Close) && frame.allows(&Action::Drag));
+            }
+        }
+    }
+
+    #[test]
+    fn exceptions_and_unclassified_windows_never_get_ordinary_controls() {
+        for label in ["independent-main", "independent-sub", "readboard-float", "tsumego-capture-1-0"] {
+            let frame = policy(label, true).unwrap();
+            assert!(!frame.product_bar && !frame.overlay && !frame.allows(&Action::Close));
+        }
+        assert!(policy("unknown", false).is_none());
+        assert!(policy("yike-page", false).is_none());
+    }
+
+    #[test]
+    fn classification_is_not_authorization() {
+        assert!(authorized("gtp-console"));
+        for label in ["main", "yike-page", "yike-bar", "online-kifu", "hawkeye", "batch-table", "portable-start", "unknown"] {
+            assert!(!authorized(label), "{label}");
+        }
+    }
+}

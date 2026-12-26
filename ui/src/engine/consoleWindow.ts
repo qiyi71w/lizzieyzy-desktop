@@ -5,6 +5,7 @@
 // sent from here, so the core's refusals and a modal dialog in the main window apply as before.
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { frameReport, mountProductBar } from "../chrome/windowBar";
 import { engineConsole, onConsole } from "../contract/client";
 import type { ConsoleLineView } from "../contract/generated";
 import { applyTypeSizes } from "../design/theme";
@@ -44,7 +45,10 @@ export function bootGtpConsole(): void {
   const row = document.createElement("div");
   row.className = "gtp-row";
   row.append(prompt, sendButton, clear, commands);
-  document.body.append(output, row);
+  const bar = document.createElement("div");
+  const content = document.createElement("main");
+  content.append(output, row);
+  document.body.append(bar, content);
 
   let sequence = 0;
   let chars = 0;
@@ -62,12 +66,13 @@ export function bootGtpConsole(): void {
       report: {
         width: window.innerWidth,
         height: window.innerHeight,
+        frame: frameReport(),
         tail: (output.textContent ?? "").slice(-600),
         lines: output.childElementCount,
         command: command.value,
         commands: [...commands.options].slice(1).map((o) => o.value),
         focused: (document.activeElement as HTMLElement | null)?.dataset.key ?? null,
-        controls: [output, command, sendButton, clear, commands].map((el) => {
+        controls: [...bar.querySelectorAll<HTMLButtonElement>("button[data-key]"), output, command, sendButton, clear, commands].map((el) => {
           const r = el.getBoundingClientRect();
           const text = el === commands ? commands.selectedOptions[0]?.text ?? "" : el === output ? "" : el.textContent ?? "";
           return { key: el.dataset.key ?? "", text, x: r.x, y: r.y, width: r.width, height: r.height };
@@ -140,6 +145,7 @@ export function bootGtpConsole(): void {
     } else {
       setLanguage(data.view.language);
       applyTypeSizes(data.view.frameFontSize);
+      if (!bar.hasChildNodes()) void mountProductBar(bar, t("GtpConsolePane.title")).then(report);
       command.setAttribute("aria-label", `${t("GtpConsolePane.title")} - ${t("GtpConsolePane.send")}`);
       output.setAttribute("aria-label", t("GtpConsolePane.title"));
       sendButton.textContent = t("GtpConsolePane.send");

@@ -764,12 +764,11 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
     starts with **Silver** under **Java Classic**, **Morandi** under **Java Soft** and **Modern**
     otherwise, so the interface looks as it did. Changing **Appearance** or **Interface theme**,
     from **View** > **Appearance theme** (外观主题) or on the page, leaves the theme's file as it
-    is. Every window follows at once and opens on the chosen colours' ground. The windows that
-    draw their own title bar (the main window, **Online kifu**, **AI Commentary** and the Yike web
-    window) show it in
-    the theme's colours on every platform, including Windows 10; the native title bars of the
-    other windows and system dialogs follow **Appearance** (macOS title bars not yet checked on a
-    Mac).
+    is. Every window follows at once and opens on the chosen colours' ground. The product's
+    title bar shows the theme's colours on every platform, including Windows 10. This includes
+    the main window, **Online kifu**, **AI Commentary**, the Yike web window, **Hawk Eye** and
+    **GTP console** (GTP 控制台). Native title bars and system dialogs follow **Appearance**
+    (macOS title bars not yet checked on a Mac).
   - **Kaya** (`kaya`), **Walnut** (`walnut`) and **Yunzi** (`yunzi`) are bundled themes of this
     program, not Java's: a pale straight-grained board with matte slate black stones and
     clam-shell white stones; a mid-brown walnut board with matte stones; a bamboo board with yunzi
