@@ -1476,7 +1476,8 @@ async fn run_command(
         Command::Tsumego { op } => {
             let number = position.is_some() && matches!(op,
                 TsumegoCommand::SetFrameSettings { .. } | TsumegoCommand::SetProofThreats { .. }
-                | TsumegoCommand::SetStudyDepth { .. } | TsumegoCommand::SetStudyKomi { .. });
+                | TsumegoCommand::SetStudyDepth { .. } | TsumegoCommand::SetStudyKomi { .. }
+                | TsumegoCommand::ResetStudyKomi);
             let result = {
                 let mut wb = open_record!(shared, record);
                 if position.is_some_and(|p| !p.matches(&wb)) {

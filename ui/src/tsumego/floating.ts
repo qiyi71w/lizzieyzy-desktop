@@ -355,13 +355,15 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     const step = msg.event === "click" && msg.field !== undefined &&
       (msg.key === `${msg.field}.up` || msg.key === `${msg.field}.down`);
     const numeric = step || msg.event === "draft" || msg.event === "change";
+    const replaces = msg.event === "click" && controls.get(msg.key)?.dataset.replaces;
+    const ordered = numeric || replaces || msg.field !== undefined;
     if ((numeric || msg.field !== undefined) && msg.editEpoch !== editEpoch) return publish(true);
     // Admit a page switch against the version where it was made. Finishing a
     // preceding edit may advance that version; the page and owner must still match.
     const page = msg.event === "click" && (msg.key === "tsumego.toTrail" || msg.key === "tsumego.more");
     if (admittedPage !== undefined && admittedPage !== editEpoch) return publish(true);
     if (!numeric && admittedPage === undefined && !currentToolInput(msg, token, version, running)) return publish(true);
-    if ((numeric || page || msg.field !== undefined) && numberCommand) {
+    if ((ordered || page) && numberCommand) {
       const owner = editEpoch;
       void numberCommand.then(() => {
         if (owner === editEpoch) receive(msg, page ? owner : undefined);
@@ -373,7 +375,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     toolConfirmation = () => currentToolWindow(token, msg.token, running);
     try {
       const issued = fromTool(view, () => activate(msg));
-      if (issued && (numeric || msg.field !== undefined)) {
+      if (issued && ordered) {
         const owner = editEpoch;
         const done = issued.then(seq => {
           if (owner !== editEpoch || seq === undefined || !state.view || state.view.seq >= seq) return;

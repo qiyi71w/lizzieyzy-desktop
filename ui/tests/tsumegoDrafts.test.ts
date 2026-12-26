@@ -37,6 +37,7 @@ async function open(walled = false, study = false) {
   let hold: Promise<void> | null = null;
   let seq = 0;
   let komi = 6.5;
+  let depth = 8;
   let held = false;
   channel.numberView = undefined;
   let showFirst = false;
@@ -44,7 +45,7 @@ async function open(walled = false, study = false) {
     const tsumego = {
       mode: study ? "LocalStudy" : "Frame", phase: "Analyzing", turn: now.turn, analysis: "Stopped", nothing_to_offer: false, board_size: { width: 19, height: 19 },
       problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 6.5, origin_has_moves: false, study_kept: false,
-      study: study ? { regions: [], depth: 8, to_play: "Black", origin_to_play: "Black", komi, komi_locked: komi !== 6.5,
+      study: study ? { regions: [], depth, to_play: "Black", origin_to_play: "Black", komi, komi_locked: komi !== 6.5,
         balancing: false, balance_unavailable: null, secondary_unrestricted: false } : null,
       wall_distance_min: 1, wall_distance_max: 16, frame: now.frame, trail: { steps: [], shown: 0, hidden: 0 },
       applied: walled ? { attacker: "Black", to_play: "Black", komi: 0, no_room: [], allow_box_only: false, problem_points: [], ko_threat_points: [] } : null,
@@ -68,6 +69,8 @@ async function open(walled = false, study = false) {
     if (walled && shownDocument !== document) return null;
     sent.push(op);
     channel.numberView = undefined;
+    if (op.op === "SetStudyDepth") depth = op.depth;
+    if (op.op === "ResetStudyKomi") komi = 6.5;
     if (op.op === "SetStudyKomi") {
       if (op.komi === 13) return { type: "Unchanged" };
       komi = op.komi;
@@ -136,6 +139,7 @@ async function open(walled = false, study = false) {
     async resumeViews(skip = false) { held = false; if (skip) seq++; view(); await settled(); },
     async modal() { channel.dialog = true; view(); channel.dialog = false; view(); await settled(); },
     komi: () => komi,
+    depth: () => depth,
     /** The answers and views of what is sent from here on wait for the returned call. */
     hold(publishFirst = false) {
       showFirst = publishFirst;
@@ -328,6 +332,31 @@ test("a step from the displayed number also survives a newer unconfirmed draft",
 });
 
 const KOMI = "tsumego.studyKomiField";
+const DEPTH = "tsumego.depth";
+const RESET = "tsumego.resetKomi";
+
+for (const delayed of [false, true]) {
+  test(`button focus: depth confirmation ${delayed ? "before" : "after"} the preset view`, async () => {
+    const w = await open(false, true);
+    if (delayed) w.pauseViews();
+    await w.press(`${DEPTH}.4`);
+    await w.enter(DEPTH, "8");
+    if (delayed) await w.resumeViews();
+    assert.deepEqual([w.value(DEPTH), w.depth()], ["8", 8]);
+    assert.deepEqual(w.sent, [4, 8].map(depth => ({ op: "SetStudyDepth", depth })));
+  });
+}
+
+test("reset from a button waits for its own view before the next confirmation", async () => {
+  const w = await open(false, true);
+  await w.enter(KOMI, "9.5");
+  w.pauseViews();
+  await w.press(RESET);
+  await w.enter(KOMI, "9.5");
+  assert.equal(w.komi(), 6.5);
+  await w.resumeViews();
+  assert.deepEqual([w.value(KOMI), w.komi()], ["9.5", 9.5]);
+});
 
 for (const skip of [false, true]) {
   test(`the same document's ${skip ? "later" : "matching"} view releases a second komi confirmation`, async () => {
