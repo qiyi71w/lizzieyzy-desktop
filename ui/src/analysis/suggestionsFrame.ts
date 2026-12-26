@@ -341,8 +341,11 @@ export function bootFrame(): void {
     const rank = Math.min(preferred[0], rankFit);
     // Rows can arrive before or after the first layout. A vertical scrollbar uses the
     // trailing cell padding; it must not change the widths written back on close.
-    applyWidths([rank, ...layoutColumns(preferred.slice(1), content.clientWidth - rank)]);
-    send({ type: "columns", widths });
+    const width = content.clientWidth;
+    applyWidths([rank, ...layoutColumns(preferred.slice(1), width - rank)]);
+    // A wider scrolling surface is for reading only. Keep the user's preferred
+    // widths until a column drag or a resize that actually fits the table.
+    send({ type: "columns", widths: width > viewport.clientWidth ? preferred : widths });
   };
   bindColumnResize(headRow, () => widths, applyWidths, (w) => {
     preferred = w;
@@ -417,7 +420,8 @@ export function bootFrame(): void {
     if (ev.deltaY !== 0) send({ type: "wheel", down: ev.deltaY > 0 });
   }, { passive: true });
   document.addEventListener("keydown", (ev) => {
-    if (bar.contains(ev.target as Node)) return;
+    // Space still activates the focused button; window shortcuts belong to the list.
+    if (ev.code === "Space" && bar.contains(ev.target as Node)) return;
     if (!appMenuKey(ev) && ["KeyU", "KeyQ", "KeyY", "Space", "ArrowUp", "ArrowDown"].includes(ev.code)) {
       ev.preventDefault();
       send({ type: "key", code: ev.code });

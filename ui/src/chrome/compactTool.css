@@ -7,14 +7,18 @@
     margin: 0;
     gap: 0;
   }
+  /* Preserve the platform hit targets until only the mark and drag strip fit. */
   :root .window-bar .window-buttons button {
-    width: 24px;
+    max-width: max(24px, calc((100vw - 48px) / 3));
   }
 }
 @media (max-width: 156px) {
   :root:not([data-os="mac"]) .window-bar {
-    padding-inline: 2px;
+    padding-left: 2px;
     gap: 0;
+  }
+  :root[data-os="linux"] .window-bar {
+    padding-right: 2px;
   }
   .window-bar .app-mark {
     width: 18px;

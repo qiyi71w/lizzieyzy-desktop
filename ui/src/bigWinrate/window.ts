@@ -221,7 +221,7 @@ export function bootBigWinrate(): void {
     const name = (black ? p.names.black : p.names.white) || null;
     const inset = height < 48 ? 1 : Math.max(6, Math.floor(height / 16));
     const room = width - 2 * inset;
-    let size = Math.min(Math.max(c.sizeS, height / 10), height / 3);
+    let size = Math.max(c.sizeS, height / 10);
     g.font = `400 ${size}px ${p.labelFont}`;
     const natural = g.measureText(fallback).width;
     if (natural > room) {
@@ -236,8 +236,12 @@ export function bootBigWinrate(): void {
     const marked = stoneSize > 0 && label !== "";
     const lead = marked ? stoneSize + stoneGap : 0;
     const lm = g.measureText(label);
-    const ascent = lm.fontBoundingBoxAscent ?? lm.actualBoundingBoxAscent;
-    const descent = lm.fontBoundingBoxDescent ?? lm.actualBoundingBoxDescent;
+    // In a shallow card use the ink bounds instead of spending the digit band on
+    // the font's extra line spacing. Keep the same metrics for names and fallback.
+    const compact = height < 48;
+    const metrics = compact ? g.measureText(fallback) : lm;
+    const ascent = compact ? metrics.actualBoundingBoxAscent : metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent;
+    const descent = compact ? metrics.actualBoundingBoxDescent : metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent;
     const baseline = y + inset + ascent;
     let stone: Box | null = null;
     if (marked) {
@@ -261,7 +265,7 @@ export function bootBigWinrate(): void {
     const labelBox = { x: x + inset, y: y + inset, w: lead + lm.width, h: ascent + descent };
     // The figure goes where Java puts it, unless that would run into the name: then it takes the
     // room between the name and the card's lower inset.
-    const bandTop = labelBox.y + labelBox.h + Math.max(2, inset / 2);
+    const bandTop = labelBox.y + labelBox.h + (compact ? 1 : Math.max(2, inset / 2));
     const bandBottom = y + height - inset;
     const band = Math.max(1, bandBottom - bandTop);
     const figure = black ? p.figures.black : p.figures.white;
