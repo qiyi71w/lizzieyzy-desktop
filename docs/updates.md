@@ -152,6 +152,8 @@ to disk or changing download progress. HTTP errors, login or error pages, non-ma
 or lengths, and abnormal `Content-Range` responses are reported as failures rather than speeds.
 Each row shows **First byte** (首字节), **Speed** (速度) or the failure reason, and **Test speed**
 turns in place into **Stop test** (停止测速) while running and **Retest** (重新测速) afterwards.
+If the test cannot start, the reason appears here. Stopping the test or closing **Config**
+keeps completed measurements, including results that arrive just as you stop.
 **Use** (选择) and **Keep Automatic** (改回自动) only update the **Download source** draft on the
 page; nothing is saved until **Apply**.
 
