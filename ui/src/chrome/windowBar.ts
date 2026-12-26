@@ -402,6 +402,7 @@ export async function mountProductBar(host: HTMLElement, text: string): Promise<
   const heading = document.createElement("div");
   heading.id = "windowTitle";
   heading.style.justifyContent = "center";
+  heading.style.paddingInline = "2px";
   heading.title = document.title = text;
   const caption = document.createElement("span");
   caption.textContent = text;
@@ -410,6 +411,18 @@ export async function mountProductBar(host: HTMLElement, text: string): Promise<
   host.append(mark, heading);
   const state = await frameState();
   await mountControls(host, state.scalable, true, operate, (resize) => operate({ resize }));
+  // Center on the whole bar, not the space left by asymmetric window controls.
+  // A long caption uses the full slot and lets its existing ellipsis take over.
+  const center = new ResizeObserver(() => {
+    const bar = host.getBoundingClientRect();
+    const slot = heading.getBoundingClientRect();
+    const offset = (bar.left + bar.right - slot.left - slot.right) / 2;
+    const room = Math.max(0, (slot.width - caption.getBoundingClientRect().width) / 2 - 2);
+    caption.style.transform = `translateX(${Math.max(-room, Math.min(room, offset))}px)`;
+  });
+  center.observe(host);
+  center.observe(heading);
+  center.observe(caption);
   if (os === "windows" && state.scalable) nativeCaption(host);
   paintFrame(state.maximized, state.fullscreen);
   window.addEventListener("resize", async () => {
