@@ -771,9 +771,11 @@ available again.
     [previous problem](#previous-problem); **Save**
     (保存) has **Keep on main board** (保留到主棋盘), **Save as SGF** (另存为 SGF) and **Export
     original problem** (仅导出原题面). Every control is reached with Tab; Space or Enter presses it,
-    and Space elsewhere starts and stops the analysis. A **Wall Distance** still being typed
-    counts when **Add wall** or another option is pressed; out of range, it is marked and nothing
-    changes. Minimizing or closing the panel drops a number that was not entered.
+    and Space elsewhere starts and stops the analysis. In a number field, press Enter or Tab to
+    apply the edit. Enter leaves the cursor in the field, so you can edit the number again and
+    press Tab to apply the new value. A **Wall Distance** still being typed counts when **Add wall**
+    or another option is pressed; out of range, it is marked and nothing changes. Minimizing or
+    closing the panel, or switching problems, drops a number that was not entered.
   - The problem's row switches its first player, the only one there is: the wall, the verification,
     the engine and the exported or kept problem all take it. Changing it starts the trial again.
   - **Edit problem**, on the problem's row and on the second page, shows only the editing tools:

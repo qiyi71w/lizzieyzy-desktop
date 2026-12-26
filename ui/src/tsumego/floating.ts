@@ -278,6 +278,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       theme: Object.fromEntries([...root.attributes].filter(a => a.name.startsWith("data-") && a.name !== "data-maximized" && a.name !== "data-fullscreen").map(a => [a.name, a.value])),
       styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
       values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
+      drafts: Array.from(drafts.keys(), field => field.dataset.key!),
     };
     focus = null;
     post(data);

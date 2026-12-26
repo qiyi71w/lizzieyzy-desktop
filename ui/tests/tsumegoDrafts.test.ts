@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CommandResult, TsumegoCommand, TsumegoFrameSettings } from "../src/contract/generated.ts";
-import type { ToolInput, ToolSnapshot } from "../src/tsumego/wire.ts";
+import { numberEdits, type ToolInput, type ToolSnapshot } from "../src/tsumego/wire.ts";
 import { channel } from "./panelParts.ts";
 
 // Not a static import: the module resolves only with the hooks of panelParts.ts in place.
@@ -76,6 +76,7 @@ async function open() {
   };
   const w = {
     sent, act,
+    snapshot: () => shown,
     /** What the window's fields show. */
     value: (key: string) => shown.values[key],
     type: (key: string, value: string) => act({ key, event: "draft", value }),
@@ -112,6 +113,44 @@ async function open() {
 
 const WALL = "tsumego.wall";
 const BLACK = "tsumego.proof.blackThreats";
+
+test("Enter and Tab submit two wall distances even if a ko change finishes during the second edit", async () => {
+  const w = await open();
+  const field = document.createElement("input");
+  field.dataset.key = WALL;
+  const edits = numberEdits(() => true, (_, event, value) => void w.act({ key: WALL, event, value }));
+  edits.bind(field);
+  let version = w.snapshot().version;
+  const refresh = () => {
+    const snap = w.snapshot();
+    edits.show(field, snap, version !== snap.version);
+    version = snap.version;
+  };
+  refresh();
+  const type = async (value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input"));
+    await settled();
+    refresh();
+  };
+  await type("5");
+  field.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
+  await settled();
+  assert.equal(w.frame().wallDistance, 5);
+  refresh();
+  const answer = w.hold();
+  await w.enter(BLACK, "1");
+  await type("2");
+  await answer();
+  refresh();
+  assert.equal(w.frame().wallDistance, 5);
+  field.dispatchEvent(new Event("blur"));
+  await settled();
+  assert.equal(w.frame().wallDistance, 2);
+  await w.minimizeAndRestore();
+  assert.equal(w.value(WALL), "2");
+  assert.equal(w.count("SetFrameSettings"), 2);
+});
 
 test("a ko-threat allowance taken by leaving the page stays after the panel was minimized", async () => {
   const w = await open();

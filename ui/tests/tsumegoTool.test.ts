@@ -1,6 +1,55 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { currentToolInput, currentToolWindow, onPress } from "../src/tsumego/wire.ts";
+import { currentToolInput, currentToolWindow, numberEdits, onPress } from "../src/tsumego/wire.ts";
+
+test("a number typed back after Enter goes on blur even without change, once per edit", () => {
+  const changes: string[] = [];
+  const field = Object.assign(new EventTarget(), { value: "3", dataset: { key: "wall" } }) as HTMLInputElement;
+  let applying = false;
+  const edits = numberEdits(() => !applying, (_, event, value) => {
+    if (event === "change") changes.push(value);
+  });
+  edits.bind(field);
+  const echo = (wall: string) => edits.show(field, { values: { wall }, drafts: ["wall"] }, false);
+  const type = (value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input"));
+  };
+  const enter = () => field.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
+  type("5");
+  enter();
+  enter();
+  echo("5");
+  type("3");
+  echo("5"); // An older snapshot, then the draft echoed by the main window.
+  assert.equal(field.value, "3");
+  echo("3");
+  field.dispatchEvent(new Event("blur"));
+  field.dispatchEvent(new Event("change"));
+  assert.deepEqual(changes, ["5", "3"]);
+
+  for (let i = 0; i < 2; i++) {
+    type("16");
+    echo("16");
+    field.dispatchEvent(new Event("change"));
+    field.dispatchEvent(new Event("blur"));
+  }
+  assert.deepEqual(changes, ["5", "3", "16", "16"]);
+
+  type("4");
+  applying = true;
+  field.dispatchEvent(new Event("blur"));
+  edits.show(field, { values: { wall: "4" }, drafts: [] }, true);
+  applying = false;
+  field.dispatchEvent(new Event("change"));
+  enter();
+  type("3");
+  edits.reset();
+  field.dispatchEvent(new Event("blur"));
+  edits.show(field, { values: { wall: "2" }, drafts: [] }, true);
+  assert.equal(field.value, "2");
+  assert.deepEqual(changes, ["5", "3", "16", "16"]);
+});
 
 test("tool clicks belong to the active session and enabled projection", () => {
   const clear = { kind: "action", event: "click", key: "tsumego.clear", token: "first", version: 4 } as const;

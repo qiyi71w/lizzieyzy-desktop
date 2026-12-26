@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type Attention, dismissMenu, dropTyped, focusedControl, menuKey, restoreFocus, trailFollower, watchAttention } from "./interact";
-import { guardPress, onPress, type ToolInput, type ToolSnapshot } from "./wire";
+import { guardPress, numberEdits, onPress, type ToolInput, type ToolSnapshot } from "./wire";
 import "../design/base.css";
 import "../design/stage.css";
 import "../design/icons.css";
@@ -67,7 +67,10 @@ function makeNode(source: Element | Text): Element | Text {
   if (!(source instanceof Element)) return document.createTextNode(source.data);
   const node = document.createElementNS(source.namespaceURI, source.localName);
   if (node instanceof HTMLButtonElement) node.type = "button";
-  if (node instanceof HTMLInputElement) node.type = "text";
+  if (node instanceof HTMLInputElement) {
+    node.type = "text";
+    numbers.bind(node);
+  }
   return node;
 }
 
@@ -95,8 +98,10 @@ const panel = document.createElement("div");
 let snapshot: ToolSnapshot | null = null;
 let applying = false;
 let connected = false;
-let dirty = new WeakMap<HTMLInputElement, string>();
-const committed = new WeakMap<HTMLInputElement, string>();
+const numbers = numberEdits(
+  field => connected && !applying && !snapshot?.disabled && !document.hidden && field.isConnected && !!fieldAt(field),
+  (field, event, value) => send({ key: field.dataset.key!, event, value }),
+);
 
 function applyTheme({ theme, styles }: ToolSnapshot): void {
   const root = document.documentElement;
@@ -127,7 +132,7 @@ function receive(next: ToolSnapshot): void {
 
   const newVersion = snapshot === null || next.token !== snapshot.token || next.version !== snapshot.version;
   const resumed = !connected;
-  if (!connected || newVersion) dirty = new WeakMap();
+  if (!connected || next.token !== snapshot?.token) numbers.reset();
   if (!connected || newVersion || next.disabled !== snapshot?.disabled) lastReport = "";
   window.clearTimeout(retryTimer);
   retryTimer = 0;
@@ -145,14 +150,7 @@ function receive(next: ToolSnapshot): void {
     if (panel.getAttribute("aria-disabled") !== disabled) panel.setAttribute("aria-disabled", disabled);
     if (!panel.isConnected) document.body.append(panel);
     for (const field of panel.querySelectorAll<HTMLInputElement>("input[data-key]")) {
-      const value = next.values[field.dataset.key!];
-      if (typeof value !== "string") continue;
-      if (dirty.has(field) && dirty.get(field) !== value) continue;
-      dirty.delete(field);
-      if (field.value !== value) {
-        field.value = value;
-        committed.set(field, value);
-      }
+      numbers.show(field, next, newVersion);
     }
     if (!next.disabled && next.focus !== null) {
       const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
@@ -275,6 +273,7 @@ function click(control: HTMLElement): void {
   const request = windowRequests[control.dataset.key!];
   if (request) {
     if (snapshot?.disabled) return;
+    numbers.reset();
     dropTyped(panel);
     askWindow({ kind: request });
     return;
@@ -289,23 +288,6 @@ function step(field: HTMLInputElement, up: boolean): void {
   if (control) click(control);
 }
 
-function commit(field: HTMLInputElement, enter = false): void {
-  if (snapshot?.disabled || applying || !connected || (!enter && committed.get(field) === field.value)) return;
-  committed.set(field, field.value);
-  send({ key: field.dataset.key!, event: "change", value: field.value });
-}
-
-panel.addEventListener("input", (event) => {
-  const field = fieldAt(event.target);
-  if (!field || snapshot?.disabled || applying || !connected) return;
-  committed.delete(field);
-  dirty.set(field, field.value);
-  send({ key: field.dataset.key!, event: "draft", value: field.value });
-});
-panel.addEventListener("change", (event) => {
-  const field = fieldAt(event.target);
-  if (field) commit(field);
-});
 guardPress(panel, () => connected && !snapshot?.disabled ? snapshot?.version : undefined);
 panel.addEventListener("mousedown", (event) => {
   if (clickAt(event.target) || snapshot?.disabled || !connected) event.preventDefault();
@@ -350,10 +332,7 @@ window.addEventListener("keydown", (event) => {
   const target = event.target;
   if (target instanceof HTMLInputElement) {
     const field = fieldAt(target);
-    if (field && event.key === "Enter") {
-      event.preventDefault();
-      if (!event.repeat) commit(field, true);
-    } else if (field && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    if (field && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       step(field, event.key === "ArrowUp");
     }
