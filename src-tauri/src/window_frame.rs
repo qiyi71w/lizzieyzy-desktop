@@ -86,7 +86,10 @@ pub(super) fn open_at(
     #[cfg(not(target_os = "linux"))]
     {
         let _ = position;
-        builder.build()
+        let window = builder.build()?;
+        #[cfg(windows)]
+        crate::window_frame_snap::install(&window)?;
+        Ok(window)
     }
 }
 

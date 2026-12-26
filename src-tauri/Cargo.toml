@@ -92,7 +92,7 @@ rfd = { version = "0.16", default-features = false }
 # Shell/Com: where Roaming is when it cannot be reached, for the start-up error (SHGetKnownFolderPath).
 # Dwm: 抓取死活题 hides the main window without its animation and waits for the desktop without it;
 # 超级鹰眼 stays off the screen until its page has drawn (DWMWA_CLOAK).
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 # Isolated acceptance builds only: a loopback control channel that dispatches the same commands
