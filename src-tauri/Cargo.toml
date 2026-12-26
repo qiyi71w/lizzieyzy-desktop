@@ -85,6 +85,7 @@ objc2 = { version = "0.6", default-features = false, features = ["std"] }
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
 rfd = { version = "0.16", default-features = false }
 # IpHelper/Ndis/WinSock: Web 旁观's LAN address without a default route (GetAdaptersAddresses).
 # WindowsAndMessaging: restacking 黑白胜率大字 when its 窗口置顶 is switched (SetWindowPos), and
