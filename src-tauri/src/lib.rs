@@ -17,6 +17,7 @@ mod fox_kifu;
 mod gtp_console;
 mod ikatago;
 mod independent;
+mod interfaces;
 mod kifu_web;
 mod logging;
 mod matches;
