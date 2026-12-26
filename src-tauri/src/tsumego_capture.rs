@@ -609,6 +609,15 @@ fn end_from(app: &AppHandle, overlay: &str) -> bool {
     finish(app, ended)
 }
 
+/// Check the app's access without asking for it. Only macOS supplies this preflight.
+#[tauri::command]
+pub fn tsumego_capture_access() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    return Some(objc2_core_graphics::CGPreflightScreenCaptureAccess());
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
 /// 开始抓取 / Shift+T. Async: building a window inside a synchronous command deadlocks on Windows.
 /// A capture already running takes the focus instead.
 #[tauri::command]

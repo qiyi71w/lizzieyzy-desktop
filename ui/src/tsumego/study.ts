@@ -86,10 +86,14 @@ export function studyPage(): StudyPage {
   const depthName = product("tsumegoDepth");
   const depthCaption = caption(depthName);
   depthCaption.title = product("tsumegoDepthTip");
-  const presets = STUDY_DEPTHS.map((depth) => segment(`tsumego.depth.${depth}`, String(depth), () => void send({ op: "SetStudyDepth", depth })));
+  const presets = STUDY_DEPTHS.map((value) => segment(`tsumego.depth.${value}`, String(value), () => {
+    depth.clear();
+    void send({ op: "SetStudyDepth", depth: value });
+  }));
   const depth = numberField("tsumego.depth", product("tsumegoDepthCustom"), readStudyDepth, (value) => {
     if (value !== state.view?.tsumego?.study?.depth) void send({ op: "SetStudyDepth", depth: value });
   });
+  for (const button of presets) button.dataset.replaces = depth.input.dataset.key!;
   depth.input.inputMode = "numeric";
   depth.input.min = String(MIN_STUDY_DEPTH);
   depth.input.max = String(MAX_STUDY_DEPTH);
@@ -112,8 +116,11 @@ export function studyPage(): StudyPage {
     if (!state.view?.tsumego?.study?.balancing) void send({ op: "BalanceKomi" });
   });
   const resetKomi = segment("tsumego.resetKomi", product("tsumegoResetKomi"), () => {
-    if (state.view?.tsumego?.study?.komi_locked) void send({ op: "ResetStudyKomi" });
+    if (!state.view?.tsumego?.study?.komi_locked) return;
+    komi.clear();
+    void send({ op: "ResetStudyKomi" });
   });
+  resetKomi.dataset.replaces = komi.input.dataset.key!;
   const cancelBalance = capsule("tsumego.cancelCap", "",
     segment("tsumego.cancelBalance", product("tsumegoCancelBalance"), () => void send({ op: "CancelBalanceKomi" })));
   const word = (key: string) => text("tb-pill", product(key));

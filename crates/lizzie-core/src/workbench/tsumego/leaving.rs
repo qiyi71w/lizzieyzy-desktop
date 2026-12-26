@@ -118,6 +118,11 @@ impl Workbench {
         self.tsumego_session.as_ref().map_or((self.komi, self.komi_changed), |s| (s.origin.komi, s.origin.komi_changed))
     }
 
+    /// The rule target to restore, unless the record uses the engine's rules.
+    pub(in crate::workbench) fn tsumego_origin_rules(&self) -> Option<&KataRules> {
+        self.tsumego_session.as_ref()?.origin.target_rules.as_ref()
+    }
+
     /// The problem or 局部研究 at work, for what is asked in it and answered later: the session, and
     /// how often it has put another one in place.
     pub(in crate::workbench) fn tsumego_place(&self) -> Option<(u64, u64)> {

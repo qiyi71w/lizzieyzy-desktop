@@ -1,6 +1,6 @@
 // Moves played by clicks on the board, stepped back (Up, Java's undo) and forward again (Down,
 // its redo); different moves played from an earlier move make a variation, and Shift+Delete
-// (删除分支) on it removes that branch after its confirmation. After every step the core's current
+// (删除分支) removes it, asking first only when its first move has continuations. The core's current
 // move and variation tree and the page (its current node, last-move marker and drawn tree) agree.
 
 import type { Point } from "../../ui/src/contract/generated.ts";
@@ -80,12 +80,20 @@ scenario("play moves, undo and redo, branch and delete the branch", {}, async (s
   await s.input.key("Up");
   await s.input.key("Up");
   await at(s, "back to the first move", 1, 3, 4, 0);
+  const first = line[1];
+  await play(s, VARIATION[0]);
+  await at(s, "a one-move variation", 2, null, 5, 1);
+  await s.input.key("shift+Delete");
+  const pruned = await at(s, "the leaf deleted without confirmation", 1, 3, 4, 0);
+  if (pruned.ui.dialogs.length || pruned.view.position.node !== first || children(pruned).get(first)?.[0] !== line[2]) {
+    throw new Error("deleting a one-move variation should leave the original main line at the fork without asking");
+  }
+
   for (const [i, p] of VARIATION.entries()) {
     await play(s, p);
     await at(s, `variation move ${i + 1} played by a click`, i + 2, null, 5 + i, 1);
   }
   const branched = await s.observe();
-  const first = line[1];
   const variation = branched.view.position.path[2];
   if (!children(branched).get(first)?.includes(variation) || variation === line[2]) {
     throw new Error("the new moves are not a variation of the first move");

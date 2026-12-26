@@ -30,6 +30,7 @@ export class Element extends EventTarget {
   };
   get outerHTML() { return ""; }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  set step(value: string) { this.setAttribute("step", value); }
   getAttribute(name: string) {
     if (name === "hidden") return this.hidden ? "" : null;
     return (name.startsWith("data-") ? this.dataset[camel(name)] : this.attributes.get(name)) ?? null;
@@ -96,6 +97,9 @@ class ButtonElement extends Element {}
 
 export const channel = {
   state: { view: null as unknown },
+  replacement: null as number | null,
+  numberView: undefined as number | undefined,
+  dialog: false,
   run: async (_command: { op: TsumegoCommand }, _record?: number | null): Promise<CommandResult | null> => null,
   /** The panel's own window, when a test plays it (tauri's `invoke`, `listen` and `emitTo`). */
   invoke: async (_command: string, _args?: unknown): Promise<unknown> => null,
@@ -122,9 +126,14 @@ Object.assign(globalThis, {
 });
 const STANDINS: [RegExp, string][] = [
   [/\/app$/, `export const { state } = globalThis.channel;
-    export const run = (command, record) => globalThis.channel.run(command, record);
-    export const shownRecord = () => state.view?.document.id ?? null;
-    export const fromTool = (_view, act) => act();
+    let last;
+    export const run = (command, record) => last = globalThis.channel.run(command, record);
+    export const shownRecord = () => globalThis.channel.replacement ?? state.view?.document.id ?? null;
+    export const fromTool = (_view, act) => {
+      const before = last;
+      act();
+      return last === before ? undefined : last.then(() => globalThis.channel.numberView);
+    };
     export const registerViewHandler = () => () => {};
     export const pasteRecord = (record = shownRecord()) => run({ type: "PasteRecord", confirmed: false }, record);
     export const saveRecordAs = () => {}; export const saveStamp = () => "";`],
@@ -136,7 +145,7 @@ const STANDINS: [RegExp, string][] = [
   [/\/paint$/, "export const coordinateLabels = () => ({});"],
   [/\/region$/, "export const studyToolLit = () => false; export const setStudyTool = () => {};"],
   [/\/windowBar$/, "export const windowButton = () => document.createElement('button'); export const closesAtStart = async () => false;"],
-  [/\/dialogs$/, `export const dialogOpen = () => false; export const confirm = async () => true; export const message = async () => {};
+  [/\/dialogs$/, `export const dialogOpen = () => globalThis.channel.dialog; export const confirm = async () => true; export const message = async () => {};
     export const openCaptureFrame = () => {}; export const messageNoModal = () => {};`],
   [/\/setup\/dialog$/, "export const openEngineSettings = () => {};"],
   [/\/errorText$/, "export const errorText = String;"],

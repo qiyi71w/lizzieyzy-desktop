@@ -20,6 +20,7 @@ mod window_frame;
 mod window_frame_snap;
 mod ikatago;
 mod independent;
+mod interfaces;
 mod kifu_web;
 mod logging;
 mod matches;
@@ -298,11 +299,19 @@ fn run_proof(app: &AppHandle, job: lizzie_core::workbench::ProofJob) {
 /// subscribes no view is built, so one-shot parts (a command-line open's outcome) reach it with
 /// its first snapshot.
 pub fn publish(app: &AppHandle, shared: &Shared) {
+    publish_view(app, shared);
+}
+
+/// Only a view successfully handed to the main window can serve as an input barrier.
+fn publish_view(app: &AppHandle, shared: &Shared) -> Option<u64> {
     let mut wb = shared.workbench.lock().unwrap();
     let mut views = shared.views.lock().unwrap();
+    let mut published = None;
     if let Some(sink) = &views.sink {
         if sink.send(wb.view(false)).is_err() {
             views.sink = None;
+        } else {
+            published = Some(wb.view_seq());
         }
     }
     drop(views);
@@ -348,6 +357,7 @@ pub fn publish(app: &AppHandle, shared: &Shared) {
     }
     // A command can schedule timed work (quick analysis waits for browsing to settle).
     shared.rearm_timer();
+    published
 }
 
 /// Engine starts whose overlays need artifact fingerprints (measured or Apple tuning) are hashed
@@ -715,7 +725,7 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
-    dispatch_at(app, shared, command, document, chooser_owner, None).await
+    dispatch_at(app, shared, command, document, chooser_owner, None, &mut None).await
 }
 
 #[derive(Clone, Copy, serde::Deserialize)]
@@ -737,6 +747,7 @@ async fn dispatch_at(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
     position: Option<ToolPosition>,
+    number_view: &mut Option<u64>,
 ) -> Result<CommandReply, ApiError> {
     // 粘贴 reads the clipboard once, before the gates. Text that does not read as a record opens
     // nothing and, during 死活分析, asks nothing (outside a session a damaged record still opens to
@@ -770,7 +781,7 @@ async fn dispatch_at(
             result
         }
         None => {
-            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, position, pasted).await;
+            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, position, pasted, number_view).await;
             // A command may start an engine without changing the view.
             check_launches(&app, &shared);
             result?
@@ -799,6 +810,7 @@ async fn run_command(
     chooser_owner: Option<tauri::Window>,
     position: Option<ToolPosition>,
     pasted: Option<Pasted>,
+    number_view: &mut Option<u64>,
 ) -> Result<CommandResult, ApiError> {
     match command {
         Command::CloudAccount { op, owner } => cloud_dispatch::account_scoped(app, shared, op, owner).await,
@@ -1465,6 +1477,10 @@ async fn run_command(
             op: TsumegoCommand::ExportProblemSgfTo { path },
         } => output::start_export_tsumego_problem(&app, &shared, &path, record),
         Command::Tsumego { op } => {
+            let number = position.is_some() && matches!(op,
+                TsumegoCommand::SetFrameSettings { .. } | TsumegoCommand::SetProofThreats { .. }
+                | TsumegoCommand::SetStudyDepth { .. } | TsumegoCommand::SetStudyKomi { .. }
+                | TsumegoCommand::ResetStudyKomi);
             let result = {
                 let mut wb = open_record!(shared, record);
                 if position.is_some_and(|p| !p.matches(&wb)) {
@@ -1472,17 +1488,24 @@ async fn run_command(
                 }
                 wb.tsumego(op)?
             };
-            publish(&app, &shared);
+            let published = publish_view(&app, &shared);
+            if number && matches!(result, CommandResult::Done | CommandResult::TsumegoFrameApplied { .. }) {
+                *number_view = published;
+            }
             Ok(result)
         }
         Command::ReadBoard { op } => {
+            // The simplified helper's font follows the main display. Querying the window can
+            // wait for the UI thread, so do it before taking the workbench lock.
+            let scale = if matches!(op, lizzie_core::api::ReadBoardCommand::Open) {
+                app.get_webview_window("main").and_then(|w| w.scale_factor().ok())
+            } else {
+                None
+            };
             let (result, install) = {
                 let mut wb = shared.workbench.lock().unwrap();
-                // Java's javaScaleFactor: 棋盘同步工具(简易版)'s font follows the display scale.
-                if matches!(op, lizzie_core::api::ReadBoardCommand::Open) {
-                    if let Some(scale) = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()) {
-                        wb.set_readboard_display_scale(scale);
-                    }
+                if let Some(scale) = scale {
+                    wb.set_readboard_display_scale(scale);
                 }
                 let result = wb.readboard(op)?;
                 (result, wb.take_readboard_install())
@@ -1992,6 +2015,25 @@ fn engine_roots() -> Vec<PathBuf> {
     roots
 }
 
+#[derive(serde::Serialize)]
+struct DesktopReply {
+    #[serde(flatten)]
+    reply: CommandReply,
+    #[serde(rename = "numberView", skip_serializing_if = "Option::is_none")]
+    number_view: Option<u64>,
+}
+
+#[test]
+fn number_view_receipt_is_optional_and_leaves_the_command_reply_flat() {
+    let reply = CommandReply { result: CommandResult::Done, replaced: None, other_record: false };
+    let mut expected = serde_json::to_value(&reply).unwrap();
+    let mut desktop = DesktopReply { reply, number_view: None };
+    assert_eq!(serde_json::to_value(&desktop).unwrap(), expected);
+    desktop.number_view = Some(42);
+    expected["numberView"] = serde_json::json!(42);
+    assert_eq!(serde_json::to_value(&desktop).unwrap(), expected);
+}
+
 /// `document`: the record the page sent the command for (`dispatch`).
 #[tauri::command]
 async fn dispatch_command(
@@ -2001,8 +2043,10 @@ async fn dispatch_command(
     command: Command,
     document: Option<u64>,
     tool_position: Option<ToolPosition>,
-) -> Result<CommandReply, ApiError> {
-    dispatch_at(app, state.inner().clone(), command, document, Some(window), tool_position).await
+) -> Result<DesktopReply, ApiError> {
+    let mut number_view = None;
+    let reply = dispatch_at(app, state.inner().clone(), command, document, Some(window), tool_position, &mut number_view).await?;
+    Ok(DesktopReply { reply, number_view })
 }
 
 /// Full view including the variation tree (UI start, reload).
@@ -2766,16 +2810,56 @@ fn install_macos_quit(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
                 submenu.remove_at(index)?;
                 submenu.insert(&MenuItem::with_id(app, "quit", &quit_text, true, Some("Cmd+Q"))?, index)?;
                 app.set_menu(menu)?;
-                app.on_menu_event(|app, event| {
-                    if event.id().as_ref() == "quit" {
-                        app.exit(0);
-                    }
+                app.on_menu_event(|app, event| match event.id().as_ref() {
+                    "quit" => app.exit(0),
+                    "workbench-paste" => macos_paste(app),
+                    _ => {}
                 });
                 return Ok(());
             }
         }
     }
     Err(std::io::Error::other("Default macOS menu has no Quit item").into())
+}
+
+/// Edit > Paste and its key equivalent. Only the key window gets a chance to consume
+/// the action. Native controls and unrelated windows keep AppKit's responder chain.
+#[cfg(target_os = "macos")]
+fn macos_paste(app: &AppHandle) {
+    use objc2::{sel, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSEventType};
+
+    fn paste_text(mtm: MainThreadMarker) {
+        // SAFETY: paste: is the standard single-sender action. Nil target asks AppKit
+        // to select the current responder, as for the predefined Paste item.
+        unsafe { NSApplication::sharedApplication(mtm).sendAction_to_from(sel!(paste:), None, None) };
+    }
+
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let ns = NSApplication::sharedApplication(mtm);
+    if ns.currentEvent().is_some_and(|e| e.r#type() == NSEventType::KeyDown && e.isARepeat()) {
+        return;
+    }
+    let Some(window) = ["main", tsumego_tool::LABEL].into_iter()
+        .filter_map(|label| app.get_webview_window(label))
+        .find(|w| w.is_focused().unwrap_or(false)) else {
+        return paste_text(mtm);
+    };
+    let owner = window.clone();
+    // WKWebView calls back on the main thread. A cancelled event means either a
+    // product action or a blocked workbench; only a field leaves it uncancelled.
+    if let Err(error) = window.eval_with_callback(
+        "document.dispatchEvent(new Event('workbench-paste', {cancelable: true}))",
+        move |answer| {
+            if answer == "true" && owner.is_focused().unwrap_or(false) {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    paste_text(mtm);
+                }
+            }
+        },
+    ) {
+        eprintln!("Edit > Paste: {error}");
+    }
 }
 
 /// When this process was started as the portable update's helper, applies the update and
@@ -3410,6 +3494,7 @@ macro_rules! command_handler {
             tsumego_tool::tsumego_tool,
             tsumego_tool::tsumego_tool_input,
             tsumego_tool::tsumego_tool_window,
+            tsumego_capture::tsumego_capture_access,
             tsumego_capture::start_tsumego_capture,
             tsumego_capture::tsumego_capture_overlay,
             tsumego_capture::tsumego_capture_picture,

@@ -1786,6 +1786,8 @@ fn a_release_that_cannot_be_recorded_is_not_offered() {
     let step = wb.update(UpdateCommand::Check).unwrap();
     answer(&mut wb, step, &Site::default().with(a().stable, manifest_at("1.0.1", false, 100)));
     let accepted = std::fs::read(&file).unwrap();
+    let previous = offer_id(&mut wb);
+    assert_eq!(AcceptedReleases::load(&file).unwrap().stable.unwrap().sequence, 100);
     let newer = Site::default().with(a().stable, manifest_at("1.0.2", false, 101));
     let step = wb.update(UpdateCommand::Check).unwrap();
     let set = |mode| std::fs::set_permissions(&data, std::fs::Permissions::from_mode(mode)).unwrap();
@@ -1797,10 +1799,19 @@ fn a_release_that_cannot_be_recorded_is_not_offered() {
     assert_eq!(v.result.as_ref().map(|r| (r.outcome, r.failure)), Some((UpdateOutcome::Failed, Some(FailureKind::Record))));
     assert_eq!((offered(&v), v.remind), (None, 1), "only the first check's offer was shown");
     assert_eq!(std::fs::read(&file).unwrap(), accepted);
+    assert_eq!(AcceptedReleases::load(&file).unwrap().stable.unwrap().sequence, 100);
+    assert!(step.task.is_none());
+    assert!(wb.update(UpdateCommand::Update { offer: previous }).unwrap().task.is_none());
+    assert!(wb.update(UpdateCommand::Retry).unwrap().task.is_none());
+    drop(wb);
+    let mut wb = started(dir.path(), None);
     let step = wb.update(UpdateCommand::Check).unwrap();
     answer(&mut wb, step, &newer);
     assert_eq!(offered(&view(&mut wb)).as_deref(), Some("1.0.2"));
     assert_ne!(std::fs::read(&file).unwrap(), accepted);
+    assert_eq!(AcceptedReleases::load(&file).unwrap().stable.unwrap().sequence, 101);
+    let offer = offer_id(&mut wb);
+    assert_eq!(download(wb.update(UpdateCommand::Update { offer }).unwrap()).offer.release.sequence, 101);
 }
 
 // ------------------------------------------------------------------ Java import
@@ -1990,8 +2001,8 @@ fn approved_mirror() -> ProjectMirror {
 
 /// The mirror's copy of the 正式 manifest is one more official source of that channel: the
 /// highest release sequence decides whichever source gave it, so an older copy there never hides
-/// GitHub's newer release; a timely copy keeps the accelerators away and can confirm the latest
-/// version; and a 测试 check reads it for its 正式 channel only.
+/// GitHub's newer release; a timely copy keeps the accelerators away but cannot confirm the
+/// latest version; and a 测试 check reads it for its 正式 channel only.
 #[test]
 fn the_website_mirror_is_one_more_official_source_of_the_stable_channel() {
     let app = installed(InstallForm::AppImage);
@@ -2015,15 +2026,33 @@ fn the_website_mirror_is_one_more_official_source_of_the_stable_channel() {
         let mirror_read = result.reads.iter().find(|r| r.url == MIRROR_MANIFEST).expect("the mirror is read");
         assert_eq!((mirror_read.source, mirror_read.pointer), (update::MIRROR_SOURCE, STABLE_POINTER));
     }
-    // GitHub cannot be reached: the mirror answers in time, so no accelerator is asked, and its
-    // current manifest says this is the latest version.
+    // GitHub cannot be reached: a timely mirror suppresses fallback even if it is behind.
     let site = Site::default()
         .with(MIRROR_MANIFEST, manifest("0.1.0", false))
-        .with(&acc(a().stable), manifest("0.2.0", false));
+        .with(&acc(a().stable), manifest_at("0.2.0", false, 43));
     let fetch = Recorded::new(&site);
-    assert_eq!(read(&auto(STABLE), &fetch).outcome, CheckOutcome::NoUpdate);
+    let result = read(&auto(STABLE), &fetch);
     let asked = fetch.asked();
     assert!(asked.iter().all(|url| !url.starts_with("https://acc.test/")), "{asked:?}");
+    assert_eq!(sorted(asked), sorted(vec![a().stable, b().stable, MIRROR_MANIFEST]));
+    let mirror_only = CheckOutcome::Unconfirmed(Unconfirmed::WebsiteMirror);
+    assert_eq!(result.outcome, mirror_only);
+    // Only a direct read of the same sequence confirms the mirror, even with the same version.
+    for (sequence, expected) in [(41, mirror_only.clone()), (42, CheckOutcome::NoUpdate)] {
+        let site = Site::default()
+            .with(MIRROR_MANIFEST, manifest("0.1.0", false))
+            .with(b().stable, manifest_at("0.1.0", false, sequence));
+        let fetch = Recorded::new(&site);
+        assert_eq!(read(&auto(STABLE), &fetch).outcome, expected);
+        assert_eq!(sorted(fetch.asked()), sorted(vec![a().stable, b().stable, MIRROR_MANIFEST]));
+    }
+    // Direct confirmation of the same number on 测试 says nothing about 正式.
+    let site = Site::default()
+        .with(MIRROR_MANIFEST, manifest("0.1.0", false))
+        .with(a().beta, manifest("0.1.0-beta.1", true));
+    let fetch = Recorded::new(&site);
+    assert_eq!(read(&auto(BETA), &fetch).outcome, mirror_only);
+    assert_eq!(sorted(fetch.asked()), sorted(vec![a().stable, b().stable, a().beta, b().beta, MIRROR_MANIFEST]));
     // 测试 reads the mirror once, for 正式; a test release served there is refused.
     let site = Site::default()
         .with(MIRROR_MANIFEST, manifest_at("0.3.0-beta.1", true, 7))
@@ -2036,6 +2065,61 @@ fn the_website_mirror_is_one_more_official_source_of_the_stable_channel() {
     assert_eq!(asked.iter().filter(|url| url.starts_with(MIRROR_ROOT)).collect::<Vec<_>>(), [MIRROR_MANIFEST], "{asked:?}");
     let mirror_read = result.reads.iter().find(|r| r.url == MIRROR_MANIFEST).unwrap();
     assert!(mirror_read.result.as_ref().is_err_and(|why| why.contains("a test release")), "{mirror_read:?}");
+}
+
+/// A mirror can offer a release and withdraw it, even when it cannot confirm the latest
+/// version. Neither a replay nor conflicting signed replacements can restore the old offer.
+#[test]
+fn a_mirror_withdrawal_survives_replay_and_conflict() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).update_releases_file();
+    let load = || AcceptedReleases::load(&file).unwrap();
+    let open = || {
+        let mut wb = started(dir.path(), Some(UpdateSettings { auto_download: true, ..AUTO }));
+        wb.set_project_mirror(approved_mirror());
+        wb
+    };
+    let mut wb = open();
+    let first = Site::default().with(MIRROR_MANIFEST, manifest_at("0.2.0", false, 41));
+    let step = wb.update_application_ready();
+    let job = download(answer(&mut wb, step, &first));
+    assert_eq!(job.offer.release.sequence, 41);
+    assert_eq!(load().stable.unwrap().sequence, 41);
+    wb.complete_update_download(job.id, Ok(job.dir.join("app.AppImage")));
+    assert_eq!(view(&mut wb).download.phase, UpdateDownloadPhase::Ready);
+    let old = offer_id(&mut wb);
+
+    let withdrawal = Site::default()
+        .with(a().stable, manifest_at("0.2.0", false, 41))
+        .with(MIRROR_MANIFEST, manifest_at("0.1.0", false, 42));
+    let step = wb.update(UpdateCommand::Check).unwrap();
+    assert!(answer(&mut wb, step, &withdrawal).task.is_none());
+    let v = view(&mut wb);
+    assert_eq!((offered(&v), v.download.phase), (None, UpdateDownloadPhase::None));
+    assert_eq!(v.result.unwrap().unconfirmed, Some(Unconfirmed::WebsiteMirror));
+    assert!(wb.update(UpdateCommand::Update { offer: old }).unwrap().task.is_none());
+    let accepted = load();
+    assert_eq!(accepted.stable.as_ref().unwrap().sequence, 42);
+    drop(wb);
+
+    let conflict = Site::default()
+        .with(a().stable, manifest_at("0.3.0", false, 43))
+        .with(MIRROR_MANIFEST, manifest_at("0.4.0", false, 43));
+    for (site, outcome, reason) in [
+        (conflict, UpdateOutcome::Conflict, None),
+        (first, UpdateOutcome::Unconfirmed, Some(Unconfirmed::Outdated)),
+    ] {
+        let mut wb = open();
+        let step = wb.update_application_ready();
+        assert!(answer(&mut wb, step, &site).task.is_none());
+        let v = view(&mut wb);
+        assert_eq!((offered(&v), v.download.phase), (None, UpdateDownloadPhase::None));
+        let result = v.result.unwrap();
+        assert_eq!((result.outcome, result.unconfirmed), (outcome, reason));
+        assert!(wb.update(UpdateCommand::Retry).unwrap().task.is_none());
+        assert!(wb.update(UpdateCommand::Update { offer: old }).unwrap().task.is_none());
+        assert_eq!(load(), accepted);
+    }
 }
 
 /// Only 自动 reads the mirror, and only once its releases are approved: until then, and under 仅

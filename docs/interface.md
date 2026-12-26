@@ -93,6 +93,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Next) `⌘Q`; **Quit LizzieYzy Next** saves and ends like the window's close button). **Edit**
   ends with the system's text editing items (**Undo** (撤销), **Redo** (重做), **Cut** (剪切),
   **Copy** (拷贝), **Paste** (粘贴), **Select All** (全选)), which text fields use.
+  **Paste** (`Cmd+V`) follows focus. A text or number field in the main window or the separate
+  tsumego panel receives text. On the board the same action pastes an SGF record; while editing
+  a problem it first looks for a [problem picture](play-and-training.md). A modal dialog keeps
+  the action within the dialog.
   Items macOS adds by itself (dictation and emoji at the end of **Edit**, Enter Full Screen at the
   end of **View** when the system's language gives its View menu that name) are in the language
   macOS uses for the program: the system's, or the one chosen for the program in System Settings.

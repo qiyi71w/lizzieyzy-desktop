@@ -337,6 +337,8 @@ pub struct TsumegoSessionView {
     /// Trial moves were played (in 改题: they wait).
     pub has_variations: bool,
     pub origin_komi: f64,
+    /// Whether a move has been played up to the saved cursor, regardless of later variations.
+    pub origin_has_moves: bool,
     /// 局部研究 as it stands (in [`TsumegoMode::LocalStudy`]).
     pub study: Option<TsumegoStudyView>,
     /// While a problem is solved: a 局部研究 of this session waits to be returned to, whichever way

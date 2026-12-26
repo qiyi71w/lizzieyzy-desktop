@@ -554,10 +554,12 @@ fn valid_token(token: &str) -> bool {
 pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, nonce: Option<String>) -> Result<(), String> {
     let host = app.state::<Host>();
     let _serial = host.actions.lock().await;
+    // Read or save placement while actions are serialized, before asking the UI thread to
+    // change the window. The UI thread must not wait for the workbench in these callbacks.
     if let Action::Close = action {
+        let shared = app.state::<AppState>();
+        capture(&app, &shared, &mut shared.workbench.lock().unwrap());
         let destroyed = on_main(&app, |app| {
-            let shared = app.state::<AppState>();
-            capture(app, &shared, &mut shared.workbench.lock().unwrap());
             let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
             state.tool = None;
@@ -572,8 +574,8 @@ pub(super) async fn tsumego_tool(app: AppHandle, action: Action, title: String, 
     }
     if let Action::Open = action {
         let token = nonce.filter(|token| valid_token(token)).ok_or("invalid tool window nonce")?;
+        let saved = app.state::<AppState>().workbench.lock().unwrap().persisted().tsumego_panel;
         on_main(&app, move |app| {
-            let saved = app.state::<AppState>().workbench.lock().unwrap().persisted().tsumego_panel;
             let host = app.state::<Host>();
             let mut state = host.state.lock().unwrap();
             if state.exiting {
@@ -648,8 +650,21 @@ fn scoped_input(input: &Value) -> Option<&str> {
     match kind {
         "ready" if allowed(&["kind", "token"]) => Some(kind),
         "action" if versioned()
-            && allowed(&["kind", "token", "version", "event", "key", "field", "value", "shift", "ctrl", "alt", "meta"])
+            && allowed(&[
+                "kind", "token", "version", "event", "key", "field", "value", "edit", "editEpoch", "press",
+                "shift", "ctrl", "alt", "meta",
+            ])
             && matches!(fields.get("event").and_then(Value::as_str), Some("click" | "change" | "draft" | "key"))
+            && match fields["event"].as_str() {
+                Some("draft" | "change") => fields.get("edit").is_some_and(Value::is_u64)
+                    && fields.get("editEpoch").is_some_and(Value::is_u64) && fields.contains_key("value")
+                    && !fields.contains_key("field") && !fields.contains_key("press"),
+                Some("click") if fields.contains_key("field") => fields.get("press").is_some_and(Value::is_u64)
+                    && fields.get("editEpoch").is_some_and(Value::is_u64)
+                    && fields.get("edit").is_none_or(Value::is_u64)
+                    && fields.contains_key("edit") == fields.contains_key("value"),
+                _ => ["edit", "editEpoch", "press", "field", "value"].iter().all(|name| !fields.contains_key(*name)),
+            }
             && fields.get("key").is_some_and(Value::is_string)
             && ["field", "value"].iter().all(|name| fields.get(*name).is_none_or(Value::is_string))
             && ["shift", "ctrl", "alt", "meta"].iter().all(|name| fields.get(*name).is_none_or(Value::is_boolean)) => Some(kind),
@@ -818,6 +833,20 @@ mod tests {
     fn relay_accepts_controls_but_not_paths_dispatch_or_native_status() {
         let click = json!({"kind":"action", "token":"session", "version":1, "event":"click", "key":"clear"});
         assert_eq!(scoped_input(&click), Some("action"));
+        let mut draft = json!({
+            "kind":"action", "token":"session", "version":1, "event":"draft", "key":"tsumego.wall", "value":"3", "edit":4, "editEpoch":2
+        });
+        assert_eq!(scoped_input(&draft), Some("action"));
+        draft["event"] = json!("change");
+        assert_eq!(scoped_input(&draft), Some("action"));
+        draft["event"] = json!("click");
+        draft["key"] = json!("tsumego.wall.up");
+        draft["field"] = json!("tsumego.wall");
+        assert_eq!(scoped_input(&draft), None);
+        draft["press"] = json!(5);
+        assert_eq!(scoped_input(&draft), Some("action"));
+        draft["edit"] = json!("4");
+        assert_eq!(scoped_input(&draft), None);
         assert_eq!(scoped_input(&json!({"kind":"ready"})), Some("ready"));
         assert_eq!(scoped_input(&json!({"kind":"attention", "token":"session", "list":true, "key":null})), Some("attention"));
         assert_eq!(scoped_input(&json!({"kind":"close", "token":"session"})), None);

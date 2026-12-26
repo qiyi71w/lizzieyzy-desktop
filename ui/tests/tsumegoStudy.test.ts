@@ -24,7 +24,7 @@ function page() {
       regions: [], depth: 8, to_play: "Black", origin_to_play: "Black", komi: 6.5, komi_locked: false, balancing: false,
       balance_unavailable: null, secondary_unrestricted: false, ...patch,
     };
-    const tsumego = { analysis: "Running", origin_komi: 6.5, study };
+    const tsumego = { analysis: "Running", origin_komi: 6.5, origin_has_moves: true, study };
     channel.state.view = { tsumego };
     part.show(tsumego as never);
   };

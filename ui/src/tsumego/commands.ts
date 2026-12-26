@@ -1,8 +1,8 @@
 // 死活分析's, 局部研究's, 抓取死活题's and the problem pictures' entries of the command catalog
 // (Menu.java 分析 menu, the 死活 toolbar button and its 自定义工具栏 check item, FunctionCatalog
 // game.tsumego / game.local-study / menu.captureTsumeGo, and this product's menu.openTsumegoImage /
-// menu.pasteTsumegoImage / menu.previousTsumego), their keys (Input.java VK_E / VK_T with Shift, Enter for 完成 in 改题,
-// and Ctrl+V / Cmd+V reading a picture there), the capture overlay's results and the panel's view.
+// menu.pasteTsumegoImage / menu.previousTsumego), their keys (Input.java VK_E / VK_T with Shift,
+// Enter for 完成 in 改题), the capture overlay's results and the panel's view.
 import { listen } from "@tauri-apps/api/event";
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
@@ -11,12 +11,11 @@ import { message } from "../dialogs";
 import { choosePlacement } from "../editing/commands";
 import { product, t } from "../i18n";
 import { refuseUnavailable } from "../availability";
-import { pastesPictures } from "./calibration/source";
 import { finishTsumegoEditing, noPrevious, previousProblem } from "./edit";
 import { focusTsumegoPanel, refreshTsumegoPanel } from "./panel";
 import { captureCurrent, captureRecord, closeCaptureFrameIfUnavailable, openCaptureFrame, startCapture } from "./dialogs";
 import { enterRefusal } from "./model";
-import { enterProblem, openProblemPicture, pasteInEditing, pasteProblemPicture } from "./pictures";
+import { enterProblem, openProblemPicture, pasteProblemPicture } from "./pictures";
 import { toStudy } from "./study";
 
 /** 死活题: enters 死活分析 on the shown position (a local shape: 试下, analysing; an empty board: 改题;
@@ -57,15 +56,10 @@ Object.assign(COMMANDS, {
 
 /** Shift+E enters 死活分析, Shift+T starts the capture; Ctrl and Alt with E / T belong to other
  *  features first (Input.java:330-337, 642-651). On a record whose 棋类 cannot use them they say
- *  why instead (功能可用性表). In 改题 Enter is 完成, and Ctrl+V / Cmd+V calibrates a picture on the
- *  clipboard and pastes anything else as a game record. */
+ *  why instead (功能可用性表). In 改题 Enter is 完成. */
 export function handleTsumegoKey(e: KeyboardEvent): boolean {
   if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && state.view?.tsumego?.phase === "Editing") {
     if (!e.repeat) void finishTsumegoEditing();
-    return true;
-  }
-  if (e.key.toUpperCase() === "V" && (e.ctrlKey || e.metaKey) && !e.altKey && pastesPictures(state.view?.tsumego)) {
-    if (!e.repeat) void pasteInEditing();
     return true;
   }
   if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;

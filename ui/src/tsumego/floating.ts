@@ -5,6 +5,7 @@ import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { attend } from "./candidates";
 import { type Attention, bindPanelFocusRing, dismissMenu, dropTyped, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
+import { ui } from "./parts";
 import { currentToolInput, currentToolWindow, guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 
 interface ToolReport {
@@ -33,7 +34,7 @@ function relayKey(action: Extract<ToolInput, { kind: "action" }>) {
     (code === "KeyB" && !ctrlKey && !metaKey) ||
     (["Home", "End", "PageUp", "PageDown", "Enter", "Space"].includes(code) && !ctrlKey && !metaKey && !shiftKey) ||
     (["KeyT", "KeyE"].includes(code) && shiftKey && !ctrlKey && !metaKey) ||
-    (code === "KeyV" && (ctrlKey || metaKey) && !shiftKey && state.view?.tsumego?.phase === "Editing")
+    (code === "KeyV" && (ctrlKey || metaKey) && !shiftKey)
   )) return;
   const key = code.startsWith("Key") ? code.slice(3) : code === "Space" ? " " : code;
   document.dispatchEvent(new KeyboardEvent("keydown", { code, key, ctrlKey, metaKey, shiftKey, cancelable: true }));
@@ -64,11 +65,25 @@ export interface FloatingPanel {
  *  `leave` ends the session, for every way of closing the panel. */
 export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: HTMLButtonElement, close: HTMLButtonElement, leave: () => void): FloatingPanel {
   const place = overlay(panel, grip);
+  const latest = new Map<HTMLInputElement, number>();
+  // Drafts are previews. They cannot supersede a confirmation still in transit.
+  const previews = new Map<HTMLInputElement, { id: number; value: string }>();
+  const presses = new Map<HTMLInputElement, number>();
+  let editOwner = "";
+  let editEpoch = 0;
+  // Hiding expires wire drafts, not commands admitted for the same position.
+  let ownerEpoch = 0;
+  // A page turn ends admission immediately, even if earlier numbers delay the click.
+  let turning = false;
+  let numberCommand: Promise<unknown> | undefined;
+  let waitingView: { seq: number; resolve: () => void } | undefined;
   const controls = new Map<string, HTMLElement>();
   for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
   const fields = [...panel.querySelectorAll("input")];
   /** Fields holding text typed in the panel's own window and not entered, with what they held before. */
   const drafts = new Map<HTMLInputElement, string>();
+  // The stepper emits change only when it actually moves. A draft at a bound stays live.
+  for (const field of fields) field.addEventListener("change", () => drafts.delete(field), true);
   let token = "";
   /** A session runs, whether or not the panel is minimized. */
   let running = false;
@@ -150,10 +165,27 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     attend(running && !minimized && !blocked() ? attention : NO_ATTENTION);
   }
 
-  function minimizedNow() {
-    minimized = true;
+  function discardDrafts() {
     for (const [field, value] of drafts) field.value = value;
     drafts.clear();
+    previews.clear();
+    editEpoch++;
+  }
+
+  function discardEdits() {
+    discardDrafts();
+    waitingView?.resolve();
+    waitingView = undefined;
+    latest.clear();
+    presses.clear();
+    numberCommand = undefined;
+    turning = false;
+    ownerEpoch++;
+  }
+
+  function minimizedNow() {
+    minimized = true;
+    discardDrafts();
     report = null;
     window.clearTimeout(timeout);
     regard(NO_ATTENTION);
@@ -204,12 +236,21 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     // Progress repaints through the observer.
     const session = v?.tsumego;
     const proof = session?.target?.proof;
+    const away = blocked();
     const next = v && session ? JSON.stringify([v.document.id, v.document.revision, v.position.node, session,
-      v.engine.foreground?.instance, blocked()],
+      v.engine.foreground?.instance, ui.second, away],
       function (key, value) {
         return this === proof && key === "used" ? undefined : value;
       }) : "";
     if (next !== context) {
+      // A frame replays the same tree into a new document. The session's turn
+      // identifies the problem, and the retained node identifies the position.
+      const owner = v && session ? JSON.stringify([session.turn, session.mode, session.phase,
+        session.problem_to_play, v.position.node, ui.second, away]) : "";
+      if (owner !== editOwner) {
+        editOwner = owner;
+        discardEdits();
+      }
       context = next;
       version++;
       dirty = true;
@@ -250,7 +291,15 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     });
   }
   function publish(force = false) {
-    if (!running || minimized) return;
+    if (!running) return;
+    if (token) {
+      updateContext();
+      if (waitingView && state.view && state.view.seq >= waitingView.seq) {
+        waitingView.resolve();
+        waitingView = undefined;
+      }
+    }
+    if (minimized) return;
     if (!token) {
       follow();
       watch.refresh();
@@ -258,7 +307,6 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     }
     if (!ready || !opened) return;
     rename();
-    updateContext();
     const away = blocked();
     if (away !== suspended) {
       suspended = away;
@@ -278,7 +326,10 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       // Whether the main window is maximized says nothing of the panel's own.
       theme: Object.fromEntries([...root.attributes].filter(a => a.name.startsWith("data-") && a.name !== "data-maximized" && a.name !== "data-fullscreen").map(a => [a.name, a.value])),
       styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
-      values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
+      values: Object.fromEntries(fields.map(f => [f.dataset.key!, previews.get(f)?.value ?? f.value])),
+      editEpoch,
+      consumed: Object.fromEntries(Array.from(latest, ([field, id]) =>
+        [field.dataset.key!, drafts.has(field) ? id - 1 : id])),
     };
     focus = null;
     post(data);
@@ -290,7 +341,39 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (!suspended) visibility(true, true);
   }
 
-  function receive(msg: Message) {
+  type Action = Extract<ToolInput, { kind: "action" }>;
+
+  function activeField(key: string) {
+    const field = controls.get(key);
+    return field instanceof HTMLInputElement && field.closest("[hidden]") === panel && !field.disabled ? field : undefined;
+  }
+
+  function editable(key: string) {
+    const field = activeField(key);
+    return field?.readOnly ? undefined : field;
+  }
+
+  function currentPress(msg: Action, field: HTMLInputElement): msg is Action & { press: number } {
+    const seen = latest.get(field) ?? 0;
+    const preview = previews.get(field);
+    if (!msg.press || msg.press <= (presses.get(field) ?? 0) || msg.press <= seen) return false;
+    if (msg.edit === undefined) return true;
+    return typeof msg.value === "string" && msg.edit >= seen && !(preview && msg.press < preview.id && msg.edit === seen);
+  }
+
+  function pagePress(msg: Action): Action | undefined {
+    const button = controls.get(msg.key);
+    if (!(button instanceof HTMLButtonElement) || button.closest("[hidden]") !== panel ||
+        button.disabled || button.getAttribute("aria-disabled") === "true") return;
+    if (msg.field === undefined) return msg;
+    const field = activeField(msg.field);
+    if (!field || !currentPress(msg, field)) return;
+    // The tool can still report focus after a submission locked the field.
+    // Keep the button press alone, even if the field unlocks before execution.
+    return field.readOnly ? { ...msg, field: undefined, press: undefined, edit: undefined, value: undefined } : msg;
+  }
+
+  function receive(msg: Message, admitted?: number) {
     if (!token || msg.token !== token) return;
     if (msg.kind === "ready") {
       ready = true;
@@ -313,29 +396,114 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       return;
     }
     if (msg.kind !== "action") return;
+    if (turning && admitted === undefined) return;
     const view = state.view;
-    if (!view?.tsumego || blocked() || shownRecord() !== view.document.id) return publish(true);
-    if (!currentToolInput(msg, token, version, true)) return publish(true);
+    if (!view?.tsumego || blocked()) return publish(true);
+    const step = msg.event === "click" && msg.field !== undefined &&
+      (msg.key === `${msg.field}.up` || msg.key === `${msg.field}.down`);
+    const numeric = step || msg.event === "draft" || msg.event === "change";
+    const replaces = msg.event === "click" && controls.get(msg.key)?.dataset.replaces;
+    const ordered = numeric || replaces || msg.field !== undefined;
+    const page = msg.event === "click" && (msg.key === "tsumego.toTrail" || msg.key === "tsumego.more");
+    const confirmed = page || step || msg.event === "change" || !!replaces;
+    const retained = admitted !== undefined && confirmed;
+    if (minimized && !retained) return;
+    if (!retained && (numeric || msg.field !== undefined) && msg.editEpoch !== editEpoch) return publish(true);
+    // A preceding edit may advance the version after admission. Preserve only
+    // numeric choices and page turns; other presses still need the exact version.
+    if (admitted !== undefined && admitted !== ownerEpoch) return publish(true);
+    if (!numeric && admitted === undefined && !currentToolInput(msg, token, version, running)) return publish(true);
+    // Check at admission and at execution. An intervening confirmation can
+    // temporarily make its field read-only while its own answer is pending.
+    const action = page && (!retained || !numberCommand) ? pagePress(msg) : msg;
+    if (!action) return publish(true);
+    if (replaces && controls.get(msg.key)?.getAttribute("aria-disabled") === "true") return publish(true);
+    if ((ordered || page) && numberCommand) {
+      const owner = ownerEpoch;
+      const epoch = editEpoch;
+      if (page) turning = true;
+      void numberCommand.then(() => {
+        if (owner === ownerEpoch && (confirmed || epoch === editEpoch)) {
+          if (page) turning = false;
+          receive(action, confirmed ? owner : undefined);
+        }
+      });
+      return;
+    }
+    if (shownRecord() !== view.document.id) return publish(true);
     const before = toolConfirmation;
     toolConfirmation = () => currentToolWindow(token, msg.token, running);
     try {
-      fromTool(view, () => activate(msg));
+      const issued = fromTool(view, () => activate(action));
+      // A retained step at a bound may leave its old text unconsumed.
+      if (retained && action.editEpoch !== editEpoch && action.field) {
+        const field = controls.get(action.field);
+        if (field instanceof HTMLInputElement && drafts.has(field)) {
+          field.value = drafts.get(field)!;
+          drafts.delete(field);
+        }
+      }
+      if (issued && ordered) {
+        const owner = ownerEpoch;
+        const done = issued.then(seq => {
+          if (owner !== ownerEpoch || seq === undefined || !state.view || state.view.seq >= seq) return;
+          const { promise, resolve } = Promise.withResolvers<void>();
+          waitingView = { seq, resolve };
+          return promise;
+        });
+        numberCommand = done;
+        void done.then(() => { if (numberCommand === done) numberCommand = undefined; });
+      }
     } finally {
       toolConfirmation = before;
     }
     publish(true);
   }
 
-  function activate(msg: Extract<ToolInput, { kind: "action" }>) {
+  function activate(msg: Action) {
     // Proof choices and suggested moves are mounted on demand, unlike the permanent controls above.
     const target = controls.get(msg.key) ?? panel.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(msg.key)}"]`);
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
-    const field = controls.get(msg.field ?? msg.key);
-    if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
-      if (msg.event === "draft") drafts.set(field, drafts.get(field) ?? field.value);
-      else if (msg.event === "change" || msg.key.startsWith(`${field.dataset.key}.`)) drafts.delete(field);
-      field.value = msg.value;
-      if (msg.event === "change") field.dispatchEvent(new Event("change", { bubbles: true }));
+    const replaces = msg.event === "click" && target?.dataset.replaces;
+    if (msg.event === "draft" || msg.event === "change" || msg.field !== undefined) {
+      const field = editable(msg.field ?? msg.key);
+      if (!field) return;
+      const seen = latest.get(field) ?? 0;
+      const preview = previews.get(field);
+      if (msg.event === "draft") {
+        if (msg.edit && msg.edit > (preview?.id ?? seen) && typeof msg.value === "string") {
+          previews.set(field, { id: msg.edit, value: msg.value });
+        }
+        return;
+      }
+      if (msg.event === "click") {
+        if (!currentPress(msg, field)) return;
+        presses.set(field, msg.press);
+      } else if (!msg.edit) return;
+      if (msg.edit !== undefined) {
+        if (typeof msg.value !== "string" || msg.edit < seen) return;
+        if (msg.edit > seen) {
+          if (preview && preview.id <= msg.edit) previews.delete(field);
+          latest.set(field, msg.edit);
+          drafts.set(field, drafts.get(field) ?? field.value);
+          field.value = msg.value;
+        }
+        if (msg.event === "change" && drafts.has(field)) field.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+    if (replaces) {
+      const field = editable(replaces);
+      if (!field) return;
+      // The button supplies the value. Consume only the text preceding this
+      // press, including an edit carried by the press before its preview.
+      const preview = previews.get(field);
+      if (preview && (msg.press === undefined || preview.id < msg.press)) {
+        latest.set(field, preview.id);
+        previews.delete(field);
+      }
+      const original = drafts.get(field);
+      if (original !== undefined) field.value = original;
+      drafts.delete(field);
     }
     if (msg.event === "click") target?.click();
     if (msg.event === "key") relayKey(msg);
@@ -411,7 +579,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     settled: (field: HTMLInputElement) => { drafts.delete(field); },
     forget() {
       dropTyped(panel);
-      drafts.clear();
+      discardEdits();
     },
     report: () => report,
   };
