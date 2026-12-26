@@ -637,6 +637,73 @@ fn t6_cache_never_bypasses_mode_limits_or_file_eligibility() {
 }
 
 #[test]
+fn manual_proxy_input_stays_out_of_nested_route_debug_output() {
+    let env = NetworkEnvironment::from_settings(&NetworkSettings {
+        proxy_mode: ProxyMode::Manual,
+        proxy_host: " TestUser:TestPass@Marker.invalid/path?token=testquery ".into(),
+        proxy_port: 8888,
+    });
+    let memory = RouteMemory::new(env.clone());
+    for output in [format!("{:?}", env.proxy), format!("{env:?}"), format!("{memory:?}")] {
+        let lower = output.to_ascii_lowercase();
+        for marker in ["testuser", "testpass", "marker.invalid", "testquery"] {
+            assert!(!lower.contains(marker), "manual input leaked: {output}");
+        }
+    }
+}
+
+#[test]
+fn manual_proxy_cache_reuses_equivalent_hosts_and_rejects_late_observations() {
+    let settings = |host: &str, port| NetworkSettings {
+        proxy_mode: ProxyMode::Manual,
+        proxy_host: host.into(),
+        proxy_port: port,
+    };
+    let original = settings(" Proxy.Example ", 8000);
+    let mut env = NetworkEnvironment::from_settings(&original);
+    env.network_id = "wifi".into();
+    let digest: [u8; 32] = Sha256::digest(b"proxy.example:8000").into();
+    assert_eq!(env.proxy, ProxyFingerprint::Manual(digest));
+    let observation = RouteObservation {
+        adaptive: true,
+        winner: Some(RouteKey::Github),
+        winner_selected: true,
+        evicted: vec![],
+        failed: vec![RouteKey::OfficialHost("mirror.test".into())],
+    };
+    let now = Duration::ZERO;
+    for change in [
+        Some(settings("proxy.example", 8001)),
+        Some(settings("other.example", 8000)),
+        None,
+    ] {
+        let mut memory = RouteMemory::new(env.clone());
+        let epoch = memory.epoch();
+        assert!(memory.record_download(&observation, epoch, &env, now));
+        assert!(!memory.sync_proxy(&settings("proxy.example", 8000)));
+        assert_eq!(memory.cached_preferred(now), vec![RouteKey::Github]);
+        if let Some(proxy) = change {
+            assert!(memory.sync_proxy(&proxy));
+        } else {
+            assert!(memory.sync_environment(NetworkEnvironment {
+                network_id: "vpn".into(),
+                ..env.clone()
+            }));
+        }
+        assert!(memory.cached_preferred(now).is_empty());
+        assert!(memory.sync_environment(env.clone()));
+        assert!(!memory.record_download(&observation, epoch, &env, now));
+        assert!(memory.cached_preferred(now).is_empty());
+        let current = memory.epoch();
+        assert!(memory.record_download(&observation, current, &env, now));
+        let failed = &observation.failed[0];
+        assert!(!memory.record_manual_speed_test_success(failed, epoch, &env));
+        assert_eq!(memory.failure_count(failed, now), 1);
+        assert!(memory.record_manual_speed_test_success(failed, current, &env));
+    }
+}
+
+#[test]
 fn network_or_proxy_change_invalidates_cache_lifts_cooldown_and_rejects_stale_backfill() {
     let clock = Arc::new(FakeClock::new());
     let env_a = NetworkEnvironment {

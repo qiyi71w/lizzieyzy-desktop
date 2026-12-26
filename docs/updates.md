@@ -169,6 +169,9 @@ Network or proxy changes clear cached routes and cooldowns immediately and disca
 from downloads or speed tests started before the change; under a chosen site or **Custom
 accelerator address**, that address is used first and GitHub is the only fallback; under **GitHub
 only**, only GitHub is contacted.
+The route cache identifies a manual proxy by a SHA-256 digest of its host and port. Surrounding
+spaces and ASCII letter case in the host do not affect reuse. The fingerprint and its debug
+output contain only the digest for a manual proxy.
 
 Under **Automatic**, when connecting takes more than 3 seconds or throughput stays below 1 MB/s for
 5 continuous seconds, the downloader probes remaining permitted candidates (at most 256 KiB per
