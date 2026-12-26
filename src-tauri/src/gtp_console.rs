@@ -129,6 +129,18 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     if let Some(main) = &main {
         builder = builder.parent(main).map_err(unavailable)?;
     }
+    // GTK can map a transient console with its temporary decoration on X11 too.
+    // Map only once tao has removed it, then reapply the placement on X11.
+    #[cfg(target_os = "linux")]
+    let window = {
+        let window = builder.visible(false).build().map_err(unavailable)?;
+        window.show().map_err(unavailable)?;
+        if let Some(p) = placement {
+            let _ = window.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+        }
+        window
+    };
+    #[cfg(not(target_os = "linux"))]
     let window = super::window_frame::open(builder).map_err(unavailable)?;
     if let Some(p) = placement {
         // Windows (tao): the builder's logical position goes to the first screen it falls on at
