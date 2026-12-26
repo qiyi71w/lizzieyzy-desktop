@@ -58,7 +58,10 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
     let saved = shared.workbench.lock().unwrap().persisted().control_panel;
     let main = app.get_webview_window("main");
     let scale = main.as_ref().and_then(|m| m.scale_factor().ok()).unwrap_or(1.0);
+    #[cfg(not(target_os = "windows"))]
     let outer = PhysicalSize::new((DEFAULT_OUTER.0 * scale) as u32, (DEFAULT_OUTER.1 * scale) as u32);
+    #[cfg(target_os = "windows")]
+    let outer = tauri::LogicalSize::new(DEFAULT_OUTER.0, DEFAULT_OUTER.1).to_physical::<u32>(scale);
     let (position, size) = match saved {
         // The placement's size is the content's, as `super::window_placement` reads it.
         Some(p) => (Some(PhysicalPosition::new(p.x, p.y)), PhysicalSize::new(p.width.max(1), p.height.max(1))),
@@ -83,6 +86,22 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
         builder = builder.parent(main).map_err(unavailable)?;
     }
     let window = super::window_frame::open_at(builder, position.map(Into::into)).map_err(unavailable)?;
+    #[cfg(target_os = "windows")]
+    {
+        // Only the first opening specifies the whole window. Measure this HWND's
+        // resize frame; subsequent placements already contain physical client pixels.
+        let client = if saved.is_some() {
+            size
+        } else {
+            let whole = window.outer_size().map_err(unavailable)?;
+            let inner = window.inner_size().map_err(unavailable)?;
+            PhysicalSize::new(
+                outer.width.saturating_sub(whole.width.saturating_sub(inner.width)),
+                outer.height.saturating_sub(whole.height.saturating_sub(inner.height)),
+            )
+        };
+        window.set_size(client).map_err(unavailable)?;
+    }
     let _ = window.set_focus();
     Ok(())
 }
