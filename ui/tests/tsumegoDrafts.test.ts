@@ -29,6 +29,7 @@ async function open() {
   const sent: TsumegoCommand[] = [];
   let document = 10;
   let revision = 0;
+  let node = 0;
   const problem = (turn: number) => ({ turn, frame: FRAME, black: 0, white: 0 });
   let now = problem(0);
   let other = { ...problem(1), frame: OTHER };
@@ -44,7 +45,7 @@ async function open() {
       },
     };
     channel.state.view = {
-      document: { id: document, revision }, position: { node: 0 }, engine: { foreground: null }, previous_problem: true,
+      document: { id: document, revision }, position: { node }, engine: { foreground: null }, previous_problem: true,
       settings: { display: { coordinateStyle: "Normal" } }, tsumego,
     };
     refreshTsumegoPanel(tsumego as never);
@@ -76,6 +77,7 @@ async function open() {
   };
   const w = {
     sent, act,
+    async move() { node++; view(); await settled(); },
     snapshot: () => shown,
     /** What the window's fields show. */
     value: (key: string) => shown.values[key],
@@ -114,17 +116,24 @@ async function open() {
 const WALL = "tsumego.wall";
 const BLACK = "tsumego.proof.blackThreats";
 
-test("Enter and Tab submit two wall distances even if a ko change finishes during the second edit", async () => {
+async function wallEditor() {
   const w = await open();
-  const field = document.createElement("input");
+  let field = document.createElement("input");
   field.dataset.key = WALL;
-  const edits = numberEdits(() => true, (_, event, value, edit) => void w.act({ key: WALL, event, value, edit }));
+  const queued: Parameters<typeof w.act>[0][] = [];
+  let delay = false;
+  const edits = numberEdits(() => true, (_, event, value, edit) => {
+    const msg = { key: WALL, event, value, edit, version };
+    if (delay) queued.push(msg);
+    else void w.act(msg);
+  });
   edits.bind(field);
   let version = w.snapshot().version;
   const refresh = () => {
     const snap = w.snapshot();
-    edits.show(field, snap, version !== snap.version);
+    const changed = version !== snap.version;
     version = snap.version;
+    edits.show(field, snap, changed);
   };
   refresh();
   const type = async (value: string) => {
@@ -138,19 +147,136 @@ test("Enter and Tab submit two wall distances even if a ko change finishes durin
   await settled();
   assert.equal(w.frame().wallDistance, 5);
   refresh();
+  return {
+    w, type, refresh, value: () => field.value,
+    delay() { delay = true; },
+    async deliver(newestFirst = false) {
+      delay = false;
+      if (newestFirst) queued.reverse();
+      for (const msg of queued.splice(0)) {
+        await w.act(msg);
+        refresh();
+      }
+    },
+    rebuild() {
+      field = document.createElement("input");
+      field.dataset.key = WALL;
+      edits.bind(field);
+      refresh();
+    },
+    async tab() {
+      field.dispatchEvent(new Event("blur"));
+      await settled();
+    },
+  };
+}
+
+test("Enter and Tab submit two wall distances even if a ko change finishes during the second edit", async () => {
+  const { w, type, refresh, tab } = await wallEditor();
   const answer = w.hold();
   await w.enter(BLACK, "1");
   await type("2");
   await answer();
   refresh();
   assert.equal(w.frame().wallDistance, 5);
-  field.dispatchEvent(new Event("blur"));
-  await settled();
+  await tab();
   assert.equal(w.frame().wallDistance, 2);
   await w.minimizeAndRestore();
   assert.equal(w.value(WALL), "2");
   assert.equal(w.count("SetFrameSettings"), 2);
 });
+
+for (const last of ["3", "6"]) {
+  test(`the last ${last} survives an older 3 echoed at a new version before Tab`, async () => {
+    const editor = await wallEditor();
+    const { w } = editor;
+    const answer = w.hold();
+    await w.enter(BLACK, "1");
+    await editor.type("3");
+    editor.delay();
+    await editor.type("4");
+    await editor.type(last);
+    await answer();
+    editor.refresh();
+    await editor.deliver();
+    assert.equal(editor.value(), last);
+    assert.equal(w.value(WALL), last);
+    assert.equal(w.frame().wallDistance, 5);
+    await editor.tab();
+    await editor.tab();
+    assert.equal(w.frame().wallDistance, Number(last));
+    await w.minimizeAndRestore();
+    assert.equal(w.value(WALL), last);
+    assert.equal(w.count("SetFrameSettings"), 2);
+  });
+}
+
+test("a rebuilt field keeps an edit still on its way to the main window", async () => {
+  const editor = await wallEditor();
+  editor.delay();
+  await editor.type("6");
+  editor.rebuild();
+  assert.equal(editor.value(), "6");
+  await editor.deliver();
+  assert.equal(editor.w.frame().wallDistance, 5);
+  await editor.tab();
+  assert.equal(editor.w.frame().wallDistance, 6);
+});
+
+test("Tab racing a ko reply confirms just once, even if the old change arrives last", async () => {
+  const editor = await wallEditor();
+  const { w } = editor;
+  const answer = w.hold();
+  await w.enter(BLACK, "1");
+  await editor.type("6");
+  editor.delay();
+  await editor.tab();
+  await answer();
+  editor.refresh();
+  await editor.deliver(true);
+  assert.equal(w.frame().wallDistance, 6);
+  assert.equal(w.count("SetFrameSettings"), 2);
+});
+
+test("an old draft cannot revive a confirmed edit or replace a newer one", async () => {
+  const w = await open();
+  const draft = { key: WALL, edit: 1, value: "3", event: "draft" } as const;
+  await w.act(draft);
+  await w.act({ ...draft, event: "change" });
+  await w.act(draft);
+  await w.act({ ...draft, edit: 2, value: "4" });
+  await w.act({ ...draft, event: "change" });
+  assert.equal(w.value(WALL), "4");
+  await w.minimizeAndRestore();
+  assert.equal(w.value(WALL), "3");
+  assert.equal(w.count("SetFrameSettings"), 1);
+});
+
+test("returning to the wall page shows the applied distance after an unconfirmed edit", async () => {
+  const w = await open();
+  await w.type(WALL, "3");
+  await w.press("tsumego.toTrail", WALL, "3");
+  await w.press("tsumego.more");
+  assert.equal(w.value(WALL), "2");
+  assert.equal(w.frame().wallDistance, 2);
+});
+
+for (const boundary of ["move", "minimizeAndRestore", "previous"] as const) {
+  test(`an old draft and a delayed edit expire on ${boundary}`, async () => {
+    const editor = await wallEditor();
+    const { w } = editor;
+    await editor.type("3");
+    editor.delay();
+    await editor.type("4");
+    await w[boundary]();
+    editor.refresh();
+    await editor.deliver();
+    await editor.tab();
+    assert.equal(editor.value(), "5");
+    assert.equal(w.frame().wallDistance, 5);
+    assert.equal(w.count("SetFrameSettings"), 1);
+  });
+}
 
 test("a ko-threat allowance taken by leaving the page stays after the panel was minimized", async () => {
   const w = await open();

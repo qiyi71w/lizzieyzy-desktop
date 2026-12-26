@@ -153,7 +153,7 @@ function receive(next: ToolSnapshot): void {
     if (panel.getAttribute("aria-disabled") !== disabled) panel.setAttribute("aria-disabled", disabled);
     if (!panel.isConnected) document.body.append(panel);
     for (const field of panel.querySelectorAll<HTMLInputElement>("input[data-key]")) {
-      numbers.show(field, next, newVersion);
+      numbers.show(field, next, newVersion, !next.disabled && !field.closest("[hidden]") && !!fieldAt(field));
     }
     if (!next.disabled && next.focus !== null) {
       const control = panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(next.focus)}"]`);
@@ -222,7 +222,7 @@ function disconnected(error: unknown): void {
 }
 
 function send(action: Omit<Extract<ToolInput, { kind: "action" }>, "kind" | "token" | "version">): void {
-  if (!snapshot || !connected || snapshot.disabled || applying) return;
+  if (!snapshot || !connected || snapshot.disabled || (applying && action.edit === undefined)) return;
   const input: ToolInput = { kind: "action", token: snapshot.token, version: snapshot.version, ...action };
   void invoke("tsumego_tool_input", { input }).catch(disconnected);
 }

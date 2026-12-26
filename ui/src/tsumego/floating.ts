@@ -5,6 +5,7 @@ import { fromTool, shownRecord, state } from "../app";
 import { dialogOpen } from "../dialogs";
 import { attend } from "./candidates";
 import { type Attention, dismissMenu, dropTyped, menuKey, NO_ATTENTION, trailFollower, watchAttention } from "./interact";
+import { ui } from "./parts";
 import { currentToolInput, currentToolWindow, guardPress, type ToolInput, type ToolSnapshot } from "./wire";
 
 interface ToolReport {
@@ -65,6 +66,8 @@ export interface FloatingPanel {
 export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: HTMLButtonElement, close: HTMLButtonElement, leave: () => void): FloatingPanel {
   const place = overlay(panel, grip);
   let edits: ToolSnapshot["edits"];
+  let editOwner = "";
+  let editEpoch = 0;
   const controls = new Map<string, HTMLElement>();
   for (const el of panel.querySelectorAll<HTMLElement>("[data-key]")) controls.set(el.dataset.key!, el);
   const fields = [...panel.querySelectorAll("input")];
@@ -151,10 +154,16 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     attend(running && !minimized && !blocked() ? attention : NO_ATTENTION);
   }
 
-  function minimizedNow() {
-    minimized = true;
+  function discardEdits() {
     for (const [field, value] of drafts) field.value = value;
     drafts.clear();
+    edits = undefined;
+    editEpoch++;
+  }
+
+  function minimizedNow() {
+    minimized = true;
+    discardEdits();
     report = null;
     window.clearTimeout(timeout);
     regard(NO_ATTENTION);
@@ -204,12 +213,20 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     // Progress repaints through the observer.
     const session = v?.tsumego;
     const proof = session?.target?.proof;
+    const away = blocked();
     const next = v && session ? JSON.stringify([v.document.id, v.document.revision, v.position.node, session,
-      v.engine.foreground?.instance, blocked()],
+      v.engine.foreground?.instance, ui.second, away],
       function (key, value) {
         return this === proof && key === "used" ? undefined : value;
       }) : "";
     if (next !== context) {
+      // A reply can advance the revision without moving to another problem or position.
+      const owner = v && session ? JSON.stringify([v.document.id, v.position.node, session.turn,
+        session.mode, session.phase, ui.second, away]) : "";
+      if (owner !== editOwner) {
+        editOwner = owner;
+        discardEdits();
+      }
       context = next;
       version++;
       dirty = true;
@@ -280,7 +297,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
       styles: Object.fromEntries([...root.style].filter(k => k.startsWith("--ds-")).map(k => [k, root.style.getPropertyValue(k)])),
       values: Object.fromEntries(fields.map(f => [f.dataset.key!, f.value])),
       drafts: Array.from(drafts.keys(), field => field.dataset.key!),
-      edits,
+      editEpoch, edits,
     };
     focus = null;
     post(data);
@@ -317,7 +334,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (msg.kind !== "action") return;
     const view = state.view;
     if (!view?.tsumego || blocked() || shownRecord() !== view.document.id) return publish(true);
-    if (!currentToolInput(msg, token, version, true)) return publish(true);
+    if (!currentToolInput(msg, token, version, !minimized)) return publish(true);
     const before = toolConfirmation;
     toolConfirmation = () => currentToolWindow(token, msg.token, running);
     try {
@@ -334,7 +351,14 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     if (msg.event !== "key" && (!target || target.parentElement?.closest("[hidden]") !== panel || target.hidden)) return;
     const field = controls.get(msg.field ?? msg.key);
     if (field instanceof HTMLInputElement && typeof msg.value === "string" && field.closest("[hidden]") === panel) {
-      if (msg.edit !== undefined) edits = { ...edits, [field.dataset.key!]: msg.edit };
+      if (msg.edit !== undefined) {
+        if (field.disabled || field.readOnly) return;
+        const key = field.dataset.key!;
+        const seen = edits?.[key];
+        if (seen !== undefined && msg.edit < seen) return;
+        if (msg.edit === seen && (msg.event === "draft" || !drafts.has(field))) return;
+        edits = { ...edits, [key]: msg.edit };
+      }
       if (msg.event === "draft") drafts.set(field, drafts.get(field) ?? field.value);
       else if (msg.event === "change" || msg.key.startsWith(`${field.dataset.key}.`)) drafts.delete(field);
       field.value = msg.value;
@@ -414,8 +438,7 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     settled: (field: HTMLInputElement) => { drafts.delete(field); },
     forget() {
       dropTyped(panel);
-      drafts.clear();
-      edits = undefined;
+      discardEdits();
     },
     report: () => report,
   };

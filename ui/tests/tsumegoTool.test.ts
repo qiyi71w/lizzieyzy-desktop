@@ -12,9 +12,10 @@ test("a number typed back after Enter goes on blur even without change, once per
     else drafts.push({ wall: value, edit });
   });
   edits.bind(field);
+  edits.show(field, { values: { wall: "3" }, drafts: [], editEpoch: 1 }, true);
   const echo = () => {
     const { wall, edit } = drafts.shift()!;
-    edits.show(field, { values: { wall }, drafts: ["wall"], edits: { wall: edit } }, false);
+    edits.show(field, { values: { wall }, drafts: ["wall"], edits: { wall: edit }, editEpoch: 1 }, false);
   };
   const type = (value: string) => {
     field.value = value;
@@ -47,14 +48,14 @@ test("a number typed back after Enter goes on blur even without change, once per
   type("4");
   applying = true;
   field.dispatchEvent(new Event("blur"));
-  edits.show(field, { values: { wall: "4" }, drafts: [] }, true);
+  edits.show(field, { values: { wall: "4" }, drafts: [], editEpoch: 2 }, true);
   applying = false;
   field.dispatchEvent(new Event("change"));
   enter();
   type("3");
   edits.reset();
   field.dispatchEvent(new Event("blur"));
-  edits.show(field, { values: { wall: "2" }, drafts: [] }, true);
+  edits.show(field, { values: { wall: "2" }, drafts: [], editEpoch: 3 }, true);
   assert.equal(field.value, "2");
   assert.deepEqual(changes, ["5", "3", "16", "16"]);
 });

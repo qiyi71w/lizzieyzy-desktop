@@ -48,19 +48,21 @@ export function numberEdits(
   send: (field: HTMLInputElement, event: "draft" | "change", value: string, edit: number) => void,
 ) {
   let serial = 0;
-  let edits = new WeakMap<HTMLInputElement, { id: number; sent: boolean }>();
+  let epoch: number | undefined;
+  // The same control may be rebuilt as the surrounding page changes.
+  const edits = new Map<string, { id: number; value: string; sent: boolean }>();
   return {
     bind(field: HTMLInputElement) {
       const commit = () => {
-        const edit = edits.get(field);
+        const edit = edits.get(field.dataset.key!);
         if (!edit || edit.sent || !enabled(field)) return;
         edit.sent = true;
-        send(field, "change", field.value, edit.id);
+        send(field, "change", edit.value, edit.id);
       };
       field.addEventListener("input", () => {
         if (!enabled(field)) return;
         const id = ++serial;
-        edits.set(field, { id, sent: false });
+        edits.set(field.dataset.key!, { id, value: field.value, sent: false });
         send(field, "draft", field.value, id);
       });
       field.addEventListener("keydown", (event) => {
@@ -71,21 +73,29 @@ export function numberEdits(
       field.addEventListener("change", commit);
       field.addEventListener("blur", commit);
     },
-    show(field: HTMLInputElement, next: Pick<ToolSnapshot, "values" | "drafts" | "edits">, newVersion: boolean) {
+    show(field: HTMLInputElement, next: Pick<ToolSnapshot, "values" | "drafts" | "edits" | "editEpoch">, newVersion: boolean, editable = true) {
+      if (epoch !== next.editEpoch) {
+        edits.clear();
+        epoch = next.editEpoch;
+      }
       const key = field.dataset.key!;
       const value = next.values[key];
       if (typeof value !== "string") return;
-      const edit = edits.get(field);
+      const edit = edits.get(key);
       if (edit) {
-        // Even identical text may be an older draft. Across a version change keep
-        // only the exact edit still held by the main window for this problem.
-        const current = next.edits?.[key] === edit.id;
-        if (current ? next.drafts.includes(key) : !newVersion) return;
-        edits.delete(field);
+        const seen = next.edits?.[key] === edit.id;
+        if (editable && (!seen || next.drafts.includes(key))) {
+          if (field.value !== edit.value) field.value = edit.value;
+          // The main window rejects input bearing an older command version. Carry
+          // forward only what it has yet to take, with the same edit number.
+          if (newVersion && (!seen || edit.sent)) send(field, edit.sent ? "change" : "draft", edit.value, edit.id);
+          return;
+        }
+        edits.delete(key);
       }
       if (field.value !== value) field.value = value;
     },
-    reset() { edits = new WeakMap(); },
+    reset() { edits.clear(); },
   };
 }
 
@@ -98,7 +108,9 @@ export interface ToolSnapshot {
   values: Record<string, string>;
   /** Fields still being edited, as distinct from entered or refused values. */
   drafts: string[];
-  /** Last tool edit seen per field, until the problem changes. */
+  /** A draft's lifetime, independent of the actionable snapshot version. */
+  editEpoch: number;
+  /** Last tool edit seen per field in this epoch. */
   edits?: Record<string, number>;
   theme: Record<string, string>;
   styles: Record<string, string>;
