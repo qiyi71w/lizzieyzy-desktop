@@ -289,10 +289,14 @@ export async function startCapture(): Promise<void> {
   const record = shownRecord();
   const current = currentToolConfirmation();
   if (!(await importAllowed(record)) || current?.() === false) return;
+  const access = document.documentElement.dataset.os === "mac"
+    ? await invoke<boolean | null>("tsumego_capture_access").catch(() => null)
+    : null;
+  if (shownRecord() !== record || current?.() === false) return;
   captureRecord = record;
   captureCurrent = current;
   closeCaptureFrame();
-  if (document.documentElement.dataset.os === "mac" && !macHintShown) {
+  if (access === false && !macHintShown) {
     macHintShown = true;
     messageNoModal(product("tsumegoCaptureMacPermission"));
   }
