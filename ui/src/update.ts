@@ -191,7 +191,7 @@ registerProduct({
   },
   EnUs: {
     updateUnconfirmedThirdParty: "No newer version was found, but this time the update information came only through a third-party accelerator, so this may not be the latest version. To confirm, set the download source to {0} and check again.",
-    updateUnconfirmedMirror: "No newer version was found. The official website mirror may be out of sync, so we can’t confirm you have the latest version. Check again later.",
+    updateUnconfirmedMirror: "No newer version was found. The official website mirror may be out of sync, so we cannot confirm you have the latest version. Check again later.",
     updateUnconfirmedOutdated: "No newer version was found, but the update sources returned only release information older than what this program has already accepted, so this may not be the latest version. Check again later.",
     updateConflict: "The update sources gave two different update manifests for the same release. The check stopped and used neither. Check again later.",
     updateRecordFailed: "This program could not read or save its record of update releases, so the result of this check was not used. Make sure the program's data folder can be written to, then retry.",
@@ -497,6 +497,7 @@ export function buildUpdateSection(host: HTMLElement): void {
   });
   const buttons = el("div", "engine-actions update-actions");
   buttons.dataset.settingTarget = "menu.checkUpdate";
+  buttons.tabIndex = -1;
   buttons.append(checkNow, updateNow, retry, changeSource, pause, cancel, release);
   host.append(buttons);
 
@@ -536,7 +537,11 @@ export function buildUpdateSection(host: HTMLElement): void {
     }
     details.hidden = !offer;
     offerShow?.(u);
+    // Disabling a focused button drops focus out of the dialog. Keep Esc and Tab here
+    // during the check, then return to the button only if the user stayed on this row.
+    if (u.checking && document.activeElement === checkNow) buttons.focus({ preventScroll: true });
     checkNow.disabled = u.busy;
+    if (!u.busy && document.activeElement === buttons) checkNow.focus({ preventScroll: true });
     updateNow.hidden = !offer || downloading(d) || d.phase === "Cancelled" || d.phase === "Failed";
     updateNow.disabled = u.busy;
     retry.hidden = !offer || (d.phase !== "Cancelled" && d.phase !== "Failed");
