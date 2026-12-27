@@ -29,8 +29,9 @@ enum Phase {
     #[default]
     Idle,
     Picture(u64), // document
-    Decision(Position),
-    Approved(Position),
+    Decision(u64),
+    Discard(u64),
+    Saved(Position),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,14 +54,24 @@ impl ExitSave {
         self.request
     }
 
-    fn decide(&mut self, request: u64, leave: bool, current: Position) -> Option<bool> {
-        let Phase::Decision(saved) = self.phase else { return None };
+    fn decide(&mut self, request: u64, leave: bool, document: u64) -> Option<bool> {
+        let Phase::Decision(owner) = self.phase else { return None };
         if self.request != request {
             return None;
         }
-        let close = leave && saved == current;
-        self.phase = if close { Phase::Approved(saved) } else { Phase::Idle };
+        let close = leave && owner == document;
+        self.phase = if close { Phase::Discard(owner) } else { Phase::Idle };
         Some(close)
+    }
+
+    // A game can advance while the question is open or a manual save is draining.
+    // Consent covers that record, whereas a successful write covers only its snapshot.
+    fn permits_close(&self, current: Position) -> bool {
+        match self.phase {
+            Phase::Discard(owner) => owner == current.document,
+            Phase::Saved(saved) => saved == current,
+            _ => false,
+        }
     }
 }
 
@@ -332,7 +343,7 @@ fn cancel_exit(shared: &Shared) {
 #[tauri::command]
 pub fn resolve_exit_save(app: AppHandle, state: tauri::State<'_, State>, request: u64, leave: bool) {
     let wb = state.workbench.lock().unwrap();
-    let decision = state.exit_save.lock().unwrap().decide(request, leave, Position::current(&wb));
+    let decision = state.exit_save.lock().unwrap().decide(request, leave, wb.document().id);
     match decision {
         Some(true) => {
             drop(wb);
@@ -363,7 +374,7 @@ fn write_exit(app: &AppHandle, shared: &Shared, request: u64, thumbnail: Option<
         return;
     }
     let result = wb.recovery_command(RecoveryCommand::ExitAutoSave { thumbnail }, &application(app));
-    exit.phase = if result.is_ok() { Phase::Approved(current) } else { Phase::Decision(current) };
+    exit.phase = if result.is_ok() { Phase::Saved(current) } else { Phase::Decision(document) };
     drop(exit);
     drop(wb);
     match result {
@@ -384,12 +395,19 @@ fn close_main(app: &AppHandle) {
     }
 }
 
-/// Called with the workbench locked. Only the position actually saved or explicitly
-/// discarded can pass the final close (which may itself wait for pending manual saves).
+/// Called with the workbench locked, including on the final close after any pending saves.
 pub fn exit_saved(app: &AppHandle, shared: &Shared, wb: &Workbench) -> bool {
     let mut exit = shared.exit_save.lock().unwrap();
+    if exit.permits_close(Position::current(wb)) {
+        return true;
+    }
     match exit.phase {
-        Phase::Approved(position) if position == Position::current(wb) => return true,
+        Phase::Discard(_) => {
+            // The record changed after the answer but before the window could close.
+            exit.phase = Phase::Idle;
+            cancel_exit(shared);
+            return false;
+        }
         Phase::Picture(_) => return false,
         Phase::Decision(_) => {
             // A close during startup may have preceded the WebView listener.
@@ -418,20 +436,34 @@ mod tests {
     #[test]
     fn failed_exit_consent_expires_on_stay_retry_and_record_change() {
         let mut exit = ExitSave::default();
+        let first = exit.begin(3);
+        exit.phase = Phase::Decision(3);
+        assert_eq!(exit.decide(first, false, 3), Some(false));
+        assert_eq!(exit.phase, Phase::Idle);
+        assert_eq!(exit.decide(first, true, 3), None);
+
+        let retry = exit.begin(3);
+        exit.phase = Phase::Decision(3);
+        assert_eq!(exit.decide(first, true, 3), None);
+        assert_eq!(exit.decide(retry, true, 4), Some(false));
+        assert_eq!(exit.phase, Phase::Idle);
+    }
+
+    #[test]
+    fn exit_anyway_covers_moves_in_the_same_record_but_a_save_only_covers_its_position() {
+        let mut exit = ExitSave::default();
         let position = Position { document: 3, revision: 7, node: 1 };
-        let first = exit.begin(position.document);
-        exit.phase = Phase::Decision(position);
-        assert_eq!(exit.decide(first, false, position), Some(false));
-        assert_eq!(exit.phase, Phase::Idle);
-        let retry = exit.begin(position.document);
-        exit.phase = Phase::Decision(position);
-        assert_eq!(exit.decide(first, true, position), None);
-        assert_eq!(exit.decide(retry, true, Position { revision: 8, ..position }), Some(false));
-        assert_eq!(exit.phase, Phase::Idle);
-        let last = exit.begin(position.document);
-        exit.phase = Phase::Decision(position);
-        assert_eq!(exit.decide(last, true, position), Some(true));
-        assert_eq!(exit.decide(last, false, position), None);
-        assert_eq!(exit.phase, Phase::Approved(position));
+        let moved = Position { revision: 8, node: 2, ..position };
+        let request = exit.begin(position.document);
+        exit.phase = Phase::Decision(position.document);
+        assert_eq!(exit.decide(request, true, moved.document), Some(true));
+        assert_eq!(exit.decide(request, false, moved.document), None);
+        assert!(exit.permits_close(moved));
+        assert!(!exit.permits_close(Position { document: 4, ..moved }));
+
+        exit.phase = Phase::Saved(position);
+        assert!(exit.permits_close(position));
+        assert!(!exit.permits_close(moved));
+        assert!(!exit.permits_close(Position { node: 2, ..position }));
     }
 }
