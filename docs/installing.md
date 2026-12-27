@@ -216,7 +216,14 @@ starting the program brings your settings back. A damaged file is not repaired: 
 can be made, the next start keeps it as described above and uses the default settings.
 
 On Linux and macOS the settings files the program creates, and that backup, can be read by your
-account only. A settings file that is already there keeps the permissions it has.
+account only. Replacing a settings file preserves its Unix permission bits.
+
+On Windows, new files inherit folder permissions. When replacing settings, game records or
+exported pictures on a volume with file access lists (such as NTFS), the program checks the
+temporary file's access restrictions before writing any content. If it cannot read or preserve
+the original restrictions, the save fails and the original stays in place. Check the file and
+folder permissions before retrying. FAT and exFAT have no per-file access lists; keep sensitive
+settings on a volume that supports them.
 
 Test builds named *LizzieYzy Next Acceptance* (`lizzieyzy-next-acceptance_…`) are for automated
 testing. They use the identifier `cn.lizzieyzy.desktop.acceptance`, their own

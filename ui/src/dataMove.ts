@@ -3,7 +3,8 @@
 // guide (startNotices.ts); the next start goes on.
 import { registerViewHandler } from "./app";
 import { message } from "./dialogs";
-import { product, registerProduct } from "./i18n";
+import { messageText } from "./errorText";
+import { product, registerProduct, t } from "./i18n";
 import { startNotice } from "./startNotices";
 
 registerProduct({
@@ -35,4 +36,5 @@ registerProduct({
 
 registerViewHandler((view) => {
   if (view.data_move_unfinished) startNotice(message(product("dataMoveTitle"), product("dataMoveUnfinished"), "warning"));
+  if (view.migration_save_error) startNotice(message(t("Message.title"), messageText(view.migration_save_error), "warning"));
 });

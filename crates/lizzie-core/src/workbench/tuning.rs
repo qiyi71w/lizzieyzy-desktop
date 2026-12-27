@@ -108,11 +108,12 @@ impl Workbench {
     pub fn set_ikatago_passwords(&mut self, passwords: Arc<dyn crate::engine::ikatago::PasswordPort>) {
         self.engines.set_ikatago_passwords(passwords);
         if self.move_typed_passwords().changed() {
-            let _ = if self.layouts_unsaved.get() {
+            let saved = if self.layouts_unsaved.get() {
                 self.save_settings_files(&self.config, Some(&self.persisted))
             } else {
                 self.write_config(&self.config)
             };
+            self.migration_save_error = saved.err().map(|error| error.message);
         }
     }
     /// A packaged engine this system is too old for is not started for a benchmark or the GTP
