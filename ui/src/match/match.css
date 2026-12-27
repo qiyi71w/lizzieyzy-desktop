@@ -254,7 +254,9 @@
    and shadow without a scrim. */
 .match-window {
   position: fixed;
-  z-index: 30;
+  /* Non-modal match windows must stay below the active dialog (#dialog: 30),
+     including when the result and a handback warning arrive together. */
+  z-index: 29;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
