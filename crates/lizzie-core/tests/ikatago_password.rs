@@ -734,8 +734,12 @@ fn when_the_settings_cannot_be_written_after_the_store_write_the_next_start_move
     std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
 
     let port = Port::store(&[], &[]);
-    let first_run = permissions::obeying_permissions(|| bench(dir.path(), port.clone()));
+    let mut first_run = permissions::obeying_permissions(|| bench(dir.path(), port.clone()));
     std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let warning = first_run.wb.view(true).migration_save_error.unwrap();
+    assert!(warning.starts_with("product.settingsSaveFailed"));
+    assert!(!warning.contains("dave-pw"));
+    assert!(first_run.wb.view(false).migration_save_error.is_none());
     assert_eq!(std::fs::read(settings_dir.join("config.json")).unwrap(), before, "the settings file could not change");
     assert_eq!(port.read("Dave").as_deref(), Some("dave-pw"));
     // This run starts the entry with the password.
@@ -745,7 +749,8 @@ fn when_the_settings_cannot_be_written_after_the_store_write_the_next_start_move
     std::fs::remove_file(client.parent().unwrap().join("args.txt")).unwrap();
 
     // The next start reads the password from the settings again and moves it.
-    let next_run = bench(dir.path(), port.clone());
+    let mut next_run = bench(dir.path(), port.clone());
+    assert!(next_run.wb.view(true).migration_save_error.is_none());
     let saved = command(&client, Some("Dave"), PLACEHOLDER);
     assert_eq!(commands(&saved_settings(dir.path())), [saved.as_str()]);
     assert_eq!(files_holding(dir.path(), "dave-pw", &[&client]), Vec::<PathBuf>::new());

@@ -1081,6 +1081,10 @@ engine_notice: EngineNotice | null,
  */
 data_move_unfinished: boolean, 
 /**
+ * Failed to save settings after moving passwords at startup. Once.
+ */
+migration_save_error: string | null, 
+/**
  * The portable program's first-start copy in this start did not bring these entries of the
  * installed program's folders, which stay where they are ([`crate::storage::portable`]);
  * empty when it brought everything. Once.

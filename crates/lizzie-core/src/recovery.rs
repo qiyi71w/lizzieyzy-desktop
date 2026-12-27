@@ -273,16 +273,23 @@ impl Store {
         meta.thumbnail.then(|| std::fs::read(file).ok()).flatten()
     }
 
-    fn write_files(&self, sgf_file: &Path, png_file: &Path, write: &SlotWrite) -> Result<bool, String> {
+    /// Returns the replaced picture for a caller that may need to undo the save.
+    fn write_files(&self, sgf_file: &Path, png_file: &Path, write: &SlotWrite) -> Result<Option<Vec<u8>>, String> {
         std::fs::create_dir_all(&self.dir).map_err(|e| io_error("creating the save folder failed", e))?;
-        formats::write_file_atomic(sgf_file, write.sgf).map_err(|e| io_error("writing the slot failed", e))?;
-        Ok(match write.png {
-            Some(png) => formats::write_file_atomic(png_file, png).is_ok(),
-            None => {
-                let _ = std::fs::remove_file(png_file);
-                false
+        // No screenshot is a valid save. A supplied picture belongs to the new
+        // position: don't commit the record if the picture cannot be replaced.
+        if let Some(png) = write.png {
+            let previous = settings::read_previous(png_file).map_err(|e| io_error("reading the slot picture failed", e))?;
+            formats::write_file_atomic(png_file, png).map_err(|e| io_error("writing the slot picture failed", e))?;
+            if let Err(error) = formats::write_file_atomic(sgf_file, write.sgf) {
+                return Err(io_error("writing the slot failed", settings::put_back(png_file, previous.as_deref(), error)));
             }
-        })
+            Ok(previous)
+        } else {
+            formats::write_file_atomic(sgf_file, write.sgf).map_err(|e| io_error("writing the slot failed", e))?;
+            let _ = std::fs::remove_file(png_file);
+            Ok(None)
+        }
     }
 
     /// 新建存档: appends a manual slot.
@@ -290,9 +297,9 @@ impl Store {
         self.adopt_unlisted();
         let index = self.manual_count() + 1;
         let (sgf, png) = (self.game_file(index, "sgf"), self.game_file(index, "png"));
-        let thumbnail = self.write_files(&sgf, &png, &write)?;
+        self.write_files(&sgf, &png, &write)?;
         self.index.slots.push(SlotMeta {
-            thumbnail,
+            thumbnail: write.png.is_some(),
             ..write.meta
         });
         if let Err(e) = self.save_index() {
@@ -313,13 +320,14 @@ impl Store {
         let (sgf, png) = (self.game_file(index, "sgf"), self.game_file(index, "png"));
         // Kept until the slot list names the new record: a failed list write puts them back, so
         // the slot's record, picture and saved position stay one consistent slot.
-        let (old_sgf, old_png) = (std::fs::read(&sgf).ok(), std::fs::read(&png).ok());
-        let thumbnail = self.write_files(&sgf, &png, &write)?;
+        let old_sgf = std::fs::read(&sgf).ok();
+        let removed = if write.png.is_none() { std::fs::read(&png).ok() } else { None };
+        let old_png = self.write_files(&sgf, &png, &write)?.or(removed);
         let i = index as usize - 1;
         let before = std::mem::replace(
             &mut self.index.slots[i],
             SlotMeta {
-                thumbnail,
+                thumbnail: write.png.is_some(),
                 ..write.meta
             },
         );
@@ -418,9 +426,9 @@ impl Store {
     /// `saveAutoGame(1)` on exit / `saveAutoGame(2)` every 60 seconds.
     pub fn write_auto(&mut self, which: AutoSave, write: SlotWrite) -> Result<(), String> {
         let (sgf, png) = (self.auto_file(which, "sgf"), self.auto_file(which, "png"));
-        let thumbnail = self.write_files(&sgf, &png, &write)?;
+        self.write_files(&sgf, &png, &write)?;
         let meta = Some(SlotMeta {
-            thumbnail,
+            thumbnail: write.png.is_some(),
             ..write.meta
         });
         match which {
@@ -457,7 +465,8 @@ impl Store {
             let index = first + i as u32;
             let (sgf, png) = (self.game_file(index, "sgf"), self.game_file(index, "png"));
             match self.write_files(&sgf, &png, write) {
-                Ok(thumbnail) => {
+                Ok(_) => {
+                    let thumbnail = write.png.is_some();
                     written.push(sgf);
                     if thumbnail {
                         written.push(png);

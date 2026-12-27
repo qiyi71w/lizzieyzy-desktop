@@ -132,13 +132,14 @@ pub fn save_target(selected: &str) -> String {
     }
 }
 
+#[cfg(windows)]
+mod windows;
+
 static STAGE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Writes record text as UTF-8 without ever exposing a partial file (`AtomicSgfFileWriter`): the
-/// text goes to a new owner-only staged file next to the target (like Java's
-/// `Files.createTempFile`), is flushed to disk and then replaces the target in one rename. A
-/// replaced file keeps its permissions; a new file stays owner-only, as Java leaves it. On any
-/// failure the staged file is removed and an existing target is unchanged.
+/// Writes UTF-8 via a new staged file, synced before the rename. New files start with
+/// mode 0600 on Unix and inherit directory access on Windows. Replacements preserve
+/// Unix permission bits or Windows file access restrictions.
 pub fn write_record_file(target: &Path, text: &str) -> std::io::Result<()> {
     write_file_atomic(target, text.as_bytes())
 }
@@ -149,28 +150,40 @@ pub fn write_file_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
         _ => PathBuf::from("."),
     };
-    let (staged, file) = create_staged(&dir)?;
-    let result = replace_with_staged(file, &staged, target, bytes);
+    #[cfg(windows)]
+    let access = windows::Access::read(target)?;
+    let (staged, file) = create_staged(&dir, #[cfg(windows)] &access)?;
+    let result = replace_with_staged(file, &staged, target, bytes, #[cfg(windows)] &access);
     if result.is_err() {
         let _ = std::fs::remove_file(&staged);
     }
     result
 }
 
-fn replace_with_staged(mut file: std::fs::File, staged: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn replace_with_staged(
+    mut file: std::fs::File, staged: &Path, target: &Path, bytes: &[u8],
+    #[cfg(windows)] access: &windows::Access,
+) -> std::io::Result<()> {
+    #[cfg(windows)]
+    access.verify(&file)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     // Closed before the rename (Windows cannot replace with an open file).
     drop(file);
+    #[cfg(not(windows))]
     if let Ok(existing) = std::fs::metadata(target) {
         std::fs::set_permissions(staged, existing.permissions())?;
+    }
+    #[cfg(windows)]
+    if matches!(access, windows::Access::New) {
+        return windows::publish_new(staged, target);
     }
     std::fs::rename(staged, target)
 }
 
 /// Creates a staged file that did not exist before. A name already taken (for example left by an
 /// interrupted earlier run) is skipped, never reused or removed.
-fn create_staged(dir: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
+fn create_staged(dir: &Path, #[cfg(windows)] access: &windows::Access) -> std::io::Result<(PathBuf, std::fs::File)> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -184,7 +197,11 @@ fn create_staged(dir: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
             std::process::id(),
             STAGE_COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
-        match options.open(&staged) {
+        #[cfg(windows)]
+        let opened = access.create(&options, &staged);
+        #[cfg(not(windows))]
+        let opened = options.open(&staged);
+        match opened {
             Ok(file) => return Ok((staged, file)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),

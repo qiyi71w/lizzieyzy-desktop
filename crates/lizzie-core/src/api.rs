@@ -2006,6 +2006,8 @@ pub struct WorkbenchView {
     /// Start-up could not finish moving version 0.1.0's data to the local data root (a Roaming
     /// folder that cannot be read, or a failed step); it continues at the next start. Once.
     pub data_move_unfinished: bool,
+    /// Failed to save settings after moving passwords at startup. Once.
+    pub migration_save_error: Option<String>,
     /// The portable program's first-start copy in this start did not bring these entries of the
     /// installed program's folders, which stay where they are ([`crate::storage::portable`]);
     /// empty when it brought everything. Once.

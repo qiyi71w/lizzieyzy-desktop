@@ -660,6 +660,26 @@ fn a_crash_without_the_periodic_record_keeps_the_exit_save() {
 }
 
 #[test]
+fn a_supplied_picture_that_cannot_be_saved_keeps_the_previous_slot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = workbench(tmp.path());
+    open_text(&mut wb, "(;SZ[9];B[aa])");
+    run(&mut wb, RecoveryCommand::NewSlot { name: "A".into(), thumbnail: None });
+    let save = tmp.path().join("data/save");
+    let sgf = std::fs::read(save.join("game1.sgf")).unwrap();
+    std::fs::create_dir(save.join("game1.png")).unwrap();
+    open_text(&mut wb, RECORD);
+    let picture = shot(&wb, png());
+    let result = wb.recovery_command(
+        RecoveryCommand::OverwriteSlot { index: 1, name: "B".into(), thumbnail: Some(picture) },
+        AP,
+    );
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(save.join("game1.sgf")).unwrap(), sgf);
+    assert_eq!(names(&mut wb), ["A"]);
+}
+
+#[test]
 fn a_slot_whose_list_cannot_be_written_keeps_its_previous_record() {
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = workbench(tmp.path());
