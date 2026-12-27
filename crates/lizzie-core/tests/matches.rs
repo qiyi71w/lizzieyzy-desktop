@@ -18,6 +18,7 @@ struct Process {
     /// Launched for a 自建算力 profile (`LaunchSpec.cloud`).
     cloud: bool,
     terminated: bool,
+    broken_pipe: bool,
 }
 #[derive(Clone, Default)]
 struct World(Arc<Mutex<Vec<Process>>>);
@@ -36,15 +37,12 @@ impl World {
 struct Io(World, InstanceId);
 impl EngineIo for Io {
     fn send(&mut self, line: &str) -> std::io::Result<()> {
-        self.0
-             .0
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .find(|p| p.id == self.1)
-            .unwrap()
-            .sent
-            .push(line.into());
+        let mut processes = self.0.0.lock().unwrap();
+        let p = processes.iter_mut().find(|p| p.id == self.1).unwrap();
+        if p.broken_pipe {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        p.sent.push(line.into());
         Ok(())
     }
     fn terminate(self: Box<Self>) {
@@ -566,6 +564,22 @@ fn pause_commits_the_inflight_answer_but_dispatches_nothing_until_settled_resume
     m.command(MatchCommand::Pause);
     m.serve(&|_, _| None);
     assert!(m.held.iter().any(|(_, _, c)| c == "genmove W"));
+}
+
+#[test]
+fn a_failed_release_write_can_precede_the_process_exit() {
+    let mut m = Match::new();
+    m.start(batch());
+    let ids = m.world.ids();
+    m.world.0.lock().unwrap()[1].broken_pipe = true;
+    m.wb.engine_input(ids[0], EngineInput::Exited(Some(1)));
+    m.wb.engine_tick(Instant::now());
+    let view = m.wb.view(false);
+    assert!(view.match_outcome.unwrap().unrestored.is_empty());
+    assert_eq!(view.match_notices[0].arguments, ["1", "First"]);
+    m.wb.engine_input(ids[1], EngineInput::Exited(Some(1)));
+    let late = m.wb.view(false);
+    assert!(late.engine_failures.is_empty() && late.match_notices.is_empty());
 }
 
 #[test]

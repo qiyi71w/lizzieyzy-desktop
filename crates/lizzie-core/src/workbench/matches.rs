@@ -132,6 +132,8 @@ impl Run {
 }
 #[derive(Default)]
 pub(super) struct MatchFlow {
+    /// A failed release write can retire the reservation before its reader reports EOF.
+    awaiting_exit: Vec<InstanceId>,
     run: Option<Run>,
     next: u64,
     openings: Vec<(String, GameRecord)>,
@@ -1311,6 +1313,7 @@ impl Workbench {
         };
         match event {
             RuntimeEvent::Ready { instance } => {
+                self.matches.awaiting_exit.retain(|id| *id != instance);
                 self.match_setup();
                 Some(RuntimeEvent::Ready { instance })
             }
@@ -1351,6 +1354,10 @@ impl Workbench {
                     r.stop_batch = true;
                     // The parameter transaction reports its own failures, including a lost
                     // process. Only a failed handback of this seat belongs to the outcome.
+                    if failure == LeaseFailure::TransportClosed && self.engines.phase(p.instance).is_some() {
+                        self.matches.awaiting_exit.retain(|id| self.engines.phase(*id).is_some());
+                        self.matches.awaiting_exit.push(p.instance);
+                    }
                     if failure != LeaseFailure::TransportClosed || p.restoring {
                         if let Some(outcome) = &mut r.outcome {
                             outcome.unrestored.push((index as u8 + 1, p.entry_name.clone()));
@@ -1367,6 +1374,13 @@ impl Workbench {
             // Java (`Leelaz.finishTerminatedReaderIncarnation`, participant recovery HANDLED) its
             // end is logged, not shown as an engine failure.
             RuntimeEvent::Failed(f) => {
+                if let Some(at) = self.matches.awaiting_exit.iter().position(|id| *id == f.instance) {
+                    self.matches.awaiting_exit.swap_remove(at);
+                    if !self.matches.run.as_ref().is_some_and(|r| r.sides.iter().any(|p| p.instance == f.instance)) {
+                        self.log(true, format!("match participant {} exited after release", f.instance));
+                        return None;
+                    }
+                }
                 let Some(r) = self.matches.run.as_mut() else {
                     return Some(RuntimeEvent::Failed(f));
                 };
