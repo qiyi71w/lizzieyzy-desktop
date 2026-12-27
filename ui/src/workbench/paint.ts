@@ -30,7 +30,7 @@ import { appearance, frameMetrics, onAppearanceChange } from "../appearance/stat
 import { BOARD_COPY_CONTEXT, drawBoardLight, drawHighlightedPicture, drawHoverGlow, softStoneShadow, stonePicture } from "../appearance/stones";
 import { chineseClassicLabel, cssColor, customFont, drawChineseClassicMarkers, javaHue, localeFonts, opaque, reverseColor, sameRgba, THEME_DEFAULT, themeColor, themedFont } from "../appearance/model";
 import { stagePalette, stageWallpaper, type StagePalette } from "../design/stage";
-import { CARD_RADIUS, type BoardGeom, type Rect } from "./layout";
+import { CARD_RADIUS, hoshi, type BoardGeom, type Rect } from "./layout";
 import { drawRateChange, ELLIPSIS, gamePanel, lead as leadOf, nameEnds, NAME_LIMIT, previousMove, type GamePanelFacts, type PanelFigure } from "./wording";
 import { drawRateName, drawRateText } from "../analysis/drawRate";
 import { RecentCache } from "./recentCache";
@@ -984,20 +984,6 @@ function grid(g: CanvasRenderingContext2D, geo: BoardGeom, ox: number, oy: numbe
     g.lineTo(ox + geo.margin + sq * (geo.cols - 1), oy + a + 0.5);
     g.stroke();
   }
-}
-
-/** Star points of the standard sizes (BoardStylePainter). 15 lines take the 4-4 points and the
- *  centre (BoardStylePainter.standardStarPoints, the Renju board), 20 lines the four 4-4 points
- *  (an even board has no centre point); other sizes have none. */
-function hoshi(cols: number, rows: number): [number, number][] {
-  if (cols !== rows) return [];
-  const n = cols;
-  if (n === 15) return [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]];
-  if (n === 20) return [[3, 3], [16, 3], [3, 16], [16, 16]];
-  const pts = n === 19 ? [3, 9, 15] : n === 13 ? [3, 6, 9] : n === 9 ? [2, 4, 6] : [];
-  const out: [number, number][] = [];
-  for (const a of pts) for (const b of pts) if (!(n === 9 && (a === 4) !== (b === 4))) out.push([a, b]);
-  return out;
 }
 
 /** Utils.getPlayoutsString (Utils.java:992-1002), including Java's trailing decimal. */

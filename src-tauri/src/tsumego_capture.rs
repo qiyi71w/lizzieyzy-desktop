@@ -20,7 +20,7 @@ use lizzie_core::api::{ApiError, ErrorKind};
 use lizzie_core::settings::{CaptureSettings, Language};
 use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::tsumego::image::DecodedImage;
-use lizzie_core::tsumego::recognize::{detect_grid, CalibrationGrid, DetectedGrid};
+use lizzie_core::tsumego::recognize::{detect_grid, CalibrationGrid};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{
@@ -60,7 +60,7 @@ fn unavailable(message: impl Into<String>) -> ApiError {
 struct Overlay {
     label: String,
     picture: Arc<DecodedImage>,
-    detected: Option<DetectedGrid>,
+    detected: Option<CalibrationGrid>,
     display: Option<Display>,
 }
 
@@ -355,7 +355,7 @@ fn displays(app: &AppHandle) -> Result<(Vec<Display>, bool), ApiError> {
 }
 
 /// The pictures with the grid each shows, found side by side.
-fn with_grids(pictures: Vec<DecodedImage>) -> Vec<(DecodedImage, Option<DetectedGrid>)> {
+fn with_grids(pictures: Vec<DecodedImage>) -> Vec<(DecodedImage, Option<CalibrationGrid>)> {
     std::thread::scope(|s| {
         let finding: Vec<_> = pictures
             .into_iter()
@@ -640,7 +640,7 @@ pub struct OverlayStart {
     language: Language,
     /// The saved recognition settings, 灵敏度 among them.
     settings: CaptureSettings,
-    detected: Option<DetectedGrid>,
+    detected: Option<CalibrationGrid>,
     /// The picture is the display under the overlay: shown at its own size, frozen.
     frozen: bool,
 }
@@ -699,10 +699,9 @@ pub async fn tsumego_capture_problem(
     app: AppHandle,
     window: WebviewWindow,
     grid: CalibrationGrid,
-    direction: u8,
     settings: CaptureSettings,
 ) -> Result<CapturedProblem, ApiError> {
-    read_problem(picture(&app, &window), grid, direction, settings).await
+    read_problem(&app, picture(&app, &window), grid, settings).await
 }
 
 /// The finished capture as the main window receives it.

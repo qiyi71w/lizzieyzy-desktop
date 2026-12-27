@@ -1065,10 +1065,13 @@ fn an_empty_problem_cannot_be_completed_and_stays_in_editing() {
     assert_eq!(wb.config().tsumego.frame, saved);
 }
 
-fn captured(direction: u8, width: u16, height: u16, stones: Vec<u8>) -> TsumegoCommand {
+fn captured(size: BoardSize, x: u16, y: u16, width: u16, height: u16, stones: Vec<u8>) -> TsumegoCommand {
     TsumegoCommand::EnterCaptured {
         problem: CapturedProblem {
-            direction,
+            size,
+            whole_board: false,
+            x: Some(x),
+            y: Some(y),
             width,
             height,
             stones,
@@ -1077,25 +1080,63 @@ fn captured(direction: u8, width: u16, height: u16, stones: Vec<u8>) -> TsumegoC
 }
 
 #[test]
-fn a_captured_problem_goes_to_its_corner_with_black_to_play() {
+fn unresolved_picture_does_not_start_analysis_or_replace_the_record() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = opened(tmp.path(), PROBLEM);
+    let original = wb.document().id;
+    for (x, y) in [(None, Some(0)), (Some(7), None), (None, None), (Some(u16::MAX), Some(0))] {
+        let problem = CapturedProblem { whole_board: false, size: SIZE, x, y, width: 2, height: 2, stones: vec![1, 0, 0, 2] };
+        assert!(wb.tsumego(TsumegoCommand::EnterCaptured { problem }).is_err());
+        assert!(!wb.tsumego_active());
+        assert_eq!(wb.document().id, original);
+    }
+}
+
+#[test]
+fn a_captured_problem_keeps_its_offset_with_black_to_play() {
     let tmp = tempfile::tempdir().unwrap();
     let mut wb = opened(tmp.path(), PROBLEM);
     let stones = vec![1, 0, 2, 0, 1, 0];
-    for (direction, points) in [
-        (1, [(0, 0), (2, 0), (1, 1)]),
-        (2, [(16, 0), (18, 0), (17, 1)]),
-        (3, [(0, 17), (2, 17), (1, 18)]),
-        (4, [(16, 17), (18, 17), (17, 18)]),
+    for points in [
+        [(0, 0), (2, 0), (1, 1)],
+        [(16, 0), (18, 0), (17, 1)],
+        [(0, 17), (2, 17), (1, 18)],
+        [(16, 17), (18, 17), (17, 18)],
+        [(7, 0), (9, 0), (8, 1)],
+        [(4, 8), (6, 8), (5, 9)],
     ] {
-        assert_eq!(wb.tsumego(captured(direction, 3, 2, stones.clone())).unwrap(), CommandResult::Done);
+        let (x, y) = points[0];
+        assert_eq!(wb.tsumego(captured(SIZE, x, y, 3, 2, stones.clone())).unwrap(), CommandResult::Done);
         let r = rec(&wb);
         assert_eq!(r.size, SIZE);
         assert_eq!(r.node(ROOT).to_play, B);
         let pos = r.position(ROOT);
         let placed: Vec<_> = points.iter().map(|&(x, y)| pos.at(Point { x, y })).collect();
-        assert_eq!(placed, [Some(B), Some(W), Some(B)], "direction {direction}");
+        assert_eq!(placed, [Some(B), Some(W), Some(B)], "at {x}, {y}");
         assert_eq!(pos.stones.iter().filter(|s| s.is_some()).count(), 3);
     }
+}
+
+#[test]
+fn a_whole_board_supplies_its_own_dimensions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = opened(tmp.path(), PROBLEM);
+    let size = BoardSize { width: 13, height: 11 };
+    let mut stones = vec![0; size.area()];
+    stones[0] = 1;
+    stones[size.area() - 1] = 2;
+    // Matching the dimensions of a previous board does not prove that all four
+    // edges were visible. A stale crop must not replace the current record.
+    let original = wb.document().id;
+    assert!(wb.tsumego(captured(size, 0, 0, 13, 11, stones.clone())).is_err());
+    assert_eq!(wb.document().id, original);
+    assert!(!wb.tsumego_active());
+    let problem = CapturedProblem { size, whole_board: true, x: Some(0), y: Some(0), width: 13, height: 11, stones };
+    assert_eq!(wb.tsumego(TsumegoCommand::EnterCaptured { problem }).unwrap(), CommandResult::Done);
+    let r = rec(&wb);
+    assert_eq!(r.size, size);
+    assert_eq!(r.position(ROOT).at(Point { x: 0, y: 0 }), Some(B));
+    assert_eq!(r.position(ROOT).at(Point { x: 12, y: 10 }), Some(W));
 }
 
 #[test]
@@ -1104,13 +1145,15 @@ fn a_capture_wider_than_the_board_opens_a_square_board_of_its_width() {
     let mut wb = opened(tmp.path(), "(;SZ[9])");
     let mut stones = vec![0; 11 * 4];
     stones[10] = 2;
-    assert_eq!(wb.tsumego(captured(1, 11, 4, stones)).unwrap(), CommandResult::Done);
+    let size = BoardSize { width: 11, height: 11 };
+    assert_eq!(wb.tsumego(captured(size, 0, 0, 11, 4, stones)).unwrap(), CommandResult::Done);
     let r = rec(&wb);
     assert_eq!(r.size, BoardSize { width: 11, height: 11 });
     assert_eq!(r.position(ROOT).at(Point { x: 10, y: 0 }), Some(W));
     assert!(
-        wb.tsumego(captured(1, 3, 2, vec![0; 5])).is_err(),
+        wb.tsumego(captured(size, 0, 0, 3, 2, vec![0; 5])).is_err(),
         "rows that do not match the size"
     );
-    assert!(wb.tsumego(captured(5, 3, 2, vec![0; 6])).is_err(), "no such corner");
+    assert!(wb.tsumego(captured(size, 9, 0, 3, 2, vec![0; 6])).is_err(), "grid exceeds board");
+    assert!(wb.tsumego(captured(SIZE, 0, 0, 3, 2, vec![0; 6])).is_err(), "stale board size");
 }

@@ -1836,7 +1836,7 @@ fn captured_corner() -> TsumegoCommand {
         stones[y * 4 + x] = code;
     }
     TsumegoCommand::EnterCaptured {
-        problem: CapturedProblem { width: 4, height: 4, direction: 1, stones },
+        problem: CapturedProblem { whole_board: false, width: 4, height: 4, size: lizzie_core::record::BoardSize::STANDARD, x: Some(0), y: Some(0), stones },
     }
 }
 

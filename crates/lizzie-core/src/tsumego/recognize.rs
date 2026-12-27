@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::capture::{CapturedProblem, Picture};
+use crate::record::BoardSize;
 use crate::settings::CaptureSettings;
 
 /// Where a board's lines run in a picture: the first (upper-left) intersection, the spacing and
@@ -52,23 +53,173 @@ impl CalibrationGrid {
         (self.left + column * self.cell_width, self.top + row * self.cell_height)
     }
 
-    /// The finished calibration: the grid's size, the board corner the problem goes in (1 upper
-    /// left, 2 upper right, 3 lower left, 4 lower right) and the stones read, every row of them.
-    pub fn problem(&self, direction: u8, picture: &Picture, settings: &CaptureSettings) -> CapturedProblem {
+    /// Read the final grid and locate its first crossing independently along each board axis.
+    pub fn problem(&self, size: BoardSize, picture: &Picture, settings: &CaptureSettings) -> CapturedProblem {
+        let stones = recognize(picture, self, settings);
+        let horizontal = self.margins(picture, Axis::Rows, &stones);
+        let vertical = self.margins(picture, Axis::Columns, &stones);
+        // Only a grid bounded by all four board edges supplies its own dimensions.
+        let whole_board = horizontal.is_full() && vertical.is_full();
+        let size = if whole_board {
+            BoardSize { width: self.columns, height: self.rows }
+        } else {
+            size
+        };
         CapturedProblem {
-            direction,
+            size,
+            whole_board,
+            x: horizontal.offset(size.width, self.columns),
+            y: vertical.offset(size.height, self.rows),
             width: self.columns,
             height: self.rows,
-            stones: recognize(picture, self, settings),
+            stones,
+        }
+    }
+
+    /// Along a row look for the left and right edges; along a column, the top and bottom.
+    fn margins(&self, picture: &Picture, axis: Axis, stones: &[u8]) -> Margins {
+        // A pale grid must still stand out more than the permitted change in its background.
+        const MIN_LINE: f64 = 32.0;
+        let (along, across, count, crossings, step, spacing) = match axis {
+            Axis::Rows => (self.left, self.top, self.columns, self.rows, self.cell_width, self.cell_height),
+            Axis::Columns => (self.top, self.left, self.rows, self.columns, self.cell_height, self.cell_width),
+        };
+        if !self.is_valid() || step.min(spacing) < 4.0 {
+            return Margins::default();
+        }
+        let transverse = if axis == Axis::Rows { Axis::Columns } else { Axis::Rows };
+        let edge = |start: f64, outward: f64| {
+            for distance in 0..=MAX_GRID_LINES - count {
+                let end = start + outward * f64::from(distance);
+                let position = |distance: f64| (along + (end + outward * distance) * step).round();
+                let probes = [0.19, 0.23, 0.32, 0.41].map(|d| (position(-d), position(d)));
+                let (mut stopped, mut connected, mut votes) = (0, 0, 0);
+                let mut covered = 0;
+                for i in 0..crossings {
+                    let crossing = (across + f64::from(i) * spacing).round();
+                    let probe = |at| line_sample(picture, axis, at, crossing, spacing);
+                    let (mut ends, mut continues) = (0, 0);
+                    let mut previous = None;
+                    for (inner, outer) in probes {
+                        // At small spacings two distances may land on the same outside pixel.
+                        if previous == Some(outer) {
+                            continue;
+                        }
+                        let (Some((inside, ground)), Some((outside, margin))) = (probe(inner), probe(outer)) else {
+                            continue;
+                        };
+                        if inside < MIN_LINE || (ground - margin).abs() > 32.0 {
+                            continue;
+                        }
+                        previous = Some(outer);
+                        if outside < inside * 0.4 {
+                            ends += 1;
+                        } else {
+                            continues += 1;
+                        }
+                    }
+                    // A line that runs into a crop or obstruction can disagree with itself.
+                    // A short stub on a same-colour surround can end before the first
+                    // margin sample. It contradicts an edge but cannot prove another line.
+                    let stub = |pixels: f64| {
+                        let d = pixels / step;
+                        let (Some((inside, a)), Some((outside, b))) = (probe(position(-d)), probe(position(d))) else {
+                            return false;
+                        };
+                        inside >= MIN_LINE && (a - b).abs() <= 32.0 && outside >= inside * 0.4
+                    };
+                    if ends >= 2 && continues == 0 && !stub(1.0) && !stub(2.0) && !stub(3.0) {
+                        stopped += 1;
+                        votes += 1;
+                    } else if continues >= 2 && ends == 0 {
+                        if probe(position(0.7)).is_some_and(|(contrast, _)| contrast >= MIN_LINE) {
+                            connected += 1;
+                        }
+                        votes += 1;
+                    } else if distance == 0 {
+                        let (x, y) = match axis {
+                            Axis::Rows => (start as u16, i),
+                            Axis::Columns => (i, start as u16),
+                        };
+                        if stones[usize::from(y * self.columns + x)] != 0 {
+                            covered += 1;
+                        }
+                    }
+                }
+                // Two stops suffice only if every other crossing is obscured by a stone.
+                // Missing samples or blanked-out lines are not evidence of a board edge.
+                let all_visible_stop = stopped == 2 && stopped + covered == crossings;
+                if all_visible_stop || (votes >= 3 && stopped * 5 > votes * 4) {
+                    return Some(distance);
+                }
+                // Step beyond the selection only across a connected grid. Look for the
+                // next perpendicular line between crossings, away from the junctions.
+                if votes < 3 || connected * 5 <= votes * 4 {
+                    break;
+                }
+                let next = position(1.0);
+                let joined = (0..crossings - 1).filter(|&i| {
+                    let middle = (across + (f64::from(i) + 0.5) * spacing).round();
+                    line_sample(picture, transverse, middle, next, step).is_some_and(|(contrast, _)| contrast >= MIN_LINE)
+                }).take(2).count();
+                if joined < 2 {
+                    break;
+                }
+            }
+            None
+        };
+        Margins { near: edge(0.0, -1.0), far: edge(f64::from(count - 1), 1.0) }
+    }
+}
+
+/// Numbers of unselected lines between the final grid and each visible board edge.
+#[derive(Default)]
+struct Margins {
+    near: Option<u16>,
+    far: Option<u16>,
+}
+
+impl Margins {
+    fn is_full(&self) -> bool {
+        self.near == Some(0) && self.far == Some(0)
+    }
+
+    fn offset(&self, extent: u16, count: u16) -> Option<u16> {
+        let room = extent.checked_sub(count)?;
+        match (self.near, self.far) {
+            _ if room == 0 => Some(0),
+            (Some(n), None) if n <= room => Some(n),
+            (None, Some(f)) => room.checked_sub(f),
+            (Some(n), Some(f)) if n + f == room => Some(n),
+            _ => None,
         }
     }
 }
 
-/// A grid found in a picture, and the board corner its closed sides (board edges) point to.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
-pub struct DetectedGrid {
-    pub grid: CalibrationGrid,
-    pub direction: u8,
+/// Local contrast and ground brightness across a dark or light line. Missing pixels and
+/// mismatched flanks (e.g. the edge of a stone) cannot establish that a line has stopped.
+fn line_sample(picture: &Picture, axis: Axis, at: f64, crossing: f64, spacing: f64) -> Option<(f64, f64)> {
+    let sample = |offset: f64| {
+        let across = crossing + offset;
+        let (x, y) = match axis {
+            Axis::Rows => (at, across),
+            Axis::Columns => (across, at),
+        };
+        let (r, g, b) = picture.sample(x as i64, y as i64)?;
+        Some(luma(r, g, b))
+    };
+    let flank = (spacing * 0.17).round();
+    let (a, b) = (sample(-flank)?, sample(flank)?);
+    if (a - b).abs() > 32.0 {
+        return None;
+    }
+    let ground = (a + b) * 0.5;
+    let mut strength = (sample(0.0)? - ground).abs();
+    let drift = (spacing * 0.03).round().clamp(1.0, 2.0);
+    for offset in [-drift, drift] {
+        strength = strength.max((sample(offset)? - ground).abs());
+    }
+    Some((strength, ground))
 }
 
 fn luma(r: i32, g: i32, b: i32) -> f64 {
@@ -920,10 +1071,9 @@ impl<'a> Joints<'a> {
 }
 
 /// Finds a regular grid of thin lines in `picture`: where its lines start, their spacing and
-/// count, and the corner its board edges point to. Of several, the one showing the most line. `None`
-/// without a clear grid of at least three lines each way and near-square squares; the grid is then
-/// marked by hand.
-pub fn detect_grid(picture: &Picture) -> Option<DetectedGrid> {
+/// count. Of several, the one showing the most line. `None` without a clear grid of at least
+/// three lines each way and near-square squares; the grid is then marked by hand.
+pub fn detect_grid(picture: &Picture) -> Option<CalibrationGrid> {
     let (w, h) = (picture.width as usize, picture.height as usize);
     if w < 24 || h < 24 || picture.rgba.len() < w * h * 4 {
         return None;
@@ -944,79 +1094,5 @@ pub fn detect_grid(picture: &Picture) -> Option<DetectedGrid> {
             f64::from(grid.columns - 1) * grid.cell_width >= least && f64::from(grid.rows - 1) * grid.cell_height >= least
         })
         .reduce(|best, next| if next.1 > best.1 { next } else { best })?;
-    Some(DetectedGrid {
-        grid: found.grid,
-        direction: direction(board_edges(&l, &found)),
-    })
-}
-
-/// Which sides of `grid` are board edges (top, right, bottom, left): the lines crossing that side
-/// stop at it while the picture goes on. A side whose lines run on past it, or that the picture
-/// cuts off, is open.
-fn board_edges(l: &Luma, lattice: &Lattice) -> [bool; 4] {
-    let Lattice { grid, dark } = *lattice;
-    // A line's contrast at (x, y): a horizontal line's against the pixels above and below it, a
-    // vertical line's against those beside it.
-    let response = |x: f64, y: f64, horizontal: bool| -> Option<f64> {
-        let (x, y, s) = (x.round() as i64, y.round() as i64, SIDE as i64);
-        let (a, b) = if horizontal { ((x, y - s), (x, y + s)) } else { ((x - s, y), (x + s, y)) };
-        let inside = |(x, y): (i64, i64)| x >= 0 && y >= 0 && (x as usize) < l.width && (y as usize) < l.height;
-        if !inside(a) || !inside(b) {
-            return None;
-        }
-        let at = |(x, y): (i64, i64)| l.at(x as usize, y as usize);
-        let r = if dark { at(a) + at(b) - 2.0 * at((x, y)) } else { 2.0 * at((x, y)) - at(a) - at(b) };
-        Some(f64::from(r.max(0.0)))
-    };
-    // Whether the lines crossing a side carry on past it: each crossing line's contrast (the
-    // strongest within two pixels) just outside the side against just inside.
-    let carries_on = |crossing: &[f64], outside: f64, inside: f64, vertical: bool| -> bool {
-        let (mut lit, mut considered) = (0, 0);
-        for &c in crossing {
-            let strongest = |fixed: f64| {
-                (-2..=2)
-                    .filter_map(|o| {
-                        let c = c + f64::from(o);
-                        if vertical { response(c, fixed, false) } else { response(fixed, c, true) }
-                    })
-                    .reduce(f64::max)
-            };
-            let (Some(out), Some(within)) = (strongest(outside), strongest(inside)) else {
-                return true;
-            };
-            if within < 6.0 {
-                continue;
-            }
-            considered += 1;
-            if out >= within * 0.35 {
-                lit += 1;
-            }
-        }
-        considered == 0 || lit * 2 >= considered
-    };
-    let xs: Vec<f64> = (0..grid.columns).map(|c| grid.left + f64::from(c) * grid.cell_width).collect();
-    let ys: Vec<f64> = (0..grid.rows).map(|r| grid.top + f64::from(r) * grid.cell_height).collect();
-    let right = grid.left + f64::from(grid.columns - 1) * grid.cell_width;
-    let bottom = grid.top + f64::from(grid.rows - 1) * grid.cell_height;
-    let (dy, dx) = (grid.cell_height * 0.45, grid.cell_width * 0.45);
-    [
-        !carries_on(&xs, grid.top - dy, grid.top + dy, true),
-        !carries_on(&ys, right + dx, right - dx, false),
-        !carries_on(&xs, bottom + dy, bottom - dy, true),
-        !carries_on(&ys, grid.left - dx, grid.left + dx, false),
-    ]
-}
-
-/// The board corner a problem with these board edges (top, right, bottom, left) sits in: two
-/// edges meeting make a corner; one edge alone puts the problem at that side's first corner.
-fn direction(edges: [bool; 4]) -> u8 {
-    match edges {
-        [true, _, _, true] => 1,
-        [true, true, _, _] => 2,
-        [_, _, true, true] => 3,
-        [_, true, true, _] => 4,
-        [false, true, false, false] => 2,
-        [false, false, true, false] => 3,
-        _ => 1,
-    }
+    Some(found.grid)
 }

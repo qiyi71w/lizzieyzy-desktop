@@ -163,7 +163,10 @@ fn listed_commands() -> Vec<(Command, &'static str)> {
             C::Tsumego {
                 op: TsumegoCommand::EnterCaptured {
                     problem: CapturedProblem {
-                        direction: 1,
+                        size: lizzie_core::record::BoardSize::STANDARD,
+                        whole_board: false,
+                        x: Some(0),
+                        y: Some(0),
                         width: 2,
                         height: 2,
                         stones: vec![1, 2, 0, 0],
