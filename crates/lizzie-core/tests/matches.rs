@@ -569,6 +569,74 @@ fn pause_commits_the_inflight_answer_but_dispatches_nothing_until_settled_resume
 }
 
 #[test]
+fn a_disconnect_during_preparation_uses_the_original_number_after_exchange() {
+    let mut m = Match::new();
+    m.start(batch());
+    m.serve(&|_, _| None);
+    m.finish_turn("resign");
+    assert_eq!(m.phase(), Some(MatchPhase::BetweenGames));
+    m.wb.view(false);
+    m.wb.engine_tick(Instant::now() + Duration::from_secs(1));
+    let first = m.world.ids()[0];
+    m.serve(&|i, c| (i == first && c == "kata-get-rules").then(|| "HOLD".into()));
+    assert_eq!(m.phase(), Some(MatchPhase::Starting));
+    assert!(!m.wb.inspect().engine_match.unwrap().first_is_black);
+    m.wb.engine_input(first, EngineInput::Exited(None));
+    m.serve(&|_, _| None);
+    let view = m.wb.view(false);
+    let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+    assert_eq!(notice.message_key, "matchClosed");
+    assert_eq!(notice.arguments, ["1", "First"]);
+    assert!(view.match_outcome.unwrap().unrestored.is_empty());
+}
+
+#[test]
+fn unknown_exit_before_ready_does_not_guess_a_reason() {
+    let mut m = Match::new();
+    m.start(batch());
+    m.wb.engine_input(m.world.ids()[1], EngineInput::Exited(None));
+    m.serve(&|_, _| None);
+    let view = m.wb.view(false);
+    let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+    assert_eq!(notice.message_key, "matchNotLoaded");
+    assert_eq!(notice.arguments, ["2", "Second"]);
+    assert!(view.match_outcome.unwrap().unrestored.is_empty());
+}
+
+#[test]
+fn self_play_refusal_identifies_only_the_failed_process() {
+    use lizzie_core::engine::cloud::CloudStartFailure;
+    for (detail, expected) in [
+        ("连接数超过上限", "matchLimit"),
+        ("password=fakePW token=secretToken /usr/bin/katago gtp", "matchRefused"),
+    ] {
+        let mut m = Match::new();
+        let profile = m.wb.config().engine.engines[0].clone();
+        assert_eq!(m.command(MatchCommand::Start {
+            settings: MatchSettings::default(),
+            session: batch(),
+            first_engine: profile.id.clone(),
+            second_engine: profile.id,
+        }), CommandResult::Done);
+        let second = m.world.ids()[1];
+        m.wb.engine_input(second, EngineInput::CloudStartFailed(CloudStartFailure::Refused { detail: detail.into() }));
+        m.serve(&|_, _| None);
+        let view = m.wb.view(false);
+        let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+        assert_eq!(notice.message_key, expected);
+        assert_eq!(notice.arguments, ["2", &profile.name]);
+        let outcome = view.match_outcome.unwrap();
+        assert!(outcome.batch_finished && outcome.unrestored.is_empty());
+        assert_eq!(m.world.running(), [m.world.ids()[0]]);
+        m.start(batch());
+        m.wb.engine_input(second, EngineInput::Exited(Some(1)));
+        m.serve(&|_, _| None);
+        assert_eq!(m.phase(), Some(MatchPhase::Playing));
+        assert!(m.wb.view(false).match_notices.is_empty());
+    }
+}
+
+#[test]
 fn participant_exit_retires_and_restore_refusal_stops_batch() {
     let mut m = Match::new();
     m.start(batch());
@@ -589,7 +657,7 @@ fn participant_exit_retires_and_restore_refusal_stops_batch() {
     let outcome = m.wb.view(false).match_outcome.unwrap();
     assert_eq!(
         outcome.unrestored,
-        vec![UnrestoredReason::Restore, UnrestoredReason::Restore]
+        vec![(1, "First".into()), (2, "Second".into())]
     );
     assert!(outcome.batch_finished);
     assert_eq!(m.phase(), None);
@@ -2206,7 +2274,7 @@ fn an_engine_whose_rules_before_the_match_are_unknown_is_not_given_back_as_usabl
         let view = m.wb.view(false);
         assert_eq!(
             view.match_outcome.unwrap().unrestored,
-            [UnrestoredReason::Restore],
+            [(1, "First".into())],
             "stop {stop}"
         );
         assert_eq!(view.engine.unrestored, Some(UnrestoredReason::Restore), "stop {stop}");
@@ -2558,10 +2626,7 @@ fn an_unconfirmed_opening_names_the_participant_and_reason_and_the_game_never_se
             }),
             vec![failure(
                 true,
-                MatchParameterFailureReason::Rejected {
-                    command: set(WRN, "0.5"),
-                    response: "unknown parameter".into(),
-                },
+                MatchParameterFailureReason::Rejected,
             )],
         ),
         (
@@ -2648,11 +2713,15 @@ fn an_opening_cut_short_by_a_stop_or_an_ended_game_names_who_still_owed_an_answe
         m.serve(&answer);
         m.wb.engine_tick(Instant::now() + Duration::from_secs(30));
         m.serve(&answer);
-        assert_eq!(
-            notices(&m, "product.matchOpeningFailed"),
-            vec![vec![failure(false, expected)]],
-            "stop: {stop}"
-        );
+        if stop {
+            assert_eq!(notices(&m, "product.matchOpeningFailed"), vec![vec![failure(false, expected)]]);
+        } else {
+            let view = m.wb.inspect();
+            let keys: Vec<_> = view.match_notices.iter().map(|n| n.message_key.as_str()).collect();
+            assert_eq!(keys, ["matchClosed", "EngineGameParameters.restoreFailed"]);
+            assert_eq!(view.match_notices[0].arguments, ["1", "First"]);
+            assert_eq!(view.match_notices[1].parameter_failures[0].first, Some(true));
+        }
         assert_eq!(m.phase(), None, "stop: {stop}");
         if stop {
             assert_eq!(
@@ -2827,10 +2896,7 @@ fn a_process_that_ended_is_not_written_and_a_failed_restore_stops_its_process() 
         notices(&m, "EngineGameParameters.restoreFailed"),
         vec![vec![failure(
             true,
-            MatchParameterFailureReason::Rejected {
-                command: set(WRN, "1.5"),
-                response: "busy".into()
-            }
+            MatchParameterFailureReason::Rejected
         )]]
     );
     let after = sent
@@ -2867,10 +2933,12 @@ fn an_engine_whose_transport_closes_while_its_values_are_given_back_failed_its_r
     m.wb.engine_tick(Instant::now() + Duration::from_secs(120));
     m.serve(&|_, _| None);
     assert_eq!(m.phase(), None);
-    assert_eq!(
-        m.wb.view(false).match_outcome.unwrap().unrestored,
-        [UnrestoredReason::Restore]
-    );
+    let view = m.wb.view(false);
+    assert!(view.match_outcome.unwrap().unrestored.is_empty());
+    let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+    assert_eq!(notice.message_key, "EngineGameParameters.restoreFailed");
+    assert_eq!(notice.arguments[0], "First");
+    assert_eq!(notice.parameter_failures[0].first, Some(true));
 
     // 引擎 1 already has its values back (set and read back) and only 引擎 2's restore is waited
     // for: 引擎 1 ending then is not a failed restore.
@@ -2892,10 +2960,7 @@ fn an_engine_whose_transport_closes_while_its_values_are_given_back_failed_its_r
     m.wb.engine_tick(Instant::now() + Duration::from_secs(120));
     m.serve(&|_, _| None);
     assert_eq!(m.phase(), None);
-    assert_eq!(
-        m.wb.view(false).match_outcome.unwrap().unrestored,
-        [UnrestoredReason::Stop]
-    );
+    assert!(m.wb.view(false).match_outcome.unwrap().unrestored.is_empty());
 
     // A participant that ends during the game retires the match; that is not a restore.
     let mut m = Match::new();
@@ -2907,7 +2972,7 @@ fn an_engine_whose_transport_closes_while_its_values_are_given_back_failed_its_r
     assert_eq!(m.phase(), None);
     let outcome = m.wb.view(false).match_outcome.unwrap();
     assert_eq!(outcome.end, MatchEnd::Retired);
-    assert_eq!(outcome.unrestored, [UnrestoredReason::Stop]);
+    assert!(outcome.unrestored.is_empty());
 }
 
 #[test]

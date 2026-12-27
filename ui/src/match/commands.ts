@@ -5,7 +5,7 @@
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import { isApiError, writeMatchWinrate } from "../contract/client";
-import type { MatchCommand, MatchNotice, MatchOutcomeView, MatchScoreView, MatchView, MatchWinrateImageRequest, UnrestoredReason } from "../contract/generated";
+import type { MatchCommand, MatchNotice, MatchOutcomeView, MatchScoreView, MatchView, MatchWinrateImageRequest } from "../contract/generated";
 import { ask, message } from "../dialogs";
 import { format, product, registerProduct, t } from "../i18n";
 import { messageNoModal, openEngineGameDialog, openManual, reviseBatchLimit } from "./dialogs";
@@ -114,10 +114,101 @@ function gameEndText(o: MatchOutcomeView, m: MatchView): string {
   return text;
 }
 
-/** An engine the retiring game could not put back as it was (LizzieFrame.foregroundUnrestored). */
-function unrestoredText(reason: UnrestoredReason): string {
-  const cause = reason === "Stop" ? t("LizzieFrame.foregroundUnrestored.reason.stop") : t("LizzieFrame.foregroundUnrestored.reason.restore");
-  return `${format(t("LizzieFrame.display.foregroundUnrestored"), cause)}\n${format(t("LizzieFrame.display.foregroundUnrestoredAction"), t("Menu.restartCurrentEngine"))}`;
+registerProduct({
+  ZhCn: {
+    matchStart: "引擎对局未能开始",
+    matchNotLoaded: "未成功加载",
+    matchClosed: "异常关闭",
+    matchLimit: "未成功加载。服务拒绝连接：连接数超过上限。",
+    matchRefused: "未成功加载。服务拒绝了连接。",
+    matchDisconnected: "未成功加载。连接已断开。",
+    matchTimeout: "准备超时。",
+    matchUnreachable: "未成功加载。无法连接服务。",
+    matchToken: "未成功加载。未能获取连接令牌。",
+    matchWeight: "未成功加载。服务没有所选权重。",
+    matchUnavailable: "引擎暂时无法参赛。",
+    matchRestore: "未能恢复对局前的设置。请重新启动此引擎后再使用。",
+    matchParamRejected: "参数未获确认",
+  },
+  ZhTw: {
+    matchStart: "引擎對局未能開始",
+    matchNotLoaded: "未成功載入",
+    matchClosed: "異常關閉",
+    matchLimit: "未成功載入。服務拒絕連線：連線數超過上限。",
+    matchRefused: "未成功載入。服務拒絕了連線。",
+    matchDisconnected: "未成功載入。連線已中斷。",
+    matchTimeout: "準備逾時。",
+    matchUnreachable: "未成功載入。無法連線至服務。",
+    matchToken: "未成功載入。無法取得連線權杖。",
+    matchWeight: "未成功載入。服務沒有所選權重。",
+    matchUnavailable: "引擎暫時無法參賽。",
+    matchRestore: "未能還原對局前的設定。請重新啟動此引擎後再使用。",
+    matchParamRejected: "參數未獲確認",
+  },
+  EnUs: {
+    matchStart: "The engine game did not start",
+    matchNotLoaded: "Failed to load.",
+    matchClosed: "Closed unexpectedly.",
+    matchLimit: "Failed to load. The service refused the connection because the connection limit was exceeded.",
+    matchRefused: "Failed to load. The service refused the connection.",
+    matchDisconnected: "Failed to load. The connection closed.",
+    matchTimeout: "Preparation timed out.",
+    matchUnreachable: "Failed to load. Could not reach the service.",
+    matchToken: "Failed to load. Could not get a connection token.",
+    matchWeight: "Failed to load. The service lacks the selected weights.",
+    matchUnavailable: "The engine is unavailable.",
+    matchRestore: "Could not restore the pre-game settings. Restart this engine before using it again.",
+    matchParamRejected: "Parameter not confirmed",
+  },
+  JaJp: {
+    matchStart: "エンジン対局を開始できませんでした",
+    matchNotLoaded: "読み込めませんでした。",
+    matchClosed: "異常終了しました。",
+    matchLimit: "読み込めませんでした。接続数の上限を超えたため、サービスが接続を拒否しました。",
+    matchRefused: "読み込めませんでした。サービスが接続を拒否しました。",
+    matchDisconnected: "読み込めませんでした。接続が切れました。",
+    matchTimeout: "準備がタイムアウトしました。",
+    matchUnreachable: "読み込めませんでした。サービスに接続できません。",
+    matchToken: "読み込めませんでした。接続トークンを取得できません。",
+    matchWeight: "読み込めませんでした。選択した重みがサービスにありません。",
+    matchUnavailable: "エンジンを使用できません。",
+    matchRestore: "対局前の設定に戻せませんでした。このエンジンを再起動してから使用してください。",
+    matchParamRejected: "パラメータを確認できませんでした",
+  },
+  KoKr: {
+    matchStart: "엔진 대국을 시작하지 못했습니다",
+    matchNotLoaded: "불러오지 못했습니다.",
+    matchClosed: "비정상적으로 종료되었습니다.",
+    matchLimit: "불러오지 못했습니다. 연결 수 한도를 초과해 서비스가 연결을 거부했습니다.",
+    matchRefused: "불러오지 못했습니다. 서비스가 연결을 거부했습니다.",
+    matchDisconnected: "불러오지 못했습니다. 연결이 끊어졌습니다.",
+    matchTimeout: "준비 시간이 초과되었습니다.",
+    matchUnreachable: "불러오지 못했습니다. 서비스에 연결할 수 없습니다.",
+    matchToken: "불러오지 못했습니다. 연결 토큰을 받지 못했습니다.",
+    matchWeight: "불러오지 못했습니다. 서비스에 선택한 가중치가 없습니다.",
+    matchUnavailable: "엔진을 사용할 수 없습니다.",
+    matchRestore: "대국 전 설정을 복원하지 못했습니다. 이 엔진을 다시 시작한 후 사용하세요.",
+    matchParamRejected: "매개변수를 확인하지 못했습니다",
+  },
+  ThTh: {
+    matchStart: "เริ่มเกมเอนจินไม่ได้",
+    matchNotLoaded: "โหลดไม่สำเร็จ",
+    matchClosed: "ปิดโดยไม่คาดคิด",
+    matchLimit: "โหลดไม่สำเร็จ บริการปฏิเสธการเชื่อมต่อเนื่องจากจำนวนการเชื่อมต่อเกินขีดจำกัด",
+    matchRefused: "โหลดไม่สำเร็จ บริการปฏิเสธการเชื่อมต่อ",
+    matchDisconnected: "โหลดไม่สำเร็จ การเชื่อมต่อขาดหาย",
+    matchTimeout: "หมดเวลาเตรียมเกม",
+    matchUnreachable: "โหลดไม่สำเร็จ เชื่อมต่อบริการไม่ได้",
+    matchToken: "โหลดไม่สำเร็จ รับโทเค็นการเชื่อมต่อไม่ได้",
+    matchWeight: "โหลดไม่สำเร็จ บริการไม่มีไฟล์น้ำหนักที่เลือก",
+    matchUnavailable: "เอนจินยังไม่พร้อมใช้งาน",
+    matchRestore: "คืนค่าก่อนเริ่มเกมไม่ได้ โปรดเริ่มเอนจินนี้ใหม่ก่อนใช้งาน",
+    matchParamRejected: "ยืนยันพารามิเตอร์ไม่ได้",
+  },
+});
+
+function participant(number: number, name: string): string {
+  return `${number === 1 ? t("EngineGameParameters.position1") : t("EngineGameParameters.position2")} · ${name}`;
 }
 
 /** finishClaimedEngineGameStop: the title and the message of a game that ended. */
@@ -137,13 +228,11 @@ function outcome(o: MatchOutcomeView): void {
     if (o.forbidden) void message(t("Message.title"), forbiddenStopText(o.forbidden, sideName(m, true)), "warning");
     if (o.batch_finished && (o.batch || !o.forbidden)) messageNoModal(o.batch ? batchEndText(o, m) : gameEndText(o, m));
   }
-  for (const reason of o.unrestored) void message(t("Message.title"), unrestoredText(reason), "warning");
 }
 
 /** Notice texts by key; literal t() calls keep the keys in the Java string extraction. */
 function noticeText(n: MatchNotice): string {
   const texts: Record<string, string> = {
-    "EngineManager.engineGameStartFailed": t("EngineManager.engineGameStartFailed"),
     "EngineManager.engineGameBlackSettingWrong": t("EngineManager.engineGameBlackSettingWrong"),
     "EngineManager.engineGameWhiteSettingWrong": t("EngineManager.engineGameWhiteSettingWrong"),
     "EngineManager.parseAdvcanceTimeSettingsFailed": t("EngineManager.parseAdvcanceTimeSettingsFailed"),
@@ -168,7 +257,15 @@ function noticeText(n: MatchNotice): string {
     "EngineGameParameters.restoreFailed": t("EngineGameParameters.restoreFailed"),
     "EngineGameParameters.failed": t("EngineGameParameters.failed"),
   };
-  const args = n.parameter_failures.length ? [parameterFailures(n.parameter_failures)] : n.arguments;
+  if (n.parameter_failures.length) {
+    return format(texts[n.message_key] ?? t(n.message_key), parameterFailures(n.parameter_failures, n.arguments));
+  }
+  if (n.arguments.length === 2 || n.message_key === "matchTimeout") {
+    const [number, name] = n.arguments;
+    const who = number ? `${participant(Number(number), name)}\n` : "";
+    return `${product("matchStart")}\n${who}${texts[n.message_key] ?? product(n.message_key)}`;
+  }
+  const args = n.arguments;
   let k = 0;
   return format(texts[n.message_key] ?? t(n.message_key), ...args).replace(/%s/g, () => args[k++] ?? "");
 }
@@ -268,6 +365,9 @@ registerViewHandler((view) => {
     // SwingEngineGameChrome.showParameterFailureOnce: the open panel shows it inline instead.
     if (n.message_key === "EngineGameParameters.failed" && parametersPanelOpen()) continue;
     void message(t("Message.title"), noticeText(n), "warning");
+  }
+  for (const [number, name] of view.match_outcome?.unrestored ?? []) {
+    void message(t("Message.title"), `${participant(number, name)}\n${product("matchRestore")}`, "warning");
   }
   const image = view.match_winrate_image;
   if (image && image.game !== requested) {

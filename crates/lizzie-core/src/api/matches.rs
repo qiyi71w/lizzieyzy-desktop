@@ -1,4 +1,4 @@
-use super::{GameKind, Stone, UnrestoredReason};
+use super::{GameKind, Stone};
 use crate::settings::MatchSettings;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -260,8 +260,8 @@ pub enum MatchParameterFailureReason {
     Unsupported { parameter: MatchParameter },
     /// No answer within the engine-game command limit.
     Timeout,
-    /// The engine refused `command`, or answered something that is not a number.
-    Rejected { command: String, response: String },
+    /// The engine refused the parameter or did not answer with a number.
+    Rejected,
     /// `command` could not be sent to the engine.
     NotSent { command: String },
     /// The read-back reports `actual` instead of `expected`.
@@ -324,7 +324,8 @@ pub struct MatchOutcomeView {
     pub batch_finished: bool,
     pub score: MatchScoreView,
     pub saved_paths: Vec<String>,
-    pub unrestored: Vec<UnrestoredReason>,
+    /// Failed seat handbacks: original participant number and entry name, independent of colour.
+    pub unrestored: Vec<(u8, String)>,
     /// [`MatchEnd::ForbiddenMove`]: the move that was refused.
     pub forbidden: Option<super::ForbiddenMoveView>,
     /// [`MatchEnd::CategoryMismatch`]: the participant and the categories.

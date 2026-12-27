@@ -624,6 +624,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     Choose another one in Zhizi model.** (智子服务没有「caro」这个权重，请在智子模型中换一个。),
     with the weight's name. Nothing of Zhizi is left connected, so another weight can be enabled
     at once. This applies to Go and Gomoku starts alike.
+  - Playing a Zhizi entry against itself opens two connections on the same account. Each is
+    billed separately. This worked with pay-as-you-go `1x`; two simultaneous connections on a
+    monthly VIP plan have not been verified. If the service refuses a connection, the match
+    message identifies the participant by its original number and name, even after a colour
+    swap. A connection limit is shown only when the service reports it explicitly.
   - The chosen weight decides the Zhizi entry's engine category when Zhizi is enabled: a Gomoku
     weight makes it a Gomoku engine and `caro` a Caro engine, so the entry is grouped and chosen
     as a default with the other engines of that category (the entry's **Game type** note says

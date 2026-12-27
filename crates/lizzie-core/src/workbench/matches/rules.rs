@@ -127,7 +127,7 @@ impl SideRules {
 
     /// `MatchRulesAdmission.hardFailureReason`, as the failure message key
     /// (`MatchRulesTexts.failureMessage`).
-    fn hard_failure(&self) -> Option<&'static str> {
+    pub(super) fn hard_failure(&self) -> Option<&'static str> {
         match self.status {
             RulesStatus::SetFailed => Some("MatchRules.failed.setFailed"),
             RulesStatus::QueryFailed => Some("MatchRules.failed.queryFailed"),
@@ -146,7 +146,7 @@ impl SideRules {
         !self.can_query && (self.status == RulesStatus::Unconfirmed || self.reason == RulesReason::QueryUnsupported)
     }
 
-    fn matches(&self, target: &KataRules) -> bool {
+    pub(super) fn matches(&self, target: &KataRules) -> bool {
         self.observed.as_ref() == Some(target)
     }
 

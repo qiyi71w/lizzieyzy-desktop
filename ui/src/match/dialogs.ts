@@ -34,7 +34,7 @@ registerProduct({
 });
 
 function match(op: MatchCommand, record: number | null = shownRecord()) {
-  return run({ type: "Match", op }, record);
+  return run({ type: "Match", op }, record, (key) => key === "matchStartNotice");
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {

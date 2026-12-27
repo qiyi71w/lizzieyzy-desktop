@@ -29,7 +29,7 @@ export function parametersUnavailable(): Reason | null {
 /** One participant's parameter failure as Java words it: "引擎 1: <reason>", joined by "; "
  *  (EngineGameParticipantCommands, EngineGameParameterSession); a failure of the game as a whole
  *  has no participant. */
-export function parameterFailures(failures: MatchParameterFailure[]): string {
+export function parameterFailures(failures: MatchParameterFailure[], names: string[] = []): string {
   return failures
     .map(({ first, reason }) => {
       let why: string;
@@ -41,7 +41,7 @@ export function parameterFailures(failures: MatchParameterFailure[]): string {
           why = t("EngineGameCommand.timeout");
           break;
         case "Rejected":
-          why = format(t("EngineGameCommand.rejected"), reason.command, reason.response);
+          why = product("matchParamRejected");
           break;
         case "NotSent":
           why = format(t("EngineGameCommand.notSent"), reason.command);
@@ -63,7 +63,9 @@ export function parameterFailures(failures: MatchParameterFailure[]): string {
           break;
       }
       if (first === null) return why;
-      return `${first ? t("EngineGameParameters.position1") : t("EngineGameParameters.position2")}: ${why}`;
+      const name = names[first ? 0 : 1];
+      const side = first ? t("EngineGameParameters.position1") : t("EngineGameParameters.position2");
+      return `${side}${name ? ` · ${name}` : ""}: ${why}`;
     })
     .join("; ");
 }

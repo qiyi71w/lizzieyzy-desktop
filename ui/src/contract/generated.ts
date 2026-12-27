@@ -3225,7 +3225,11 @@ export type MatchOutcomeView = { game: number, ordinal: number, games_dir: strin
  * The game got past its start (its engines set up, also when the rules had already ended
  * its position): false for a start that failed, which leaves the 引擎对局 form to retry.
  */
-started: boolean, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, unrestored: Array<UnrestoredReason>, 
+started: boolean, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, 
+/**
+ * Failed seat handbacks: original participant number and entry name, independent of colour.
+ */
+unrestored: Array<[number, string]>, 
 /**
  * [`MatchEnd::ForbiddenMove`]: the move that was refused.
  */
@@ -3304,7 +3308,7 @@ export type MatchParameterFailure = {
  */
 first: boolean | null, reason: MatchParameterFailureReason, };
 
-export type MatchParameterFailureReason = { "type": "Unsupported", parameter: MatchParameter, } | { "type": "Timeout" } | { "type": "Rejected", command: string, response: string, } | { "type": "NotSent", command: string, } | { "type": "Mismatch", actual: string, expected: string, } | { "type": "ProcessChanged" } | { "type": "Interrupted" } | { "type": "GameEnded" } | { "type": "TurnTimeout" };
+export type MatchParameterFailureReason = { "type": "Unsupported", parameter: MatchParameter, } | { "type": "Timeout" } | { "type": "Rejected" } | { "type": "NotSent", command: string, } | { "type": "Mismatch", actual: string, expected: string, } | { "type": "ProcessChanged" } | { "type": "Interrupted" } | { "type": "GameEnded" } | { "type": "TurnTimeout" };
 
 export type MatchTimeMode = "EngineOwned" | "Fixed" | "RawAdvanced";
 
