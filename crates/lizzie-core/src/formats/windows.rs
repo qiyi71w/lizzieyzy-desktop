@@ -3,14 +3,15 @@
 //! would leave the new contents readable through that handle.
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::{AsRawHandle, FromRawHandle}};
+use std::os::windows::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt}, io::{AsRawHandle, FromRawHandle}};
 use std::path::Path;
 use std::ptr::null_mut;
 use windows_sys::Win32::{
     Foundation::{ERROR_INSUFFICIENT_BUFFER, GENERIC_WRITE, INVALID_HANDLE_VALUE},
     Security::{DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, GetKernelObjectSecurity,
         LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES},
-    Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OPEN_REPARSE_POINT,
+    Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_ENCRYPTED, FILE_ATTRIBUTE_NORMAL,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
         GetVolumeInformationByHandleW, MoveFileExW, READ_CONTROL},
     System::SystemServices::FILE_PERSISTENT_ACLS,
 };
@@ -37,7 +38,13 @@ impl Access {
         if flags & FILE_PERSISTENT_ACLS == 0 {
             return Ok(Self::NoAcls);
         }
-        let source = options.access_mode(READ_CONTROL).open(path)?;
+        let source = options.access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES).open(path)?;
+        let metadata = source.metadata()?;
+        // A link's ACL is not the target's, and a security descriptor does not
+        // carry EFS encryption. Neither can safely authorize a staged copy.
+        if metadata.is_symlink() || metadata.file_attributes() & FILE_ATTRIBUTE_ENCRYPTED != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         descriptor(&source).map(Self::Existing)
     }
 

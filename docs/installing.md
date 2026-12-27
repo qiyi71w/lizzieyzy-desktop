@@ -221,9 +221,11 @@ account only. Replacing a settings file preserves its Unix permission bits.
 On Windows, new files inherit folder permissions. When replacing settings, game records or
 exported pictures on a volume with file access lists (such as NTFS), the program checks the
 temporary file's access restrictions before writing any content. If it cannot read or preserve
-the original restrictions, the save fails and the original stays in place. Check the file and
-folder permissions before retrying. FAT and exFAT have no per-file access lists; keep sensitive
-settings on a volume that supports them.
+the original restrictions, the save fails and the original stays in place. In particular, it
+will not replace a symbolic link or an EFS-encrypted file. For a link, save directly to its
+target. For other failures, check file and folder permissions or choose another protected
+location. FAT and exFAT have no per-file access lists; keep sensitive settings on a volume that
+supports them.
 
 Test builds named *LizzieYzy Next Acceptance* (`lizzieyzy-next-acceptance_…`) are for automated
 testing. They use the identifier `cn.lizzieyzy.desktop.acceptance`, their own
