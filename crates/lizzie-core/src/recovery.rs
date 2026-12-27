@@ -321,8 +321,15 @@ impl Store {
         // Kept until the slot list names the new record: a failed list write puts them back, so
         // the slot's record, picture and saved position stay one consistent slot.
         let old_sgf = std::fs::read(&sgf).ok();
-        let removed = if write.png.is_none() { std::fs::read(&png).ok() } else { None };
-        let old_png = self.write_files(&sgf, &png, &write)?.or(removed);
+        // Keep the original picture (including its access restrictions) until the
+        // index commits. Recreating it from bytes would inherit directory access.
+        let old_png = if write.png.is_some() {
+            self.write_files(&sgf, &png, &write)?
+        } else {
+            std::fs::create_dir_all(&self.dir).map_err(|e| io_error("creating the save folder failed", e))?;
+            formats::write_file_atomic(&sgf, write.sgf).map_err(|e| io_error("writing the slot failed", e))?;
+            None
+        };
         let i = index as usize - 1;
         let before = std::mem::replace(
             &mut self.index.slots[i],
@@ -340,11 +347,15 @@ impl Store {
                 Some(old) => {
                     let _ = formats::write_file_atomic(&png, &old);
                 }
-                None => {
+                None if write.png.is_some() => {
                     let _ = std::fs::remove_file(&png);
                 }
+                None => {}
             }
             return Err(io_error("writing the slot list failed", e));
+        }
+        if write.png.is_none() {
+            let _ = std::fs::remove_file(&png);
         }
         self.revision += 1;
         Ok(())
