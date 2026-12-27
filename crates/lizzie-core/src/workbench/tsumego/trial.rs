@@ -85,11 +85,11 @@ impl Workbench {
                 inside[size.index(p)] = false;
             }
         } else {
-            let played: Vec<Point> = record
+            let played: Vec<_> = record
                 .path_to(node)
                 .into_iter()
                 .filter_map(|n| match record.node(n).kind {
-                    NodeKind::Move { point, .. } => Some(point),
+                    NodeKind::Move { point, color } => Some((point, color)),
                     _ => None,
                 })
                 .collect();

@@ -717,11 +717,13 @@ available again.
     failed, rules the engine has not confirmed, or a search it cannot restrict. While a problem is
     open the GTP console takes only queries and settings, and the board synchronization tool gets
     no engine move and plays none automatically.
-  - Without a wall, both players' first seven moves of a search stay in the calculation range:
-    the box around the problem's stones and the moves played up to the shown position, one line
-    wider, without the empty areas that touch one colour only and reach outside the box. A move
-    elsewhere is still played and widens the range, and stepping back narrows it again. With a
-    wall, **Search inside frame only** (仅限框内搜索) keeps the whole search to the points inside
+  - Without a wall, both players' first seven moves of a search stay in the calculation range.
+    It starts one line beyond the box around the problem's stones and the moves played so far.
+    Open ground that touches only one colour and runs out of the box is normally left out,
+    except for first-line cuts. Once both sides play in the same open area bordering both colours,
+    the engine can also consider straight extensions of up to three spaces from nearby stones.
+    You can play elsewhere. Stepping back restores the range for that position. With a wall,
+    **Search inside frame only** (仅限框内搜索) keeps the whole search to the points inside
     the wall and its ko threats; with that option off the whole walled board is searched.
   - Keeping both players to a set of points takes KataGo 1.6 or later, or Leela Zero or SAI 0.17
     or later; a custom cloud service must report KataGo 1.8 or later. With another engine, or one

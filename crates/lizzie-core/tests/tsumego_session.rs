@@ -3868,6 +3868,55 @@ fn both_sides_first_seven_moves_keep_to_the_problems_range() {
 }
 
 #[test]
+fn an_edge_cut_belongs_to_the_fight_even_when_the_first_line_opens_to_the_outside() {
+    // B9 cuts C9 from B8 against Black's C8. F9 is just open ground.
+    let (mut h, fg, cmds) = trying("9", "AB[cb][db]AW[ca][ea][bb][eb][bc][cc][dc][ec]PL[B]");
+    let (points, depth) = allow_of(&last_analyze(&cmds)).unwrap();
+    assert_eq!(depth, 7);
+    assert!(points.iter().any(|p| p == "B9"));
+    assert!(!points.iter().any(|p| p == "F9"));
+    h.feed(fg, "info move F9 visits 60 winrate 0.7 order 0 pv F9 info move B9 visits 40 winrate 0.6 order 1 pv B9 rootInfo visits 100");
+    let view = h.wb.view(false);
+    assert_eq!(view.analysis.unwrap().candidates[0].point, Some(Point { x: 1, y: 0 }));
+}
+
+#[test]
+fn a_trial_exchange_opens_short_extensions_but_not_the_whole_side() {
+    let (mut h, fg, cmds) = trying("13:9", "AB[ib]AW[jd]PL[B]");
+    let initial = allow_of(&last_analyze(&cmds)).unwrap();
+    assert!(!initial.0.iter().any(|p| p == "E8"));
+    play(&mut h, 8, 2);
+    h.serve_gtp(fg);
+    play(&mut h, 9, 2);
+    let (points, depth) = allow_of(&last_analyze(&h.serve_gtp(fg))).unwrap();
+    assert_eq!(depth, 7);
+    // J8 has room for a three-space extension towards E8, but no farther.
+    assert!(points.iter().any(|p| p == "E8"));
+    assert!(!points.iter().any(|p| p == "D8"));
+    assert!(!points.iter().any(|p| p == "E9"));
+    assert!(h.wb.navigate(Navigation::Back(2)));
+    assert_eq!(allow_of(&last_analyze(&h.serve_gtp(fg))).unwrap(), initial);
+}
+
+#[test]
+fn capturing_a_trial_stone_does_not_close_the_extension_on_that_line_of_play() {
+    let (mut h, fg, cmds) = trying("13:9", "RU[japanese]AB[jb][kc][jd]AW[id]PL[B]");
+    let allows_e6 = |cmds: &[String]| allow_of(&last_analyze(cmds)).unwrap().0.iter().any(|v| v == "E6");
+    assert!(!allows_e6(&cmds));
+    play(&mut h, 8, 0);
+    h.serve_gtp(fg);
+    play(&mut h, 9, 2);
+    assert!(allows_e6(&h.serve_gtp(fg)));
+    play(&mut h, 8, 2); // J7 captures K7, leaving J6 free to extend.
+    assert_eq!(h.wb.view(false).position.stones[2 * 13 + 9], None);
+    assert!(allows_e6(&h.serve_gtp(fg)));
+    h.feed(fg, "info move E6 visits 40 winrate 0.6 order 0 pv E6 rootInfo visits 40");
+    assert_eq!(h.wb.view(false).analysis.unwrap().candidates[0].point, Some(Point { x: 4, y: 3 }));
+    assert!(h.wb.navigate(Navigation::Back(3)));
+    assert!(!allows_e6(&h.serve_gtp(fg)));
+}
+
+#[test]
 fn the_range_follows_the_moves_on_the_current_path() {
     let board = (13, 7);
     let problem = ["#####........", "#####........", "#####........"];
