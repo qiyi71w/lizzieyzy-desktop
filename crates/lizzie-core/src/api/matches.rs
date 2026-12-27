@@ -309,10 +309,9 @@ pub enum MatchEnd {
     CategoryMismatch,
 }
 
-/// Confirmed writes across this session, including earlier games of a batch.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
-pub struct MatchSaveStatus {
-    pub saved_record: bool,
+/// Missing files when a single game or an entire batch closes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
+pub struct MatchSaveFailures {
     pub unsaved_records: u32,
     pub unsaved_images: u32,
     pub summary_failed: bool,
@@ -334,7 +333,8 @@ pub struct MatchOutcomeView {
     pub score: MatchScoreView,
     /// Confirmed SGFs for this game only.
     pub saved_paths: Vec<String>,
-    pub save_status: MatchSaveStatus,
+    /// At least one SGF in this run was successfully written.
+    pub saved_record: bool,
     /// Failed seat handbacks: original participant number and entry name, independent of colour.
     pub unrestored: Vec<(u8, String)>,
     /// [`MatchEnd::ForbiddenMove`]: the move that was refused.
@@ -351,6 +351,8 @@ pub struct MatchNotice {
     pub arguments: Vec<String>,
     /// Parameter failures the message reports in its `{0}`.
     pub parameter_failures: Vec<MatchParameterFailure>,
+    /// Final game ID and totals for the closed run, even if it has no game outcome.
+    pub save_failures: Option<(u64, MatchSaveFailures)>,
 }
 
 impl MatchNotice {
@@ -359,6 +361,7 @@ impl MatchNotice {
             message_key: message_key.into(),
             arguments: Vec::new(),
             parameter_failures: Vec::new(),
+            save_failures: None,
         }
     }
 }

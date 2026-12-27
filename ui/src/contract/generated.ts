@@ -3224,7 +3224,7 @@ export type MatchRulesUnverified = { name: string, commands: string, side: Stone
 
 export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired" | "Five" | "Draw" | "ForbiddenMove" | "CategoryMismatch";
 
-export type MatchSaveStatus = { saved_record: boolean, unsaved_records: number, unsaved_images: number, summary_failed: boolean, };
+export type MatchSaveFailures = { unsaved_records: number, unsaved_images: number, summary_failed: boolean, };
 
 export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, 
 /**
@@ -3235,7 +3235,11 @@ started: boolean, winner: Stone | null, result: string, batch_finished: boolean,
 /**
  * Confirmed SGFs for this game only.
  */
-saved_paths: Array<string>, save_status: MatchSaveStatus, 
+saved_paths: Array<string>, 
+/**
+ * At least one SGF in this run was successfully written.
+ */
+saved_record: boolean, 
 /**
  * Failed seat handbacks: original participant number and entry name, independent of colour.
  */
@@ -3257,7 +3261,11 @@ export type MatchNotice = { message_key: string, arguments: Array<string>,
 /**
  * Parameter failures the message reports in its `{0}`.
  */
-parameter_failures: Array<MatchParameterFailure>, };
+parameter_failures: Array<MatchParameterFailure>, 
+/**
+ * Final game ID and totals for the closed run, even if it has no game outcome.
+ */
+save_failures: [number, MatchSaveFailures] | null, };
 
 export type MatchWinrateImageRequest = { game: number, path: string, };
 

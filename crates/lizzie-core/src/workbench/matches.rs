@@ -91,7 +91,8 @@ struct Run {
     image_pending: bool,
     sgf_ticket: Option<u64>,
     summary_ticket: Option<u64>,
-    save_status: MatchSaveStatus,
+    saved_record: bool,
+    save_failures: MatchSaveFailures,
     next_game: Option<Instant>,
     started: Instant,
     setup_deadline: Option<Instant>,
@@ -619,7 +620,8 @@ impl Workbench {
                     image_pending: false,
                     sgf_ticket: None,
                     summary_ticket: None,
-                    save_status: MatchSaveStatus::default(),
+                    saved_record: false,
+                    save_failures: MatchSaveFailures::default(),
                     next_game: None,
                     started: Instant::now(),
                     setup_deadline: Some(Instant::now() + MATCH_STARTUP),
@@ -787,7 +789,7 @@ impl Workbench {
                 self.matches.image_write = None;
                 self.matches.image = None;
                 if error.is_some() {
-                    r.save_status.unsaved_images += 1;
+                    r.save_failures.unsaved_images += 1;
                 }
                 self.match_retirement();
                 Ok(CommandResult::Done)
@@ -1880,7 +1882,7 @@ impl Workbench {
             batch_finished: r.stop_batch || r.ordinal >= r.limit,
             score: r.score.clone(),
             saved_paths: Vec::new(),
-            save_status: MatchSaveStatus::default(),
+            saved_record: r.saved_record,
             unrestored: Vec::new(),
             forbidden: r.forbidden.take(),
             category_stop: r.category_stop.take(),
@@ -1996,7 +1998,7 @@ impl Workbench {
         let batch_finished = r.stop_batch || r.ordinal >= r.limit;
         // A batch closed between games has no game outcome left to report.
         if let Some(mut outcome) = r.outcome.take() {
-            outcome.save_status = r.save_status;
+            outcome.saved_record = r.saved_record;
             outcome.batch_finished = batch_finished;
             self.matches.outcome = Some(outcome);
         }
@@ -2041,6 +2043,13 @@ impl Workbench {
     /// keeps one process, the foreground one when it is there.
     fn match_closed(&mut self) {
         let Some(run) = self.matches.run.take() else { return };
+        // All writes have answered. Taking the run is the one closing edge shared by
+        // normal finishes, interruptions and stops between games (no outcome).
+        if run.save_failures != MatchSaveFailures::default() {
+            let mut notice = MatchNotice::new("matchSaveFailures");
+            notice.save_failures = Some((run.game, run.save_failures));
+            self.matches.notices.push(notice);
+        }
         let [first, second] = &run.sides;
         if first.profile == second.profile
             && self.engines.phase(first.instance).is_some()
@@ -2395,17 +2404,17 @@ impl Workbench {
         if r.sgf_ticket == Some(ticket) {
             r.sgf_ticket = None;
             if written {
-                r.save_status.saved_record = true;
+                r.saved_record = true;
                 if let Some(outcome) = &mut r.outcome {
                     outcome.saved_paths.push(path.to_owned());
                 }
             } else {
-                r.save_status.unsaved_records += 1;
+                r.save_failures.unsaved_records += 1;
             }
         } else if r.summary_ticket == Some(ticket) {
             r.summary_ticket = None;
             // Each summary replaces the previous one with the complete score.
-            r.save_status.summary_failed = !written;
+            r.save_failures.summary_failed = !written;
         } else {
             return false;
         }

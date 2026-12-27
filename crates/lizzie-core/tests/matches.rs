@@ -4104,15 +4104,61 @@ fn batch_reports_only_confirmed_records_and_keeps_failures_across_games() {
         assert_eq!(o.result, "W+R");
         assert!(o.unrestored.is_empty());
         assert_eq!(o.batch_finished, !first);
-        assert_eq!(o.save_status.unsaved_records, 1);
-        assert_eq!(o.save_status.unsaved_images, 1);
-        assert_eq!(o.save_status.summary_failed, !first);
-        assert_eq!(o.save_status.saved_record, !first);
+        assert_eq!(o.saved_record, !first);
+        if first {
+            assert!(view.match_notices.is_empty());
+        } else {
+            let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+            let (game, failures) = notice.save_failures.as_ref().unwrap();
+            assert_eq!(*game, o.game);
+            assert_eq!(failures.unsaved_records, 1);
+            assert_eq!(failures.unsaved_images, 1);
+            assert!(failures.summary_failed);
+            assert!(m.wb.view(false).match_notices.is_empty());
+        }
         if first {
             assert!(o.saved_paths.is_empty());
             m.successor();
         } else {
             assert_eq!(o.saved_paths, [sgf.path.to_string_lossy()]);
         }
+    }
+}
+
+#[test]
+fn interrupted_batch_reports_earlier_write_failures_once_even_without_a_final_result() {
+    for interruption in ["between", "stop", "exit"] {
+        let mut m = Match::new();
+        m.hold_saves = true;
+        m.start(batch());
+        m.serve(&|_, _| None);
+        m.finish_turn("resign");
+        for job in m.wb.take_background_saves() {
+            assert!(m.wb.complete_save(job.ticket, Err("private".into())));
+        }
+        let first = m.wb.view(false);
+        assert!(first.match_notices.is_empty());
+        assert!(!first.match_outcome.unwrap().batch_finished);
+        if interruption != "between" {
+            m.successor();
+        }
+        if interruption == "exit" {
+            let mover = m.mover();
+            m.wb.engine_input(mover, EngineInput::Exited(Some(1)));
+        } else {
+            m.command(MatchCommand::Stop);
+        }
+        m.serve(&|_, _| None);
+        let view = m.wb.view(false);
+        assert!(view.engine_match.is_none());
+        if interruption == "between" {
+            assert!(view.match_outcome.is_none());
+        }
+        let mut reports = view.match_notices.iter().filter_map(|n| n.save_failures.as_ref());
+        let (_, failures) = reports.next().unwrap();
+        assert_eq!(failures.unsaved_records, 1);
+        assert!(failures.summary_failed);
+        assert!(reports.next().is_none());
+        assert!(m.wb.view(false).match_notices.is_empty());
     }
 }

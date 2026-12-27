@@ -5,7 +5,7 @@
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import { writeMatchWinrate } from "../contract/client";
-import type { MatchCommand, MatchNotice, MatchOutcomeView, MatchScoreView, MatchView, MatchWinrateImageRequest } from "../contract/generated";
+import type { MatchCommand, MatchNotice, MatchOutcomeView, MatchSaveFailures, MatchScoreView, MatchView, MatchWinrateImageRequest } from "../contract/generated";
 import { ask, message } from "../dialogs";
 import { format, product, registerProduct, t } from "../i18n";
 import { messageNoModal, openEngineGameDialog, openManual, reviseBatchLimit } from "./dialogs";
@@ -92,12 +92,15 @@ function batchTitle(score: MatchScoreView, games: number, first: string, second:
 }
 
 function saveText(o: MatchOutcomeView): string {
-  const s = o.save_status;
-  let text = s.saved_record ? `,${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}` : "";
-  if (s.unsaved_records) text += `\n${product("matchUnsavedRecords")}: ${s.unsaved_records}`;
-  if (s.unsaved_images) text += `\n${product("matchUnsavedImages")}: ${s.unsaved_images}`;
-  if (s.summary_failed) text += `\n${product("matchSummaryFailed")}`;
-  return text;
+  return o.saved_record ? `,${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}` : "";
+}
+
+function saveFailureText(s: MatchSaveFailures): string {
+  const lines = [];
+  if (s.unsaved_records) lines.push(`${product("matchUnsavedRecords")}: ${s.unsaved_records}`);
+  if (s.unsaved_images) lines.push(`${product("matchUnsavedImages")}: ${s.unsaved_images}`);
+  if (s.summary_failed) lines.push(product("matchSummaryFailed"));
+  return lines.join("\n");
 }
 
 /** The batch end message (EngineManager.java:2196-2211, 2297-2325). */
@@ -280,7 +283,7 @@ function participant(number: number, name: string): string {
 }
 
 /** finishClaimedEngineGameStop: the title and the message of a game that ended. */
-function outcome(o: MatchOutcomeView): void {
+function outcome(o: MatchOutcomeView): string | undefined {
   const m = matchUi.last;
   matchUi.pkTitle = "";
   if (o.category_stop) {
@@ -292,12 +295,12 @@ function outcome(o: MatchOutcomeView): void {
   if (!m) return;
   if (o.end === "UserStopped") {
     // A manual stop reports only a batch that had passed its first game.
-    if (o.batch && o.ordinal > 1) messageNoModal(batchEndText(o, m));
+    if (o.batch && o.ordinal > 1) return batchEndText(o, m);
   } else if (o.end !== "Retired") {
     if (o.batch) matchUi.pkTitle = batchTitle(o.score, o.ordinal, m.first_name, m.second_name);
     // Black's engine chose a 禁手点: the game (and a batch) stopped without a result.
     if (o.forbidden) void message(t("Message.title"), forbiddenStopText(o.forbidden, sideName(m, true)), "warning");
-    if (o.batch_finished && (o.batch || !o.forbidden)) messageNoModal(o.batch ? batchEndText(o, m) : gameEndText(o, m));
+    if (o.batch_finished && (o.batch || !o.forbidden)) return o.batch ? batchEndText(o, m) : gameEndText(o, m);
   }
 }
 
@@ -424,8 +427,19 @@ registerViewHandler((view) => {
     consentAsked = m.game;
     void askRulesConsent(m);
   }
-  if (view.match_outcome) outcome(view.match_outcome);
+  let result = view.match_outcome && outcome(view.match_outcome);
+  // Keep the usual single result window when both arrive together. A notice
+  // without its own result still gets a non-modal window below engine warnings.
+  for (const { save_failures } of view.match_notices) {
+    if (!save_failures) continue;
+    const [game, failures] = save_failures;
+    const text = saveFailureText(failures);
+    if (result && game === view.match_outcome?.game) result += `\n${text}`;
+    else messageNoModal(text);
+  }
+  if (result) messageNoModal(result);
   for (const n of view.match_notices) {
+    if (n.save_failures) continue;
     // SwingEngineGameChrome.showParameterFailureOnce: the open panel shows it inline instead.
     if (n.message_key === "EngineGameParameters.failed" && parametersPanelOpen()) continue;
     void message(t("Message.title"), noticeText(n), "warning");
