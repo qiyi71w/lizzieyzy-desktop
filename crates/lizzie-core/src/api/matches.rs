@@ -309,6 +309,15 @@ pub enum MatchEnd {
     CategoryMismatch,
 }
 
+/// Confirmed writes across this session, including earlier games of a batch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub struct MatchSaveStatus {
+    pub saved_record: bool,
+    pub unsaved_records: u32,
+    pub unsaved_images: u32,
+    pub summary_failed: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct MatchOutcomeView {
     pub game: u64,
@@ -323,7 +332,9 @@ pub struct MatchOutcomeView {
     pub result: String,
     pub batch_finished: bool,
     pub score: MatchScoreView,
+    /// Confirmed SGFs for this game only.
     pub saved_paths: Vec<String>,
+    pub save_status: MatchSaveStatus,
     /// Failed seat handbacks: original participant number and entry name, independent of colour.
     pub unrestored: Vec<(u8, String)>,
     /// [`MatchEnd::ForbiddenMove`]: the move that was refused.

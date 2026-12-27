@@ -4,7 +4,7 @@
 // Rust owns the match; this module sends Match commands and shows its view.
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
-import { isApiError, writeMatchWinrate } from "../contract/client";
+import { writeMatchWinrate } from "../contract/client";
 import type { MatchCommand, MatchNotice, MatchOutcomeView, MatchScoreView, MatchView, MatchWinrateImageRequest } from "../contract/generated";
 import { ask, message } from "../dialogs";
 import { format, product, registerProduct, t } from "../i18n";
@@ -91,6 +91,15 @@ function batchTitle(score: MatchScoreView, games: number, first: string, second:
   return `${a}:${b} ${first} VS ${second}${t("EngineGameInfo.titleWinRate")}${(wr * 100).toFixed(1)}% 2σ ${(zxwr2 * 100).toFixed(2)}%±${(zxwrc2 * 100).toFixed(2)}%`;
 }
 
+function saveText(o: MatchOutcomeView): string {
+  const s = o.save_status;
+  let text = s.saved_record ? `,${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}` : "";
+  if (s.unsaved_records) text += `\n${product("matchUnsavedRecords")}: ${s.unsaved_records}`;
+  if (s.unsaved_images) text += `\n${product("matchUnsavedImages")}: ${s.unsaved_images}`;
+  if (s.summary_failed) text += `\n${product("matchSummaryFailed")}`;
+  return text;
+}
+
 /** The batch end message (EngineManager.java:2196-2211, 2297-2325). */
 function batchEndText(o: MatchOutcomeView, m: MatchView): string {
   const s = o.score;
@@ -99,7 +108,7 @@ function batchEndText(o: MatchOutcomeView, m: MatchView): string {
   if (s.max_moves > 0) passAndMove += `${passAndMove ? " " : ""}${t("EngineGameInfo.outOfMoveGame")}${s.max_moves}`;
   // A Gomoku batch also counts its draws (a full board, both sides passing in a row).
   if (s.draws > 0) passAndMove += `${passAndMove ? " " : ""}${t("EngineGameInfo.gomokuDraw")}: ${s.draws}`;
-  return `${t("EngineGameInfo.batchGameEndAndScore")}${m.first_name}   ${firstWins(s)}:${secondWins(s)}   ${m.second_name}${passAndMove ? " " : ""}${passAndMove},${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}`;
+  return `${t("EngineGameInfo.batchGameEndAndScore")}${m.first_name}   ${firstWins(s)}:${secondWins(s)}   ${m.second_name}${passAndMove ? " " : ""}${passAndMove}${saveText(o)}`;
 }
 
 /** The single game end message (EngineManager.java:2326-2360). */
@@ -110,13 +119,15 @@ function gameEndText(o: MatchOutcomeView, m: MatchView): string {
   else if (o.end === "Draw") text += gomokuDrawShortText(o.draw);
   else if (o.winner === "White") text += `${t("GameInfoDialog.white")}(${sideName(m, false)})${t("EngineGameInfo.finishedWin")}`;
   else text += `${t("GameInfoDialog.black")}(${sideName(m, true)})${t("EngineGameInfo.finishedWin")}`;
-  if (state.view?.settings.matches.session.autoSave) text += `,${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}`;
-  return text;
+  return text + saveText(o);
 }
 
 registerProduct({
   ZhCn: {
     matchStart: "引擎对局未能开始",
+    matchUnsavedRecords: "未保存的棋谱（SGF）",
+    matchUnsavedImages: "未保存的胜率图",
+    matchSummaryFailed: "批次结果未保存",
     matchNotLoaded: "未成功加载",
     matchClosed: "异常关闭",
     matchLimit: "未成功加载。服务拒绝连接：连接数超过上限。",
@@ -139,6 +150,9 @@ registerProduct({
   },
   ZhTw: {
     matchStart: "引擎對局未能開始",
+    matchUnsavedRecords: "未儲存的棋譜（SGF）",
+    matchUnsavedImages: "未儲存的勝率圖",
+    matchSummaryFailed: "批次結果未儲存",
     matchNotLoaded: "未成功載入",
     matchClosed: "異常關閉",
     matchLimit: "未成功載入。服務拒絕連線：連線數超過上限。",
@@ -161,6 +175,9 @@ registerProduct({
   },
   EnUs: {
     matchStart: "The engine game did not start",
+    matchUnsavedRecords: "SGF records not saved",
+    matchUnsavedImages: "Winrate graphs not saved",
+    matchSummaryFailed: "The batch summary was not saved.",
     matchNotLoaded: "Failed to load.",
     matchClosed: "Closed unexpectedly.",
     matchLimit: "Failed to load. The service refused the connection because the connection limit was exceeded.",
@@ -183,6 +200,9 @@ registerProduct({
   },
   JaJp: {
     matchStart: "エンジン対局を開始できませんでした",
+    matchUnsavedRecords: "保存できなかった棋譜（SGF）",
+    matchUnsavedImages: "保存できなかった勝率グラフ",
+    matchSummaryFailed: "一括対局の集計結果を保存できませんでした。",
     matchNotLoaded: "読み込めませんでした。",
     matchClosed: "異常終了しました。",
     matchLimit: "読み込めませんでした。接続数の上限を超えたため、サービスが接続を拒否しました。",
@@ -205,6 +225,9 @@ registerProduct({
   },
   KoKr: {
     matchStart: "엔진 대국을 시작하지 못했습니다",
+    matchUnsavedRecords: "저장하지 못한 기보(SGF)",
+    matchUnsavedImages: "저장하지 못한 승률 그래프",
+    matchSummaryFailed: "일괄 대국 결과를 저장하지 못했습니다.",
     matchNotLoaded: "불러오지 못했습니다.",
     matchClosed: "비정상적으로 종료되었습니다.",
     matchLimit: "불러오지 못했습니다. 연결 수 한도를 초과해 서비스가 연결을 거부했습니다.",
@@ -227,6 +250,9 @@ registerProduct({
   },
   ThTh: {
     matchStart: "เริ่มเกมเอนจินไม่ได้",
+    matchUnsavedRecords: "บันทึกเกม (SGF) ที่ไม่ได้บันทึก",
+    matchUnsavedImages: "กราฟอัตราชนะที่ไม่ได้บันทึก",
+    matchSummaryFailed: "ไม่ได้บันทึกสรุปผลการแข่งขันชุดนี้",
     matchNotLoaded: "โหลดไม่สำเร็จ",
     matchClosed: "ปิดโดยไม่คาดคิด",
     matchLimit: "โหลดไม่สำเร็จ บริการปฏิเสธการเชื่อมต่อเนื่องจากจำนวนการเชื่อมต่อเกินขีดจำกัด",
@@ -378,17 +404,10 @@ async function winrateImage(): Promise<number[]> {
  *  itself; only a picture that could not be made, or an adapter error before it reported, is
  *  reported here, so the core goes on to the next game. */
 async function saveWinrate(request: MatchWinrateImageRequest): Promise<void> {
-  let bytes: number[];
   try {
-    bytes = await winrateImage();
-  } catch (e) {
-    void match({ type: "WinrateImageDone", game: request.game, error: e instanceof Error ? e.message : String(e) });
-    return;
-  }
-  try {
-    await writeMatchWinrate(request.game, bytes);
-  } catch (e) {
-    void match({ type: "WinrateImageDone", game: request.game, error: isApiError(e) ? e.message : String(e) });
+    await writeMatchWinrate(request.game, await winrateImage());
+  } catch {
+    void match({ type: "WinrateImageDone", game: request.game, error: "PNG" });
   }
 }
 

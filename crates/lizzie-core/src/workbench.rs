@@ -1108,7 +1108,7 @@ impl Workbench {
         let save = self.saves.remove(at);
         if self.batch_save_finished(ticket, &result)
             || self.play_save_finished(ticket, &result)
-            || self.match_save_finished(ticket, &result)
+            || self.match_save_finished(ticket, &save.path, result.is_ok())
             || self.contribution_save_finished(ticket, &result)
         {
             return true;

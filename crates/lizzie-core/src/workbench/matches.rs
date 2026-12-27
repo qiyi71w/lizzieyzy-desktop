@@ -89,6 +89,9 @@ struct Run {
     /// parameters now waits until they are and takes them again (`match_finish_batch`).
     handing_back: bool,
     image_pending: bool,
+    sgf_ticket: Option<u64>,
+    summary_ticket: Option<u64>,
+    save_status: MatchSaveStatus,
     next_game: Option<Instant>,
     started: Instant,
     setup_deadline: Option<Instant>,
@@ -145,7 +148,6 @@ pub(super) struct MatchFlow {
     image: Option<MatchWinrateImageRequest>,
     image_write: Option<MatchWinrateImageRequest>,
     jobs: Vec<SaveJob>,
-    saves: Vec<u64>,
     /// The latest game's 本局规则 (`EngineGameModule.matchRulesSnapshot`), kept after the match.
     rules: Option<rules::RulesSnapshot>,
     /// The 本局规则 of the game played on document `.0` (`GameInfo`'s engine-game record).
@@ -615,6 +617,9 @@ impl Workbench {
                     stop_batch: false,
                     handing_back: false,
                     image_pending: false,
+                    sgf_ticket: None,
+                    summary_ticket: None,
+                    save_status: MatchSaveStatus::default(),
                     next_game: None,
                     started: Instant::now(),
                     setup_deadline: Some(Instant::now() + MATCH_STARTUP),
@@ -780,8 +785,9 @@ impl Workbench {
                 };
                 r.image_pending = false;
                 self.matches.image_write = None;
-                if let Some(error) = error {
-                    self.log(true, format!("saving match winrate image failed: {error}"));
+                self.matches.image = None;
+                if error.is_some() {
+                    r.save_status.unsaved_images += 1;
                 }
                 self.match_retirement();
                 Ok(CommandResult::Done)
@@ -1874,6 +1880,7 @@ impl Workbench {
             batch_finished: r.stop_batch || r.ordinal >= r.limit,
             score: r.score.clone(),
             saved_paths: Vec::new(),
+            save_status: MatchSaveStatus::default(),
             unrestored: Vec::new(),
             forbidden: r.forbidden.take(),
             category_stop: r.category_stop.take(),
@@ -1977,12 +1984,19 @@ impl Workbench {
             self.match_finish_batch();
             return;
         }
-        if r.phase != MatchPhase::Ending || !r.sides.iter().all(|p| p.released) || r.image_pending {
+        if r.phase != MatchPhase::Ending || !r.sides.iter().all(|p| p.released) {
+            return;
+        }
+        // Handback proceeds independently. Only publish the result and advance
+        // the batch once this game's writes have all answered.
+        if r.image_pending || r.sgf_ticket.is_some() || r.summary_ticket.is_some() {
+            r.setup_deadline = None;
             return;
         }
         let batch_finished = r.stop_batch || r.ordinal >= r.limit;
         // A batch closed between games has no game outcome left to report.
         if let Some(mut outcome) = r.outcome.take() {
+            outcome.save_status = r.save_status;
             outcome.batch_finished = batch_finished;
             self.matches.outcome = Some(outcome);
         }
@@ -2376,14 +2390,26 @@ impl Workbench {
     pub(super) fn take_match_saves(&mut self) -> Vec<SaveJob> {
         std::mem::take(&mut self.matches.jobs)
     }
-    pub(super) fn match_save_finished(&mut self, ticket: u64, result: &Result<(), String>) -> bool {
-        let Some(at) = self.matches.saves.iter().position(|t| *t == ticket) else {
+    pub(super) fn match_save_finished(&mut self, ticket: u64, path: &str, written: bool) -> bool {
+        let Some(r) = &mut self.matches.run else { return false };
+        if r.sgf_ticket == Some(ticket) {
+            r.sgf_ticket = None;
+            if written {
+                r.save_status.saved_record = true;
+                if let Some(outcome) = &mut r.outcome {
+                    outcome.saved_paths.push(path.to_owned());
+                }
+            } else {
+                r.save_status.unsaved_records += 1;
+            }
+        } else if r.summary_ticket == Some(ticket) {
+            r.summary_ticket = None;
+            // Each summary replaces the previous one with the complete score.
+            r.save_status.summary_failed = !written;
+        } else {
             return false;
-        };
-        self.matches.saves.remove(at);
-        if let Err(error) = result {
-            self.log(true, format!("saving engine match failed: {error}"));
         }
+        self.match_retirement();
         true
     }
     fn match_save(&mut self, end: MatchEnd, winner: Option<Stone>) {
@@ -2447,12 +2473,9 @@ impl Workbench {
             self.doc.saved_revision = Some(self.doc.revision);
         }
         job.create_parent = true;
-        self.matches.saves.push(job.ticket);
-        self.matches.jobs.push(job);
         let r = self.matches.run.as_mut().unwrap();
-        if let Some(outcome) = &mut r.outcome {
-            outcome.saved_paths.push(path.to_string_lossy().into_owned());
-        }
+        r.sgf_ticket = Some(job.ticket);
+        self.matches.jobs.push(job);
         if image {
             let request = MatchWinrateImageRequest {
                 game,
@@ -2466,7 +2489,7 @@ impl Workbench {
             let mut job = self.begin_save(&summary_path.to_string_lossy(), &self.record_application());
             job.text = summary;
             job.create_parent = true;
-            self.matches.saves.push(job.ticket);
+            self.matches.run.as_mut().unwrap().summary_ticket = Some(job.ticket);
             self.matches.jobs.push(job);
         }
     }

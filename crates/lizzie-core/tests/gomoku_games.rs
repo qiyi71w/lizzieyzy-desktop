@@ -588,9 +588,12 @@ fn a_drawn_batch_game_is_saved_and_counted_with_the_gomoku_draw_word() {
         b.start_match(MatchSessionSettings { batch_enabled: true, batch_limit: 2, ..genmove_match() });
         b.genmove("pass");
         b.genmove("pass");
+        let jobs = b.wb.take_background_saves();
+        for job in &jobs {
+            assert!(b.wb.complete_save(job.ticket, Ok(())));
+        }
         let outcome = b.wb.view(false).match_outcome.expect("two passes in a row end the game");
         assert_eq!((outcome.end, outcome.result.as_str()), (MatchEnd::Draw, "0"), "{language}");
-        let jobs = b.wb.take_background_saves();
         let saved = |extension: &str| {
             jobs.iter()
                 .find(|j| j.path.extension().is_some_and(|e| e == extension))
@@ -652,6 +655,9 @@ fn an_engine_game_continuing_an_ended_position_ends_at_once_without_a_search() {
                 let session = MatchSessionSettings { batch_enabled: games > 1, batch_limit: games, ..session.clone() };
                 assert_eq!(b.start_match(session.clone()), CommandResult::Done);
                 let label = format!("{:?} {re} of {games}", session.kind);
+                for job in b.wb.take_background_saves() {
+                    assert!(b.wb.complete_save(job.ticket, Ok(())));
+                }
                 let outcome = b.wb.view(false).match_outcome.unwrap_or_else(|| panic!("{label}: the game ends at once"));
                 assert_eq!((outcome.end, outcome.result.as_str()), (end, re), "{label}");
                 assert!(outcome.started, "{label}: the game started");
@@ -808,6 +814,9 @@ fn an_engine_match_in_library_order_plays_each_opening_twice_exchanging_colours(
         // White to move after three moves: it resigns.
         assert!(b.held.iter().any(|(_, _, c)| c == "genmove W"), "{:?}", b.held);
         b.genmove("resign");
+        for job in b.wb.take_background_saves() {
+            assert!(b.wb.complete_save(job.ticket, Ok(())));
+        }
         b.wb.engine_tick(Instant::now() + Duration::from_secs(1));
         b.serve();
     }

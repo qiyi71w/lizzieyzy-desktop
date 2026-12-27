@@ -66,6 +66,8 @@ struct Match {
     wb: Workbench,
     world: World,
     held: Vec<(InstanceId, String, String)>,
+    hold_saves: bool,
+    written: Vec<lizzie_core::workbench::SaveJob>,
     streams: HashSet<InstanceId>,
     /// `kata-set-param` values each controlled KataGo holds; an unset one reads 1.5.
     params: std::collections::HashMap<(InstanceId, String), String>,
@@ -109,6 +111,8 @@ impl Match {
         wb.save_engine_settings(profiles, EngineStartup::Default).unwrap();
         Self {
             wb,
+            hold_saves: false,
+            written: Vec::new(),
             world,
             held: Vec::new(),
             streams: HashSet::new(),
@@ -150,6 +154,12 @@ impl Match {
     fn serve(&mut self, answer: &dyn Fn(InstanceId, &str) -> Option<String>) -> Vec<(InstanceId, String)> {
         let mut seen = Vec::new();
         loop {
+            if !self.hold_saves {
+                for job in self.wb.take_background_saves() {
+                    assert!(self.wb.complete_save(job.ticket, Ok(())));
+                    self.written.push(job);
+                }
+            }
             let mut any = false;
             for instance in self.world.ids() {
                 let pending = self.world.take(instance);
@@ -850,7 +860,7 @@ fn one_entry_plays_itself_as_two_numbered_processes_and_keeps_one_afterwards() {
     assert_eq!((view.first_name.as_str(), view.second_name.as_str()), ("First (1)", "First (2)"));
     let first = m.mover();
     m.finish_turn("resign");
-    let jobs = m.wb.take_background_saves();
+    let jobs = std::mem::take(&mut m.written);
     let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
     assert!(sgf.text.contains("PB[First (1)]") && sgf.text.contains("PW[First (2)]"));
     assert!(sgf.path.display().to_string().contains("First (1)_VS_First (2)_"), "{:?}", sgf.path);
@@ -858,7 +868,7 @@ fn one_entry_plays_itself_as_two_numbered_processes_and_keeps_one_afterwards() {
     // Colours exchanged: the number stays with the engine, and so does its process.
     assert_ne!(m.mover(), first);
     m.finish_turn("resign");
-    let jobs = m.wb.take_background_saves();
+    let jobs = std::mem::take(&mut m.written);
     let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
     assert!(sgf.text.contains("PB[First (2)]") && sgf.text.contains("PW[First (1)]"));
     let summary = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "txt")).unwrap();
@@ -1444,7 +1454,7 @@ fn batch_records_and_summary_keep_java_result_metadata_and_confidence() {
     m.start(batch());
     m.serve(&|_, _| None);
     m.finish_turn("resign");
-    let first = m.wb.take_background_saves();
+    let first = std::mem::take(&mut m.written);
     let sgf = first
         .iter()
         .find(|j| j.path.extension().is_some_and(|e| e == "sgf"))
@@ -1458,7 +1468,7 @@ fn batch_records_and_summary_keep_java_result_metadata_and_confidence() {
     );
     m.successor();
     m.finish_turn("resign");
-    let jobs = m.wb.take_background_saves();
+    let jobs = std::mem::take(&mut m.written);
     let summary = jobs
         .iter()
         .find(|j| j.path.extension().is_some_and(|e| e == "txt"))
@@ -1650,7 +1660,7 @@ fn spec_05_enabled_zero_max_moves_uses_board_area_times_two() {
         m.serve(&|_, _| None);
         assert_eq!(m.wb.document().record.size.width, u16::from(size));
         m.finish_turn("resign");
-        let jobs = m.wb.take_background_saves();
+        let jobs = std::mem::take(&mut m.written);
         let summary = &jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "txt")).unwrap().text;
         let shown: String = summary
             .split_once(" Max moves:")
@@ -1764,7 +1774,7 @@ fn spec_07_saved_match_records_include_java_match_rules_sections() {
     m.start(batch());
     m.serve(&|_, _| None);
     m.finish_turn("resign");
-    let jobs = m.wb.take_background_saves();
+    let jobs = std::mem::take(&mut m.written);
     let summary = jobs
         .iter()
         .find(|job| job.path.extension().is_some_and(|extension| extension == "txt"))
@@ -1813,7 +1823,7 @@ fn saved_match_records_and_summaries_mask_credentials_in_engine_commands() {
     m.start(batch());
     m.serve(&|_, _| None);
     m.finish_turn("resign");
-    let jobs = m.wb.take_background_saves();
+    let jobs = std::mem::take(&mut m.written);
     let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
     let summary = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "txt")).unwrap();
     for (what, text) in [("sgf", &sgf.text), ("summary", &summary.text)] {
@@ -1850,7 +1860,7 @@ fn match_rules_keep_windows_and_unc_paths_in_engine_commands_as_typed() {
     assert!(shown.contains(&format!("White: Second ({masked})\nStatus: confirmed\n")), "{shown}");
     assert!(!shown.contains(MARK), "{shown}");
     m.finish_turn("resign");
-    let jobs = m.wb.take_background_saves();
+    let jobs = std::mem::take(&mut m.written);
     let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
     let summary = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "txt")).unwrap();
     let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text).unwrap();
@@ -1884,7 +1894,7 @@ fn match_rules_mask_values_between_escaped_quotes_and_behind_escaped_percent_sig
         assert!(shown.contains(&format!("Black: First ({masked})\nStatus: confirmed\n")), "{shown}");
         assert!(shown.contains(&format!("White: Second ({plain})\nStatus: confirmed\n")), "{shown}");
         m.finish_turn("resign");
-        let jobs = m.wb.take_background_saves();
+        let jobs = std::mem::take(&mut m.written);
         let sgf = jobs.iter().find(|j| j.path.extension().is_some_and(|e| e == "sgf")).unwrap();
         let record = lizzie_core::formats::parse(lizzie_core::record::RecordFormat::Sgf, &sgf.text).unwrap();
         let root = &record.node(ROOT).comment;
@@ -3749,7 +3759,7 @@ fn the_first_pass_draw_rule_set_sends_the_button_and_is_named_by_its_short_name(
 
     // The saved record's block and the batch summary use the same name.
     m.finish_turn("resign");
-    let jobs = m.wb.take_background_saves();
+    let jobs = std::mem::take(&mut m.written);
     let sgf = jobs
         .iter()
         .find(|j| j.path.extension().is_some_and(|e| e == "sgf"))
@@ -4056,4 +4066,53 @@ fn a_gomoku_game_summary_has_no_komi_line() {
     });
     m.serve(&|_, _| None);
     assert_eq!(m.wb.document().record.node(ROOT).comment, live, "the record takes the same summary");
+}
+
+#[test]
+fn batch_reports_only_confirmed_records_and_keeps_failures_across_games() {
+    let mut m = Match::new();
+    m.hold_saves = true;
+    m.start(MatchSessionSettings { save_winrate: true, ..batch() });
+    m.serve(&|_, _| None);
+    let mut previous = None;
+    for first in [true, false] {
+        m.finish_turn("resign");
+        let jobs = m.wb.take_background_saves();
+        let job = |ext: &str| jobs.iter().find(|j| j.path.extension().unwrap() == ext).unwrap();
+        let sgf = job("sgf");
+        let image = m.wb.view(false).match_winrate_image.unwrap();
+        if let Some(game) = previous {
+            assert_eq!(m.command(MatchCommand::WinrateImageDone { game, error: None }), CommandResult::Unchanged);
+        }
+        previous = Some(image.game);
+        let png = MatchCommand::WinrateImageDone { game: image.game, error: first.then(|| "private".into()) };
+        if first {
+            m.command(png);
+            assert!(m.wb.complete_save(job("txt").ticket, Ok(())));
+            assert!(m.wb.view(false).match_outcome.is_none());
+            assert!(m.wb.complete_save(sgf.ticket, Err("private".into())));
+        } else {
+            assert!(m.wb.complete_save(sgf.ticket, Ok(())));
+            assert!(m.wb.complete_save(job("txt").ticket, Err("private".into())));
+            assert!(m.wb.view(false).match_outcome.is_none());
+            m.command(png);
+        }
+        assert!(!m.wb.complete_save(sgf.ticket, Ok(())));
+        let view = m.wb.view(false);
+        assert!(view.save_outcome.is_none());
+        let o = view.match_outcome.unwrap();
+        assert_eq!(o.result, "W+R");
+        assert!(o.unrestored.is_empty());
+        assert_eq!(o.batch_finished, !first);
+        assert_eq!(o.save_status.unsaved_records, 1);
+        assert_eq!(o.save_status.unsaved_images, 1);
+        assert_eq!(o.save_status.summary_failed, !first);
+        assert_eq!(o.save_status.saved_record, !first);
+        if first {
+            assert!(o.saved_paths.is_empty());
+            m.successor();
+        } else {
+            assert_eq!(o.saved_paths, [sgf.path.to_string_lossy()]);
+        }
+    }
 }

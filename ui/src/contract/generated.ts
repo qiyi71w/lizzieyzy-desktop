@@ -3224,12 +3224,18 @@ export type MatchRulesUnverified = { name: string, commands: string, side: Stone
 
 export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired" | "Five" | "Draw" | "ForbiddenMove" | "CategoryMismatch";
 
+export type MatchSaveStatus = { saved_record: boolean, unsaved_records: number, unsaved_images: number, summary_failed: boolean, };
+
 export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, 
 /**
  * The game got past its start (its engines set up, also when the rules had already ended
  * its position): false for a start that failed, which leaves the 引擎对局 form to retry.
  */
-started: boolean, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, 
+started: boolean, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, 
+/**
+ * Confirmed SGFs for this game only.
+ */
+saved_paths: Array<string>, save_status: MatchSaveStatus, 
 /**
  * Failed seat handbacks: original participant number and entry name, independent of colour.
  */
