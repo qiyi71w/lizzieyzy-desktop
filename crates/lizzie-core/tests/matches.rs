@@ -567,6 +567,105 @@ fn pause_commits_the_inflight_answer_but_dispatches_nothing_until_settled_resume
 }
 
 #[test]
+fn losing_both_processes_during_parameter_restore_reports_both_once() {
+    for order in [[0, 1], [1, 0]] {
+        let mut m = Match::new();
+        start_analysis(&mut m, OPENING, analysis());
+        m.serve(&|_, _| None);
+        let ids = m.world.ids();
+        m.command(MatchCommand::Stop);
+        m.serve(&|i, c| (i == ids[0] && c == set(WRN, "1.5")).then(|| "HOLD".into()));
+        assert_eq!(m.phase(), Some(MatchPhase::Ending));
+        for side in order {
+            m.wb.engine_input(ids[side], EngineInput::Exited(Some(1)));
+        }
+        m.wb.engine_tick(Instant::now() + Duration::from_secs(120));
+        m.serve(&|_, _| None);
+        let view = m.wb.view(false);
+        assert!(view.match_outcome.unwrap().batch_finished);
+        let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+        assert_eq!(notice.message_key, "EngineGameParameters.restoreFailed");
+        assert_eq!(notice.arguments, ["First", "Second"]);
+        assert_eq!(notice.parameter_failures.iter().map(|f| f.first).collect::<Vec<_>>(), [Some(true), Some(false)]);
+        m.wb.engine_input(ids[0], EngineInput::Exited(None));
+        assert!(m.wb.view(false).match_notices.is_empty());
+    }
+}
+
+#[test]
+fn known_login_and_readiness_failures_use_safe_reasons() {
+    use lizzie_core::engine::cloud::CloudStartFailure;
+    use lizzie_core::engine::ssh::RemoteFailure;
+    for (input, key) in [
+        (EngineInput::Remote(RemoteFailure::Authentication), "matchSshDenied"),
+        (EngineInput::Remote(RemoteFailure::PasswordMissing { account: "fixture".into() }), "matchSshPassword"),
+        (EngineInput::Remote(RemoteFailure::Connect { detail: "untrusted".into() }), "matchNotLoaded"),
+        (EngineInput::CloudStartFailed(CloudStartFailure::NotReady), "matchLoadTimeout"),
+    ] {
+        let mut m = Match::new();
+        m.start(batch());
+        m.wb.engine_input(m.world.ids()[1], input);
+        m.serve(&|_, _| None);
+        let view = m.wb.view(false);
+        let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+        assert_eq!(notice.message_key, key);
+        assert_eq!(notice.arguments, ["2", "Second"]);
+        assert!(view.engine_failures.is_empty());
+    }
+}
+
+#[test]
+fn preparation_timeout_names_the_participant_that_owed_the_rules_reply() {
+    for ready in [None, Some(0), Some(1)] {
+        let mut m = Match::new();
+        m.start(batch());
+        let ids = m.world.ids();
+        m.serve(&|i, c| (Some(i) != ready.map(|index| ids[index]) || c == "kata-get-rules").then(|| "HOLD".into()));
+        m.wb.engine_tick(Instant::now() + Duration::from_secs(181));
+        m.serve(&|_, _| None);
+        let view = m.wb.view(false);
+        let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+        assert_eq!(notice.message_key, if ready.is_some() { "MatchRules.failed.timeout" } else { "matchLoadTimeout" });
+        assert_eq!(notice.arguments, if ready == Some(1) { ["2", "Second"] } else { ["1", "First"] });
+        let outcome = view.match_outcome.unwrap();
+        assert!(outcome.batch_finished);
+        assert!(outcome.unrestored.iter().all(|(n, _)| Some(*n as usize - 1) == ready));
+    }
+}
+
+#[test]
+fn rejected_time_settings_end_preparation_with_one_safe_notice() {
+    let mut m = Match::new();
+    m.start(batch());
+    let second = m.world.ids()[1];
+    m.serve(&|i, c| (i == second && c == "time_settings 0 2 1").then(|| "?untrusted".into()));
+    let view = m.wb.view(false);
+    let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+    assert_eq!(notice.message_key, "matchTimeRejected");
+    assert_eq!(notice.arguments, ["2", "Second"]);
+    let outcome = view.match_outcome.unwrap();
+    assert!(!outcome.started && outcome.batch_finished);
+}
+
+#[test]
+fn foreground_failure_during_match_handback_never_projects_the_startup_line() {
+    let mut m = Match::new();
+    m.wb.start_engines();
+    let id = m.world.ids()[0];
+    assert!(!m.wb.inspect().engine.foreground.unwrap().ready);
+    m.start(batch());
+    assert_eq!(m.world.ids().len(), 2);
+    m.wb.engine_input(id, EngineInput::Stderr("/opt/fixture/katago gtp --custom-key FIXTURE_ONLY_KEY".into()));
+    m.wb.engine_input(id, EngineInput::Exited(Some(1)));
+    assert_eq!(m.phase(), Some(MatchPhase::Ending));
+    let view = m.wb.view(false);
+    assert_eq!(view.match_notices[0].arguments, ["1", "First"]);
+    assert!(matches!(view.engine.down.unwrap().reason, lizzie_core::engine::runtime::DownReason::Exited { .. }));
+    m.serve(&|_, _| None);
+    assert!(m.wb.view(false).match_notices.is_empty());
+}
+
+#[test]
 fn a_failed_release_write_can_precede_the_process_exit() {
     for tick_before_exit in [true, false] {
         let mut m = Match::new();

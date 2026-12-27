@@ -2982,12 +2982,16 @@ impl Workbench {
                         .foreground_failure()
                         .and_then(|p| self.config.engine.index_of(&p.id))
                         .map(|i| i as u32),
-                    reason: match reason.clone() {
-                        DownReason::Output { text } => DownReason::Output { text: sanitize(&text) },
-                        DownReason::Message { text } => DownReason::Message { text: sanitize(&text) },
-                        DownReason::Remote { failure } => DownReason::Remote { failure: masked_remote(failure) },
-                        DownReason::Cloud { failure } => DownReason::Cloud { failure: masked_cloud(failure) },
-                        other => other,
+                    reason: if self.matches.foreground_failure == Some(failure) {
+                        DownReason::Exited { code: None }
+                    } else {
+                        match reason.clone() {
+                            DownReason::Output { text } => DownReason::Output { text: sanitize(&text) },
+                            DownReason::Message { text } => DownReason::Message { text: sanitize(&text) },
+                            DownReason::Remote { failure } => DownReason::Remote { failure: masked_remote(failure) },
+                            DownReason::Cloud { failure } => DownReason::Cloud { failure: masked_cloud(failure) },
+                            other => other,
+                        }
                     },
                 })
             } else {

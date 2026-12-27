@@ -3237,7 +3237,7 @@ forbidden: ForbiddenMoveView | null,
 /**
  * [`MatchEnd::CategoryMismatch`]: the participant and the categories.
  */
-category_stop: CategoryStopView | null, 
+category_stop: [number, CategoryStopView] | null, 
 /**
  * [`MatchEnd::Draw`]: why the Gomoku game is a draw.
  */

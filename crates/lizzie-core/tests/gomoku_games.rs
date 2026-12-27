@@ -906,7 +906,8 @@ fn an_engine_game_participant_found_to_be_of_another_category_once_ready_ends_it
     assert_eq!((outcome.result.as_str(), outcome.winner), ("", None));
     assert_eq!(outcome.end, MatchEnd::CategoryMismatch);
     assert!(!outcome.started, "a failed start: the 引擎对局 form stays to choose again");
-    assert_eq!(outcome.category_stop.map(|s| (s.engine, s.engine_category)), Some(("KataGomo new".into(), EngineCategory::Gomoku)));
+    assert_eq!(outcome.category_stop.map(|(n, s)| (n, s.engine, s.engine_category)),
+        Some((2, "KataGomo new".into(), EngineCategory::Gomoku)));
     assert!(outcome.batch_finished, "the batch stops: the same engine would be refused again");
     assert_eq!(b.result(), "");
 }
@@ -917,7 +918,7 @@ fn the_stop_of_an_engine_game_names_which_of_two_participants_of_one_name_did_no
     b.open(GO_RECORD);
     assert_eq!(b.start_match(genmove_match()), CommandResult::Done);
     let outcome = b.wb.view(false).match_outcome.expect("the engine game ended once its engine was ready");
-    assert_eq!(outcome.category_stop.map(|s| s.engine), Some("KataGo (2)".into()));
+    assert_eq!(outcome.category_stop.map(|(n, s)| (n, s.engine)), Some((2, "KataGo".into())));
 }
 
 #[test]
@@ -938,7 +939,7 @@ fn an_engine_game_keeps_its_participants_when_one_moves_to_another_group() {
     assert!(b.held.is_empty(), "no move is asked for: {:?}", b.held);
     let outcome = b.wb.view(false).match_outcome.expect("the engine game ended once its engine was ready");
     // The stop names the participant chosen, not the entry now at its old place.
-    assert_eq!(outcome.category_stop.map(|s| s.engine), Some("KataGomo new".into()));
+    assert_eq!(outcome.category_stop.map(|(n, s)| (n, s.engine)), Some((2, "KataGomo new".into())));
 }
 
 #[test]

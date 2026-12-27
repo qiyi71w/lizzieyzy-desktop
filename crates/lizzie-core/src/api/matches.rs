@@ -329,7 +329,7 @@ pub struct MatchOutcomeView {
     /// [`MatchEnd::ForbiddenMove`]: the move that was refused.
     pub forbidden: Option<super::ForbiddenMoveView>,
     /// [`MatchEnd::CategoryMismatch`]: the participant and the categories.
-    pub category_stop: Option<super::CategoryStopView>,
+    pub category_stop: Option<(u8, super::CategoryStopView)>,
     /// [`MatchEnd::Draw`]: why the Gomoku game is a draw.
     pub draw: Option<crate::record::DrawReason>,
 }

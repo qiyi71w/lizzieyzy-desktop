@@ -123,6 +123,13 @@ registerProduct({
     matchRefused: "未成功加载。服务拒绝了连接。",
     matchDisconnected: "未成功加载。连接已断开。",
     matchTimeout: "准备超时。",
+    matchSshDenied: "未成功加载。SSH 登录被拒绝。",
+    matchSshPassword: "未成功加载。未保存 SSH 密码。",
+    matchIkaPassword: "未成功加载。未保存 iKataGo 密码。",
+    matchIkaUser: "未成功加载。缺少 iKataGo 用户名。",
+    matchLoadTimeout: "未成功加载。等待引擎就绪超时。",
+    matchTimeRejected: "引擎拒绝了用时设置。",
+    matchSetupRejected: "引擎拒绝了开局设置。",
     matchUnreachable: "未成功加载。无法连接服务。",
     matchToken: "未成功加载。未能获取连接令牌。",
     matchWeight: "未成功加载。服务没有所选权重。",
@@ -138,6 +145,13 @@ registerProduct({
     matchRefused: "未成功載入。服務拒絕了連線。",
     matchDisconnected: "未成功載入。連線已中斷。",
     matchTimeout: "準備逾時。",
+    matchSshDenied: "未成功載入。SSH 登入遭拒。",
+    matchSshPassword: "未成功載入。未儲存 SSH 密碼。",
+    matchIkaPassword: "未成功載入。未儲存 iKataGo 密碼。",
+    matchIkaUser: "未成功載入。缺少 iKataGo 使用者名稱。",
+    matchLoadTimeout: "未成功載入。等待引擎就緒逾時。",
+    matchTimeRejected: "引擎拒絕了用時設定。",
+    matchSetupRejected: "引擎拒絕了開局設定。",
     matchUnreachable: "未成功載入。無法連線至服務。",
     matchToken: "未成功載入。無法取得連線權杖。",
     matchWeight: "未成功載入。服務沒有所選權重。",
@@ -153,6 +167,13 @@ registerProduct({
     matchRefused: "Failed to load. The service refused the connection.",
     matchDisconnected: "Failed to load. The connection closed.",
     matchTimeout: "Preparation timed out.",
+    matchSshDenied: "Failed to load. SSH login was rejected.",
+    matchSshPassword: "Failed to load. No SSH password is saved.",
+    matchIkaPassword: "Failed to load. No iKataGo password is saved.",
+    matchIkaUser: "Failed to load. The iKataGo username is missing.",
+    matchLoadTimeout: "Failed to load. Timed out waiting for the engine to become ready.",
+    matchTimeRejected: "The engine rejected the time settings.",
+    matchSetupRejected: "The engine rejected the game setup.",
     matchUnreachable: "Failed to load. Could not reach the service.",
     matchToken: "Failed to load. Could not get a connection token.",
     matchWeight: "Failed to load. The service lacks the selected weights.",
@@ -168,6 +189,13 @@ registerProduct({
     matchRefused: "読み込めませんでした。サービスが接続を拒否しました。",
     matchDisconnected: "読み込めませんでした。接続が切れました。",
     matchTimeout: "準備がタイムアウトしました。",
+    matchSshDenied: "読み込めませんでした。SSH ログインが拒否されました。",
+    matchSshPassword: "読み込めませんでした。SSH のパスワードが保存されていません。",
+    matchIkaPassword: "読み込めませんでした。iKataGo のパスワードが保存されていません。",
+    matchIkaUser: "読み込めませんでした。iKataGo のユーザー名がありません。",
+    matchLoadTimeout: "読み込めませんでした。エンジンの準備がタイムアウトしました。",
+    matchTimeRejected: "エンジンが持ち時間の設定を拒否しました。",
+    matchSetupRejected: "エンジンが対局設定を拒否しました。",
     matchUnreachable: "読み込めませんでした。サービスに接続できません。",
     matchToken: "読み込めませんでした。接続トークンを取得できません。",
     matchWeight: "読み込めませんでした。選択した重みがサービスにありません。",
@@ -183,6 +211,13 @@ registerProduct({
     matchRefused: "불러오지 못했습니다. 서비스가 연결을 거부했습니다.",
     matchDisconnected: "불러오지 못했습니다. 연결이 끊어졌습니다.",
     matchTimeout: "준비 시간이 초과되었습니다.",
+    matchSshDenied: "불러오지 못했습니다. SSH 로그인이 거부되었습니다.",
+    matchSshPassword: "불러오지 못했습니다. 저장된 SSH 비밀번호가 없습니다.",
+    matchIkaPassword: "불러오지 못했습니다. 저장된 iKataGo 비밀번호가 없습니다.",
+    matchIkaUser: "불러오지 못했습니다. iKataGo 사용자 이름이 없습니다.",
+    matchLoadTimeout: "불러오지 못했습니다. 엔진 준비 시간이 초과되었습니다.",
+    matchTimeRejected: "엔진이 시간 설정을 거부했습니다.",
+    matchSetupRejected: "엔진이 대국 설정을 거부했습니다.",
     matchUnreachable: "불러오지 못했습니다. 서비스에 연결할 수 없습니다.",
     matchToken: "불러오지 못했습니다. 연결 토큰을 받지 못했습니다.",
     matchWeight: "불러오지 못했습니다. 서비스에 선택한 가중치가 없습니다.",
@@ -198,6 +233,13 @@ registerProduct({
     matchRefused: "โหลดไม่สำเร็จ บริการปฏิเสธการเชื่อมต่อ",
     matchDisconnected: "โหลดไม่สำเร็จ การเชื่อมต่อขาดหาย",
     matchTimeout: "หมดเวลาเตรียมเกม",
+    matchSshDenied: "โหลดไม่สำเร็จ การเข้าสู่ระบบ SSH ถูกปฏิเสธ",
+    matchSshPassword: "โหลดไม่สำเร็จ ไม่มีรหัสผ่าน SSH ที่บันทึกไว้",
+    matchIkaPassword: "โหลดไม่สำเร็จ ไม่มีรหัสผ่าน iKataGo ที่บันทึกไว้",
+    matchIkaUser: "โหลดไม่สำเร็จ ไม่มีชื่อผู้ใช้ iKataGo",
+    matchLoadTimeout: "โหลดไม่สำเร็จ หมดเวลารอเอนจินพร้อมทำงาน",
+    matchTimeRejected: "เอนจินปฏิเสธการตั้งค่าเวลา",
+    matchSetupRejected: "เอนจินปฏิเสธการตั้งค่าเริ่มเกม",
     matchUnreachable: "โหลดไม่สำเร็จ เชื่อมต่อบริการไม่ได้",
     matchToken: "โหลดไม่สำเร็จ รับโทเค็นการเชื่อมต่อไม่ได้",
     matchWeight: "โหลดไม่สำเร็จ บริการไม่มีไฟล์น้ำหนักที่เลือก",
@@ -215,13 +257,16 @@ function participant(number: number, name: string): string {
 function outcome(o: MatchOutcomeView): void {
   const m = matchUi.last;
   matchUi.pkTitle = "";
+  if (o.category_stop) {
+    const [number, stop] = o.category_stop;
+    const reason = categoryStopText({ ...stop, engine: participant(number, stop.engine) });
+    void message(t("Message.title"), `${product("matchStart")}\n${reason}`, "warning");
+    return;
+  }
   if (!m) return;
   if (o.end === "UserStopped") {
     // A manual stop reports only a batch that had passed its first game.
     if (o.batch && o.ordinal > 1) messageNoModal(batchEndText(o, m));
-  } else if (o.category_stop) {
-    // A participant, once started, reported another 引擎类别: nothing was played.
-    void message(t("Message.title"), categoryStopText(o.category_stop), "warning");
   } else if (o.end !== "Retired") {
     if (o.batch) matchUi.pkTitle = batchTitle(o.score, o.ordinal, m.first_name, m.second_name);
     // Black's engine chose a 禁手点: the game (and a batch) stopped without a result.

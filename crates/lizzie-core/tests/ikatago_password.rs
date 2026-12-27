@@ -359,6 +359,18 @@ fn a_start_without_a_user_name_or_its_password_is_refused_before_the_process_exi
         let refused = bench.wb.gtp_configuration_target(&ids[0]).err().expect("refused");
         assert_eq!(refused.message, message);
 
+        let result = bench.wb.engine_match(lizzie_core::api::MatchCommand::Start {
+            settings: Default::default(),
+            session: lizzie_core::api::MatchSessionSettings { kind: lizzie_core::api::GameKind::Genmove, ..Default::default() },
+            first_engine: ids[0].clone(),
+            second_engine: ids[0].clone(),
+        }).unwrap();
+        assert!(matches!(result, lizzie_core::api::CommandResult::Refused { .. }));
+        let view = bench.wb.view(false);
+        let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+        assert_eq!(notice.message_key, if user.is_some() { "matchIkaPassword" } else { "matchIkaUser" });
+        assert_eq!(notice.arguments, ["1", "iKataGo 0"]);
+
         // The engine launcher.
         bench.wb.start_engines();
         let failure = bench.failure();
