@@ -5339,6 +5339,10 @@ operation: ResourceOperation,
  */
 detail: string, 
 /**
+ * Config names relative to configs/ left by this package rollback.
+ */
+keptConfigs?: Array<string>, 
+/**
  * The engine check refused the engine with its own explanation, which replaces the key's
  * text.
  */
