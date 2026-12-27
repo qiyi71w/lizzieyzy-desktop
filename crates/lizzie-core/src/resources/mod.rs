@@ -91,6 +91,8 @@ pub enum ResourceError {
     /// An engine package's config file location holds something that is not a regular file (a
     /// folder, a link): it was left as it is and the package was not installed.
     ConfigBlocked(std::path::PathBuf),
+    /// Rollback left these config files in place. The cause still determines the task outcome.
+    KeptConfigs { cause: Box<ResourceError>, names: Vec<String> },
 }
 impl ResourceError {
     /// A request that failed before any response, which another attempt may not meet.
@@ -108,6 +110,7 @@ impl fmt::Display for ResourceError {
                 write!(f, "Integrity failure: expected {expected}; actual {actual}")
             }
             Self::Cancelled => f.write_str("Cancelled"),
+            Self::KeptConfigs { cause, names } => write!(f, "{cause}; kept: {}", names.join(", ")),
             Self::Http(status) => write!(f, "HTTP {status}"),
             Self::ImportMismatch => {
                 f.write_str("Archive does not match a catalog package for this platform; nothing changed")

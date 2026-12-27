@@ -308,6 +308,10 @@ pub struct ResourceOutcome {
     /// Sanitized bounded diagnostic, without personal paths or credentials. Empty for a failure
     /// whose message says why: the core's own wording of it goes to the log only.
     pub detail: String,
+    /// Config names relative to configs/ left by this package rollback.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kept_configs: Option<Vec<String>>,
     /// The engine check refused the engine with its own explanation, which replaces the key's
     /// text.
     #[serde(skip_serializing_if = "Option::is_none")]

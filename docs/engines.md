@@ -1055,7 +1055,10 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   regular file, the install fails (`The engine package was not installed: the config file location
   below holds a folder, a link or something else that is not a regular file. Move or rename it, then
   install again.`, with the location under it), the package is not recorded as installed and what
-  is there stays as it is. On a drive without hard links (exFAT or FAT, as on many USB sticks, for
+  is there stays as it is. If installation fails or is cancelled, the previous package is restored.
+  The installer removes only config files it can identify as its own unchanged copies. The result
+  lists any new configs kept because they changed or could not be verified. Retrying uses the
+  existing files. On a drive without hard links (exFAT or FAT, as on many USB sticks, for
   example under the portable program), installing a package, importing a custom weight or HumanSL
   model and creating a missing config copy the file into place instead of linking it, and an
   existing file is never written over. Every downloaded or imported package is started right after installing for

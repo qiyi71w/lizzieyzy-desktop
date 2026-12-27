@@ -974,7 +974,8 @@ fn launch(app: AppHandle, shared: State, mut job: ResourceJob, network: NetworkS
             }),
             Err(e) => ResourceRun::from(Err(e)),
         };
-        if job.cancel.load(Ordering::Acquire) && run.result.is_err() {
+        // A late stop must not replace the install result carrying the rollback report.
+        if job.cancel.load(Ordering::Acquire) && matches!(&run.result, Err(e) if !matches!(e, r::ResourceError::KeptConfigs { .. })) {
             run.result = Err(r::ResourceError::Cancelled);
         }
         let current_network = shared.workbench.lock().unwrap().resource_network();
