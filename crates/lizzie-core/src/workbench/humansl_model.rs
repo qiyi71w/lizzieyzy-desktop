@@ -89,8 +89,9 @@ impl Workbench {
     /// ([`Workbench::foreground_new_game_komi`]).
     pub(super) fn human_sl_settings_view(&self, new_game_komi: f64) -> HumanSlSettingsView {
         let path = self.human_sl_model_path();
-        let coach = self.human_sl_new_board_rules();
-        let record_stones = Self::handicap_stones(&self.own_document().record, self.own_cursor());
+        let record = self.coach_record();
+        let coach = self.human_sl_new_board_rules(record.komi);
+        let record_stones = record.handicap_stones();
         let rules_view = |rules: &KataRules, set: Option<&RuleSet>, source| HumanSlRulesView {
             caption_key: set.map_or_else(|| rules.summary_key(), RuleSet::caption_key),
             source,
@@ -101,11 +102,10 @@ impl Workbench {
                 .filter(|&stones| stones >= 2)
                 .map(|stones| rules.white_handicap_bonus(stones)),
         };
-        let komi = self.own_komi().0;
         let current_rules = match self.tsumego_origin_rules() {
-            Some(rules) => rules_view(rules, RuleSet::of(rules, komi), HumanSlRulesSource::Origin),
+            Some(rules) => rules_view(rules, RuleSet::of(rules, record.komi), HumanSlRulesSource::Origin),
             None => {
-                let current = self.human_sl_rules(komi);
+                let current = self.human_sl_rules(record.komi);
                 rules_view(&current.rules, current.set, current.source)
             }
         };
@@ -120,9 +120,10 @@ impl Workbench {
             },
             training: self.config.human_sl.training.clone().normalized(),
             advanced_visible: self.config.human_sl.advanced_visible,
-            even_komi: self.human_sl_even_komi(coach.set, new_game_komi),
+            even_komi: record.even_komi(coach.set, new_game_komi),
             handicap_komi: crate::humansl::HANDICAP_KOMI,
-            max_handicap: handicap::max_handicap(self.doc.record.size),
+            max_handicap: record.max_handicap(),
+            continuation_komi: record.continuation_komi(),
             rules: rules_view(&coach.rules, coach.set, coach.source),
             current_rules,
             engine: self

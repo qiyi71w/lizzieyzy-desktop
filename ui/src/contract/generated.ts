@@ -2438,10 +2438,14 @@ even_komi: number,
  */
 handicap_komi: number, 
 /**
- * The largest handicap the current board takes when a game starts on a new board:
+ * The largest handicap a new board of the record's size takes:
  * [`crate::humansl::handicap::max_handicap`].
  */
 max_handicap: number, 
+/**
+ * Komi for continuing the record, available when the cursor is at or beyond the first move.
+ */
+continuation_komi: number | null, 
 /**
  * 陪练规则 as a game starting now on a new board would take them: the startup rules such a
  * board sets KataGo back to (启动时自动应用), else the running engine's rules or their fallback.
@@ -4586,10 +4590,6 @@ turn: number, board_size: BoardSize, problem_to_play: Stone, problem_stone_count
  * Trial moves were played (in 改题: they wait).
  */
 has_variations: boolean, origin_komi: number, 
-/**
- * Whether a move has been played up to the saved cursor, regardless of later variations.
- */
-origin_has_moves: boolean, 
 /**
  * 局部研究 as it stands (in [`TsumegoMode::LocalStudy`]).
  */

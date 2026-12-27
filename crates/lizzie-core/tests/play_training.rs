@@ -740,6 +740,7 @@ fn ai_coach_from_the_current_position_ends_a_borrowed_run_first() {
     let mut b = Bench::new();
     reuse_foreground(&mut b);
     b.open_sgf(REVIEW);
+    b.wb.navigate(lizzie_core::browse::Navigation::Last);
     assert_eq!(b.wb.start_flash_analysis(FlashTarget::WholeGame).unwrap(), Ok(true));
     b.serve(&|_, _| None);
     let review = b.wb.document().id;

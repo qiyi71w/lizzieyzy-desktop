@@ -5498,13 +5498,13 @@ fn coach_continuation_follows_the_saved_cursor_even_when_the_same_problem_return
     assert!(h.wb.navigate(Navigation::Forward(1)));
     study_op(&mut h, TsumegoCommand::Enter);
     wall_up(&mut h);
-    let check = |h: &mut Harness, moves, can_continue| {
+    let check = |h: &mut Harness, moves, can_continue: bool| {
         let view = h.wb.view(false);
         let session = view.tsumego.unwrap();
         assert_eq!(view.position.move_number, moves);
         assert_ne!(view.komi, 6.5);
         assert_eq!(session.origin_komi, 6.5);
-        assert_eq!(session.origin_has_moves, can_continue);
+        assert_eq!(view.settings.human_sl.continuation_komi, can_continue.then_some(6.5));
     };
     check(&mut h, 0, true);
     pass(&mut h);

@@ -15,9 +15,11 @@ pub struct HumanSlSettingsView {
     pub even_komi: f64,
     /// The komi of a handicap game.
     pub handicap_komi: f64,
-    /// The largest handicap the current board takes when a game starts on a new board:
+    /// The largest handicap a new board of the record's size takes:
     /// [`crate::humansl::handicap::max_handicap`].
     pub max_handicap: u8,
+    /// Komi for continuing the record, available when the cursor is at or beyond the first move.
+    pub continuation_komi: Option<f64>,
     /// 陪练规则 as a game starting now on a new board would take them: the startup rules such a
     /// board sets KataGo back to (启动时自动应用), else the running engine's rules or their fallback.
     pub rules: HumanSlRulesView,
