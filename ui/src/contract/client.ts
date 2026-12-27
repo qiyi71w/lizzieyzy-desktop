@@ -4,7 +4,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandReply, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, RecordReplaced, ResourceEngineChoice, SlotRef, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
+import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandReply, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, RecordReplaced, ResourceEngineChoice, SlotRef, SlotThumbnail, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
  *  goes to the Rust side, so what a modal dialog ends (布局编辑模式) ends before it shows. */
@@ -263,9 +263,24 @@ export function openingLibraryLicense(): Promise<string> {
   return invoke<string>("opening_library_license");
 }
 
-/** The window is closing with 自动存档 on: answer with `Recovery { op: ExitAutoSave }`. */
-export function onExitAutoSaveRequest(handler: () => void): Promise<UnlistenFn> {
-  return listen("exit-autosave-request", () => handler());
+export function onPeriodicSave(handler: (document: number, saved: boolean) => void): Promise<UnlistenFn> {
+  return listen<[number, boolean]>("periodic-save-result", ({ payload }) => handler(...payload));
+}
+
+export function onExitAutoSaveRequest(handler: (request: number) => void): Promise<UnlistenFn> {
+  return listen<number>("exit-autosave-request", ({ payload }) => handler(payload));
+}
+
+export function sendExitPicture(request: number, thumbnail: SlotThumbnail | null): Promise<void> {
+  return invoke("exit_picture", { request, thumbnail });
+}
+
+export function onExitSaveFailed(handler: (request: number) => void): Promise<UnlistenFn> {
+  return listen<number>("exit-save-failed", ({ payload }) => handler(payload));
+}
+
+export function resolveExitSave(request: number, leave: boolean): Promise<void> {
+  return invoke("resolve_exit_save", { request, leave });
 }
 
 export function isApiError(e: unknown): e is ApiError {

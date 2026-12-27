@@ -4,31 +4,64 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lizzie_core::api::{ApiError, CommandResult, CommentLabels, ErrorKind, ExportKind, RecoveryCommand, SlotRef};
+use lizzie_core::api::{ApiError, CommandResult, CommentLabels, ErrorKind, ExportKind, RecoveryCommand, SlotRef, SlotThumbnail};
 use lizzie_core::formats::{self, picture};
-use lizzie_core::workbench::RecoveryStep;
+use lizzie_core::workbench::{RecoveryStep, Workbench};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::{application, chooser_start, logging, publish, queue_write, read_record, Shared, State};
 
-/// The window is closing with 自动存档 on: the UI answers with `Recovery ExitAutoSave` and the
-/// main-board picture.
-pub const EXIT_AUTOSAVE_EVENT: &str = "exit-autosave-request";
 /// Without an answer the automatic slot is written without a picture after this long.
 const EXIT_AUTOSAVE_WAIT: Duration = Duration::from_secs(2);
 
-/// The exit automatic save of the closing window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExitSave {
+/// Always lock the workbench first. The picture, timeout and decision all belong to one
+/// close request; closing again after staying must not accept an earlier answer.
+#[derive(Default)]
+pub struct ExitSave {
+    request: u64,
+    phase: Phase,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    #[default]
     Idle,
-    /// Asked the UI for the picture.
-    Requested,
-    /// One writer (the UI answer or the fallback) took it and is writing; the exit still waits.
-    Writing,
-    /// Written, or the attempt ended; the exit may proceed.
-    Done,
+    Picture(u64), // document
+    Decision(Position),
+    Approved(Position),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Position {
+    document: u64,
+    revision: u64,
+    node: u32,
+}
+
+impl Position {
+    fn current(wb: &Workbench) -> Self {
+        Self { document: wb.document().id, revision: wb.document().revision, node: wb.cursor() }
+    }
+}
+
+impl ExitSave {
+    fn begin(&mut self, document: u64) -> u64 {
+        self.request += 1;
+        self.phase = Phase::Picture(document);
+        self.request
+    }
+
+    fn decide(&mut self, request: u64, leave: bool, current: Position) -> Option<bool> {
+        let Phase::Decision(saved) = self.phase else { return None };
+        if self.request != request {
+            return None;
+        }
+        let close = leave && saved == current;
+        self.phase = if close { Phase::Approved(saved) } else { Phase::Idle };
+        Some(close)
+    }
 }
 
 fn unavailable(e: impl std::fmt::Display) -> ApiError {
@@ -245,32 +278,24 @@ pub fn copy_image(app: &AppHandle, shared: &State, png: &str) -> Result<CommandR
 /// `record`: the record a save into a slot is held to (`Workbench::command_record`); with
 /// another record open by now nothing is written.
 pub fn recovery(app: &AppHandle, shared: &State, op: RecoveryCommand, record: Option<u64>) -> Result<CommandResult, ApiError> {
-    let exit = matches!(op, RecoveryCommand::ExitAutoSave { .. });
-    // Automatic saves fail quietly into the log, as Java's `saveAutoGame` does; a dialog every
-    // minute would block the user. The panel's own operations report their failure.
-    let automatic = exit || matches!(op, RecoveryCommand::AutoSave { .. });
-    let claimed = exit && claim_exit_save(shared);
-    if exit && !claimed && *shared.exit_save.lock().unwrap() != ExitSave::Idle {
-        // The other writer has it. Without a waiting exit (Idle) an automation call writes the
-        // automatic slot without closing anything.
+    let periodic = matches!(op, RecoveryCommand::AutoSave { .. });
+    let automatic = periodic || matches!(op, RecoveryCommand::ExitAutoSave { .. });
+    let Some(mut wb) = shared.open_record(record) else { return Ok(CommandResult::Unchanged) };
+    // A timer racing the close cannot mark the record unclean after a successful exit save.
+    if automatic && shared.exit_save.lock().unwrap().phase != Phase::Idle {
         return Ok(CommandResult::Unchanged);
     }
-    let step = match shared.open_record(record) {
-        Some(mut wb) => wb.recovery_command(op, &application(app)),
-        None => return Ok(CommandResult::Unchanged),
-    };
-    if claimed {
-        finish_exit_save(app, shared, step.as_ref().err().map(|e| e.message.as_str()));
+    let document = wb.document().id;
+    let step = wb.recovery_command(op, &application(app));
+    drop(wb);
+    if periodic {
+        let _ = app.emit_to("main", "periodic-save-result", (document, step.is_ok()));
     }
     let step = match step {
         Ok(s) => s,
         Err(e) => {
             shared.log.warn(&format!("save and load: {}", e.message));
-            return if automatic {
-                Ok(CommandResult::Unchanged)
-            } else {
-                Err(e)
-            };
+            return if automatic { Ok(CommandResult::Unchanged) } else { Err(e) };
         }
     };
     match step {
@@ -298,26 +323,59 @@ pub fn recovery_thumbnail(state: tauri::State<'_, State>, slot: SlotRef) -> taur
     tauri::ipc::Response::new(bytes)
 }
 
-/// Takes the exit save over from the waiting request: only one writer (the UI answer or the
-/// fallback) writes it, and the exit keeps waiting until [`finish_exit_save`].
-fn claim_exit_save(shared: &Shared) -> bool {
-    let mut state = shared.exit_save.lock().unwrap();
-    if *state == ExitSave::Requested {
-        *state = ExitSave::Writing;
-        true
-    } else {
-        false
+fn cancel_exit(shared: &Shared) {
+    use std::sync::atomic::Ordering;
+    shared.restart_after_exit.store(false, Ordering::SeqCst);
+    shared.close_after_saves.store(false, Ordering::SeqCst);
+}
+
+#[tauri::command]
+pub fn resolve_exit_save(app: AppHandle, state: tauri::State<'_, State>, request: u64, leave: bool) {
+    let wb = state.workbench.lock().unwrap();
+    let decision = state.exit_save.lock().unwrap().decide(request, leave, Position::current(&wb));
+    match decision {
+        Some(true) => {
+            drop(wb);
+            close_main(&app);
+        }
+        Some(false) => cancel_exit(&state),
+        None => {}
     }
 }
 
-/// The claimed exit save ended (`failure` when it could not be written): the exit proceeds.
-fn finish_exit_save(app: &AppHandle, shared: &Shared, failure: Option<&str>) {
-    match failure {
-        None => shared.log.info("exit automatic save written"),
-        Some(e) => shared.log.warn(&format!("exit automatic save failed: {e}")),
+#[tauri::command]
+pub async fn exit_picture(app: AppHandle, state: tauri::State<'_, State>, request: u64, thumbnail: Option<SlotThumbnail>) -> Result<(), ()> {
+    write_exit(&app, &state, request, thumbnail);
+    Ok(())
+}
+
+fn write_exit(app: &AppHandle, shared: &Shared, request: u64, thumbnail: Option<SlotThumbnail>) {
+    let mut wb = shared.workbench.lock().unwrap();
+    let mut exit = shared.exit_save.lock().unwrap();
+    let Phase::Picture(document) = exit.phase else { return };
+    if exit.request != request {
+        return;
     }
-    *shared.exit_save.lock().unwrap() = ExitSave::Done;
-    close_main(app);
+    let current = Position::current(&wb);
+    if current.document != document {
+        exit.phase = Phase::Idle;
+        cancel_exit(shared);
+        return;
+    }
+    let result = wb.recovery_command(RecoveryCommand::ExitAutoSave { thumbnail }, &application(app));
+    exit.phase = if result.is_ok() { Phase::Approved(current) } else { Phase::Decision(current) };
+    drop(exit);
+    drop(wb);
+    match result {
+        Ok(_) => {
+            shared.log.info("exit automatic save written");
+            close_main(app);
+        }
+        Err(e) => {
+            shared.log.warn(&format!("exit automatic save failed: {}", e.message));
+            let _ = app.emit_to("main", "exit-save-failed", request);
+        }
+    }
 }
 
 fn close_main(app: &AppHandle) {
@@ -326,34 +384,54 @@ fn close_main(app: &AppHandle) {
     }
 }
 
-/// Whether the exit automatic save is written; the first call asks the UI for the main-board
-/// picture and starts the fallback, and the exit waits.
-pub fn exit_saved(app: &AppHandle, shared: &Shared) -> bool {
-    let mut state = shared.exit_save.lock().unwrap();
-    match *state {
-        ExitSave::Done => true,
-        ExitSave::Requested | ExitSave::Writing => false,
-        ExitSave::Idle => {
-            *state = ExitSave::Requested;
-            drop(state);
-            let _ = app.emit(EXIT_AUTOSAVE_EVENT, ());
-            let app = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(EXIT_AUTOSAVE_WAIT);
-                let shared = app.state::<State>().inner().clone();
-                if claim_exit_save(&shared) {
-                    shared
-                        .log
-                        .warn("exit automatic save without the board picture (no answer)");
-                    let result = shared
-                        .workbench
-                        .lock()
-                        .unwrap()
-                        .recovery_command(RecoveryCommand::ExitAutoSave { thumbnail: None }, &application(&app));
-                    finish_exit_save(&app, &shared, result.as_ref().err().map(|e| e.message.as_str()));
-                }
-            });
-            false
+/// Called with the workbench locked. Only the position actually saved or explicitly
+/// discarded can pass the final close (which may itself wait for pending manual saves).
+pub fn exit_saved(app: &AppHandle, shared: &Shared, wb: &Workbench) -> bool {
+    let mut exit = shared.exit_save.lock().unwrap();
+    match exit.phase {
+        Phase::Approved(position) if position == Position::current(wb) => return true,
+        Phase::Picture(_) => return false,
+        Phase::Decision(_) => {
+            // A close during startup may have preceded the WebView listener.
+            let _ = app.emit_to("main", "exit-save-failed", exit.request);
+            return false;
         }
+        _ if !wb.auto_save_on_exit() => return true,
+        _ => {}
+    }
+    let request = exit.begin(wb.document().id);
+    drop(exit);
+    let _ = app.emit_to("main", "exit-autosave-request", request);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(EXIT_AUTOSAVE_WAIT);
+        let shared = app.state::<State>();
+        write_exit(&app, &shared, request, None);
+    });
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_exit_consent_expires_on_stay_retry_and_record_change() {
+        let mut exit = ExitSave::default();
+        let position = Position { document: 3, revision: 7, node: 1 };
+        let first = exit.begin(position.document);
+        exit.phase = Phase::Decision(position);
+        assert_eq!(exit.decide(first, false, position), Some(false));
+        assert_eq!(exit.phase, Phase::Idle);
+        let retry = exit.begin(position.document);
+        exit.phase = Phase::Decision(position);
+        assert_eq!(exit.decide(first, true, position), None);
+        assert_eq!(exit.decide(retry, true, Position { revision: 8, ..position }), Some(false));
+        assert_eq!(exit.phase, Phase::Idle);
+        let last = exit.begin(position.document);
+        exit.phase = Phase::Decision(position);
+        assert_eq!(exit.decide(last, true, position), Some(true));
+        assert_eq!(exit.decide(last, false, position), None);
+        assert_eq!(exit.phase, Phase::Approved(position));
     }
 }

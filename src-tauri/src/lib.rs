@@ -2246,7 +2246,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
         shared.log.info("exit waits for running saves");
         return false;
     }
-    if wb.auto_save_on_exit() && !output::exit_saved(app, shared) {
+    if !output::exit_saved(app, shared, &wb) {
         return false;
     }
     if let Some(frame) = app.get_webview_window(SUGGESTIONS_WINDOW) {
@@ -3063,7 +3063,7 @@ fn start(
         saves: Mutex::new(spawn_save_lane(app.clone())),
         close_after_saves: AtomicBool::new(false),
         restart_after_exit: AtomicBool::new(false),
-        exit_save: Mutex::new(output::ExitSave::Idle),
+        exit_save: Mutex::new(output::ExitSave::default()),
         views: Mutex::new(ViewSubscription::default()),
         tables: Mutex::new(tables),
         web_board: web_board::WebBoard::default(),
@@ -3417,6 +3417,8 @@ macro_rules! command_handler {
         fn typed(handler: impl Fn(tauri::ipc::Invoke) -> bool) -> impl Fn(tauri::ipc::Invoke) -> bool { handler }
         let dispatch = typed(tauri::generate_handler![
             dispatch_command,
+            output::exit_picture,
+            output::resolve_exit_save,
             matches::open_match_openings,
             matches::write_match_winrate,
             openings::opening_library_choose,

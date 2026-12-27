@@ -135,6 +135,10 @@ Opening, browsing, saving, exporting and editing game records.
   With **Auto Save** on (the default) the automatic slot is written every 60 seconds and when the
   window closes; **File > Force exit** writes none. If the application ended without its exit
   save, the next start keeps the newest periodic save as the automatic slot.
+  If a periodic save fails, a brief warning appears without interrupting play. Use **Save As**
+  (另存为) to keep your changes. If the exit save fails, **Stay** (留在应用中) keeps the window
+  open so you can save the record yourself. Enter on the default button or Esc also keeps it
+  open. **Exit anyway** (仍然退出) closes the window and may lose unsaved changes.
   In **Independent board mode** the slot pictures show the **Main board** window, taken with the
   position that window painted (not the one the main window showed when it asked). A slot keeps
   its picture only when the picture shows the position the record is saved at; a save whose
