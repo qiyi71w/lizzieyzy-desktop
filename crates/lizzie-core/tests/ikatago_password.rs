@@ -359,6 +359,18 @@ fn a_start_without_a_user_name_or_its_password_is_refused_before_the_process_exi
         let refused = bench.wb.gtp_configuration_target(&ids[0]).err().expect("refused");
         assert_eq!(refused.message, message);
 
+        let result = bench.wb.engine_match(lizzie_core::api::MatchCommand::Start {
+            settings: Default::default(),
+            session: lizzie_core::api::MatchSessionSettings { kind: lizzie_core::api::GameKind::Genmove, ..Default::default() },
+            first_engine: ids[0].clone(),
+            second_engine: ids[0].clone(),
+        }).unwrap();
+        assert!(matches!(result, lizzie_core::api::CommandResult::Refused { .. }));
+        let view = bench.wb.view(false);
+        let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+        assert_eq!(notice.message_key, if user.is_some() { "matchIkaPassword" } else { "matchIkaUser" });
+        assert_eq!(notice.arguments, ["1", "iKataGo 0"]);
+
         // The engine launcher.
         bench.wb.start_engines();
         let failure = bench.failure();
@@ -722,8 +734,12 @@ fn when_the_settings_cannot_be_written_after_the_store_write_the_next_start_move
     std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
 
     let port = Port::store(&[], &[]);
-    let first_run = permissions::obeying_permissions(|| bench(dir.path(), port.clone()));
+    let mut first_run = permissions::obeying_permissions(|| bench(dir.path(), port.clone()));
     std::fs::set_permissions(&settings_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let warning = first_run.wb.view(true).migration_save_error.unwrap();
+    assert!(warning.starts_with("product.settingsSaveFailed"));
+    assert!(!warning.contains("dave-pw"));
+    assert!(first_run.wb.view(false).migration_save_error.is_none());
     assert_eq!(std::fs::read(settings_dir.join("config.json")).unwrap(), before, "the settings file could not change");
     assert_eq!(port.read("Dave").as_deref(), Some("dave-pw"));
     // This run starts the entry with the password.
@@ -733,7 +749,8 @@ fn when_the_settings_cannot_be_written_after_the_store_write_the_next_start_move
     std::fs::remove_file(client.parent().unwrap().join("args.txt")).unwrap();
 
     // The next start reads the password from the settings again and moves it.
-    let next_run = bench(dir.path(), port.clone());
+    let mut next_run = bench(dir.path(), port.clone());
+    assert!(next_run.wb.view(true).migration_save_error.is_none());
     let saved = command(&client, Some("Dave"), PLACEHOLDER);
     assert_eq!(commands(&saved_settings(dir.path())), [saved.as_str()]);
     assert_eq!(files_holding(dir.path(), "dave-pw", &[&client]), Vec::<PathBuf>::new());

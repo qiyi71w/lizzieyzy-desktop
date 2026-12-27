@@ -151,7 +151,7 @@ function settle(outcome: ResourceOutcome): void {
   if (!chain) return;
   chain.task = null;
   if (outcome.status === "done") void next();
-  else if (outcome.status === "cancelled") fail(product("obDownloadStopped"));
+  else if (outcome.status === "cancelled") fail(outcomeText(outcome, product("obDownloadStopped")));
   else fail(outcomeText(outcome), outcome.followsDownloadSource);
 }
 

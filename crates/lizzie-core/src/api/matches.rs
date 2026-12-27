@@ -1,4 +1,4 @@
-use super::{GameKind, Stone, UnrestoredReason};
+use super::{GameKind, Stone};
 use crate::settings::MatchSettings;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -260,8 +260,8 @@ pub enum MatchParameterFailureReason {
     Unsupported { parameter: MatchParameter },
     /// No answer within the engine-game command limit.
     Timeout,
-    /// The engine refused `command`, or answered something that is not a number.
-    Rejected { command: String, response: String },
+    /// The engine refused the parameter or did not answer with a number.
+    Rejected,
     /// `command` could not be sent to the engine.
     NotSent { command: String },
     /// The read-back reports `actual` instead of `expected`.
@@ -309,6 +309,14 @@ pub enum MatchEnd {
     CategoryMismatch,
 }
 
+/// Missing files when a single game or an entire batch closes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
+pub struct MatchSaveFailures {
+    pub unsaved_records: u32,
+    pub unsaved_images: u32,
+    pub summary_failed: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct MatchOutcomeView {
     pub game: u64,
@@ -323,12 +331,16 @@ pub struct MatchOutcomeView {
     pub result: String,
     pub batch_finished: bool,
     pub score: MatchScoreView,
+    /// Confirmed SGFs for this game only.
     pub saved_paths: Vec<String>,
-    pub unrestored: Vec<UnrestoredReason>,
+    /// At least one SGF in this run was successfully written.
+    pub saved_record: bool,
+    /// Failed seat handbacks: original participant number and entry name, independent of colour.
+    pub unrestored: Vec<(u8, String)>,
     /// [`MatchEnd::ForbiddenMove`]: the move that was refused.
     pub forbidden: Option<super::ForbiddenMoveView>,
     /// [`MatchEnd::CategoryMismatch`]: the participant and the categories.
-    pub category_stop: Option<super::CategoryStopView>,
+    pub category_stop: Option<(u8, super::CategoryStopView)>,
     /// [`MatchEnd::Draw`]: why the Gomoku game is a draw.
     pub draw: Option<crate::record::DrawReason>,
 }
@@ -339,6 +351,8 @@ pub struct MatchNotice {
     pub arguments: Vec<String>,
     /// Parameter failures the message reports in its `{0}`.
     pub parameter_failures: Vec<MatchParameterFailure>,
+    /// Final game ID and totals for the closed run, even if it has no game outcome.
+    pub save_failures: Option<(u64, MatchSaveFailures)>,
 }
 
 impl MatchNotice {
@@ -347,6 +361,7 @@ impl MatchNotice {
             message_key: message_key.into(),
             arguments: Vec::new(),
             parameter_failures: Vec::new(),
+            save_failures: None,
         }
     }
 }

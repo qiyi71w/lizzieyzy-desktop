@@ -4,8 +4,8 @@
 // Rust owns the match; this module sends Match commands and shows its view.
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
-import { isApiError, writeMatchWinrate } from "../contract/client";
-import type { MatchCommand, MatchNotice, MatchOutcomeView, MatchScoreView, MatchView, MatchWinrateImageRequest, UnrestoredReason } from "../contract/generated";
+import { writeMatchWinrate } from "../contract/client";
+import type { MatchCommand, MatchNotice, MatchOutcomeView, MatchSaveFailures, MatchScoreView, MatchView, MatchWinrateImageRequest } from "../contract/generated";
 import { ask, message } from "../dialogs";
 import { format, product, registerProduct, t } from "../i18n";
 import { messageNoModal, openEngineGameDialog, openManual, reviseBatchLimit } from "./dialogs";
@@ -91,6 +91,18 @@ function batchTitle(score: MatchScoreView, games: number, first: string, second:
   return `${a}:${b} ${first} VS ${second}${t("EngineGameInfo.titleWinRate")}${(wr * 100).toFixed(1)}% 2σ ${(zxwr2 * 100).toFixed(2)}%±${(zxwrc2 * 100).toFixed(2)}%`;
 }
 
+function saveText(o: MatchOutcomeView): string {
+  return o.saved_record ? `,${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}` : "";
+}
+
+function saveFailureText(s: MatchSaveFailures): string {
+  const lines = [];
+  if (s.unsaved_records) lines.push(`${product("matchUnsavedRecords")}: ${s.unsaved_records}`);
+  if (s.unsaved_images) lines.push(`${product("matchUnsavedImages")}: ${s.unsaved_images}`);
+  if (s.summary_failed) lines.push(product("matchSummaryFailed"));
+  return lines.join("\n");
+}
+
 /** The batch end message (EngineManager.java:2196-2211, 2297-2325). */
 function batchEndText(o: MatchOutcomeView, m: MatchView): string {
   const s = o.score;
@@ -99,7 +111,7 @@ function batchEndText(o: MatchOutcomeView, m: MatchView): string {
   if (s.max_moves > 0) passAndMove += `${passAndMove ? " " : ""}${t("EngineGameInfo.outOfMoveGame")}${s.max_moves}`;
   // A Gomoku batch also counts its draws (a full board, both sides passing in a row).
   if (s.draws > 0) passAndMove += `${passAndMove ? " " : ""}${t("EngineGameInfo.gomokuDraw")}: ${s.draws}`;
-  return `${t("EngineGameInfo.batchGameEndAndScore")}${m.first_name}   ${firstWins(s)}:${secondWins(s)}   ${m.second_name}${passAndMove ? " " : ""}${passAndMove},${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}`;
+  return `${t("EngineGameInfo.batchGameEndAndScore")}${m.first_name}   ${firstWins(s)}:${secondWins(s)}   ${m.second_name}${passAndMove ? " " : ""}${passAndMove}${saveText(o)}`;
 }
 
 /** The single game end message (EngineManager.java:2326-2360). */
@@ -110,40 +122,191 @@ function gameEndText(o: MatchOutcomeView, m: MatchView): string {
   else if (o.end === "Draw") text += gomokuDrawShortText(o.draw);
   else if (o.winner === "White") text += `${t("GameInfoDialog.white")}(${sideName(m, false)})${t("EngineGameInfo.finishedWin")}`;
   else text += `${t("GameInfoDialog.black")}(${sideName(m, true)})${t("EngineGameInfo.finishedWin")}`;
-  if (state.view?.settings.matches.session.autoSave) text += `,${t("EngineGameInfo.engineGameEndHintKifuPos")}${o.games_dir}`;
-  return text;
+  return text + saveText(o);
 }
 
-/** An engine the retiring game could not put back as it was (LizzieFrame.foregroundUnrestored). */
-function unrestoredText(reason: UnrestoredReason): string {
-  const cause = reason === "Stop" ? t("LizzieFrame.foregroundUnrestored.reason.stop") : t("LizzieFrame.foregroundUnrestored.reason.restore");
-  return `${format(t("LizzieFrame.display.foregroundUnrestored"), cause)}\n${format(t("LizzieFrame.display.foregroundUnrestoredAction"), t("Menu.restartCurrentEngine"))}`;
+registerProduct({
+  ZhCn: {
+    matchStart: "引擎对局未能开始",
+    matchUnsavedRecords: "未保存的棋谱（SGF）",
+    matchUnsavedImages: "未保存的胜率图",
+    matchSummaryFailed: "批次结果未保存",
+    matchNotLoaded: "未成功加载",
+    matchClosed: "异常关闭",
+    matchLimit: "未成功加载。服务拒绝连接：连接数超过上限。",
+    matchRefused: "未成功加载。服务拒绝了连接。",
+    matchDisconnected: "未成功加载。连接已断开。",
+    matchTimeout: "准备超时。",
+    matchSshDenied: "未成功加载。SSH 登录被拒绝。",
+    matchSshPassword: "未成功加载。未保存 SSH 密码。",
+    matchIkaPassword: "未成功加载。未保存 iKataGo 密码。",
+    matchIkaUser: "未成功加载。缺少 iKataGo 用户名。",
+    matchLoadTimeout: "未成功加载。等待引擎就绪超时。",
+    matchTimeRejected: "引擎拒绝了用时设置。",
+    matchSetupRejected: "引擎拒绝了开局设置。",
+    matchUnreachable: "未成功加载。无法连接服务。",
+    matchToken: "未成功加载。未能获取连接令牌。",
+    matchWeight: "未成功加载。服务没有所选权重。",
+    matchUnavailable: "引擎暂时无法参赛。",
+    matchRestore: "未能恢复对局前的设置。请重新启动此引擎后再使用。",
+    matchParamRejected: "参数未获确认",
+  },
+  ZhTw: {
+    matchStart: "引擎對局未能開始",
+    matchUnsavedRecords: "未儲存的棋譜（SGF）",
+    matchUnsavedImages: "未儲存的勝率圖",
+    matchSummaryFailed: "批次結果未儲存",
+    matchNotLoaded: "未成功載入",
+    matchClosed: "異常關閉",
+    matchLimit: "未成功載入。服務拒絕連線：連線數超過上限。",
+    matchRefused: "未成功載入。服務拒絕了連線。",
+    matchDisconnected: "未成功載入。連線已中斷。",
+    matchTimeout: "準備逾時。",
+    matchSshDenied: "未成功載入。SSH 登入遭拒。",
+    matchSshPassword: "未成功載入。未儲存 SSH 密碼。",
+    matchIkaPassword: "未成功載入。未儲存 iKataGo 密碼。",
+    matchIkaUser: "未成功載入。缺少 iKataGo 使用者名稱。",
+    matchLoadTimeout: "未成功載入。等待引擎就緒逾時。",
+    matchTimeRejected: "引擎拒絕了用時設定。",
+    matchSetupRejected: "引擎拒絕了開局設定。",
+    matchUnreachable: "未成功載入。無法連線至服務。",
+    matchToken: "未成功載入。無法取得連線權杖。",
+    matchWeight: "未成功載入。服務沒有所選權重。",
+    matchUnavailable: "引擎暫時無法參賽。",
+    matchRestore: "未能還原對局前的設定。請重新啟動此引擎後再使用。",
+    matchParamRejected: "參數未獲確認",
+  },
+  EnUs: {
+    matchStart: "The engine game did not start",
+    matchUnsavedRecords: "SGF records not saved",
+    matchUnsavedImages: "Winrate graphs not saved",
+    matchSummaryFailed: "The batch summary was not saved.",
+    matchNotLoaded: "Failed to load.",
+    matchClosed: "Closed unexpectedly.",
+    matchLimit: "Failed to load. The service refused the connection because the connection limit was exceeded.",
+    matchRefused: "Failed to load. The service refused the connection.",
+    matchDisconnected: "Failed to load. The connection closed.",
+    matchTimeout: "Preparation timed out.",
+    matchSshDenied: "Failed to load. SSH login was rejected.",
+    matchSshPassword: "Failed to load. No SSH password is saved.",
+    matchIkaPassword: "Failed to load. No iKataGo password is saved.",
+    matchIkaUser: "Failed to load. The iKataGo username is missing.",
+    matchLoadTimeout: "Failed to load. Timed out waiting for the engine to become ready.",
+    matchTimeRejected: "The engine rejected the time settings.",
+    matchSetupRejected: "The engine rejected the game setup.",
+    matchUnreachable: "Failed to load. Could not reach the service.",
+    matchToken: "Failed to load. Could not get a connection token.",
+    matchWeight: "Failed to load. The service lacks the selected weights.",
+    matchUnavailable: "The engine is unavailable.",
+    matchRestore: "Could not restore the pre-game settings. Restart this engine before using it again.",
+    matchParamRejected: "Parameter not confirmed",
+  },
+  JaJp: {
+    matchStart: "エンジン対局を開始できませんでした",
+    matchUnsavedRecords: "保存できなかった棋譜（SGF）",
+    matchUnsavedImages: "保存できなかった勝率グラフ",
+    matchSummaryFailed: "一括対局の集計結果を保存できませんでした。",
+    matchNotLoaded: "読み込めませんでした。",
+    matchClosed: "異常終了しました。",
+    matchLimit: "読み込めませんでした。接続数の上限を超えたため、サービスが接続を拒否しました。",
+    matchRefused: "読み込めませんでした。サービスが接続を拒否しました。",
+    matchDisconnected: "読み込めませんでした。接続が切れました。",
+    matchTimeout: "準備がタイムアウトしました。",
+    matchSshDenied: "読み込めませんでした。SSH ログインが拒否されました。",
+    matchSshPassword: "読み込めませんでした。SSH のパスワードが保存されていません。",
+    matchIkaPassword: "読み込めませんでした。iKataGo のパスワードが保存されていません。",
+    matchIkaUser: "読み込めませんでした。iKataGo のユーザー名がありません。",
+    matchLoadTimeout: "読み込めませんでした。エンジンの準備がタイムアウトしました。",
+    matchTimeRejected: "エンジンが持ち時間の設定を拒否しました。",
+    matchSetupRejected: "エンジンが対局設定を拒否しました。",
+    matchUnreachable: "読み込めませんでした。サービスに接続できません。",
+    matchToken: "読み込めませんでした。接続トークンを取得できません。",
+    matchWeight: "読み込めませんでした。選択した重みがサービスにありません。",
+    matchUnavailable: "エンジンを使用できません。",
+    matchRestore: "対局前の設定に戻せませんでした。このエンジンを再起動してから使用してください。",
+    matchParamRejected: "パラメータを確認できませんでした",
+  },
+  KoKr: {
+    matchStart: "엔진 대국을 시작하지 못했습니다",
+    matchUnsavedRecords: "저장하지 못한 기보(SGF)",
+    matchUnsavedImages: "저장하지 못한 승률 그래프",
+    matchSummaryFailed: "일괄 대국 결과를 저장하지 못했습니다.",
+    matchNotLoaded: "불러오지 못했습니다.",
+    matchClosed: "비정상적으로 종료되었습니다.",
+    matchLimit: "불러오지 못했습니다. 연결 수 한도를 초과해 서비스가 연결을 거부했습니다.",
+    matchRefused: "불러오지 못했습니다. 서비스가 연결을 거부했습니다.",
+    matchDisconnected: "불러오지 못했습니다. 연결이 끊어졌습니다.",
+    matchTimeout: "준비 시간이 초과되었습니다.",
+    matchSshDenied: "불러오지 못했습니다. SSH 로그인이 거부되었습니다.",
+    matchSshPassword: "불러오지 못했습니다. 저장된 SSH 비밀번호가 없습니다.",
+    matchIkaPassword: "불러오지 못했습니다. 저장된 iKataGo 비밀번호가 없습니다.",
+    matchIkaUser: "불러오지 못했습니다. iKataGo 사용자 이름이 없습니다.",
+    matchLoadTimeout: "불러오지 못했습니다. 엔진 준비 시간이 초과되었습니다.",
+    matchTimeRejected: "엔진이 시간 설정을 거부했습니다.",
+    matchSetupRejected: "엔진이 대국 설정을 거부했습니다.",
+    matchUnreachable: "불러오지 못했습니다. 서비스에 연결할 수 없습니다.",
+    matchToken: "불러오지 못했습니다. 연결 토큰을 받지 못했습니다.",
+    matchWeight: "불러오지 못했습니다. 서비스에 선택한 가중치가 없습니다.",
+    matchUnavailable: "엔진을 사용할 수 없습니다.",
+    matchRestore: "대국 전 설정을 복원하지 못했습니다. 이 엔진을 다시 시작한 후 사용하세요.",
+    matchParamRejected: "매개변수를 확인하지 못했습니다",
+  },
+  ThTh: {
+    matchStart: "เริ่มเกมเอนจินไม่ได้",
+    matchUnsavedRecords: "บันทึกเกม (SGF) ที่ไม่ได้บันทึก",
+    matchUnsavedImages: "กราฟอัตราชนะที่ไม่ได้บันทึก",
+    matchSummaryFailed: "ไม่ได้บันทึกสรุปผลการแข่งขันชุดนี้",
+    matchNotLoaded: "โหลดไม่สำเร็จ",
+    matchClosed: "ปิดโดยไม่คาดคิด",
+    matchLimit: "โหลดไม่สำเร็จ บริการปฏิเสธการเชื่อมต่อเนื่องจากจำนวนการเชื่อมต่อเกินขีดจำกัด",
+    matchRefused: "โหลดไม่สำเร็จ บริการปฏิเสธการเชื่อมต่อ",
+    matchDisconnected: "โหลดไม่สำเร็จ การเชื่อมต่อขาดหาย",
+    matchTimeout: "หมดเวลาเตรียมเกม",
+    matchSshDenied: "โหลดไม่สำเร็จ การเข้าสู่ระบบ SSH ถูกปฏิเสธ",
+    matchSshPassword: "โหลดไม่สำเร็จ ไม่มีรหัสผ่าน SSH ที่บันทึกไว้",
+    matchIkaPassword: "โหลดไม่สำเร็จ ไม่มีรหัสผ่าน iKataGo ที่บันทึกไว้",
+    matchIkaUser: "โหลดไม่สำเร็จ ไม่มีชื่อผู้ใช้ iKataGo",
+    matchLoadTimeout: "โหลดไม่สำเร็จ หมดเวลารอเอนจินพร้อมทำงาน",
+    matchTimeRejected: "เอนจินปฏิเสธการตั้งค่าเวลา",
+    matchSetupRejected: "เอนจินปฏิเสธการตั้งค่าเริ่มเกม",
+    matchUnreachable: "โหลดไม่สำเร็จ เชื่อมต่อบริการไม่ได้",
+    matchToken: "โหลดไม่สำเร็จ รับโทเค็นการเชื่อมต่อไม่ได้",
+    matchWeight: "โหลดไม่สำเร็จ บริการไม่มีไฟล์น้ำหนักที่เลือก",
+    matchUnavailable: "เอนจินยังไม่พร้อมใช้งาน",
+    matchRestore: "คืนค่าก่อนเริ่มเกมไม่ได้ โปรดเริ่มเอนจินนี้ใหม่ก่อนใช้งาน",
+    matchParamRejected: "ยืนยันพารามิเตอร์ไม่ได้",
+  },
+});
+
+function participant(number: number, name: string): string {
+  return `${number === 1 ? t("EngineGameParameters.position1") : t("EngineGameParameters.position2")} · ${name}`;
 }
 
 /** finishClaimedEngineGameStop: the title and the message of a game that ended. */
-function outcome(o: MatchOutcomeView): void {
+function outcome(o: MatchOutcomeView): string | undefined {
   const m = matchUi.last;
   matchUi.pkTitle = "";
+  if (o.category_stop) {
+    const [number, stop] = o.category_stop;
+    const reason = categoryStopText({ ...stop, engine: participant(number, stop.engine) });
+    void message(t("Message.title"), `${product("matchStart")}\n${reason}`, "warning");
+    return;
+  }
   if (!m) return;
   if (o.end === "UserStopped") {
     // A manual stop reports only a batch that had passed its first game.
-    if (o.batch && o.ordinal > 1) messageNoModal(batchEndText(o, m));
-  } else if (o.category_stop) {
-    // A participant, once started, reported another 引擎类别: nothing was played.
-    void message(t("Message.title"), categoryStopText(o.category_stop), "warning");
+    if (o.batch && o.ordinal > 1) return batchEndText(o, m);
   } else if (o.end !== "Retired") {
     if (o.batch) matchUi.pkTitle = batchTitle(o.score, o.ordinal, m.first_name, m.second_name);
     // Black's engine chose a 禁手点: the game (and a batch) stopped without a result.
     if (o.forbidden) void message(t("Message.title"), forbiddenStopText(o.forbidden, sideName(m, true)), "warning");
-    if (o.batch_finished && (o.batch || !o.forbidden)) messageNoModal(o.batch ? batchEndText(o, m) : gameEndText(o, m));
+    if (o.batch_finished && (o.batch || !o.forbidden)) return o.batch ? batchEndText(o, m) : gameEndText(o, m);
   }
-  for (const reason of o.unrestored) void message(t("Message.title"), unrestoredText(reason), "warning");
 }
 
 /** Notice texts by key; literal t() calls keep the keys in the Java string extraction. */
 function noticeText(n: MatchNotice): string {
   const texts: Record<string, string> = {
-    "EngineManager.engineGameStartFailed": t("EngineManager.engineGameStartFailed"),
     "EngineManager.engineGameBlackSettingWrong": t("EngineManager.engineGameBlackSettingWrong"),
     "EngineManager.engineGameWhiteSettingWrong": t("EngineManager.engineGameWhiteSettingWrong"),
     "EngineManager.parseAdvcanceTimeSettingsFailed": t("EngineManager.parseAdvcanceTimeSettingsFailed"),
@@ -168,7 +331,15 @@ function noticeText(n: MatchNotice): string {
     "EngineGameParameters.restoreFailed": t("EngineGameParameters.restoreFailed"),
     "EngineGameParameters.failed": t("EngineGameParameters.failed"),
   };
-  const args = n.parameter_failures.length ? [parameterFailures(n.parameter_failures)] : n.arguments;
+  if (n.parameter_failures.length) {
+    return format(texts[n.message_key] ?? t(n.message_key), parameterFailures(n.parameter_failures, n.arguments));
+  }
+  if (n.arguments.length === 2 || n.message_key === "matchTimeout") {
+    const [number, name] = n.arguments;
+    const who = number ? `${participant(Number(number), name)}\n` : "";
+    return `${product("matchStart")}\n${who}${texts[n.message_key] ?? product(n.message_key)}`;
+  }
+  const args = n.arguments;
   let k = 0;
   return format(texts[n.message_key] ?? t(n.message_key), ...args).replace(/%s/g, () => args[k++] ?? "");
 }
@@ -236,17 +407,10 @@ async function winrateImage(): Promise<number[]> {
  *  itself; only a picture that could not be made, or an adapter error before it reported, is
  *  reported here, so the core goes on to the next game. */
 async function saveWinrate(request: MatchWinrateImageRequest): Promise<void> {
-  let bytes: number[];
   try {
-    bytes = await winrateImage();
-  } catch (e) {
-    void match({ type: "WinrateImageDone", game: request.game, error: e instanceof Error ? e.message : String(e) });
-    return;
-  }
-  try {
-    await writeMatchWinrate(request.game, bytes);
-  } catch (e) {
-    void match({ type: "WinrateImageDone", game: request.game, error: isApiError(e) ? e.message : String(e) });
+    await writeMatchWinrate(request.game, await winrateImage());
+  } catch {
+    void match({ type: "WinrateImageDone", game: request.game, error: "PNG" });
   }
 }
 
@@ -263,11 +427,25 @@ registerViewHandler((view) => {
     consentAsked = m.game;
     void askRulesConsent(m);
   }
-  if (view.match_outcome) outcome(view.match_outcome);
+  let result = view.match_outcome && outcome(view.match_outcome);
+  // Keep the usual single result window when both arrive together. A notice
+  // without its own result still gets a non-modal window below engine warnings.
+  for (const { save_failures } of view.match_notices) {
+    if (!save_failures) continue;
+    const [game, failures] = save_failures;
+    const text = saveFailureText(failures);
+    if (result && game === view.match_outcome?.game) result += `\n${text}`;
+    else messageNoModal(text);
+  }
+  if (result) messageNoModal(result);
   for (const n of view.match_notices) {
+    if (n.save_failures) continue;
     // SwingEngineGameChrome.showParameterFailureOnce: the open panel shows it inline instead.
     if (n.message_key === "EngineGameParameters.failed" && parametersPanelOpen()) continue;
     void message(t("Message.title"), noticeText(n), "warning");
+  }
+  for (const [number, name] of view.match_outcome?.unrestored ?? []) {
+    void message(t("Message.title"), `${participant(number, name)}\n${product("matchRestore")}`, "warning");
   }
   const image = view.match_winrate_image;
   if (image && image.game !== requested) {

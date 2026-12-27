@@ -386,6 +386,29 @@ fn a_folder_at_the_config_location_fails_the_package_install_naming_it() {
     assert!(gtp.join("mine").is_dir());
     assert!(wb.config().engine.engines.is_empty());
 }
+
+#[test]
+fn kept_configs_supplement_the_original_install_outcome() {
+    let (_dir, mut wb) = fixture();
+    for cancelled in [false, true] {
+        let job = package_job(&mut wb, &archive());
+        let path = job.store.analysis_config();
+        let cause = if cancelled { r::ResourceError::Cancelled } else { r::ResourceError::ConfigBlocked(path.clone()) };
+        let error = r::ResourceError::KeptConfigs { cause: Box::new(cause), names: vec!["gtp.cfg".into()] };
+        assert!(wb.complete_resource_task(job.id, Err(error)));
+        let outcome = wb.resource_snapshot().last_outcome.unwrap();
+        assert_eq!(outcome.kept_configs.unwrap(), ["gtp.cfg"]);
+        if cancelled {
+            assert_eq!(outcome.status, "cancelled");
+            assert_eq!(outcome.message_key, "AutoSetup.downloadCancelled");
+            assert!(outcome.detail.is_empty());
+        } else {
+            assert_eq!(outcome.status, "failed");
+            assert_eq!(outcome.message_key, "AutoSetup.packageConfigBlocked");
+            assert_eq!(outcome.detail, path.to_string_lossy());
+        }
+    }
+}
 /// The catalog's weights on GitHub (the two b10 networks) go through a chosen accelerator and then
 /// GitHub, checked against the catalog's size and SHA-256 whichever address delivers; on 仅 GitHub
 /// they come from GitHub alone. Weights on katagotraining and the NVIDIA runtime keep their one

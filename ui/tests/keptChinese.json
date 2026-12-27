@@ -65,6 +65,9 @@
           "额度",
           "余额"
         ],
+        "crates/lizzie-core/src/workbench/matches.rs": [
+          "连接数超过上限"
+        ],
         "crates/lizzie-core/src/engine/cloud.rs": [
           "暂时",
           "没有可用",

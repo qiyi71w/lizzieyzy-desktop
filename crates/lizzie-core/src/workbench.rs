@@ -400,6 +400,7 @@ pub struct Workbench {
     engine_notice: Option<EngineNotice>,
     /// The move of version 0.1.0's data stopped in this start ([`Self::report_unfinished_data_move`]).
     data_move_unfinished: bool,
+    migration_save_error: Option<String>,
     /// What the portable first-start copy did not bring ([`Self::report_portable_not_copied`]).
     portable_not_copied: Vec<crate::api::PortableNotCopiedView>,
     logs: Vec<LogLine>,
@@ -643,6 +644,7 @@ impl Workbench {
             engine_failures: Vec::new(),
             engine_notice: None,
             data_move_unfinished: false,
+            migration_save_error: None,
             portable_not_copied: Vec::new(),
             logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text })
                 .chain(theme_notes.into_iter().map(|text| LogLine { warn: false, text }))
@@ -1106,7 +1108,7 @@ impl Workbench {
         let save = self.saves.remove(at);
         if self.batch_save_finished(ticket, &result)
             || self.play_save_finished(ticket, &result)
-            || self.match_save_finished(ticket, &result)
+            || self.match_save_finished(ticket, &save.path, result.is_ok())
             || self.contribution_save_finished(ticket, &result)
         {
             return true;
@@ -1613,6 +1615,7 @@ impl Workbench {
         }
         v.engine_notice = self.engine_notice.take();
         v.data_move_unfinished = std::mem::take(&mut self.data_move_unfinished);
+        v.migration_save_error = self.migration_save_error.take();
         v.portable_not_copied = std::mem::take(&mut self.portable_not_copied);
         v.record_followed = self.record_followed.take();
         v.flash_outcome = self.take_flash_outcome();
@@ -1644,6 +1647,7 @@ impl Workbench {
         }
         v.engine_notice = self.engine_notice;
         v.data_move_unfinished = self.data_move_unfinished;
+        v.migration_save_error = self.migration_save_error.clone();
         v.portable_not_copied = self.portable_not_copied.clone();
         v.record_followed = self.record_followed.clone();
         v.flash_outcome = self.flash_outcome();
@@ -1769,6 +1773,7 @@ impl Workbench {
             engine_failures: Vec::new(),
             engine_notice: None,
             data_move_unfinished: false,
+            migration_save_error: None,
             portable_not_copied: Vec::new(),
             record_followed: None,
             rules_prompt: None,

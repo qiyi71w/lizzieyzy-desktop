@@ -36,6 +36,9 @@ struct Participant {
     instance: InstanceId,
     reservation: u64,
     name: String,
+    entry_name: String,
+    start_failure: Option<&'static str>,
+    restoring: bool,
     setup: bool,
     rules: rules::SideRules,
     awaiting: Vec<u64>,
@@ -86,6 +89,10 @@ struct Run {
     /// parameters now waits until they are and takes them again (`match_finish_batch`).
     handing_back: bool,
     image_pending: bool,
+    sgf_ticket: Option<u64>,
+    summary_ticket: Option<u64>,
+    saved_record: bool,
+    save_failures: MatchSaveFailures,
     next_game: Option<Instant>,
     started: Instant,
     setup_deadline: Option<Instant>,
@@ -111,7 +118,7 @@ struct Run {
     /// The 禁手点 the black engine chose, for the outcome of the game it ends.
     forbidden: Option<ForbiddenMoveView>,
     /// The participant found, once ready, to be of another 引擎类别, for the outcome.
-    category_stop: Option<CategoryStopView>,
+    category_stop: Option<(u8, CategoryStopView)>,
     /// Why the Gomoku game the record's rules ended is a draw, for the outcome.
     draw: Option<DrawReason>,
 }
@@ -129,6 +136,11 @@ impl Run {
 }
 #[derive(Default)]
 pub(super) struct MatchFlow {
+    /// Only this foreground failure is explained by a match notice. The status card must
+    /// not independently expose the last startup line, even while handback is pending.
+    pub(super) foreground_failure: Option<u64>,
+    /// A failed release write can retire the reservation before its reader reports EOF.
+    awaiting_exit: Vec<InstanceId>,
     run: Option<Run>,
     next: u64,
     openings: Vec<(String, GameRecord)>,
@@ -137,12 +149,46 @@ pub(super) struct MatchFlow {
     image: Option<MatchWinrateImageRequest>,
     image_write: Option<MatchWinrateImageRequest>,
     jobs: Vec<SaveJob>,
-    saves: Vec<u64>,
     /// The latest game's 本局规则 (`EngineGameModule.matchRulesSnapshot`), kept after the match.
     rules: Option<rules::RulesSnapshot>,
     /// The 本局规则 of the game played on document `.0` (`GameInfo`'s engine-game record).
     rules_record: Option<(u64, rules::RulesSnapshot)>,
 }
+// Only closed categories cross the match boundary. Even a plain refusal may contain
+// a command, credentials or unrelated service text.
+fn start_failure(f: &crate::engine::runtime::EngineFailure) -> &'static str {
+    use crate::engine::cloud::CloudStartFailure::*;
+    use crate::engine::diagnosis::StartupDiagnosis::IkatagoPasswordMissing;
+    use crate::engine::ssh::RemoteFailure;
+    if !f.during_startup {
+        return "matchClosed";
+    }
+    match &f.remote {
+        Some(RemoteFailure::Authentication) => return "matchSshDenied",
+        Some(RemoteFailure::PasswordMissing { .. }) => return "matchSshPassword",
+        _ => {}
+    }
+    if let Some(IkatagoPasswordMissing { user_name }) = &f.diagnosis {
+        return if user_name.is_some() { "matchIkaPassword" } else { "matchIkaUser" };
+    }
+    match &f.cloud {
+        Some(Refused { detail }) if detail == "连接数超过上限" => "matchLimit",
+        Some(Refused { .. }) => "matchRefused",
+        Some(Disconnected) => "matchDisconnected",
+        Some(NotReady) => "matchLoadTimeout",
+        Some(Unreachable) => "matchUnreachable",
+        Some(Token { .. }) => "matchToken",
+        Some(MissingWeight { .. }) => "matchWeight",
+        None => "matchNotLoaded",
+    }
+}
+
+fn participant_notice(key: &str, index: usize, name: &str) -> MatchNotice {
+    let mut notice = MatchNotice::new(key);
+    notice.arguments = vec![(index + 1).to_string(), name.to_owned()];
+    notice
+}
+
 fn refused(key: &str) -> CommandResult {
     CommandResult::Refused {
         message_key: key.into(),
@@ -477,11 +523,12 @@ impl Workbench {
                         // (the toolbar's 黑方／白方 belongs to analysis and 人机对弈).
                         None => match self.engines.start(profile, Bootstrap { pda_side: None, ..self.bootstrap(profile) }) {
                             Ok(id) => id,
-                            Err(_) => {
+                            Err(f) => {
                                 for p in &seats {
                                     self.engines.release_game(p.reservation, &[]);
                                 }
-                                return Ok(refused("EngineManager.engineGameStartFailed"));
+                                self.matches.notices.push(participant_notice(start_failure(&f), seats.len(), &profile.name));
+                                return Ok(refused("matchStartNotice"));
                             }
                         },
                     };
@@ -491,7 +538,8 @@ impl Workbench {
                             for p in &seats {
                                 self.engines.release_game(p.reservation, &[]);
                             }
-                            return Ok(refused("EngineManager.engineGameStartFailed"));
+                            self.matches.notices.push(participant_notice("matchUnavailable", seats.len(), &profile.name));
+                            return Ok(refused("matchStartNotice"));
                         }
                     };
                     seats.push(Participant {
@@ -499,6 +547,9 @@ impl Workbench {
                         instance: id,
                         reservation,
                         name: name.clone(),
+                        entry_name: profile.name.clone(),
+                        start_failure: None,
+                        restoring: false,
                         setup: false,
                         rules: rules::SideRules::default(),
                         awaiting: Vec::new(),
@@ -567,6 +618,10 @@ impl Workbench {
                     stop_batch: false,
                     handing_back: false,
                     image_pending: false,
+                    sgf_ticket: None,
+                    summary_ticket: None,
+                    saved_record: false,
+                    save_failures: MatchSaveFailures::default(),
                     next_game: None,
                     started: Instant::now(),
                     setup_deadline: Some(Instant::now() + MATCH_STARTUP),
@@ -732,8 +787,9 @@ impl Workbench {
                 };
                 r.image_pending = false;
                 self.matches.image_write = None;
-                if let Some(error) = error {
-                    self.log(true, format!("saving match winrate image failed: {error}"));
+                self.matches.image = None;
+                if error.is_some() {
+                    r.save_failures.unsaved_images += 1;
                 }
                 self.match_retirement();
                 Ok(CommandResult::Done)
@@ -1017,9 +1073,9 @@ impl Workbench {
             // as Go); an engine now known to be of another 引擎类别 plays no game on it: nothing is
             // sent to it.
             if let Some(stop) = self.category_stop(id) {
-                let stop = CategoryStopView { engine: p.name.clone(), ..stop };
+                let stop = CategoryStopView { engine: p.entry_name.clone(), ..stop };
                 self.log(true, format!("an engine game participant is of another category: {stop:?}"));
-                self.matches.run.as_mut().unwrap().category_stop = Some(stop);
+                self.matches.run.as_mut().unwrap().category_stop = Some((n as u8 + 1, stop));
                 self.match_end(MatchEnd::CategoryMismatch, None);
                 return;
             }
@@ -1115,6 +1171,8 @@ impl Workbench {
                     if set_rules == Some(at) {
                         captures.push((command, "setRules".into()));
                         modified = true;
+                    } else if matches!(c.split_whitespace().next(), Some("time_settings" | "kata-time_settings")) {
+                        captures.push((command, "timeSettings".into()));
                     }
                 }
             }
@@ -1157,7 +1215,12 @@ impl Workbench {
             let admission = r.rules_admission();
             match admission {
                 rules::Admission::Rejected(key) => {
-                    self.matches.notices.push(MatchNotice::new(key));
+                    let target = crate::engine::rules::KataRules::parse(&r.settings.rules);
+                    let notice = r.sides.iter().enumerate().find(|(_, p)| {
+                        p.rules.hard_failure() == Some(key) || (key == "MatchRules.failed.mismatch"
+                            && p.rules.can_query && target.as_ref().is_some_and(|t| !p.rules.matches(t)))
+                    }).map_or_else(|| MatchNotice::new(key), |(index, p)| participant_notice(key, index, &p.entry_name));
+                    self.matches.notices.push(notice);
                     self.match_end(MatchEnd::Retired, None);
                     return;
                 }
@@ -1273,6 +1336,7 @@ impl Workbench {
         };
         match event {
             RuntimeEvent::Ready { instance } => {
+                self.matches.awaiting_exit.retain(|id| *id != instance);
                 self.match_setup();
                 Some(RuntimeEvent::Ready { instance })
             }
@@ -1298,46 +1362,29 @@ impl Workbench {
                 None
             }
             RuntimeEvent::GameReleased { game, failure } if owned => {
-                let active = self
-                    .matches
-                    .run
-                    .as_ref()
-                    .is_some_and(|r| !matches!(r.phase, MatchPhase::Ending | MatchPhase::BetweenGames));
                 let r = self.matches.run.as_mut().unwrap();
-                let mut instance = None;
-                if let Some(p) = r.sides.iter_mut().find(|p| p.reservation == game) {
-                    p.released = true;
-                    instance = Some(p.instance);
+                let index = r.sides.iter().position(|p| p.reservation == game)?;
+                let p = &mut r.sides[index];
+                if p.released {
+                    return None;
                 }
-                // The parameter restore stopped it and reports that itself.
-                let stopped = instance.is_some_and(|i| self.match_params_stopped(i));
-                // Java `restoreOriginals`: a captured process whose transport closes while its
-                // values are given back failed that restore. Taken before a retirement below
-                // starts the restore.
-                let restoring = instance.is_some_and(|i| self.match_params_restoring_to(i));
-                if active {
-                    if self
-                        .matches
-                        .run
-                        .as_ref()
-                        .is_some_and(|r| r.phase == MatchPhase::Starting)
-                    {
-                        self.matches
-                            .notices
-                            .push(MatchNotice::new("EngineManager.engineGameStartFailed"));
-                    }
-                    self.match_end(MatchEnd::Retired, None);
+                p.released = true;
+                if r.phase == MatchPhase::Starting {
+                    let key = p.start_failure.unwrap_or(if p.setup { "matchClosed" } else { "matchNotLoaded" });
+                    self.matches.notices.push(participant_notice(key, index, &p.entry_name));
                 }
                 if let Some(failure) = failure {
-                    let reason = match failure {
-                        LeaseFailure::TransportClosed if !restoring => UnrestoredReason::Stop,
-                        _ => UnrestoredReason::Restore,
-                    };
-                    let r = self.matches.run.as_mut()?;
                     r.stop_batch = true;
-                    if let Some(outcome) = r.outcome.as_mut().filter(|_| !stopped) {
-                        outcome.unrestored.push(reason);
+                    // The parameter transaction reports its own failures, including a lost
+                    // process. Only a failed handback of this seat belongs to the outcome.
+                    if p.restoring || (failure != LeaseFailure::TransportClosed && (p.rules.modified || !p.restore.is_empty())) {
+                        if let Some(outcome) = &mut r.outcome {
+                            outcome.unrestored.push((index as u8 + 1, p.entry_name.clone()));
+                        }
                     }
+                }
+                if !matches!(r.phase, MatchPhase::Ending | MatchPhase::BetweenGames) {
+                    self.match_end(MatchEnd::Retired, None);
                 }
                 self.match_retirement();
                 None
@@ -1346,16 +1393,30 @@ impl Workbench {
             // Java (`Leelaz.finishTerminatedReaderIncarnation`, participant recovery HANDLED) its
             // end is logged, not shown as an engine failure.
             RuntimeEvent::Failed(f) => {
-                let Some(r) = self
-                    .matches
-                    .run
-                    .as_mut()
-                    .filter(|r| r.sides.iter().any(|p| p.instance == f.instance))
-                else {
+                if f.foreground && (self.matches.awaiting_exit.contains(&f.instance)
+                    || self.matches.run.as_ref().is_some_and(|r| r.sides.iter().any(|p| p.instance == f.instance)))
+                {
+                    self.matches.foreground_failure = self.engines.foreground_failure_reason().map(|(_, number, _)| number);
+                }
+                if let Some(at) = self.matches.awaiting_exit.iter().position(|id| *id == f.instance) {
+                    self.matches.awaiting_exit.swap_remove(at);
+                    if !self.matches.run.as_ref().is_some_and(|r| r.sides.iter().any(|p| p.instance == f.instance)) {
+                        self.log(true, format!("match participant {} exited after release", f.instance));
+                        return None;
+                    }
+                }
+                let Some(r) = self.matches.run.as_mut() else {
                     return Some(RuntimeEvent::Failed(f));
                 };
-                r.failed.push((f.profile_id.clone(), f.foreground));
-                self.log_engine_failure(&f);
+                let Some(p) = r.sides.iter_mut().find(|p| p.instance == f.instance) else {
+                    return Some(RuntimeEvent::Failed(f));
+                };
+                let reason = start_failure(&f);
+                if r.phase == MatchPhase::Starting && !p.released {
+                    p.start_failure = Some(reason);
+                }
+                r.failed.push((f.profile_id, f.foreground));
+                self.log(true, format!("match participant {} failed: {reason}", f.instance));
                 None
             }
             event => Some(event),
@@ -1408,9 +1469,11 @@ impl Workbench {
         }
         let Some(r) = &mut self.matches.run else { return };
         let ending = r.phase == MatchPhase::Ending;
-        let Some(p) = r.sides.iter_mut().find(|p| p.reservation == seat) else {
+        let Some(index) = r.sides.iter().position(|p| p.reservation == seat) else {
             return;
         };
+        let p = &mut r.sides[index];
+        let mut rejected = "matchSetupRejected";
         let mut snapshot = false;
         let mut rules_reply = false;
         let mut snapshot_failed = false;
@@ -1443,6 +1506,7 @@ impl Workbench {
                         }
                     }
                 }
+                "timeSettings" => rejected = "matchTimeRejected",
                 "snapshotPda" | "snapshotWrn" => {
                     snapshot = true;
                     let value = ok
@@ -1460,6 +1524,9 @@ impl Workbench {
             }
         }
         if !ok && !snapshot && !rules_reply && !ending {
+            if r.phase == MatchPhase::Starting {
+                self.matches.notices.push(participant_notice(rejected, index, &p.entry_name));
+            }
             self.match_end(MatchEnd::Retired, None);
             return;
         }
@@ -1815,6 +1882,7 @@ impl Workbench {
             batch_finished: r.stop_batch || r.ordinal >= r.limit,
             score: r.score.clone(),
             saved_paths: Vec::new(),
+            saved_record: r.saved_record,
             unrestored: Vec::new(),
             forbidden: r.forbidden.take(),
             category_stop: r.category_stop.take(),
@@ -1868,7 +1936,7 @@ impl Workbench {
         // own rules are unknown cannot be given back as usable.
         let seats: Vec<_> = r
             .sides
-            .iter()
+            .iter_mut()
             .filter(|p| !p.released && p.awaiting.is_empty() && !stop.contains(&p.instance))
             .map(|p| {
                 let (mut restore, original, unknown) = match p.rules.handback() {
@@ -1881,6 +1949,7 @@ impl Workbench {
                     rules::RulesHandback::Unknown => (Vec::new(), None, true),
                 };
                 restore.extend(p.restore.iter().cloned());
+                p.restoring = unknown || !restore.is_empty();
                 (p.reservation, restore, original, unknown)
             })
             .collect();
@@ -1888,7 +1957,14 @@ impl Workbench {
             if unknown {
                 self.engines.game_mark_restore_failed(seat);
             }
+                let instance = self.engines.game_instance(seat);
             self.engines.release_game_verified(seat, &restore, original);
+                // Capture before the next input: the reader may already have removed the
+                // instance by the time the queued release is delivered ahead of its EOF.
+                if let Some(id) = instance.filter(|_| self.engines.game_instance(seat).is_none()) {
+                    self.matches.awaiting_exit.retain(|id| self.engines.phase(*id).is_some());
+                    self.matches.awaiting_exit.push(id);
+                }
         }
         // An engine that may still hold a game value is stopped rather than reused as if restored.
         if !stop.is_empty() {
@@ -1900,17 +1976,29 @@ impl Workbench {
         self.match_retirement();
     }
     fn match_retirement(&mut self) {
+        // Both readers can exit while the parameter transaction still owns an unanswered
+        // write. Its deadline will complete the transaction and call match_release again.
+        if self.match_params_restoring() {
+            return;
+        }
         let Some(r) = self.matches.run.as_mut() else { return };
         if r.phase == MatchPhase::BetweenGames && (r.stop_batch || r.ordinal >= r.limit) {
             self.match_finish_batch();
             return;
         }
-        if r.phase != MatchPhase::Ending || !r.sides.iter().all(|p| p.released) || r.image_pending {
+        if r.phase != MatchPhase::Ending || !r.sides.iter().all(|p| p.released) {
+            return;
+        }
+        // Handback proceeds independently. Only publish the result and advance
+        // the batch once this game's writes have all answered.
+        if r.image_pending || r.sgf_ticket.is_some() || r.summary_ticket.is_some() {
+            r.setup_deadline = None;
             return;
         }
         let batch_finished = r.stop_batch || r.ordinal >= r.limit;
         // A batch closed between games has no game outcome left to report.
         if let Some(mut outcome) = r.outcome.take() {
+            outcome.saved_record = r.saved_record;
             outcome.batch_finished = batch_finished;
             self.matches.outcome = Some(outcome);
         }
@@ -1955,6 +2043,13 @@ impl Workbench {
     /// keeps one process, the foreground one when it is there.
     fn match_closed(&mut self) {
         let Some(run) = self.matches.run.take() else { return };
+        // All writes have answered. Taking the run is the one closing edge shared by
+        // normal finishes, interruptions and stops between games (no outcome).
+        if run.save_failures != MatchSaveFailures::default() {
+            let mut notice = MatchNotice::new("matchSaveFailures");
+            notice.save_failures = Some((run.game, run.save_failures));
+            self.matches.notices.push(notice);
+        }
         let [first, second] = &run.sides;
         if first.profile == second.profile
             && self.engines.phase(first.instance).is_some()
@@ -1995,8 +2090,9 @@ impl Workbench {
                 // An unanswered rules command times out that side's operation (Leelaz
                 // EngineRulesOperation), and the start fails with the rules time-out message.
                 use rules::{RulesReason, RulesStatus};
-                let mut timed_out = false;
-                for p in self.matches.run.as_mut().into_iter().flat_map(|run| &mut run.sides) {
+                let run = self.matches.run.as_mut().unwrap();
+                let mut timed_out = None;
+                for (index, p) in run.sides.iter_mut().enumerate() {
                     let waits = |role: &str| p.captures.iter().any(|(_, name)| name == role);
                     let failure = if waits("rules") || (waits("verifyRules") && !waits("setRules")) {
                         Some((RulesStatus::QueryFailed, RulesReason::QueryTimeout))
@@ -2007,14 +2103,18 @@ impl Workbench {
                     };
                     if let Some((status, reason)) = failure.filter(|_| p.rules.status == RulesStatus::Pending) {
                         p.rules.fail(status, reason);
-                        timed_out = true;
+                        timed_out.get_or_insert(index);
                     }
                 }
-                self.matches.notices.push(MatchNotice::new(if timed_out {
-                    "MatchRules.failed.timeout"
+                let notice = if let Some(index) = timed_out {
+                    participant_notice("MatchRules.failed.timeout", index, &run.sides[index].entry_name)
+                } else if let Some((index, p)) = run.sides.iter().enumerate().find(|(_, p)| !p.setup || !p.awaiting.is_empty()) {
+                    let key = if p.setup { "matchTimeout" } else { "matchLoadTimeout" };
+                    participant_notice(key, index, &p.entry_name)
                 } else {
-                    "EngineManager.engineGameStartFailed"
-                }));
+                    MatchNotice::new("matchTimeout")
+                };
+                self.matches.notices.push(notice);
                 self.match_end(MatchEnd::Retired, None);
             }
             // Seats still owing answers are given up as unrestored. A restore of the batch's
@@ -2053,13 +2153,16 @@ impl Workbench {
         r.phase = MatchPhase::Starting;
         r.next_game = None;
         r.setup_deadline = Some(now + MATCH_STARTUP);
-        for p in &mut r.sides {
+        for (index, p) in r.sides.iter_mut().enumerate() {
             let Ok(seat) = self.engines.reserve_game_instance(p.instance) else {
+                self.matches.notices.push(participant_notice("matchUnavailable", index, &p.entry_name));
                 self.match_end(MatchEnd::Retired, None);
                 return true;
             };
             p.reservation = seat;
             p.setup = false;
+            p.start_failure = None;
+            p.restoring = false;
             p.awaiting.clear();
             p.captures.clear();
             p.restore.clear();
@@ -2296,14 +2399,26 @@ impl Workbench {
     pub(super) fn take_match_saves(&mut self) -> Vec<SaveJob> {
         std::mem::take(&mut self.matches.jobs)
     }
-    pub(super) fn match_save_finished(&mut self, ticket: u64, result: &Result<(), String>) -> bool {
-        let Some(at) = self.matches.saves.iter().position(|t| *t == ticket) else {
+    pub(super) fn match_save_finished(&mut self, ticket: u64, path: &str, written: bool) -> bool {
+        let Some(r) = &mut self.matches.run else { return false };
+        if r.sgf_ticket == Some(ticket) {
+            r.sgf_ticket = None;
+            if written {
+                r.saved_record = true;
+                if let Some(outcome) = &mut r.outcome {
+                    outcome.saved_paths.push(path.to_owned());
+                }
+            } else {
+                r.save_failures.unsaved_records += 1;
+            }
+        } else if r.summary_ticket == Some(ticket) {
+            r.summary_ticket = None;
+            // Each summary replaces the previous one with the complete score.
+            r.save_failures.summary_failed = !written;
+        } else {
             return false;
-        };
-        self.matches.saves.remove(at);
-        if let Err(error) = result {
-            self.log(true, format!("saving engine match failed: {error}"));
         }
+        self.match_retirement();
         true
     }
     fn match_save(&mut self, end: MatchEnd, winner: Option<Stone>) {
@@ -2367,12 +2482,9 @@ impl Workbench {
             self.doc.saved_revision = Some(self.doc.revision);
         }
         job.create_parent = true;
-        self.matches.saves.push(job.ticket);
-        self.matches.jobs.push(job);
         let r = self.matches.run.as_mut().unwrap();
-        if let Some(outcome) = &mut r.outcome {
-            outcome.saved_paths.push(path.to_string_lossy().into_owned());
-        }
+        r.sgf_ticket = Some(job.ticket);
+        self.matches.jobs.push(job);
         if image {
             let request = MatchWinrateImageRequest {
                 game,
@@ -2386,7 +2498,7 @@ impl Workbench {
             let mut job = self.begin_save(&summary_path.to_string_lossy(), &self.record_application());
             job.text = summary;
             job.create_parent = true;
-            self.matches.saves.push(job.ticket);
+            self.matches.run.as_mut().unwrap().summary_ticket = Some(job.ticket);
             self.matches.jobs.push(job);
         }
     }

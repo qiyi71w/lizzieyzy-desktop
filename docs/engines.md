@@ -624,6 +624,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     Choose another one in Zhizi model.** (智子服务没有「caro」这个权重，请在智子模型中换一个。),
     with the weight's name. Nothing of Zhizi is left connected, so another weight can be enabled
     at once. This applies to Go and Gomoku starts alike.
+  - Playing a Zhizi entry against itself opens two connections on the same account. Each is
+    billed separately. This worked with **On-demand 1x** (按量 1x). Two simultaneous connections
+    on a monthly VIP plan have not been verified. If the service refuses a connection, the match
+    message identifies the participant by its original number and name, even after a colour
+    swap. A connection limit is shown only when the service reports it explicitly.
   - The chosen weight decides the Zhizi entry's engine category when Zhizi is enabled: a Gomoku
     weight makes it a Gomoku engine and `caro` a Caro engine, so the entry is grouped and chosen
     as a default with the other engines of that category (the entry's **Game type** note says
@@ -738,7 +743,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     refusal shows the first line of the service's message only when that line names no
     credential, address, account, long number or structured data. On the VIP plan (also when
     the plan is left empty) a plan or quota refusal adds the hint to switch **Connection mode** to
-    **On-demand 1x** (按量 1x).
+    **On-demand 1x**.
     A proxy setting that cannot be used at all (no host or port) fails before any attempt, with
     the general message.
     Account HTTP and both cloud WebSocket transports use the selected direct, system-proxy or
@@ -1055,7 +1060,11 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   regular file, the install fails (`The engine package was not installed: the config file location
   below holds a folder, a link or something else that is not a regular file. Move or rename it, then
   install again.`, with the location under it), the package is not recorded as installed and what
-  is there stays as it is. On a drive without hard links (exFAT or FAT, as on many USB sticks, for
+  is there stays as it is. If installation fails or is cancelled, the previous package is restored.
+  The installer removes only its own unchanged config files, and only if it can rule out an
+  open writer. On macOS it keeps all newly created configs, even if they appear unchanged.
+  The result lists the new files it kept. Retrying uses the
+  existing files. On a drive without hard links (exFAT or FAT, as on many USB sticks, for
   example under the portable program), installing a package, importing a custom weight or HumanSL
   model and creating a missing config copy the file into place instead of linking it, and an
   existing file is never written over. Every downloaded or imported package is started right after installing for

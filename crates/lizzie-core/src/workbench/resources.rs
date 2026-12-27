@@ -882,6 +882,10 @@ impl Workbench {
             events,
             route_observations,
         } = run.into();
+        let (result, kept_configs) = match result {
+            Err(r::ResourceError::KeptConfigs { cause, names }) => (Err(*cause), Some(names)),
+            other => (other, None),
+        };
         if !self.resources.active.as_ref().is_some_and(|t| t.id == id) {
             return false;
         }
@@ -1061,6 +1065,7 @@ impl Workbench {
             message_key: key.into(),
             operation: task.operation,
             detail: detail.clone(),
+            kept_configs,
             diagnosis,
             source_failure,
             follows_download_source: source_failure.is_some()

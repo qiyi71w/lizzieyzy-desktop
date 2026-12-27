@@ -1081,6 +1081,10 @@ engine_notice: EngineNotice | null,
  */
 data_move_unfinished: boolean, 
 /**
+ * Failed to save settings after moving passwords at startup. Once.
+ */
+migration_save_error: string | null, 
+/**
  * The portable program's first-start copy in this start did not bring these entries of the
  * installed program's folders, which stay where they are ([`crate::storage::portable`]);
  * empty when it brought everything. Once.
@@ -3220,12 +3224,26 @@ export type MatchRulesUnverified = { name: string, commands: string, side: Stone
 
 export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired" | "Five" | "Draw" | "ForbiddenMove" | "CategoryMismatch";
 
+export type MatchSaveFailures = { unsaved_records: number, unsaved_images: number, summary_failed: boolean, };
+
 export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, 
 /**
  * The game got past its start (its engines set up, also when the rules had already ended
  * its position): false for a start that failed, which leaves the 引擎对局 form to retry.
  */
-started: boolean, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, saved_paths: Array<string>, unrestored: Array<UnrestoredReason>, 
+started: boolean, winner: Stone | null, result: string, batch_finished: boolean, score: MatchScoreView, 
+/**
+ * Confirmed SGFs for this game only.
+ */
+saved_paths: Array<string>, 
+/**
+ * At least one SGF in this run was successfully written.
+ */
+saved_record: boolean, 
+/**
+ * Failed seat handbacks: original participant number and entry name, independent of colour.
+ */
+unrestored: Array<[number, string]>, 
 /**
  * [`MatchEnd::ForbiddenMove`]: the move that was refused.
  */
@@ -3233,7 +3251,7 @@ forbidden: ForbiddenMoveView | null,
 /**
  * [`MatchEnd::CategoryMismatch`]: the participant and the categories.
  */
-category_stop: CategoryStopView | null, 
+category_stop: [number, CategoryStopView] | null, 
 /**
  * [`MatchEnd::Draw`]: why the Gomoku game is a draw.
  */
@@ -3243,7 +3261,11 @@ export type MatchNotice = { message_key: string, arguments: Array<string>,
 /**
  * Parameter failures the message reports in its `{0}`.
  */
-parameter_failures: Array<MatchParameterFailure>, };
+parameter_failures: Array<MatchParameterFailure>, 
+/**
+ * Final game ID and totals for the closed run, even if it has no game outcome.
+ */
+save_failures: [number, MatchSaveFailures] | null, };
 
 export type MatchWinrateImageRequest = { game: number, path: string, };
 
@@ -3304,7 +3326,7 @@ export type MatchParameterFailure = {
  */
 first: boolean | null, reason: MatchParameterFailureReason, };
 
-export type MatchParameterFailureReason = { "type": "Unsupported", parameter: MatchParameter, } | { "type": "Timeout" } | { "type": "Rejected", command: string, response: string, } | { "type": "NotSent", command: string, } | { "type": "Mismatch", actual: string, expected: string, } | { "type": "ProcessChanged" } | { "type": "Interrupted" } | { "type": "GameEnded" } | { "type": "TurnTimeout" };
+export type MatchParameterFailureReason = { "type": "Unsupported", parameter: MatchParameter, } | { "type": "Timeout" } | { "type": "Rejected" } | { "type": "NotSent", command: string, } | { "type": "Mismatch", actual: string, expected: string, } | { "type": "ProcessChanged" } | { "type": "Interrupted" } | { "type": "GameEnded" } | { "type": "TurnTimeout" };
 
 export type MatchTimeMode = "EngineOwned" | "Fixed" | "RawAdvanced";
 
@@ -5343,6 +5365,10 @@ operation: ResourceOperation,
  * whose message says why: the core's own wording of it goes to the log only.
  */
 detail: string, 
+/**
+ * Config names relative to configs/ left by this package rollback.
+ */
+keptConfigs?: Array<string>, 
 /**
  * The engine check refused the engine with its own explanation, which replaces the key's
  * text.

@@ -150,11 +150,6 @@ impl ParameterSession {
         }
     }
 
-    /// Whether this batch stopped `instance` after failing to give its values back.
-    pub(super) fn stopped(&self, instance: InstanceId) -> bool {
-        self.stopped.contains(&instance)
-    }
-
     /// The current game's values are pending or not confirmed: the game must not search.
     fn blocks_search(&self, game: u64) -> bool {
         self.game
@@ -242,10 +237,7 @@ fn command_text(purpose: Purpose) -> String {
 
 /// The failure an answer means for `purpose`, or `None` when it confirms it.
 fn check(purpose: Purpose, text: &str, ok: bool, ok_value: &mut Option<f64>) -> Option<MatchParameterFailureReason> {
-    let rejected = || MatchParameterFailureReason::Rejected {
-        command: command_text(purpose),
-        response: text.trim().into(),
-    };
+    let rejected = || MatchParameterFailureReason::Rejected;
     if !ok {
         return Some(rejected());
     }
@@ -263,7 +255,7 @@ fn check(purpose: Purpose, text: &str, ok: bool, ok_value: &mut Option<f64>) -> 
                 None
             } else {
                 Some(MatchParameterFailureReason::Mismatch {
-                    actual: text.trim().into(),
+                    actual: parse(text).map(plain).unwrap_or_else(|| "?".into()),
                     expected: plain(expected),
                 })
             }
@@ -288,14 +280,6 @@ impl Workbench {
         self.matches.run.as_ref()?.parameters.as_ref()?.deadline()
     }
 
-    /// Whether `instance` was stopped by this batch's restore.
-    pub(super) fn match_params_stopped(&self, instance: InstanceId) -> bool {
-        self.matches
-            .run
-            .as_ref()
-            .is_some_and(|r| r.parameters.as_ref().is_some_and(|s| s.stopped(instance)))
-    }
-
     /// Engines of the batch may hold values of it that were not given back yet.
     pub(super) fn match_params_dirty(&self) -> bool {
         self.matches
@@ -310,23 +294,6 @@ impl Workbench {
             r.parameters
                 .as_ref()
                 .is_some_and(|s| matches!(s.work, Some(Work::Restore(_))))
-        })
-    }
-
-    /// The batch's end is giving `instance`, a process it captured, its values back and has not
-    /// confirmed them yet: a command for it is in flight or still to come, or one of them failed.
-    pub(super) fn match_params_restoring_to(&self, instance: InstanceId) -> bool {
-        let Some(s) = self.matches.run.as_ref().and_then(|r| r.parameters.as_ref()) else {
-            return false;
-        };
-        let Some(Work::Restore(restore)) = &s.work else {
-            return false;
-        };
-        s.originals.iter().enumerate().any(|(index, original)| {
-            original.instance == instance
-                && (restore.failed.contains(&index)
-                    || restore.leg.as_ref().is_some_and(|(at, _)| *at == index)
-                    || restore.queue.iter().any(|(at, _)| *at == index))
         })
     }
 
@@ -517,6 +484,9 @@ impl Workbench {
             g.failures = failures.clone();
         }
         let mut notice = MatchNotice::new(OPENING_FAILED);
+        if let Some(r) = &self.matches.run {
+            notice.arguments = r.sides.iter().map(|p| p.entry_name.clone()).collect();
+        }
         notice.parameter_failures = failures;
         self.matches.notices.push(notice);
         self.match_end(MatchEnd::Retired, None);
@@ -828,7 +798,8 @@ impl Workbench {
     /// late answers belong to nobody. A failed opening is reported; a revision's reasons stay
     /// with the game's parameters, as Java's panel shows them.
     pub(super) fn match_params_cut(&mut self, end: MatchEnd) {
-        let Some(s) = self.matches.run.as_mut().and_then(|r| r.parameters.as_mut()) else {
+        let Some(r) = self.matches.run.as_mut() else { return };
+        let Some(s) = r.parameters.as_mut() else {
             return;
         };
         if !matches!(s.work, Some(Work::Apply(_))) {
@@ -857,8 +828,9 @@ impl Workbench {
             g.pending = false;
             g.failures = failures.clone();
         }
-        if !a.revision {
+        if !a.revision && !r.sides.iter().any(|p| p.start_failure.is_some()) {
             let mut notice = MatchNotice::new(OPENING_FAILED);
+            notice.arguments = r.sides.iter().map(|p| p.entry_name.clone()).collect();
             notice.parameter_failures = failures;
             self.matches.notices.push(notice);
         }
@@ -967,6 +939,7 @@ impl Workbench {
         }
         if !restore.failures.is_empty() {
             let mut notice = MatchNotice::new("EngineGameParameters.restoreFailed");
+            notice.arguments = r.sides.iter().map(|p| p.entry_name.clone()).collect();
             notice.parameter_failures = restore.failures;
             self.matches.notices.push(notice);
         }

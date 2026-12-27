@@ -114,7 +114,11 @@ available again.
   in this client's application data directory, with Java's move comments, together with the batch's
   `result<time>.txt` summary (`result` in the interface language; score, wins as black/white, time,
   visits, Elo and confidence intervals) and, with **Auto save winrate graph** (自动保存胜率图), the winrate
-  graph. The saved record's **Match
+  graph. The end message shows the record folder only after a successful SGF save. When a game
+  or batch ends, a single message lists the counts of unsaved records and graphs and reports
+  any failure to save the final summary. This also covers earlier games in a batch you stop
+  or an engine exit interrupts. Engine and restoration warnings appear separately.
+  The saved record's **Match
   rules** block and the summary name each engine with its command as Java does, with credential
   values in it (`--token …`, `password=…`) masked by the credential sanitizer. After every game both
   engines are given back, and the next game of a batch starts only once both confirmed it: the rules

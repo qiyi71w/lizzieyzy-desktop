@@ -63,6 +63,7 @@ scenario("two engine entries play a match until it is stopped", { engine: true, 
   let still = { moves: stopped.view.position.move_number, since: Date.now() };
   await s.waitFor(`the move count stays put for ${STILL_MS / 1000} s`, (o) => {
     if (o.view.position.move_number !== still.moves) still = { moves: o.view.position.move_number, since: Date.now() };
-    return o.view.engine_match === null && pageShowsCurrent(o) && Date.now() - still.since >= STILL_MS;
+    return o.view.engine_match === null && o.ui.dialogs.length === 0 && o.view.engine.unrestored === null &&
+      pageShowsCurrent(o) && Date.now() - still.since >= STILL_MS;
   });
 });

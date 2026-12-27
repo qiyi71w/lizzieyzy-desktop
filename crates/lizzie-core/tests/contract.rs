@@ -119,6 +119,7 @@ fn generate() -> String {
         lizzie_core::api::MatchMoveClockView,
         lizzie_core::api::PkBoardView,
         lizzie_core::api::MatchRulesUnverified, lizzie_core::api::MatchEnd,
+        lizzie_core::api::MatchSaveFailures,
         lizzie_core::api::MatchOutcomeView, lizzie_core::api::MatchNotice,
         lizzie_core::api::MatchWinrateImageRequest, lizzie_core::api::MatchSettingsView,
         lizzie_core::api::MatchParametersView, lizzie_core::api::MatchParameterPosition,
