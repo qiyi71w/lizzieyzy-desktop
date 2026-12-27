@@ -262,7 +262,8 @@ impl ResourceStore {
                 let undo = ConfigUndo {
                     path: destination,
                     created: same_file::Handle::from_file(file).ok(),
-                    digest: sha256_file(&staged).ok(),
+                    // macOS cannot reliably exclude writers without a file-lease entitlement.
+                    digest: if cfg!(any(target_os = "linux", windows)) { sha256_file(&staged).ok() } else { None },
                 };
                 pending_configs.push((staged, undo));
             }
@@ -782,8 +783,24 @@ impl ConfigUndo {
             && sha256_file(path).is_ok_and(|actual| &actual == digest)
     }
 
-    fn rollback(self) -> Option<String> {
-        let path = &self.path;
+    fn remove_if_idle(&mut self, held: &Path) -> bool {
+        // A writer that opened the public file can still change it after the rename. Hand the
+        // identity pin from our own writable handle to a read handle before excluding writers.
+        if !fs::symlink_metadata(held).is_ok_and(|m| m.is_file()) {
+            return false;
+        }
+        let Ok(pin) = same_file::Handle::from_path(held) else { return false };
+        if self.created.as_ref() != Some(&pin) {
+            return false;
+        }
+        self.created = Some(pin);
+        let Ok(guard) = exclude_config_writers(held).and_then(same_file::Handle::from_file) else { return false };
+        self.created.as_ref() == Some(&guard) && self.unchanged(held) && fs::remove_file(held).is_ok()
+    }
+
+    fn rollback(mut self) -> Option<String> {
+        let path = std::mem::take(&mut self.path);
+        let path = &path;
         let name = path.file_name().expect("config name");
         let kept = || Some(name.to_string_lossy().into_owned());
         if !self.unchanged(path) {
@@ -807,7 +824,7 @@ impl ConfigUndo {
         let result = match rename_no_replace(path, &held) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(_) => kept(),
-            Ok(()) if self.unchanged(&held) && fs::remove_file(&held).is_ok() => {
+            Ok(()) if self.remove_if_idle(&held) => {
                 fs::symlink_metadata(path).ok().and_then(|_| kept())
             }
             Ok(()) if rename_no_replace(&held, path).is_ok() => kept(),
@@ -817,6 +834,39 @@ impl ConfigUndo {
         result
     }
 }
+
+// A read lease fails even for a writer in this process. A cooperating lock (flock) would
+// miss ordinary editors. Keep the lease through the last content check and unlink.
+#[cfg(target_os = "linux")]
+fn exclude_config_writers(path: &Path) -> std::io::Result<File> {
+    use std::os::fd::AsRawFd;
+    let file = File::open(path)?;
+    let fd = file.as_raw_fd();
+    // F_SETSIG from Linux asm-generic/fcntl.h (x86-64 and arm64). Use the normally ignored
+    // SIGURG instead of fatal SIGIO on a lease break. No process-wide signal handler.
+    const F_SETSIG: libc::c_int = 10;
+    // SAFETY: fd remains open and each command takes an integer argument.
+    unsafe {
+        if libc::fcntl(fd, F_SETSIG, libc::SIGURG) == -1
+            || libc::fcntl(fd, libc::F_SETLEASE, libc::F_RDLCK) == -1
+            || libc::fcntl(fd, libc::F_SETOWN, 0) == -1
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(file)
+}
+#[cfg(windows)]
+fn exclude_config_writers(path: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+    OpenOptions::new().read(true).share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE).open(path)
+}
+#[cfg(not(any(target_os = "linux", windows)))]
+fn exclude_config_writers(_: &Path) -> std::io::Result<File> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 
 fn copy_tree(source: &Path, destination: &Path, skip: Option<&str>, cancel: &AtomicBool) -> ResourceResult<()> {
     fs::create_dir_all(destination)?;
@@ -1494,6 +1544,112 @@ mod package_rollback {
     }
 
     #[test]
+    fn rollback_keeps_files_still_open_for_writing() {
+        thread_local! {
+            static WRITER: std::cell::RefCell<Option<File>> = const { std::cell::RefCell::new(None) };
+        }
+        for copy in [false, true] {
+            placing_without_hard_links::NO_HARD_LINKS.set(copy);
+            for cancel in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let store = ResourceStore::new(dir.path().join("resources"));
+                let (catalog, archive) = package(dir.path(), b"engine");
+                let install = || store.install_package(&catalog, "linux-cpu", &archive, ResourceSource::Import, None, &AtomicBool::new(false));
+                let old = install().unwrap();
+                let receipt = old.directory.join("resource.json");
+                let original = fs::read(&receipt).unwrap();
+                fs::remove_file(store.gtp_config()).unwrap();
+                fs::remove_file(store.analysis_config()).unwrap();
+                let (path, hook): (_, Hook) = if cancel {
+                    (store.analysis_config(), |path, stop| {
+                        if path.ends_with("analysis.cfg") {
+                            WRITER.set(Some(OpenOptions::new().append(true).open(path).unwrap()));
+                            stop.store(true, Ordering::Relaxed);
+                        }
+                    })
+                } else {
+                    (store.gtp_config(), |path, _| {
+                        WRITER.set(Some(OpenOptions::new().append(true).open(path).unwrap()));
+                        fs::create_dir(path.with_file_name("analysis.cfg")).unwrap();
+                    })
+                };
+                PLACED.set(Some(hook));
+                let result = install();
+                PLACED.set(None);
+                // Even an edit that lands after the last content check must remain accessible.
+                let mut writer = WRITER.take().unwrap();
+                writer.write_all(b"my edit").unwrap();
+                writer.sync_all().unwrap();
+                assert!(fs::read(&path).unwrap().ends_with(b"my edit"));
+                assert_eq!(same_file::Handle::from_file(writer).unwrap(), same_file::Handle::from_path(&path).unwrap());
+                let ResourceError::KeptConfigs { cause, names } = result.unwrap_err() else { panic!("missing rollback report") };
+                if cancel {
+                    assert!(matches!(*cause, ResourceError::Cancelled));
+                    if cfg!(any(target_os = "linux", windows)) {
+                        assert_eq!(names, ["analysis.cfg"]);
+                        assert!(!store.gtp_config().exists());
+                    } else {
+                        assert_eq!(names, ["gtp.cfg", "analysis.cfg"]);
+                        assert_eq!(fs::read(store.gtp_config()).unwrap(), b"gtp");
+                    }
+                } else {
+                    assert!(matches!(*cause, ResourceError::ConfigBlocked(_)));
+                    assert_eq!(names, ["gtp.cfg"]);
+                }
+                assert_eq!(fs::read(&receipt).unwrap(), original);
+                assert_eq!(fs::read(old.executable).unwrap(), b"engine");
+                assert!(store.inventory().unwrap().packages[0].usable);
+            }
+            placing_without_hard_links::NO_HARD_LINKS.set(false);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_keeps_new_configs_and_reuses_them_on_retry() {
+        for copy in [false, true] {
+            placing_without_hard_links::NO_HARD_LINKS.set(copy);
+            for cancel in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let store = ResourceStore::new(dir.path().join("resources"));
+                let (catalog, archive) = package(dir.path(), b"engine");
+                let install = || store.install_package(&catalog, "linux-cpu", &archive, ResourceSource::Import, None, &AtomicBool::new(false));
+                let gtp = store.gtp_config();
+                let analysis = store.analysis_config();
+                let hook: Hook = if cancel {
+                    |path, stop| {
+                        if path.ends_with("analysis.cfg") {
+                            stop.store(true, Ordering::Relaxed);
+                        }
+                    }
+                } else {
+                    |path, _| fs::create_dir(path.with_file_name("analysis.cfg")).unwrap()
+                };
+                PLACED.set(Some(hook));
+                let result = install();
+                PLACED.set(None);
+                let ResourceError::KeptConfigs { cause, names } = result.unwrap_err() else { panic!("missing rollback report") };
+                assert!(store.inventory().unwrap().packages.is_empty());
+                assert_eq!(fs::read(&gtp).unwrap(), b"gtp");
+                if cancel {
+                    assert!(matches!(*cause, ResourceError::Cancelled));
+                    assert_eq!(names, ["gtp.cfg", "analysis.cfg"]);
+                    assert_eq!(fs::read(&analysis).unwrap(), b"analysis");
+                } else {
+                    assert!(matches!(*cause, ResourceError::ConfigBlocked(_)));
+                    assert_eq!(names, ["gtp.cfg"]);
+                    fs::remove_dir(&analysis).unwrap();
+                }
+                fs::write(&gtp, b"mine").unwrap();
+                install().unwrap();
+                assert_eq!(fs::read(&gtp).unwrap(), b"mine");
+                assert_eq!(fs::read(&analysis).unwrap(), b"analysis");
+            }
+            placing_without_hard_links::NO_HARD_LINKS.set(false);
+        }
+    }
+
+    #[test]
     fn cancelled_upgrade_checks_each_file_and_restores_the_receipt() {
         for copy in [false, true] {
             for name in ["gtp.cfg", "analysis.cfg"] {
@@ -1551,7 +1707,14 @@ mod package_rollback {
                     assert_eq!(fs::read(&receipt).unwrap(), original);
                     assert_eq!(fs::read(&old.executable).unwrap(), b"original");
                     assert!(store.inventory().unwrap().packages[0].usable);
-                    if change == "both" {
+                    if !cfg!(any(target_os = "linux", windows)) {
+                        if change == "existing" {
+                            assert_eq!(names, [other.file_name().unwrap().to_str().unwrap()]);
+                        } else {
+                            assert_eq!(names, ["gtp.cfg", "analysis.cfg"]);
+                        }
+                        assert!(other.is_file());
+                    } else if change == "both" {
                         assert_eq!(names, ["gtp.cfg", "analysis.cfg"]);
                         assert_eq!(fs::read(&other).unwrap(), b"mine");
                     } else {
@@ -1565,8 +1728,8 @@ mod package_rollback {
                     if change == "unknown" {
                         assert!(selected.is_dir());
                         fs::remove_dir(&selected).unwrap();
-                    } else if change == "none" {
-                        assert!(!selected.exists());
+                    } else if change == "none" || (change == "late" && !cfg!(any(target_os = "linux", windows))) {
+                        assert_eq!(selected.exists(), !cfg!(any(target_os = "linux", windows)));
                     } else if matches!(change, "late" | "replace") {
                         let witness = selected.with_extension("witness");
                         assert!(same_file::is_same_file(&witness, &selected).unwrap());
