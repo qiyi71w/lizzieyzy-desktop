@@ -4637,10 +4637,21 @@ secondary_unrestricted: boolean, };
 
 export type CapturedProblem = { 
 /**
- * The board corner the problem is placed in: 1 upper left, 2 upper right, 3 lower left,
- * 4 lower right.
+ * The board on which the grid was located.
  */
-direction: number, width: number, height: number, stones: Array<number>, };
+size: BoardSize, 
+/**
+ * All four edges were observed on this grid, independently of the current board size.
+ */
+whole_board: boolean, 
+/**
+ * Zero-based column of the first visible intersection, if known.
+ */
+x: number | null, 
+/**
+ * Zero-based row of the first visible intersection, if known.
+ */
+y: number | null, width: number, height: number, stones: Array<number>, };
 
 export type CalibrationGrid = { left: number, top: number, cell_width: number, cell_height: number, 
 /**
@@ -4652,11 +4663,9 @@ columns: number,
  */
 rows: number, };
 
-export type DetectedGrid = { grid: CalibrationGrid, direction: number, };
-
 export type ImageRejection = { "kind": "Empty" } | { "kind": "Unsupported" } | { "kind": "TooLarge", max_mib: number, } | { "kind": "TooManyPixels", width: number, height: number, max_side: number, max_megapixels: number, } | { "kind": "Corrupt" };
 
-export type PictureLoad = { "type": "Loaded", width: number, height: number, detected: DetectedGrid | null, } | { "type": "Rejected", reason: ImageRejection, } | { "type": "Cancelled" };
+export type PictureLoad = { "type": "Loaded", width: number, height: number, detected: CalibrationGrid | null, } | { "type": "Rejected", reason: ImageRejection, } | { "type": "Cancelled" };
 
 export type SshSettings = { host: string, 
 /**

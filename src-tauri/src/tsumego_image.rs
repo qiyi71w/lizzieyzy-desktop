@@ -157,18 +157,19 @@ pub(crate) async fn read_stones(
         .ok()
 }
 
-/// The finished calibration of `image`: the problem at `grid`, for the board corner `direction`.
+/// Read stones and locate the final grid on the destination board.
 pub(crate) async fn read_problem(
+    app: &AppHandle,
     image: Option<Arc<DecodedImage>>,
     grid: CalibrationGrid,
-    direction: u8,
     settings: CaptureSettings,
 ) -> Result<CapturedProblem, ApiError> {
-    if !grid.is_valid() || !(1..=4).contains(&direction) {
+    if !grid.is_valid() {
         return Err(ApiError::new(ErrorKind::InvalidArgument, "calibration grid"));
     }
     let image = image.ok_or_else(|| unavailable("no picture is being calibrated"))?;
-    tauri::async_runtime::spawn_blocking(move || grid.problem(direction, &image.picture(), &settings))
+    let size = app.state::<State>().workbench.lock().unwrap().capture_board_size(grid.columns, grid.rows);
+    tauri::async_runtime::spawn_blocking(move || grid.problem(size, &image.picture(), &settings))
         .await
         .map_err(|e| unavailable(e.to_string()))
 }
@@ -191,10 +192,9 @@ pub async fn tsumego_image_preview(app: AppHandle, grid: CalibrationGrid, settin
 pub async fn tsumego_image_problem(
     app: AppHandle,
     grid: CalibrationGrid,
-    direction: u8,
     settings: CaptureSettings,
 ) -> Result<CapturedProblem, ApiError> {
-    read_problem(held(&app), grid, direction, settings).await
+    read_problem(&app, held(&app), grid, settings).await
 }
 
 /// The calibration ended (finished or cancelled): the picture is let go.

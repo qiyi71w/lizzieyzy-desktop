@@ -952,11 +952,32 @@ impl Workbench {
         if self.tsumego_active() { self.tsumego_engine_moving() } else { self.tsumego_entry_refusal() }
     }
 
+    /// For both calibration and import, use the original problem's board, not a temporary frame.
+    pub fn capture_board_size(&self, width: u16, height: u16) -> BoardSize {
+        let current = self.tsumego_session.as_ref().map_or(self.doc.record.size, |s| s.problem.size);
+        if width <= current.width && height <= current.height {
+            return current;
+        }
+        let side = width.max(height).clamp(2, MAX_BOARD);
+        BoardSize { width: side, height: side }
+    }
+
     fn tsumego_enter_captured(&mut self, captured: CapturedProblem) -> Result<CommandResult, ApiError> {
         let (bw, bh) = (captured.width, captured.height);
-        if !(1..=4).contains(&captured.direction)
+        let size = captured.size;
+        let valid_size = if captured.whole_board {
+            size.width == bw && size.height == bh && (2..=MAX_BOARD).contains(&bw) && (2..=MAX_BOARD).contains(&bh)
+        } else {
+            size == self.capture_board_size(bw, bh)
+        };
+        let (Some(left), Some(top)) = (captured.x, captured.y) else {
+            return Err(ApiError::new(ErrorKind::InvalidArgument, "missing picture position"));
+        };
+        if !valid_size
             || bw == 0
             || bh == 0
+            || left.checked_add(bw).is_none_or(|end| end > size.width)
+            || top.checked_add(bh).is_none_or(|end| end > size.height)
             || captured.stones.len() != usize::from(bw) * usize::from(bh)
         {
             return Err(ApiError::new(ErrorKind::InvalidArgument, "captured problem"));
@@ -965,44 +986,15 @@ impl Workbench {
             return Ok(refusal);
         }
 
-        let current_size = self
-            .tsumego_session
-            .as_ref()
-            .map_or(self.doc.record.size, |s| s.problem.size);
-        let size = if current_size.width < bw || current_size.height < bh {
-            let side = bw.max(bh).clamp(2, MAX_BOARD);
-            BoardSize {
-                width: side,
-                height: side,
-            }
-        } else {
-            current_size
-        };
-
         let mut stones = vec![None; size.area()];
-        let (w, h) = (i32::from(size.width), i32::from(size.height));
-        let (cw, ch) = (i32::from(bw), i32::from(bh));
-        for y in 0..ch {
-            for x in 0..cw {
-                let color = match captured.stones[(y * cw + x) as usize] {
-                    1 => Stone::Black,
-                    2 => Stone::White,
-                    _ => continue,
+        for (row, cells) in captured.stones.chunks_exact(usize::from(bw)).enumerate() {
+            let start = size.index(Point { x: left, y: top + row as u16 });
+            for (dst, &stone) in stones[start..].iter_mut().zip(cells) {
+                *dst = match stone {
+                    1 => Some(Stone::Black),
+                    2 => Some(Stone::White),
+                    _ => None,
                 };
-                let (px, py) = match captured.direction {
-                    1 => (x, y),
-                    2 => (w - (cw - x), y),
-                    3 => (x, h - (ch - y)),
-                    _ => (w - (cw - x), h - (ch - y)),
-                };
-                if !(0..w).contains(&px) || !(0..h).contains(&py) {
-                    continue;
-                }
-                let index = size.index(Point {
-                    x: px as u16,
-                    y: py as u16,
-                });
-                stones[index].get_or_insert(color);
             }
         }
 

@@ -8,7 +8,7 @@
 // and the guide floating over it at the edge away from the work. The source holds the picture
 // and reads the stones; this layer holds only the calibration being made and the sensitivity
 // draft.
-import type { CalibrationGrid, CaptureSettings, CapturedProblem, DetectedGrid } from "../../contract/generated";
+import type { CalibrationGrid, CaptureSettings, CapturedProblem } from "../../contract/generated";
 import { isTab, openModalLayer } from "../../dialogs";
 import { stepper } from "../../design/stepper";
 import { onThemeChange, token } from "../../design/theme";
@@ -41,7 +41,7 @@ export interface PictureSource {
   picture(): Promise<ImageBitmap>;
   /** The stones at `grid`, row-major (0 empty, 1 black, 2 white); null when none can be read. */
   preview(grid: CalibrationGrid, settings: CaptureSettings): Promise<number[] | null>;
-  problem(grid: CalibrationGrid, direction: number, settings: CaptureSettings): Promise<CapturedProblem>;
+  problem(grid: CalibrationGrid, settings: CaptureSettings): Promise<CapturedProblem>;
 }
 
 export interface CalibrationResult {
@@ -120,7 +120,7 @@ let shown: Shown | null = null;
  *  recognition settings; 灵敏度 starts from them. */
 export async function calibrate(
   source: PictureSource,
-  found: DetectedGrid | null,
+  found: CalibrationGrid | null,
   settings: CaptureSettings,
   options: CalibrationOptions,
 ): Promise<CalibrationResult | null> {
@@ -680,7 +680,7 @@ export async function calibrate(
     }
     closing = true;
     try {
-      const problem = await source.problem(state.grid, state.direction, { ...draft });
+      const problem = await source.problem(state.grid, { ...draft });
       finish({ problem, sensitivity: draft.sensitivity });
     } catch (e) {
       console.error("calibration problem", e);
@@ -745,7 +745,6 @@ export function calibrationReport() {
   return {
     step: state.step,
     detected: state.detected,
-    direction: state.direction,
     grid,
     stones,
     counts: stones ? stoneCounts(stones) : null,

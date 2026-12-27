@@ -862,6 +862,20 @@ export function cardLayout(p: Panels, height: number): CardLayout {
   return { cards, dividers, panels, radii };
 }
 
+/** Star points of the standard sizes (BoardStylePainter). 15 lines take the 4-4 points and the
+ *  centre (BoardStylePainter.standardStarPoints, the Renju board), 20 lines the four 4-4 points
+ *  (an even board has no centre point); other sizes have none. */
+export function hoshi(cols: number, rows: number): [number, number][] {
+  if (cols !== rows) return [];
+  const n = cols;
+  if (n === 15) return [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]];
+  if (n === 20) return [[3, 3], [16, 3], [3, 16], [16, 16]];
+  const pts = n === 19 ? [3, 9, 15] : n === 13 ? [3, 6, 9] : n === 9 ? [2, 4, 6] : [];
+  const out: [number, number][] = [];
+  for (const a of pts) for (const b of pts) if (!(n === 9 && (a === 4) !== (b === 4))) out.push([a, b]);
+  return out;
+}
+
 export interface BoardGeom {
   /** Wood rectangle relative to the panel the board was laid out in. */
   x: number;

@@ -14,14 +14,15 @@ import { messageNoModal } from "../match/dialogs";
 import { calibrate, rgbaPicture, type PictureSource } from "./calibration/view";
 import { pastesPictures, rejectionMessage } from "./calibration/source";
 import { currentToolConfirmation } from "./floating";
+import { confirmPlacement } from "./placement";
 import "./calibration/text";
 
 /** The held picture, as the calibration layer reads it. */
 const heldPicture: PictureSource = {
   picture: async () => rgbaPicture(await invoke<ArrayBuffer>("tsumego_image_picture")),
   preview: (grid: CalibrationGrid, settings: CaptureSettings) => invoke<number[] | null>("tsumego_image_preview", { grid, settings }),
-  problem: (grid: CalibrationGrid, direction: number, settings: CaptureSettings) =>
-    invoke<CapturedProblem>("tsumego_image_problem", { grid, direction, settings }),
+  problem: (grid: CalibrationGrid, settings: CaptureSettings) =>
+    invoke<CapturedProblem>("tsumego_image_problem", { grid, settings }),
 };
 
 /** Whether a captured or pictured problem may come in now: what refuses 死活分析 says why (run shows
@@ -33,7 +34,10 @@ export async function importAllowed(record: number | null): Promise<boolean> {
 
 /** Enters a captured or calibrated problem. */
 export async function enterProblem(problem: CapturedProblem, record: number | null, current?: () => boolean): Promise<void> {
-  if (current?.() !== false) await run({ type: "Tsumego", op: { op: "EnterCaptured", problem } }, record);
+  const valid = () => shownRecord() === record && current?.() !== false;
+  if (!valid()) return;
+  const placed = problem.x === null || problem.y === null ? await confirmPlacement(problem) : problem;
+  if (placed && valid()) await run({ type: "Tsumego", op: { op: "EnterCaptured", problem: placed } }, record);
 }
 
 let importing = false;

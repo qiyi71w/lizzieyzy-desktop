@@ -876,7 +876,10 @@ fn smart_entry_routes_all_edges_to_local_study_and_captured_preserves_outer_snap
         h.dispatch(Command::Tsumego {
             op: TsumegoCommand::EnterCaptured {
                 problem: CapturedProblem {
-                    direction: 1,
+                    whole_board: false,
+                    size: BoardSize { width: 12, height: 12 },
+                    x: Some(0),
+                    y: Some(0),
                     width: 4,
                     height: 12,
                     stones: tall_stones,
@@ -898,7 +901,7 @@ fn smart_entry_routes_all_edges_to_local_study_and_captured_preserves_outer_snap
 
     // Capturing again inside the session replaces 原题面, preserving the original outer record.
     assert_eq!(
-        capture(&mut h, CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] }),
+        capture(&mut h, CapturedProblem { whole_board: false, size: BoardSize { width: 12, height: 12 }, x: Some(0), y: Some(0), width: 2, height: 2, stones: vec![1, 2, 0, 0] }),
         CommandResult::Done
     );
     assert_eq!(back(&mut h), CommandResult::Done);
@@ -921,7 +924,15 @@ fn pictures_imported_one_after_another_in_a_session_keep_the_outermost_record() 
     let revision = h.wb.document().revision;
     let stamps = node_stamps(&h.wb.document().record);
     let check = || Command::Tsumego { op: TsumegoCommand::CheckImport };
-    let picture = |direction: u8, width: u16, height: u16, stones: Vec<u8>| CapturedProblem { direction, width, height, stones };
+    let picture = |x, y, width, height, stones| CapturedProblem {
+        whole_board: false,
+        size: BoardSize::STANDARD,
+        x: Some(x),
+        y: Some(y),
+        width,
+        height,
+        stones,
+    };
 
     assert_eq!(h.dispatch(check()), CommandResult::Done, "nothing stops a picture coming in");
     assert_eq!((h.wb.document().id, h.wb.tsumego_active()), (doc, false), "asking changes nothing");
@@ -930,7 +941,7 @@ fn pictures_imported_one_after_another_in_a_session_keep_the_outermost_record() 
         CommandResult::TsumegoEntered { .. }
     ));
     // A first picture replaces the record's position as 原题面, then its analysis runs.
-    assert_eq!(capture(&mut h, picture(1, 3, 3, vec![1, 1, 2, 0, 2, 1, 2, 2, 0])), CommandResult::Done);
+    assert_eq!(capture(&mut h, picture(0, 0, 3, 3, vec![1, 1, 2, 0, 2, 1, 2, 2, 0])), CommandResult::Done);
     let s = h.wb.view(false).tsumego.unwrap();
     assert_eq!((s.mode, s.phase, s.problem_stone_count), (TsumegoMode::Frame, TsumegoPhase::Analyzing, 7));
     assert!(matches!(
@@ -943,14 +954,14 @@ fn pictures_imported_one_after_another_in_a_session_keep_the_outermost_record() 
     let mut tall = vec![0u8; 4 * 12];
     tall[0] = 2;
     tall[11 * 4 + 3] = 1;
-    assert_eq!(capture(&mut h, picture(4, 4, 12, tall)), CommandResult::Done);
+    assert_eq!(capture(&mut h, picture(15, 7, 4, 12, tall)), CommandResult::Done);
     let s = h.wb.view(false).tsumego.unwrap();
     assert_eq!((s.phase, s.problem_stone_count), (TsumegoPhase::Analyzing, 2));
     let position = h.wb.document().record.position(ROOT);
     assert_eq!(position.at(Point { x: 18, y: 18 }), Some(Stone::Black), "the last row of the tall picture");
     assert_eq!(position.at(Point { x: 15, y: 7 }), Some(Stone::White));
     // A third picture, then back to the record: the record from before the session, whole.
-    assert_eq!(capture(&mut h, picture(2, 2, 2, vec![0, 1, 2, 0])), CommandResult::Done);
+    assert_eq!(capture(&mut h, picture(17, 0, 2, 2, vec![0, 1, 2, 0])), CommandResult::Done);
     assert_eq!(back(&mut h), CommandResult::Done);
     h.serve_gtp(fg);
     assert_eq!(h.wb.document().id, doc);
@@ -1524,7 +1535,7 @@ fn keep_on_main_board_and_sgf_exports_cover_both_editing_and_analyzing_phases() 
 /// Every way into 死活分析 (the smart entry, 局部研究, a picture's problem) and asking whether a
 /// picture could come in give the same refusal.
 fn refuses_entry(h: &mut Harness, key: &str) {
-    let picture = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 0, 0, 2] };
+    let picture = CapturedProblem { whole_board: false, size: BoardSize::STANDARD, x: Some(0), y: Some(0), width: 2, height: 2, stones: vec![1, 0, 0, 2] };
     for op in [
         TsumegoCommand::Enter,
         TsumegoCommand::EnterLocalStudy,
@@ -2730,7 +2741,7 @@ fn a_study_back_from_a_picture_keeps_its_board_for_the_next_picture() {
     // A tall picture takes a 12×12 board; it is left for the study again.
     let mut tall = vec![0u8; 4 * 12];
     tall[0] = 1;
-    let picture = CapturedProblem { direction: 1, width: 4, height: 12, stones: tall };
+    let picture = CapturedProblem { whole_board: false, size: BoardSize { width: 12, height: 12 }, x: Some(0), y: Some(0), width: 4, height: 12, stones: tall };
     assert_eq!(capture(&mut h, picture), CommandResult::Done);
     assert_eq!(h.wb.document().record.size, BoardSize { width: 12, height: 12 });
     assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
@@ -2738,7 +2749,7 @@ fn a_study_back_from_a_picture_keeps_its_board_for_the_next_picture() {
     assert_eq!(h.wb.document().record.size, nine);
     assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
     // The next picture goes by the study's board: its lower right corner is 9×9's.
-    let corner = CapturedProblem { direction: 4, width: 2, height: 2, stones: vec![0, 0, 0, 1] };
+    let corner = CapturedProblem { whole_board: false, size: nine, x: Some(7), y: Some(7), width: 2, height: 2, stones: vec![0, 0, 0, 1] };
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
     assert_eq!(h.wb.document().record.size, nine);
     assert_eq!(h.wb.document().record.position(ROOT).at(Point { x: 8, y: 8 }), Some(Stone::Black));
@@ -2812,7 +2823,7 @@ fn a_study_of_the_record_back_from_a_picture_takes_the_records_board() {
     let mut tall = vec![0u8; 4 * 12];
     tall[0] = 1;
     assert_eq!(
-        capture(&mut h, CapturedProblem { direction: 1, width: 4, height: 12, stones: tall.clone() }),
+        capture(&mut h, CapturedProblem { whole_board: false, size: BoardSize { width: 12, height: 12 }, x: Some(0), y: Some(0), width: 4, height: 12, stones: tall.clone() }),
         CommandResult::Done
     );
     // The picture is left for a study of the record's position, on the record's board.
@@ -2821,11 +2832,11 @@ fn a_study_of_the_record_back_from_a_picture_takes_the_records_board() {
     assert_eq!(h.wb.document().record.size, nine);
     assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
     // A second picture, left too, back to the kept study: still the record's board.
-    let picture = CapturedProblem { direction: 1, width: 4, height: 12, stones: tall };
+    let picture = CapturedProblem { whole_board: false, size: BoardSize { width: 12, height: 12 }, x: Some(0), y: Some(0), width: 4, height: 12, stones: tall };
     assert_eq!(capture(&mut h, picture), CommandResult::Done);
     assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     assert_eq!(h.wb.view(false).tsumego.unwrap().board_size, nine);
-    let corner = CapturedProblem { direction: 4, width: 2, height: 2, stones: vec![0, 0, 0, 1] };
+    let corner = CapturedProblem { whole_board: false, size: nine, x: Some(7), y: Some(7), width: 2, height: 2, stones: vec![0, 0, 0, 1] };
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
     assert_eq!(h.wb.document().record.size, nine);
     assert_eq!(h.wb.document().record.position(ROOT).at(Point { x: 8, y: 8 }), Some(Stone::Black));
@@ -2868,7 +2879,7 @@ fn undo_after_keeping_a_study_brings_back_the_record_without_the_studys_analysis
     h.dispatch(setup(false));
     h.serve_gtp(fg);
     let origin_stones = h.wb.document().record.position(h.wb.cursor()).stones;
-    let corner = CapturedProblem { direction: 1, width: 3, height: 3, stones: vec![2, 2, 0, 0, 0, 0, 0, 0, 0] };
+    let corner = CapturedProblem { whole_board: false, size: BoardSize::STANDARD, x: Some(0), y: Some(0), width: 3, height: 3, stones: vec![2, 2, 0, 0, 0, 0, 0, 0, 0] };
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
     assert_eq!(study_op(&mut h, TsumegoCommand::EnterLocalStudy), CommandResult::Done);
     h.serve_gtp(fg);
@@ -4056,7 +4067,7 @@ fn a_stop_lasts_until_the_next_start_problem_or_finished_edit() {
     assert!(starts_analysis(&h.serve_gtp(fg)));
 
     stop(&mut h);
-    let picture = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] };
+    let picture = CapturedProblem { whole_board: false, size: BoardSize { width: 9, height: 9 }, x: Some(0), y: Some(0), width: 2, height: 2, stones: vec![1, 2, 0, 0] };
     assert_eq!(capture(&mut h, picture), CommandResult::Done);
     assert!(starts_analysis(&h.serve_gtp(fg)));
     assert_eq!(analysis_state(&mut h), TsumegoAnalysis::Running);
@@ -5048,7 +5059,7 @@ fn every_way_of_leaving_is_free_of_questions_about_the_problem_and_it_comes_back
         (
             "another problem",
             Box::new(|_| Command::Tsumego {
-                op: TsumegoCommand::EnterCaptured { problem: CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] } },
+                op: TsumegoCommand::EnterCaptured { problem: CapturedProblem { whole_board: false, size: BoardSize::STANDARD, x: Some(0), y: Some(0), width: 2, height: 2, stones: vec![1, 2, 0, 0] } },
             }),
             vec![],
         ),
@@ -5169,7 +5180,7 @@ fn problems_are_gone_back_to_in_turn_and_only_problems_are_kept() {
     back(&mut h);
 
     // Neither took the first problem's place. Another one does, and the two change places.
-    let corner = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] };
+    let corner = CapturedProblem { whole_board: false, size: BoardSize::STANDARD, x: Some(0), y: Some(0), width: 2, height: 2, stones: vec![1, 2, 0, 0] };
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
     play(&mut h, 4, 4);
     let second = problem_shown(&mut h);
@@ -5275,7 +5286,7 @@ fn a_study_waits_behind_every_problem_of_its_session_and_comes_back_whole() {
 
     // As behind one that takes the isolated problem's place.
     study_op(&mut h, TsumegoCommand::IsolateProblem);
-    let corner = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] };
+    let corner = CapturedProblem { whole_board: false, size: BoardSize::STANDARD, x: Some(0), y: Some(0), width: 2, height: 2, stones: vec![1, 2, 0, 0] };
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
     let s = h.wb.view(false).tsumego.unwrap();
     assert_eq!((s.problem_stone_count, s.study_kept), (2, true));
@@ -5306,7 +5317,7 @@ fn closing_an_isolated_problem_goes_to_the_record_and_the_problem_comes_back_wit
     // Nor does it come with a problem brought back into another session.
     study_op(&mut h, TsumegoCommand::Exit);
     assert_eq!(record_shown(&mut h), record);
-    let corner = CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] };
+    let corner = CapturedProblem { whole_board: false, size: BoardSize::STANDARD, x: Some(0), y: Some(0), width: 2, height: 2, stones: vec![1, 2, 0, 0] };
     assert_eq!(capture(&mut h, corner), CommandResult::Done);
     assert_eq!(go_back(&mut h), CommandResult::Done);
     assert_eq!(problem_shown(&mut h), isolated);
@@ -5912,7 +5923,7 @@ fn a_record_asked_for_in_one_problem_does_not_replace_the_next() {
         assert!(h.wb.complete_open(ticket, record));
     };
     let file = || OpenOrigin::File { path: "/tmp/late.sgf".into(), source: OpenSource::Drop };
-    let corner = || CapturedProblem { direction: 1, width: 2, height: 2, stones: vec![1, 2, 0, 0] };
+    let corner = || CapturedProblem { whole_board: false, size: BoardSize::STANDARD, x: Some(0), y: Some(0), width: 2, height: 2, stones: vec![1, 2, 0, 0] };
     // Not switched: adopted, wherever the board is.
     let mut t = two_problems("KataGo");
     let ticket = t.h.wb.begin_open(file());

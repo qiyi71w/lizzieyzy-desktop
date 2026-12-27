@@ -150,6 +150,8 @@ const STANDINS: [RegExp, string][] = [
   [/\/setup\/dialog$/, "export const openEngineSettings = () => {};"],
   [/\/errorText$/, "export const errorText = String;"],
   [/\/calibration\/view$/, "export const calibrate = async () => null; export const rgbaPicture = () => null;"],
+  // Panel-only flows must never reach the native placement dialog.
+  [/^\.\/placement$/, 'export { fail as confirmPlacement } from "node:assert/strict";'],
   [/\/calibration\/text$|\.css$/, ""],
   // Its rows are measured by a browser.
   [/\/candidates$/, `const part = () => document.createElement("div");

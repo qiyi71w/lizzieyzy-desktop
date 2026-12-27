@@ -6,6 +6,7 @@
 use std::io::Cursor;
 
 use image::{ImageEncoder, RgbaImage};
+use lizzie_core::record::BoardSize;
 use lizzie_core::settings::CaptureSettings;
 use lizzie_core::tsumego::capture::Picture;
 use lizzie_core::tsumego::image::{check_size, decode_image, DecodedImage, ImageRejection, MAX_IMAGE_BYTES};
@@ -387,7 +388,7 @@ fn small_boards_read_their_stones_down_to_eight_pixels_a_square() {
             let d = corner_problem(style, cell);
             let (w, h) = size_for(&d);
             let canvas = d.draw(w, h);
-            let problem = d.grid.problem(1, &canvas.picture(), &settings);
+            let problem = d.grid.problem(BoardSize::STANDARD, &canvas.picture(), &settings);
             assert_eq!(problem.stones, d.expected(), "{name} at {cell} px a square");
         }
     }
@@ -404,7 +405,7 @@ fn settings_kept_from_before_the_ranges_read_as_the_nearest_value_in_range() {
     let clamped = CaptureSettings { black_percent: 1, white_percent: 1, black_offset: 255, gray_offset: 255, ..Default::default() };
     assert!(read(&d, &canvas, &clamped).contains(&1), "the clamped settings still read stones");
     assert_eq!(read(&d, &canvas, &old), read(&d, &canvas, &clamped));
-    assert_eq!(d.grid.problem(1, &canvas.picture(), &old).stones, read(&d, &canvas, &clamped));
+    assert_eq!(d.grid.problem(BoardSize::STANDARD, &canvas.picture(), &old).stones, read(&d, &canvas, &clamped));
     let empty = Drawing::new(WOOD, d.grid);
     assert!(read(&empty, &empty.draw(w, h), &old).iter().all(|&s| s == 0), "an empty board stays empty");
 }
@@ -416,7 +417,7 @@ fn a_tall_grid_reads_every_row_down_to_the_last() {
     d.stones = vec![(0, 0, B), (3, 0, W), (1, 7, W), (0, 13, B), (2, 14, W), (3, 14, B)];
     let (w, h) = size_for(&d);
     let canvas = d.draw(w, h);
-    let problem = d.grid.problem(1, &canvas.picture(), &CaptureSettings::default());
+    let problem = d.grid.problem(BoardSize::STANDARD, &canvas.picture(), &CaptureSettings::default());
     assert_eq!((problem.width, problem.height), (4, 15));
     assert_eq!(problem.stones, d.expected());
     assert_eq!(&problem.stones[14 * 4..], &[0, 0, W, B], "the last row");
@@ -472,9 +473,9 @@ fn points_off_the_picture_and_grids_too_fine_to_read_are_empty() {
 
 // ---------------------------------------------------------------------------- grid detection
 
-fn assert_found(d: &Drawing, canvas: &Canvas, direction: u8) {
-    let found = detect_grid(&canvas.picture()).expect("a grid");
-    let (want, got) = (d.grid, found.grid);
+fn assert_found(d: &Drawing, canvas: &Canvas, origin: (Option<u16>, Option<u16>)) {
+    let got = detect_grid(&canvas.picture()).expect("a grid");
+    let want = d.grid;
     assert_eq!((got.columns, got.rows), (want.columns, want.rows), "{got:?}");
     // Lines are drawn on whole pixels: within one pixel of the drawn grid.
     for (a, b, what) in [(got.left, want.left, "left"), (got.top, want.top, "top")] {
@@ -483,9 +484,9 @@ fn assert_found(d: &Drawing, canvas: &Canvas, direction: u8) {
     for (a, b, what) in [(got.cell_width, want.cell_width, "cell width"), (got.cell_height, want.cell_height, "cell height")] {
         assert!((a - b).abs() <= b * 0.01 + 0.05, "{what}: {a} for {b}");
     }
-    assert_eq!(found.direction, direction, "corner");
-    // The grid found reads the board drawn.
-    assert_eq!(recognize(&canvas.picture(), &got, &CaptureSettings::default()), d.expected());
+    let problem = got.problem(BoardSize::STANDARD, &canvas.picture(), &CaptureSettings::default());
+    assert_eq!((problem.x, problem.y), origin, "{got:?}");
+    assert_eq!(problem.stones, d.expected());
 }
 
 #[test]
@@ -495,20 +496,78 @@ fn a_whole_board_is_found_with_its_lines_spacing_and_stones() {
         d.stones = vec![(2, 2, B), (3, 2, W), (10, 8, B), (6, 5, W), (12, 10, B), (0, 0, W)];
         let (w, h) = size_for(&d);
         let canvas = d.draw(w + 21, h + 9);
-        assert_found(&d, &canvas, 1);
+        assert_found(&d, &canvas, (Some(0), Some(0)));
+        let size = BoardSize { width: 13, height: 11 };
+        let problem = d.grid.problem(BoardSize::STANDARD, &canvas.picture(), &CaptureSettings::default());
+        assert_eq!((problem.size, problem.x, problem.y), (size, Some(0), Some(0)));
     }
+}
+
+#[test]
+fn a_small_board_keeps_its_size_when_stones_cover_two_adjacent_sides() {
+    for (x, y) in [(0, 0), (0, 4), (4, 0), (4, 4)] {
+        let mut d = Drawing::new(WOOD, grid(20.0, 20.0, 25.0, 5, 5));
+        for i in 1..4 {
+            d.stones.extend([(x, i, B), (i, y, B)]);
+        }
+        let (w, h) = size_for(&d);
+        let p = d.grid.problem(BoardSize::STANDARD, &d.draw(w, h).picture(), &CaptureSettings::default());
+        assert!(p.whole_board);
+        assert_eq!(p.size, BoardSize { width: 5, height: 5 });
+        assert_eq!(p.stones, d.expected());
+    }
+}
+
+#[test]
+fn a_faint_full_board_keeps_its_edge_stone_on_the_last_line() {
+    let style = Style { ground: [180; 3], line: [145; 3], ..WOOD };
+    let mut d = Drawing::new(style, grid(20.0, 20.0, 25.0, 13, 13));
+    d.stones.push((12, 5, B));
+    let (w, h) = size_for(&d);
+    let p = d.grid.problem(BoardSize::STANDARD, &d.draw(w, h).picture(), &CaptureSettings::default());
+    assert_eq!(p.size, BoardSize { width: 13, height: 13 });
+    assert_eq!((p.x, p.y), (Some(0), Some(0)));
+    assert_eq!(p.stones, d.expected());
+}
+
+#[test]
+fn a_narrow_or_partly_occupied_right_edge_still_fixes_the_column() {
+    for rows in [2, 4] {
+        let mut d = Drawing::new(WOOD, grid(20.0, 20.0, 25.0, 8, rows));
+        d.edges = Edges { left: false, right: true, top: false, bottom: false };
+        if rows == 4 {
+            d.stones = vec![(7, 1, B), (7, 2, B)];
+        }
+        let (w, h) = size_for(&d);
+        let p = d.grid.problem(BoardSize::STANDARD, &d.draw(w, h).picture(), &CaptureSettings::default());
+        assert_eq!((p.x, p.y), (Some(11), None));
+    }
+}
+
+#[test]
+fn a_single_pixel_of_line_beyond_each_side_rules_out_a_whole_board() {
+    let mut d = Drawing::new(WOOD, grid(20.0, 20.0, 25.0, 8, 8));
+    d.edges = Edges { left: false, right: false, top: false, bottom: false };
+    let mut canvas = d.draw(216, 216);
+    // Crossings span 20..=195. Leave the cropped diagram on matching paper.
+    for (x, y, right, bottom) in [(0, 0, 18, 215), (0, 0, 215, 18), (197, 0, 215, 215), (0, 197, 215, 215)] {
+        canvas.rect(x, y, right, bottom, WOOD.ground);
+    }
+    let p = d.grid.problem(BoardSize::STANDARD, &canvas.picture(), &CaptureSettings::default());
+    assert!(!p.whole_board);
+    assert_eq!((p.size, p.x, p.y), (BoardSize::STANDARD, None, None));
 }
 
 #[test]
 fn a_cropped_corner_points_to_its_board_corner() {
     // Two board edges meet in the corner; the lines of the other two sides run off the picture.
     let corners = [
-        (Edges { top: true, left: true, right: false, bottom: false }, 1),
-        (Edges { top: true, right: true, left: false, bottom: false }, 2),
-        (Edges { bottom: true, left: true, top: false, right: false }, 3),
-        (Edges { bottom: true, right: true, top: false, left: false }, 4),
+        (Edges { top: true, left: true, right: false, bottom: false }, (Some(0), Some(0))),
+        (Edges { top: true, right: true, left: false, bottom: false }, (Some(11), Some(0))),
+        (Edges { bottom: true, left: true, top: false, right: false }, (Some(0), Some(12))),
+        (Edges { bottom: true, right: true, top: false, left: false }, (Some(11), Some(12))),
     ];
-    for (edges, direction) in corners {
+    for (edges, origin) in corners {
         let cell = 26.0;
         // Board edges keep a margin; open sides end within a third of a square of the border.
         let open = cell * 0.3;
@@ -520,8 +579,84 @@ fn a_cropped_corner_points_to_its_board_corner() {
         let w = (left + cell * 7.0 + if edges.right { 40.0 } else { open }) as u32;
         let h = (top + cell * 6.0 + if edges.bottom { 35.0 } else { open }) as u32;
         let canvas = d.draw(w, h);
-        assert_found(&d, &canvas, direction);
+        assert_found(&d, &canvas, origin);
     }
+}
+
+#[test]
+fn a_single_edge_fixes_only_its_own_axis_even_in_a_tight_crop() {
+    let open = Edges { top: false, right: false, bottom: false, left: false };
+    let size = BoardSize { width: 13, height: 19 };
+    for style in [WOOD, DARK_THEME] {
+        for (edges, origin) in [
+            (open, (None, None)),
+            (Edges { left: true, ..open }, (Some(0), None)),
+            (Edges { right: true, ..open }, (Some(5), None)),
+            (Edges { top: true, ..open }, (None, Some(0))),
+            (Edges { bottom: true, ..open }, (None, Some(12))),
+        ] {
+            let mut d = Drawing::new(style, grid(7.0, 7.0, 25.0, 8, 7));
+            d.edges = edges;
+            d.stones = vec![(1, 1, W), (6, 5, B)];
+            let canvas = d.draw(190, 165);
+            let picture = canvas.picture();
+            for grid in [d.grid, detect_grid(&picture).expect("a grid")] {
+                let problem = grid.problem(size, &picture, &CaptureSettings::default());
+                assert_eq!((problem.x, problem.y), origin, "{grid:?}");
+                assert_eq!(problem.stones, d.expected());
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_final_grid_and_visible_line_ends_locate_a_problem() {
+    let mut d = Drawing::new(WOOD, grid(20.0, 20.0, 25.0, 8, 7));
+    d.edges = Edges { left: false, bottom: false, ..CLOSED };
+    let mut canvas = d.draw(216, 191);
+    let origin = |grid: CalibrationGrid, canvas: &Canvas| {
+        let p = grid.problem(BoardSize::STANDARD, &canvas.picture(), &CaptureSettings::default());
+        (p.x, p.y)
+    };
+    assert_eq!(origin(d.grid, &canvas), (Some(11), Some(0)));
+    let inset = CalibrationGrid { top: 45.0, rows: 6, ..d.grid };
+    assert_eq!(origin(inset, &canvas), (Some(11), Some(1)));
+    let inset = CalibrationGrid { columns: 6, ..inset };
+    assert_eq!(origin(inset, &canvas), (Some(11), Some(1)));
+    // Mask all but two crossings at the right; a blank margin alone proves nothing.
+    canvas.rect(180, 60, 215, 190, WOOD.ground);
+    assert_eq!(origin(d.grid, &canvas), (None, Some(0)));
+    // The left lines continue briefly before reaching a blank surround.
+    canvas.rect(0, 0, 16, 190, WOOD.ground);
+    assert_eq!(origin(d.grid, &canvas), (None, Some(0)));
+}
+
+#[test]
+fn extending_a_few_pixels_into_a_plain_margin_is_not_a_board_edge() {
+    for (left, top, mask, origin) in [
+        (0.0, 20.0, (180, 0, 195, 190), (None, Some(0))),
+        (20.0, 0.0, (0, 155, 195, 190), (Some(0), None)),
+    ] {
+        let mut d = Drawing::new(WHITE_PAPER, grid(left, top, 25.0, 8, 7));
+        d.edges = Edges { right: false, bottom: false, ..CLOSED };
+        let mut canvas = d.draw(196, 191);
+        canvas.rect(mask.0, mask.1, mask.2, mask.3, WHITE_PAPER.ground);
+        let p = d.grid.problem(BoardSize::STANDARD, &canvas.picture(), &CaptureSettings::default());
+        assert_eq!((p.x, p.y), origin);
+    }
+}
+
+#[test]
+fn an_inset_grid_counts_visible_lines_without_importing_unselected_stones() {
+    let mut d = Drawing::new(WOOD, grid(20.0, 20.0, 25.0, 8, 7));
+    d.edges = Edges { right: false, bottom: false, ..CLOSED };
+    d.stones = vec![(0, 0, W), (3, 2, B)];
+    let inset = CalibrationGrid { left: 45.0, top: 70.0, columns: 7, rows: 5, ..d.grid };
+    let p = inset.problem(BoardSize::STANDARD, &d.draw(216, 191).picture(), &CaptureSettings::default());
+    assert_eq!((p.x, p.y), (Some(1), Some(2)));
+    let mut selected = vec![0; 35];
+    selected[2] = B;
+    assert_eq!(p.stones, selected);
 }
 
 #[test]
@@ -554,7 +689,7 @@ fn a_picture_on_a_darker_or_lighter_screen_is_found_within_its_own_border() {
             grid: grid(margin + f64::from(x), margin + f64::from(y), cell, 10, 8),
             ..d
         };
-        assert_found(&shown, &screen, 1);
+        assert_found(&shown, &screen, (Some(0), Some(0)));
     }
 }
 
@@ -568,7 +703,10 @@ fn a_board_cropped_to_its_edges_keeps_its_outer_lines() {
         d.stones = vec![(1, 1, B), (2, 1, W), (4, 6, B), (7, 11, W), (3, 11, B)];
         let size = |lines: u16| (margin * 2.0 + cell * f64::from(lines - 1)) as u32 + 1;
         let canvas = d.draw(size(9), size(13));
-        assert_found(&d, &canvas, 1);
+        assert_found(&d, &canvas, (None, None));
+        let size = BoardSize { width: 9, height: 19 };
+        let problem = d.grid.problem(size, &canvas.picture(), &CaptureSettings::default());
+        assert_eq!((problem.x, problem.y), (Some(0), None));
     }
 }
 
@@ -624,7 +762,7 @@ fn a_problem_in_a_window_is_found_among_desktop_icons_and_without_its_title_bar(
             }
             window(&mut screen, &picture, 1000, 420);
             let shown = Drawing { grid: grid(1029.0, 479.0, cell, 9, 9), ..d };
-            assert_found(&shown, &screen, 1);
+            assert_found(&shown, &screen, (Some(0), Some(0)));
         }
     }
 }
@@ -648,12 +786,12 @@ fn a_board_crowded_with_stones_keeps_every_line() {
         }
         let (w, h) = size_for(&d);
         let picture = d.draw(w, h);
-        assert_found(&d, &picture, 1);
+        assert_found(&d, &picture, (Some(0), Some(0)));
         let mut screen = Canvas::new(1600, 1000, [8, 20, 50]);
         icons(&mut screen, 8, 10);
         window(&mut screen, &picture, 900, 300);
         let shown = Drawing { grid: grid(931.0, 361.0, 26.0, 19, 19), ..d };
-        assert_found(&shown, &screen, 1);
+        assert_found(&shown, &screen, (Some(0), Some(0)));
     }
 }
 
@@ -670,7 +808,7 @@ fn the_larger_board_is_found_beside_a_small_preview_and_partly_covered() {
     let (w, h) = size_for(&small);
     screen.blit(&small.draw(w, h), 800, 450);
     screen.rect(130, 100, 330, 300, [250, 250, 250]);
-    let found = detect_grid(&screen.picture()).expect("a grid").grid;
+    let found = detect_grid(&screen.picture()).expect("a grid");
     assert!((found.cell_width - 28.0).abs() < 0.3, "{found:?}");
 }
 
@@ -685,7 +823,7 @@ fn a_small_board_on_a_shaded_frame_gains_no_line_from_its_stones() {
         let mut screen = Canvas::new(500, 400, shade);
         screen.rect(100, 100 + h as i32, 100 + w as i32, 101 + h as i32, [10, 10, 10]);
         screen.blit(&d.draw(w, h), 100, 100);
-        let found = detect_grid(&screen.picture()).expect("a grid").grid;
+        let found = detect_grid(&screen.picture()).expect("a grid");
         assert_eq!((found.columns, found.rows), (19, 19), "{found:?}");
     }
 }
@@ -699,8 +837,8 @@ fn faint_lines_in_a_noisy_or_compressed_picture_are_found() {
         let (w, h) = size_for(&d);
         let mut canvas = d.draw(w, h);
         canvas.noise(6);
-        assert_found(&d, &canvas, 1);
-        assert_found(&d, &canvas.jpeg(70), 1);
+        assert_found(&d, &canvas, (Some(0), Some(0)));
+        assert_found(&d, &canvas.jpeg(70), (Some(0), Some(0)));
     }
 }
 
