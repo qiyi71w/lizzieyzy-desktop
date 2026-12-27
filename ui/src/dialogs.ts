@@ -10,6 +10,16 @@ const host = () => document.getElementById("dialog")!;
 let open = 0;
 let dialogId = 0;
 
+const pendingWindowFocus: (() => void)[] = [];
+
+/** A free window added after setModal must also wait for the last modal to close.
+ *  Focus it after restoring the opener, just as if it had arrived then. */
+export function focusFreeWindow(box: HTMLElement, focus: () => void): void {
+  if (open === 0) return focus();
+  box.inert = true;
+  pendingWindowFocus.push(focus);
+}
+
 /** A modal dialog or layer is open. `except` leaves out one layer (openModalLayer), so a modal
  *  asking about the others does not count itself. */
 export function dialogOpen(except?: HTMLElement): boolean {
@@ -72,6 +82,7 @@ export function openModalLayer(layer: HTMLElement): () => void {
       const box = owner.querySelector<HTMLElement>('[role="dialog"]') ?? owner;
       (tabStops(box)[0] ?? box).focus({ preventScroll: true });
     }
+    while (open === 0 && pendingWindowFocus.length) pendingWindowFocus.shift()!();
   };
 }
 

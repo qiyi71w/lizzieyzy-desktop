@@ -8,7 +8,7 @@ import { errorText } from "../errorText";
 import { MATCH_RULE_OPTIONS } from "../contract/generated";
 import type { MatchCommand, MatchIntervention, MatchSessionSettings, MatchSettings, MatchTimeMode } from "../contract/generated";
 import { icon } from "../design/icons";
-import { ask, closeBox, formPanel, message } from "../dialogs";
+import { ask, closeBox, focusFreeWindow, formPanel, message } from "../dialogs";
 import { parseJavaInt } from "../display/dialogs";
 import { button, fieldsUnderName, footer, groupNote, groupTitle, primaryButton, row, segmented, switchRow } from "../engine/controls";
 import { composeMatchRules } from "../engine/rules";
@@ -734,7 +734,7 @@ let messages = 0;
 /** Utils.showMsgNoModal: the Message window, which leaves the main window usable. It only
  *  informs: 关闭, the title's close box, Enter and Escape close it. */
 export function messageNoModal(text: string): void {
-  const previous = document.activeElement;
+  let previous: Element | null = null;
   const close = () => {
     const focused = box.contains(document.activeElement);
     box.remove();
@@ -749,11 +749,14 @@ export function messageNoModal(text: string): void {
   row.append(closeButton);
   box.append(el("div", "modal-body", text), row);
   box.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing || e.target instanceof HTMLButtonElement) return;
+    if (e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
     close();
   });
   document.body.append(box);
-  closeButton.focus();
+  focusFreeWindow(box, () => {
+    previous = document.activeElement;
+    closeButton.focus();
+  });
 }
