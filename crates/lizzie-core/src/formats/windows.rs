@@ -9,7 +9,7 @@ use std::ptr::null_mut;
 use windows_sys::Win32::{
     Foundation::{ERROR_INSUFFICIENT_BUFFER, GENERIC_WRITE, INVALID_HANDLE_VALUE},
     Security::{DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, GetKernelObjectSecurity,
-        OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES},
+        LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES},
     Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OPEN_REPARSE_POINT,
         GetVolumeInformationByHandleW, MoveFileExW, READ_CONTROL},
     System::SystemServices::FILE_PERSISTENT_ACLS,
@@ -79,7 +79,10 @@ impl Access {
 // Keep the self-relative descriptor DWORD aligned. Compare the owner and group
 // too: an owner change can grant control even with identical access rules.
 fn descriptor(file: &File) -> io::Result<Vec<u32>> {
-    let parts = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    // A mandatory integrity label can deny reads even when the DACL allows them.
+    // Request only the label from the SACL; the audit list needs extra privileges.
+    let parts = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+        | LABEL_SECURITY_INFORMATION;
     let mut bytes = 0;
     // SAFETY: the size query writes only bytes, then the second call writes
     // at most that many bytes into initialized, aligned storage.
@@ -98,7 +101,17 @@ fn descriptor(file: &File) -> io::Result<Vec<u32>> {
 }
 
 fn wide(path: &Path) -> io::Result<Vec<u16>> {
-    let mut name: Vec<_> = path.as_os_str().encode_wide().collect();
+    // Unlike std::fs, the raw Win32 calls need an extended name even when
+    // only the generated staging name takes the path past MAX_PATH.
+    let absolute = std::path::absolute(path)?;
+    let mut name: Vec<_> = absolute.as_os_str().encode_wide().collect();
+    if name.len() >= 260 {
+        // The file need not exist yet. Canonicalizing its directory supplies
+        // the verbatim prefix for both local drives and network shares.
+        if let (Some(dir), Some(file)) = (absolute.parent(), absolute.file_name()) {
+            name = dir.canonicalize()?.join(file).as_os_str().encode_wide().collect();
+        }
+    }
     if name.contains(&0) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
