@@ -625,8 +625,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     with the weight's name. Nothing of Zhizi is left connected, so another weight can be enabled
     at once. This applies to Go and Gomoku starts alike.
   - Playing a Zhizi entry against itself opens two connections on the same account. Each is
-    billed separately. This worked with pay-as-you-go `1x`; two simultaneous connections on a
-    monthly VIP plan have not been verified. If the service refuses a connection, the match
+    billed separately. This worked with **On-demand 1x** (按量 1x). Two simultaneous connections
+    on a monthly VIP plan have not been verified. If the service refuses a connection, the match
     message identifies the participant by its original number and name, even after a colour
     swap. A connection limit is shown only when the service reports it explicitly.
   - The chosen weight decides the Zhizi entry's engine category when Zhizi is enabled: a Gomoku
@@ -743,7 +743,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     refusal shows the first line of the service's message only when that line names no
     credential, address, account, long number or structured data. On the VIP plan (also when
     the plan is left empty) a plan or quota refusal adds the hint to switch **Connection mode** to
-    **On-demand 1x** (按量 1x).
+    **On-demand 1x**.
     A proxy setting that cannot be used at all (no host or port) fails before any attempt, with
     the general message.
     Account HTTP and both cloud WebSocket transports use the selected direct, system-proxy or

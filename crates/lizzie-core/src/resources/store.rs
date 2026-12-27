@@ -1556,6 +1556,9 @@ mod package_rollback {
                 let (catalog, archive) = package(dir.path(), b"engine");
                 let install = || store.install_package(&catalog, "linux-cpu", &archive, ResourceSource::Import, None, &AtomicBool::new(false));
                 let old = install().unwrap();
+                // Only the original directory has this file, even when the archive is identical.
+                let marker = old.directory.join("local.txt");
+                fs::write(&marker, b"original installation").unwrap();
                 let receipt = old.directory.join("resource.json");
                 let original = fs::read(&receipt).unwrap();
                 fs::remove_file(store.gtp_config()).unwrap();
@@ -1597,8 +1600,11 @@ mod package_rollback {
                     assert_eq!(names, ["gtp.cfg"]);
                 }
                 assert_eq!(fs::read(&receipt).unwrap(), original);
+                assert_eq!(fs::read(&marker).unwrap(), b"original installation");
                 assert_eq!(fs::read(old.executable).unwrap(), b"engine");
-                assert!(store.inventory().unwrap().packages[0].usable);
+                let inventory = store.inventory().unwrap();
+                assert_eq!(inventory.packages.len(), 1);
+                assert!(inventory.packages[0].usable);
             }
             placing_without_hard_links::NO_HARD_LINKS.set(false);
         }
