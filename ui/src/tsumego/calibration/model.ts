@@ -5,7 +5,7 @@
 // of the grid are dragged until its lines lie on the board's. A right click goes back one step.
 // Pure geometry in picture pixels (and, for where the picture and the bar lie on the screen, CSS
 // pixels): no DOM, no Tauri, so the tests run it as it is.
-import type { CalibrationGrid, DetectedGrid } from "../../contract/generated.ts";
+import type { CalibrationGrid } from "../../contract/generated.ts";
 
 export type Pixel = [number, number];
 
@@ -17,9 +17,7 @@ export const MAX_LINES = 52;
 
 export interface CalibrationState {
   step: CalibrationStep;
-  /** The board corner the problem goes in: 1 upper left, 2 upper right, 3 lower left, 4 lower right. */
-  direction: number;
-  /** The first point (step 1), and the spacing and quadrant step 2 gave. */
+  /** The first point and the spacing from the second. */
   origin: Pixel | null;
   spacing: Pixel | null;
   /** The grid being adjusted (null before step 3 is done). */
@@ -29,25 +27,18 @@ export interface CalibrationState {
 }
 
 /** The start: adjusting the grid found in the picture, or marking the first point. */
-export function startCalibration(found: DetectedGrid | null): CalibrationState {
+export function startCalibration(found: CalibrationGrid | null): CalibrationState {
   return found
-    ? { step: "adjust", direction: found.direction, origin: null, spacing: null, grid: found.grid, detected: true }
+    ? { step: "adjust", origin: null, spacing: null, grid: found, detected: true }
     : markFirst();
 }
 
 function markFirst(): CalibrationState {
-  return { step: "corner", direction: 1, origin: null, spacing: null, grid: null, detected: false };
+  return { step: "corner", origin: null, spacing: null, grid: null, detected: false };
 }
 
 /** Marking from the first point again (重新标定). */
 export const restartCalibration = markFirst;
-
-/** Step 2's quadrant from the corner point: where the board lies from it. */
-function quadrant(origin: Pixel, at: Pixel): number {
-  const right = at[0] > origin[0];
-  const down = at[1] > origin[1];
-  return right ? (down ? 1 : 3) : down ? 2 : 4;
-}
 
 /** Step 3's grid from the corner point to `at`, its spacing fitted to whole squares of about
  *  step 2's spacing; null while it is less than half a square either way or more lines than a
@@ -80,7 +71,7 @@ export function clickCalibration(s: CalibrationState, at: Pixel): CalibrationSta
       const origin = s.origin!;
       const spacing: Pixel = [Math.abs(at[0] - origin[0]), Math.abs(at[1] - origin[1])];
       if (spacing[0] < 2 || spacing[1] < 2) return s;
-      return { ...s, step: "extent", spacing, direction: quadrant(origin, at) };
+      return { ...s, step: "extent", spacing };
     }
     case "extent": {
       const grid = extentGrid(s.origin!, s.spacing!, at);
@@ -99,7 +90,7 @@ export function backCalibration(s: CalibrationState): CalibrationState {
     case "diagonal":
       return markFirst();
     case "extent":
-      return { ...s, step: "diagonal", spacing: null, direction: 1 };
+      return { ...s, step: "diagonal", spacing: null };
     case "adjust":
       return s.detected || !s.origin || !s.spacing ? markFirst() : { ...s, step: "extent", grid: null };
   }

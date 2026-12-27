@@ -2,6 +2,7 @@
 //! `captureTsumeGo.CaptureTsumego`): a picture of a board, and the problem read from the grid
 //! calibrated on it ([`super::recognize::CalibrationGrid::problem`]), which enters 死活分析.
 
+use crate::record::BoardSize;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -25,13 +26,17 @@ impl Picture<'_> {
     }
 }
 
-/// A captured problem as the helper reports it (`dx <direction> bw <w> bh <h>`, then one `#` row
-/// per line): `stones` is row-major, 0 empty, 1 black, 2 white.
+/// A calibrated grid, in row-major order (0 empty, 1 black, 2 white).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct CapturedProblem {
-    /// The board corner the problem is placed in: 1 upper left, 2 upper right, 3 lower left,
-    /// 4 lower right.
-    pub direction: u8,
+    /// The board on which the grid was located.
+    pub size: BoardSize,
+    /// All four edges were observed on this grid, independently of the current board size.
+    pub whole_board: bool,
+    /// Zero-based column of the first visible intersection, if known.
+    pub x: Option<u16>,
+    /// Zero-based row of the first visible intersection, if known.
+    pub y: Option<u16>,
     pub width: u16,
     pub height: u16,
     pub stones: Vec<u8>,

@@ -11,7 +11,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use super::capture::Picture;
-use super::recognize::DetectedGrid;
+use super::recognize::CalibrationGrid;
 
 /// The most bytes an imported picture may have (32 MiB).
 pub const MAX_IMAGE_BYTES: usize = 32 << 20;
@@ -66,7 +66,7 @@ pub enum PictureLoad {
     Loaded {
         width: u32,
         height: u32,
-        detected: Option<DetectedGrid>,
+        detected: Option<CalibrationGrid>,
     },
     Rejected { reason: ImageRejection },
     /// The chooser was closed without a file.

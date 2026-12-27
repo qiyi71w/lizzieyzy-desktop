@@ -1029,17 +1029,19 @@ available again.
   picture on the clipboard, and with none there a note says to copy one first and nothing else
   happens. In **Edit problem**, with focus outside a field on the board or in the separate panel,
   Ctrl+V (Cmd+V or **Edit** (编辑) > **Paste** (粘贴) on macOS) uses the picture even if the
-  clipboard also holds SGF. With text alone it pastes a game record, and with neither shows the same note
-  and stays in the session. A clipboard that cannot be read, or whose picture does not arrive, shows
-  `Couldn't read the clipboard. Copy the picture again, then paste.` instead. A file larger than
+  clipboard also holds SGF. If the picture is missing or cannot be read but text is available,
+  the paste shortcut or menu command uses the text as a game record. **Paste tsumego picture**
+  instead asks you to copy a picture. An empty clipboard shows the same note and leaves the
+  session open. If the clipboard cannot be read or a picture fails to load and no text is available,
+  the message is `Couldn't read the clipboard. Copy the picture again, then paste.` A file larger than
   32 MB, a file or clipboard picture of more than 12000 pixels a side or 25 megapixels in all, and
   a file cut short or damaged or in another format are refused with the reason and
   the limits, before the alignment opens. One picture is read at a time: a second open or paste
   while one is loading or being aligned is ignored.
   - The picture opens in **Align board grid** (标定棋盘), over the whole window. When the picture
-    shows a regular grid, it starts on that grid with the board corner its edges point to;
+    shows a regular grid, it starts on that grid;
     otherwise three clicks mark it: an intersection at a corner of the problem, the next one
-    diagonally (the square size and the corner the problem goes in), then the opposite corner
+    diagonally (to set the square size), then the opposite corner
     of the problem (the grid follows the pointer). The four corner squares of the grid are then
     dragged until its lines lie on the board's: a drag of about a square adds or drops a line, a
     shorter one evens out the spacing. A magnifier beside the pointer shows the picture enlarged
@@ -1048,9 +1050,14 @@ available again.
     magenta (white) dots and follow every change, with **Sensitivity** in the layer's bar; the
     value set there is kept for the next picture. **Start over** (重新标定) marks again, Escape or
     **Cancel** (取消) closes, and Enter or **Import problem** (导入题面) imports the problem.
-  - The stones become the original problem of a **Tsumego analysis** session, in the
-    board corner they came from (on a square board as wide as the longer side when the board is
-    smaller), Black to play. With stones the session goes straight to playing and analysing; choose
+  - The final grid includes any empty rows and columns you marked. Each visible board edge
+    locates the grid along one axis. If a distance is unclear, place the grid's upper left
+    intersection on the board or enter the missing distances from the left and top edges.
+    Zero means the grid starts at that edge. Cancel to keep the current position.
+  - The stones become the original problem of a **Tsumego analysis** session, Black to play.
+    A grid that shows all four board edges keeps its own dimensions. Otherwise the current
+    board is used if the grid fits, or a square board as wide as the longer side opens.
+    With stones the session goes straight to playing and analysing; choose
     **Edit problem** to correct a stone or the side to play. A picture without stones opens **Edit
     problem**. Outside a session this starts
     one on the shown record, refused like **Tsumego frame** during a game, an engine match, **AI

@@ -6,7 +6,7 @@
 // overlay shows the whole desktop's picture, fitted like an imported picture.
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import type { CalibrationGrid, CaptureSettings, CapturedProblem, DetectedGrid, Language } from "../contract/generated";
+import type { CalibrationGrid, CaptureSettings, CapturedProblem, Language } from "../contract/generated";
 import "../design/window";
 import "../design/capsule.css";
 import { timedMessage } from "../dialogs";
@@ -17,7 +17,7 @@ import { calibrate, calibrationReport, rgbaPicture, type CalibrationResult, type
 interface OverlayStart {
   language: Language;
   settings: CaptureSettings;
-  detected: DetectedGrid | null;
+  detected: CalibrationGrid | null;
   /** The picture is this display's own: shown at its size, frozen. */
   frozen: boolean;
 }
@@ -26,8 +26,8 @@ interface OverlayStart {
 const screenPicture: PictureSource = {
   picture: async () => rgbaPicture(await invoke<ArrayBuffer>("tsumego_capture_picture")),
   preview: (grid: CalibrationGrid, settings: CaptureSettings) => invoke<number[] | null>("tsumego_capture_preview", { grid, settings }),
-  problem: (grid: CalibrationGrid, direction: number, settings: CaptureSettings) =>
-    invoke<CapturedProblem>("tsumego_capture_problem", { grid, direction, settings }),
+  problem: (grid: CalibrationGrid, settings: CaptureSettings) =>
+    invoke<CapturedProblem>("tsumego_capture_problem", { grid, settings }),
 };
 
 export async function bootCaptureOverlay(): Promise<void> {

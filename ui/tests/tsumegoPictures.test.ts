@@ -40,10 +40,9 @@ function clicks(...points: Pixel[]): CalibrationState {
 
 test("a grid found in the picture is adjusted at once; without one the three points are marked", () => {
   const grid: CalibrationGrid = { left: 10, top: 20, cell_width: 30, cell_height: 30, columns: 9, rows: 7 };
-  const found = startCalibration({ grid, direction: 2 });
+  const found = startCalibration(grid);
   assert.equal(found.step, "adjust");
   assert.deepEqual(found.grid, grid);
-  assert.equal(found.direction, 2);
   assert.equal(stepGuide(found), "calibAdjustFound");
   assert.equal(startCalibration(null).step, "corner");
 });
@@ -52,19 +51,17 @@ test("three points give the grid: corner, the diagonal neighbour, then whole squ
   // Squares of 20 × 24 from (100, 50), towards the lower right: the problem in the upper left.
   const s = clicks([100, 50], [120, 74], [183, 148]);
   assert.equal(s.step, "adjust");
-  assert.equal(s.direction, 1);
   assert.equal(s.detected, false);
   assert.equal(stepGuide(s), "calibAdjust");
   const g = s.grid!;
   assert.deepEqual([g.left, g.top, g.columns, g.rows], [100, 50, 5, 5]);
   assert.ok(Math.abs(g.cell_width - 20.75) < 1e-9 && Math.abs(g.cell_height - 24.5) < 1e-9);
 
-  // Towards the upper left from the corner point: the problem sits in the lower right.
+  // Marking from any corner yields the same visible grid.
   const up = clicks([300, 300], [280, 280], [200, 200]);
-  assert.equal(up.direction, 4);
   assert.deepEqual([up.grid!.left, up.grid!.top, up.grid!.columns, up.grid!.rows], [200, 200, 6, 6]);
-  assert.equal(clicks([300, 300], [320, 280]).direction, 3);
-  assert.equal(clicks([300, 300], [280, 320]).direction, 2);
+  assert.deepEqual(clicks([200, 300], [220, 280], [300, 200]).grid, up.grid);
+  assert.deepEqual(clicks([300, 200], [280, 220], [200, 300]).grid, up.grid);
 });
 
 test("a click that marks nothing changes nothing", () => {
@@ -90,7 +87,7 @@ test("a right click goes back one step; a found grid goes back to marking by han
   assert.equal(corner.step, "corner");
   assert.equal(corner.origin, null);
   assert.deepEqual(backCalibration(corner), corner);
-  const found = startCalibration({ grid: { left: 0, top: 0, cell_width: 10, cell_height: 10, columns: 5, rows: 5 }, direction: 1 });
+  const found = startCalibration({ left: 0, top: 0, cell_width: 10, cell_height: 10, columns: 5, rows: 5 });
   assert.equal(backCalibration(found).step, "corner");
 });
 
