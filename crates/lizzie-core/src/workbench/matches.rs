@@ -1354,10 +1354,6 @@ impl Workbench {
                     r.stop_batch = true;
                     // The parameter transaction reports its own failures, including a lost
                     // process. Only a failed handback of this seat belongs to the outcome.
-                    if failure == LeaseFailure::TransportClosed && self.engines.phase(p.instance).is_some() {
-                        self.matches.awaiting_exit.retain(|id| self.engines.phase(*id).is_some());
-                        self.matches.awaiting_exit.push(p.instance);
-                    }
                     if failure != LeaseFailure::TransportClosed || p.restoring {
                         if let Some(outcome) = &mut r.outcome {
                             outcome.unrestored.push((index as u8 + 1, p.entry_name.clone()));
@@ -1926,7 +1922,14 @@ impl Workbench {
             if unknown {
                 self.engines.game_mark_restore_failed(seat);
             }
+                let instance = self.engines.game_instance(seat);
             self.engines.release_game_verified(seat, &restore, original);
+                // Capture before the next input: the reader may already have removed the
+                // instance by the time the queued release is delivered ahead of its EOF.
+                if let Some(id) = instance.filter(|_| self.engines.game_instance(seat).is_none()) {
+                    self.matches.awaiting_exit.retain(|id| self.engines.phase(*id).is_some());
+                    self.matches.awaiting_exit.push(id);
+                }
         }
         // An engine that may still hold a game value is stopped rather than reused as if restored.
         if !stop.is_empty() {

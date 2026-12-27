@@ -568,18 +568,22 @@ fn pause_commits_the_inflight_answer_but_dispatches_nothing_until_settled_resume
 
 #[test]
 fn a_failed_release_write_can_precede_the_process_exit() {
-    let mut m = Match::new();
-    m.start(batch());
-    let ids = m.world.ids();
-    m.world.0.lock().unwrap()[1].broken_pipe = true;
-    m.wb.engine_input(ids[0], EngineInput::Exited(Some(1)));
-    m.wb.engine_tick(Instant::now());
-    let view = m.wb.view(false);
-    assert!(view.match_outcome.unwrap().unrestored.is_empty());
-    assert_eq!(view.match_notices[0].arguments, ["1", "First"]);
-    m.wb.engine_input(ids[1], EngineInput::Exited(Some(1)));
-    let late = m.wb.view(false);
-    assert!(late.engine_failures.is_empty() && late.match_notices.is_empty());
+    for tick_before_exit in [true, false] {
+        let mut m = Match::new();
+        m.start(batch());
+        let ids = m.world.ids();
+        m.world.0.lock().unwrap()[1].broken_pipe = true;
+        m.wb.engine_input(ids[0], EngineInput::Exited(Some(1)));
+        if tick_before_exit {
+            m.wb.engine_tick(Instant::now());
+        }
+        m.wb.engine_input(ids[1], EngineInput::Exited(Some(1)));
+        let view = m.wb.view(false);
+        assert!(view.match_outcome.unwrap().unrestored.is_empty());
+        let [notice] = view.match_notices.as_slice() else { panic!("{:?}", view.match_notices) };
+        assert_eq!(notice.arguments, ["1", "First"]);
+        assert!(view.engine_failures.is_empty(), "tick before exit: {tick_before_exit}");
+    }
 }
 
 #[test]
