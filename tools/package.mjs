@@ -53,10 +53,10 @@ const HOST_TRIPLES = {
 // The board synchronization helper of the Windows packages: the release asset of
 // qiyi71w/readboard, with the size and SHA-256 of the release's `.sha256` file.
 const READBOARD = {
-  version: "v3.2.0",
-  asset: "readboard-webview2-v3.2.0.zip",
-  size: 126901426,
-  sha256: "6abb1c2764fe14f72f77a2444d314e037d1d1e95c6c95974cd6c9c67de6e9512",
+  version: "v3.2.1",
+  asset: "readboard-webview2-v3.2.1.zip",
+  size: 126945058,
+  sha256: "6f9b8d0915c0f4d59216327177195ae20a83a12af255ee08414e52efc348c073",
 };
 // The portable zip's marker file (lizzie_core::storage::portable::MARKER).
 const PORTABLE_MARKER = ".lizzieyzy-next-portable";

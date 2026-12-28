@@ -330,8 +330,8 @@ system needs that system's glibc and does not start on Ubuntu 24.04; the script 
 committed `HEAD` only.
 
 Both Windows packages carry the board synchronization helper
-([qiyi71w/readboard](https://github.com/qiyi71w/readboard) v3.2.0,
-`readboard-webview2-v3.2.0.zip`) as a `readboard/` directory next to the program. The script
+([qiyi71w/readboard](https://github.com/qiyi71w/readboard) v3.2.1,
+`readboard-webview2-v3.2.1.zip`) as a `readboard/` directory next to the program. The script
 downloads the release asset once into `target/readboard/`, checks it against the size and
 SHA-256 pinned in `tools/package.mjs` and records it in the manifest (`bundled.readboard`).
 
