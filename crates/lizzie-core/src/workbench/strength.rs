@@ -300,6 +300,7 @@ impl Workbench {
                     .default_index()
                     .and_then(|i| self.config.engine.engines.get(i))
             });
+        let profile = profile.filter(|p| crate::engine::tuning::local_go_profile(p));
         let managed = profile.and_then(|p| p.managed.as_ref()).map(|m| m.asset_id.as_str());
         if let Ok(inventory) = self.resources.store().inventory() {
             let recommended = self
@@ -318,13 +319,9 @@ impl Workbench {
         }
         // KataGoAutoSetupHelper.discoverFromCommand: a KataGo-named program in gtp/analysis mode.
         let saved = profile
-            .filter(|p| !p.is_remote())
             .and_then(|p| gtp::prepare_launch(&p.command, self.engines.roots()))
             .filter(|spec| {
-                Path::new(&spec.program)
-                    .file_name()
-                    .is_some_and(|n| n.to_string_lossy().to_lowercase().contains("katago"))
-                    && spec
+                spec
                         .args
                         .iter()
                         .any(|a| a.eq_ignore_ascii_case("gtp") || a.eq_ignore_ascii_case("analysis"))

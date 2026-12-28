@@ -1,7 +1,7 @@
 // 引擎设置: one non-modal window whose pages are the engine's setup (KataGoAutoSetupDialog's cards and
 // what joins them); Rust owns acquisition and profiles.
 import { registerViewHandler, run, state } from "../app";
-import type { Asset, ExperimentalBackend, InstalledPackage, OfficialWeightView, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, ResourceTaskView, SetupTargetView, TuningView } from "../contract/generated";
+import type { Asset, ExperimentalBackend, InstalledPackage, OfficialWeightView, ResourceOutcome, ResourceCommand, ResourceEngineChoice, ResourcePlanView, ResourceResult, ResourcesView, ResourceTaskView, SetupTargetView, TuningView } from "../contract/generated";
 import { ask, closeBox, message } from "../dialogs";
 import { footer } from "../engine/controls";
 import { openSettingsAt } from "../engine/settingsTargets";
@@ -122,6 +122,7 @@ registerViewHandler((view) => {
   if (view.resources?.task) { lastTask = Math.max(lastTask, view.resources.task.id); if (view.resources.task.kind !== "inspect") recovery = null; }
   const outcome = view.resources?.lastOutcome;
   if (outcome) {
+    finishSetupCheck(outcome);
     const guide = guideTasks.delete(outcome.task) || (guideAfter !== null && outcome.task > guideAfter);
     // Also a task that ended before the answer that started it.
     const origin = origins.get(outcome.task) ?? (starting && outcome.task > starting.after ? starting : undefined);
@@ -171,6 +172,7 @@ function taskPage(task: ResourceTaskView): EngineSettingsPage {
   const origin = taskOrigin(task); if (origin) return origin.page;
   switch (task.kind) {
     case "download": return resourceView()?.packages.some((a) => a.id === task.item) ? "packages" : task.item === "cuda" || task.item === "tensorrt" ? "acceleration" : "weights";
+    case "verify": return (taskResources.get(task.id) ?? task.item) === "local" ? "overview" : "packages";
     case "repair": case "clean": return "acceleration";
     case "inspect": case "choose": return "overview";
     default: return "packages";
@@ -234,11 +236,11 @@ export function packageTarget(installed: InstalledPackage): ResourceEngineChoice
 }
 export function setupVerified(target: ResourceEngineChoice | null): boolean {
   const r = resourceView(); if (!r || !target) return false;
-  const matches = r.verificationExecutable === target.executable;
-  if (matches && r.cudaProbe?.passed === false) return false;
+  const checked = r.verifications[target.executable];
+  if (checked) return checked.status === "VALID" || checked.status === "ACTIVE";
   const foreground = state.view?.engine.foreground;
-  if (r.currentSetup.executable === target.executable && r.currentSetup.discoverySource === "foreground" && foreground?.ready && foreground.katago) return true;
-  return matches && (r.verification?.status === "VALID" || r.verification?.status === "ACTIVE");
+  return r.currentSetup.executable === target.executable && r.currentSetup.discoverySource === "foreground"
+    && !!r.currentSetup.engineVersion && !!foreground?.ready && foreground.katago;
 }
 /** The current setup works: its engine runs in the foreground, or its last check passed. */
 export function setupHealthy(): boolean {
@@ -248,21 +250,41 @@ export function setupHealthy(): boolean {
   const checked = r.verificationExecutable === (s.executable ?? r.chosenEngine?.executable) ? r.verification : null;
   return checked?.status === "VALID" || checked?.status === "ACTIVE";
 }
+function weightFits(r: ResourcesView, path: string, executable?: string): boolean {
+  return !r.gomokuWeights.includes(path) && !(executable && r.nonOnnxPrograms.includes(executable) && r.onnxWeights.includes(path));
+}
+export function goWeights(r: ResourcesView, executable?: string) {
+  return r.inventory.weights.filter((w) => weightFits(r, w.path, executable));
+}
+function setupWeights(r: ResourcesView, executable: string, weight?: string): Set<string> {
+  const candidates = new Set<string>();
+  for (const path of [weight, r.chosenWeight, r.currentSetup.weight, ...r.setupTargets.map((t) => t.weight)]) {
+    if (path && weightFits(r, path, executable)) candidates.add(path);
+  }
+  for (const w of goWeights(r, executable)) candidates.add(w.path);
+  return candidates;
+}
+export function hasSetupWeight(r: ResourcesView, executable: string): boolean { return setupWeights(r, executable).size > 0; }
+
 /** 确认引擎配置's first step: the weight (`weight` chosen; the list holds the downloaded weights,
  *  the one in use and the chosen one) beside `profile`, the profile list. Resolves the chosen
  *  weight, or null when there is none or the user cancels. */
-async function chooseSetup(r: ResourcesView, profile: HTMLSelectElement, weight?: string): Promise<string | null> {
+async function chooseSetup(r: ResourcesView, profile: HTMLSelectElement, executable: string | null, weight?: string): Promise<string | null> {
   const body = node("div", "", "setup-plan"); body.append(node("p", product("setupPlanIntro")));
   const weights = node("select"); weights.dataset.key = "setup.plan.weight";
-  const candidates = new Set(r.inventory.weights.map((w) => w.path));
-  if (r.currentSetup.weight) candidates.add(r.currentSetup.weight);
-  if (r.chosenWeight) candidates.add(r.chosenWeight);
-  if (weight) candidates.add(weight);
-  for (const path of candidates) { const o = node("option", path); o.value = path; weights.append(o); }
-  if (!candidates.size) { await message(t("AutoSetup.title"), t("AutoSetup.needWeight"), "warning"); return null; }
-  weights.value = weight ?? r.chosenWeight ?? r.currentSetup.weight ?? [...candidates][0];
-  // The list shows a path's start; the whole one is the tooltip.
-  weights.title = weights.value; weights.onchange = () => { weights.title = weights.value; };
+  const populate = (initial?: string) => {
+    const entry = r.setupTargets.find((p) => p.profileId === profile.value);
+    const candidates = setupWeights(r, executable ?? entry!.executable, weight);
+    const preferred = initial ?? (executable ? entry?.weight : weights.value);
+    weights.replaceChildren();
+    for (const path of candidates) { const o = node("option", path); o.value = path; weights.append(o); }
+    if (preferred && candidates.has(preferred)) weights.value = preferred;
+    weights.title = weights.value;
+  };
+  populate(weight);
+  if (!weights.value) { await message(t("AutoSetup.title"), t("AutoSetup.needWeight"), "warning"); return null; }
+  profile.onchange = () => populate();
+  weights.onchange = () => { weights.title = weights.value; };
   body.append(selectField(product("setupPlanWeight"), weights), selectField(product("setupTargetProfile"), profile));
   return await ask(product("setupPlanTitle"), body, t("AutoSetup.autoSetup"), product("cancel")) ? weights.value : null;
 }
@@ -276,29 +298,96 @@ function profileList(targets: readonly SetupTargetView[], add: boolean): HTMLSel
   }
   return profile;
 }
-/** The profiles 使用此权重 can write a weight into: those naming `-model` exactly once. */
-export function weightTargets(r: ResourcesView): SetupTargetView[] {
-  return r.setupTargets.filter((p) => p.replacesWeight);
+/** 使用此权重 keeps the target's program; only offer entries that can use this model. */
+export function weightTargets(r: ResourcesView, weight?: string): SetupTargetView[] {
+  return r.setupTargets.filter((p) => p.replacesWeight && (!weight || weightFits(r, weight, p.executable)));
 }
+function needsCudaCheck(r: ResourcesView, target: ResourceEngineChoice): boolean {
+  if (r.machine?.cudaCompatibility !== "PROBE_REQUIRED") return false;
+  // A local selection can point at an installed package through an alias.
+  return target.assetId === "local" || r.packages.some((a) => a.id === target.assetId && a.backend === "cuda");
+}
+
+/** A failed CUDA probe rules out that combination. The picker can still offer another
+ *  weight: planSetup always checks the final choice before requesting a plan. */
+export function canChooseSetup(target: ResourceEngineChoice | null): boolean {
+  const r = resourceView();
+  if (!target || !r || setupBusy()) return false;
+  return setupVerified(target) || (r.retryableCuda.includes(target.executable)
+    && needsCudaCheck(r, target) && hasSetupWeight(r, target.executable));
+}
+
+/** Bind both the check and the confirmation to the user's selection, even if the
+ *  foreground changes during the check. Disposing the originating page cancels the handoff. */
+export function packageSetup(origin: "packages" | "acceleration") {
+  let disposed = false;
+  let pending: { task: ResourceOutcome["task"]; apply: () => Promise<unknown> } | null = null;
+  function complete() {
+    const outcome = resourceView()?.lastOutcome;
+    if (!pending || outcome?.task !== pending.task) return;
+    const { apply } = pending; pending = null;
+    if (outcome.status === "done") queueMicrotask(() => { if (!disposed) void apply(); });
+  }
+  async function use(installed: InstalledPackage, from: string, preferred?: string) {
+    const r = resourceView(), target = packageTarget(installed);
+    if (!r || !target || setupBusy()) return;
+    const profile = profileList(r.setupTargets, true);
+    if (preferred && r.setupTargets.some((p) => p.profileId === preferred)) profile.value = preferred;
+    const weight = await chooseSetup(r, profile, target.executable);
+    if (!weight || disposed) return;
+    const engine = { ...target, updateProfileId: profile.value || null };
+    const apply = () => resourceCommand({ type: "PlanSetup", engine, weight, scope: "Engine" });
+    const probe = needsCudaCheck(r, engine);
+    if (origin === "packages" && !probe && setupVerified(engine)) { await apply(); return; }
+    const result = await resourceCommand({ type: "Verify", target: engine, weight }, from);
+    if (!disposed && result?.type === "Started") { pending = { task: result.task, apply }; complete(); }
+  }
+  return { use, complete, dispose() { disposed = true; pending = null; } };
+}
+// The guide must await the check and the actual confirmation before advancing.
+// A task can finish before its Started reply. Only its own outcome can authorize the plan.
+let setupCheck: { task: number; resolve: (ok: boolean) => void } | null = null;
+function finishSetupCheck(outcome: ResourceOutcome) {
+  if (!setupCheck || outcome.task < setupCheck.task) return;
+  setupCheck.resolve(outcome.task === setupCheck.task && outcome.status === "done");
+  setupCheck = null;
+}
+async function verifySetupChoice(target: ResourceEngineChoice, weight: string): Promise<boolean> {
+  const send = () => resourceCommand({ type: "Verify", target, weight }, "setup.useLocal");
+  const result = await (windowInstance ? send() : guideCommand(send));
+  if (result?.type !== "Started") return false;
+  taskResource(result.task, target.assetId);
+  const outcome = resourceView()?.lastOutcome;
+  if (outcome && outcome.task >= result.task) return outcome.task === result.task && outcome.status === "done";
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  setupCheck = { task: result.task, resolve };
+  return promise;
+}
+
 /** 使用此配置… (and 初始化设置's engine): `target` added as a managed profile, or written into the
  *  profile chosen, before Rust captures the exact change. */
 export async function planSetup(target: ResourceEngineChoice, weight?: string): Promise<void> {
   const r = resourceView(); if (!r || setupBusy()) return;
   const profile = profileList(r.setupTargets, true);
-  const chosen = await chooseSetup(r, profile, weight); if (chosen === null) return;
-  await resourceCommand({ type: "PlanSetup", engine: { ...target, updateProfileId: profile.value || null }, weight: chosen, scope: "Engine" });
+  const chosen = await chooseSetup(r, profile, target.executable, weight); if (chosen === null) return;
+  const engine = { ...target, updateProfileId: profile.value || null };
+  if (needsCudaCheck(r, engine)) {
+    const owner = windowInstance;
+    if (!await verifySetupChoice(engine, chosen) || owner !== windowInstance) return;
+  }
+  await resourceCommand({ type: "PlanSetup", engine, weight: chosen, scope: "Engine" });
 }
 /** 使用此权重: `weight` written into an existing profile, its -model only. Chosen first: the profile
  *  in use, unless it is one of `usedBy` (those already using it); then the first that does not.
  *  New engines come from 引擎包 and 引擎列表; with no profile to update there is nothing. */
 export async function planWeight(weight: string, usedBy: readonly string[]): Promise<void> {
-  const r = resourceView(), targets = r ? weightTargets(r) : []; if (!r || setupBusy() || !targets.length) return;
+  const r = resourceView(), targets = r ? weightTargets(r, weight) : []; if (!r || setupBusy() || !targets.length) return;
   const profile = profileList(targets, false), current = r.currentSetup.profileId;
   const ids = targets.map((p) => p.profileId), free = (id: string) => !usedBy.includes(id);
   const first = [current, ...ids].find((id): id is string => !!id && ids.includes(id) && free(id));
   if (first) profile.value = first;
   else if (current && ids.includes(current)) profile.value = current;
-  const chosen = await chooseSetup(r, profile, weight); if (chosen === null) return;
+  const chosen = await chooseSetup(r, profile, null, weight); if (chosen === null) return;
   // The update keeps the profile's own program: only the profile names the engine.
   await resourceCommand({ type: "PlanSetup", engine: { assetId: "local", executable: "", config: "", backend: null, updateProfileId: profile.value }, weight: chosen, scope: "Weight" });
 }

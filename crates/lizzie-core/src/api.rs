@@ -1767,8 +1767,8 @@ pub struct EngineSettingsView {
     /// The order of the list's groups, every 引擎类别 once.
     #[ts(as = "Vec<crate::engine::dialect::EngineCategory>")]
     pub category_order: crate::engine::dialect::CategoryOrder,
-    /// The entry 默认引擎 loads at start-up, as an index into `engines`; null without engines.
-    pub startup_default: Option<u32>,
+    /// Default entry in `engines`; null when no entry can start.
+    pub default_index: Option<u32>,
     pub startup: EngineStartup,
     pub analysis: AnalysisSettings,
     /// `kata-rules` as saved (JSON or preset name; empty = the engine's own).
@@ -2597,8 +2597,10 @@ pub struct ForegroundEngineView {
     pub leela_sai: bool,
     /// Speaks `kata-analyze` / `lz-analyze`.
     pub can_analyse: bool,
-    /// Identified and synced to the current position: the switch is complete.
+    /// Identified and synced to the current position. A remote switch may still await recovery.
     pub ready: bool,
+    pub switch_refused: bool,
+    pub switch_pending: bool,
     /// `list_commands` (GtpConsolePane 常用命令).
     pub commands: Vec<String>,
     /// This engine process loads an official B11 model (Java `Leelaz.usesB11ForSpeedNotice`):

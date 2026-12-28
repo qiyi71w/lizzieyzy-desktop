@@ -1,15 +1,15 @@
 // 引擎包: the engine packages for this platform, one row each, with offline import. Each row names
 // the hardware it is for, its state (正在使用, 已安装 or 正在下载) and the one next step; the rest
 // is behind 详情. A download or import ends with the engine check the core runs after installing.
-import type { Asset, CapabilityStatus, ExperimentalBackend, InstalledPackage, MissingDependency, PackageOption, RecommendationReason, ResourceOutcome, ResourceResult, ResourcesView, ResourceTaskView, RuntimeRequirement, UncheckedRequirement } from "../contract/generated";
+import type { Asset, CapabilityStatus, ExperimentalBackend, MissingDependency, PackageOption, RecommendationReason, ResourceResult, ResourcesView, ResourceTaskView, RuntimeRequirement, UncheckedRequirement } from "../contract/generated";
 import { icon } from "../design/icons";
-import { ask, confirm, message } from "../dialogs";
+import { ask, confirm } from "../dialogs";
 import { segmented } from "../engine/controls";
 import { diagnosisText } from "../engine/diagnosis";
 import { product, registerProduct, t } from "../i18n";
 import { locateControl } from "../search/highlight";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { assetBackends, currentPackage, downloadPackage, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupHealthy, setupVerified, starts, taskPlace, taskSpot } from "./dialog";
+import { assetBackends, currentPackage, downloadPackage, packageTarget, packageSetup, resourceCommand, resourceView, setupBusy, setupHealthy, starts, taskPlace, taskSpot } from "./dialog";
 import { action, node, resourceText, row, section, selectField, size } from "./setupText";
 
 registerProduct({
@@ -31,9 +31,11 @@ registerProduct({
     pkgDirectMl: "DirectML（任何 DirectX 12 显卡）", pkgOpenVino: "OpenVINO（Intel 显卡或 NPU）",
     pkgRocm103: "ROCm gfx103X（AMD RX 6000 系列）", pkgRocm110: "ROCm gfx110X（AMD RX 7000 系列）", pkgRocm1151: "ROCm gfx1151（AMD Ryzen AI Max 核显）", pkgRocm120: "ROCm gfx120X（AMD RX 9000 系列）",
     pkgMetalArm: "Apple 芯片的 Mac（Metal）", pkgMetalIntel: "Intel 处理器的 Mac（Metal）",
-    pkgCheckNvidia: "检查英伟达整合包（CUDA／cuDNN）", pkgCheckNvidiaHint: "「检查英伟达整合包」只下载缺少的 CUDA／cuDNN 运行库（约 1.8 GB），运行库齐全时不可用。",
+    pkgCheckNvidia: "安装 CUDA／cuDNN 运行库", pkgCudaInstalled: "CUDA／cuDNN 运行库已就绪",
+    pkgAccelSetup: "在「引擎包」下载 CUDA 或 TensorRT 引擎，再到这里安装运行库或切换引擎。",
+    pkgAccelWindowsOnly: "本页仅在 Windows 上提供运行库安装和引擎切换。请到「引擎包」查看适用于本机的引擎。",
     pkgRepairHint: "「修复 TensorRT」重新安装 CUDA 引擎包（HumanSL CUDA companion）、TensorRT 引擎包和 TensorRT 运行库，需要时下载，共约 3.7 GB；不改变引擎条目。",
-    pkgNvidiaRuntimeMissing: "缺少 {0}。用下方「检查英伟达整合包」下载；如果已在这台电脑上安装，请把这些文件所在的文件夹加入系统 PATH，然后重启本应用。",
+    pkgNvidiaRuntimeMissing: "缺少 {0}。用下方「安装 CUDA／cuDNN 运行库」下载；如果已在这台电脑上安装，请把这些文件所在的文件夹加入系统 PATH，然后重启本应用。",
   },
   ZhTw: {
     pkgLead: "引擎套件是 KataGo 引擎程式。下載只安裝檔案，不改變目前使用的引擎；下載完會自動檢查 KataGo 版本，再用「使用此設定…」設為引擎。",
@@ -53,9 +55,11 @@ registerProduct({
     pkgDirectMl: "DirectML（任何 DirectX 12 顯示卡）", pkgOpenVino: "OpenVINO（Intel 顯示卡或 NPU）",
     pkgRocm103: "ROCm gfx103X（AMD RX 6000 系列）", pkgRocm110: "ROCm gfx110X（AMD RX 7000 系列）", pkgRocm1151: "ROCm gfx1151（AMD Ryzen AI Max 內顯）", pkgRocm120: "ROCm gfx120X（AMD RX 9000 系列）",
     pkgMetalArm: "Apple 晶片的 Mac（Metal）", pkgMetalIntel: "Intel 處理器的 Mac（Metal）",
-    pkgCheckNvidia: "檢查 NVIDIA 套件（CUDA／cuDNN）", pkgCheckNvidiaHint: "「檢查 NVIDIA 套件」只下載缺少的 CUDA／cuDNN 執行庫（約 1.8 GB），執行庫齊全時不可用。",
+    pkgCheckNvidia: "安裝 CUDA／cuDNN 執行庫", pkgCudaInstalled: "CUDA／cuDNN 執行庫已就緒",
+    pkgAccelSetup: "在「引擎套件」下載 CUDA 或 TensorRT 引擎，再到這裡安裝執行庫或切換引擎。",
+    pkgAccelWindowsOnly: "本頁僅在 Windows 上提供執行庫安裝和引擎切換。請到「引擎套件」查看適用於本機的引擎。",
     pkgRepairHint: "「修復 TensorRT」重新安裝 CUDA 引擎套件（HumanSL CUDA companion）、TensorRT 引擎套件和 TensorRT 執行庫，需要時下載，共約 3.7 GB；不改變引擎條目。",
-    pkgNvidiaRuntimeMissing: "缺少 {0}。用下方「檢查 NVIDIA 套件」下載；如果已在這台電腦上安裝，請把這些檔案所在的資料夾加入系統 PATH，然後重新啟動本應用程式。",
+    pkgNvidiaRuntimeMissing: "缺少 {0}。用下方「安裝 CUDA／cuDNN 執行庫」下載；如果已在這台電腦上安裝，請把這些檔案所在的資料夾加入系統 PATH，然後重新啟動本應用程式。",
   },
   EnUs: {
     pkgLead: "Engine packages are KataGo engine programs. A download installs the files only and leaves the engine in use as it is; each downloaded package gets a KataGo version check. Make it your engine with “Use this setup…”.",
@@ -75,9 +79,11 @@ registerProduct({
     pkgDirectMl: "DirectML (any DirectX 12 GPU)", pkgOpenVino: "OpenVINO (Intel GPU or NPU)",
     pkgRocm103: "ROCm gfx103X (AMD RX 6000 series)", pkgRocm110: "ROCm gfx110X (AMD RX 7000 series)", pkgRocm1151: "ROCm gfx1151 (AMD Ryzen AI Max integrated GPU)", pkgRocm120: "ROCm gfx120X (AMD RX 9000 series)",
     pkgMetalArm: "Mac with Apple silicon (Metal)", pkgMetalIntel: "Mac with an Intel processor (Metal)",
-    pkgCheckNvidia: "Check NVIDIA package (CUDA/cuDNN)", pkgCheckNvidiaHint: "Check NVIDIA package downloads only the missing CUDA/cuDNN runtime (about 1.8 GB); it is unavailable while the runtime is complete.",
+    pkgCheckNvidia: "Install CUDA/cuDNN runtime", pkgCudaInstalled: "CUDA/cuDNN runtime ready",
+    pkgAccelSetup: "Download a CUDA or TensorRT engine from Engine packages, then install the runtime or switch engines here.",
+    pkgAccelWindowsOnly: "This page installs runtimes and switches engines on Windows only. See Engine packages for engines available on this computer.",
     pkgRepairHint: "Repair TensorRT reinstalls the CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT runtime, downloading them as needed (about 3.7 GB in all); engine entries are not changed.",
-    pkgNvidiaRuntimeMissing: "Missing {0}. Download them with Check NVIDIA package below; if they are already installed on this computer, add the folder that holds them to the system PATH, then restart this app.",
+    pkgNvidiaRuntimeMissing: "Missing {0}. Download them with Install CUDA/cuDNN runtime below; if they are already installed on this computer, add the folder that holds them to the system PATH, then restart this app.",
   },
   JaJp: {
     pkgLead: "エンジンパッケージは KataGo のエンジンプログラムです。ダウンロードはファイルをインストールするだけで、使用中のエンジンは変わりません。ダウンロード後に KataGo のバージョンを自動で確認します。エンジンとして使うには「この設定を使用…」を押します。",
@@ -97,9 +103,11 @@ registerProduct({
     pkgDirectMl: "DirectML（DirectX 12 対応の GPU）", pkgOpenVino: "OpenVINO（Intel GPU または NPU）",
     pkgRocm103: "ROCm gfx103X（AMD RX 6000 シリーズ）", pkgRocm110: "ROCm gfx110X（AMD RX 7000 シリーズ）", pkgRocm1151: "ROCm gfx1151（AMD Ryzen AI Max 内蔵 GPU）", pkgRocm120: "ROCm gfx120X（AMD RX 9000 シリーズ）",
     pkgMetalArm: "Apple シリコン搭載の Mac（Metal）", pkgMetalIntel: "Intel プロセッサー搭載の Mac（Metal）",
-    pkgCheckNvidia: "NVIDIA パッケージを確認（CUDA／cuDNN）", pkgCheckNvidiaHint: "「NVIDIA パッケージを確認」は不足している CUDA／cuDNN ランタイム（約 1.8 GB）だけをダウンロードします。ランタイムがそろっているときは使えません。",
+    pkgCheckNvidia: "CUDA／cuDNN ランタイムをインストール", pkgCudaInstalled: "CUDA／cuDNN ランタイムの準備ができました",
+    pkgAccelSetup: "「エンジンパッケージ」で CUDA または TensorRT エンジンをダウンロードしてから、ここでランタイムをインストールしたり、エンジンを切り替えたりできます。",
+    pkgAccelWindowsOnly: "このページでのランタイムのインストールとエンジンの切り替えは Windows 専用です。利用できるエンジンは「エンジンパッケージ」で確認してください。",
     pkgRepairHint: "「TensorRT を修復」は CUDA エンジンパッケージ（HumanSL CUDA companion）、TensorRT エンジンパッケージ、TensorRT ランタイムを再インストールします。必要に応じてダウンロードし、合計約 3.7 GB です。エンジン項目は変わりません。",
-    pkgNvidiaRuntimeMissing: "{0} がありません。下の「NVIDIA パッケージを確認」でダウンロードしてください。すでにこのコンピューターにインストールしている場合は、これらのファイルがあるフォルダーをシステムの PATH に追加してから、このアプリを再起動してください。",
+    pkgNvidiaRuntimeMissing: "{0} がありません。下の「CUDA／cuDNN ランタイムをインストール」でダウンロードしてください。すでにこのコンピューターにインストールしている場合は、これらのファイルがあるフォルダーをシステムの PATH に追加してから、このアプリを再起動してください。",
   },
   KoKr: {
     pkgLead: "엔진 패키지는 KataGo 엔진 프로그램입니다. 다운로드는 파일만 설치하며 사용 중인 엔진은 바뀌지 않습니다. 다운로드가 끝나면 KataGo 버전을 자동으로 확인합니다. 엔진으로 쓰려면 「이 설정 사용…」을 누르세요.",
@@ -119,9 +127,11 @@ registerProduct({
     pkgDirectMl: "DirectML(DirectX 12 지원 그래픽 카드)", pkgOpenVino: "OpenVINO(Intel 그래픽 또는 NPU)",
     pkgRocm103: "ROCm gfx103X(AMD RX 6000 시리즈)", pkgRocm110: "ROCm gfx110X(AMD RX 7000 시리즈)", pkgRocm1151: "ROCm gfx1151(AMD Ryzen AI Max 내장 그래픽)", pkgRocm120: "ROCm gfx120X(AMD RX 9000 시리즈)",
     pkgMetalArm: "Apple 실리콘 Mac(Metal)", pkgMetalIntel: "Intel 프로세서 Mac(Metal)",
-    pkgCheckNvidia: "NVIDIA 패키지 확인(CUDA/cuDNN)", pkgCheckNvidiaHint: "「NVIDIA 패키지 확인」은 없는 CUDA/cuDNN 런타임(약 1.8 GB)만 다운로드하며, 런타임이 모두 있으면 쓸 수 없습니다.",
+    pkgCheckNvidia: "CUDA/cuDNN 런타임 설치", pkgCudaInstalled: "CUDA/cuDNN 런타임 준비 완료",
+    pkgAccelSetup: "엔진 패키지에서 CUDA 또는 TensorRT 엔진을 다운로드한 후 여기서 런타임을 설치하거나 엔진을 전환하세요.",
+    pkgAccelWindowsOnly: "이 페이지의 런타임 설치와 엔진 전환은 Windows에서만 지원됩니다. 이 컴퓨터에서 사용할 수 있는 엔진은 엔진 패키지에서 확인하세요.",
     pkgRepairHint: "「TensorRT 복구」는 CUDA 엔진 패키지(HumanSL CUDA companion), TensorRT 엔진 패키지, TensorRT 런타임을 다시 설치하며 필요하면 다운로드합니다(모두 약 3.7 GB). 엔진 항목은 바뀌지 않습니다.",
-    pkgNvidiaRuntimeMissing: "{0}이(가) 없습니다. 아래 「NVIDIA 패키지 확인」으로 다운로드하세요. 이미 이 컴퓨터에 설치했다면 이 파일이 있는 폴더를 시스템 PATH에 추가한 뒤 앱을 다시 시작하세요.",
+    pkgNvidiaRuntimeMissing: "{0}이(가) 없습니다. 아래 「CUDA/cuDNN 런타임 설치」으로 다운로드하세요. 이미 이 컴퓨터에 설치했다면 이 파일이 있는 폴더를 시스템 PATH에 추가한 뒤 앱을 다시 시작하세요.",
   },
   ThTh: {
     pkgLead: "แพ็กเกจเอนจินคือโปรแกรมเอนจิน KataGo การดาวน์โหลดจะติดตั้งเฉพาะไฟล์ ไม่เปลี่ยนเอนจินที่ใช้อยู่ เมื่อดาวน์โหลดเสร็จจะตรวจสอบเวอร์ชัน KataGo โดยอัตโนมัติ จากนั้นกด “ใช้การตั้งค่านี้…” เพื่อใช้เป็นเอนจิน",
@@ -141,9 +151,11 @@ registerProduct({
     pkgDirectMl: "DirectML (การ์ดจอที่รองรับ DirectX 12)", pkgOpenVino: "OpenVINO (Intel GPU หรือ NPU)",
     pkgRocm103: "ROCm gfx103X (AMD RX 6000 ซีรีส์)", pkgRocm110: "ROCm gfx110X (AMD RX 7000 ซีรีส์)", pkgRocm1151: "ROCm gfx1151 (การ์ดจอออนบอร์ด AMD Ryzen AI Max)", pkgRocm120: "ROCm gfx120X (AMD RX 9000 ซีรีส์)",
     pkgMetalArm: "Mac ที่ใช้ชิป Apple (Metal)", pkgMetalIntel: "Mac ที่ใช้โปรเซสเซอร์ Intel (Metal)",
-    pkgCheckNvidia: "ตรวจสอบแพ็กเกจ NVIDIA (CUDA/cuDNN)", pkgCheckNvidiaHint: "“ตรวจสอบแพ็กเกจ NVIDIA” จะดาวน์โหลดเฉพาะรันไทม์ CUDA/cuDNN ที่ขาด (ประมาณ 1.8 GB) และใช้ไม่ได้เมื่อรันไทม์ครบแล้ว",
+    pkgCheckNvidia: "ติดตั้งรันไทม์ CUDA/cuDNN", pkgCudaInstalled: "รันไทม์ CUDA/cuDNN พร้อมใช้งาน",
+    pkgAccelSetup: "ดาวน์โหลดเอนจิน CUDA หรือ TensorRT จากหน้าแพ็กเกจเอนจิน แล้วติดตั้งรันไทม์หรือสลับเอนจินที่นี่",
+    pkgAccelWindowsOnly: "หน้านี้ติดตั้งรันไทม์และสลับเอนจินได้บน Windows เท่านั้น ดูเอนจินที่ใช้กับเครื่องนี้ได้ในหน้าแพ็กเกจเอนจิน",
     pkgRepairHint: "“ซ่อม TensorRT” จะติดตั้งแพ็กเกจเอนจิน CUDA (HumanSL CUDA companion) แพ็กเกจเอนจิน TensorRT และรันไทม์ TensorRT ใหม่ โดยดาวน์โหลดเมื่อจำเป็น รวมประมาณ 3.7 GB และไม่เปลี่ยนเอนจินในรายการ",
-    pkgNvidiaRuntimeMissing: "ไม่พบ {0} ให้ดาวน์โหลดด้วย “ตรวจสอบแพ็กเกจ NVIDIA” ด้านล่าง หากติดตั้งไว้ในเครื่องนี้แล้ว ให้เพิ่มโฟลเดอร์ที่มีไฟล์เหล่านี้ลงใน PATH ของระบบ แล้วเริ่มแอปนี้ใหม่",
+    pkgNvidiaRuntimeMissing: "ไม่พบ {0} ให้ดาวน์โหลดด้วย “ติดตั้งรันไทม์ CUDA/cuDNN” ด้านล่าง หากติดตั้งไว้ในเครื่องนี้แล้ว ให้เพิ่มโฟลเดอร์ที่มีไฟล์เหล่านี้ลงใน PATH ของระบบ แล้วเริ่มแอปนี้ใหม่",
   },
 });
 
@@ -279,25 +291,8 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
    *  (the task's spot, which outlives the window): its 停止 stays in view whatever redraws or
    *  reopens the page. */
   const open = new Set<string>(), runsOn = new Map<string, ExperimentalBackend>();
-  let drawn = "", disposed = false, progressTag: HTMLElement | null = null;
-  // 使用此配置… on an engine not checked since it was installed: the check runs first (a task
-  // reported in the view), and the setup is planned once it passes.
-  let pending: { task: ResourceOutcome["task"]; next: () => Promise<unknown> } | null = null;
-  const complete = () => {
-    const outcome = resourceView()?.lastOutcome;
-    if (!pending || !outcome || outcome.task !== pending.task) return;
-    const next = pending.next; pending = null;
-    if (outcome.status === "done" && !disposed) queueMicrotask(() => { if (!disposed) void next(); });
-  };
-  const use = async (installed: InstalledPackage) => {
-    const r = resourceView(), target = packageTarget(installed); if (!r || !target) return;
-    const weight = r.currentSetup.weight ?? r.chosenWeight ?? r.inventory.weights[0]?.path ?? null;
-    if (!weight) { await message(t("AutoSetup.title"), t("AutoSetup.needWeight"), "warning"); return; }
-    if (setupVerified(target)) { await planSetup(target); return; }
-    const result = await resourceCommand({ type: "Verify", target, weight }, `setup.package.${installed.receipt.assetId}.use`);
-    if (disposed) return;
-    if (result?.type === "Started") { pending = { task: result.task, next: () => planSetup(target) }; complete(); }
-  };
+  let drawn = "", progressTag: HTMLElement | null = null;
+  const setup = packageSetup("packages");
   const reinstall = async (asset: Asset, title: string, backend: ExperimentalBackend | null, details: boolean) => {
     if (setupBusy()) return;
     if (await ask(product("pkgReinstall"), node("p", product("pkgReinstallConfirm", title, size(asset.sizeBytes))), product("pkgReinstall"), product("cancel"), true)) {
@@ -329,7 +324,7 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         if (holds && asset.backend === "openvino" && held.backend) runsOn.set(asset.id, held.backend);
         const backend = holds ? held.backend : asset.backend === "openvino" ? runsOn.get(asset.id) ?? (currentPackage(r, asset.id, "open-vino-npu") && !currentPackage(r, asset.id, "open-vino-gpu") ? "open-vino-npu" : "open-vino-gpu") : backends[0] ?? null;
         const installed = currentPackage(r, asset.id, backend ?? undefined);
-        const inUse = !!installed && r.currentSetup.executable === installed.executable;
+        const inUse = !!installed && !!r.engineStatus?.running && r.currentSetup.discoverySource === "foreground" && r.currentSetup.executable === installed.executable;
         const downloading = r.task?.kind === "download" && r.task.item === asset.id ? r.task : null;
         const digest = asset.sha256.toLowerCase();
         const previous = !installed && r.inventory.packages.some((p) => p.receipt.assetId === asset.id && p.receipt.archiveSha256.toLowerCase() !== digest && (!backend || p.receipt.experimentalBackend === backend));
@@ -360,7 +355,7 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
         let next: HTMLButtonElement | null = null;
         // The row's next step; while the package downloads (or reinstalls) it is that task's 停止.
         const step = inUse ? action(`setup.package.${asset.id}.reinstall`, product("pkgReinstall"), () => reinstall(asset, name, backend, false))
-          : installed ? next = action(`setup.package.${asset.id}.use`, product("setupUse"), () => use(installed), !!target)
+          : installed ? next = action(`setup.package.${asset.id}.use`, product("setupUse"), () => setup.use(installed, `setup.package.${asset.id}.use`), !!target)
           : next = action(`setup.package.${asset.id}.download`, t("AutoSetup.downloadShort"), () => downloadPackage(asset, backend, `setup.package.${asset.id}.download`));
         // The row's place for a download of its package, and for a check of the installed one
         // started elsewhere (初始化设置's).
@@ -403,10 +398,10 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
   return {
     element,
     update() {
-      complete();
+      setup.complete();
       const r = resourceView(); if (!r) return;
       // A download's byte count changes only its tag; anything else redraws the list.
-      const shape = JSON.stringify([r.inventory, r.packages.length, r.currentSetup.executable, r.verifications, r.recommendation, r.machine?.os, r.detecting, r.task?.id, r.task?.kind, r.task?.item, r.task?.phase, setupHealthy()]);
+      const shape = JSON.stringify([r.inventory, r.packages.length, r.currentSetup.executable, r.currentSetup.discoverySource, r.engineStatus?.running, r.verifications, r.recommendation, r.machine?.os, r.detecting, r.task?.id, r.task?.kind, r.task?.item, r.task?.phase, setupHealthy()]);
       if (shape !== drawn) { drawn = shape; render(r); }
       else if (progressTag && r.task) progressTag.textContent = downloadingText(r.task);
     },
@@ -416,6 +411,6 @@ export function packagesCard(_ctx: SetupContext): SetupCard {
       const control = [...item?.querySelectorAll<HTMLButtonElement>(".setup-package-controls button:not(:disabled)") ?? []].at(-1);
       if (item && control) locateControl(control, item);
     },
-    dispose() { disposed = true; pending = null; },
+    dispose: setup.dispose,
   };
 }

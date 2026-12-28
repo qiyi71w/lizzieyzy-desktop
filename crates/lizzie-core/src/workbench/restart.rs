@@ -32,7 +32,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use super::Workbench;
+use super::{selection::Selection, Workbench};
 use crate::engine::cloud::CloudStartFailure;
 use crate::engine::runtime::{EngineFailure, InstanceId, Phase};
 use crate::sanitize::sanitize;
@@ -41,16 +41,21 @@ use crate::sanitize::sanitize;
 /// session lost again after the last one is not reconnected.
 const RECONNECT_WAITS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
 
+struct Restart {
+    profile: String,
+    previous: InstanceId,
+    reconnections: Option<usize>,
+    choice: Selection,
+}
+
 #[derive(Default)]
 pub(super) struct RestartFlow {
     /// Instances an automatic restart started that have produced neither an accepted analysis
     /// line nor a legal game move yet (Java `canCheckAlive == false`): ending again before that
     /// does not restart them.
     unproven: HashSet<InstanceId>,
-    /// The foreground engine (profile id) admitted for a restart once the events of its end are
-    /// handled (a game retired, a lease ended); for the reconnection of a lost 智子 session, how
-    /// many were made in a row before it.
-    due: Option<(String, Option<usize>)>,
+    /// A restart admitted after a failure, carried out once its other consequences settle.
+    due: Option<Restart>,
     /// The instance the newest reconnection of a lost 智子 session started and how many were
     /// made in a row with it, until it produces an accepted analysis line, the result of a
     /// borrowed search or a legal game move.
@@ -68,6 +73,7 @@ impl Workbench {
     /// ordinary failure diagnostic is shown for it; a 智子 session lost once more than is
     /// reconnected becomes the failure to start that is shown.
     pub(super) fn restart_on_failure(&mut self, f: &mut EngineFailure) -> bool {
+        let choice = self.take_selection(f.instance);
         let proven = !self.restart.unproven.remove(&f.instance);
         let reconnections = self.restart.reconnection.take_if(|(i, _)| *i == f.instance).map_or(0, |(_, n)| n);
         if self.restart.quiet.remove(&f.instance) && f.during_startup {
@@ -92,7 +98,9 @@ impl Workbench {
                 return true;
             }
             if admitted {
-                self.restart.due = Some((f.profile_id.clone(), Some(reconnections)));
+                self.restart.due = Some(Restart {
+                    profile: f.profile_id.clone(), previous: f.instance, reconnections: Some(reconnections), choice,
+                });
             }
             self.log_engine_failure(f);
             return false;
@@ -109,15 +117,15 @@ impl Workbench {
             && !self.match_active()
             && !self.contribution_session_exists();
         if admitted {
-            self.restart.due = Some((f.profile_id.clone(), None));
+            self.restart.due = Some(Restart { profile: f.profile_id.clone(), previous: f.instance, reconnections: None, choice });
         }
         true
     }
 
     /// Carries out a restart admitted while handling the events of the engine's end.
     pub(super) fn restart_due(&mut self) {
-        if let Some((profile, reconnections)) = self.restart.due.take() {
-            self.restart_foreground(&profile, reconnections);
+        if let Some(restart) = self.restart.due.take() {
+            self.restart_foreground(&restart.profile, restart.reconnections, Some((restart.previous, restart.choice)));
         }
     }
 
@@ -126,12 +134,14 @@ impl Workbench {
     /// seat must be empty; a launch failure is reported like any engine start. Returns whether an
     /// engine took the seat.
     pub(super) fn restart_failed_foreground(&mut self, profile_id: &str) -> bool {
-        self.restart_foreground(profile_id, None)
+        self.restart_foreground(profile_id, None, None)
     }
 
     /// [`Self::restart_failed_foreground`]; with `reconnections` it is the next reconnection of a
     /// lost 智子 session after that many in a row, which waits its turn's time before it connects.
-    fn restart_foreground(&mut self, profile_id: &str, reconnections: Option<usize>) -> bool {
+    fn restart_foreground(
+        &mut self, profile_id: &str, reconnections: Option<usize>, continuation: Option<(InstanceId, Selection)>,
+    ) -> bool {
         if self.engines.foreground().is_some() || self.setup_mode() {
             return false;
         }
@@ -154,7 +164,22 @@ impl Workbench {
         }
         self.restart.restoring = Some(instance);
         let keep = self.config.engine.analysis.fast_engine_change;
-        self.engines.set_foreground(Some(instance), keep);
+        // A disconnect can precede the first Ready. Only unfinished work for the
+        // original empty record follows the replacement; later restores keep the game.
+        let choice = if let Some((previous, choice)) = continuation {
+            if let Some((owner, _, _)) = self.follow_engine.as_mut()
+                .filter(|(id, doc, _)| *id == previous && *doc == self.doc.id)
+            {
+                *owner = instance;
+                if let Some((owner, _)) = self.start_komi.as_mut().filter(|(id, _)| *id == previous) {
+                    *owner = instance;
+                }
+            }
+            choice
+        } else {
+            Selection::TEMPORARY
+        };
+        self.install_foreground(instance, keep, choice);
         self.sync_engine();
         self.drain_engine_events();
         true
@@ -191,7 +216,7 @@ impl Workbench {
         };
         if seat {
             let keep = self.config.engine.analysis.fast_engine_change;
-            self.engines.set_foreground(Some(instance), keep);
+            self.install_foreground(instance, keep, Selection::TEMPORARY);
             self.restart.restoring = Some(instance);
             self.sync_engine();
         }

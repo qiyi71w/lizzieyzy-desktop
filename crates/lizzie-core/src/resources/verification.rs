@@ -98,10 +98,12 @@ pub fn classify_version(result: std::io::Result<ProbeOutput>, active: bool) -> E
 /// START_FAILED; a timeout is repeated too because a newly installed KataGo's first run can
 /// spend 6–8 s in the system's first-launch check (macOS), which is not repeated for the second
 /// run. A cancelled check is not repeated, and a check cancelled before its second run keeps
-/// the first run's answer.
-pub fn verify_engine(probe: &dyn Probe, executable: &Path, nvidia_package: bool, active: bool) -> EngineValidation {
+/// the first run's answer. Only an interruption before any answer returns `Err`.
+pub fn verify_engine(
+    probe: &dyn Probe, executable: &Path, nvidia_package: bool, active: bool,
+) -> std::io::Result<EngineValidation> {
     if active {
-        return classify_version(Ok(ProbeOutput::default()), true);
+        return Ok(classify_version(Ok(ProbeOutput::default()), true));
     }
     let run = || {
         probe.run(
@@ -110,19 +112,18 @@ pub fn verify_engine(probe: &dyn Probe, executable: &Path, nvidia_package: bool,
             Duration::from_secs(if nvidia_package { 20 } else { 8 }),
         )
     };
-    let cancelled = |r: &std::io::Result<ProbeOutput>| matches!(r, Err(e) if e.kind() == std::io::ErrorKind::Interrupted);
-    let first = run();
-    let first_cancelled = cancelled(&first);
-    let validation = classify_version(first, false);
-    if first_cancelled || !matches!(validation.status, ValidationStatus::StartFailed | ValidationStatus::TimedOut) {
-        return validation;
+    let first = match run() {
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Err(e),
+        answer => classify_version(answer, false),
+    };
+    if !matches!(first.status, ValidationStatus::StartFailed | ValidationStatus::TimedOut) {
+        return Ok(first);
     }
     std::thread::sleep(Duration::from_millis(250));
-    let second = run();
-    if cancelled(&second) {
-        return validation;
+    match run() {
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Ok(first),
+        answer => Ok(classify_version(answer, false)),
     }
-    classify_version(second, false)
 }
 pub fn cuda_probe_args(config: &Path, model: &Path) -> Vec<String> {
     vec![

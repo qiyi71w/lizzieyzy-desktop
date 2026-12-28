@@ -76,10 +76,23 @@ pub struct GtpConfiguration {
     pub profile: BTreeMap<String, Value>,
 }
 
+/// KataGomo uses the same command syntax and may not have reported its category yet.
+pub fn is_katagomo_program(program: &str) -> bool {
+    program.rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase().contains("katagomo")
+}
+
+pub fn is_gomoku_profile(profile: &super::profile::EngineProfile) -> bool {
+    !profile.engine_category().is_go() || gtp::split_command(&profile.command).first().is_some_and(|p| is_katagomo_program(p))
+}
+
+pub fn local_go_profile(profile: &super::profile::EngineProfile) -> bool {
+    profile.engine_category().is_go() && !profile.is_remote_managed() && is_local_katago(&profile.command)
+}
+
 pub fn is_local_katago(command: &str) -> bool {
     gtp::split_command(command).first().is_some_and(|s| {
         let name = s.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
-        name.contains("katago") && !s.contains("://")
+        name.contains("katago") && !name.contains("katagomo") && !s.contains("://")
     })
 }
 

@@ -1180,8 +1180,6 @@ pub struct Engines {
     model_lookups: Vec<ModelLookup>,
     next_instance: InstanceId,
     foreground: Option<InstanceId>,
-    /// The entry of the engine that took the foreground seat last, kept after it ended.
-    last_foreground_profile: Option<String>,
     /// The foreground engine that failed, while nothing took its seat since (Java's primary
     /// engine `isDownWithError && !isStarted()`).
     failed_foreground: Option<FailedSeat>,
@@ -1375,7 +1373,6 @@ impl Engines {
             model_lookups: Vec::new(),
             next_instance: 1,
             foreground: None,
-            last_foreground_profile: None,
             failed_foreground: None,
             seat_failures: 0,
             wish: None,
@@ -1415,11 +1412,6 @@ impl Engines {
 
     pub fn foreground(&self) -> Option<InstanceId> {
         self.foreground
-    }
-
-    /// The entry of the engine that took the foreground seat last, also once it ended.
-    pub fn last_foreground_profile(&self) -> Option<&str> {
-        self.last_foreground_profile.as_deref()
     }
 
     /// The profile of the foreground engine that failed, while no engine took its seat since.
@@ -1999,20 +1991,17 @@ impl Engines {
             let mut spec =
                 gtp::prepare_launch(&profile.command, &self.roots).ok_or_else(|| fail("empty command".into()))?;
             // `EngineThreadPolicy.invalidRecommendation`: a Benchmark source without a recommendation.
-            if profile
-                .thread_policy
-                .as_ref()
-                .is_some_and(|p| p.source == super::tuning::ThreadSource::BENCHMARK && p.threads == 0)
-                && super::tuning::is_local_katago(&profile.command)
+            let policy = profile.thread_policy.as_ref().filter(|_| super::tuning::local_go_profile(profile));
+            if policy.is_some_and(|p| p.source == super::tuning::ThreadSource::BENCHMARK && p.threads == 0)
                 && !super::tuning::has_search_threads(&profile.command)
             {
                 return Err(Box::new(fail(INVALID_RECOMMENDATION.into())));
             }
             spec.library_dirs = self.library_dirs.clone();
-            super::tuning::apply_launch_policy(&profile.command, profile.thread_policy.as_ref(), &mut spec);
+            super::tuning::apply_launch_policy(&profile.command, policy, &mut spec);
             // Overlays that need artifact fingerprints wait for an off-workbench check; commands
             // queue until the process exists.
-            let check = profile.thread_policy.as_ref().and_then(|policy| {
+            let check = policy.and_then(|policy| {
                 let apple = self.apple_hardware.clone().filter(|_| policy.tuning_profiles.is_some());
                 let measured = self
                     .measured_hardware
@@ -2250,11 +2239,8 @@ impl Engines {
         if let Some((_, analyse)) = &mut self.wish {
             *analyse = false;
         }
-        if let Some(id) = id {
+        if id.is_some() {
             self.failed_foreground = None;
-            if let Some(i) = self.get(id) {
-                self.last_foreground_profile = Some(i.profile.id.clone());
-            }
         }
         self.seat(previous, id, keep_previous);
     }

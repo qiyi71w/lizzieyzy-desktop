@@ -1,10 +1,10 @@
 //! Cloud account projection and provider switching; the shell owns credentials and network IO.
-use super::Workbench;
+use super::{selection::Selection, Workbench};
 use crate::api::{ApiError, EngineScope, ErrorKind, ZhiziConnection};
 use crate::cloud::{CloudSettings, Provider};
 use crate::engine::cloud::{CloudLaunch, CloudProvider};
 use crate::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
-use crate::engine::profile::{new_profile_id, EngineKomi, EngineProfile, EngineSettings};
+use crate::engine::profile::{new_profile_id, EngineKomi, EngineProfile};
 use crate::engine::runtime::{InstanceId, Phase};
 
 /// [`Workbench::disconnect_zhizi`]'s refusal while a 智子 engine is busy.
@@ -55,7 +55,7 @@ impl Workbench {
 
     pub(super) fn first_usable_local_engine(&self) -> Option<usize> {
         self.config.engine.engines.iter().position(|profile| {
-            !profile.is_remote()
+            !profile.is_remote_managed()
                 && crate::engine::gtp::prepare_launch(&profile.command, self.engines.roots())
                     .is_some_and(|spec| usable_local(&spec))
         })
@@ -122,13 +122,10 @@ impl Workbench {
             Some(i) => { profiles[i] = profile; i }
             None => { profiles.push(profile); profiles.len() - 1 }
         };
-        EngineSettings::make_default(&mut profiles, index);
-        self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some((settings, id.clone())))?;
-        self.cloud_activation = Some(id.clone());
+        self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some(settings))?;
         // The saved catalog is grouped by 引擎类别: the entry is found by its id.
         let index = self.config.engine.index_of(&id).unwrap_or(index);
-        self.switch_engine(index as u32)?;
-        self.cloud_activation_settle();
+        self.select_engine(index as u32, Selection::REMOTE_COMPUTE)?;
         Ok(id)
     }
 
@@ -142,41 +139,21 @@ impl Workbench {
         }
         let index = self.first_usable_local_engine()
             .ok_or_else(|| ApiError::new(ErrorKind::Unavailable, "RemoteCompute.error.localMissing"))?;
-        let mut profiles = self.config.engine.engines.clone();
-        EngineSettings::make_default(&mut profiles, index);
+        let profiles = self.config.engine.engines.clone();
         let id = profiles[index].id.clone();
         let mut settings = self.config.cloud.clone();
         settings.provider = Provider::Local;
-        self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some((settings, id.clone())))?;
-        self.cloud_activation = Some(id.clone());
-        self.switch_engine(index as u32)?;
-        self.cloud_activation_settle();
+        self.save_engine_settings_with_cloud(profiles, self.config.engine.startup, Some(settings))?;
+        self.select_engine(index as u32, Selection::REMOTE_COMPUTE)?;
         Ok(id)
     }
 
     pub fn cancel_cloud_start(&mut self) -> bool {
-        let pending = self.cloud_activation.take();
-        let Some(fg) = self.engines.foreground() else { return false };
-        if pending.as_deref() != self.engines.profile_of(fg).map(|p| p.id.as_str())
-            || self.engines.phase(fg) != Some(Phase::Starting) {
+        let Some(fg) = self.activating_engine() else { return false };
+        if self.engines.phase(fg) != Some(Phase::Starting) {
             return false;
         }
         self.shutdown_engines(EngineScope::Current)
-    }
-
-    /// The remote compute switch succeeded once the new foreground engine is ready and holds the
-    /// position wished for it (its board sync confirmed): only then the analysis process may
-    /// preload (`preloadQuickAnalysisEngineForKifuBrowsing` after the switch).
-    pub(super) fn cloud_activation_settle(&mut self) {
-        let Some(id) = self.cloud_activation.as_deref() else { return };
-        let Some(fg) = self.engines.foreground() else { return };
-        if self.engines.profile_of(fg).is_some_and(|p| p.id == id)
-            && self.engines.phase(fg) == Some(Phase::Ready)
-            && self.engines.holds_wish(fg)
-        {
-            self.cloud_activation = None;
-            self.preload_analysis_engine();
-        }
     }
 
     /// Whether a 智子 connection is busy (Java `zhiziSelectionBusy` and
@@ -190,11 +167,8 @@ impl Workbench {
     fn zhizi_busy(&self, engines: &[InstanceId], reconnecting: bool) -> bool {
         let counts = |id: InstanceId| reconnecting || !self.reconnecting(id);
         let switching = self.secondary_fallback.filter(|(new, _)| self.engines.phase(*new) == Some(Phase::Starting));
-        let activating = self.cloud_activation.as_deref().is_some_and(|pending| {
-            self.engines.foreground()
-                .filter(|&fg| engines.contains(&fg) && counts(fg) && !self.engines.complete(fg) && !self.engines.sync_refused(fg))
-                .and_then(|fg| self.engines.profile_of(fg))
-                .is_some_and(|p| p.id == pending)
+        let activating = self.activating_engine().is_some_and(|fg| {
+            engines.contains(&fg) && counts(fg) && !self.engines.complete(fg) && !self.engines.sync_refused(fg)
         });
         activating
             || engines.iter().any(|&id| {
@@ -233,11 +207,6 @@ impl Workbench {
             return ZhiziConnection::Busy;
         }
         self.zhizi_disconnects += 1;
-        let pending_zhizi = self.cloud_activation.as_ref()
-            .is_some_and(|id| self.config.engine.engines.iter().any(|p| p.id == *id && is_zhizi(p)));
-        if pending_zhizi {
-            self.cloud_activation = None;
-        }
         if engines.is_empty() {
             return ZhiziConnection::Disconnected;
         }
@@ -341,20 +310,21 @@ fn usable_local(spec: &crate::engine::gtp::LaunchSpec) -> bool {
             std::env::split_paths(&paths).map(|dir| dir.join(program)).find(|p| p.is_file())
         })
     } else { None };
-    let Some(executable) = executable else { return false };
+    if executable.is_none() { return false; }
     let exists = |value: &str| {
         let value = value.trim();
         if value.is_empty() { return false; }
         let path = Path::new(value);
-        path.is_file() || (!path.is_absolute() && (
-            spec.working_dir.as_ref().is_some_and(|dir| dir.join(path).is_file())
-            || executable.parent().is_some_and(|dir| dir.join(path).is_file())))
+        match &spec.working_dir {
+            Some(dir) if path.is_relative() => dir.join(path).is_file(),
+            _ => path.is_file(),
+        }
     };
     let mut args = spec.args.iter();
     while let Some(arg) = args.next() {
         let (option, inline) = arg.split_once('=').map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
-        let file_option = ["-model", "--model", "-config", "--config"]
-            .iter().any(|key| option.eq_ignore_ascii_case(key));
+        let file_option = crate::engine::gtp::FILE_PATH_OPTIONS.iter()
+            .chain(["-weights", "--weights"].iter()).any(|key| option.eq_ignore_ascii_case(key));
         if file_option || (inline.is_none() && option.eq_ignore_ascii_case("-jar")) {
             let Some(value) = inline.or_else(|| args.next().map(String::as_str)) else { return false };
             if !exists(value) { return false; }

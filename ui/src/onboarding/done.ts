@@ -19,8 +19,8 @@ function engineLine(view: WorkbenchView): string {
   const chain = downloadState();
   if (chain && chain.phase === "failed") return `${product("obDownloadFailed", chain.reason)}\n${product("obDownloadRetry", engineSettingsPath())}`;
   if (chain && chain.phase !== "done") return product("obDownloadRunning", chain.packageName, chain.modelName);
-  const { engines, startup_default } = view.settings.engine;
-  return engines[startup_default ?? -1]?.name ?? product("obNoEngine");
+  const { engines, default_index } = view.settings.engine;
+  return engines[default_index ?? -1]?.name ?? product("obNoEngine");
 }
 
 function graphLine(view: WorkbenchView): string {

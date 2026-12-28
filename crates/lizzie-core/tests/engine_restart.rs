@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lizzie_core::api::{BatchMode, EngineScope, OpenSource, UnrestoredReason};
+use lizzie_core::api::{BatchMode, EditCommand, EngineScope, OpenSource, UnrestoredReason};
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
@@ -634,7 +634,10 @@ fn cloud_local_skips_profiles_with_missing_model_config_or_jar() {
     let missing = dir.path().join("missing");
     let world = World::default();
     let mut profiles = Vec::new();
-    for (i, option) in ["-model", "--config=", "-jar"].iter().enumerate() {
+    for (i, option) in [
+        "-model", "-weights", "--weights=", "--config=", "-jar", "-human-model", "--human-model=",
+        "-analysis-model", "--evaluation-model=",
+    ].iter().enumerate() {
         let mut p = profile(&format!("missing-{i}"), executable.to_str().unwrap());
         p.command = format!("\"{}\" {}{}\"{}\"", executable.display(), option,
             if option.ends_with('=') { "" } else { " " }, missing.display());
@@ -642,12 +645,12 @@ fn cloud_local_skips_profiles_with_missing_model_config_or_jar() {
     }
     profiles.push(profile("usable", executable.to_str().unwrap()));
     let mut wb = workbench(dir.path(), &world, profiles);
-    wb.cloud_local().unwrap();
-    assert_eq!(wb.config().engine.engines.iter().find(|p| p.is_default).unwrap().id, "usable");
+    assert_eq!(wb.cloud_local().unwrap(), "usable");
+    assert_eq!(wb.config().engine.engines.iter().find(|p| p.is_default).unwrap().id, "missing-0");
     assert_eq!(wb.config().cloud.provider, lizzie_core::cloud::Provider::Local);
 }
 
-/// Persist the same provider/default/last choice as an explicit cloud activation, then open a
+/// Persist a chosen cloud provider/default/last entry, then open a
 /// fresh workbench with no session credentials. No real transport or network is involved.
 fn cloud_startup_workbench(
     dir: &std::path::Path,
@@ -669,19 +672,341 @@ fn cloud_startup_workbench(
     }
     let staging_world = World::default();
     let mut staging = workbench(dir, &staging_world, profiles);
-    staging.activate_cloud(staging.cloud_ticket(), lizzie_core::cloud::CloudSettings {
+    let cloud = staging.activate_cloud(staging.cloud_ticket(), lizzie_core::cloud::CloudSettings {
         provider, identifier: "fixture-account".into(),
         custom_url: "ws://fixture.invalid/private-path".into(),
         ..Default::default()
     }, true).unwrap();
-    let profiles = staging.config().engine.engines.clone();
+    assert_eq!(staging.config().engine.last_engine, None);
+    let mut profiles = staging.config().engine.engines.clone();
+    for p in &mut profiles {
+        p.is_default = p.id == cloud;
+    }
     staging.save_engine_settings(profiles, startup).unwrap();
     staging.end_engines();
     drop(staging);
+    // Reopen a saved selection without requiring an authenticated connection in this fixture.
+    let path = dir.join("config/config.json");
+    let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved["engine"]["lastEngine"] = cloud.into();
+    std::fs::write(path, serde_json::to_vec(&saved).unwrap()).unwrap();
     Workbench::new(
         Storage::in_dirs(&dir.join("config"), &dir.join("data")),
         None, Box::new(Launch(world.clone())), Vec::new(),
     )
+}
+
+#[test]
+fn hardware_restart_during_zhizi_fallback_preserves_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = cloud_startup_workbench(dir.path(), &world, lizzie_core::cloud::Provider::Zhizi, EngineStartup::Last, true);
+    let cloud = wb.config().engine.last_engine.clone();
+    let mut profiles = wb.config().engine.engines.clone();
+    let local = profiles.iter_mut().find(|p| p.id == "first-usable-local").unwrap();
+    let mut policy = lizzie_core::engine::tuning::ThreadPolicy::initial_setup();
+    policy.measured_scenes = Some(serde_json::json!({"quick": {}}));
+    local.thread_policy = Some(policy);
+    wb.save_engine_settings(profiles, EngineStartup::Last).unwrap();
+    wb.start_engines();
+    let first = world.last();
+    serve(&mut wb, &world, first);
+    wb.set_measured_hardware(Some(("GPU".into(), "1".into(), 8192)));
+    assert_ne!(first, world.last());
+    serve(&mut wb, &world, world.last());
+    assert_eq!(wb.config().engine.last_engine, cloud);
+}
+
+#[test]
+fn editing_and_restarting_the_login_fallback_does_not_select_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = cloud_startup_workbench(dir.path(), &world, lizzie_core::cloud::Provider::Zhizi, EngineStartup::Last, true);
+    let cloud = wb.config().engine.last_engine.clone();
+    wb.start_engines();
+    let first = world.last();
+    serve(&mut wb, &world, first);
+    let mut profiles = wb.config().engine.engines.clone();
+    profiles.iter_mut().find(|p| p.id == "first-usable-local").unwrap().initial_command = "name".into();
+    wb.save_engine_settings(profiles, EngineStartup::Last).unwrap();
+    let edited = world.last();
+    assert_ne!(first, edited);
+    serve(&mut wb, &world, edited);
+    assert_eq!(wb.config().engine.last_engine, cloud);
+    wb.restart_engine().unwrap();
+    assert_ne!(edited, world.last());
+    serve(&mut wb, &world, world.last());
+    assert_eq!(wb.config().engine.last_engine, cloud);
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("config/config.json")).unwrap()).unwrap();
+    assert_eq!(saved["engine"]["lastEngine"].as_str(), cloud.as_deref());
+}
+
+#[test]
+fn explicitly_choosing_the_fallback_updates_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = cloud_startup_workbench(dir.path(), &world, lizzie_core::cloud::Provider::Zhizi, EngineStartup::Last, true);
+    wb.start_engines();
+    serve(&mut wb, &world, world.last());
+    let local = wb.cloud_local().unwrap();
+    assert_eq!(wb.config().engine.last_engine, Some(local));
+}
+
+#[test]
+fn reconnect_before_ready_follows_the_selected_empty_board() {
+    for reconnect in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world, Vec::new());
+        let id = wb.activate_cloud(wb.cloud_ticket(), zhizi("--kata-weight renju"), true).unwrap();
+        if reconnect {
+            wb.engine_input(world.last(), EngineInput::CloudRecovery { message: "lost".into() });
+        }
+        serve(&mut wb, &world, world.last());
+        assert!(wb.view(false).engine.mismatch.is_none(), "reconnect={reconnect}");
+        assert_eq!(wb.config().engine.last_engine, Some(id));
+    }
+}
+
+#[test]
+fn refused_first_position_ends_pending_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, _) = pending_cloud_switch(dir.path(), &world);
+    open(&mut wb, RECORD);
+    wb.navigate(Navigation::Last);
+    let old = world.last();
+    let sent = serve_with(&mut wb, &world, old, "play B Q4", &mut |_, _| {});
+    assert!(sent.iter().any(|x| x == "play B Q4"), "{sent:?}");
+    let fg = wb.view(false).engine.foreground.unwrap();
+    assert!(!fg.ready && fg.switch_refused);
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+    wb.navigate(Navigation::Back(2));
+    serve(&mut wb, &world, old);
+    let fg = wb.view(false).engine.foreground.unwrap();
+    assert!(fg.ready && fg.switch_refused);
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+}
+
+#[test]
+fn reconnect_waits_for_rules_before_finishing_selection() {
+    for accept in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let mut wb = workbench(dir.path(), &world, vec![profile("a", "/a")]);
+        wb.start_engines();
+        serve(&mut wb, &world, world.last());
+        open(&mut wb, "(;SZ[19]RU[Japanese];B[pd];W[dd];B[pp])");
+        wb.navigate(Navigation::Last);
+        let cloud = wb.activate_cloud(wb.cloud_ticket(), zhizi(""), true).unwrap();
+        let old = world.last();
+        wb.engine_input(old, EngineInput::CloudRecovery { message: "lost".into() });
+        let new = world.last();
+        assert_ne!(new, old);
+        serve(&mut wb, &world, new);
+        let prompt = wb.view(false).rules_prompt.expect("override prompt");
+        assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"), "unsettled rules");
+        assert!(wb.view(false).engine.foreground.unwrap().switch_pending);
+        assert!(wb.answer_rules_prompt(prompt.prompt, accept));
+        assert_eq!(wb.view(false).engine.unrestored.is_none(), accept);
+        // Accepting the override can queue a final catch-up before restore completes.
+        serve(&mut wb, &world, new);
+        let fg = wb.view(false).engine.foreground.unwrap();
+        assert!(!fg.switch_pending);
+        assert_eq!(fg.switch_refused, !accept);
+        assert_eq!(wb.config().engine.last_engine.as_deref(), Some(if accept { cloud.as_str() } else { "a" }));
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("config/config.json")).unwrap()).unwrap();
+        assert_eq!(saved["engine"]["lastEngine"].as_str(), wb.config().engine.last_engine.as_deref());
+    }
+}
+
+#[test]
+fn a_cloud_reconnect_before_first_sync_remembers_only_the_ready_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world, Vec::new());
+    set_auto_check(&mut wb, false);
+    open(&mut wb, RECORD);
+    wb.navigate(Navigation::Last);
+    let cloud = wb.activate_cloud(wb.cloud_ticket(), zhizi(""), true).unwrap();
+    for _ in 0..3 {
+        let old = world.last();
+        wb.engine_input(old, EngineInput::CloudRecovery { message: "connection lost".into() });
+        assert_ne!(world.last(), old);
+        wb.engine_input(old, EngineInput::Exited(Some(1)));
+        assert_eq!(wb.config().engine.last_engine, None);
+    }
+    let new = world.last();
+    serve(&mut wb, &world, new);
+    assert_eq!(wb.config().engine.last_engine, Some(cloud));
+}
+
+#[test]
+fn manually_restarting_a_failed_choice_does_not_revive_its_nomination() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world, vec![profile("a", "/a"), profile("b", "/b")]);
+    wb.start_engines();
+    serve(&mut wb, &world, world.last());
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+    wb.switch_engine(1).unwrap();
+    wb.engine_input(world.last(), EngineInput::Exited(Some(127)));
+    assert!(wb.view(false).engine.down.is_some());
+    wb.restart_engine().unwrap();
+    serve(&mut wb, &world, world.last());
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("config/config.json")).unwrap()).unwrap();
+    assert_eq!(stored["engine"]["lastEngine"], "a");
+    wb.switch_engine(1).unwrap();
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("b"));
+}
+
+fn pending_cloud_switch(dir: &std::path::Path, world: &World) -> (Workbench, String) {
+    let mut wb = workbench(dir, world, vec![profile("a", "/a")]);
+    set_auto_check(&mut wb, false);
+    wb.start_engines();
+    serve(&mut wb, world, world.last());
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+    let cloud = wb.activate_cloud(wb.cloud_ticket(), zhizi(""), true).unwrap();
+    wb.save_engine_settings(wb.config().engine.engines.clone(), EngineStartup::Last).unwrap();
+    (wb, cloud)
+}
+
+#[test]
+fn the_failed_reconnection_ends_a_pending_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, cloud) = pending_cloud_switch(dir.path(), &world);
+    world.refuse_launches();
+    wb.engine_input(world.last(), EngineInput::CloudRecovery { message: "lost".into() });
+    world.1.store(false, Ordering::SeqCst);
+    wb.restart_engine().unwrap();
+    serve(&mut wb, &world, world.last());
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("config/config.json")).unwrap()).unwrap();
+    assert_eq!(stored["engine"]["lastEngine"], "a");
+    assert_eq!(wb.config().engine.startup_index(), wb.config().engine.index_of("a"));
+    wb.switch_engine(wb.config().engine.index_of(&cloud).unwrap() as u32).unwrap();
+    assert_eq!(wb.config().engine.last_engine, Some(cloud));
+}
+
+#[test]
+fn a_reconnect_blocked_by_setup_cannot_be_revived_by_a_later_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, cloud) = pending_cloud_switch(dir.path(), &world);
+    let lost = world.last();
+    wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap();
+    assert!(wb.setup_mode());
+    wb.engine_input(lost, EngineInput::CloudRecovery { message: "lost".into() });
+    assert_eq!(world.last(), lost);
+    wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap();
+    assert!(wb.restart_engine().unwrap());
+    let replacement = world.last();
+    assert_ne!(replacement, lost);
+    serve(&mut wb, &world, replacement);
+    assert!(wb.view(false).engine.foreground.is_some_and(|fg| fg.instance == replacement && fg.ready));
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+
+    // Reload from disk with a valid login: a login fallback must not mask a bad Last.
+    let reopened = World::default();
+    let mut next = Workbench::new(
+        Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")),
+        None, Box::new(Launch(reopened.clone())), Vec::new(),
+    );
+    next.set_cloud_authenticated(true);
+    next.start_engines();
+    assert_eq!(next.config().engine.last_engine.as_deref(), Some("a"));
+    assert_eq!(reopened.launched()[0].1, "/a");
+    next.end_engines();
+    wb.switch_engine(wb.config().engine.index_of(&cloud).unwrap() as u32).unwrap();
+    assert_eq!(wb.config().engine.last_engine, Some(cloud));
+}
+
+#[test]
+fn an_ended_cloud_switch_cannot_cancel_a_fresh_launch_of_the_same_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, cloud) = pending_cloud_switch(dir.path(), &world);
+    let old = world.last();
+    wb.engine_input(old, EngineInput::CloudRecovery { message: "lost".into() });
+    assert_ne!(world.last(), old);
+    assert!(wb.shutdown_engines(EngineScope::Current));
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+    wb.switch_engine(wb.config().engine.index_of(&cloud).unwrap() as u32).unwrap();
+    assert!(!wb.cancel_cloud_start());
+    serve(&mut wb, &world, world.last());
+    assert_eq!(wb.config().engine.last_engine, Some(cloud));
+}
+
+#[test]
+fn editing_a_selected_engine_during_startup_continues_its_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world, vec![profile("a", "/a"), profile("b", "/b")]);
+    wb.start_engines();
+    serve(&mut wb, &world, world.last());
+    wb.switch_engine(1).unwrap();
+    let old = world.last();
+    let mut profiles = wb.config().engine.engines.clone();
+    profiles[1].initial_command = "name".into();
+    wb.save_engine_settings(profiles, EngineStartup::Last).unwrap();
+    assert_ne!(world.last(), old);
+    wb.engine_input(old, EngineInput::Exited(Some(1)));
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+    serve(&mut wb, &world, world.last());
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("b"));
+}
+
+#[test]
+fn canceling_an_automatic_reconnect_ends_the_original_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, _) = pending_cloud_switch(dir.path(), &world);
+    let old = world.last();
+    wb.engine_input(old, EngineInput::CloudRecovery { message: "lost".into() });
+    let new = world.last();
+    assert_ne!(new, old);
+    assert!(wb.cancel_cloud_start());
+    serve(&mut wb, &world, new);
+    assert!(wb.view(false).engine.foreground.is_none());
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("a"));
+}
+
+#[test]
+fn a_missing_last_cannot_fall_back_to_an_external_ssh_command() {
+    for client in ["ssh", "plink"] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let wb = cloud_startup_workbench(dir.path(), &world, lizzie_core::cloud::Provider::Zhizi, EngineStartup::Last, true);
+        drop(wb);
+        let file = dir.path().join("config/config.json");
+        let mut config: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        config["engine"]["lastEngine"] = serde_json::Value::Null;
+        std::fs::write(&file, serde_json::to_vec(&config).unwrap()).unwrap();
+        let mut wb = Workbench::new(Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")),
+            None, Box::new(Launch(world.clone())), Vec::new());
+        let exe = dir.path().join(client);
+        std::fs::write(&exe, "fixture").unwrap();
+        let command = format!(r#""{}" fixture.invalid katago gtp"#, exe.display());
+        let mut entries = wb.config().engine.engines.clone();
+        let remote = EngineProfile { id: "external".into(), command: command.clone(), ..Default::default() };
+        entries.insert(0, remote);
+        let mut broken = profile("missing-aux", dir.path().join("later-local-engine").to_str().unwrap());
+        broken.command = format!("\"{}\" --human-model=missing.bin.gz", dir.path().join("later-local-engine").display());
+        entries.insert(1, broken);
+        wb.save_engine_settings(entries, EngineStartup::Last).unwrap();
+        let selected = wb.config().engine.engines.iter().find(|p| p.is_default).unwrap().id.clone();
+        assert!(wb.config().engine.last_engine.is_none());
+        wb.start_engines();
+        assert_eq!(world.launched()[0].1, dir.path().join("local-engine").to_str().unwrap());
+        serve(&mut wb, &world, world.last());
+        assert_eq!(wb.config().cloud.provider, lizzie_core::cloud::Provider::Zhizi);
+        assert_eq!(wb.config().engine.startup, EngineStartup::Last);
+        assert!(wb.config().engine.last_engine.is_none());
+        assert_eq!(wb.config().engine.engines.iter().find(|p| p.is_default).unwrap().id, selected);
+        wb.switch_engine(wb.config().engine.index_of("external").unwrap() as u32).unwrap();
+        assert_eq!(world.launched().last().unwrap().1, exe.to_str().unwrap());
+    }
 }
 
 #[test]

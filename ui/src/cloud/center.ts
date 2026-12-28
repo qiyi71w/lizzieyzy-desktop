@@ -118,10 +118,10 @@ function launches(profile: EngineProfile, launch: Launch): boolean {
  *  away. */
 function switchOutcome(view: WorkbenchView, profile: string, after: number, launch: Launch): boolean | null {
   if (view.seq <= after) return null;
-  if (view.engine.down) return false;
+  if (view.engine.down || view.engine.foreground?.switch_refused) return false;
   const seated = profileOf(view);
   if (!seated || seated.id !== profile) return false;
-  if (!view.engine.foreground?.ready) return null;
+  if (!view.engine.foreground?.ready || view.engine.foreground.switch_pending) return null;
   return launches(seated, launch);
 }
 
@@ -435,7 +435,7 @@ function createCenter(initial: WorkbenchView): Center {
     const usingZhizi = saved.provider === "zhizi";
     const sameArgs = currentArgs() === saved.args;
     const current = foregroundProvider(view) === "zhizi";
-    const loaded = current && !!view.engine.foreground?.ready;
+    const loaded = current && !!view.engine.foreground?.ready && !view.engine.foreground.switch_pending && !view.engine.foreground.switch_refused;
     const failed = current && view.engine.down !== null;
     if (!authenticated()) return { text: t("RemoteCompute.action.loginToEnable"), tip: t("RemoteCompute.action.loginToEnableTip"), enabled: false };
     if (usingZhizi && sameArgs && loaded) return { text: t("RemoteCompute.action.zhiziEnabled"), tip: t("RemoteCompute.action.alreadyEnabledTip"), enabled: false };

@@ -191,6 +191,9 @@ impl Workbench {
         if profile.is_remote() {
             return Err(error("EngineThreadPolicy.remoteManaged"));
         }
+        if !tuning::local_go_profile(profile) {
+            return Err(error("EngineThreadPolicy.unknownBenchmarkTarget"));
+        }
         if experimental
             && profile
                 .managed
@@ -347,7 +350,7 @@ impl Workbench {
         if self.config.engine.engines[index].is_remote() {
             return Err(error("EngineThreadPolicy.remoteManaged"));
         }
-        if !tuning::is_local_katago(&self.config.engine.engines[index].command) {
+        if !tuning::local_go_profile(&self.config.engine.engines[index]) {
             return Err(error("EngineThreadPolicy.unknownBenchmarkTarget"));
         }
         if source == ThreadSource::BENCHMARK
@@ -384,6 +387,9 @@ impl Workbench {
             .ok_or_else(|| error("EngineThreadPolicy.targetDeleted"))?;
         if p.is_remote() {
             return Err(error("EngineThreadPolicy.remoteManaged"));
+        }
+        if !tuning::local_go_profile(p) {
+            return Err(error("EngineThreadPolicy.unknownBenchmarkTarget"));
         }
         let mut target = Target::capture(&p.command, self.engines.roots()).map_err(|e| error(&e))?;
         target.launch.library_dirs = self.engines.library_dirs().to_vec();
@@ -484,7 +490,7 @@ impl Workbench {
             return None;
         }
         let profile = self.engines.profile_of(fg)?.clone();
-        if profile.is_remote() || !tuning::is_local_katago(&profile.command) {
+        if !tuning::local_go_profile(&profile) {
             return None;
         }
         let target = self.tuning_target(&profile.id).ok()?;
@@ -562,7 +568,7 @@ impl Workbench {
                 TuningProfileView {
                     engine_id: p.id.clone(),
                     name: p.name.clone(),
-                    eligible: !p.is_remote() && tuning::is_local_katago(&p.command),
+                    eligible: tuning::local_go_profile(p),
                     engine: launch.as_ref().map(|l| l.program.clone()).unwrap_or_default(),
                     config: path("config"),
                     b11: self

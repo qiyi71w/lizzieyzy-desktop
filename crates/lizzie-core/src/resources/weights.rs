@@ -8,6 +8,19 @@ pub const STRONGEST_URL: &str = "https://katagotraining.org/api/networks/get_str
 pub const NETWORKS_URL: &str = "https://katagotraining.org/networks/";
 pub const TRANSFORMER_MINIMUM_VERSION: &str = "1.17.0";
 
+pub(crate) fn onnx_weight(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("onnx"))
+}
+
+impl super::Catalog {
+    /// Only known builds rule out a format. A user-supplied program keeps its own check.
+    pub(crate) fn accepts_onnx(&self, asset_id: &str, version: Option<&str>) -> bool {
+        let Some(asset) = self.assets.get(asset_id) else { return true };
+        matches!(asset.backend.as_str(), "tensorrt" | "directml" | "openvino")
+            && version_tuple(version.unwrap_or(&asset.version)).is_some_and(|v| v >= (1, 18, 0))
+    }
+}
+
 /// Reads no more than 4096 disk bytes and 1024 decompressed bytes, including gzip headers.
 /// A renamed file is identified by its model header, never by its filename.
 pub fn read_weight_model_name(path: &Path) -> Option<String> {

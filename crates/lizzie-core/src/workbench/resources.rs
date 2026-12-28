@@ -11,7 +11,7 @@ use crate::{
         diagnosis::HostSystem,
         gtp::split_command,
         profile::{EngineProfile, EngineSettings, EngineStartup},
-        runtime::Phase,
+        runtime::{InstanceId, Phase},
     },
     resources as r,
     settings::{DownloadSettings, DownloadSource, NetworkSettings, ProxyMode, Storage},
@@ -23,7 +23,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
 };
 
@@ -34,6 +34,7 @@ pub(super) const HUMAN_SL_MODEL: &str = "humansl-b18c384nbt-v0";
 struct Active {
     id: u64,
     cancel: Arc<AtomicBool>,
+    excluded: Arc<Mutex<Vec<PathBuf>>>,
     view: ResourceTaskView,
     operation: ResourceOperation,
     success_key: &'static str,
@@ -48,10 +49,44 @@ struct ActiveSpeedTest {
     route_epoch: u64,
     network_env: r::NetworkEnvironment,
 }
+#[derive(PartialEq)]
+struct WeightLaunch {
+    program: Option<same_file::Handle>,
+    model: Option<same_file::Handle>,
+    other_files: Vec<(PathBuf, Option<same_file::Handle>)>,
+}
+
+impl WeightLaunch {
+    // A bare name is searched on PATH by Command, not opened in the app's directory.
+    // Resolve once per lookup so both receipt checks and the preview use the same file.
+    fn program(spec: &crate::engine::gtp::LaunchSpec) -> PathBuf {
+        let program = Path::new(&spec.program);
+        let cwd = spec.working_dir.as_deref().unwrap_or(Path::new(""));
+        if program.is_absolute() || program.parent() != Some(Path::new("")) {
+            return cwd.join(program);
+        }
+        let Some(path) = std::env::var_os("PATH") else { return program.to_owned() };
+        #[cfg(windows)]
+        let program = if program.extension().is_none() { program.with_extension("exe") } else { program.to_owned() };
+        let mut dirs = std::env::split_paths(&path);
+        dirs.find_map(|dir| {
+            let candidate = cwd.join(dir).join(&program);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if candidate.metadata().ok()?.permissions().mode() & 0o111 == 0 { return None; }
+            }
+            candidate.is_file().then_some(candidate)
+        }).unwrap_or_else(|| PathBuf::from(&spec.program))
+    }
+}
+
 struct Plan {
     id: u64,
     snapshot: Vec<EngineProfile>,
     value: r::SetupPlan,
+    choice: r::SetupChoice,
+    weight_launch: Option<WeightLaunch>,
 }
 /// What an engine's command names on this computer (`Workbench::profile_files`).
 #[derive(Default)]
@@ -73,10 +108,13 @@ pub(super) struct ResourceFlow {
     plan: Option<Plan>,
     view: ResourcesView,
     verified: BTreeMap<String, r::EngineValidation>,
+    /// Processes launched before their executable was replaced cannot verify the new files.
+    superseded: Vec<InstanceId>,
     projected_profiles: Vec<EngineProfile>,
     /// The foreground engine's profile and whether it is ready (the engine status follows both).
     projected_foreground: Option<(String, bool)>,
     weight_headers: BTreeMap<String, String>,
+    cuda_verified: Option<(String, String, String)>,
     projected_startup: Option<EngineStartup>,
     projected_version: Option<String>,
     pub(super) human_sl_verified: std::sync::Mutex<BTreeMap<PathBuf, super::humansl_model::VerifiedModel>>,
@@ -101,6 +139,21 @@ pub(super) struct ResourceFlow {
     pub(super) route_clock: Arc<dyn r::ProbeClock + Send + Sync>,
 }
 impl ResourceFlow {
+    /// Replacing files invalidates only their own previous check, even if no new answer arrived.
+    fn invalidate_install(&mut self, exe: &str) {
+        let replaced = |path: &str| same_local_file(Path::new(path), Path::new(exe));
+        self.verified.retain(|path, _| !replaced(path));
+        self.view.retryable_cuda.retain(|path| !replaced(path));
+        if self.cuda_verified.as_ref().is_some_and(|(program, _, _)| replaced(program)) {
+            self.cuda_verified = None;
+        }
+        if self.view.verification_executable.as_deref().is_some_and(replaced) {
+            self.view.verification_executable = None;
+            self.view.verification = None;
+            self.view.cuda_probe = None;
+        }
+    }
+
     pub(super) fn new(storage: &Storage, network: &NetworkSettings) -> Self {
         let catalog = r::Catalog::embedded().expect("embedded resource catalog");
         let view = ResourcesView {
@@ -133,6 +186,8 @@ impl ResourceFlow {
             plan: None,
             view,
             verified: BTreeMap::new(),
+            superseded: Vec::new(),
+            cuda_verified: None,
             projected_profiles: Vec::new(),
             projected_foreground: None,
             weight_headers: BTreeMap::new(),
@@ -177,7 +232,50 @@ pub struct SpeedTestJob {
     pub max_bytes: u64,
     pub network: NetworkSettings,
 }
-/// An immutable off-lock operation and its cancellation token.
+/// The saved command keeps its original spelling. For display, resolve `..` through the OS:
+/// it may follow a link anywhere in the preceding directory chain.
+fn weight_path(path: &Path) -> std::borrow::Cow<'_, Path> {
+    if path.components().any(|c| c == std::path::Component::ParentDir) {
+        if let Ok(resolved) = path.canonicalize() {
+            let mut short = PathBuf::new();
+            for part in path.components() {
+                if part == std::path::Component::ParentDir { short.pop(); } else { short.push(part); }
+            }
+            if short != resolved && same_local_file(&short, &resolved) {
+                return std::borrow::Cow::Owned(short);
+            }
+            return std::borrow::Cow::Owned(resolved);
+        }
+    }
+    std::borrow::Cow::Borrowed(path)
+}
+
+/// One lookup per file per projection. Keep the path too: even a missing model can be assigned.
+struct WeightFiles {
+    paths: Vec<PathBuf>,
+    files: Vec<same_file::Handle>,
+}
+impl WeightFiles {
+    fn new(paths: Vec<PathBuf>) -> Self {
+        let files = paths.iter().filter_map(|p| Self::identity(p)).collect();
+        Self { paths, files }
+    }
+    fn identity(path: &Path) -> Option<same_file::Handle> {
+        if !path.is_file() { return None; }
+        same_file::Handle::from_path(path).ok()
+    }
+    fn contains(&self, path: &Path) -> bool {
+        self.paths.iter().any(|p| p == path)
+            || !self.files.is_empty() && Self::identity(path).is_some_and(|id| self.files.contains(&id))
+    }
+}
+
+fn same_local_file(a: &Path, b: &Path) -> bool {
+    a == b || (a.is_absolute() && b.is_absolute() && a.is_file() && b.is_file()
+        && same_file::is_same_file(a, b).unwrap_or(false))
+}
+
+/// An off-lock operation with live cancellation and model exclusions.
 #[derive(Clone)]
 pub struct ResourceJob {
     pub id: u64,
@@ -190,6 +288,10 @@ pub struct ResourceJob {
     pub online: Vec<r::RemoteWeight>,
     pub active_executable: Option<(String, String)>,
     pub current_weight: Option<String>,
+    // Candidate files for the off-lock CUDA probe, captured from the same catalog.
+    setup_weights: Vec<String>,
+    excluded: Arc<Mutex<Vec<PathBuf>>>,
+    installed_asset: Option<String>,
     /// Where engine packages and the catalog's weights come from: 下载源 as it was when the task
     /// started.
     pub route: r::DownloadRoute,
@@ -215,6 +317,7 @@ pub struct ResourceCompletion {
     pub inventory: r::ResourceInventory,
     pub validation: Option<(String, r::EngineValidation)>,
     pub cuda: Option<r::CudaProbeResult>,
+    pub cuda_verified: Option<(String, String, String)>,
     pub chosen: Option<(ResourceEngineChoice, String)>,
     pub acceleration: Vec<ResourceAccelerationView>,
     pub cache_bytes: Option<u64>,
@@ -229,6 +332,8 @@ pub struct ResourceCompletion {
 /// 缓存 can remove it at once).
 pub struct ResourceRun {
     pub result: r::ResourceResult<ResourceCompletion>,
+    /// Package commits survive a later failure or cancellation of the same repair.
+    pub replaced: Vec<PathBuf>,
     pub acceleration: Option<Vec<ResourceAccelerationView>>,
     /// Every download address the task tried, with why it was given up (`None`: it delivered),
     /// for the log.
@@ -248,6 +353,7 @@ impl From<r::ResourceResult<ResourceCompletion>> for ResourceRun {
     fn from(result: r::ResourceResult<ResourceCompletion>) -> Self {
         Self {
             result,
+            replaced: Vec::new(),
             acceleration: None,
             sources: Vec::new(),
             failed_download: None,
@@ -598,8 +704,16 @@ impl Workbench {
             .as_ref()
             .map_or(cfg!(windows), |m| m.os == "windows");
         match &operation {
+            ResourceCommand::Verify { target, weight }
+                if !self.valid_resource_target(&target.asset_id, &target.executable, weight.as_deref()) => {
+                return Err(Box::new(refused("AutoSetup.setupInvalid")));
+            }
+            ResourceCommand::ChooseLocalEngine { choice: crate::api::LocalEngineChoice { executable: Some(exe), weight, .. } }
+                if !self.valid_resource_target("local", exe, weight.as_deref()) => {
+                return Err(Box::new(refused("AutoSetup.setupInvalid")));
+            }
             ResourceCommand::Download {
-                item: ResourceItem::Package { asset, confirmed, .. },
+                item: ResourceItem::Package { asset, confirmed, weight, .. },
             } => {
                 let a = self
                     .resources
@@ -607,6 +721,12 @@ impl Workbench {
                     .assets
                     .get(asset)
                     .ok_or_else(|| refused("AutoSetup.downloadFailed"))?;
+                if weight.as_deref().is_some_and(|name| {
+                    let path = Path::new(name);
+                    self.gomoku_weight(path) || (r::onnx_weight(path) && !self.resources.catalog.accepts_onnx(asset, None))
+                }) {
+                    return Err(Box::new(refused("AutoSetup.setupInvalid")));
+                }
                 if a.release_tier == r::SupportTier::Experimental && !confirmed {
                     return Err(Box::new(refused("AutoSetup.experimentalBackendConfirm")));
                 }
@@ -693,8 +813,6 @@ impl Workbench {
             | ResourceCommand::RefreshRemoteWeights
             | ResourceCommand::OpenResourceFolder
             | ResourceCommand::OpenWeightSource { .. }
-            | ResourceCommand::EnableTensorRt
-            | ResourceCommand::SwitchBackToCuda
             | ResourceCommand::SetNetworkProxy { .. }
             | ResourceCommand::SetDownloadSource { .. }
             | ResourceCommand::StartDownloadSpeedTest { .. }
@@ -732,9 +850,18 @@ impl Workbench {
         let cancel = Arc::new(AtomicBool::new(false));
         let route_epoch = self.resources.route_memory.epoch();
         let network_env = self.resources.route_memory.environment().clone();
+        let program = match &operation {
+            ResourceCommand::Verify { target, .. } => Some(target.executable.as_str()),
+            ResourceCommand::ChooseLocalEngine { choice } => choice.executable.as_deref(),
+            _ => None,
+        };
+        let installed_asset = program.and_then(|p| self.installed_program(Path::new(p)))
+            .map(|pkg| pkg.receipt.asset_id.clone());
+        let excluded = Arc::new(Mutex::new(Vec::new()));
         self.resources.active = Some(Active {
             id,
             cancel: cancel.clone(),
+            excluded: excluded.clone(),
             success_key,
             integrity_key,
             operation: operation_kind,
@@ -760,12 +887,15 @@ impl Workbench {
             .engines
             .foreground()
             .filter(|id| self.engines.phase(*id) == Some(Phase::Ready))
+            .filter(|id| !self.resources.superseded.contains(id))
             .and_then(|id| {
                 let p = self.engines.profile_of(id).filter(|p| !p.is_remote())?;
                 let exe = split_command(&p.command).into_iter().next()?;
                 Some((exe, self.engines.identity(id).map(|(_, v, _)| v).unwrap_or_default()))
             });
-        let current_weight = self.resources_view().current_setup.weight;
+        let view = self.resources_view();
+        let current_weight = view.current_setup.weight.filter(|path| !view.gomoku_weights.contains(path));
+        *excluded.lock().unwrap() = view.gomoku_weights.into_iter().map(PathBuf::from).collect();
         Ok(ResourceJob {
             id,
             cancel,
@@ -777,6 +907,9 @@ impl Workbench {
             online: self.resources.online.clone(),
             active_executable,
             current_weight,
+            setup_weights: view.setup_targets.into_iter().filter_map(|target| target.weight).collect(),
+            excluded,
+            installed_asset,
             route: self.download_route(),
             download: self.config.download.clone(),
             download_sites: self.resources.sites.clone(),
@@ -876,6 +1009,7 @@ impl Workbench {
     pub fn complete_resource_task(&mut self, id: u64, run: impl Into<ResourceRun>) -> bool {
         let ResourceRun {
             result,
+            replaced,
             acceleration,
             sources,
             failed_download,
@@ -890,6 +1024,24 @@ impl Workbench {
             return false;
         }
         let task = self.resources.active.take().expect("checked task");
+        for path in &replaced {
+            let exe = path.to_string_lossy();
+            self.resources.invalidate_install(&exe);
+        }
+        if !replaced.is_empty() {
+            let mut superseded = std::mem::take(&mut self.resources.superseded);
+            superseded.retain(|id| self.engines.profile_of(*id).is_some());
+            for (id, profile, _) in self.engines.running_profiles() {
+                if !superseded.contains(&id) && !profile.is_remote()
+                    && self.setup_program(profile).is_some_and(|p| {
+                        replaced.iter().any(|path| same_local_file(Path::new(&p), path))
+                    })
+                {
+                    superseded.push(id);
+                }
+            }
+            self.resources.superseded = superseded;
+        }
         let now = self.resources.route_clock.now();
         for obs in &route_observations {
             let _ = self
@@ -898,9 +1050,12 @@ impl Workbench {
                 .record_download(obs, task.route_epoch, &task.network_env, now);
         }
         self.resources.view.detecting = false;
+        let stopped_import = matches!(task.operation, ResourceOperation::ImportPackage)
+            && task.cancel.load(Ordering::Acquire);
         let diagnosis = result
             .as_ref()
             .ok()
+            .filter(|_| !stopped_import)
             .and_then(|done| done.validation.as_ref())
             .and_then(|(_, v)| v.diagnosis.clone());
         // A package install carries the check that followed it: installed either way, it says
@@ -961,16 +1116,31 @@ impl Workbench {
                 }
                 self.resources.view.inventory = done.inventory;
                 self.resources.view.acceleration = done.acceleration;
-                if let Some((exe, mut validation)) = done.validation {
+                // A stopped import can report a completed version failure on the package row.
+                // A pass or a CUDA probe would also grant permission to continue setup.
+                let validation = done.validation.filter(|(_, v)| {
+                    !stopped_import || (done.cuda.is_none()
+                        && !matches!(v.status, r::ValidationStatus::Valid | r::ValidationStatus::Active))
+                });
+                if let Some((exe, mut validation)) = validation {
+                    if !stopped_import {
+                        self.resources.cuda_verified = done.cuda_verified;
+                    }
                     validation.detail = safe_detail(&validation.detail, &self.resources.store);
                     self.resources.view.verification_executable = Some(exe.clone());
+                    let retries = &mut self.resources.view.retryable_cuda;
+                    retries.retain(|path| path != &exe);
+                    if done.cuda.as_ref().is_some_and(|probe| !probe.passed) {
+                        retries.push(exe.clone());
+                    }
                     self.resources.verified.insert(exe, validation.clone());
                     self.resources.view.verification = Some(validation);
+                    // This belongs to the verification, not to the last inventory refresh.
+                    self.resources.view.cuda_probe = done.cuda.map(|mut p| {
+                        p.detail = safe_detail(&p.detail, &self.resources.store);
+                        p
+                    });
                 }
-                self.resources.view.cuda_probe = done.cuda.map(|mut p| {
-                    p.detail = safe_detail(&p.detail, &self.resources.store);
-                    p
-                });
                 if let Some((engine, weight)) = done.chosen {
                     self.resources.view.chosen_engine = Some(engine);
                     self.resources.view.chosen_weight = Some(weight);
@@ -993,7 +1163,9 @@ impl Workbench {
                     self.engines.set_library_dirs(vec![self.resources.store.runtime_dir()]);
                 }
                 // A failed check has a key of its own: what the engine printed goes to the log.
-                if terminal.0 == "failed" {
+                if stopped_import {
+                    ("cancelled", "AutoSetup.downloadCancelled", String::new())
+                } else if terminal.0 == "failed" {
                     logged = Some(terminal_detail);
                     (terminal.0, terminal.1, String::new())
                 } else {
@@ -1089,10 +1261,107 @@ impl Workbench {
         self.resources.revision += 1;
         true
     }
-    /// Plan uses already-read supporting metadata so there is no filesystem access under lock.
+    fn valid_resource_target(&self, asset: &str, program: &str, weight: Option<&str>) -> bool {
+        !crate::engine::tuning::is_katagomo_program(program)
+            && weight.is_none_or(|path| self.resource_weight_allowed(asset, Path::new(program), Path::new(path)))
+    }
+
+    /// Resolve relative program names with the same roots as the eventual launch. Keep the
+    /// original name in the command: weight replacement never rewrites the program.
+    fn setup_program(&self, profile: &EngineProfile) -> Option<String> {
+        let program = named_file(&profile.command, CommandFile::Program)?.path;
+        if Path::new(&program).is_absolute() { return Some(program); }
+        let spec = crate::engine::gtp::prepare_launch(&profile.command, self.engines.roots())?;
+        Some(WeightLaunch::program(&spec).to_string_lossy().into_owned())
+    }
+
+    fn installed_program(&self, executable: &Path) -> Option<&r::InstalledPackage> {
+        let packages = &self.resources.view.inventory.packages;
+        packages.iter().find(|pkg| pkg.usable && pkg.executable == executable)
+            .or_else(|| packages.iter().find(|pkg| pkg.usable && same_local_file(&pkg.executable, executable)))
+    }
+
+    // A check or weight-only replacement can name a downloaded program through the local picker.
+    // Trust the installed receipt first, then the original managed program (not an edited path).
+    fn program_accepts_onnx(&self, asset: &str, executable: &Path, version: Option<&str>) -> bool {
+        let catalog = &self.resources.catalog;
+        if let Some(pkg) = self.installed_program(executable) {
+            return catalog.accepts_onnx(&pkg.receipt.asset_id, version.or(Some(&pkg.receipt.version)));
+        }
+        let asset = if asset == "local" {
+            self.config.engine.engines.iter().filter(|p| !p.is_remote_managed()).find_map(|p| {
+                let marker = p.managed.as_ref()?;
+                let program = named_file(&marker.command, CommandFile::Program)?;
+                (same_local_file(Path::new(&program.path), executable) && catalog.assets.contains_key(&marker.asset_id))
+                    .then_some(marker.asset_id.as_str())
+            }).unwrap_or(asset)
+        } else {
+            asset
+        };
+        catalog.accepts_onnx(asset, version)
+    }
+
+    /// Shared by the resource commands and the engine list's unsaved profile.
+    pub fn resource_weight_allowed(&self, asset: &str, executable: &Path, weight: &Path) -> bool {
+        self.weight_allowed(asset, executable, weight, None)
+    }
+
+    fn weight_allowed(&self, asset: &str, executable: &Path, weight: &Path, version: Option<&str>) -> bool {
+        if self.gomoku_weight(weight) { return false; }
+        if !r::onnx_weight(weight) { return true; }
+        let verified = self.resource_verified_version(&executable.to_string_lossy());
+        self.program_accepts_onnx(asset, executable, verified.as_deref().or(version))
+    }
+
+    fn setup_allowed(&self, choice: &r::SetupChoice) -> bool {
+        if choice.scope == r::SetupScope::Engine && self.resources.view.machine.as_ref()
+            .is_some_and(|m| m.cuda_compatibility == r::CudaCompatibility::ProbeRequired)
+        {
+            let asset = self.installed_program(&choice.executable)
+                .map_or(&choice.asset_id, |p| &p.receipt.asset_id);
+            if self.resources.catalog.assets.get(asset).is_some_and(|a| a.backend == "cuda")
+                && !self.resources.cuda_verified.as_ref().is_some_and(|(program, config, weight)| {
+                    Path::new(program) == choice.executable && Path::new(config) == choice.config && Path::new(weight) == choice.weight
+                })
+            {
+                return false;
+            }
+        }
+        self.weight_allowed(&choice.asset_id, &choice.executable, &choice.weight, choice.engine_version.as_deref())
+    }
+
+    /// A weight-only preview must keep the program and all other launch files, even when
+    /// the new model changes which relative launch root wins. Keep identities
+    /// until confirmation: equal path strings alone cannot detect a moved link.
+    fn weight_launch(&self, profile: &EngineProfile, choice: &r::SetupChoice) -> Option<WeightLaunch> {
+        let spec = crate::engine::gtp::prepare_launch(&profile.command, self.engines.roots())?;
+        let program = WeightLaunch::program(&spec);
+        if program != choice.executable { return None; }
+        let args = crate::engine::tuning::split_option_values(&spec.args);
+        let other_files = args.windows(2)
+            .filter(|pair| {
+                let option = pair[0].as_str();
+                crate::engine::gtp::FILE_PATH_OPTIONS.contains(&option) && !matches!(option, "-model" | "--model")
+            })
+            .map(|pair| {
+                let path = spec.working_dir.as_deref().unwrap_or(Path::new("")).join(&pair[1]);
+                let file = WeightFiles::identity(&path);
+                (path, file)
+            }).collect();
+        Some(WeightLaunch {
+            program: WeightFiles::identity(&program),
+            model: WeightFiles::identity(&choice.weight),
+            other_files,
+        })
+    }
+
     pub fn plan_resource_setup(&mut self, mut choice: r::SetupChoice) -> ResourceResult {
         choice.set_as_default = false;
         choice.switch_now = false;
+        if choice.weight.is_relative() {
+            let Ok(path) = std::path::absolute(&choice.weight) else { return refused("AutoSetup.setupInvalid") };
+            choice.weight = path;
+        }
         self.resources.revision += 1;
         if let Some(name) = &choice.model_name {
             self.resources
@@ -1107,22 +1376,34 @@ impl Workbench {
                 .as_ref()
                 .and_then(|id| self.config.engine.engines.iter().find(|p| &p.id == id))
             {
-                choice.engine_version = named_file(&p.command, CommandFile::Program).and_then(|program| {
-                    self.resource_verified_version(&program.path).or_else(|| {
-                        self.resources
-                            .view
-                            .inventory
-                            .packages
-                            .iter()
-                            .find(|pkg| pkg.usable && pkg.executable == Path::new(&program.path))
-                            .map(|pkg| pkg.receipt.version.clone())
-                    })
+                let Some(program) = self.setup_program(p) else {
+                    return refused(r::SetupRefusal::NotATarget.message_key());
+                };
+                choice.asset_id = "local".into();
+                choice.executable = PathBuf::from(&program);
+                choice.engine_version = self.resource_verified_version(&program).or_else(|| {
+                    self.installed_program(&choice.executable).map(|pkg| pkg.receipt.version.clone())
                 });
             }
+        }
+        if !self.setup_allowed(&choice) {
+            return refused("AutoSetup.setupInvalid");
         }
         let plan = match r::plan_setup(&self.config.engine.engines, &choice, self.resources.store.root()) {
             Ok(p) => p,
             Err(refusal) => return refused(refusal.message_key()),
+        };
+        let weight_launch = if choice.scope == r::SetupScope::Weight {
+            let Some(previous) = self.config.engine.engines.iter().find(|p| p.id == plan.profile.id) else {
+                return refused("AutoSetup.setupInvalid");
+            };
+            let preview = self.weight_launch(&plan.profile, &choice);
+            if preview.is_none() || preview != self.weight_launch(previous, &choice) {
+                return refused("AutoSetup.setupInvalid");
+            }
+            preview
+        } else {
+            None
         };
         self.resources.next += 1;
         let id = self.resources.next;
@@ -1138,6 +1419,8 @@ impl Workbench {
             id,
             snapshot: self.config.engine.engines.clone(),
             value: plan,
+            choice,
+            weight_launch,
         });
         ResourceResult::Plan { plan: view }
     }
@@ -1149,14 +1432,15 @@ impl Workbench {
             .and_then(|v| v.version.clone())
             .or_else(|| {
                 let id = self.engines.foreground()?;
+                if self.resources.superseded.contains(&id) {
+                    return None;
+                }
                 if self.engines.phase(id) != Some(Phase::Ready) || !self.engines.is_katago(id) {
                     return None;
                 }
                 let profile = self.engines.profile_of(id).filter(|p| !p.is_remote())?;
-                if split_command(&profile.command)
-                    .first()
-                    .is_none_or(|program| program != executable)
-                {
+                let original = split_command(&profile.command);
+                if original.first().is_none_or(|p| p != executable) && self.setup_program(profile).as_deref() != Some(executable) {
                     return None;
                 }
                 self.engines
@@ -1206,6 +1490,8 @@ impl Workbench {
         }
         match crate::engine::gtp::prepare_launch(command, self.engines.roots()).and_then(|l| l.working_dir) {
             Some(dir) => dir.join(Path::new(&path).iter().collect::<PathBuf>()).to_string_lossy().into_owned(),
+            None if Path::new(&path).is_file() => std::path::absolute(&path)
+                .map(|p| p.to_string_lossy().into_owned()).unwrap_or(path),
             None => path,
         }
     }
@@ -1229,8 +1515,13 @@ impl Workbench {
             return Ok(refused("AutoSetup.planStale"));
         };
         // The profiles are as planned, so the updated one is still there and still a target.
-        if plan.snapshot != self.config.engine.engines {
+        if plan.snapshot != self.config.engine.engines || !self.setup_allowed(&plan.choice)
+            || (plan.weight_launch.is_some() && plan.weight_launch != self.weight_launch(&plan.value.profile, &plan.choice))
+        {
             return Ok(refused("AutoSetup.planStale"));
+        }
+        if switch_now && self.occupies_secondary(&plan.value.profile.id) {
+            return Ok(refused("EngineManager.sameEngineHint"));
         }
         let mut profile = plan.value.profile.clone();
         let index = match &plan.value.replaces_profile_id {
@@ -1253,7 +1544,6 @@ impl Workbench {
             } else {
                 c.engine.engines.push(profile);
             }
-            // It becomes the default engine of its 引擎类别, and stands in that category's group.
             if make_default {
                 EngineSettings::make_default(&mut c.engine.engines, index);
             }
@@ -1262,30 +1552,12 @@ impl Workbench {
         let index = self.config.engine.index_of(&profile_id).unwrap_or(index);
         self.resources.plan = None;
         self.resources.revision += 1;
-        let switched = match (switch_now, updating) {
-            (false, _) => Ok(()),
-            (true, true) => self.restart_engine_if_resource_profile(index),
-            (true, false) => self.switch_engine(index as u32).map(drop),
-        };
+        let switched = if switch_now { self.switch_configured_engine(index).map(drop) } else { Ok(()) };
         // A record held for an entry that is another engine now is tried whether the switch was
         // made or refused.
         self.quick_start_untied();
         switched?;
         Ok(ResourceResult::Done)
-    }
-    fn restart_engine_if_resource_profile(&mut self, index: usize) -> Result<(), ApiError> {
-        let id = &self.config.engine.engines[index].id;
-        if self
-            .engines
-            .foreground()
-            .and_then(|i| self.engines.profile_of(i))
-            .is_some_and(|p| &p.id == id)
-        {
-            self.restart_engine()?;
-        } else {
-            self.switch_engine(index as u32)?;
-        }
-        Ok(())
     }
     pub fn set_resource_proxy(&mut self, settings: NetworkSettings) -> Result<ResourceResult, ApiError> {
         if settings.proxy_mode == ProxyMode::Manual {
@@ -1374,20 +1646,21 @@ impl Workbench {
             .engines
             .iter()
             .filter_map(|p| {
-                r::setup_target(p).map(|kind| SetupTargetView {
+                Some(SetupTargetView {
                     profile_id: p.id.clone(),
                     name: p.name.clone(),
-                    kind,
+                    kind: r::setup_target(p)?,
+                    weight: self.profile_files(p).weight,
+                    executable: self.setup_program(p)?,
                     replaces_weight: named_file(&p.command, CommandFile::Model).is_some(),
                 })
             })
             .collect();
+        self.project_weight_choices(&mut v, &used);
         v.verifications = self.resources.verified.clone();
         v
     }
-    /// The profile 引擎设置 describes as the engine in use: the foreground engine's, else the default
-    /// one; and whether it is the foreground's. A remote engine's files are on its SSH host
-    /// (`inspectSavedEngine` skips `useJavaSSH`).
+    /// A local Go setup is a suggestion for package operations, never a write target.
     fn setup_profile(&self) -> Option<(&EngineProfile, bool)> {
         let foreground = self.engines.foreground().and_then(|i| self.engines.profile_of(i));
         foreground
@@ -1396,7 +1669,48 @@ impl Workbench {
                 let default = self.config.engine.default_index().and_then(|i| self.config.engine.engines.get(i));
                 default.map(|p| (p, false))
             })
-            .filter(|(p, _)| !p.is_remote())
+            .filter(|(p, _)| crate::engine::tuning::local_go_profile(p))
+    }
+    fn project_weight_choices(&self, v: &mut ResourcesView, used: &[UsedWeight]) {
+        let excluded = WeightFiles::new(used.iter().filter(|u| u.gomoku).map(|u| PathBuf::from(&u.path)).collect());
+        let paths = v.inventory.weights.iter().filter_map(|w| w.path.to_str())
+            .chain(v.weight_users.keys().chain(&v.chosen_weight).chain(&v.current_setup.weight).map(String::as_str));
+        for name in paths.collect::<std::collections::BTreeSet<_>>() {
+            let path = Path::new(name);
+            if excluded.contains(path) {
+                v.gomoku_weights.push(name.to_owned());
+            } else if r::onnx_weight(path) {
+                v.onnx_weights.push(name.to_owned());
+            }
+        }
+        if v.onnx_weights.is_empty() { return; }
+        let programs = v.inventory.packages.iter().filter(|pkg| pkg.usable).filter_map(|pkg| pkg.executable.to_str())
+            .chain(v.setup_targets.iter().map(|p| p.executable.as_str()))
+            .chain(v.chosen_engine.iter().map(|p| p.executable.as_str()));
+        for exe in programs.collect::<std::collections::BTreeSet<_>>() {
+            if !self.program_accepts_onnx("local", Path::new(exe), self.resource_verified_version(exe).as_deref()) {
+                v.non_onnx_programs.push(exe.to_owned());
+            }
+        }
+    }
+
+    fn gomoku_paths(&self) -> Vec<PathBuf> {
+        self.config.engine.engines.iter()
+            .filter(|p| !p.is_remote_managed() && crate::engine::tuning::is_gomoku_profile(p))
+            .filter_map(|p| self.profile_files(p).weight.map(PathBuf::from)).collect()
+    }
+
+    /// Launches run off-lock. Publish saved and detected category changes to a download
+    /// already in progress; file identities are checked when its probe chooses a model.
+    pub(super) fn refresh_probe_exclusions(&self) {
+        if let Some(active) = &self.resources.active {
+            let paths = self.gomoku_paths();
+            *active.excluded.lock().unwrap() = paths;
+        }
+    }
+
+    pub fn gomoku_weight(&self, weight: &Path) -> bool {
+        WeightFiles::new(self.gomoku_paths()).contains(weight)
     }
     /// Each local engine profile's weight, in list order: the file it opens, that file's header
     /// when read, and whether it is there. A remote engine's files (SSH, 远程算力, an `ssh` or
@@ -1411,6 +1725,7 @@ impl Workbench {
                 let files = self.profile_files(p);
                 let path = files.weight?;
                 Some(UsedWeight {
+                    gomoku: crate::engine::tuning::is_gomoku_profile(p),
                     profile_id: p.id.clone(),
                     exists: Path::new(&path).is_file(),
                     path,
@@ -1424,7 +1739,7 @@ impl Workbench {
     fn profile_files(&self, p: &EngineProfile) -> SetupFiles {
         let parts = crate::engine::tuning::split_option_values(&split_command(&p.command));
         let (mut weight, mut config) = (None, None);
-        let mut i = 2;
+        let mut i = 1;
         while i + 1 < parts.len() {
             match parts[i].as_str() {
                 "-config" | "--config" => {
@@ -1440,7 +1755,13 @@ impl Workbench {
             i += 1;
         }
         // The command keeps the path as written.
-        let weight = weight.map(|w| self.launch_path(&p.command, w));
+        let weight = weight.map(|w| {
+            let file = self.launch_path(&p.command, w);
+            match weight_path(Path::new(&file)) {
+                std::borrow::Cow::Borrowed(_) => file,
+                std::borrow::Cow::Owned(resolved) => resolved.to_string_lossy().into_owned(),
+            }
+        });
         let model_name = weight.as_deref().and_then(|w| self.weight_model_name(w));
         SetupFiles {
             executable: parts.into_iter().next(),
@@ -1450,11 +1771,10 @@ impl Workbench {
         }
     }
     /// GLOSSARY 运行中的引擎, else 默认引擎: the foreground engine once it is ready (identified and
-    /// synced), else the default engine of the open record's 引擎类别, also while another engine
-    /// is still loading. `None` without engine entries.
+    /// synced), else the global default even while another engine is still loading.
     fn engine_status(&self) -> Option<EngineStatusView> {
         let list = &self.config.engine;
-        let default_index = self.record_default_index()?;
+        let default_index = list.default_index()?;
         let default_name = list.engines[default_index].name.clone();
         let running = self
             .engines
@@ -1568,6 +1888,7 @@ impl Workbench {
 /// whether the file is there.
 #[derive(Clone, PartialEq)]
 struct UsedWeight {
+    gomoku: bool,
     profile_id: String,
     path: String,
     model_name: Option<String>,
@@ -1762,6 +2083,7 @@ pub fn run_resource_job_adaptive(
     let mut events = Vec::new();
     let mut route_observations = Vec::new();
     let failed_download = RefCell::new(None);
+    let mut installed_packages = Vec::new();
     let result = run_job(
         job,
         fetch,
@@ -1773,6 +2095,7 @@ pub fn run_resource_job_adaptive(
         &failed_download,
         &mut events,
         &mut route_observations,
+        &mut installed_packages,
     );
     let acceleration = result
         .is_err()
@@ -1780,6 +2103,7 @@ pub fn run_resource_job_adaptive(
         .flatten();
     ResourceRun {
         result,
+        replaced: installed_packages.into_iter().map(|package| package.executable).collect(),
         acceleration,
         sources,
         failed_download: failed_download.into_inner(),
@@ -1842,6 +2166,7 @@ fn run_job(
     failed_download: &RefCell<Option<Vec<String>>>,
     events: &mut Vec<String>,
     route_observations: &mut Vec<r::RouteObservation>,
+    installed_packages: &mut Vec<r::InstalledPackage>,
 ) -> r::ResourceResult<ResourceCompletion> {
     if job.cancel.load(Ordering::Acquire) {
         return Err(r::ResourceError::Cancelled);
@@ -1885,7 +2210,6 @@ fn run_job(
     let mut out = ResourceCompletion::default();
     let mut quick_model = None;
     let mut human_sl_model = None;
-    let mut installed_package = None;
     let mut download_item =
         |item: &ResourceItem, progress: &mut dyn FnMut(&str, r::DownloadProgress)| -> r::ResourceResult<()> {
             match item {
@@ -1905,7 +2229,7 @@ fn run_job(
                     };
                     let d = run_download(&job.store.downloads_dir(), &spec, &plan, progress)?;
                     progress("installing", r::DownloadProgress::bytes_only(d.size, Some(d.size)));
-                    installed_package = Some(job.store.install_package(
+                    installed_packages.push(job.store.install_package(
                         &job.catalog,
                         asset,
                         &d.path,
@@ -2029,6 +2353,7 @@ fn run_job(
                     asset: "windows-nvidia".into(),
                     confirmed: true,
                     backend: None,
+                    weight: None,
                 },
                 &mut progress,
             )?;
@@ -2037,6 +2362,7 @@ fn run_job(
                     asset: "windows-tensorrt".into(),
                     confirmed: true,
                     backend: None,
+                    weight: None,
                 },
                 &mut progress,
             )?;
@@ -2072,7 +2398,7 @@ fn run_job(
                     }
                 }
             }
-            installed_package = Some(job.store.import_package(
+            installed_packages.push(job.store.import_package(
                 &job.catalog,
                 platform,
                 Path::new(path),
@@ -2130,17 +2456,35 @@ fn run_job(
     }
     // A package the user asked for is checked as soon as it is installed: the engine is started for
     // its version (and the required CUDA probe), so the page shows whether it runs.
-    if let Some(package) = installed_package.filter(|_| {
+    if let Some(package) = installed_packages.last().filter(|_| {
         matches!(
             job.operation,
             ResourceCommand::Download { item: ResourceItem::Package { .. } } | ResourceCommand::ImportPackage { .. }
         )
     }) {
         progress("verifying", r::DownloadProgress::bytes_only(0, None));
-        let weight = job.current_weight.clone().or_else(|| {
-            let weights = job.store.inventory().ok()?.weights;
-            weights.first().map(|w| w.path.to_string_lossy().into_owned())
-        });
+        let accepts_onnx = job.catalog.accepts_onnx(&package.receipt.asset_id, Some(&package.receipt.version));
+        let paths = job.excluded.lock().unwrap().clone();
+        let excluded = WeightFiles::new(paths);
+        let suitable = |path: &Path| (accepts_onnx || !r::onnx_weight(path)) && !excluded.contains(path);
+        let usable = |path: &&String| suitable(Path::new(path)) && Path::new(path).is_file();
+        let weight = if let ResourceCommand::Download {
+            item: ResourceItem::Package { weight: Some(path), .. },
+        } = &job.operation {
+            // The guide confirms a particular pair. Never substitute a model from another entry.
+            if !usable(&path) {
+                return Err(r::ResourceError::Invalid("Selected setup weight unavailable".into()));
+            }
+            Some(path.clone())
+        } else {
+            job.current_weight.iter().chain(&job.setup_weights).find(usable).cloned().or_else(|| {
+                let weights = job.store.inventory().ok()?.weights;
+                weights.iter()
+                    .filter(|w| suitable(&w.path))
+                    .min_by_key(|w| w.catalog_model_id.is_none())
+                    .map(|w| w.path.to_string_lossy().into_owned())
+            })
+        };
         let target = ResourceEngineChoice {
             asset_id: package.receipt.asset_id.clone(),
             executable: package.executable.to_string_lossy().into_owned(),
@@ -2191,13 +2535,15 @@ fn verify_target(
     let backend = job
         .catalog
         .assets
-        .get(&target.asset_id)
+        .get(job.installed_asset.as_ref().unwrap_or(&target.asset_id))
         .map(|a| a.backend.as_str())
         .unwrap_or("");
     let active = job
         .active_executable
         .as_ref()
-        .filter(|(exe, _)| !installed && exe == &target.executable);
+        // An explicit NVIDIA activation checks the installed program and selected model,
+        // even when a foreground process uses the same executable path.
+        .filter(|(exe, _)| !installed && !matches!(backend, "cuda" | "tensorrt") && exe == &target.executable);
     // Java validates through `configureBundledProcessBuilder`, whose macOS refusal escaped the
     // check and left it unanswered; here the refusal is the check's answer.
     let refusal = active
@@ -2223,12 +2569,17 @@ fn verify_target(
         ));
         return;
     }
-    let mut validation = r::verify_engine(
+    let mut validation = match r::verify_engine(
         probe,
         Path::new(&target.executable),
         matches!(backend, "cuda" | "tensorrt"),
         active.is_some(),
-    );
+    ) {
+        Ok(answer) => answer,
+        Err(_) if matches!(job.operation, ResourceCommand::ImportPackage { .. })
+            && job.cancel.load(Ordering::Acquire) => return,
+        Err(error) => r::classify_version(Err(error), false),
+    };
     if let Some((_, version)) = active {
         validation.version = Some(version.clone());
     }
@@ -2240,7 +2591,9 @@ fn verify_target(
             .as_ref()
             .is_some_and(|m| m.cuda_compatibility == r::CudaCompatibility::ProbeRequired)
     {
-        out.cuda = Some(if let Some(weight) = weight {
+        let paths = job.excluded.lock().unwrap().clone();
+        let excluded = WeightFiles::new(paths);
+        out.cuda = Some(if let Some(weight) = weight.filter(|w| !excluded.contains(Path::new(w))) {
             r::verify_cuda(
                 probe,
                 Path::new(&target.executable),
@@ -2254,6 +2607,9 @@ fn verify_target(
                 detail: "CUDA probe requires a weight".into(),
             }
         });
+        if let Some(weight) = weight.filter(|_| out.cuda.as_ref().is_some_and(|p| p.passed)) {
+            out.cuda_verified = Some((target.executable.clone(), target.config.clone(), weight.to_owned()));
+        }
     }
     if out.cuda.as_ref().is_some_and(|p| !p.passed) {
         validation.status = r::ValidationStatus::MissingDependency;

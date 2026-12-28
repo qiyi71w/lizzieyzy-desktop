@@ -252,6 +252,15 @@ fn profile(command: &str) -> EngineProfile {
 }
 
 #[test]
+fn a_local_katagomo_entry_can_still_edit_its_model() {
+    let command = "KataGomo.exe gtp -model old.onnx -config gtp.cfg";
+    let entry = profile(command);
+    assert!(local_katago_files(&entry).unwrap().model.is_some());
+    assert_eq!(replaced(command, CommandFile::Model, "renju.onnx"), "KataGomo.exe gtp -model renju.onnx -config gtp.cfg");
+    assert!(lizzie_core::resources::setup_target(&entry).is_none());
+}
+
+#[test]
 fn only_local_katago_engines_have_katago_files() {
     assert_eq!(
         local_katago_files(&profile(SPACED)),
@@ -323,10 +332,10 @@ fn the_engine_list_reads_remote_entries_as_the_core_runs_them() {
     }
     let url = r#"/opt/katago/katago gtp -model w.bin.gz -override-config "url=https://example.com/x""#;
     let read = read_command(&profile(url));
-    assert!(!read.remote, "{read:?}");
+    assert!(!read.remote && read.benchmark, "{read:?}");
     assert_eq!(read.files, local_katago_files(&profile(url)));
     assert_eq!(read.files.unwrap().model, named("-model", "w.bin.gz"));
-    let local = CommandReading { remote: false, files: None };
+    let local = CommandReading { remote: false, benchmark: false, files: None };
     for command in ["python3 engine.py --url http://example.com", "leelaz -g --weights w.gz", ""] {
         assert_eq!(read_command(&profile(command)), local, "{command}");
     }

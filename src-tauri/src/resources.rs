@@ -751,19 +751,27 @@ impl r::Probe for CancelProbe {
         drop(children);
         let started = Instant::now();
         let mut timed_out = false;
+        let mut interrupted = false;
         let status = loop {
             let mut process = child.lock().unwrap();
             if let Some(status) = process.try_wait()? {
                 break status;
             }
-            if self.cancel.load(Ordering::Acquire) || started.elapsed() >= timeout {
-                timed_out = started.elapsed() >= timeout;
+            interrupted = self.cancel.load(Ordering::Acquire);
+            if interrupted || started.elapsed() >= timeout {
+                timed_out = !interrupted;
                 let _ = process.kill();
                 break process.wait()?;
             }
             drop(process);
             thread::sleep(Duration::from_millis(25));
         };
+        if interrupted {
+            for reader in readers {
+                let _ = reader.join();
+            }
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         let mut texts = readers.into_iter().map(|h| h.join().unwrap_or_default());
         Ok(r::ProbeOutput {
             exit_code: status.code(),
@@ -822,6 +830,7 @@ async fn choose(app: &AppHandle, kind: &str, start: Option<PathBuf>) -> Result<O
 }
 async fn complete_local_choice(
     app: &AppHandle,
+    shared: &State,
     mut c: lizzie_core::api::LocalEngineChoice,
 ) -> Result<Option<lizzie_core::api::LocalEngineChoice>, ApiError> {
     if c.executable.is_none() {
@@ -860,7 +869,9 @@ async fn complete_local_choice(
     .await
     .map_err(error)?;
     c.config = c.config.or(found.0);
-    c.weight = c.weight.or(found.1);
+    c.weight = c.weight.or_else(|| found.1.filter(|path| {
+        !shared.workbench.lock().unwrap().gomoku_weight(Path::new(path))
+    }));
     if c.config.is_none() {
         c.config = choose(app, "config", parent.clone()).await?;
     }
@@ -1015,7 +1026,13 @@ pub async fn engine_from_resources(
     engine: ResourceEngineChoice,
     weight: String,
 ) -> Result<lizzie_core::engine::profile::EngineProfile, String> {
-    let store = state.workbench.lock().unwrap().resource_store();
+    let store = {
+        let wb = state.workbench.lock().unwrap();
+        if !wb.resource_weight_allowed(&engine.asset_id, Path::new(&engine.executable), Path::new(&weight)) {
+            return Err(r::SetupRefusal::Invalid.message_key().to_string());
+        }
+        wb.resource_store()
+    };
     let invalid = || r::SetupRefusal::Invalid.message_key().to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let choice = prepare_resource_setup(engine, weight, None, r::SetupScope::Engine).map_err(|_| invalid())?;
@@ -1141,7 +1158,7 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             return Ok(response(ResourceResult::CacheSize { bytes }));
         }
         ResourceCommand::ChooseLocalEngine { choice } => {
-            let Some(choice) = complete_local_choice(&app, choice).await? else {
+            let Some(choice) = complete_local_choice(&app, &shared, choice).await? else {
                 return Ok(response(ResourceResult::Cancelled));
             };
             op = ResourceCommand::ChooseLocalEngine { choice };
@@ -1182,51 +1199,6 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             let Some(path) = path else { return Ok(response(ResourceResult::Cancelled)); };
             op = ResourceCommand::ImportHumanSlModel { path: Some(path) };
         }
-        ResourceCommand::EnableTensorRt | ResourceCommand::SwitchBackToCuda => {
-            if !cfg!(windows) {
-                return Ok(response(refused("AutoSetup.tensorRtNotApplicable")));
-            }
-            let (engine, weight, version) = {
-                let tensor = matches!(op, ResourceCommand::EnableTensorRt);
-                let wb = shared.workbench.lock().unwrap();
-                let v = wb.resource_snapshot();
-                let asset = if tensor { "windows-tensorrt" } else { "windows-nvidia" };
-                let Some(package) = v
-                    .inventory
-                    .packages
-                    .iter()
-                    .find(|p| v.packages.iter().any(|a| a.id == asset && p.is_current(a)))
-                else {
-                    return Ok(response(refused("AutoSetup.tensorRtEngineMissing")));
-                };
-                let Some(weight) = v.current_setup.weight.clone() else {
-                    return Ok(response(refused("AutoSetup.tensorRtMissingWeight")));
-                };
-                let engine = ResourceEngineChoice {
-                    asset_id: asset.into(),
-                    executable: package.executable.to_string_lossy().into_owned(),
-                    config: v
-                        .inventory
-                        .gtp_config
-                        .as_ref()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                    backend: None,
-                    update_profile_id: if v.current_setup.managed {
-                        v.current_setup.profile_id
-                    } else {
-                        None
-                    },
-                };
-                let version = wb.resource_verified_version(&engine.executable);
-                (engine, weight, version)
-            };
-            let choice = tauri::async_runtime::spawn_blocking(move || prepare_resource_setup(engine, weight, version, r::SetupScope::Engine))
-                .await
-                .map_err(error)?
-                .map_err(error)?;
-            return Ok(response(shared.workbench.lock().unwrap().plan_resource_setup(choice)));
-        }
         _ => {}
     }
     let current_network = shared.workbench.lock().unwrap().resource_network();
@@ -1254,6 +1226,23 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
 mod tests {
     use super::*;
     use std::{io::Write, net::TcpListener};
+
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_running_probe_returns_interrupted() {
+        use r::Probe;
+        let dir = tempfile::tempdir().unwrap();
+        let signal = dir.path().join("started");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let probe = CancelProbe { base: r::StdProbe::default(), cancel: cancel.clone() };
+        let args = [String::from("-c"), ": > \"$1\"; exec sleep 10".into(), "probe".into(), signal.to_string_lossy().into_owned()];
+        let worker = thread::spawn(move || probe.run("/bin/sh", &args, Duration::from_secs(5)));
+        while !signal.exists() && !worker.is_finished() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        cancel.store(true, Ordering::Release);
+        assert_eq!(worker.join().unwrap().unwrap_err().kind(), io::ErrorKind::Interrupted);
+    }
 
     fn failure(url: &str) -> r::ResourceError {
         let fetch = HttpFetch::new(&NetworkSettings::default()).unwrap();

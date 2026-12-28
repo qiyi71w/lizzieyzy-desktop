@@ -168,8 +168,9 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     if (files && headerAsked !== files) { headerAsked = files; void run({ type: "Tuning", op: { type: "Refresh" } }); }
     // 使用此权重 replaces the weight of an entry naming -model once; without one it leads to where
     // engines are added.
-    const replaceable = weightTargets(r).length > 0;
+    const usable = (weight: string) => weightTargets(r, weight).length > 0;
     const noTarget = product("wtNoWeightTarget", t("AutoSetup.navPackages"), t("AutoSetup.navEngineList"));
+    const unavailable = () => weightTargets(r).length ? resourceText("AutoSetup.setupInvalid") : noTarget;
     const recommendations = node("div", "", "setup-recommendations");
     for (const recommendation of r.recommendation?.models ?? []) {
       const model = r.models.find((m) => m.id === recommendation.id); if (!model) continue;
@@ -180,14 +181,13 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
       text.append(title, node("small", recommendationHint(product, model)), node("small", `${model.displayFamily} · ${size(model.sizeBytes)} · ${model.publishedAt}`));
       // By model identity: a copy anywhere that a profile uses counts.
       const presence = r.modelPresence[model.id], weight = presence?.path ?? null, usedBy = presence?.usedBy ?? [];
-      // The profile to update is chosen in the confirmation; the core judges that profile's
-      // engine and says why when it cannot take this weight.
+      const canUse = !weight || usable(weight);
       const use = starts(action(`setup.weight.recommend.${model.id}.action`, weight ? t("AutoSetup.useWeight") : t("AutoSetup.downloadShort"), async () => {
         if (weight) await planWeight(weight, usedBy);
         else if (await ask(t("AutoSetup.title"), node("p", product("setupDownloadConfirm", modelName(product, model), size(model.sizeBytes))), t("AutoSetup.downloadShort"), product("cancel"), true)) await resourceCommand({ type: "Download", item: { type: "Model", model: model.id } }, `setup.weight.recommend.${model.id}.action`);
-      }, !weight || replaceable));
+      }, canUse));
       taskPlace(use, "download", model.id);
-      if (weight && !replaceable) use.title = noTarget;
+      if (!canUse) use.title = unavailable();
       const used = usedBy.length ? [usedTag(usedBy)] : [];
       used.forEach((tag) => { tag.dataset.key = `setup.weight.recommend.${model.id}.used`; });
       card.append(text, ...used, use); recommendations.append(card);
@@ -265,8 +265,9 @@ export function weightsCard(_ctx: SetupContext): SetupCard {
     // The details follow the selected row: they stop only that row's download, and with no row
     // (an empty 自定义 tab) none.
     taskPlace(download, "download", chosen?.id ?? "");
-    const use = starts(action("setup.weight.use", t("AutoSetup.useWeight"), () => chosen?.path ? planWeight(chosen.path, chosen.usedBy) : undefined, replaceable && !!chosen?.path));
-    if (chosen?.path && !replaceable) use.title = noTarget;
+    const canUse = !!chosen?.path && usable(chosen.path);
+    const use = starts(action("setup.weight.use", t("AutoSetup.useWeight"), () => chosen?.path ? planWeight(chosen.path, chosen.usedBy) : undefined, canUse));
+    if (chosen?.path && !canUse) use.title = unavailable();
     const importWeight = starts(action("setup.weight.import", t("AutoSetup.importWeight"), () => resourceCommand({ type: "ImportWeight", path: null }, "setup.weight.import")));
     importWeight.title = product("wtImportTypes");
     // The selected weight's next step: download it, or use it once it is here and no profile does.

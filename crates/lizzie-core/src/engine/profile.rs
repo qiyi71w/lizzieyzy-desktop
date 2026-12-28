@@ -27,8 +27,10 @@ pub struct EngineProfile {
     /// The engine's 新局贴目 (new-game komi): fixed, or the chosen rule set's.
     pub komi: EngineKomi,
     pub is_default: bool,
-    /// Explicit global choice for Default startup, independent of category defaults.
-    pub startup_default: bool,
+    /// Read only when migrating a catalog with separate startup and category defaults.
+    #[serde(rename = "startupDefault", skip_serializing)]
+    #[ts(skip)]
+    pub legacy_startup_default: bool,
     /// 引擎类别 (围棋 / 五子棋 / Caro) and where it came from: the user's choice, or what the engine
     /// reported when it last started (its `kata-get-rules` answer; every start renews it, 自动识别).
     /// `None` until the first start, while the engine is spoken to as a Go engine.
@@ -113,7 +115,7 @@ impl Default for EngineProfile {
             height: 19,
             komi: EngineKomi::FollowRules,
             is_default: false,
-            startup_default: false,
+            legacy_startup_default: false,
             category: None,
             managed: None,
             thread_policy: None,
@@ -306,52 +308,30 @@ pub struct EngineSettings {
 }
 
 impl EngineSettings {
-    /// The 默认引擎 of `category`: its entry marked default, else its first entry; `None` when the
-    /// category has no entry. Entries that name no engine yet ([`EngineProfile::can_start`]) do
-    /// not count.
-    pub fn default_index_of(&self, category: EngineCategory) -> Option<usize> {
-        let mut first = None;
-        for (i, e) in self.engines.iter().enumerate() {
-            if e.engine_category() == category && e.can_start() {
-                if e.is_default {
-                    return Some(i);
-                }
-                first.get_or_insert(i);
-            }
-        }
-        first
+    /// Match the record without changing the user's global choice.
+    pub fn matching_index(&self, category: EngineCategory) -> Option<usize> {
+        self.matching_index_where(category, |_| true)
     }
 
-    /// The 默认引擎 a record of `category` uses: that category's, else the Go category's, else the
-    /// first entry that can start (a catalog without a Go entry still loads one), else the first.
-    pub fn default_index_for(&self, category: EngineCategory) -> Option<usize> {
-        self.default_index_of(category)
-            .or_else(|| self.default_index_of(EngineCategory::Go))
-            .or_else(|| self.engines.iter().position(EngineProfile::can_start))
-            .or_else(|| (!self.engines.is_empty()).then_some(0))
+    pub(crate) fn matching_index_where(&self, category: EngineCategory, eligible: impl Fn(&EngineProfile) -> bool) -> Option<usize> {
+        self.engines.iter().enumerate()
+            .filter(|(_, e)| e.can_start() && e.engine_category() == category && eligible(e))
+            .min_by_key(|(_, e)| !e.is_default)
+            .map(|(i, _)| i)
     }
 
-    /// The Go category's 默认引擎 (the one default engine before engine categories; existing and
-    /// imported defaults are Go entries), else as [`Self::default_index_for`].
     pub fn default_index(&self) -> Option<usize> {
-        self.default_index_for(EngineCategory::Go)
+        self.engines.iter().position(|e| e.is_default && e.can_start())
+            .or_else(|| self.engines.iter().position(EngineProfile::can_start))
     }
 
-    /// The entry 默认引擎 names for start-up: the 启动默认引擎, else (also for older settings) the Go
-    /// default.
-    pub fn startup_default_index(&self) -> Option<usize> {
-        self.engines.iter().position(|e| e.startup_default).or_else(|| self.default_index())
-    }
-
-    /// The entry to load at start-up. One the user did not choose is left alone while it names no
-    /// engine yet.
     pub fn startup_index(&self) -> Option<usize> {
         match self.startup {
-            EngineStartup::Default => self.startup_default_index().filter(|&i| self.engines[i].startup_default || self.engines[i].can_start()),
-            EngineStartup::Last => {
-                let id = self.last_engine.as_deref()?;
-                self.engines.iter().position(|e| e.id == id)
-            }
+            EngineStartup::Default => self.default_index(),
+            EngineStartup::Last => self.last_engine.as_deref()
+                .and_then(|id| self.index_of(id))
+                .filter(|&i| self.engines[i].can_start())
+                .or_else(|| self.default_index()),
             EngineStartup::Empty | EngineStartup::Manual => None,
         }
     }
@@ -360,32 +340,28 @@ impl EngineSettings {
         self.engines.iter().position(|e| e.id == id)
     }
 
-    /// Makes entry `index` its category's default engine; the other entries of that category are
-    /// no longer marked.
     pub fn make_default(engines: &mut [EngineProfile], index: usize) {
-        let category = engines[index].engine_category();
         for (i, e) in engines.iter_mut().enumerate() {
-            if e.engine_category() == category {
-                e.is_default = i == index;
-            }
+            e.is_default = i == index;
         }
     }
 
-    /// The catalog grouped by 引擎类别 in `order`, each group in its own order, with one default
-    /// mark per category at most (the first one of each stays).
+    /// Resolve legacy choices in saved order before moving the groups. Only competing
+    /// marks from older catalogs need a tie-break; changing categories keeps the choice.
     pub fn group(engines: &mut [EngineProfile], order: CategoryOrder) {
-        engines.sort_by_key(|e| order.rank(e.engine_category()));
-        let mut marked = Vec::with_capacity(3);
-        let mut startup_marked = false;
-        for e in engines.iter_mut() {
-            e.startup_default &= !startup_marked;
-            startup_marked |= e.startup_default;
-            if e.is_default {
-                let category = e.engine_category();
-                e.is_default = !marked.contains(&category);
-                marked.push(category);
-            }
+        let selected = engines.iter().enumerate().filter(|(_, e)| e.can_start())
+            .min_by_key(|(_, e)| {
+                if e.legacy_startup_default { 0 }
+                else if e.is_default && e.engine_category().is_go() { 1 }
+                else if e.is_default { 2 }
+                else { 3 }
+            })
+            .map(|(i, _)| i);
+        for (i, e) in engines.iter_mut().enumerate() {
+            e.legacy_startup_default = false;
+            e.is_default = Some(i) == selected;
         }
+        engines.sort_by_key(|e| order.rank(e.engine_category()));
     }
 }
 

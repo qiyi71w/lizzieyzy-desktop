@@ -434,8 +434,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   the saved games — with the engine table folded under **Engine details** (引擎明细); the report
   after the import is the Help dialog's), **Engine** (the
   engines there are, the default one being the one **Load at startup** (程序启动时自动加载) >
-  **Default engine** (默认引擎) loads (the entry marked **Startup default** (启动默认引擎), else the Go
-  default); each tagged as starting correctly, failed to start or not checked, the last for one this
+  **Default engine** (默认引擎) loads; each tagged as starting correctly, failed to start or not
+  checked, the last for one this
   session never started — remote engines are not started to find out — and the commands shown
   with their credentials masked; or this computer and four ways to get one: download the
   recommended package and weight, an existing KataGo, a downloaded package, or later; while this
@@ -460,8 +460,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   first) and comes back to the step it was made on. The download runs in the background (closing
   the guide does not stop it): the weight, then the package, whose check as it is installed
   already has the weight for the CUDA probe a driver may need (a package not checked with it is
-  checked again with the weight); the engine is then added, made the default and started,
-  without **Confirm engine setup**. The guide's footer shows the download's source, its recent
+  checked again with the weight); the engine is then added and started without **Confirm engine
+  setup**. It becomes the default only if there was no usable entry. The guide's footer shows the download's source, its recent
   speed and the time left as on **Engine settings** (see [Engines](engines.md)). A failure is
   shown on **Finish** and in **Engine settings** and is not retried; when no address delivered a
   file that comes from GitHub, **Engine** offers **Change download source** (修改下载源) beside **Download the recommended

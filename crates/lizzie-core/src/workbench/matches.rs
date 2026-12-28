@@ -1043,7 +1043,7 @@ impl Workbench {
         let Some(r) = &self.matches.run else { return };
         let n = side_index(r.first_is_black, self.match_side());
         self.engines.want(None, false);
-        self.engines.set_foreground(Some(r.sides[n].instance), true);
+        self.install_foreground(r.sides[n].instance, true, super::selection::Selection::TEMPORARY);
     }
     /// Publishes the game's 本局规则 (`publishMatchRulesSnapshot`); a game that starts playing
     /// also leaves them on its document (`attachRecordContextToCurrentHistoryLocked`).

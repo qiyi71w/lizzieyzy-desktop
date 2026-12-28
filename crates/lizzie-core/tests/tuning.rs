@@ -57,6 +57,18 @@ fn valid() -> Observation {
     }
 }
 #[test]
+fn a_caro_profile_is_not_a_go_benchmark_target() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    let (_d, mut wb, id) = fixture();
+    let mut profiles = wb.config().engine.engines.clone();
+    profiles[0].category = Some(CategoryChoice { category: EngineCategory::Caro, source: CategorySource::User });
+    wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
+    assert!(wb.set_thread_source(&id, ThreadSource::BENCHMARK).is_err());
+    assert!(wb.tuning_target(&id).is_err(), "offered Caro as a Go tuning target");
+    assert!(wb.begin_benchmark(&id, false).is_err());
+}
+
+#[test]
 fn benchmark_busy_cancel_stale_and_commit() {
     let (_dir, mut wb, id) = fixture();
     let first = wb.begin_benchmark(&id, false).unwrap();

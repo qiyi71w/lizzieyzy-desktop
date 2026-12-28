@@ -1702,6 +1702,7 @@ fn package_consumer_and_stale_wave_and_task_id_isolation() {
                 asset: asset_id.clone(),
                 confirmed: true,
                 backend: None,
+                weight: None,
             },
         })
         .unwrap();
@@ -1770,6 +1771,7 @@ fn package_consumer_and_stale_wave_and_task_id_isolation() {
                 asset: asset_id.clone(),
                 confirmed: true,
                 backend: None,
+                weight: None,
             },
         })
         .unwrap();

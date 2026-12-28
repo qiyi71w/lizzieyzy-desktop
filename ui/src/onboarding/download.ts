@@ -2,7 +2,7 @@
 // background resource task. The weight comes first so that the package's check as it is installed
 // (and the CUDA probe a driver may need, which runs on a weight) already has it; a package checked
 // without it, or installed before, is checked with this weight before use. Once checked, the pair
-// is added as a new managed engine, made the default and started (no 确认引擎配置). The chain belongs
+// is added and started (no 确认引擎配置), keeping any usable default. The chain belongs
 // to the program, not to the guide: closing the guide leaves it running. A failure stops it, is
 // shown on 完成 and in 引擎设置's status line, and is not retried; a file on GitHub no address
 // delivered also offers to change the download source before 下载并继续 starts the chain again.
@@ -34,7 +34,7 @@ export interface DownloadState {
   transfer: { task: number; source?: DownloadSourceInfo; bytesPerSec?: number; etaSecs?: number; switched?: DownloadSwitchNotice } | null;
 }
 
-let chain: { asset: Asset; model: Model; task: number | null; state: DownloadState } | null = null;
+let chain: { asset: Asset; model: Model; weight?: string; task: number | null; state: DownloadState } | null = null;
 const listeners = new Set<() => void>();
 
 export function downloadState(): DownloadState | null {
@@ -92,30 +92,30 @@ function target(): { engine: ResourceEngineChoice; weight: string } | null {
   if (!r || !chain) return null;
   const installed = currentPackage(r, chain.asset.id);
   const engine = installed && packageTarget(installed);
-  const weight = r.modelPresence[chain.model.id]?.path;
+  const weight = chain.weight;
   return engine && weight ? { engine, weight } : null;
 }
 
-/** The step after the current phase finished; `passed` skips the check when already verified. */
-async function next(passed?: boolean): Promise<void> {
+/** Advance only after this chain's download or check has succeeded for the selected model. */
+async function next(): Promise<void> {
   const r = resourceView();
   if (!chain || !r) return;
   const phase = chain.state.phase;
   if (phase === "model") {
-    if (!currentPackage(r, chain.asset.id)) return startTask("package", { type: "Download", item: { type: "Package", asset: chain.asset.id, confirmed: true, backend: null } });
-    chain.state.phase = "package";
-    return next();
+    const weight = r.modelPresence[chain.model.id]?.path;
+    if (!weight || r.gomokuWeights.includes(weight)) return fail(resourceText("AutoSetup.setupInvalid"));
+    chain.weight = weight;
+    if (!currentPackage(r, chain.asset.id)) return startTask("package", {
+      type: "Download", item: { type: "Package", asset: chain.asset.id, confirmed: true, backend: null, weight },
+    });
+    const pair = target();
+    if (!pair) return fail(resourceText("AutoSetup.failed"));
+    return startTask("check", { type: "Verify", target: pair.engine, weight });
   }
   const pair = target();
   if (!pair) return fail(resourceText("AutoSetup.failed"));
-  if (phase === "package") {
-    // The package was checked with the weight as it was installed, unless it still needs to be.
-    if (!setupVerified(pair.engine)) return startTask("check", { type: "Verify", target: pair.engine, weight: pair.weight });
-    chain.state.phase = "check";
-    return next(true);
-  }
-  if (phase !== "check") return;
-  if (!(passed ?? setupVerified(pair.engine))) {
+  if (phase !== "package" && phase !== "check") return;
+  if (!setupVerified(pair.engine)) {
     const checked = r.verificationExecutable === pair.engine.executable ? r.verification : null;
     return fail(checked?.diagnosis ? diagnosisText(checked.diagnosis) : validationText(checked?.status ?? "START_FAILED"));
   }
@@ -125,7 +125,7 @@ async function next(passed?: boolean): Promise<void> {
   const plan = await resource({ type: "PlanSetup", engine: { ...pair.engine, updateProfileId: null }, weight: pair.weight, scope: "Engine" });
   if (!chain) return;
   if (typeof plan === "string" || plan.type !== "Plan") return fail(typeof plan === "string" ? plan : resourceText("AutoSetup.failed"));
-  const applied = await resource({ type: "ApplySetup", plan: plan.plan.id, make_default: true, switch_now: true, name: null });
+  const applied = await resource({ type: "ApplySetup", plan: plan.plan.id, make_default: false, switch_now: true, name: null });
   if (!chain) return;
   if (typeof applied === "string" || applied.type !== "Done") return fail(typeof applied === "string" ? applied : resourceText("AutoSetup.failed"));
   chain.state = { ...chain.state, phase: "done" };
