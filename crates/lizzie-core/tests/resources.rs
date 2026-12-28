@@ -134,9 +134,7 @@ fn windows_recommendation_follows_driver_and_compute_rules() {
     let cuda = r.packages.iter().find(|p| p.asset_id == "windows-nvidia").unwrap();
     assert!(cuda.recommended);
     assert!(cuda.reasons.contains(&RecommendationReason::DriverProbeRequired));
-    assert!(cuda
-        .missing_dependencies
-        .contains(&MissingDependency::WindowsNvidiaRuntime));
+    assert!(!cuda.missing_dependencies.contains(&MissingDependency::WindowsNvidiaRuntime));
     let r = recommend(&facts("windows", Some("RTX 3060"), "520.61"), &c);
     assert!(
         !r.packages

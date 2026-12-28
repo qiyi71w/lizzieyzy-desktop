@@ -1602,6 +1602,16 @@ impl Workbench {
     }
     pub(super) fn resources_view(&self) -> ResourcesView {
         let mut v = self.resources.view.clone();
+        // Installation and repair refresh acceleration independently of machine detection.
+        if let Some(recommendation) = &mut v.recommendation {
+            for row in v.acceleration.iter().filter(|a| a.applicable && !a.missing.is_empty()) {
+                for option in &mut recommendation.packages {
+                    if self.resources.catalog.assets[&option.asset_id].backend == row.backend {
+                        add_missing_runtimes(option, row);
+                    }
+                }
+            }
+        }
         v.task = self.resources.active.as_ref().map(|t| t.view.clone());
         v.network = self.config.network.clone();
         v.download = self.config.download.clone();
@@ -2616,6 +2626,17 @@ fn verify_target(
     }
     out.validation = Some((target.executable.clone(), validation));
 }
+fn add_missing_runtimes(option: &mut r::PackageOption, row: &ResourceAccelerationView) {
+    // TensorRT also needs the shared CUDA files. Report only the groups actually missing.
+    let cuda = r::windows_nvidia_runtime_files("cuda");
+    if row.missing.iter().any(|file| cuda.contains(&file.as_str())) {
+        option.missing_dependencies.push(r::MissingDependency::WindowsNvidiaRuntime);
+    }
+    if row.backend == "tensorrt" && row.missing.iter().any(|file| !cuda.contains(&file.as_str())) {
+        option.missing_dependencies.push(r::MissingDependency::TensorRtRuntime);
+    }
+}
+
 /// The NVIDIA rows of 英伟达显卡提速组件: on Windows, the runtime files neither this app's runtime
 /// nor the `loader_dirs` hold (the files a packaged engine is refused without).
 fn acceleration(

@@ -913,7 +913,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   installed, where it is and the result of its own last start-up check. Both **Overview** and
   **Details** list under **Missing dependencies** (缺少依赖) what detection reports absent or could
   not read (an NVIDIA GPU or driver, the OpenCL driver, AVX2+FMA, Linux libraries or an unreadable
-  library cache, FUSE) and the NVIDIA runtimes Windows downloads separately; what an experimental
+  library cache, FUSE). On Windows, they list only the NVIDIA runtime groups whose files are missing
+  from both the app's runtime and the system search paths, using the same check as the acceleration
+  page. The package's runtime requirements remain visible even when installed. What an experimental
   package needs that detection does not check (a DirectX 12 GPU, a matching Intel GPU or NPU, the
   AMD GPU family) is a separate **Requires** (需要) row. A row's state is **In use**, **Installed**
   or **Downloading** (正在下载), and its one action follows from it: **Download** (下载) when it is

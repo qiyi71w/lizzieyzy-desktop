@@ -225,7 +225,7 @@ export function dependencyRows(host: HTMLElement, option: PackageOption): void {
 
 function runtimeText(asset: Asset): string {
   const runtime: Record<RuntimeRequirement, string> = {
-    none: product("none"), "linux-cuda-cudnn": "NVIDIA CUDA / cuDNN", "nvidia-runtime-download": product("setupDependencyNvidia"), "tensorrt-runtime": product("setupDependencyTrt"), "opencl-icd": product("setupDependencyOpencl"), metal: "Metal", directx12: "DirectX 12", openvino: "OpenVINO", "rocm-family": "ROCm",
+    none: product("none"), "linux-cuda-cudnn": "NVIDIA CUDA / cuDNN", "nvidia-runtime-download": t("AutoSetup.nvidiaRuntime"), "tensorrt-runtime": product("setupDependencyTrt"), "opencl-icd": product("setupDependencyOpencl"), metal: "Metal", directx12: "DirectX 12", openvino: "OpenVINO", "rocm-family": "ROCm",
   };
   const extras = [
     asset.cuda ? `CUDA ${asset.cuda}` : "", asset.cudnn ? `cuDNN ${asset.cudnn}` : "", asset.tensorrt ? `TensorRT ${asset.tensorrt}` : "",

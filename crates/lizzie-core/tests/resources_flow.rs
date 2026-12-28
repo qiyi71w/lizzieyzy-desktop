@@ -2924,6 +2924,48 @@ fn detect_windows(wb: &mut Workbench) {
         })
     ));
 }
+
+#[test]
+fn windows_recommendations_follow_runtime_changes_without_redetecting_hardware() {
+    use lizzie_core::engine::diagnosis::HostSystem;
+    use r::MissingDependency::{NvidiaGpu, TensorRtRuntime, WindowsNvidiaRuntime};
+
+    let (dir, mut wb) = fixture();
+    detect_windows(&mut wb);
+    let host = || HostSystem {
+        os: "windows".into(),
+        loader_dirs: vec![dir.path().into()],
+        ..Default::default()
+    };
+    let check = |wb: &Workbench, shared: bool, trt: bool| {
+        let snapshot = wb.resource_snapshot();
+        let options = snapshot.recommendation.unwrap().packages;
+        for (id, needs_trt) in [("windows-nvidia", false), ("windows-tensorrt", true)] {
+            let missing = &options.iter().find(|p| p.asset_id == id).unwrap().missing_dependencies;
+            assert_eq!(missing.contains(&WindowsNvidiaRuntime), shared, "{id}");
+            assert_eq!(missing.contains(&TensorRtRuntime), needs_trt && trt, "{id}");
+            assert!(missing.contains(&NvidiaGpu), "keep missing hardware visible");
+        }
+    };
+    wb.set_host_system(host());
+    check(&wb, true, true);
+    for file in r::windows_nvidia_runtime_files("cuda") {
+        std::fs::write(dir.path().join(file), []).unwrap();
+    }
+    wb.set_host_system(host());
+    check(&wb, false, true);
+    let managed = wb.resource_store().runtime_dir();
+    std::fs::create_dir_all(&managed).unwrap();
+    for file in ["nvinfer_10.dll", "nvinfer_plugin_10.dll", "nvonnxparser_10.dll"] {
+        std::fs::write(managed.join(file), []).unwrap();
+    }
+    wb.set_host_system(host());
+    check(&wb, false, false);
+    std::fs::remove_file(dir.path().join("cudart64_12.dll")).unwrap();
+    wb.set_host_system(host());
+    check(&wb, true, false);
+}
+
 fn nvidia_runtime_job(wb: &mut Workbench) -> ResourceJob {
     wb.begin_resource_task(ResourceCommand::Download {
         item: ResourceItem::NvidiaRuntime {
