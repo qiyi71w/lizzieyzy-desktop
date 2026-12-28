@@ -47,10 +47,16 @@ struct PageTimes {
     unite: f64,
 }
 
-/// Whether a report sent at `sent` is older than one sent at `last`. By more than a minute it is
-/// not: the system's clock was set back.
-fn sent_before(sent: f64, last: f64) -> bool {
-    sent < last && last - sent < 60_000.0
+impl PageTimes {
+    /// No report takes a minute: one that much older than the last was sent after the system's clock
+    /// was set back, and what is known is from before it.
+    fn follow_clock(&mut self, sent: f64) {
+        if self.here.max(self.unite) - sent >= 60_000.0 {
+            for time in [&mut self.here, &mut self.elsewhere, &mut self.board, &mut self.unite] {
+                *time = time.min(sent);
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -498,44 +504,35 @@ impl Workbench {
     pub fn online_page_overtaken(&mut self, report: &PageReport, sent: f64) -> bool {
         let o = &mut self.online;
         let times = &mut o.page_times;
+        times.follow_clock(sent);
         let (url, board) = match report {
             PageReport::Address { url } => (url, false),
             PageReport::Board { url, .. } => (url, true),
             PageReport::Unite { .. } => {
-                let overtaken = sent_before(sent, times.unite);
-                if !overtaken {
-                    times.unite = sent;
-                }
+                let overtaken = sent < times.unite;
+                times.unite = times.unite.max(sent);
                 return overtaken;
             }
         };
-        let overtaken = sent_before(sent, times.here);
+        let overtaken = sent < times.here;
         let moved = o.page_address.as_ref() != Some(url);
         if moved && overtaken {
-            if !sent_before(sent, times.elsewhere) {
-                times.elsewhere = sent;
-            }
-            if sent_before(times.board, sent) {
+            times.elsewhere = times.elsewhere.max(sent);
+            if times.board < sent {
                 o.page_board = None;
                 self.readboard_yike_sync(Instant::now());
             }
             return true;
         }
         if moved {
-            // Not later than now, should the clock have been set back.
-            times.elsewhere = times.here.min(sent);
-            times.board = times.board.min(sent);
+            times.elsewhere = times.here;
         }
-        if !overtaken {
-            times.here = sent;
-        }
+        times.here = times.here.max(sent);
         if !board {
             return overtaken;
         }
-        let void = sent_before(sent, times.board) || sent_before(sent, times.elsewhere);
-        if !void {
-            times.board = sent;
-        }
+        let void = sent < times.board || sent < times.elsewhere;
+        times.board = times.board.max(sent);
         void
     }
 
@@ -596,9 +593,10 @@ impl Workbench {
                 changed
             }
             PageReport::Address { url } => {
-                // The board of a room the page left is gone with it.
-                let room = unite_room(&url);
-                self.online.page_board.take_if(|(at, _)| Some(*at) != room);
+                // The board of an address the page left is gone with it.
+                if self.online.page_address.as_ref() != Some(&url) {
+                    self.online.page_board = None;
+                }
                 self.online.page_address = Some(url.clone());
                 if !self.online.browser_sync {
                     return false;

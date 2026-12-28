@@ -1779,13 +1779,16 @@ fn arrive(r: &mut Rig, reports: impl IntoIterator<Item = (f64, PageReport)>) {
 }
 
 /// Every arrival order of what a page sends: after each report the room's board can be clicked
-/// exactly when nothing that has arrived says otherwise. That is, the latest report is of the room,
-/// and its latest board is there and was sent after the page was last elsewhere.
+/// exactly when nothing that has arrived says otherwise. That is, the latest report is of an address
+/// of the room, and the latest board of that address is there and was sent after the page was last
+/// at another.
 #[test]
 fn page_reports_in_any_arrival_order_leave_the_latest_board() {
     let address = |url: &'static str| (url, None);
     let board = |url: &'static str, there: bool| (url, Some(there));
-    // Each starts in the room with its board there, at a time `start`; `n` is sent at start + n + 1.
+    const SAME_ROOM: &str = "https://home.yikeweiqi.com/#/unite/66304678?from=list";
+    // Each starts in the room with its board there; `n` is sent n + 1 ms after that, or more than a
+    // minute later (a page in the background measures its board rarely).
     let histories = [
         // Out to the lobby and back.
         [address(LOBBY), board(LOBBY, false), address(UNITE), board(UNITE, true), board(UNITE, false)],
@@ -1793,13 +1796,16 @@ fn page_reports_in_any_arrival_order_leave_the_latest_board() {
         [address(LOBBY), address(UNITE), board(UNITE, true), address(LOBBY), address(UNITE)],
         // The address repeated while the board is covered and uncovered.
         [board(UNITE, false), address(UNITE), board(UNITE, true), address(LOBBY), board(UNITE, true)],
+        // The same room at another address and back.
+        [address(SAME_ROOM), board(SAME_ROOM, true), address(UNITE), board(UNITE, false), board(UNITE, true)],
     ];
     let orders = (0..3125).map(|n| [n / 625, n / 125 % 5, n / 25 % 5, n / 5 % 5, n % 5]);
     let (mut r, h) = unite_rig(";B[pd]");
-    let mut start = 0;
+    let mut now = 0;
     for order in orders.filter(|o| (0..5).all(|i| o.contains(&i))) {
-        for history in &histories {
-            start += 10;
+        for (history, pause) in histories.iter().flat_map(|h| [(h, 0), (h, 61_000)]) {
+            let start = now + 10;
+            now = start + pause + 5;
             arrive(&mut r, [(start as f64, PageReport::Board { url: UNITE.into(), board: Some(BOARD) })]);
             let mut arrived = vec![(0, board(UNITE, true))];
             for i in order {
@@ -1808,13 +1814,13 @@ fn page_reports_in_any_arrival_order_leave_the_latest_board() {
                     None => PageReport::Address { url: url.into() },
                     Some(there) => PageReport::Board { url: url.into(), board: there.then_some(BOARD) },
                 };
-                arrive(&mut r, [((start + i + 1) as f64, report)]);
+                arrive(&mut r, [((start + pause + i + 1) as f64, report)]);
                 arrived.push((i + 1, history[i]));
                 let latest = |of: &dyn Fn(&(&str, Option<bool>)) -> bool| arrived.iter().filter(|(_, a)| of(a)).max_by_key(|(at, _)| *at);
-                let elsewhere = latest(&|a| a.0 != UNITE).map_or(-1, |(at, _)| *at as i64);
-                let room = latest(&|_| true).unwrap().1 .0 == UNITE;
-                let (at, (_, there)) = latest(&|a| a.0 == UNITE && a.1.is_some()).unwrap();
-                let expected = if room && *there == Some(true) && *at as i64 > elsewhere { GEOMETRY } else { NO_GEOMETRY };
+                let here = latest(&|_| true).unwrap().1 .0;
+                let elsewhere = latest(&|a| a.0 != here).map(|(at, _)| *at);
+                let there = latest(&|a| a.0 == here && a.1.is_some()).is_some_and(|(at, a)| a.1 == Some(true) && Some(*at) > elsewhere);
+                let expected = if here != LOBBY && there { GEOMETRY } else { NO_GEOMETRY };
                 let geometry = r.helpers.sent_to(h).into_iter().rfind(|l| l.starts_with("yikeGeometry"));
                 assert_eq!(geometry.as_deref(), Some(expected), "{arrived:?}");
             }
@@ -1884,6 +1890,21 @@ fn a_page_report_overtaken_by_a_later_one_is_told() {
     r.wb.online_page(lobby);
     let board = PageReport::Board { url: LOBBY.into(), board: None };
     assert!(!r.wb.online_page_overtaken(&board, AT - 3_600_000.0 - 1.0), "as late as before it was set back");
+}
+
+/// The clock was set back and the room reloaded: what was sent by the old time counts no more, also
+/// once the clock is about there again.
+#[test]
+fn a_board_covered_after_the_clock_was_set_back_is_told() {
+    const AT: f64 = 1_800_000_000_000.0;
+    let address = |url: &str| PageReport::Address { url: url.into() };
+    let board = |board| PageReport::Board { url: UNITE.into(), board };
+    let (mut r, h) = unite_rig(";B[pd]");
+    arrive(&mut r, [(AT, address(LOBBY)), (AT + 1_000.0, board(Some(BOARD)))]);
+    arrive(&mut r, [(AT - 119_000.0, board(Some(BOARD))), (AT - 61_000.0, board(Some(BOARD)))]);
+    let from = sent(&r, h);
+    arrive(&mut r, [(AT - 59_000.0, board(None))]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY]);
 }
 
 /// Each of these leaves nothing to click: the helper is told before a move played right after.
