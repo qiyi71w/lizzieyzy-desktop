@@ -1806,6 +1806,12 @@ fn a_managed_profile_is_a_setup_target_only_while_it_is_a_local_katago() {
         command: command.into(),
         ..managed.clone()
     };
+    let moved = format!(
+        r#""{}" gtp -model "{}" -config "{}""#,
+        d.path().join("elsewhere/katago").display(),
+        d.path().join("moved.bin.gz").display(),
+        d.path().join("c.cfg").display()
+    );
     profiles.extend([
         copy("python", "python3 engine.py -model /w.bin.gz -config /c.cfg"),
         copy("plink", "ssh go@host katago gtp -model /w.bin.gz -config /c.cfg"),
@@ -1813,7 +1819,7 @@ fn a_managed_profile_is_a_setup_target_only_while_it_is_a_local_katago() {
             ssh: Some(Default::default()),
             ..copy("sshManaged", "katago gtp -model /w.bin.gz -config /c.cfg")
         },
-        copy("moved", "/elsewhere/katago gtp -model /moved.bin.gz -config /c.cfg"),
+        copy("moved", &moved),
     ]);
     wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
     let listed = wb
@@ -1829,12 +1835,9 @@ fn a_managed_profile_is_a_setup_target_only_while_it_is_a_local_katago() {
             assert_eq!(refusal(wb.plan_resource_setup(c)), "AutoSetup.setupTargetGone", "{id}");
         }
     }
-    let id = plan(wb.plan_resource_setup(choice_for(d.path(), "new.bin.gz", Some("moved".into()), r::SetupScope::Weight)));
+    let id = plan(wb.plan_resource_setup(choice_for(d.path(), "new weight.bin.gz", Some("moved".into()), r::SetupScope::Weight)));
     wb.apply_resource_setup(id, false, false, None).unwrap();
-    assert_eq!(
-        profile(&wb, "moved").command,
-        format!("/elsewhere/katago gtp -model {} -config /c.cfg", d.path().join("new.bin.gz").display())
-    );
+    assert_eq!(profile(&wb, "moved").command, moved.replace("moved.bin.gz", "new weight.bin.gz"));
 }
 /// `version` answers per program: one whose path holds `116` is KataGo 1.16, any other 1.18.
 struct Versions;
