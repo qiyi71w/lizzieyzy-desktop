@@ -959,18 +959,18 @@ impl Workbench {
     }
 
     /// Brings a helper syncing 弈客 up to date with the web window, and has the room read while a
-    /// clicked move waits for it. While the session itself is running there is no helper to tell;
+    /// move sent there waits for it. While the session itself is running there is no helper to tell;
     /// [`Workbench::with_session`] ends with it.
     pub(super) fn readboard_yike_sync(&mut self, now: Instant) {
         let target = self.online_yike_target();
         let Some(helper) = self.readboard.helper.as_mut() else {
-            self.online_read_clicked(false, now);
+            self.online_read_sent(false, now);
             return;
         };
         let events = helper.session.yike_target(target);
-        let clicked = helper.session.yike_move_clicked();
+        let sent = helper.session.yike_move_sent();
         self.readboard_effects(events);
-        self.online_read_clicked(clicked, now);
+        self.online_read_sent(sent, now);
     }
 
     /// The local move that waits for its confirmation.

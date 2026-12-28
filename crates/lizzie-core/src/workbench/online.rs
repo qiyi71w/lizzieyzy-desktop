@@ -32,8 +32,8 @@ const CURVE_RETRY: Duration = Duration::from_millis(3000);
 const PLAIN_USER_AGENT: &str = "Mozilla/5.0 (Linux; U; Android 2.3.6; zh-cn; GT-S5660 Build/GINGERBREAD) AppleWebKit/533.1 (KHTML, like Gecko) Version/4.0 Mobile Safari/533.1 MicroMessenger/4.5.255";
 /// The 对局室 response cap the page bridge applies (`body.slice(0, 500000)`, BF 1123).
 const PAGE_BODY_LIMIT: usize = 500_000;
-/// How often a 对局室 is read while a move clicked there waits to appear in it.
-const CLICKED_READ_EVERY: Duration = Duration::from_secs(1);
+/// How often a 对局室 is read while a move sent there waits to appear in it.
+const SENT_READ_EVERY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
@@ -131,8 +131,8 @@ pub(super) struct OnlineFlow {
     page_board: Option<(u64, YikeGeometry)>,
     /// The web window is minimized or hidden: clicks sent to it are lost.
     browser_hidden: bool,
-    /// The next read for a clicked move ([`CLICKED_READ_EVERY`]).
-    clicked_read: Option<Instant>,
+    /// The next read for a sent move ([`SENT_READ_EVERY`]).
+    sent_read: Option<Instant>,
     browser_status: Option<OnlineText>,
     /// The 弈客 web window's latest normal (not maximized) bounds this session
     /// ([`Workbench::track_yike_browser`]).
@@ -504,14 +504,17 @@ impl Workbench {
         YikeTarget { room: Some((room, f.last_hands.clamp(0, u32::MAX.into()) as u32)), geometry }
     }
 
-    /// While a move clicked in the followed 对局室 waits to appear there, the room is read at once
-    /// and every [`CLICKED_READ_EVERY`]: the poller alone may read it only after the wait is over.
-    pub(super) fn online_read_clicked(&mut self, clicked: bool, now: Instant) {
+    /// While a move sent to the followed 对局室 waits to appear there, the room is read every
+    /// [`SENT_READ_EVERY`]: the poller alone may read it only after the wait is over.
+    pub(super) fn online_read_sent(&mut self, sent: bool, now: Instant) {
         let unite = self.online.follow.as_ref().is_some_and(|f| matches!(f.transport, Transport::Unite));
-        if !clicked || !unite {
-            self.online.clicked_read = None;
-        } else if self.online.clicked_read.is_none_or(|due| now >= due) {
-            self.online.clicked_read = Some(now + CLICKED_READ_EVERY);
+        if !sent || !unite {
+            self.online.sent_read = None;
+            return;
+        }
+        let due = *self.online.sent_read.get_or_insert(now + SENT_READ_EVERY);
+        if now >= due {
+            self.online.sent_read = Some(now + SENT_READ_EVERY);
             self.online.jobs.push(OnlineJob::ReadUnite);
         }
     }
@@ -1217,7 +1220,7 @@ impl Workbench {
         });
         let connect = f.and_then(|f| f.connect_due.as_ref().map(|(d, _)| *d));
         let curve = self.online.curve.as_ref().map(|c| c.due);
-        [poll, connect, curve, self.online.clicked_read].into_iter().flatten().min()
+        [poll, connect, curve, self.online.sent_read].into_iter().flatten().min()
     }
 
     pub(super) fn online_tick(&mut self, now: Instant) -> bool {

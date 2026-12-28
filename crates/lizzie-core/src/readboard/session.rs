@@ -459,9 +459,10 @@ struct LocalMoves {
     /// `waitingForReadBoardLocalMoveAck`.
     waiting: bool,
     click_completed: bool,
-    /// A `placeComplete` came while this move was pending. It may answer an earlier `place`
-    /// (`ignore_current`), so it only says that the source is worth reading.
-    any_click: bool,
+    /// The helper syncing 弈客 knew where to click when `place` was sent. Its answer then only says
+    /// whether it recognised the stone in the page's picture; the followed game says whether the
+    /// room took it.
+    aimed: bool,
     /// `lastPendingLocalMoveRetryTimeMs`.
     last_attempt: Option<Instant>,
     node: Option<NodeId>,
@@ -800,7 +801,7 @@ impl ReadBoardSession {
                 return c.events;
             }
         }
-        c.send(Outbound::Place { x: point.x, y: point.y });
+        self.send_place(&mut c, point);
         c.events
     }
 
@@ -817,7 +818,7 @@ impl ReadBoardSession {
     fn send_place_after_hide(&mut self, c: &mut Call<'_>) {
         let Some(point) = self.local.place_after_hide.take() else { return };
         if self.is_current_confirmation(&*c.board) {
-            c.send(Outbound::Place { x: point.x, y: point.y });
+            self.send_place(c, point);
         }
     }
 
@@ -881,9 +882,14 @@ impl ReadBoardSession {
         self.yike
     }
 
-    /// A move clicked on the 弈客 page waits to appear in the followed game.
-    pub fn yike_move_clicked(&self) -> bool {
-        self.yike && self.is_pending() && self.local.any_click
+    /// A move sent to be clicked on the 弈客 page waits to appear in the followed game.
+    pub fn yike_move_sent(&self) -> bool {
+        self.yike && self.is_pending() && self.local.aimed
+    }
+
+    fn send_place(&mut self, c: &mut Call<'_>, point: Point) {
+        self.local.aimed = self.yike && self.yike_sent.geometry.is_some();
+        c.send(Outbound::Place { x: point.x, y: point.y });
     }
 
     /// The followed 对局室's main line now ends at `end`. 弈客 frames are not applied, so this line
@@ -965,7 +971,9 @@ impl ReadBoardSession {
                 }
             }
             Inbound::PlaceFailed { echo } => {
-                self.handle_failure(c, format!("readboard line placement failed line={line}"));
+                if !self.yike_move_sent() {
+                    self.handle_failure(c, format!("readboard line placement failed line={line}"));
+                }
                 if echo {
                     c.emit(SessionEvent::ConsoleLine(line.to_owned()));
                 }
@@ -2362,7 +2370,7 @@ impl ReadBoardSession {
         local.by_client = true;
         local.waiting = true;
         local.click_completed = false;
-        local.any_click = false;
+        local.aimed = false;
         local.ignore_current = local.ignore_next;
         local.ignore_next = false;
         local.last_attempt = Some(c.now);
@@ -2376,7 +2384,6 @@ impl ReadBoardSession {
             self.local.click_completed = false;
             return;
         }
-        self.local.any_click = true;
         if self.local.ignore_current {
             return;
         }
@@ -2390,7 +2397,7 @@ impl ReadBoardSession {
         local.by_client = false;
         local.waiting = false;
         local.click_completed = false;
-        local.any_click = false;
+        local.aimed = false;
         local.last_attempt = None;
         local.node = None;
         local.point = None;

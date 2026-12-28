@@ -1895,33 +1895,36 @@ fn a_board_out_of_range_is_no_board() {
     }
 }
 
-/// The poller alone reads the room every 5 seconds, later than the wait for a move ends.
+/// The poller alone reads the room every 5 seconds, later than the wait for a move ends, and
+/// ReadBoard answers only once it recognised the stone or gave up.
 #[test]
-fn the_room_is_read_every_second_while_a_clicked_move_waits() {
-    let (mut r, h) = unite_rig(";B[pd]");
-    play(&mut r, 3, 15);
-    assert_eq!(room_reads(&mut r), 0, "not clicked yet");
+fn the_room_is_read_twice_a_second_while_a_sent_move_waits() {
+    let half = std::time::Duration::from_millis(500);
+    let (mut r, _) = unite_rig(";B[pd]");
+    r.wb.engine_tick(Instant::now() + half);
+    assert_eq!(room_reads(&mut r), 0, "nothing waits");
     let before = Instant::now();
-    r.line(h, "placeComplete");
+    play(&mut r, 3, 15);
     let after = Instant::now();
+    r.wb.engine_tick(before + half * 9 / 10);
+    assert_eq!(room_reads(&mut r), 0, "not clicked yet");
+    r.wb.engine_tick(after + half);
     assert_eq!(room_reads(&mut r), 1);
-    r.wb.engine_tick(before + std::time::Duration::from_millis(900));
-    assert_eq!(room_reads(&mut r), 0);
-    r.wb.engine_tick(after + std::time::Duration::from_millis(1000));
+    r.wb.engine_tick(after + half * 2);
     assert_eq!(room_reads(&mut r), 1);
     room_game(&mut r, ";B[pd];W[dp]");
-    r.wb.engine_tick(after + std::time::Duration::from_millis(2000));
+    r.wb.engine_tick(after + half * 3);
     assert_eq!(room_reads(&mut r), 0, "confirmed");
 
-    // The next move is read for as well, and a failed one no longer.
+    // The next move is read for as well, and one taken back no longer.
     play(&mut r, 3, 3);
-    let clicked = Instant::now();
-    r.line(h, "placeComplete");
+    let after = Instant::now();
+    r.wb.engine_tick(after + half);
     assert_eq!(room_reads(&mut r), 1);
-    r.wb.engine_tick(clicked + ACK_TIMEOUT);
+    r.wb.engine_tick(after + ACK_TIMEOUT);
     room_reads(&mut r);
-    r.wb.engine_tick(clicked + ACK_TIMEOUT * 2);
-    assert_eq!(room_reads(&mut r), 0, "failed");
+    r.wb.engine_tick(after + ACK_TIMEOUT + half);
+    assert_eq!(room_reads(&mut r), 0, "taken back");
 }
 
 /// The room's own game confirms the move: alone, with the opponent's answer, after a frame's end.
@@ -2003,20 +2006,29 @@ fn another_move_in_the_room_ends_the_wait() {
     assert_eq!(r.main_line().len(), 2, "only the unconfirmed one is taken back");
 }
 
+/// ReadBoard clicks, then answers `error place failed` when it cannot recognise the page's board
+/// (v3.2.0 after 2 seconds): the room decides, before that answer or after it. Without a board to
+/// click its answer is final (`a_board_that_cannot_be_clicked_is_taken_back_before_the_next_move`).
 #[test]
-fn a_failed_click_takes_the_move_back_at_once_and_a_late_result_changes_nothing() {
-    let (mut r, h) = unite_rig(";B[pd]");
-    play(&mut r, 3, 15);
-    r.line(h, "error place failed");
-    assert_eq!(r.main_line().len(), 1);
+fn a_click_readboard_could_not_see_is_judged_by_the_room() {
+    for result in ["error place failed", "placeComplete"] {
+        let (mut r, h) = unite_rig(";B[pd]");
+        play(&mut r, 3, 15);
+        r.line(h, result);
+        assert_eq!(r.main_line().len(), 2, "{result}: still waiting");
+        room_game(&mut r, ";B[pd];W[dp]");
+        r.wb.engine_tick(Instant::now() + ACK_TIMEOUT * 2);
+        assert_eq!(r.main_line().len(), 2, "{result} first");
 
-    let (mut r, h) = unite_rig(";B[pd]");
-    play(&mut r, 3, 15);
-    room_game(&mut r, ";B[pd];W[dp]");
-    r.line(h, "placeComplete");
-    r.wb.engine_tick(Instant::now() + ACK_TIMEOUT * 2);
-    assert_eq!(r.main_line().len(), 2);
-    assert_eq!(room_reads(&mut r), 0);
+        let (mut r, h) = unite_rig(";B[pd]");
+        play(&mut r, 3, 15);
+        room_game(&mut r, ";B[pd];W[dp];B[pp]");
+        play(&mut r, 3, 3);
+        r.line(h, result);
+        assert_eq!(r.main_line().len(), 4, "{result} late: the next move waits on");
+        r.wb.engine_tick(Instant::now() + ACK_TIMEOUT);
+        assert_eq!(r.main_line().len(), 3, "{result} late");
+    }
 }
 
 /// While GMA holds the foreground KataGo the 引擎参数 window refuses a new 激进度 side as the

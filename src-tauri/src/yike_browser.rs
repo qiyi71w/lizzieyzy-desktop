@@ -223,6 +223,8 @@ const READ_ROOM: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.read
 /// missed. The page's latest request for another room is kept (also across `stop`): `start`
 /// adopts it when it is for the new room and replays it at once. Requests overlap; an answer to an
 /// earlier one than the last delivered is dropped, or it would take the room's newer moves back.
+/// Each report waits for the one before it to be taken (2 s at most), since the bridge runs them
+/// side by side.
 /// (3) The board reporter: where the site's own WGo board can be clicked, in physical pixels
 /// (Java `BrowserFrame` sent CSS pixels, which miss on a scaled screen). `WGo.Board.prototype` is
 /// hooked before the site makes a board, which shows the instance; its numbers are measured every
@@ -232,7 +234,10 @@ const READ_ROOM: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.read
 const PAGE_SCRIPT: &str = r#"(function(){
 if(location.protocol!=='https:'||!/(^|\.)yikeweiqi\.com$/i.test(location.hostname))return;
 if(window.__lizzieYikeUnite)return;
-var invoke=function(report){try{var p=window.__TAURI_INTERNALS__.invoke('plugin:yike-page|report',{report:report});if(p&&p.catch)p.catch(function(){});}catch(e){}};
+var sending=Promise.resolve();
+var invoke=function(report){sending=sending.then(function(){
+return Promise.race([window.__TAURI_INTERNALS__.invoke('plugin:yike-page|report',{report:report}),new Promise(function(r){setTimeout(r,2000);})]);
+}).catch(function(){});};
 var lastHref='';
 var lastBoard='';
 var reportAddress=function(){var h=location.href;if(h===lastHref)return;lastHref=h;lastBoard='';invoke({kind:'address',url:h});};
@@ -369,8 +374,9 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         if let Some(page) = app.get_webview(PAGE) {
             page.navigate(url.clone()).map_err(failed)?;
             // Known before the page says so: the window shows again at once, and the board of the
-            // room it leaves must not be clicked meanwhile.
-            address_changed(&app, url.as_str());
+            // room it leaves must not be clicked meanwhile. Not through `address_changed`, which
+            // skips an address another report is only about to pass on.
+            page_report(&app, PageReport::Address { url: url.to_string() });
         }
         let _ = window.set_title(&title);
         place(&window, bounds);
