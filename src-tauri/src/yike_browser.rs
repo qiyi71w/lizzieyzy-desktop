@@ -97,10 +97,8 @@ async fn report(app: AppHandle, webview: Webview, report: Report, sent: f64) {
     }
     match report {
         Report::Address { url } => {
-            if url.len() <= MAX_TEXT {
-                if let Some(url) = page_url(&url) {
-                    address_changed(&app, url.as_str(), Some(sent));
-                }
+            if let Some(url) = reported_url(&url) {
+                page_report(&app, PageReport::Address { url }, sent);
             }
         }
         Report::Unite { room, tag, status, body, message } => {
@@ -112,48 +110,52 @@ async fn report(app: AppHandle, webview: Webview, report: Report, sent: f64) {
             {
                 return;
             }
-            page_report(&app, PageReport::Unite { room, tag, status, body, message }, Some(sent));
+            page_report(&app, PageReport::Unite { room, tag, status, body, message }, sent);
         }
         Report::Board { url, board } => {
-            if url.len() <= MAX_TEXT {
+            if let Some(url) = reported_url(&url) {
                 // A board that does not read as one is no board to click.
-                page_report(&app, PageReport::Board { url, board: serde_json::from_value(board).ok() }, Some(sent));
+                page_report(&app, PageReport::Board { url, board: serde_json::from_value(board).ok() }, sent);
             }
         }
     }
 }
 
-/// `sent`: when the page sent it; `None` for what the platform itself knows now.
-fn page_report(app: &AppHandle, report: PageReport, sent: Option<f64>) {
-    let shared = app.state::<State>().inner().clone();
-    let changed = {
-        let mut wb = shared.workbench.lock().unwrap();
-        if sent.is_some_and(|sent| wb.online_page_overtaken(&report, sent)) {
-            return;
-        }
-        wb.online_page(report)
-    };
-    if changed {
-        publish(app, &shared);
-    }
+/// An address the page reports, in the form the navigations have it.
+fn reported_url(text: &str) -> Option<String> {
+    (text.len() <= MAX_TEXT).then(|| page_url(text)).flatten().map(String::from)
 }
 
-/// BF `onAddressChange` (311-337): the toolbar's address field and the follow flow hear each
-/// new page address.
-fn address_changed(app: &AppHandle, url: &str, sent: Option<f64>) {
+/// The time the page's reports are sent by (JavaScript `Date.now()`).
+fn page_time() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |t| t.as_millis() as f64)
+}
+
+/// A report of the page, or an address the app itself knows, as of `sent` ([`page_time`]). BF
+/// `onAddressChange` (311-337): the toolbar's address field and the follow flow hear each new page
+/// address.
+fn page_report(app: &AppHandle, report: PageReport, sent: f64) {
     let shared = app.state::<State>().inner().clone();
-    let changed = {
+    let (moved, changed) = {
         let state = app.state::<PageState>();
         let mut last = state.address.lock().unwrap();
         let mut wb = shared.workbench.lock().unwrap();
-        let report = PageReport::Address { url: url.to_owned() };
-        if sent.is_some_and(|sent| wb.online_page_overtaken(&report, sent)) || *last == url {
+        if wb.online_page_overtaken(&report, sent) {
             return;
         }
-        url.clone_into(&mut *last);
-        wb.online_page(report)
+        let moved = match &report {
+            PageReport::Address { url } if *last == *url => return,
+            PageReport::Address { url } | PageReport::Board { url, .. } if *last != *url => Some(url.clone()),
+            _ => None,
+        };
+        if let Some(url) = &moved {
+            last.clone_from(url);
+        }
+        (moved, wb.online_page(report))
     };
-    let _ = app.emit_to(EventTarget::webview(BAR), ADDRESS_EVENT, serde_json::json!({ "url": url }));
+    if let Some(url) = moved {
+        let _ = app.emit_to(EventTarget::webview(BAR), ADDRESS_EVENT, serde_json::json!({ "url": url }));
+    }
     if changed {
         publish(app, &shared);
     }
@@ -241,8 +243,9 @@ const READ_ROOM: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.read
 /// (Java `BrowserFrame` sent CSS pixels, which miss on a scaled screen). `WGo.Board.prototype` is
 /// hooked before the site makes a board, which shows the instance; its numbers are measured every
 /// 250 ms and reported when they change, so that sizes, screens, routes and covering dialogs need
-/// no listeners of their own. Exactly one whole board that nothing covers at its centre and corners
-/// is a board; anything else is `null`, never a guess from the picture.
+/// no listeners of their own; also every 2 s, in case a report was lost. Exactly one whole board
+/// that nothing covers at its centre and corners is a board; anything else is `null`, never a guess
+/// from the picture.
 ///
 /// Every report carries when it was sent, strictly later than the one before it, for
 /// `Workbench::online_page_overtaken`.
@@ -250,10 +253,10 @@ const PAGE_SCRIPT: &str = r#"(function(){
 if(location.protocol!=='https:'||!/(^|\.)yikeweiqi\.com$/i.test(location.hostname))return;
 if(window.__lizzieYikeUnite)return;
 var sent=0;
-var invoke=function(report){sent=Math.max(sent+0.01,performance.timeOrigin+performance.now());
+var invoke=function(report){sent=Math.max(sent+0.01,Date.now());
 try{var p=window.__TAURI_INTERNALS__.invoke('plugin:yike-page|report',{report:report,sent:sent});if(p&&p.catch)p.catch(function(){});}catch(e){}};
 var lastHref='';
-var lastBoard='';
+var lastBoard='',boardAt=0;
 var reportAddress=function(){var h=location.href;if(h===lastHref)return;lastHref=h;lastBoard='';invoke({kind:'address',url:h});};
 window.addEventListener('hashchange',reportAddress,{passive:true});
 window.addEventListener('popstate',reportAddress,{passive:true});
@@ -281,7 +284,7 @@ var px=x+w*p[0],py=y+h*p[1];return isFinite(px)&&isFinite(py)&&b.element.contain
 return free?{left:c.left*d,top:c.top*d,width:c.width*d,height:c.height*d,size:n,firstX:x*d,firstY:y*d,cellX:w*d,cellY:h*d}:null;
 };
 var reportBoard=function(){var board=null;try{board=measureBoard();}catch(e){}
-var now=JSON.stringify([location.href,board]);if(now===lastBoard)return;lastBoard=now;invoke({kind:'board',url:location.href,board:board});};
+var now=JSON.stringify([location.href,board]),at=Date.now();if(now===lastBoard&&Math.abs(at-boardAt)<2000)return;lastBoard=now;boardAt=at;invoke({kind:'board',url:location.href,board:board});};
 reportBoard();setInterval(reportBoard,250);
 var ROOM='',PERIOD=1000,poller=null,debounce=null,saved=null,early=null;
 var send=function(tag,body,room){var r=room===undefined?ROOM:room;if(ROOM===''||r!==ROOM)return;
@@ -386,11 +389,11 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     forget_address(&app);
     if let Some(window) = app.get_window(BROWSER) {
         if let Some(page) = app.get_webview(PAGE) {
+            let at = page_time();
             page.navigate(url.clone()).map_err(failed)?;
             // Known before the page says so: the window shows again at once, and the board of the
-            // room it leaves must not be clicked meanwhile. Not through `address_changed`, which
-            // skips an address another report is only about to pass on.
-            page_report(&app, PageReport::Address { url: url.to_string() }, None);
+            // room it leaves must not be clicked meanwhile.
+            page_report(&app, PageReport::Address { url: url.to_string() }, at);
         }
         let _ = window.set_title(&title);
         place(&window, bounds);
@@ -693,9 +696,9 @@ fn popup(app: &AppHandle, url: Url) {
 fn page_loaded(webview: &Webview, url: &Url, event: PageLoadEvent) {
     if is_yike_address(url) {
         let app = webview.app_handle().clone();
-        let url = url.to_string();
+        let (url, at) = (url.to_string(), page_time());
         // Load events arrive on the main thread; the workbench is not locked there.
-        tauri::async_runtime::spawn_blocking(move || address_changed(&app, &url, None));
+        tauri::async_runtime::spawn_blocking(move || page_report(&app, PageReport::Address { url }, at));
     }
     if matches!(event, PageLoadEvent::Finished) {
         let poller = *webview.state::<PageState>().poller.lock().unwrap();

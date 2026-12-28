@@ -1767,15 +1767,56 @@ fn readboard_is_told_the_room_and_where_its_board_is_once() {
     assert_eq!(told(&r, h, from), ["yike room=66304678 move=2"]);
 }
 
+const LOBBY: &str = "https://home.yikeweiqi.com/#/live";
+
+/// Page reports as the platform hands them over: `(sent, report)` in the order they arrive.
+fn arrive(r: &mut Rig, reports: impl IntoIterator<Item = (f64, PageReport)>) {
+    for (sent, report) in reports {
+        if !r.wb.online_page_overtaken(&report, sent) {
+            r.wb.online_page(report);
+        }
+    }
+}
+
+/// Out to the lobby and back: whichever of the reports comes first, the room's board can be clicked.
+#[test]
+fn returning_to_the_room_keeps_its_board_in_any_arrival_order() {
+    let address = |url: &str| PageReport::Address { url: url.into() };
+    let board = |url: &str, board| PageReport::Board { url: url.into(), board };
+    let sent = [(1.0, address(LOBBY)), (2.0, board(LOBBY, None)), (3.0, address(UNITE)), (4.0, board(UNITE, Some(BOARD)))];
+    for order in [[0, 1, 2, 3], [3, 0, 1, 2], [3, 2, 1, 0], [0, 3, 2, 1], [2, 3, 0, 1]] {
+        let (mut r, h) = unite_rig(";B[pd]");
+        arrive(&mut r, order.map(|i| sent[i].clone()));
+        let from = self::sent(&r, h);
+        play(&mut r, 3, 15);
+        assert_eq!(told(&r, h, from), ["place 3 15"], "{order:?}");
+        let geometry = told(&r, h, 0).into_iter().filter(|l| l.starts_with("yikeGeometry")).next_back();
+        assert_eq!(geometry.as_deref(), Some(GEOMETRY), "{order:?}");
+    }
+}
+
+/// The app took the page to the lobby while reports of the room were still under way.
+#[test]
+fn reports_of_the_room_left_do_not_make_its_board_clickable_again() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    arrive(&mut r, [
+        (3.0, PageReport::Address { url: LOBBY.into() }),
+        (1.0, PageReport::Address { url: UNITE.into() }),
+        (2.0, PageReport::Board { url: UNITE.into(), board: Some(BOARD) }),
+    ]);
+    let geometry = told(&r, h, 0).into_iter().filter(|l| l.starts_with("yikeGeometry")).next_back();
+    assert_eq!(geometry.as_deref(), Some(NO_GEOMETRY));
+}
+
 /// The page's reports can arrive in another order than they were sent.
 #[test]
-fn a_page_report_overtaken_by_a_later_one_of_its_kind_is_told() {
+fn a_page_report_overtaken_by_a_later_one_is_told() {
     const AT: f64 = 1_800_000_000_000.0;
     let mut r = Rig::new();
     let board = PageReport::Board { url: UNITE.into(), board: None };
     let game = PageReport::Unite { room: 7, tag: "resp".into(), status: 200, body: String::new(), message: String::new() };
     assert!(!r.wb.online_page_overtaken(&game, AT + 5.0));
-    assert!(!r.wb.online_page_overtaken(&board, AT + 1.0), "each kind has its own order");
+    assert!(!r.wb.online_page_overtaken(&board, AT + 1.0), "the game has its own order");
     assert!(r.wb.online_page_overtaken(&board, AT));
     assert!(r.wb.online_page_overtaken(&game, AT + 4.9));
     assert!(!r.wb.online_page_overtaken(&board, AT + 2.0));
@@ -1898,11 +1939,11 @@ fn nothing_but_a_followed_game_room_synced_by_readboard_has_a_board_to_click() {
     r.lines(h, &["ready", "bothSync", "sync", "yikeSyncStart"]);
     show_board(&mut r, YIKE_ROOM, Some(BOARD));
     assert!(told(&r, h, 0).is_empty());
-    // Another room's board.
+    // Another room's board, before that room's game is here.
     let (mut r, h) = unite_rig(";B[pd]");
     let from = sent(&r, h);
     show_board(&mut r, "https://home.yikeweiqi.com/#/unite/5", Some(BOARD));
-    assert_eq!(told(&r, h, from), [NO_GEOMETRY]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY, "yike room=5"]);
     // The helper syncs another platform.
     let from = sent(&r, h);
     r.line(h, "syncPlatform fox");
