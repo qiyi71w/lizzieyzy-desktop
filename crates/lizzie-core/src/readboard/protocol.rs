@@ -10,6 +10,7 @@
 //! `play` check has no effect). A number Java would reject with `Integer.parseInt` drops the rest
 //! of the line exactly where Java's exception would; the variants carry `None` for that.
 
+use crate::api::PageBoard;
 use crate::record::Stone;
 
 /// The lowest helper build this client works with (Java `ReadBoard.version`).
@@ -155,8 +156,45 @@ pub enum Inbound {
     Other,
 }
 
+/// Where the helper clicks the 弈客 page's board. Only [`YikeGeometry::of`] makes one, whole and
+/// usable: from a line without its intersections the helper would estimate them from the frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct YikeGeometry {
+    left: u32,
+    top: u32,
+    width: u32,
+    height: u32,
+    size: u32,
+    first: (f64, f64),
+    cell: (f64, f64),
+}
+
+impl YikeGeometry {
+    /// The page is not trusted: `None` unless every number is in range and the board's first and
+    /// last intersections lie inside its frame.
+    pub fn of(board: &PageBoard) -> Option<YikeGeometry> {
+        const LIMIT: f64 = 20_000.0;
+        let whole = |v: f64, least: f64| Some(v.round()).filter(|v| (least..=LIMIT).contains(v)).map(|v| v as u32);
+        // Six decimals, as the line carries them.
+        let decimal = |v: f64| (v * 1e6).round() / 1e6;
+        let axis = |start: u32, length: u32, first: f64, cell: f64| {
+            let (first, cell) = (decimal(first), decimal(cell));
+            let last = first + cell * f64::from(board.size.saturating_sub(1));
+            (cell > 0.0 && first >= f64::from(start) && last <= f64::from(start + length)).then_some((first, cell))
+        };
+        if !(2..=25).contains(&board.size) || board.left < 0.0 || board.top < 0.0 {
+            return None;
+        }
+        let (left, top) = (whole(board.left, 0.0)?, whole(board.top, 0.0)?);
+        let (width, height) = (whole(board.width, 1.0)?, whole(board.height, 1.0)?);
+        let (first_x, cell_x) = axis(left, width, board.first_x, board.cell_x)?;
+        let (first_y, cell_y) = axis(top, height, board.first_y, board.cell_y)?;
+        Some(YikeGeometry { left, top, width, height, size: board.size, first: (first_x, first_y), cell: (cell_x, cell_y) })
+    }
+}
+
 /// One host command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outbound {
     Version,
     UpdateSupported,
@@ -166,6 +204,10 @@ pub enum Outbound {
     Place { x: u16, y: u16 },
     /// 停止同步 in the 弈客 web window: a helper syncing 弈客 stops too.
     YikeBrowserSyncStop,
+    /// The followed 对局室 and its moves so far.
+    YikeContext { room: u64, moves: u32 },
+    /// Where a helper syncing 弈客 clicks; `None`: nowhere, a `place` fails at once.
+    YikeGeometry(Option<YikeGeometry>),
     Loss,
     Quit,
 }
@@ -181,6 +223,21 @@ impl Outbound {
             }
             Outbound::Place { x, y } => format!("place {x} {y}"),
             Outbound::YikeBrowserSyncStop => "yikeBrowserSyncStop".to_owned(),
+            Outbound::YikeContext { room, moves } => {
+                let mut line = "yike".to_owned();
+                if room > 0 {
+                    line += &format!(" room={room}");
+                }
+                if moves > 0 {
+                    line += &format!(" move={moves}");
+                }
+                line
+            }
+            Outbound::YikeGeometry(None) => "yikeGeometry".to_owned(),
+            Outbound::YikeGeometry(Some(g)) => format!(
+                "yikeGeometry left={} top={} width={} height={} board={} firstX={} firstY={} cellX={} cellY={}",
+                g.left, g.top, g.width, g.height, g.size, g.first.0, g.first.1, g.cell.0, g.cell.1
+            ),
             Outbound::Loss => "loss".to_owned(),
             Outbound::Quit => "quit".to_owned(),
         }

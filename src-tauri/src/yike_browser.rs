@@ -63,8 +63,8 @@ fn page_url(text: &str) -> Option<Url> {
     Url::parse(text.trim()).ok().filter(is_yike_address)
 }
 
-/// What the page may report (`{ kind: "address" | "unite", … }`); anything else fails to
-/// deserialize and is dropped.
+/// What the page may report (`{ kind: "address" | "unite" | "board", … }`); anything else fails
+/// to deserialize and is dropped.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Report {
@@ -80,6 +80,11 @@ enum Report {
         body: String,
         #[serde(default)]
         message: String,
+    },
+    Board {
+        url: String,
+        #[serde(default)]
+        board: serde_json::Value,
     },
 }
 
@@ -107,6 +112,12 @@ async fn report(app: AppHandle, webview: Webview, report: Report) {
                 return;
             }
             page_report(&app, PageReport::Unite { room, tag, status, body, message });
+        }
+        Report::Board { url, board } => {
+            if url.len() <= MAX_TEXT {
+                // A board that does not read as one is no board to click.
+                page_report(&app, PageReport::Board { url, board: serde_json::from_value(board).ok() });
+            }
         }
     }
 }
@@ -173,6 +184,11 @@ pub fn page_job(app: &AppHandle, shared: &Shared, job: OnlineJob) {
                 let _ = page.eval(STOP_POLLER);
             }
         }
+        OnlineJob::ReadUnite => {
+            if let Some(page) = page {
+                let _ = page.eval(READ_ROOM);
+            }
+        }
         // BF 327-331: `browser_.loadURL(url)` after an automatic room switch. A 弈客 room switch
         // only changes the address's fragment, which a navigation would take as a same-document
         // jump; the page reloads at that address so its hooks see the room's first request.
@@ -193,6 +209,7 @@ fn start_poller(room: u64, interval_ms: u64) -> String {
 }
 
 const STOP_POLLER: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.stop();";
+const READ_ROOM: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.read();";
 
 /// Main-frame document-start script of every 弈客 page document.
 ///
@@ -205,17 +222,47 @@ const STOP_POLLER: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.st
 /// start and stay silent until `start` names the room, so the page's first request is never
 /// missed. The page's latest request for another room is kept (also across `stop`): `start`
 /// adopts it when it is for the new room and replays it at once.
+/// (3) The board reporter: where the site's own WGo board can be clicked, in physical pixels
+/// (Java `BrowserFrame` sent CSS pixels, which miss on a scaled screen). `WGo.Board.prototype` is
+/// hooked before the site makes a board, which shows the instance; its numbers are measured every
+/// 250 ms and reported when they change, so that sizes, screens, routes and covering dialogs need
+/// no listeners of their own. Exactly one whole board that nothing covers at its centre and corners
+/// is a board; anything else is `null`, never a guess from the picture.
 const PAGE_SCRIPT: &str = r#"(function(){
 if(location.protocol!=='https:'||!/(^|\.)yikeweiqi\.com$/i.test(location.hostname))return;
 if(window.__lizzieYikeUnite)return;
 var invoke=function(report){try{var p=window.__TAURI_INTERNALS__.invoke('plugin:yike-page|report',{report:report});if(p&&p.catch)p.catch(function(){});}catch(e){}};
 var lastHref='';
-var reportAddress=function(){var h=location.href;if(h===lastHref)return;lastHref=h;invoke({kind:'address',url:h});};
+var lastBoard='';
+var reportAddress=function(){var h=location.href;if(h===lastHref)return;lastHref=h;lastBoard='';invoke({kind:'address',url:h});};
 window.addEventListener('hashchange',reportAddress,{passive:true});
 window.addEventListener('popstate',reportAddress,{passive:true});
 try{var origPush=history.pushState;history.pushState=function(){var r=origPush.apply(this,arguments);setTimeout(reportAddress,0);return r;};}catch(e){}
 try{var origReplace=history.replaceState;history.replaceState=function(){var r=origReplace.apply(this,arguments);setTimeout(reportAddress,0);return r;};}catch(e){}
 if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',reportAddress);}else{reportAddress();}
+var boards=new Map(),hooked=null;
+var hookBoards=function(){var B=window.WGo&&window.WGo.Board;if(!B||!B.prototype||B===hooked)return;hooked=B;
+Object.getOwnPropertyNames(B.prototype).forEach(function(n){var f=B.prototype[n];if(n==='constructor'||typeof f!=='function')return;
+B.prototype[n]=function(){if(!boards.has(this))boards.set(this,false);return f.apply(this,arguments);};});};
+try{var wgo=window.WGo;Object.defineProperty(window,'WGo',{configurable:true,enumerable:true,get:function(){return wgo;},
+set:function(v){wgo=v;Promise.resolve().then(hookBoards);}});}catch(e){}
+var measureBoard=function(){
+hookBoards();
+var shown=[];boards.forEach(function(seen,b){
+if(b.element&&b.element.isConnected){boards.set(b,true);shown.push(b);}else if(seen){boards.delete(b);}});
+if(shown.length!==1)return null;
+var b=shown[0],s=b.section||{},canvas=b.element.querySelector('canvas');
+if(!canvas||s.top||s.right||s.bottom||s.left)return null;
+var c=canvas.getBoundingClientRect(),r=b.pixelRatio||1,d=window.devicePixelRatio,n=b.size;
+if(Math.abs(canvas.width/r-c.width)>1||Math.abs(canvas.height/r-c.height)>1)return null;
+var x=c.left+b.left/r,y=c.top+b.top/r,w=b.fieldWidth/r,h=b.fieldHeight/r;
+var free=[[0,0],[n-1,0],[(n-1)/2,(n-1)/2],[0,n-1],[n-1,n-1]].every(function(p){
+var px=x+w*p[0],py=y+h*p[1];return isFinite(px)&&isFinite(py)&&b.element.contains(document.elementFromPoint(px,py));});
+return free?{left:c.left*d,top:c.top*d,width:c.width*d,height:c.height*d,size:n,firstX:x*d,firstY:y*d,cellX:w*d,cellY:h*d}:null;
+};
+var reportBoard=function(){var board=null;try{board=measureBoard();}catch(e){}
+var now=JSON.stringify([location.href,board]);if(now===lastBoard)return;lastBoard=now;invoke({kind:'board',url:location.href,board:board});};
+reportBoard();setInterval(reportBoard,250);
 var ROOM='',PERIOD=1000,poller=null,debounce=null,saved=null,early=null;
 var send=function(tag,body,room){var r=room===undefined?ROOM:room;if(ROOM===''||r!==ROOM)return;
 if(tag==='resp'){invoke({kind:'unite',room:Number(r),tag:'resp',status:body.status,body:body.body,message:''});}
@@ -295,7 +342,8 @@ stop:function(){
 if(poller){clearInterval(poller);poller=null;}
 if(debounce){clearTimeout(debounce);debounce=null;}
 saved=null;ROOM='';
-}};
+},
+read:poll};
 })();"#;
 
 /// Java `LizzieFrame.bowser` / `BrowserFrame.openURL` (BF 653-672): reuses or creates the 弈客
@@ -323,6 +371,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         place(&window, bounds);
         let _ = window.unminimize();
         let _ = window.show();
+        shown_changed(&window);
         let _ = window.set_focus();
         return Ok(());
     }
@@ -374,6 +423,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         }
         if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
             normal_bounds::tracked(&laid_out, keep_bounds);
+            shown_changed(&laid_out);
         }
     });
     // Closed maximized, it opens maximized over its normal bounds, maximized before it shows so
@@ -382,6 +432,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         let _ = window.maximize();
     }
     window.show().map_err(failed)?;
+    shown_changed(&window);
     let _ = window.set_focus();
     // Java's first focusable component, the address field (the back button is not focusable),
     // takes the keys of a new window. Focusing a window of two child webviews does not focus
@@ -658,8 +709,20 @@ pub fn hide(window: &Window) {
         keep_bounds(window, normal);
     }
     let maximized = window.is_maximized().unwrap_or(false);
-    window.app_handle().state::<State>().workbench.lock().unwrap().record_yike_browser(maximized);
+    {
+        let shared = window.app_handle().state::<State>();
+        let mut wb = shared.workbench.lock().unwrap();
+        wb.record_yike_browser(maximized);
+        wb.yike_browser_shown(false);
+    }
     let _ = window.hide();
+}
+
+/// Whether the web window can take clicks now: Windows takes a minimized window's page out of it,
+/// where a click posted to it is lost without an error. Minimizing and restoring move or resize it.
+fn shown_changed(window: &Window) {
+    let shown = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+    window.app_handle().state::<State>().workbench.lock().unwrap().yike_browser_shown(shown);
 }
 
 /// The web window's latest normal bounds, kept until it closes.

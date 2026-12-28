@@ -178,9 +178,19 @@ available again. Board synchronization and **Web Viewer** stay available.
     statuses, and **Stop Sync**'s `Sync stopped`, in Chinese in every language.
     Only `https://yikeweiqi.com` and its subdomains load in the window, plus the frames of
     the Tencent captcha the Yike login shows; other links go to the system browser. The page can
-    call exactly one bridge command, which reports its address and game room replies. The client
-    checks these reports again before using them. Following a game room (`#/unite/…`) reads the
-    page's own signed-in requests, so it needs a Yike login in that window.
+    call exactly one bridge command, which reports its address, game room replies and where its
+    board is. The client checks these reports again before using them. Following a game room
+    (`#/unite/…`) reads the page's own signed-in requests, so it needs a Yike login in that window.
+  - With the Windows **Board synchronization tool** synchronizing Yike both ways, a move played here
+    in a followed game room is clicked on the page's board and stays once the room's game shows it.
+    A move the room does not show within three seconds is taken back, and comes back if the room
+    shows it later; when the room went on with another move there, it stays as a variation. A move
+    is taken back at once while the page has no board to click: the window is minimized or closed,
+    the page left the room, something covers the middle or a corner of the board, or the open record
+    is not the room's game or is moves ahead of it. A dialog that has just opened, or that covers
+    only another part of the board, can still receive the click. Broadcast rooms are followed only:
+    turn two-way sync off to try moves of your own there. The tool finds the Yike window by its
+    title in the Chinese (Simplified) interface; in other languages it may not.
   - Reads use **Settings > Network proxy** like Java; the Yike Socket.IO room connects directly, as
     in Java. An unusable manual proxy shows a warning titled `Network proxy settings` (Java's title
     was Chinese in every language) and stops the polling or the broadcast connection.

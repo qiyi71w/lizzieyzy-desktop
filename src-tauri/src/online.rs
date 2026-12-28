@@ -58,7 +58,10 @@ pub fn run_jobs(app: &AppHandle, shared: &Shared, jobs: Vec<OnlineJob>) {
             OnlineJob::Close { conn } => {
                 SOCKETS.lock().unwrap().remove(&conn);
             }
-            page @ (OnlineJob::UnitePoller { .. } | OnlineJob::StopUnitePoller | OnlineJob::ReloadPage { .. }) => {
+            page @ (OnlineJob::UnitePoller { .. }
+            | OnlineJob::StopUnitePoller
+            | OnlineJob::ReadUnite
+            | OnlineJob::ReloadPage { .. }) => {
                 crate::yike_browser::page_job(app, shared, page);
             }
         }

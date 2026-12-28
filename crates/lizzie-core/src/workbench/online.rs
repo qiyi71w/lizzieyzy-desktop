@@ -18,6 +18,8 @@ use crate::api::*;
 use crate::formats;
 use crate::online::url::{classify, yike_detail_url, yike_room_key, OnlineSource};
 use crate::online::{huanle, rtgame, yike, HttpNeed, HttpReply, OnlineText, SocketEvent, SourceUpdate, Step};
+use crate::readboard::protocol::YikeGeometry;
+use crate::readboard::session::YikeTarget;
 use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, RecordFormat, SourceAction, ROOT};
 
 /// The 刷新 field's text when a room is followed from the list or the web window (`txtRefreshTime`
@@ -30,6 +32,8 @@ const CURVE_RETRY: Duration = Duration::from_millis(3000);
 const PLAIN_USER_AGENT: &str = "Mozilla/5.0 (Linux; U; Android 2.3.6; zh-cn; GT-S5660 Build/GINGERBREAD) AppleWebKit/533.1 (KHTML, like Gecko) Version/4.0 Mobile Safari/533.1 MicroMessenger/4.5.255";
 /// The 对局室 response cap the page bridge applies (`body.slice(0, 500000)`, BF 1123).
 const PAGE_BODY_LIMIT: usize = 500_000;
+/// How often a 对局室 is read while a move clicked there waits to appear in it.
+const CLICKED_READ_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
@@ -123,6 +127,12 @@ pub(super) struct OnlineFlow {
     last_auto_room: Option<String>,
     /// The 弈客 web window's page address as last reported (BF `currentAddressForYikeSync`).
     page_address: Option<String>,
+    /// The 对局室 whose board the page shows, and where; `None` while none there can be clicked.
+    page_board: Option<(u64, YikeGeometry)>,
+    /// The web window is minimized or hidden: clicks sent to it are lost.
+    browser_hidden: bool,
+    /// The next read for a clicked move ([`CLICKED_READ_EVERY`]).
+    clicked_read: Option<Instant>,
     browser_status: Option<OnlineText>,
     /// The 弈客 web window's latest normal (not maximized) bounds this session
     /// ([`Workbench::track_yike_browser`]).
@@ -156,6 +166,14 @@ fn started_status(source: &OnlineSource) -> Option<OnlineText> {
     } else {
         OnlineText::with("Online.started", [name.to_string()])
     })
+}
+
+/// The 对局室 at a page address.
+fn unite_room(url: &str) -> Option<u64> {
+    match classify(url)? {
+        OnlineSource::YikeUnite { room, .. } => Some(room),
+        _ => None,
+    }
 }
 
 /// The source's main line after the root, or `None` when it holds anything but moves and passes
@@ -231,6 +249,7 @@ impl Workbench {
             OnlineCommand::BrowserLoad { url } => self.online_browser_load(&url),
             OnlineCommand::BrowserStopSync => self.online_browser_stop_sync(),
         }
+        self.readboard_yike_sync(Instant::now());
         Ok(CommandResult::Done)
     }
 
@@ -381,6 +400,7 @@ impl Workbench {
         }
         self.online.curve = None;
         self.online.browser_status = Some(OnlineText::new("Online.stopped"));
+        self.readboard_yike_sync(Instant::now());
     }
 
     /// 加载 (`startYikeSync(addr, true)`, BF 965-999): a recognized 弈客 room is followed, and from
@@ -442,14 +462,70 @@ impl Workbench {
         self.online.browser_sync = true;
         self.online.last_auto_room = Some(key);
         self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS, None);
+        self.online_reload_page(url);
+    }
+
+    /// The page starts over; the board it shows then is reported anew.
+    fn online_reload_page(&mut self, url: String) {
+        self.online.page_board = None;
         self.online.jobs.push(OnlineJob::ReloadPage { url });
     }
 
     // ---------------------------------------------------------------- page bridge
 
     pub fn online_page(&mut self, report: PageReport) -> bool {
+        let changed = self.online_page_report(report);
+        self.readboard_yike_sync(Instant::now());
+        changed
+    }
+
+    /// The 弈客 web window was shown or restored, or it was minimized or hidden.
+    pub fn yike_browser_shown(&mut self, shown: bool) {
+        self.online.browser_hidden = !shown;
+        self.readboard_yike_sync(Instant::now());
+    }
+
+    /// Where a move played here can be clicked: on the page's board of the followed 对局室, while the
+    /// record is that room's game. A record opened meanwhile, or one that is moves ahead of the
+    /// room, would put another game's moves into it.
+    pub(super) fn online_yike_target(&self) -> YikeTarget {
+        let o = &self.online;
+        let Some(f) = &o.follow else { return YikeTarget::default() };
+        let OnlineSource::YikeUnite { room, .. } = f.source else { return YikeTarget::default() };
+        let on_page = !o.browser_hidden && o.page_address.as_deref().and_then(unite_room) == Some(room);
+        let in_step = || {
+            let end = self.readboard_main_end();
+            f.live_end.is_some_and(|live| live == end || self.doc.record.parent(end) == Some(live))
+        };
+        let geometry = o
+            .page_board
+            .filter(|&(at, _)| at == room && on_page && f.doc == Some(self.doc.id) && in_step())
+            .map(|(_, geometry)| geometry);
+        YikeTarget { room: Some((room, f.last_hands.clamp(0, u32::MAX.into()) as u32)), geometry }
+    }
+
+    /// While a move clicked in the followed 对局室 waits to appear there, the room is read at once
+    /// and every [`CLICKED_READ_EVERY`]: the poller alone may read it only after the wait is over.
+    pub(super) fn online_read_clicked(&mut self, clicked: bool, now: Instant) {
+        let unite = self.online.follow.as_ref().is_some_and(|f| matches!(f.transport, Transport::Unite));
+        if !clicked || !unite {
+            self.online.clicked_read = None;
+        } else if self.online.clicked_read.is_none_or(|due| now >= due) {
+            self.online.clicked_read = Some(now + CLICKED_READ_EVERY);
+            self.online.jobs.push(OnlineJob::ReadUnite);
+        }
+    }
+
+    fn online_page_report(&mut self, report: PageReport) -> bool {
         match report {
+            PageReport::Board { url, board } => {
+                self.online.page_board = unite_room(&url).zip(board.as_ref().and_then(YikeGeometry::of));
+                false
+            }
             PageReport::Address { url } => {
+                // The board of a room the page left is gone with it.
+                let room = unite_room(&url);
+                self.online.page_board.take_if(|(at, _)| Some(*at) != room);
                 self.online.page_address = Some(url.clone());
                 if !self.online.browser_sync {
                     return false;
@@ -460,7 +536,7 @@ impl Workbench {
                 }
                 self.online.last_auto_room = Some(key);
                 self.online_start(&url, Origin::Web, LIVE_REFRESH_SECONDS, None);
-                self.online.jobs.push(OnlineJob::ReloadPage { url });
+                self.online_reload_page(url);
                 true
             }
             PageReport::Unite { room, tag, status, body, message } => self.online_unite(room, &tag, status, &body, &message),
@@ -868,8 +944,12 @@ impl Workbench {
         // syncLiveBoardStat: browsing follows a new end on the first sync, from the previous
         // live end on the main line, or with 总是跳转到最新一手.
         let f = self.online.follow.as_ref().expect("follow");
+        // A move sent to the room and still unconfirmed is the user's own end of it.
         let previous_end = f.live_end;
-        let at_end = previous_end == Some(self.cursor) && self.doc.record.is_main_trunk(self.cursor);
+        let unite = matches!(f.source, OnlineSource::YikeUnite { .. });
+        let sent = self.readboard_pending_move().filter(|_| unite);
+        let at_end = sent == Some(self.cursor)
+            || (previous_end == Some(self.cursor) && self.doc.record.is_main_trunk(self.cursor));
         let rec = &self.doc.record;
         let retractable: Vec<NodeId> = f
             .made
@@ -891,7 +971,8 @@ impl Workbench {
         let f = self.online.follow.as_mut().expect("follow");
         f.made.retain(|&n, _| rec.contains(n));
         for n in rec.path_to(end) {
-            if n >= before {
+            // The room's from now on, like the moves it brought: taken back there, it goes here.
+            if n >= before || sent == Some(n) {
                 f.made.insert(n, rec.node(n).comment.clone());
             }
         }
@@ -916,6 +997,9 @@ impl Workbench {
         }
         if applied.changed {
             self.online_schedule_curve();
+        }
+        if unite {
+            self.readboard_yike_line(end);
         }
     }
 
@@ -1130,7 +1214,7 @@ impl Workbench {
         });
         let connect = f.and_then(|f| f.connect_due.as_ref().map(|(d, _)| *d));
         let curve = self.online.curve.as_ref().map(|c| c.due);
-        [poll, connect, curve].into_iter().flatten().min()
+        [poll, connect, curve, self.online.clicked_read].into_iter().flatten().min()
     }
 
     pub(super) fn online_tick(&mut self, now: Instant) -> bool {

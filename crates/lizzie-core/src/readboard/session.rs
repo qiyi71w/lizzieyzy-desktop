@@ -29,7 +29,9 @@ use self::classify::{
     point_of, position_key, snapshot_marker, stones_key, summarize_delta, SnapshotDelta,
 };
 use self::remote::{RemoteContext, WindowKind};
-use super::protocol::{self, FloatBoardGeometry, Inbound, LastMoveSource, Outbound, PlayConfig, StartSize, SyncPlatform};
+use super::protocol::{
+    self, FloatBoardGeometry, Inbound, LastMoveSource, Outbound, PlayConfig, StartSize, SyncPlatform, YikeGeometry,
+};
 use super::{HelperInput, HelperKind};
 use crate::record::{
     BoardSize, GameRecord, NodeId, NodeKind, PlayRules, Point, Position, Property, Setup, Stone, ROOT,
@@ -441,6 +443,14 @@ struct ScheduledResume {
     at: Instant,
 }
 
+/// What a helper syncing 弈客 is told about the web window: the followed 对局室 with its moves so
+/// far, and where its board can be clicked.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct YikeTarget {
+    pub room: Option<(u64, u32)>,
+    pub geometry: Option<YikeGeometry>,
+}
+
 /// Local move confirmation state (Java `pendingLocalMove*`, `failedLocalMove*`).
 #[derive(Default)]
 struct LocalMoves {
@@ -449,6 +459,9 @@ struct LocalMoves {
     /// `waitingForReadBoardLocalMoveAck`.
     waiting: bool,
     click_completed: bool,
+    /// A `placeComplete` came while this move was pending. It may answer an earlier `place`
+    /// (`ignore_current`), so it only says that the source is worth reading.
+    any_click: bool,
     /// `lastPendingLocalMoveRetryTimeMs`.
     last_attempt: Option<Instant>,
     node: Option<NodeId>,
@@ -519,6 +532,12 @@ pub struct ReadBoardSession {
     auto_play: AutoPlayLine,
     local: LocalMoves,
     rebuilt: Option<RebuiltFacts>,
+    /// The helper is syncing 弈客, from its start until its stop or another platform. The frame's
+    /// platform (`remote`) lasts only until the frame's `end`.
+    yike: bool,
+    /// The helper started syncing 弈客 and may have forgotten what it was told.
+    yike_resend: bool,
+    yike_sent: YikeTarget,
 }
 
 impl ReadBoardSession {
@@ -554,6 +573,9 @@ impl ReadBoardSession {
             auto_play: AutoPlayLine::default(),
             local: LocalMoves::default(),
             rebuilt: None,
+            yike: false,
+            yike_resend: false,
+            yike_sent: YikeTarget::default(),
         }
     }
 
@@ -836,6 +858,48 @@ impl ReadBoardSession {
         }
     }
 
+    /// Tells a native helper syncing 弈客 what changed in `target`, and all of it when it starts.
+    pub fn yike_target(&mut self, target: YikeTarget) -> Vec<SessionEvent> {
+        if self.kind != HelperKind::Native || !self.yike {
+            self.yike_sent = YikeTarget::default();
+            return Vec::new();
+        }
+        let resend = std::mem::take(&mut self.yike_resend);
+        let sent = std::mem::replace(&mut self.yike_sent, target);
+        let mut events = Vec::new();
+        if let Some((room, moves)) = target.room.filter(|_| resend || target.room != sent.room) {
+            events.push(SessionEvent::Send(Outbound::YikeContext { room, moves }.line()));
+        }
+        if target.geometry != sent.geometry || (resend && target.geometry.is_some()) {
+            events.push(SessionEvent::Send(Outbound::YikeGeometry(target.geometry).line()));
+        }
+        events
+    }
+
+    /// A move clicked on the 弈客 page waits to appear in the followed game.
+    pub fn yike_move_clicked(&self) -> bool {
+        self.yike && self.is_pending() && self.local.any_click
+    }
+
+    /// The followed 对局室's main line now ends at `end`. 弈客 frames are not applied, so this line
+    /// confirms the pending move instead: it is on the line, the line has not reached it yet, or
+    /// the line went elsewhere and the move stays as a variation.
+    pub fn yike_line(&mut self, board: &mut dyn SyncBoard, end: NodeId, ctx: &HostContext, now: Instant) -> Vec<SessionEvent> {
+        let mut c = Call { board, ctx, now, events: Vec::new() };
+        let pending = self.local.node.filter(|_| self.yike && self.is_pending());
+        if let Some(node) = pending.filter(|_| self.has_local_move_confirmation_authority()) {
+            let rec = c.board.record();
+            let line = rec.path_to(end);
+            if line.contains(&node) {
+                self.clear_pending_tracking();
+                self.finish_after_ack(&mut c, Some(node));
+            } else if !rec.contains(node) || !rec.path_to(node).starts_with(&line) {
+                self.abandon_pending(&mut c, "pending local move replaced by the followed game");
+            }
+        }
+        c.events
+    }
+
     /// Java `releaseFailedLocalMoveObservationIfTimedOut`, for the GMA scheduler: once the grace
     /// after a failed `place` has passed, forget the failure. Returns whether it was released.
     pub fn release_failed_local_move_observation_if_elapsed(&mut self, now: Instant) -> bool {
@@ -855,8 +919,15 @@ impl ReadBoardSession {
         match inbound {
             Inbound::UpdateReady => c.emit(SessionEvent::UpdateReady(line.to_owned())),
             Inbound::Logging => c.emit(SessionEvent::LoggingLine(line.to_owned())),
-            Inbound::YikeSyncStart => c.emit(SessionEvent::YikeSyncStart { from_platform_line: false }),
-            Inbound::YikeSyncStop => c.emit(SessionEvent::YikeSyncStop),
+            Inbound::YikeSyncStart => {
+                self.yike = true;
+                self.yike_resend = true;
+                c.emit(SessionEvent::YikeSyncStart { from_platform_line: false });
+            }
+            Inbound::YikeSyncStop => {
+                self.yike = false;
+                c.emit(SessionEvent::YikeSyncStop);
+            }
             Inbound::PlayPonder(Some(on)) => {
                 self.read_board_ponder = on;
                 c.emit(SessionEvent::PonderPreference { on });
@@ -868,6 +939,9 @@ impl ReadBoardSession {
             Inbound::LastMoveSource(source) => self.remote = self.remote.with_last_move_source(source),
             Inbound::SyncPlatform { platform, yike_line } => {
                 self.remote = self.remote.with_platform(platform);
+                let yike = platform == SyncPlatform::Yike;
+                self.yike_resend |= yike && !self.yike;
+                self.yike = yike;
                 if yike_line {
                     c.emit(SessionEvent::YikeSyncStart { from_platform_line: true });
                 }
@@ -1068,6 +1142,7 @@ impl ReadBoardSession {
     fn end_sync(&mut self, c: &mut Call<'_>, stop_engine: bool) {
         self.invalidate_resume(&mut c.events);
         self.sync_board = false;
+        self.yike = false;
         self.reset_active(false, false, false);
         self.restore_float_after_place(c);
         self.clear_gma(c, if stop_engine { "stopsync" } else { "endsync" });
@@ -1168,6 +1243,7 @@ impl ReadBoardSession {
         self.invalid_frame = false;
         self.sync_board = false;
         self.both_sync = false;
+        self.yike = false;
         self.first_sync_jump = None;
         if graceful && !self.process_ended {
             c.send(Outbound::Quit);
@@ -2281,6 +2357,7 @@ impl ReadBoardSession {
         local.by_client = true;
         local.waiting = true;
         local.click_completed = false;
+        local.any_click = false;
         local.ignore_current = local.ignore_next;
         local.ignore_next = false;
         local.last_attempt = Some(c.now);
@@ -2294,6 +2371,7 @@ impl ReadBoardSession {
             self.local.click_completed = false;
             return;
         }
+        self.local.any_click = true;
         if self.local.ignore_current {
             return;
         }
@@ -2307,6 +2385,7 @@ impl ReadBoardSession {
         local.by_client = false;
         local.waiting = false;
         local.click_completed = false;
+        local.any_click = false;
         local.last_attempt = None;
         local.node = None;
         local.point = None;
@@ -2383,6 +2462,10 @@ impl ReadBoardSession {
     /// The scheduled `failPendingLocalMoveIfAckTimedOutWithoutSnapshot`.
     fn fail_if_ack_timed_out(&mut self, c: &mut Call<'_>) {
         if !self.is_current_confirmation(&*c.board) {
+            // No 弈客 frame would end the wait, and a pending move holds every later one.
+            if self.yike && self.is_pending() {
+                self.abandon_pending(c, "pending local move is no longer the main line's end");
+            }
             return;
         }
         let Some(at) = self.local.last_attempt else { return };
@@ -2391,6 +2474,14 @@ impl ReadBoardSession {
             return;
         }
         self.handle_failure(c, format!("pending local move timed out without sync frame elapsedMs={}", elapsed.as_millis()));
+    }
+
+    /// Ends the wait for a pending move that is no longer the main line's end; it stays where it is.
+    fn abandon_pending(&mut self, c: &mut Call<'_>, reason: &str) {
+        self.clear_pending_tracking();
+        self.clear_failed_state();
+        self.restore_float_after_place(c);
+        c.emit(SessionEvent::LocalMoveFailed { node: None, reason: reason.to_owned() });
     }
 
     /// `handlePendingLocalMovePlacementFailure` (`ReadBoard.java:1275-1328`): roll the move back

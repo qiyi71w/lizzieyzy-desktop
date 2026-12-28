@@ -632,6 +632,8 @@ impl Workbench {
             return;
         }
         let now = Instant::now();
+        // Where to click comes before what to click.
+        self.readboard_yike_sync(now);
         self.with_session(|session, board, ctx| session.local_move(board, point, ctx, now));
     }
 
@@ -680,6 +682,7 @@ impl Workbench {
         if self.readboard.helper.as_ref().and_then(|h| h.session.next_deadline()).is_some_and(|d| d <= now) {
             changed |= self.with_session(|session, board, ctx| session.tick(board, ctx, now));
         }
+        self.readboard_yike_sync(now);
         changed | self.readboard_after_engine()
     }
 
@@ -949,6 +952,32 @@ impl Workbench {
         self.readboard_effects(events);
     }
 
+    /// Brings a helper syncing 弈客 up to date with the web window, and has the room read while a
+    /// clicked move waits for it. While the session itself is running there is no helper to tell;
+    /// [`Workbench::with_session`] ends with it.
+    pub(super) fn readboard_yike_sync(&mut self, now: Instant) {
+        let target = self.online_yike_target();
+        let Some(helper) = self.readboard.helper.as_mut() else {
+            self.online_read_clicked(false, now);
+            return;
+        };
+        let events = helper.session.yike_target(target);
+        let clicked = helper.session.yike_move_clicked();
+        self.readboard_effects(events);
+        self.online_read_clicked(clicked, now);
+    }
+
+    /// The local move that waits for its confirmation.
+    pub(super) fn readboard_pending_move(&self) -> Option<NodeId> {
+        self.readboard.helper.as_ref().and_then(|h| h.session.pending_local_move()).and_then(|m| m.node)
+    }
+
+    /// The followed 对局室's main line now ends at `end`.
+    pub(super) fn readboard_yike_line(&mut self, end: NodeId) {
+        let now = Instant::now();
+        self.with_session(|session, board, ctx| session.yike_line(board, end, ctx, now));
+    }
+
     /// The running helper session follows the 棋盘同步工具 settings now (a menu change or a Java
     /// settings import).
     pub(super) fn readboard_settings_changed(&mut self) {
@@ -974,6 +1003,7 @@ impl Workbench {
         self.readboard.applying = false;
         self.readboard.helper = Some(helper);
         self.readboard_effects(events);
+        self.readboard_yike_sync(Instant::now());
         true
     }
 
@@ -1043,7 +1073,7 @@ impl Workbench {
     }
 
     /// Java `getHistory().getMainEnd()`.
-    fn readboard_main_end(&self) -> NodeId {
+    pub(super) fn readboard_main_end(&self) -> NodeId {
         let rec = &self.doc.record;
         let mut node = ROOT;
         while let Some(child) = next_excluding_end_placeholder(rec, node) {
@@ -1188,7 +1218,11 @@ impl Workbench {
                 SessionEvent::YikeSyncStop => {
                     self.online_end_browser_sync();
                 }
-                SessionEvent::LocalMoveConfirmed { .. } => {}
+                SessionEvent::LocalMoveConfirmed { .. } => {
+                    self.diagnostics.debug(DiagnosticModule::ReadBoardYike, || {
+                        "readboard event=local-move outcome=confirmed".to_owned()
+                    });
+                }
                 SessionEvent::LocalMoveFailed { reason, .. } => {
                     // Java `ReadBoardObservation.recordLocalMove("failed", reason)`.
                     self.diagnostics.debug(DiagnosticModule::ReadBoardYike, || {
