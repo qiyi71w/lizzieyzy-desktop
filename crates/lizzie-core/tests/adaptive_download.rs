@@ -26,7 +26,7 @@ use std::{
     fs,
     io::{self, Read},
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Condvar, Mutex,
     },
     time::Duration,
@@ -137,10 +137,10 @@ impl Read for ScriptedBody {
             match step {
                 BodyStep::WaitGate(gate) => {
                     let (lock, cvar) = &*gate;
-                    let mut ready = lock.lock().unwrap();
-                    while !*ready {
-                        ready = cvar.wait(ready).unwrap();
-                    }
+                    let (ready, _) = cvar
+                        .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(10), |ready| !*ready)
+                        .unwrap();
+                    assert!(*ready, "timed out waiting for the scripted download gate");
                     return Err(io::Error::new(io::ErrorKind::WouldBlock, "gate woken"));
                 }
                 BodyStep::Silent { delay } => {
@@ -937,33 +937,32 @@ fn cancel_stops_transfer_and_probes_and_local_errors_never_fail_over() {
     let clock = Arc::new(FakeClock::new());
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_c = cancel.clone();
-    let probe_started = Arc::new(AtomicUsize::new(0));
-    let probe_started_c = probe_started.clone();
-    let probe_saw_cancel = Arc::new(AtomicBool::new(false));
-    let probe_saw_cancel_c = probe_saw_cancel.clone();
+    let cancel_requested = Arc::new((Mutex::new(false), Condvar::new()));
+    let cancel_requested_c = cancel_requested.clone();
     let d_c = data.clone();
 
     let fetch = MockFetch::new(clock.clone(), move |url, range, clock, req_cancel| {
         if url == GH_PKG {
-            // Send 64 KB then stall > 5s so probes spawn, then cancel fires.
-            let mut steps = vec![BodyStep::Data { delay: Duration::from_millis(100), bytes: 64 * 1024 }];
-            for _ in 0..30 {
-                steps.push(BodyStep::Silent { delay: Duration::from_secs(1) });
-            }
+            // Hold virtual time at the probe trigger until a probe requests cancellation.
+            let steps = vec![
+                BodyStep::Data { delay: Duration::from_millis(100), bytes: 64 * 1024 },
+                BodyStep::Silent { delay: Duration::from_secs(5) },
+                BodyStep::WaitGate(cancel_requested_c.clone()),
+            ];
             let (body, _) = ScriptedBody::scripted(d_c.clone(), steps, clock.clone());
             Ok(slice_response(&d_c, range, Box::new(body)))
         } else {
-            probe_started_c.fetch_add(1, Ordering::SeqCst);
-            // Trigger user cancel while probe is running!
             cancel_c.store(true, Ordering::Release);
-            for _ in 0..200 {
-                if req_cancel.load(Ordering::Acquire) || cancel_c.load(Ordering::Acquire) {
-                    probe_saw_cancel_c.store(true, Ordering::SeqCst);
-                    return Err(ResourceError::Cancelled);
-                }
+            *cancel_requested_c.0.lock().unwrap() = true;
+            cancel_requested_c.1.notify_all();
+
+            // The coordinator must propagate the user cancellation to the in-flight request.
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while !req_cancel.load(Ordering::Acquire) {
+                assert!(std::time::Instant::now() < deadline, "probe request was not cancelled");
                 std::thread::sleep(Duration::from_millis(2));
             }
-            Err(ResourceError::TimedOut("probe".into()))
+            Err(ResourceError::Cancelled)
         }
     });
 
@@ -980,8 +979,7 @@ fn cancel_stops_transfer_and_probes_and_local_errors_never_fail_over() {
     )
     .unwrap_err();
     assert!(matches!(err, ResourceError::Cancelled), "{err:?}");
-    assert!(probe_started.load(Ordering::SeqCst) >= 1);
-    assert!(probe_saw_cancel.load(Ordering::SeqCst));
+    assert!(*cancel_requested.0.lock().unwrap(), "expected cancellation from an active probe");
     assert_eq!(fs::metadata(dir.path().join("cancel.zip.part")).unwrap().len(), 64 * 1024);
     assert!(!dir.path().join("cancel.zip").exists());
 
