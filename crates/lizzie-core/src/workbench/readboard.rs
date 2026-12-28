@@ -943,6 +943,12 @@ impl Workbench {
         }
     }
 
+    /// Tells the running helper that the user stopped the 弈客 web window's sync.
+    pub(super) fn readboard_yike_browser_stopped(&mut self) {
+        let events = self.readboard.helper.as_ref().map(|h| h.session.yike_browser_stopped()).unwrap_or_default();
+        self.readboard_effects(events);
+    }
+
     /// The running helper session follows the 棋盘同步工具 settings now (a menu change or a Java
     /// settings import).
     pub(super) fn readboard_settings_changed(&mut self) {
@@ -1179,7 +1185,9 @@ impl Workbench {
                 // `handleYikeSyncStopCommand`): `yikeSyncStart` starts from the page's current
                 // address, `syncPlatform yike` only makes sure it is followed.
                 SessionEvent::YikeSyncStart { from_platform_line } => self.online_helper_yike_start(!from_platform_line),
-                SessionEvent::YikeSyncStop => self.online_browser_stop_sync(),
+                SessionEvent::YikeSyncStop => {
+                    self.online_end_browser_sync();
+                }
                 SessionEvent::LocalMoveConfirmed { .. } => {}
                 SessionEvent::LocalMoveFailed { reason, .. } => {
                     // Java `ReadBoardObservation.recordLocalMove("failed", reason)`.

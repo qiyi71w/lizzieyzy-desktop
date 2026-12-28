@@ -171,7 +171,8 @@ available again. Board synchronization and **Web Viewer** stay available.
     follows it, and from then on a Yike room address the page moves to is followed automatically;
     any other address shows `URL not recognized`. The **Board synchronization tool** (棋盘同步工具) helper's Yike
     signals act on this window as in Java: its start follows the room the page shows (reloading it)
-    unless it is followed already, and its stop ends the sync. The window title shows the follow's
+    unless it is followed already, and its stop ends the sync. **Stop Sync** also stops the helper
+    when it is synchronizing Yike. The window title shows the follow's
     status in the interface language, for example `Yike live (new), room 186031: started` or
     `Yike play, room 66304678: move 37`, with a failed read's detail as it came; Java showed these
     statuses, and **Stop Sync**'s `Sync stopped`, in Chinese in every language.

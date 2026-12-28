@@ -164,6 +164,8 @@ pub enum Outbound {
     AnalysisState { running: bool },
     /// `place x y`: 0-based column and row from the top.
     Place { x: u16, y: u16 },
+    /// 停止同步 in the 弈客 web window: a helper syncing 弈客 stops too.
+    YikeBrowserSyncStop,
     Loss,
     Quit,
 }
@@ -178,6 +180,7 @@ impl Outbound {
                 format!("analysisState {}", if running { "running" } else { "paused" })
             }
             Outbound::Place { x, y } => format!("place {x} {y}"),
+            Outbound::YikeBrowserSyncStop => "yikeBrowserSyncStop".to_owned(),
             Outbound::Loss => "loss".to_owned(),
             Outbound::Quit => "quit".to_owned(),
         }

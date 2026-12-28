@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use lizzie_core::api::{
-    BatchMode, Command, CommandResult, EditCommand, GameCommand, GameKind, ImportStatus, ImportTarget, LeaseAvailabilityView, OnlineJob,
+    BatchMode, Command, CommandResult, EditCommand, GameCommand, GameKind, ImportStatus, ImportTarget, LeaseAvailabilityView, OnlineCommand, OnlineJob,
     OpenSource, PageReport, PonderingNoticeDecision, ReadBoardCommand, ReadBoardNotice, TsumegoAnalysis, TsumegoCommand, TsumegoMode, TsumegoPhase,
 };
 use lizzie_core::browse::Navigation;
@@ -22,6 +22,7 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
+use lizzie_core::online::OnlineText;
 use lizzie_core::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::record::{NodeKind, Point, Stone, ROOT};
 use lizzie_core::settings::{AutoAnalysisSettings, GameSettings, Onboarding, Storage};
@@ -1614,6 +1615,45 @@ fn the_helpers_yike_signals_start_and_stop_the_web_window_sync() {
     r.line(h, "yikeSyncStop");
     let o = r.wb.view(true).online;
     assert!(!o.browser_sync && o.following.is_none(), "the helper's stop ends the web window's sync");
+    assert_eq!(browser_stops(&r, h), 0, "a stop of the helper's own is not sent back to it");
+}
+
+fn browser_stops(r: &Rig, helper: HelperId) -> usize {
+    r.helpers.sent_to(helper).iter().filter(|l| *l == "yikeBrowserSyncStop").count()
+}
+
+/// 停止同步 in the 弈客 web window stops the helper too: it is told once, its answer
+/// (`yikeSyncStop`, `stopsync`) leaves the window's 已停止同步 and is not answered, and a move
+/// played afterwards stays on the board without being sent to it.
+#[test]
+fn stopping_in_the_yike_web_window_stops_the_helper() {
+    let mut r = Rig::new();
+    let h = r.open();
+    r.wb.online_page(PageReport::Address { url: YIKE_ROOM.into() });
+    r.lines(h, &["ready", "start 19 19", "bothSync", "sync", "syncPlatform yike", "yikeSyncStart"]);
+    assert!(r.wb.view(true).online.following.is_some());
+
+    r.wb.online(OnlineCommand::BrowserStopSync).unwrap();
+    assert_eq!(browser_stops(&r, h), 1);
+    let stopped = Some(OnlineText::new("Online.stopped"));
+    assert_eq!(r.wb.view(true).online.browser_status, stopped);
+
+    r.lines(h, &["yikeSyncStop", "stopsync"]);
+    assert_eq!(r.wb.view(true).online.browser_status, stopped);
+    assert_eq!(browser_stops(&r, h), 1);
+    r.wb.edit(EditCommand::Play { point: p(15, 15), color: None }).unwrap();
+    assert_eq!(r.main_line(), [(Stone::Black, p(15, 15))]);
+    assert!(places(&r, h).is_empty());
+}
+
+/// 棋盘同步工具(简易版) knows no 弈客 sync and is sent nothing about it.
+#[test]
+fn stopping_in_the_yike_web_window_sends_the_simplified_tool_nothing() {
+    let mut r = Rig::simplified();
+    let h = r.open();
+    r.line(h, "ready");
+    r.wb.online(OnlineCommand::BrowserStopSync).unwrap();
+    assert_eq!(browser_stops(&r, h), 0);
 }
 
 /// While GMA holds the foreground KataGo the 引擎参数 window refuses a new 激进度 side as the

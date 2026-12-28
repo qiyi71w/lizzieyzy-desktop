@@ -825,6 +825,17 @@ impl ReadBoardSession {
         }
     }
 
+    /// The user stopped the 弈客 web window's sync (Java `sendYikeBrowserSyncStopToReadBoard`): the
+    /// helper, when it syncs 弈客, stops and answers `yikeSyncStop` and `stopsync`. The simplified
+    /// tool has no 弈客 sync.
+    pub fn yike_browser_stopped(&self) -> Vec<SessionEvent> {
+        if self.kind == HelperKind::Native {
+            vec![SessionEvent::Send(Outbound::YikeBrowserSyncStop.line())]
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Java `releaseFailedLocalMoveObservationIfTimedOut`, for the GMA scheduler: once the grace
     /// after a failed `place` has passed, forget the failure. Returns whether it was released.
     pub fn release_failed_local_move_observation_if_elapsed(&mut self, now: Instant) -> bool {

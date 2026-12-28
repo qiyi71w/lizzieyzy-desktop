@@ -396,17 +396,26 @@ impl Workbench {
         self.online_start(url, Origin::Web, LIVE_REFRESH_SECONDS, self.tsumego_place());
     }
 
-    /// `stopYikeBrowserSync` (BF 1001-1024), from the web window's 停止同步 or the 棋盘同步工具's
-    /// `yikeSyncStop` (`stopYikeSyncFromReadBoard`): the web window stops following rooms and
-    /// the follow ends.
-    pub(super) fn online_browser_stop_sync(&mut self) {
-        self.online.browser_sync = false;
-        self.online.last_auto_room = None;
-        if self.online.follow.is_some() {
-            self.online_stop();
-        } else {
+    /// The web window's 停止同步 (`stopYikeBrowserSync(true)`, BF 1001-1033): the 棋盘同步工具 is
+    /// told, so that it does not go on syncing 弈客 alone.
+    fn online_browser_stop_sync(&mut self) {
+        if !self.online_end_browser_sync() {
             self.online.browser_status = Some(OnlineText::new("Online.noSyncTask"));
         }
+        self.readboard_yike_browser_stopped();
+    }
+
+    /// The web window stops following rooms and the follow ends; returns whether there was one.
+    /// All the 棋盘同步工具's `yikeSyncStop` does (`stopYikeSyncFromReadBoard`): the tool also sends
+    /// it in answer to 停止同步, when 已停止同步 stays shown.
+    pub(super) fn online_end_browser_sync(&mut self) -> bool {
+        self.online.browser_sync = false;
+        self.online.last_auto_room = None;
+        let following = self.online.follow.is_some();
+        if following {
+            self.online_stop();
+        }
+        following
     }
 
     /// The 棋盘同步工具's `yikeSyncStart` (`force_reload`, `startYikeSyncFromReadBoard`) or
