@@ -42,6 +42,7 @@ registerProduct({
     humanSlBonusOne: "白棋另得 1 目让子补偿",
     humanSlBonusNone: "白棋没有让子补偿",
     humanSlRules: "规则",
+    humanSlNoMove: "AI 陪练没有开始。请在原谱中走到第一手或之后的位置，再从当前局面开始。",
     humanSlRulesUnconfirmed: "AI 陪练没有开始：引擎还没有确认当前的规则。没有加载引擎时请先加载；引擎正在确认时，稍后再点开始。",
     humanSlRulesDeclined: "AI 陪练没有开始：没有选择按引擎规则继续。要按引擎现在的规则下，请再点开始，并在询问中选「按引擎规则继续」。",
     humanSlStartChanged: "AI 陪练没有开始：等待回答时棋谱、局面、规则或引擎变了。请重新点开始。",
@@ -69,6 +70,7 @@ registerProduct({
     humanSlBonusOne: "白棋另得 1 目讓子補償",
     humanSlBonusNone: "白棋沒有讓子補償",
     humanSlRules: "規則",
+    humanSlNoMove: "AI 陪練沒有開始。請在原譜中走到第一手或之後的位置，再從目前局面開始。",
     humanSlRulesUnconfirmed: "AI 陪練沒有開始：引擎還沒有確認目前的規則。沒有載入引擎時請先載入；引擎正在確認時，稍後再按開始。",
     humanSlRulesDeclined: "AI 陪練沒有開始：沒有選擇按引擎規則繼續。要按引擎目前的規則下，請再按開始，並在詢問中選「按引擎規則繼續」。",
     humanSlStartChanged: "AI 陪練沒有開始：等待回答時棋譜、局面、規則或引擎變了。請重新按開始。",
@@ -96,6 +98,7 @@ registerProduct({
     humanSlBonusOne: "White also gets 1 point for the handicap stones",
     humanSlBonusNone: "White gets no points for the handicap stones",
     humanSlRules: "Rules",
+    humanSlNoMove: "AI Coach did not start. Go to the first move or a later move in the original record to continue from there.",
     humanSlRulesUnconfirmed: "AI Coach did not start: the engine has not confirmed the current rules yet. Load an engine if none is running; if it is still confirming them, start again shortly.",
     humanSlRulesDeclined: "AI Coach did not start: you did not go on with the engine's rules. To play under them, start again and choose Use engine's rules in the question.",
     humanSlStartChanged: "AI Coach did not start: the record, position, rules or engine changed while waiting for your answer. Start again.",
@@ -123,6 +126,7 @@ registerProduct({
     humanSlBonusOne: "置き石の補償として白に 1 目が加わります",
     humanSlBonusNone: "置き石の補償は白に加わりません",
     humanSlRules: "ルール",
+    humanSlNoMove: "AI コーチを開始できませんでした。元の棋譜を初手以降に進めてから、その局面から開始してください。",
     humanSlRulesUnconfirmed: "AI コーチを開始しませんでした。エンジンが現在のルールをまだ確認していません。エンジンを読み込んでいない場合は先に読み込み、確認中の場合は少し待ってから開始してください。",
     humanSlRulesDeclined: "AI コーチを開始しませんでした。エンジンのルールで続けるを選びませんでした。エンジンの現在のルールで打つには、もう一度開始して確認で「エンジンのルールで続ける」を選んでください。",
     humanSlStartChanged: "AI コーチを開始しませんでした。回答を待つ間に棋譜、局面、ルール、またはエンジンが変わりました。もう一度開始してください。",
@@ -150,6 +154,7 @@ registerProduct({
     humanSlBonusOne: "치석 보상으로 백이 1집을 더 받습니다",
     humanSlBonusNone: "치석 보상이 백에게 없습니다",
     humanSlRules: "룰",
+    humanSlNoMove: "AI 코치를 시작하지 않았습니다. 원래 기보에서 첫 수 이후의 국면으로 이동한 뒤 그 국면에서 시작하세요.",
     humanSlRulesUnconfirmed: "AI 코치를 시작하지 않았습니다. 엔진이 아직 현재 룰을 확인하지 않았습니다. 엔진을 불러오지 않았다면 먼저 불러오고, 확인 중이라면 잠시 후 다시 시작하세요.",
     humanSlRulesDeclined: "AI 코치를 시작하지 않았습니다. 엔진 룰로 계속하기를 고르지 않았습니다. 엔진의 현재 룰로 두려면 다시 시작하고 확인 창에서 '엔진 룰로 계속'을 고르세요.",
     humanSlStartChanged: "AI 코치를 시작하지 않았습니다. 답을 기다리는 동안 기보, 국면, 룰 또는 엔진이 바뀌었습니다. 다시 시작하세요.",
@@ -177,6 +182,7 @@ registerProduct({
     humanSlBonusOne: "ขาวได้แต้มชดเชยหมากต่ออีก 1 แต้ม",
     humanSlBonusNone: "ขาวไม่ได้แต้มชดเชยหมากต่อ",
     humanSlRules: "กติกา",
+    humanSlNoMove: "โค้ช AI ยังไม่เริ่ม โปรดไปที่ตาแรกหรือตาถัดไปในบันทึกเกมเดิม แล้วเริ่มจากตำแหน่งนั้น",
     humanSlRulesUnconfirmed: "โค้ช AI ยังไม่เริ่ม: เอนจินยังไม่ยืนยันกติกาปัจจุบัน หากยังไม่ได้โหลดเอนจิน โปรดโหลดก่อน หากเอนจินกำลังยืนยัน โปรดรอสักครู่แล้วเริ่มใหม่",
     humanSlRulesDeclined: "โค้ช AI ยังไม่เริ่ม: ไม่ได้เลือกใช้กติกาของเอนจิน หากต้องการเล่นตามกติกาปัจจุบันของเอนจิน โปรดเริ่มใหม่แล้วเลือก \"ใช้กติกาของเอนจิน\" ในคำถาม",
     humanSlStartChanged: "โค้ช AI ยังไม่เริ่ม: บันทึก ตำแหน่ง กติกา หรือเอนจินเปลี่ยนไประหว่างรอคำตอบ โปรดเริ่มใหม่",
@@ -524,8 +530,8 @@ export function openHumanSlDialog(locateMode = false): void {
   }
 
   /** Starting from the current position: no handicap, and the record's komi. */
-  function fromCurrentOn(): boolean {
-    return fromCurrent.checked && canStartFromCurrent();
+  function continuationKomi(): number | null {
+    return fromCurrent.checked ? humanSl().continuation_komi : null;
   }
 
   /** The settings as the core reports them now: the running engine and its rules change while
@@ -554,7 +560,7 @@ export function openHumanSlDialog(locateMode = false): void {
 
   /** 陪练规则 of the game the setup would start: on a new board or from the current position. */
   function coachRules() {
-    return coachRulesFor(humanSl(), fromCurrentOn());
+    return coachRulesFor(humanSl(), continuationKomi() !== null);
   }
 
   /** Where 陪练规则 come from. */
@@ -571,7 +577,7 @@ export function openHumanSlDialog(locateMode = false): void {
   /** 让子's note: what the handicap gives the player, and how many stones this board takes; from
    *  the current position there is no handicap. */
   function handicapNoteText(): string {
-    if (fromCurrentOn()) return product("humanSlHandicapFromCurrent");
+    if (continuationKomi() !== null) return product("humanSlHandicapFromCurrent");
     const note = handicapKindNote();
     if (maxHandicap >= 9) return note;
     return maxHandicap <= 1 ? product("humanSlHandicapFirstOnly", note) : product("humanSlHandicapLimit", note, maxHandicap);
@@ -587,11 +593,11 @@ export function openHumanSlDialog(locateMode = false): void {
   /** 贴目 and its note: the record's own from the current position, with White's 让子补偿 for
    *  the record's handicap stones; with handicap stones (not 让先, which places none), what 陪练规则
    *  give White for them. */
-  function komiState(): { value: number | undefined; note: string } {
+  function komiState(): { value: number; note: string } {
     const hs = humanSl();
-    if (fromCurrentOn()) {
+    const value = continuationKomi();
+    if (value !== null) {
       const bonus = hs.current_rules.record_bonus;
-      const value = state.view?.tsumego?.origin_komi ?? state.view?.komi;
       return { value, note: bonus === null ? product("humanSlKomiFromCurrent") : product("humanSlKomiFromCurrentBonus", bonusText(bonus)) };
     }
     const stones = handicap.selectedIndex;
@@ -626,10 +632,6 @@ export function openHumanSlDialog(locateMode = false): void {
     };
   }
 
-  function canStartFromCurrent(): boolean {
-    return state.view?.tsumego?.origin_has_moves ?? (state.view?.position.move_number ?? 0) > 0;
-  }
-
   function modelInstalled(): boolean {
     return state.view?.settings.human_sl.model.status === "Installed";
   }
@@ -661,7 +663,7 @@ export function openHumanSlDialog(locateMode = false): void {
     const choices = [...mode.inputs, ...color.inputs, ...pace.inputs];
     for (const control of [...choices, level, moreButton, handicap, engine]) control.disabled = !enabled;
     // From the current position no stone is placed: 让子 is off and the colour is the player's.
-    const current = fromCurrentOn();
+    const current = continuationKomi() !== null;
     if (current) {
       handicap.disabled = true;
       if (handicapDraft === null) {
@@ -686,7 +688,7 @@ export function openHumanSlDialog(locateMode = false): void {
     colorNote.hidden = !handicapped || more;
     if (handicapped) setText(colorNote, handicapKindNote());
     const k = komiState();
-    setText(komi, k.value === undefined ? "" : String(k.value));
+    setText(komi, String(k.value));
     setText(komiNote, k.note);
     setText(handicapNote, handicapNoteText());
     setText(rules, t(coachRules().caption_key));
@@ -694,8 +696,9 @@ export function openHumanSlDialog(locateMode = false): void {
     const engineText = engineNoteText();
     setText(engineNote, engineText);
     engineNote.hidden = !engineText;
-    fromCurrent.disabled = !enabled || !canStartFromCurrent();
-    if (!canStartFromCurrent()) fromCurrent.checked = false;
+    const canContinue = humanSl().continuation_komi !== null;
+    fromCurrent.disabled = !enabled || !canContinue;
+    if (!canContinue) fromCurrent.checked = false;
     moreButton.setAttribute("aria-expanded", String(more));
     moreIcon.replaceChildren(icon(more ? "chevron-up" : "chevron-down"));
     modeHint.textContent = modeHintText();
@@ -842,7 +845,7 @@ export function openHumanSlDialog(locateMode = false): void {
       op: {
         type: "Start",
         settings: settings(),
-        from_current: fromCurrentOn(),
+        from_current: continuationKomi() !== null,
         advanced_visible: more,
         stop_batch: stopBatch,
         // 引擎: the chosen entry, or null to follow the running engine.

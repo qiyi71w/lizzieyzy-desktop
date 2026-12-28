@@ -44,7 +44,7 @@ async function open(walled = false, study = false, analysis = "Stopped") {
   const view = () => {
     const tsumego = {
       mode: study ? "LocalStudy" : "Frame", phase: "Analyzing", turn: now.turn, analysis, nothing_to_offer: false, board_size: { width: 19, height: 19 },
-      problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 6.5, origin_has_moves: false, study_kept: false,
+      problem_to_play: "Black", problem_stone_count: 6, has_variations: false, origin_komi: 6.5, study_kept: false,
       study: study ? { regions: [], depth, to_play: "Black", origin_to_play: "Black", komi, komi_locked: komi !== 6.5,
         balancing: false, balance_unavailable: null, secondary_unrestricted: false } : null,
       wall_distance_min: 1, wall_distance_max: 16, frame: now.frame, trail: { steps: [], shown: 0, hidden: 0 },

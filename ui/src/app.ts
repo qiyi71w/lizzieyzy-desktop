@@ -238,6 +238,7 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           // AI 陪练 refusals (a game on, the model missing).
           "LizzieFrame.engineGameStopFirstHint": t("LizzieFrame.engineGameStopFirstHint"),
           "HumanSlGame.missingModelDownloadPrompt": t("HumanSlGame.missingModelDownloadPrompt"),
+          "product.humanSlNoMove": product("humanSlNoMove"),
           // Engine-taking modes while a viewer's Web 试下 holds the engine.
           "AnalysisSettings.reuseStatus.application_exclusive_mode": t("AnalysisSettings.reuseStatus.application_exclusive_mode"),
           // 激进度 / 广度 refusals: the engine is busy with something else.

@@ -356,8 +356,10 @@ available again.
   continues the current record in a new variation once at least one move has been
   played, with no handicap added and the record's komi (**Handicap** is disabled and the colour
   can be chosen). During a tsumego session, this option uses the position and komi of the record
-  set aside when the session began. Trial moves, the frame and local study komi do not count.
-  With the option off, a new record is started. When the engine has not taken the record's rules and the rules
+  set aside when the session began. With the option off, the new board takes that record's size
+  and handicap limit. The record's komi and handicap also determine the fallback komi for an even
+  game. Trial moves, the frame, the size of an imported problem and local study komi do not count.
+  When the engine has not taken the record's rules and the rules
   question was not answered with going on under the engine's rules, starting from the current
   position asks that question again and waits: **Use engine's rules** (按引擎规则继续) starts the
   game under the engine's rules at that position, and **Don't go on** (不继续) does not start it.
@@ -367,11 +369,12 @@ available again.
   it either. Whenever the start ends without a game, the dialog says why. Without a running
   engine, or while it is still confirming the rules, the
   start is refused with `AI Coach did not start: the engine has not confirmed the current rules
-  yet. …`. The komi is not
-  a choice: an even game takes the komi of the rule set the coach rules are (7 under the 2027 rules,
-  6.5 under Japanese rules; the chosen rule set's for the startup rules); when they are no rule set,
-  it takes the foreground engine's **New-game komi** if the current record is a handicap game, and
-  the current komi otherwise. A coach game with a handicap, **Black first** included, gives the
+  yet. …`. The komi is not a choice. An even game uses the rule set's komi (7 under the 2027
+  rules, 6.5 under Japanese rules). When several rule sets share the rules reported by KataGo,
+  the record's komi distinguishes them. Before the engine reports any rules, the startup rules
+  use the chosen rule set's komi if they match it. If no rule set matches, a handicap record
+  gives the next even game the foreground engine's **New-game komi**; otherwise it keeps the
+  record's komi. A coach game with a handicap, **Black first** included, gives the
   player Black with komi 0.5. With handicap stones, White's compensation for them follows the coach
   rules (KataGo's `whiteHandicapBonus`), and the komi row says what it is: `White also gets 4 points
   for the handicap stones` for four stones under Chinese rules, `White gets no points for the

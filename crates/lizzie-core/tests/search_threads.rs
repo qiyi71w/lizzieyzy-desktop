@@ -280,6 +280,7 @@ fn an_ai_coach_session_leaves_the_foreground_katago_free() {
     let mut engine = Katago::new();
     let kata = format!("/opt/katago gtp -config {}", dir.path().join("gtp.cfg").display());
     let (mut wb, id) = started(dir.path(), &world, vec![katago(&kata)], &mut engine);
+    wb.edit(lizzie_core::api::EditCommand::Pass).unwrap();
     let settings = HumanSlTrainingSettings { mode: TrainingMode::LiveAnalysis, ..HumanSlTrainingSettings::default() };
     let start = HumanSlCommand::Start { settings, from_current: true, advanced_visible: false, stop_batch: false, engine: None };
     assert_eq!(wb.human_sl(start).unwrap(), CommandResult::Done);

@@ -842,7 +842,6 @@ fn invalid_or_unreachable_manual_proxy_never_falls_through_to_the_destination() 
             proxy_mode: ProxyMode::Manual, proxy_host: "private-user:private-password@127.0.0.1/private-proxy".into(), proxy_port: 80,
         }] {
             let mut engine = Running::network(provider, format!("ws://{}/private-link", destination.local_addr().unwrap()), settings);
-            engine.send("1 name");
             // Windows takes about 2 s to refuse a closed loopback port, and Zhizi makes three
             // attempts with 1.5 s + 4 s backoff between them (cloud.rs run_zhizi): about 11.6 s.
             let events = engine.until_within(Duration::from_secs(20), ended);

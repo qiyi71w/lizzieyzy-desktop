@@ -7,8 +7,9 @@ use lizzie_core::engine::{
     runtime::{EngineInput, EngineIo, InstanceId, KataParam, Launcher},
 };
 use lizzie_core::humansl::{CoachLevel, Pace};
-use lizzie_core::record::{DocumentEdit, NodeId, NodeKind, Point, Stone, StoneChange, ROOT};
+use lizzie_core::record::{BoardSize, DocumentEdit, NodeId, NodeKind, Point, Stone, StoneChange, ROOT};
 use lizzie_core::settings::{self, Config, HumanSlTrainingSettings, PlayerColor, Storage, TrainingMode};
+use lizzie_core::tsumego::capture::CapturedProblem;
 use lizzie_core::workbench::Workbench;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -340,10 +341,56 @@ fn ai_moves_first_and_human_clicks_are_turn_gated() {
     assert!(args.iter().any(|a| a == "-human-model"));
     assert!(args.iter().any(|a| a.contains("numAnalysisThreads=1")));
 }
+
+#[test]
+fn a_continuation_needs_a_move_at_the_records_cursor_even_after_trial_play() {
+    let mut f = fixture(true);
+    open_at_first_move(&mut f, "(;SZ[19]KM[0];B[cc];W[dd])");
+    assert!(f.wb.navigate(Navigation::First));
+    for trial in [false, true] {
+        if trial {
+            f.wb.tsumego(TsumegoCommand::EnterLocalStudy).unwrap();
+            click(&mut f, 2, 2);
+            assert_eq!(f.wb.inspect().position.move_number, 1);
+        }
+        let before = f.wb.inspect();
+        assert_eq!(before.settings.human_sl.continuation_komi, None);
+        let result = f.wb.human_sl(HumanSlCommand::Start {
+            settings: settings(PlayerColor::Black),
+            from_current: true,
+            advanced_visible: true,
+            stop_batch: false,
+            engine: None,
+        }).unwrap();
+        assert_eq!(result, CommandResult::Refused { message_key: "product.humanSlNoMove".into() });
+        let after = f.wb.inspect();
+        assert!(after.human_sl.is_none() && companion_args(&f).is_none());
+        assert_eq!(after.tsumego.is_some(), trial);
+        assert_eq!(after.document.id, before.document.id);
+        assert_eq!(after.position.stones, before.position.stones);
+        assert_eq!(after.settings.human_sl.training, before.settings.human_sl.training);
+    }
+    f.wb.tsumego(TsumegoCommand::Exit).unwrap();
+    assert!(f.wb.navigate(Navigation::Forward(1)));
+    assert_eq!(f.wb.inspect().settings.human_sl.continuation_komi, Some(0.0));
+    let id = start(&mut f, settings(PlayerColor::White), true);
+    ready(&mut f, id);
+    assert_eq!(phase(&f), HumanSlPhase::Playing);
+    assert_eq!(f.wb.inspect().komi, 0.0);
+}
+
+/// A continuation point with Black to play, before any of the variations under test.
+fn continuation_point(f: &mut Fixture) -> NodeId {
+    click(f, 9, 9);
+    click(f, 10, 10);
+    f.wb.cursor()
+}
+
 #[test]
 fn from_current_forces_a_new_variation_for_stone_and_pass() {
     for pass in [false, true] {
         let mut f = fixture(true);
+        let fork = continuation_point(&mut f);
         let op = if pass {
             EditCommand::Pass
         } else {
@@ -354,12 +401,12 @@ fn from_current_forces_a_new_variation_for_stone_and_pass() {
         };
         f.wb.edit(op.clone()).unwrap();
         let existing = f.wb.cursor();
-        f.wb.navigate(Navigation::First);
+        assert!(f.wb.navigate(Navigation::Back(1)));
         let id = start(&mut f, settings(PlayerColor::Black), true);
         ready(&mut f, id);
         f.wb.edit(op).unwrap();
         assert_ne!(f.wb.cursor(), existing);
-        assert_eq!(f.wb.document().record.node(ROOT).children.len(), 2);
+        assert_eq!(f.wb.document().record.node(fork).children.len(), 2);
     }
 }
 #[test]
@@ -583,7 +630,7 @@ fn quick_analysis_cannot_borrow_training_foreground() {
         for (x, y) in [(3, 3), (15, 15)] {
             f.wb.edit(EditCommand::Play { point: Point { x, y }, color: None }).unwrap();
         }
-        assert!(f.wb.navigate(Navigation::First));
+        assert!(f.wb.navigate(Navigation::Back(1)));
         serve(&mut f, fg, false);
         (f, fg)
     };
@@ -1069,6 +1116,7 @@ fn failed_attempts_restart_the_companion_and_retry_ai_starts_fresh() {
 fn a_move_at_the_training_start_while_browsing_never_branches_there() {
     for pass in [false, true] {
         let mut f = fixture(true);
+        let fork = continuation_point(&mut f);
         let original_move = if pass {
             EditCommand::Pass
         } else {
@@ -1079,17 +1127,18 @@ fn a_move_at_the_training_start_while_browsing_never_branches_there() {
         };
         f.wb.edit(original_move.clone()).unwrap();
         let original = f.wb.cursor();
-        f.wb.navigate(Navigation::First);
+        assert!(f.wb.navigate(Navigation::Back(1)));
         let worker = start(&mut f, settings(PlayerColor::Black), true);
         ready(&mut f, worker);
         f.wb.edit(original_move.clone()).unwrap();
         answer(&mut f, worker, "Q16");
         let live = f.wb.cursor();
-        f.wb.navigate(Navigation::First);
+        assert!(f.wb.navigate(Navigation::Back(2)));
+        assert_eq!(f.wb.cursor(), fork);
         assert_eq!(f.wb.edit(original_move).unwrap(), CommandResult::Done);
         let record = &f.wb.document().record;
-        assert_eq!(record.node(ROOT).children.len(), 2);
-        assert_eq!(record.node(ROOT).children[0], original);
+        assert_eq!(record.node(fork).children.len(), 2);
+        assert_eq!(record.node(fork).children[0], original);
         assert!(record.node(original).children.is_empty());
         assert_eq!(f.wb.cursor(), live);
         assert!(record.node(live).children.is_empty());
@@ -2188,9 +2237,10 @@ fn take_back_needs_a_move_of_the_players_in_the_game() {
 #[test]
 fn replaying_a_taken_back_move_keeps_one_branch_and_retains_earlier_ai_replies() {
     let mut f = fixture(true);
+    let fork = continuation_point(&mut f);
     f.wb.edit(EditCommand::Pass).unwrap();
     let imported = f.wb.cursor();
-    f.wb.navigate(Navigation::First);
+    assert!(f.wb.navigate(Navigation::Back(1)));
     let id = start(&mut f, settings(PlayerColor::Black), true);
     ready(&mut f, id);
     let pass = |f: &mut Fixture| assert_eq!(f.wb.human_sl(HumanSlCommand::Pass).unwrap(), CommandResult::Done);
@@ -2199,7 +2249,7 @@ fn replaying_a_taken_back_move_keeps_one_branch_and_retains_earlier_ai_replies()
     reply(&mut f, id, "C17");
     let first_human = f.wb.document().record.parent(f.wb.cursor()).unwrap();
     let first_ai = f.wb.cursor();
-    assert_eq!(children(&f, ROOT), vec![imported, first_human]);
+    assert_eq!(children(&f, fork), vec![imported, first_human]);
 
     // The same pass again follows the withdrawn one; the AI, asked again, answers differently.
     assert_eq!(take_back(&mut f), CommandResult::Done);
@@ -2207,7 +2257,7 @@ fn replaying_a_taken_back_move_keeps_one_branch_and_retains_earlier_ai_replies()
     assert_eq!(f.wb.cursor(), first_human);
     reply(&mut f, id, "R3");
     let second_ai = f.wb.cursor();
-    assert_eq!(children(&f, ROOT), vec![imported, first_human]);
+    assert_eq!(children(&f, fork), vec![imported, first_human]);
     assert_eq!(children(&f, first_human), vec![second_ai, first_ai]);
     assert_eq!(played(&f, second_ai), Some(Point { x: 16, y: 16 }));
 
@@ -2216,7 +2266,7 @@ fn replaying_a_taken_back_move_keeps_one_branch_and_retains_earlier_ai_replies()
     click(&mut f, 2, 0);
     let different = f.wb.cursor();
     reply(&mut f, id, "D4");
-    assert_eq!(children(&f, ROOT), vec![imported, different, first_human]);
+    assert_eq!(children(&f, fork), vec![imported, different, first_human]);
 
     // Back to the older attempt with its replies: a new reply becomes its line.
     assert_eq!(take_back(&mut f), CommandResult::Done);
@@ -2224,7 +2274,7 @@ fn replaying_a_taken_back_move_keeps_one_branch_and_retains_earlier_ai_replies()
     assert_eq!(f.wb.cursor(), first_human);
     reply(&mut f, id, "K3");
     let third_ai = f.wb.cursor();
-    assert_eq!(children(&f, ROOT), vec![imported, first_human, different]);
+    assert_eq!(children(&f, fork), vec![imported, first_human, different]);
     assert!(children(&f, imported).is_empty());
     assert_eq!(children(&f, first_human), vec![third_ai, second_ai, first_ai]);
 
@@ -2234,7 +2284,7 @@ fn replaying_a_taken_back_move_keeps_one_branch_and_retains_earlier_ai_replies()
     reply(&mut f, id, "C17");
     assert_eq!(f.wb.cursor(), first_ai);
     assert_eq!(children(&f, first_human), vec![first_ai, third_ai, second_ai]);
-    assert_eq!(children(&f, ROOT), vec![imported, first_human, different]);
+    assert_eq!(children(&f, fork), vec![imported, first_human, different]);
     let s = session(&f);
     assert_eq!(s.take_backs, 4);
     assert!(s.human_turn && s.phase == HumanSlPhase::Playing);
@@ -2298,13 +2348,14 @@ fn consecutive_take_backs_lose_no_move() {
 #[test]
 fn a_new_game_does_not_replay_what_the_last_game_took_back() {
     let mut f = fixture(true);
+    let fork = continuation_point(&mut f);
     let id = start(&mut f, settings(PlayerColor::Black), true);
     ready(&mut f, id);
     assert_eq!(f.wb.human_sl(HumanSlCommand::Pass).unwrap(), CommandResult::Done);
     reply(&mut f, id, "C17");
     assert_eq!(take_back(&mut f), CommandResult::Done);
     assert_eq!(f.wb.human_sl(HumanSlCommand::Pass).unwrap(), CommandResult::Done);
-    assert_eq!(children(&f, ROOT).len(), 1, "the same game replays its pass");
+    assert_eq!(children(&f, fork).len(), 1, "the same game replays its pass");
     reply(&mut f, id, "C17");
     assert_eq!(take_back(&mut f), CommandResult::Done);
     assert_eq!(f.wb.human_sl(HumanSlCommand::Resign).unwrap(), CommandResult::Done);
@@ -2312,11 +2363,13 @@ fn a_new_game_does_not_replay_what_the_last_game_took_back() {
     assert!(f.wb.inspect().human_sl.is_none());
 
     f.wb.navigate(Navigation::First);
+    assert!(f.wb.navigate(Navigation::Forward(2)));
+    assert_eq!(f.wb.cursor(), fork);
     let id = start(&mut f, settings(PlayerColor::Black), true);
     ready(&mut f, id);
     assert_eq!(session(&f).take_backs, 0);
     assert_eq!(f.wb.human_sl(HumanSlCommand::Pass).unwrap(), CommandResult::Done);
-    assert_eq!(children(&f, ROOT).len(), 2, "a new game starts its own variation");
+    assert_eq!(children(&f, fork).len(), 2, "a new game starts its own variation");
 }
 
 /// Deleting moves during the game is refused with Java's hint to use 悔棋 (`showDeleteBlockedHint`)
@@ -3592,6 +3645,38 @@ fn a_chosen_engine_that_cannot_run_ai_coach_says_so() {
     assert_eq!(start_failure(&f).as_deref(), Some("HumanSlTraining.preparing.failedDetail"));
 }
 
+#[test]
+fn a_captured_problem_does_not_set_the_handicap_limit_for_a_new_coach_board() {
+    for (original, picture, limit) in [(8, 19, 4), (19, 8, 9)] {
+        let mut f = fixture(true);
+        let size = BoardSize { width: picture, height: picture };
+        f.wb.edit(EditCommand::SetBoardSize { width: original, height: original }).unwrap();
+        let mut stones = vec![0; size.area()];
+        stones[0] = 1;
+        let problem = CapturedProblem {
+            size,
+            whole_board: true,
+            x: Some(0),
+            y: Some(0),
+            width: picture,
+            height: picture,
+            stones,
+        };
+        assert_eq!(f.wb.tsumego(TsumegoCommand::EnterCaptured { problem }).unwrap(), CommandResult::Done);
+        assert_eq!(f.wb.document().record.size, size);
+        let preview = f.wb.inspect().settings.human_sl;
+        assert_eq!(preview.max_handicap, limit);
+        assert_eq!(preview.continuation_komi, None);
+
+        let id = start(&mut f, HumanSlTrainingSettings { handicap: 9, ..settings(PlayerColor::Black) }, false);
+        ready(&mut f, id);
+        let game = f.wb.inspect();
+        assert_eq!(f.wb.document().record.size, BoardSize { width: original, height: original });
+        assert_eq!(game.position.stones.iter().flatten().count(), usize::from(limit));
+        assert_eq!(game.komi, preview.handicap_komi);
+    }
+}
+
 /// 让子 on a new board: the stones GTP places for that board, as many as it has places for (more
 /// are lowered to that and kept so); 让先 (one) and boards with no fixed places put no stone and
 /// Black moves first. The komi is 0.5 with any handicap.
@@ -3772,12 +3857,8 @@ fn a_waiting_start_does_not_begin_at_a_position_that_moved() {
 /// current position is refused instead of going on under the startup rules.
 #[test]
 fn without_a_running_engine_declared_rules_are_not_taken() {
-    use lizzie_core::formats::sgf;
-    use lizzie_core::record::RecordFormat;
-    use lizzie_core::workbench::OpenOrigin;
     let mut f = fixture(true);
-    let t = f.wb.begin_open(OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
-    assert!(f.wb.complete_open(t, Ok((RecordFormat::Sgf, sgf::read("(;SZ[19]RU[Japanese];B[pd];W[dd])").unwrap()))));
+    open_at_first_move(&mut f, "(;SZ[19]RU[Japanese];B[pd];W[dd])");
     let s = settings(PlayerColor::Black);
     let start = HumanSlCommand::Start { settings: s, from_current: true, advanced_visible: false, stop_batch: false, engine: None };
     assert_eq!(f.wb.human_sl(start).unwrap(), CommandResult::Done);
@@ -3991,8 +4072,7 @@ fn coach_from_a_walled_problem_uses_the_records_position_rules_and_handicap() {
     let shown = f.wb.inspect();
     assert_eq!(shown.position.move_number, 0);
     assert_ne!(shown.komi, 7.0);
-    let session = shown.tsumego.unwrap();
-    assert!(session.origin_has_moves && session.origin_komi == 7.0);
+    assert_eq!(shown.settings.human_sl.continuation_komi, Some(7.0));
     let rules = shown.settings.human_sl.current_rules;
     assert_eq!((rules.caption_key, rules.record_bonus), ("LizzieFrame.currentRules.chinese2027", Some(2)));
 
@@ -4004,6 +4084,41 @@ fn coach_from_a_walled_problem_uses_the_records_position_rules_and_handicap() {
     assert_eq!((game.document.id, f.wb.cursor(), game.position.stones), origin);
     assert_eq!(game.komi, 7.0);
     assert_eq!(saved_ru(&f).as_deref(), Some("cn"));
+}
+
+#[test]
+fn local_study_komi_does_not_change_the_coach_offer_or_the_even_game() {
+    for (sgf, original, even) in [
+        ("(;SZ[19]KM[0];B[cc])", 0.0, 0.0),
+        ("(;SZ[19]HA[2]KM[0.5]AB[dd][pp]PL[W];W[cc])", 0.5, 7.5),
+        ("(;SZ[19]KM[7];B[cc])", 7.0, 7.0),
+    ] {
+        let mut f = fixture(true);
+        let fg = foreground(&mut f);
+        open_at_first_move(&mut f, sgf);
+        serve(&mut f, fg, false);
+        assert_eq!(
+            f.wb.tsumego(TsumegoCommand::EnterLocalStudy).unwrap(),
+            CommandResult::TsumegoEntered {
+                outcome: TsumegoEnterOutcome::LocalStudy
+            }
+        );
+        f.wb.tsumego(TsumegoCommand::SetStudyKomi { komi: 20.5 }).unwrap();
+        serve(&mut f, fg, false);
+        let view = f.wb.inspect();
+        assert_eq!(view.komi, 20.5);
+        let preview = view.settings.human_sl;
+        assert_eq!(preview.continuation_komi, Some(original), "{sgf}");
+        assert_eq!(preview.even_komi, even, "{sgf}");
+        if original == 7.0 {
+            assert_eq!(preview.rules.caption_key, "LizzieFrame.currentRules.chinese2027");
+        }
+
+        let id = start(&mut f, settings(PlayerColor::Black), false);
+        ready(&mut f, id);
+        let game = f.wb.inspect();
+        assert_eq!((game.document.info.komi, game.komi), (even, even), "{sgf}");
+    }
 }
 
 /// The rules the companion is asked under: 陪练规则, read from the question the player's first
@@ -4220,13 +4335,12 @@ fn without_an_engine_a_new_boards_record_declares_the_coach_rules() {
 #[test]
 fn from_the_current_position_only_a_record_without_rules_takes_the_coach_rules() {
     let open = |f: &mut Fixture, fg: InstanceId, text: &str| {
-        let t = f.wb.begin_open(lizzie_core::workbench::OpenOrigin::File { path: "/x.sgf".into(), source: OpenSource::Drop });
-        let read = lizzie_core::formats::sgf::read(text).unwrap();
-        assert!(f.wb.complete_open(t, Ok((lizzie_core::record::RecordFormat::Sgf, read))));
+        open_at_first_move(f, text);
         serve_with(f, fg, false, JAPANESE);
     };
     let start_here = HumanSlCommand::Start {
-        settings: settings(PlayerColor::White),
+        // White is to play after B[pd]; the companion's first request carries the rules.
+        settings: settings(PlayerColor::Black),
         from_current: true,
         advanced_visible: false,
         stop_batch: false,

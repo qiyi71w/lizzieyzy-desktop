@@ -13,7 +13,7 @@ use crate::engine::{
     runtime::{InstanceId, LeaseAvailability, RulesOutcome, RuntimeEvent},
 };
 use crate::humansl::{self, handicap, protocol, take_back, CoachLevelKind};
-use crate::record::{DocumentEdit, NodeId, NodeKind, PlayRules, Point, Stone, StoneChange};
+use crate::record::{DocumentEdit, GameRecord, NodeId, NodeKind, PlayRules, Point, Stone, StoneChange};
 use crate::scoring;
 use crate::settings::{HumanSlTrainingSettings, PlayerColor, TrainingMode};
 use serde_json::Value;
@@ -62,6 +62,31 @@ pub(super) struct CoachRules {
     pub(super) source: HumanSlRulesSource,
     /// The rule set they are, which names them and gives an even game its komi.
     pub(super) set: Option<&'static RuleSet>,
+}
+
+/// The record AI 陪练 will continue or replace. During 死活分析 this is the 原谱, not the problem.
+pub(super) struct CoachRecord<'a> {
+    record: &'a GameRecord,
+    cursor: NodeId,
+    pub(super) komi: f64,
+}
+
+impl CoachRecord<'_> {
+    pub(super) fn continuation_komi(&self) -> Option<f64> {
+        (self.record.node(self.cursor).move_number > 0).then_some(self.komi)
+    }
+
+    pub(super) fn handicap_stones(&self) -> u32 {
+        Workbench::handicap_stones(self.record, self.cursor)
+    }
+
+    pub(super) fn max_handicap(&self) -> u8 {
+        handicap::max_handicap(self.record.size)
+    }
+
+    pub(super) fn even_komi(&self, set: Option<&RuleSet>, new_game_komi: f64) -> f64 {
+        RuleSet::even_game_komi(set, self.komi, self.record.info.handicap > 0, new_game_komi)
+    }
 }
 
 enum ExitContinuation {
@@ -320,6 +345,9 @@ impl Workbench {
         if self.human_sl_active() || self.human_sl.held.is_some() {
             return Ok(CommandResult::Unchanged);
         }
+        if from_current && self.coach_record().continuation_komi().is_none() {
+            return Ok(refused("product.humanSlNoMove"));
+        }
         if self
             .engines
             .foreground()
@@ -389,7 +417,7 @@ impl Workbench {
             }
         };
         // A new board takes as many stones as it has fixed places for; 让先 on any board.
-        settings.handicap = settings.handicap.min(handicap::max_handicap(self.doc.record.size));
+        settings.handicap = settings.handicap.min(self.coach_record().max_handicap());
         // 批量精析 on either engine; otherwise 批量分析 analysing or loading its next record.
         if batch && !self.cancel_batch_flash() {
             self.auto_analysis_end_now();
@@ -451,11 +479,14 @@ impl Workbench {
                 }
             }
         };
-        let coach = self.human_sl_rules(self.komi);
-        let komi = if settings.handicap > 0 {
+        let record = self.coach_record();
+        let coach = self.human_sl_rules(record.komi);
+        let komi = if from_current {
+            record.komi
+        } else if settings.handicap > 0 {
             humansl::HANDICAP_KOMI
         } else {
-            self.human_sl_even_komi(coach.set, self.foreground_new_game_komi())
+            record.even_komi(coach.set, self.foreground_new_game_komi())
         };
         let resignation = humansl::Resignation::for_play(settings.level.play());
         let review = (settings.mode == TrainingMode::LiveFeedback).then(review::Reviewer::default);
@@ -540,12 +571,12 @@ impl Workbench {
         true
     }
 
-    /// The komi of an even game under 陪练规则 (`CoachSetupContext.ofMainWindow`,
-    /// `RulePreset.evenGameKomi`): that of the rule set they are (`set`); else, after a handicap
-    /// game, `new_game_komi`, the foreground engine's 新局贴目
-    /// ([`Workbench::foreground_new_game_komi`]); else the current komi.
-    pub(super) fn human_sl_even_komi(&self, set: Option<&RuleSet>, new_game_komi: f64) -> f64 {
-        RuleSet::even_game_komi(set, self.komi, self.doc.record.info.handicap > 0, new_game_komi)
+    pub(super) fn coach_record(&self) -> CoachRecord<'_> {
+        CoachRecord {
+            record: &self.own_document().record,
+            cursor: self.own_cursor(),
+            komi: self.own_komi().0,
+        }
     }
 
     /// 陪练规则 as a game starting now takes them: the rules the running engine reported, named
@@ -580,14 +611,14 @@ impl Workbench {
     /// the foreground back to its startup rules first ([`Workbench::new_game_startup_rules`]),
     /// so those are the rules the engine then reports; else [`Self::human_sl_rules`]. Rules the
     /// engine then does not take are asked about when the game starts, not foreseen here.
-    pub(super) fn human_sl_new_board_rules(&self) -> CoachRules {
+    pub(super) fn human_sl_new_board_rules(&self, komi: f64) -> CoachRules {
         match self.new_game_startup_rules() {
             Some(rules) => CoachRules {
-                set: RuleSet::of(&rules, self.komi),
+                set: RuleSet::of(&rules, komi),
                 rules,
                 source: HumanSlRulesSource::NewBoardStartup,
             },
-            None => self.human_sl_rules(self.komi),
+            None => self.human_sl_rules(komi),
         }
     }
 
@@ -757,8 +788,9 @@ impl Workbench {
         if self.rules_ahead_outcome(&wait.ahead) == RulesOutcome::Pending {
             self.give_up_rules_ahead(&wait.ahead);
         }
-        let coach = self.human_sl_rules(self.komi);
-        let komi = self.human_sl_even_komi(coach.set, self.foreground_new_game_komi());
+        let record = self.coach_record();
+        let coach = self.human_sl_rules(record.komi);
+        let komi = record.even_komi(coach.set, self.foreground_new_game_komi());
         let s = self.human_sl.session.as_mut().unwrap();
         if s.settings.handicap == 0 {
             s.komi = komi;
