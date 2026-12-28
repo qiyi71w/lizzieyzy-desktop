@@ -67,10 +67,6 @@ preload: boolean, width: number, height: number,
  */
 komi: EngineKomi, isDefault: boolean, 
 /**
- * Explicit global choice for Default startup, independent of category defaults.
- */
-startupDefault: boolean, 
-/**
  * 引擎类别 (围棋 / 五子棋 / Caro) and where it came from: the user's choice, or what the engine
  * reported when it last started (its `kata-get-rules` answer; every start renews it, 自动识别).
  * `None` until the first start, while the engine is spoken to as a Go engine.
@@ -330,9 +326,9 @@ export type EngineSettingsView = { engines: Array<EngineProfile>,
  */
 category_order: Array<EngineCategory>, 
 /**
- * The entry 默认引擎 loads at start-up, as an index into `engines`; null without engines.
+ * Default entry in `engines`; null when no entry can start.
  */
-startup_default: number | null, startup: EngineStartup, analysis: AnalysisSettings, 
+default_index: number | null, startup: EngineStartup, analysis: AnalysisSettings, 
 /**
  * `kata-rules` as saved (JSON or preset name; empty = the engine's own).
  */
@@ -580,9 +576,9 @@ leela_sai: boolean,
  */
 can_analyse: boolean, 
 /**
- * Identified and synced to the current position: the switch is complete.
+ * Identified and synced to the current position. A remote switch may still await recovery.
  */
-ready: boolean, 
+ready: boolean, switch_refused: boolean, switch_pending: boolean, 
 /**
  * `list_commands` (GtpConsolePane 常用命令).
  */
@@ -5213,7 +5209,11 @@ confirmed: boolean,
 /**
  * Optional experimental device variant.
  */
-backend: ExperimentalBackend | null, } | { "type": "Model", 
+backend: ExperimentalBackend | null, 
+/**
+ * Explicit model for the first-use guide's installation check.
+ */
+weight?: string, } | { "type": "Model", 
 /**
  * Catalog model identifier.
  */
@@ -5493,7 +5493,15 @@ kind: SetupTargetKind,
 /**
  * 使用此权重 can replace its weights: the command names `-model` exactly once.
  */
-replacesWeight: boolean, };
+replacesWeight: boolean, 
+/**
+ * Program kept when replacing only the weight.
+ */
+executable: string, 
+/**
+ * The entry's resolved model for explicit package selection.
+ */
+weight: string | null, };
 
 export type ResourceAccelerationView = { 
 /**
@@ -5636,7 +5644,7 @@ confirmed: boolean, } | { "type": "RepairTensorRt",
 /**
  * Explicit download/install confirmation.
  */
-confirmed: boolean, } | { "type": "EnableTensorRt" } | { "type": "SwitchBackToCuda" } | { "type": "SetNetworkProxy", 
+confirmed: boolean, } | { "type": "SetNetworkProxy", 
 /**
  * Direct/System/Manual configuration.
  */
@@ -5721,6 +5729,18 @@ modelPresence: { [key in string]: WeightPresence },
  */
 weightUsers: { [key in string]: Array<string> }, 
 /**
+ * Local models already assigned to Gomoku or Caro, not Go package inputs.
+ */
+gomokuWeights: Array<string>, 
+/**
+ * ONNX models among the available weight paths.
+ */
+onnxWeights: Array<string>, 
+/**
+ * Known programs that cannot load ONNX models.
+ */
+nonOnnxPrograms: Array<string>, 
+/**
  * Current foreground/default setup.
  */
 currentSetup: ResourceSetupView, 
@@ -5756,7 +5776,7 @@ verifications: { [key in string]: EngineValidation },
 /**
  * Required CUDA inference result.
  */
-cudaProbe: CudaProbeResult | null, 
+cudaProbe: CudaProbeResult | null, retryableCuda: Array<string>, 
 /**
  * Complete local selection after native choosers.
  */
@@ -5819,6 +5839,10 @@ export type CommandReading = {
  * Its process runs on another host ([`EngineProfile::is_remote_managed`]).
  */
 remote: boolean, 
+/**
+ * The local program supports thread benchmarking when the draft category is Go.
+ */
+benchmark: boolean, 
 /**
  * Its program, weights and config when it is a local KataGo engine.
  */

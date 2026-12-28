@@ -50,6 +50,7 @@ mod resources;
 mod restart;
 mod search;
 mod search_threads;
+mod selection;
 mod tencent_kifu;
 mod tsumego;
 pub use tsumego::{ProofJob, ProofReply};
@@ -461,7 +462,9 @@ pub struct Workbench {
     commentary: commentary::CommentaryFlow,
     /// 跑谱贡献: the KataGo distributed-training session.
     contribution: contribution::ContributionFlow,
-    cloud_activation: Option<String>,
+    selection: Option<(InstanceId, selection::Selection)>,
+    /// A rejected remote switch stays failed even if a later position syncs before the next view.
+    refused_switch: Option<InstanceId>,
     /// 断开智子引擎 so far: a [`cloud::CloudTicket`] taken before the last one is retired.
     zhizi_disconnects: u64,
     /// Session credential availability; never persisted with cloud settings.
@@ -521,7 +524,7 @@ impl Workbench {
             config.ui.stone_sounds.slots_mut().into_iter().chain(config.ui.byoyomi_sounds.slots_mut()),
         );
         config.commentary.preferences = config.commentary.preferences.normalized();
-        // The engine list stands grouped by 引擎类别, one default per category, also when the
+        // The engine list stands grouped by 引擎类别, with one global default, also when the
         // file was written otherwise (by hand, or before categories); a Go-only list keeps its order.
         crate::engine::profile::EngineSettings::group(&mut config.engine.engines, config.engine.category_order);
         // A saved theme named like 默认 or a bundled theme in another letter case is that theme.
@@ -681,7 +684,8 @@ impl Workbench {
             online: online::OnlineFlow::default(),
             commentary: commentary::CommentaryFlow::default(),
             contribution: contribution::ContributionFlow::default(),
-            cloud_activation: None,
+            selection: None,
+            refused_switch: None,
             zhizi_disconnects: 0,
             cloud_authenticated: false,
             readboard: readboard::ReadBoardState::default(),
@@ -776,7 +780,9 @@ impl Workbench {
         let moved = crate::engine::ikatago::migrate(&mut next, self.engines.ikatago_passwords());
         let untied = self.analysis_source_untie(&mut next);
         self.write_config(&next).inspect_err(|_| moved.undo(self.engines.ikatago_passwords()))?;
+        let profiles_changed = self.resource_task_active() && self.config.engine.engines != next.engine.engines;
         self.config = next;
+        if profiles_changed { self.refresh_probe_exclusions(); }
         if untied {
             self.analysis_source_untied();
         }

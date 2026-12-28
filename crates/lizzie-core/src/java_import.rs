@@ -35,7 +35,7 @@ use crate::api::{
     EngineProblem, ImportEngineView, ImportFailure, ImportItemView, ImportReason, ImportStatus, ImportTarget, JavaEngineFiles,
 };
 use crate::engine::gtp::{join_command, prepare_launch, split_command, FILE_PATH_OPTIONS};
-use crate::engine::profile::{new_profile_id, CustomPdaMode, CustomPdaSettings, EngineKomi, EngineProfile, EngineStartup};
+use crate::engine::profile::{new_profile_id, CustomPdaMode, CustomPdaSettings, EngineKomi, EngineProfile, EngineSettings, EngineStartup};
 use crate::engine::rules::RuleSet;
 use crate::engine::runtime::LeelaOption;
 use crate::engine::ssh::SshSettings;
@@ -3625,7 +3625,7 @@ fn engine(
         height,
         komi,
         is_default,
-        startup_default: is_default,
+        legacy_startup_default: false,
         thread_policy,
         gtp_configuration,
         ssh: remote,
@@ -4071,12 +4071,9 @@ impl Mapped {
         let mut theme = serde_json::to_value(&c.appearance_defaults).expect("theme serializes");
         for (field, value) in &self.theme { theme[*field] = value.clone(); }
         c.appearance_defaults = serde_json::from_value(theme).expect("validated theme values");
-        if let Some(kept) = self.kept_engines(copy_credentials) {
-            c.engine.engines = kept.iter().map(|m| m.profile.clone()).collect();
-            c.engine.last_engine = self
-                .last_engine
-                .and_then(|i| kept.iter().find(|m| m.java_index == i))
-                .map(|m| m.profile.id.clone());
+        if let Some((profiles, last)) = self.kept_engines(copy_credentials, config) {
+            c.engine.engines = profiles;
+            c.engine.last_engine = last;
             set!(c.engine.startup, self.startup);
         }
         (c, p)
@@ -4111,9 +4108,21 @@ impl Mapped {
 
     /// The Java engines brought over: those without credentials and those whose credentials
     /// are in `copy_credentials`.
-    fn kept_engines(&self, copy_credentials: &[u32]) -> Option<Vec<&MappedEngine>> {
+    fn kept_engines(&self, copy_credentials: &[u32], config: &Config) -> Option<(Vec<EngineProfile>, Option<String>)> {
         let engines = self.engines.as_ref()?;
-        Some(engines.iter().filter(|m| !m.credential || copy_credentials.contains(&(m.java_index as u32))).collect())
+        let mut last = None;
+        let mut profiles = Vec::new();
+        for m in engines {
+            if m.credential && !copy_credentials.contains(&(m.java_index as u32)) {
+                continue;
+            }
+            if self.last_engine == Some(m.java_index) {
+                last = Some(m.profile.id.clone());
+            }
+            profiles.push(m.profile.clone());
+        }
+        EngineSettings::group(&mut profiles, config.engine.category_order);
+        Some((profiles, last))
     }
 
     /// Settings of this product the import with the credentials in `copy_credentials` would
@@ -4551,19 +4560,12 @@ impl Mapped {
         if with_hawkeye(&config.hawkeye, self) != config.hawkeye {
             out.push(ImportTarget::Hawkeye);
         }
-        if let Some(kept) = self.kept_engines(copy_credentials) {
-            let new: Vec<&EngineProfile> = kept.iter().map(|m| &m.profile).collect();
-            let current: Vec<&EngineProfile> = config.engine.engines.iter().collect();
-            if !current.is_empty() && current != new {
+        if let Some((new, last)) = self.kept_engines(copy_credentials, config) {
+            if !config.engine.engines.is_empty() && config.engine.engines != new {
                 out.push(ImportTarget::Engines);
             }
             cmp!(ImportTarget::EngineStartup, config.engine.startup, self.startup);
-            // The engine used last, as `apply` sets it.
-            let last = self
-                .last_engine
-                .and_then(|i| kept.iter().find(|m| m.java_index == i))
-                .map(|m| m.profile.id.as_str());
-            if config.engine.last_engine.as_deref() != last {
+            if config.engine.last_engine != last {
                 out.push(ImportTarget::LastEngine);
             }
         }

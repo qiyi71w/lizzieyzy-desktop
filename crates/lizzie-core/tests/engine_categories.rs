@@ -169,7 +169,7 @@ fn record(wb: &Workbench) -> (GameType, Option<GomokuRule>, u16, u16, usize) {
 }
 
 #[test]
-fn each_category_has_its_own_default_engine() {
+fn global_default_and_matching_suggestions_are_independent() {
     let entry = |id: &str, category: Option<EngineCategory>, is_default: bool| EngineProfile {
         id: id.into(),
         command: format!("/opt/{id} gtp"),
@@ -187,22 +187,23 @@ fn each_category_has_its_own_default_engine() {
         ..EngineSettings::default()
     };
     let id = |s: &EngineSettings, i: Option<usize>| i.map(|i| s.engines[i].id.clone());
-    assert_eq!(id(&s, s.default_index_of(EngineCategory::Go)).as_deref(), Some("go2"), "the checked one");
-    assert_eq!(id(&s, s.default_index_of(EngineCategory::Gomoku)).as_deref(), Some("gomo2"));
-    assert_eq!(s.default_index_of(EngineCategory::Caro), None, "no Caro entry");
-    assert_eq!(id(&s, s.default_index_for(EngineCategory::Caro)).as_deref(), Some("go2"), "Caro falls back to Go");
-    s.engines[3].is_default = false;
-    assert_eq!(id(&s, s.default_index_of(EngineCategory::Gomoku)).as_deref(), Some("gomo1"), "unchecked: the first");
+    EngineSettings::group(&mut s.engines, s.category_order);
+    assert_eq!(id(&s, s.default_index()).as_deref(), Some("go2"));
+    assert_eq!(id(&s, s.matching_index(EngineCategory::Gomoku)).as_deref(), Some("gomo1"));
+    assert_eq!(s.matching_index(EngineCategory::Caro), None);
     EngineSettings::make_default(&mut s.engines, 2);
     assert_eq!(
         s.engines.iter().map(|e| e.is_default).collect::<Vec<_>>(),
-        [false, true, true, false],
-        "making a Gomoku entry the default leaves the Go default alone"
+        [false, false, true, false]
     );
+    s.startup = EngineStartup::Last;
+    s.last_engine = Some("removed".into());
+    assert_eq!(id(&s, s.startup_index()).as_deref(), Some("gomo1"));
+    assert_eq!(id(&s, s.matching_index(EngineCategory::Go)).as_deref(), Some("go1"));
 }
 
 #[test]
-fn saving_the_catalog_groups_it_by_category_with_one_default_each() {
+fn saving_the_catalog_groups_it_by_category_with_one_default() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();
     let mut wb = workbench(dir.path(), &world);
@@ -213,7 +214,7 @@ fn saving_the_catalog_groups_it_by_category_with_one_default_each() {
     let saved: Vec<(String, bool)> = wb.config().engine.engines.iter().map(|e| (e.id.clone(), e.is_default)).collect();
     assert_eq!(
         saved,
-        [("a".into(), false), ("b".into(), true), ("c".into(), true), ("d".into(), false)]
+        [("a".into(), false), ("b".into(), true), ("c".into(), false), ("d".into(), false)]
     );
 }
 
@@ -258,7 +259,10 @@ fn startup_default_is_independent_of_exit_category_and_last_engine() {
         assert_eq!(world.started(), [expected], "{entries}");
         let settings = wb.inspect().settings.engine;
         assert_eq!(settings.engines[0].name, "KataGomo", "the Gomoku group is first");
-        assert_eq!(settings.engines[settings.startup_default.unwrap() as usize].name, name, "{entries}");
+        assert_eq!(settings.engines[settings.default_index.unwrap() as usize].name, name, "{entries}");
+        let saved = serde_json::to_value(wb.config()).unwrap();
+        assert!(!saved.to_string().contains("startupDefault"));
+        assert_eq!(settings.engines.iter().filter(|e| e.is_default).count(), 1);
     }
 }
 
@@ -276,25 +280,43 @@ fn an_entry_without_a_command_is_no_default_engine() {
     let go = r#"{"id":"go","name":"KataGo","command":"/opt/katago gtp"}"#;
     // An entry added empty counts as Go, and the first one of a list is marked default.
     for blank in [r#"{"id":"new","command":""}"#, r#"{"id":"new","command":" ","isDefault":true}"#] {
-        for (others, expected) in [(gomo.to_owned(), KATAGOMO), (format!("{go},{gomo}"), KATAGO)] {
+        for (others, expected) in [(gomo.to_owned(), KATAGOMO), (format!("{go},{gomo}"), KATAGOMO)] {
             let (_d, world, wb) = start(&format!("{blank},{others}"));
             assert_eq!(world.started(), [expected], "{blank},{others}");
             let v = wb.inspect();
             assert!(v.engine.down.is_none(), "no failed load");
-            assert_eq!(v.settings.engine.startup_default, Some(1), "the settings name the entry that loads");
+            let settings = &v.settings.engine;
+            assert_eq!(settings.engines[settings.default_index.unwrap() as usize].id, "gomo");
         }
         let (_d, world, mut wb) = start(blank);
         assert!(world.started().is_empty());
         assert!(wb.inspect().engine.down.is_none(), "nothing is loaded, so nothing failed");
-        assert_eq!(wb.inspect().settings.engine.startup_default, Some(0));
-        // 继续分析 asks for an engine: it says what is wrong with the only one there is.
-        let _ = wb.toggle_analysis();
-        assert!(wb.inspect().engine.down.is_some());
+        assert_eq!(wb.inspect().settings.engine.default_index, None);
     }
-    // The entry chosen by hand is not replaced behind the user's back.
+    // A stale legacy marker on a blank entry is not a launch request.
     let (_d, world, wb) = start(&format!(r#"{{"id":"new","command":"","startupDefault":true}},{go}"#));
-    assert!(world.started().is_empty());
-    assert!(wb.inspect().engine.down.is_some());
+    assert_eq!(world.started(), [KATAGO]);
+    assert!(wb.inspect().engine.down.is_none());
+}
+
+#[test]
+fn last_survives_failed_switch_and_falls_back_after_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let mut go = katago();
+    go.is_default = true;
+    let gomo = EngineProfile { category: gomoku(CategorySource::User), ..katagomo() };
+    wb.save_engine_settings(vec![go.clone(), gomo], EngineStartup::Last).unwrap();
+    wb.switch_engine(1).unwrap();
+    serve(&mut wb, &world, world.engine(KATAGOMO));
+    wb.switch_engine(0).unwrap();
+    wb.engine_input(world.engine(KATAGO), EngineInput::Exited(Some(1)));
+    assert_eq!(wb.config().engine.last_engine.as_deref(), Some("gomo"));
+    let mut reopened = workbench(dir.path(), &World::default());
+    assert_eq!(reopened.config().engine.startup_index(), Some(1));
+    reopened.save_engine_settings(vec![go], EngineStartup::Last).unwrap();
+    assert_eq!(reopened.config().engine.startup_index(), Some(0));
 }
 
 #[test]
@@ -311,6 +333,9 @@ fn startup_mode_changes_keep_the_global_choice_and_preload_setting() {
         wb.start_engines();
         assert_eq!(world.started(), ["/opt/other"]);
         wb.switch_engine(2).unwrap();
+        assert_ne!(wb.config().engine.last_engine.as_deref(), Some("gomo"));
+        serve(&mut wb, &world, world.engine(KATAGOMO));
+        assert_eq!(wb.config().engine.last_engine.as_deref(), Some("gomo"));
         let mut entries = wb.config().engine.engines.clone();
         wb.save_engine_settings(entries.clone(), EngineStartup::Last).unwrap();
         let world = World::default();
@@ -325,14 +350,46 @@ fn startup_mode_changes_keep_the_global_choice_and_preload_setting() {
         assert!(world.started().is_empty());
         wb.save_engine_settings(entries, EngineStartup::Default).unwrap();
         let mut wb = workbench(dir.path(), &world);
-        assert_eq!(wb.config().engine.default_index_of(EngineCategory::Go), Some(0));
+        assert_eq!(wb.config().engine.default_index(), Some(1));
         wb.start_engines();
         assert_eq!(world.started(), ["/opt/other", KATAGO]);
     }
 }
 
 #[test]
-fn the_default_engine_of_an_imported_java_profile_is_the_go_default() {
+fn a_java_catalog_without_a_mark_keeps_its_default_after_reordering() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("java");
+    std::fs::create_dir_all(&java).unwrap();
+    let config = serde_json::json!({
+        "ui": { "autoload-default": false },
+        "leelaz": { "engine-settings-list": [
+            { "name": "KataGo", "command": "/opt/katago gtp", "isDefault": false },
+            { "name": "KataGomo", "command": "/opt/katagomo gtp", "isDefault": false },
+        ] },
+    });
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    let product = tmp.path().join("product");
+    // This product last exited on a Gomoku record: an imported catalog has no Gomoku entry yet.
+    write_config(&product, r#"{"engine":{"lastCategory":"Gomoku"}}"#);
+    let world = World::default();
+    let mut wb = workbench(&product, &world);
+    let candidate = lizzie_core::java_import::read(&lizzie_core::java_import::JavaSource::new(&java, None)).unwrap();
+    let preview = wb.preview_java_import(candidate);
+    wb.apply_java_import(preview.id, &[], false, false, true, None).unwrap().unwrap();
+    let s = &wb.config().engine;
+    let chosen = s.engines[s.default_index().unwrap()].id.clone();
+    assert_eq!(s.engines.iter().filter(|p| p.is_default).count(), 1);
+    let mut entries = s.engines.clone();
+    entries.reverse();
+    wb.save_engine_settings(entries, EngineStartup::Manual).unwrap();
+    let wb = workbench(&product, &World::default());
+    let s = &wb.config().engine;
+    assert_eq!(s.engines[s.default_index().unwrap()].id, chosen);
+}
+
+#[test]
+fn an_imported_java_choice_is_the_global_default() {
     let tmp = tempfile::tempdir().unwrap();
     let java = tmp.path().join("java");
     std::fs::create_dir_all(&java).unwrap();
@@ -354,7 +411,7 @@ fn the_default_engine_of_an_imported_java_profile_is_the_go_default() {
     wb.apply_java_import(preview.id, &[], false, false, true, None).unwrap().unwrap();
     let s = &wb.config().engine;
     assert!(s.engines.iter().all(|e| e.category.is_none()), "imported entries are not identified yet");
-    let default = s.default_index_of(EngineCategory::Go).map(|i| s.engines[i].name.as_str());
+    let default = s.default_index().map(|i| s.engines[i].name.as_str());
     assert_eq!(default, Some("KataGomo"));
     assert_eq!(s.startup_index().map(|i| s.engines[i].name.as_str()), Some("KataGomo"));
     wb.start_engines();
@@ -367,7 +424,7 @@ fn the_default_engine_of_an_imported_java_profile_is_the_go_default() {
 }
 
 #[test]
-fn an_upgraded_single_default_engine_is_the_go_default() {
+fn an_upgraded_single_default_is_preserved() {
     // Settings from before engine categories: one default, no category anywhere.
     let dir = tempfile::tempdir().unwrap();
     write_config(
@@ -378,7 +435,7 @@ fn an_upgraded_single_default_engine_is_the_go_default() {
     let world = World::default();
     let mut wb = workbench(dir.path(), &world);
     let s = &wb.config().engine;
-    assert_eq!(s.default_index_of(EngineCategory::Go), Some(1));
+    assert_eq!(s.default_index(), Some(1));
     wb.start_engines();
     assert_eq!(world.started(), [KATAGOMO], "the one default starts as before");
 }
@@ -397,6 +454,57 @@ fn a_settings_file_listing_categories_out_of_order_loads_grouped() {
     let wb = workbench(dir.path(), &world);
     let listed: Vec<_> = wb.config().engine.engines.iter().map(|e| (e.id.as_str(), e.is_default)).collect();
     assert_eq!(listed, [("go", false), ("gomo", true), ("gomo2", false), ("caro", false)]);
+}
+
+#[test]
+fn mismatch_never_suggests_the_secondary_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let gomo = EngineProfile { category: gomoku(CategorySource::User), width: 15, height: 15, ..katagomo() };
+    let other = EngineProfile { id: "other".into(), name: "Other".into(), ..gomo.clone() };
+    wb.save_engine_settings(vec![katago(), gomo, other], EngineStartup::Empty).unwrap();
+    wb.switch_engine(0).unwrap();
+    serve(&mut wb, &world, world.engine(KATAGO));
+    wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
+    assert!(wb.switch_secondary_engine(1).unwrap());
+    serve(&mut wb, &world, world.engine(KATAGOMO));
+    open(&mut wb, RENJU_GAME);
+    let mismatch = wb.view(false).engine.mismatch.unwrap();
+    assert_eq!(mismatch.default_index, Some(2));
+    wb.switch_engine(mismatch.default_index.unwrap()).unwrap();
+    assert_eq!(wb.view(false).engine.foreground.unwrap().index, 2);
+    assert!(wb.view(false).engine.mismatch.is_none());
+    wb.switch_engine(0).unwrap();
+    let mut profiles = wb.config().engine.engines.clone();
+    profiles.retain(|p| p.id != "other");
+    wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
+    assert_eq!(wb.view(false).engine.mismatch.unwrap().default_index, None);
+}
+
+#[test]
+fn mismatch_skips_a_default_zhizi_model_for_another_rule() {
+    use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let local = EngineProfile { category: gomoku(CategorySource::User), width: 15, height: 15, ..katagomo() };
+    let cloud = EngineProfile {
+        id: "renju".into(), name: "Renju".into(), is_default: true, category: gomoku(CategorySource::User),
+        cloud: Some(CloudLaunch { provider: CloudProvider::Zhizi, args: "--kata-weight renju".into(),
+            identifier: "fixture".into(), url: String::new() }), ..Default::default()
+    };
+    wb.save_engine_settings(vec![katago(), cloud, local], EngineStartup::Default).unwrap();
+    wb.switch_engine(0).unwrap();
+    let go = world.engine(KATAGO);
+    serve(&mut wb, &world, go);
+    open(&mut wb, &RENJU_GAME.replace("Renju", "Freestyle"));
+    let mismatch = wb.view(false).engine.mismatch.unwrap();
+    assert_eq!(mismatch.default_name.as_deref(), Some("KataGomo"));
+    wb.switch_engine(mismatch.default_index.unwrap()).unwrap();
+    serve(&mut wb, &world, world.engine(KATAGOMO));
+    assert!(wb.view(false).engine.mismatch.is_none());
+    assert_eq!(wb.config().engine.default_index(), Some(1));
 }
 
 #[test]

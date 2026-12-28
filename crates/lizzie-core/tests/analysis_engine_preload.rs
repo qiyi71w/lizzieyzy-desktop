@@ -590,6 +590,8 @@ fn a_remote_compute_switch_preloads_only_after_its_board_sync_is_confirmed() {
     assert_eq!(analysis_processes(), 0);
 
     let (remote, held) = switch_to_zhizi_with_board_sync_held(&mut wb, &world);
+    let index = wb.view(false).engine.foreground.unwrap().index;
+    assert!(!wb.switch_engine(index).unwrap());
     assert_eq!(analysis_processes(), 0, "not before the switch's board sync is confirmed");
     world.0.lock().unwrap().iter_mut().find(|p| p.id == remote).unwrap().sent = held;
     serve(&mut wb, &world, remote, KATA);
@@ -653,6 +655,8 @@ fn disconnecting_zhizi_waits_for_the_switch_board_sync() {
     let before = wb.view(false).engine;
     assert!(before.foreground.as_ref().is_some_and(|f| f.instance == remote && !f.ready));
     assert_eq!(before.zhizi, ZhiziConnection::Busy);
+    assert!(!wb.switch_engine(before.foreground.as_ref().unwrap().index).unwrap());
+    assert_eq!(wb.view(false).engine.zhizi, ZhiziConnection::Busy);
     assert_eq!(wb.disconnect_zhizi(), ZhiziConnection::Busy);
     let after = wb.view(false).engine;
     assert!(!world.terminated(remote), "the 智子 connection stays");

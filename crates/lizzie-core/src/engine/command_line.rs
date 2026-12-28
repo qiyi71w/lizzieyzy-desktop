@@ -256,15 +256,19 @@ fn rewritten_in_place(raw: &str, old: &str, new: &str) -> Option<String> {
     (one_stretch && fits).then(|| format!("{}{inserted}{}", &raw[..start], &raw[end..]))
 }
 
-/// The program, weights and config of `profile` when it is a KataGo engine that runs on this
+/// The program, weights and config of `profile` when it is a KataGo or KataGomo engine that runs on this
 /// computer (its program's name holds `katago`; not an SSH, 远程算力 or `ssh …` engine); `None`
 /// otherwise.
 pub fn local_katago_files(profile: &EngineProfile) -> Option<KataGoFiles> {
-    if profile.is_remote_managed() || !super::tuning::is_local_katago(&profile.command) {
+    if profile.is_remote_managed() {
+        return None;
+    }
+    let program = named_file(&profile.command, CommandFile::Program)?;
+    if !super::tuning::is_local_katago(&profile.command) && (program.path.contains("://") || !super::tuning::is_katagomo_program(&program.path)) {
         return None;
     }
     Some(KataGoFiles {
-        program: named_file(&profile.command, CommandFile::Program)?,
+        program,
         model: named_file(&profile.command, CommandFile::Model),
         config: named_file(&profile.command, CommandFile::Config),
     })
@@ -277,6 +281,8 @@ pub fn local_katago_files(profile: &EngineProfile) -> Option<KataGoFiles> {
 pub struct CommandReading {
     /// Its process runs on another host ([`EngineProfile::is_remote_managed`]).
     pub remote: bool,
+    /// The local program supports thread benchmarking when the draft category is Go.
+    pub benchmark: bool,
     /// Its program, weights and config when it is a local KataGo engine.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -287,6 +293,7 @@ pub struct CommandReading {
 pub fn read_command(profile: &EngineProfile) -> CommandReading {
     CommandReading {
         remote: profile.is_remote_managed(),
+        benchmark: !profile.is_remote_managed() && super::tuning::is_local_katago(&profile.command),
         files: local_katago_files(profile),
     }
 }

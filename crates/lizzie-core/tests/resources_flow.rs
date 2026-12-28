@@ -117,6 +117,7 @@ fn package_job_for(wb: &mut Workbench, asset: &str, bytes: &[u8]) -> ResourceJob
                 asset: asset.into(),
                 confirmed: true,
                 backend: None,
+                weight: None,
             },
         })
         .unwrap();
@@ -133,6 +134,52 @@ fn run(wb: &mut Workbench, job: &ResourceJob, fetch: &(dyn r::Fetch + Sync)) {
     });
     assert!(wb.complete_resource_task(job.id, result));
 }
+#[test]
+fn failed_runtime_repair_invalidates_every_reinstalled_program() {
+    let (_dir, mut wb) = fixture();
+    let machine = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+    assert!(wb.complete_resource_task(machine.id, Ok(lizzie_core::workbench::ResourceCompletion {
+        machine: Some(r::MachineFacts { os: "windows".into(), arch: "x86_64".into(), ..Default::default() }),
+        ..Default::default()
+    })));
+    let bytes = archive();
+    let packages = ["windows-nvidia", "windows-tensorrt"];
+    for id in packages {
+        let mut job = package_job_for(&mut wb, id, &bytes);
+        let a = job.catalog.assets.get_mut(id).unwrap();
+        a.executable = "katago".into();
+        a.required_files = vec![a.executable.clone()];
+        run(&mut wb, &job, &Fetch(bytes.clone()));
+    }
+    let paths: Vec<_> = wb.resource_snapshot().inventory.packages.iter()
+        .map(|p| p.executable.to_string_lossy().into_owned()).collect();
+    assert_eq!(paths.len(), 2);
+    let target = lizzie_core::api::ResourceEngineChoice {
+        asset_id: "local".into(), executable: "independent".into(), config: "gtp.cfg".into(),
+        backend: None, update_profile_id: None,
+    };
+    let other = wb.begin_resource_task(ResourceCommand::Verify { target, weight: None }).unwrap();
+    run(&mut wb, &other, &Fetch(Vec::new()));
+    for exe in &paths { assert!(wb.resource_verified_version(exe).is_some(), "{exe}"); }
+    let mut repair = wb.begin_resource_task(ResourceCommand::RepairTensorRt { confirmed: true }).unwrap();
+    for id in packages {
+        let a = repair.catalog.assets.get_mut(id).unwrap();
+        a.executable = "katago".into();
+        a.required_files = vec![a.executable.clone()];
+        a.size_bytes = bytes.len() as u64;
+        a.sha256 = digest(&bytes);
+        a.executable_sha256 = digest(b"fixture executable");
+        a.executable_size_bytes = b"fixture executable".len() as u64;
+    }
+    // The packages install, then the runtime manifest cannot be parsed.
+    let result = run_resource_job(&repair, &Fetch(bytes), &Probe, |_, _, _| {});
+    assert_eq!(result.replaced.len(), 2, "both programs installed before the runtime failure");
+    assert!(wb.complete_resource_task(repair.id, result));
+    assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "failed");
+    assert!(wb.resource_verified_version("independent").is_some());
+    for exe in paths { assert!(wb.resource_verified_version(&exe).is_none(), "stale check: {exe}"); }
+}
+
 #[test]
 fn download_install_inventory_and_one_shot_outcome() {
     let (_d, mut wb) = fixture();
@@ -480,6 +527,9 @@ impl Gtp {
     /// Answers what `id` was sent as KataGo 1.16.4 does, until it waits for nothing more. An
     /// analysis gets its header and goes on until the next command, which ends it with a blank line.
     fn answer(&self, wb: &mut Workbench, id: InstanceId) {
+        self.answer_version(wb, id, "1.16.4");
+    }
+    fn answer_version(&self, wb: &mut Workbench, id: InstanceId, version: &str) {
         loop {
             let sent = std::mem::take(&mut self.0.lock().unwrap().iter_mut().find(|p| p.0 == id).unwrap().1);
             if sent.is_empty() {
@@ -490,7 +540,7 @@ impl Gtp {
                 let (n, command) = line.split_once(' ').unwrap();
                 let reply = match command.split(' ').next().unwrap() {
                     "name" => "KataGo",
-                    "version" => "1.16.4",
+                    "version" => version,
                     "list_commands" => "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\nkata-analyze\nkata-set-rules\nkata-get-rules\nstop",
                     "kata-get-rules" => r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#,
                     "kata-analyze" => {
@@ -505,6 +555,42 @@ impl Gtp {
         }
     }
 }
+
+#[test]
+fn a_running_relative_program_reports_its_version_for_transformers() {
+    for version in ["1.16.4", "1.18.2"] {
+        let d = tempfile::tempdir().unwrap();
+        let gtp = Gtp::default();
+        let mut wb = Workbench::new(
+            Storage::in_dirs(&d.path().join("config"), &d.path().join("data")),
+            None, Box::new(gtp.clone()), vec![d.path().into()],
+        );
+        wb.set_auto_quick_analyze(false).unwrap();
+        std::fs::create_dir_all(d.path().join("local")).unwrap();
+        std::fs::write(d.path().join("local/katago"), b"fixture").unwrap();
+        let entry = EngineProfile {
+            id: "local".into(), command: "local/katago gtp -model old.bin.gz -config gtp.cfg".into(), ..Default::default()
+        };
+        wb.save_engine_settings(vec![entry], EngineStartup::Default).unwrap();
+        wb.start_engines();
+        let id = gtp.0.lock().unwrap()[0].0;
+        gtp.answer_version(&mut wb, id, version);
+        let mut weight = choice_for(d.path(), "transformer.bin.gz", Some("local".into()), r::SetupScope::Weight);
+        weight.model_name = Some("b11c768h12nbt3tflrs-fson-silu".into());
+        if version == "1.16.4" {
+            assert_eq!(refusal(wb.plan_resource_setup(weight)), "AutoSetup.transformerRequires117");
+            continue;
+        }
+        let expected = weight.weight.to_string_lossy().into_owned();
+        let id = plan(wb.plan_resource_setup(weight));
+        wb.apply_resource_setup(id, false, false, None).unwrap();
+        let saved = profile(&wb, "local");
+        assert!(saved.command.starts_with("local/katago gtp -model "));
+        assert!(saved.command.contains(&expected));
+        assert!(saved.command.ends_with(" -config gtp.cfg"));
+    }
+}
+
 /// Reinstalling the package the running engine uses checks the files just installed: the running
 /// engine says nothing about them, and the check leaves it running in its seat. A passed check says
 /// so without pointing to 使用此配置… (the package is the engine already); another package still does.
@@ -523,6 +609,20 @@ fn reinstalling_the_package_in_use_checks_the_new_files() {
     let job = package_job(&mut wb, &bytes);
     run(&mut wb, &job, &Fetch(bytes.clone()));
     let executable = wb.resource_snapshot().inventory.packages[0].executable.to_string_lossy().into_owned();
+    #[cfg(unix)]
+    let alias = d.path().join("alias");
+    #[cfg(unix)] {
+        std::os::unix::fs::symlink(&executable, &alias).unwrap();
+        let weight = d.path().join("other.bin.gz");
+        std::fs::write(&weight, b"fixture weight").unwrap();
+        let choice = lizzie_core::api::LocalEngineChoice {
+            executable: Some(alias.to_string_lossy().into_owned()), config: Some("gtp.cfg".into()),
+            weight: Some(weight.to_string_lossy().into_owned()),
+        };
+        let job = wb.begin_resource_task(ResourceCommand::ChooseLocalEngine { choice }).unwrap();
+        run(&mut wb, &job, &Fetch(Vec::new()));
+        assert!(wb.resource_verified_version(alias.to_str().unwrap()).is_some());
+    }
     // The foreground engine runs this package's program and is ready.
     let profile = EngineProfile {
         name: "Package".into(),
@@ -544,7 +644,11 @@ fn reinstalling_the_package_in_use_checks_the_new_files() {
     assert!(before.2, "the foreground engine is ready");
     let reinstall = |wb: &mut Workbench, probe: &dyn r::Probe| {
         let job = package_job(wb, &bytes);
-        assert_eq!(job.active_executable, Some((executable.clone(), "1.16.4".into())), "the package is the one in use");
+        if wb.resource_snapshot().verifications[&executable].status == r::ValidationStatus::StartFailed {
+            assert!(job.active_executable.is_none(), "old process cannot verify new files");
+        } else {
+            assert_eq!(job.active_executable, Some((executable.clone(), "1.16.4".into())));
+        }
         let result = run_resource_job(&job, &Fetch(bytes.clone()), probe, |_, _, _| {});
         assert!(wb.complete_resource_task(job.id, result));
         gtp.answer(wb, id);
@@ -561,6 +665,9 @@ fn reinstalling_the_package_in_use_checks_the_new_files() {
     let outcome = view.last_outcome.unwrap();
     assert_eq!((outcome.status.as_str(), outcome.message_key.as_str()), ("failed", "AutoSetup.packageInstalledCheckFailed"));
     assert_eq!(view.verifications[&executable].status, r::ValidationStatus::StartFailed);
+    assert!(wb.resource_verified_version(&executable).is_none());
+    #[cfg(unix)]
+    assert!(wb.resource_verified_version(alias.to_str().unwrap()).is_none());
     unchanged(&mut wb);
     // They start: the version is theirs, not the running engine's.
     let view = reinstall(&mut wb, &Probe);
@@ -629,6 +736,84 @@ fn cuda_package_job(wb: &mut Workbench, bytes: &[u8]) -> ResourceJob {
     });
     job
 }
+#[test]
+fn a_first_model_option_counts_for_caro_exclusion() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    let (d, mut wb) = fixture();
+    let path = d.path().join("caro.bin.gz");
+    weight_file(&path, B18);
+    for option in ["-model ", "--weights="] {
+        let caro = EngineProfile {
+            id: "caro".into(), command: format!(r#"board-engine {option}"{}""#, path.display()),
+            category: Some(CategoryChoice { category: EngineCategory::Caro, source: CategorySource::User }),
+            ..Default::default()
+        };
+        wb.save_engine_settings(vec![caro], EngineStartup::Empty).unwrap();
+        assert!(wb.gomoku_weight(&path), "missed {option}");
+        assert!(wb.resource_snapshot().gomoku_weights.contains(&path.to_string_lossy().into_owned()));
+        let mut setup = choice(d.path(), None);
+        setup.weight = path.clone();
+        assert_eq!(refusal(wb.plan_resource_setup(setup)), "AutoSetup.setupInvalid");
+    }
+}
+
+#[test]
+fn a_relative_installed_program_uses_its_receipt_for_weight_replacement() {
+    check_installed_weight_receipt(None);
+}
+
+fn check_installed_weight_receipt(path_alias: Option<&Path>) {
+    let (d, mut wb) = fixture();
+    let bytes = archive();
+    let job = package_job(&mut wb, &bytes);
+    run(&mut wb, &job, &Fetch(bytes));
+    let package = wb.resource_snapshot().inventory.packages.remove(0);
+    assert_eq!(package.receipt.asset_id, "linux-cpu");
+    #[cfg(unix)]
+    if let Some(link) = path_alias {
+        std::os::unix::fs::symlink(&package.executable, link).unwrap();
+    }
+    let program = match path_alias {
+        Some(link) => Path::new(link.file_name().unwrap()),
+        None => package.executable.strip_prefix(d.path()).unwrap(),
+    };
+    let command = format!(r#""{}" gtp -model old.bin.gz -config gtp.cfg"#, program.display());
+    let entry = EngineProfile { id: "pkg".into(), command: command.clone(), ..Default::default() };
+    wb.save_engine_settings(vec![entry], EngineStartup::Empty).unwrap();
+    let file = d.path().join("custom.onnx");
+    std::fs::write(&file, b"custom model").unwrap();
+    let import = wb.begin_resource_task(ResourceCommand::ImportWeight { path: Some(file.to_string_lossy().into_owned()) }).unwrap();
+    run(&mut wb, &import, &Fetch(Vec::new()));
+    let view = wb.resource_snapshot();
+    assert!(view.non_onnx_programs.contains(&view.setup_targets[0].executable));
+    let weight = choice_for(d.path(), "go.onnx", Some("pkg".into()), r::SetupScope::Weight);
+    assert_eq!(refusal(wb.plan_resource_setup(weight)), "AutoSetup.setupInvalid");
+    let compatible = choice_for(d.path(), "go.bin.gz", Some("pkg".into()), r::SetupScope::Weight);
+    let id = plan(wb.plan_resource_setup(compatible));
+    assert_eq!(profile(&wb, "pkg").command, command);
+    assert!(matches!(wb.apply_resource_setup(id, false, false, None).unwrap(), ResourceResult::Done));
+    assert!(profile(&wb, "pkg").command.starts_with(&format!(r#""{}" gtp -model "#, program.display())));
+}
+
+#[test]
+fn guide_checks_the_recommended_weight_instead_of_the_foreground_model() {
+    let (d, mut wb) = fixture();
+    let previous = d.path().join("old.bin.gz");
+    let selected = d.path().join("recommended.bin.gz");
+    weight_file(&previous, B18);
+    weight_file(&selected, B18);
+    let package = archive();
+    let cuda = Cuda { probe_passes: false, ..Default::default() };
+    let mut job = cuda_package_job(&mut wb, &package);
+    job.current_weight = Some(previous.to_string_lossy().into_owned());
+    let ResourceCommand::Download { item: ResourceItem::Package { weight, .. } } = &mut job.operation else { unreachable!() };
+    *weight = Some(selected.to_string_lossy().into_owned());
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package), &cuda, |_, _, _| {})));
+    let probes = cuda.benchmarks.lock().unwrap();
+    assert!(probes[0].windows(2).any(|a| a[0] == "-model" && a[1] == selected.to_string_lossy()));
+    assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "failed");
+}
+
 /// 引擎's 下载推荐的引擎和权重 on a computer whose driver needs the CUDA probe, with no weight yet.
 /// Package first, its check as it is installed has no weight to probe with, and the install ends
 /// failed: the guide's chain stopped there. Weight first (the chain's order), the same check runs
@@ -663,6 +848,12 @@ fn a_cuda_package_that_needs_the_probe_is_checked_with_the_weight_downloaded_bef
         let weights = wb.resource_snapshot().inventory.weights;
         assert_eq!(weights.len(), 1, "the only weight is the one downloaded");
         let path = weights[0].path.to_string_lossy().into_owned();
+        let gomo = EngineProfile {
+            id: "gomoku".into(), command: "KataGomo gtp -model renju.onnx".into(),
+            is_default: true, ..Default::default()
+        };
+        wb.save_engine_settings(vec![gomo], EngineStartup::Empty).unwrap();
+        let before = wb.config().engine.engines.clone();
         let cuda = Cuda { probe_passes: passes, ..Default::default() };
         let job = cuda_package_job(&mut wb, &package);
         assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package.clone()), &cuda, |_, _, _| {})));
@@ -685,7 +876,501 @@ fn a_cuda_package_that_needs_the_probe_is_checked_with_the_weight_downloaded_bef
             );
             assert!(!view.cuda_probe.unwrap().passed);
         }
-        assert!(wb.config().engine.engines.is_empty());
+        assert_eq!(wb.config().engine.engines, before);
+    }
+}
+
+#[test]
+fn updating_a_preload_retires_the_previous_model_before_switching() {
+    let d = tempfile::tempdir().unwrap();
+    let gtp = Gtp::default();
+    let mut wb = Workbench::new(
+        Storage::in_dirs(&d.path().join("config"), &d.path().join("data")),
+        None,
+        Box::new(gtp.clone()),
+        vec![d.path().into()],
+    );
+    wb.set_auto_quick_analyze(false).unwrap();
+    let first = EngineProfile { id: "first".into(), command: "katago gtp -model first.bin.gz".into(), is_default: true, ..Default::default() };
+    let other = EngineProfile { id: "other".into(), command: "katago gtp -model old.bin.gz -config gtp.cfg".into(), preload: true, ..Default::default() };
+    wb.save_engine_settings(vec![first, other], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let old = gtp.0.lock().unwrap()[1].0;
+    gtp.answer(&mut wb, old);
+    let id = plan(wb.plan_resource_setup(choice(d.path(), Some("other".into()))));
+    wb.apply_resource_setup(id, false, true, None).unwrap();
+    let runs = gtp.0.lock().unwrap();
+    assert!(runs[1].2, "old model is still running");
+    assert_ne!(runs.last().unwrap().0, old);
+    assert!(profile(&wb, "first").is_default);
+}
+
+#[test]
+fn secondary_switch_does_not_reuse_an_updated_preload() {
+    let d = tempfile::tempdir().unwrap();
+    let gtp = Gtp::default();
+    let mut wb = Workbench::new(
+        Storage::in_dirs(&d.path().join("config"), &d.path().join("data")),
+        None,
+        Box::new(gtp.clone()),
+        vec![d.path().into()],
+    );
+    wb.set_auto_quick_analyze(false).unwrap();
+    let first = EngineProfile { id: "first".into(), command: "katago gtp -model first.bin.gz".into(), is_default: true, ..Default::default() };
+    let other = EngineProfile { id: "other".into(), command: "katago gtp -model old.bin.gz -config gtp.cfg".into(), preload: true, ..Default::default() };
+    wb.save_engine_settings(vec![first, other], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let old = gtp.0.lock().unwrap()[1].0;
+    gtp.answer(&mut wb, old);
+    let id = plan(wb.plan_resource_setup(choice(d.path(), Some("other".into()))));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    use lizzie_core::layout::{Format, LayoutId};
+    wb.apply_layout(LayoutId::BuiltIn(Format::DoubleEngine)).unwrap();
+    assert!(wb.switch_secondary_engine(1).unwrap());
+    let runs = gtp.0.lock().unwrap();
+    assert!(runs[1].2, "old model is still running");
+    assert_ne!(runs.last().unwrap().0, old);
+    assert!(profile(&wb, "first").is_default);
+}
+
+#[test]
+fn onnx_is_checked_against_the_selected_build_before_verify_and_setup() {
+    let (d, mut wb) = fixture();
+    let mut choice = choice_for(d.path(), "go.ONNX", None, r::SetupScope::Engine);
+    for asset in ["windows-nvidia", "linux-nvidia-cu128", "windows-cpu", "windows-opencl", "windows-rocm-gfx110x", "macos-arm64"] {
+        choice.asset_id = asset.into();
+        let target = lizzie_core::api::ResourceEngineChoice {
+            asset_id: asset.into(), executable: choice.executable.to_string_lossy().into_owned(),
+            config: "gtp.cfg".into(), backend: None, update_profile_id: None,
+        };
+        let weight = Some(choice.weight.to_string_lossy().into_owned());
+        assert!(wb.begin_resource_task(ResourceCommand::Verify { target, weight }).is_err(), "{asset}");
+        assert_eq!(refusal(wb.plan_resource_setup(choice.clone())), "AutoSetup.setupInvalid", "{asset}");
+    }
+    for asset in ["windows-tensorrt", "windows-directml", "windows-openvino", "local"] {
+        choice.asset_id = asset.into();
+        plan(wb.plan_resource_setup(choice.clone()));
+    }
+    choice.asset_id = "windows-tensorrt".into();
+    choice.engine_version = Some("1.17.1".into());
+    assert_eq!(refusal(wb.plan_resource_setup(choice)), "AutoSetup.setupInvalid");
+}
+
+#[test]
+fn replacing_only_the_model_keeps_the_programs_format_restrictions() {
+    let (d, mut wb) = fixture();
+    let mut cuda = choice_for(d.path(), "go.bin.gz", None, r::SetupScope::Engine);
+    cuda.asset_id = "windows-nvidia".into();
+    let id = plan(wb.plan_resource_setup(cuda));
+    wb.apply_resource_setup(id, false, false, None).unwrap();
+    let target = wb.resource_snapshot().setup_targets.remove(0);
+    let mut change = choice_for(d.path(), "go.onnx", Some(target.profile_id), r::SetupScope::Weight);
+    change.asset_id = "windows-tensorrt".into();
+    change.executable = d.path().join("other/katago");
+    assert_eq!(refusal(wb.plan_resource_setup(change.clone())), "AutoSetup.setupInvalid");
+    let choice = lizzie_core::api::LocalEngineChoice {
+        executable: Some(target.executable.clone()), config: Some("gtp.cfg".into()),
+        weight: Some(change.weight.to_string_lossy().into_owned()),
+    };
+    assert!(wb.begin_resource_task(ResourceCommand::ChooseLocalEngine { choice }).is_err());
+    let import = wb.begin_resource_task(ResourceCommand::ImportWeight {
+        path: Some(change.weight.to_string_lossy().into_owned()),
+    }).unwrap();
+    run(&mut wb, &import, &Fetch(Vec::new()));
+    let view = wb.resource_snapshot();
+    assert!(view.non_onnx_programs.contains(&target.executable));
+    assert_eq!(view.onnx_weights, [view.inventory.weights[0].path.to_string_lossy()]);
+    change.weight = d.path().join("regular.txt.gz");
+    std::fs::write(&change.weight, b"fixture").unwrap();
+    plan(wb.plan_resource_setup(change));
+}
+
+#[test]
+fn applying_a_plan_rechecks_the_actual_model_file() {
+    let (d, mut wb) = fixture();
+    let path = d.path().join("renju.bin.gz");
+    weight_file(&path, B18);
+    let command = format!(r#"KataGomo gtp -model "{}""#, path.display());
+    wb.save_engine_settings(vec![EngineProfile { id: "gomo".into(), command, ..Default::default() }], EngineStartup::Empty).unwrap();
+    let choice = choice_for(d.path(), "model.bin.gz", None, r::SetupScope::Engine);
+    let selected = choice.weight.clone();
+    let id = plan(wb.plan_resource_setup(choice));
+    std::fs::rename(&selected, d.path().join("previous.bin.gz")).unwrap();
+    std::fs::hard_link(&path, &selected).unwrap();
+    assert_eq!(refusal(wb.apply_resource_setup(id, false, false, None).unwrap()), "AutoSetup.planStale");
+    assert!(wb.resource_snapshot().setup_targets.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn gomoku_weight_with_nested_link() {
+    let (d, mut wb) = fixture();
+    let root = d.path().canonicalize().unwrap();
+    let actual = root.join("other/model.bin.gz");
+    let different = root.join("model.bin.gz");
+    std::fs::create_dir_all(root.join("other/sub")).unwrap();
+    std::os::unix::fs::symlink(root.join("other"), root.join("link")).unwrap();
+    weight_file(&actual, B18);
+    weight_file(&different, B18);
+    let command = format!(r#"KataGomo gtp -model "{}/link/sub/../model.bin.gz""#, root.display());
+    let gomo = EngineProfile { id: "gomo".into(), command: command.clone(), ..Default::default() };
+    wb.save_engine_settings(vec![gomo], EngineStartup::Empty).unwrap();
+    assert!(wb.gomoku_weight(&actual));
+    assert!(!wb.gomoku_weight(&different));
+    assert_eq!(wb.config().engine.engines[0].command, command);
+}
+
+#[cfg(unix)]
+#[test]
+fn gomoku_weight_follows_the_directory_link_before_its_parent() {
+    let (d, mut wb) = fixture();
+    let root = d.path().canonicalize().unwrap();
+    let actual = root.join("other/model.bin.gz");
+    let different = root.join("model.bin.gz");
+    std::fs::create_dir_all(root.join("other/sub")).unwrap();
+    std::os::unix::fs::symlink(root.join("other/sub"), root.join("link")).unwrap();
+    weight_file(&actual, B18);
+    weight_file(&different, B18);
+    let command = format!(r#"KataGomo gtp -model "{}/link/../model.bin.gz""#, root.display());
+    let gomo = EngineProfile { id: "gomo".into(), command: command.clone(), ..Default::default() };
+    wb.save_engine_settings(vec![gomo], EngineStartup::Empty).unwrap();
+    assert!(wb.gomoku_weight(&actual));
+    assert!(!wb.gomoku_weight(&different));
+    assert_eq!(wb.config().engine.engines[0].command, command);
+}
+
+#[test]
+fn cuda_probe_uses_only_compatible_models() {
+    let (d, mut wb) = fixture();
+    let model = d.path().join("custom.onnx");
+    std::fs::write(&model, b"custom Go model").unwrap();
+    let go = EngineProfile { id: "go".into(), command: format!(r#"katago gtp -model "{}""#, model.display()), ..Default::default() };
+    let gomo = EngineProfile { id: "gomoku".into(), command: "KataGomo gtp -model renju.onnx".into(), is_default: true, ..Default::default() };
+    wb.save_engine_settings(vec![go, gomo], EngineStartup::Empty).unwrap();
+    let package = archive();
+    let cuda = Cuda { probe_passes: true, ..Default::default() };
+    let job = cuda_package_job(&mut wb, &package);
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package.clone()), &cuda, |_, _, _| {})));
+    assert!(cuda.benchmarks.lock().unwrap().is_empty(), "ONNX passed to CUDA");
+    assert_eq!(wb.resource_snapshot().cuda_probe.unwrap().detail, "CUDA probe requires a weight");
+    let weight = b"fixture weight".to_vec();
+    let download = model_job(&mut wb, &weight);
+    run(&mut wb, &download, &Fetch(weight));
+    let path = wb.resource_snapshot().inventory.weights[0].path.clone();
+    let job = cuda_package_job(&mut wb, &package);
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package), &cuda, |_, _, _| {})));
+    let probes = cuda.benchmarks.lock().unwrap();
+    assert!(probes[0].windows(2).any(|a| a[0] == "-model" && a[1] == path.to_string_lossy()));
+}
+
+#[test]
+fn checking_another_model_on_active_cuda_runs_the_required_probe() {
+    let (_d, mut wb) = fixture();
+    let target = lizzie_core::api::ResourceEngineChoice {
+        asset_id: "windows-nvidia".into(), executable: "katago.exe".into(), config: "gtp.cfg".into(),
+        backend: None, update_profile_id: Some("other".into()),
+    };
+    let mut job = wb.begin_resource_task(ResourceCommand::Verify { target, weight: Some("other.bin.gz".into()) }).unwrap();
+    job.machine = Some(r::MachineFacts { os: "windows".into(), arch: "x86_64".into(),
+        cuda_compatibility: r::CudaCompatibility::ProbeRequired, ..Default::default() });
+    job.active_executable = Some(("katago.exe".into(), "1.18.2".into()));
+    let cuda = Cuda { probe_passes: false, ..Default::default() };
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(Vec::new()), &cuda, |_, _, _| {})));
+    assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "failed");
+    let probes = cuda.benchmarks.lock().unwrap();
+    assert!(probes[0].windows(2).any(|a| a[0] == "-model" && a[1] == "other.bin.gz"));
+}
+
+#[test]
+fn local_choice_rechecks_installed_cuda_for_the_selected_weight() {
+    for active in [false, true] {
+        let (d, mut wb) = fixture();
+        let package = archive();
+        let job = cuda_package_job(&mut wb, &package);
+        let cuda = Cuda::default();
+        assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package), &cuda, |_, _, _| {})));
+        let executable = wb.resource_snapshot().inventory.packages[0].executable.to_string_lossy().into_owned();
+        let weight = d.path().join("other.bin.gz");
+        std::fs::write(&weight, b"fixture weight").unwrap();
+        let choice = lizzie_core::api::LocalEngineChoice {
+            executable: Some(executable.clone()), config: Some("gtp.cfg".into()), weight: Some(weight.to_string_lossy().into_owned()),
+        };
+        let mut check = wb.begin_resource_task(ResourceCommand::ChooseLocalEngine { choice }).unwrap();
+        check.machine = job.machine;
+        if active { check.active_executable = Some((executable.clone(), "1.18.2".into())); }
+        let cuda = Cuda { probe_passes: false, ..Default::default() };
+        assert!(wb.complete_resource_task(check.id, run_resource_job(&check, &Fetch(Vec::new()), &cuda, |_, _, _| {})));
+        assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "failed");
+        assert!(cuda.benchmarks.lock().unwrap().iter().any(|args| args.windows(2).any(|w| w[0] == "-model" && w[1] == weight.to_string_lossy())));
+
+        assert!(wb.resource_snapshot().cuda_probe.is_some_and(|probe| !probe.passed));
+        let new_model = d.path().join("another.bin.gz");
+        weight_file(&new_model, B18);
+        let import = wb.begin_resource_task(ResourceCommand::ImportWeight {
+            path: Some(new_model.to_string_lossy().into_owned()),
+        }).unwrap();
+        run(&mut wb, &import, &Fetch(Vec::new()));
+        let view = wb.resource_snapshot();
+        assert_eq!(view.last_outcome.unwrap().status, "done");
+        assert_eq!(view.verification_executable.as_deref(), Some(executable.as_str()));
+        assert!(view.cuda_probe.is_some_and(|probe| !probe.passed), "weight import lost retry eligibility");
+        let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+        run(&mut wb, &inspect, &Fetch(Vec::new()));
+        assert!(wb.resource_snapshot().cuda_probe.is_some_and(|probe| !probe.passed));
+        let target = lizzie_core::api::ResourceEngineChoice {
+            asset_id: "local".into(), executable: "other-engine".into(), config: "gtp.cfg".into(),
+            backend: None, update_profile_id: None,
+        };
+        let other = wb.begin_resource_task(ResourceCommand::Verify { target, weight: None }).unwrap();
+        run(&mut wb, &other, &Fetch(Vec::new()));
+        let view = wb.resource_snapshot();
+        assert_eq!(view.verification_executable.as_deref(), Some("other-engine"));
+        assert_eq!(view.retryable_cuda, [executable]);
+    }
+}
+
+#[test]
+fn cannot_apply_and_report_switch_to_secondary_as_done() {
+    let d = tempfile::tempdir().unwrap();
+    let mut wb = Workbench::new(Storage::in_dirs(&d.path().join("config"), &d.path().join("data")), None, Box::new(Gtp::default()), vec![d.path().into()]);
+    let (_first, second) = targets(d.path(), &mut wb);
+    wb.apply_layout(lizzie_core::layout::LayoutId::BuiltIn(lizzie_core::layout::Format::DoubleEngine)).unwrap();
+    let index=wb.config().engine.index_of(&second).unwrap();
+    assert!(wb.switch_secondary_engine(index as u32).unwrap());
+    assert!(wb.view(false).engine.secondary.is_some());
+    let before = wb.config().engine.engines.clone();
+    let result=wb.plan_resource_setup(choice(d.path(),Some(second)));
+    let id=plan(result);
+    assert_eq!(refusal(wb.apply_resource_setup(id, false, true, None).unwrap()), "EngineManager.sameEngineHint");
+    assert_eq!(wb.config().engine.engines, before);
+    assert!(matches!(wb.apply_resource_setup(id, false, false, None).unwrap(), ResourceResult::Done));
+}
+
+#[test]
+fn replacing_a_weight_preserves_other_launch_files() {
+    for (option, file) in [("-config", "gtp.cfg"), ("-human-model", "human.bin.gz"), ("--human-model", "human.bin.gz")] {
+        check_weight_root_change(option, file);
+    }
+}
+
+fn check_weight_root_change(option: &str, file: &str) {
+    let d = tempfile::tempdir().unwrap();
+    let roots = vec![d.path().join("first"), d.path().join("second")];
+    for root in &roots {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(root.join(file), root.to_string_lossy().as_bytes()).unwrap();
+    }
+    std::fs::write(roots[1].join("old.bin.gz"), b"original").unwrap();
+    let exe = d.path().join("katago-alt");
+    std::fs::write(&exe, b"engine").unwrap();
+    let mut wb = Workbench::new(Storage::in_dirs(&d.path().join("config"), &d.path().join("data")), None, Box::new(NoLaunch), roots.clone());
+    let entry = EngineProfile { id: "go".into(), command: format!("\"{}\" gtp -model old.bin.gz {option} {file}", exe.display()), ..Default::default() };
+    wb.save_engine_settings(vec![entry], EngineStartup::Empty).unwrap();
+    let original = lizzie_core::engine::gtp::prepare_launch(&wb.config().engine.engines[0].command, &roots).unwrap();
+    assert_eq!(original.working_dir, Some(roots[1].clone()));
+    let weight = choice_for(d.path(), "new.bin.gz", Some("go".into()), r::SetupScope::Weight);
+    assert_eq!(refusal(wb.plan_resource_setup(weight)), "AutoSetup.setupInvalid");
+}
+
+#[cfg(unix)]
+#[test]
+fn retargeting_a_program_after_weight_preview_invalidates_the_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("katago-selected");
+    check_changed_program(&link, &format!("\"{}\"", link.display()));
+}
+
+#[cfg(unix)]
+#[test]
+fn changing_a_path_program_invalidates_the_weight_preview() {
+    // Set PATH only for this test's child, never for other tests in the same process.
+    const CHILD: &str = "LIZZIE_TEST_WEIGHT_PATH";
+    if std::env::var_os(CHILD).is_none() {
+        let bin = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "changing_a_path_program_invalidates_the_weight_preview"])
+            .env(CHILD, bin.path())
+            .env("PATH", bin.path())
+            .status().unwrap();
+        assert!(status.success());
+        return;
+    }
+    let link = std::path::PathBuf::from(std::env::var_os(CHILD).unwrap()).join("katago-selected");
+    check_changed_program(&link, "katago-selected");
+    check_installed_weight_receipt(Some(&link.with_file_name("katago-installed")));
+}
+
+#[cfg(unix)]
+fn check_changed_program(link: &Path, command: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let (d, mut wb) = fixture();
+    let first = d.path().join("first");
+    let second = d.path().join("second");
+    std::fs::write(&first, b"first").unwrap();
+    std::fs::write(&second, b"second").unwrap();
+    for path in [&first, &second] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::os::unix::fs::symlink(&first, link).unwrap();
+    let entry = EngineProfile { id: "go".into(), command: format!("{command} gtp -model old.bin.gz"), ..Default::default() };
+    wb.save_engine_settings(vec![entry], EngineStartup::Empty).unwrap();
+    let before = wb.config().engine.engines.clone();
+    let weight = choice_for(d.path(), "new.bin.gz", Some("go".into()), r::SetupScope::Weight);
+    let id = plan(wb.plan_resource_setup(weight));
+    std::fs::remove_file(link).unwrap();
+    std::os::unix::fs::symlink(&second, link).unwrap();
+    assert_eq!(refusal(wb.apply_resource_setup(id, false, false, None).unwrap()), "AutoSetup.planStale");
+    assert_eq!(wb.config().engine.engines, before);
+    let retry = choice_for(d.path(), "new.bin.gz", Some("go".into()), r::SetupScope::Weight);
+    let id = plan(wb.plan_resource_setup(retry));
+    assert!(matches!(wb.apply_resource_setup(id, false, false, None).unwrap(), ResourceResult::Done));
+}
+
+#[test]
+fn replacing_a_weight_keeps_the_resolved_program() {
+    let d = tempfile::tempdir().unwrap();
+    let roots = vec![d.path().join("first"), d.path().join("second")];
+    for root in &roots {
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin/katago"), b"fixture").unwrap();
+    }
+    std::fs::write(roots[1].join("old.bin.gz"), b"original").unwrap();
+    let mut wb = Workbench::new(Storage::in_dirs(&d.path().join("config"), &d.path().join("data")), None, Box::new(NoLaunch), roots.clone());
+    let entry = EngineProfile { id: "go".into(), command: "bin/katago gtp -model old.bin.gz".into(), ..Default::default() };
+    wb.save_engine_settings(vec![entry], EngineStartup::Empty).unwrap();
+    let original = wb.resource_snapshot().setup_targets[0].executable.clone();
+    assert_eq!(Path::new(&original), roots[1].join("bin/katago"));
+    let weight = choice_for(d.path(), "new.bin.gz", Some("go".into()), r::SetupScope::Weight);
+    let before = wb.config().engine.engines.clone();
+    assert_eq!(refusal(wb.plan_resource_setup(weight)), "AutoSetup.setupInvalid");
+    assert_eq!(wb.config().engine.engines, before);
+
+    std::fs::remove_file(roots[0].join("bin/katago")).unwrap();
+    let compatible = choice_for(d.path(), "new.bin.gz", Some("go".into()), r::SetupScope::Weight);
+    let id = plan(wb.plan_resource_setup(compatible));
+    assert!(matches!(wb.apply_resource_setup(id, false, false, None).unwrap(), ResourceResult::Done));
+    let launch = lizzie_core::engine::gtp::prepare_launch(&profile(&wb, "go").command, &roots).unwrap();
+    assert_eq!(launch.program, original);
+}
+
+#[test]
+fn package_check_observes_gomoku_assignment_during_download() {
+    let (d, mut wb) = fixture();
+    let weight = b"fixture weight".to_vec();
+    let job = model_job(&mut wb, &weight);
+    run(&mut wb, &job, &Fetch(weight));
+    let path = wb.resource_snapshot().inventory.weights[0].path.clone();
+    let alias = d.path().join("assigned.bin.gz");
+    std::fs::hard_link(&path, &alias).unwrap();
+    let package = archive();
+    let cuda = Cuda { probe_passes: true, ..Default::default() };
+    let job = cuda_package_job(&mut wb, &package);
+    let gomo = EngineProfile {
+        id: "gomoku".into(), command: format!(r#"KataGomo gtp -model "{}""#, alias.display()),
+        ..Default::default()
+    };
+    wb.save_engine_settings(vec![gomo], EngineStartup::Empty).unwrap();
+    assert!(wb.gomoku_weight(&path));
+    assert!(wb.resource_snapshot().gomoku_weights.contains(&path.to_string_lossy().into_owned()));
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package), &cuda, |_, _, _| {})));
+    assert!(cuda.benchmarks.lock().unwrap().is_empty(), "ran CUDA benchmark on excluded weight");
+}
+
+#[test]
+fn package_check_skips_a_catalog_weight_used_by_gomoku() {
+    let (d, mut wb) = fixture();
+    let weight = b"fixture weight".to_vec();
+    let job = model_job(&mut wb, &weight);
+    run(&mut wb, &job, &Fetch(weight));
+    let path = wb.resource_snapshot().inventory.weights[0].path.clone();
+    let alias = d.path().join("assigned.bin.gz");
+    std::fs::hard_link(&path, &alias).unwrap();
+    let gomo = EngineProfile {
+        id: "gomoku".into(), command: format!(r#"KataGomo gtp -model "{}""#, alias.display()),
+        ..Default::default()
+    };
+    wb.save_engine_settings(vec![gomo], EngineStartup::Empty).unwrap();
+    assert!(wb.gomoku_weight(&path));
+    assert!(wb.resource_snapshot().gomoku_weights.contains(&path.to_string_lossy().into_owned()));
+    let package = archive();
+    let cuda = Cuda { probe_passes: true, ..Default::default() };
+    let job = cuda_package_job(&mut wb, &package);
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package), &cuda, |_, _, _| {})));
+    assert!(cuda.benchmarks.lock().unwrap().is_empty(), "ran CUDA benchmark on excluded weight");
+}
+
+#[test]
+fn cuda_package_check_accepts_an_imported_go_weight_without_a_catalog_id() {
+    let (d, mut wb) = fixture();
+    let model = d.path().join("custom.bin.gz");
+    std::fs::write(&model, b"custom Go model").unwrap();
+    let import = wb.begin_resource_task(ResourceCommand::ImportWeight {
+        path: Some(model.to_string_lossy().into_owned()),
+    }).unwrap();
+    run(&mut wb, &import, &Fetch(Vec::new()));
+    let weight = wb.resource_snapshot().inventory.weights.remove(0);
+    assert!(weight.catalog_model_id.is_none());
+    let package = archive();
+    let cuda = Cuda { probe_passes: true, ..Default::default() };
+    let job = cuda_package_job(&mut wb, &package);
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package), &cuda, |_, _, _| {})));
+    let probes = cuda.benchmarks.lock().unwrap();
+    assert!(probes.iter().any(|p| p.windows(2).any(|a| a[0] == "-model" && a[1] == weight.path.to_string_lossy())), "missing custom weight probe");
+}
+
+#[test]
+fn cuda_probe_with_gomoku_as_default_uses_a_local_go_weight() {
+    let (d, mut wb) = fixture();
+    let model = d.path().join("custom.bin.gz");
+    std::fs::write(&model, b"custom Go model").unwrap();
+    let go = EngineProfile { id: "go".into(), command: format!(r#"katago gtp -model "{}""#, model.display()), ..Default::default() };
+    let gomo = EngineProfile { id: "gomoku".into(), command: "KataGomo gtp -model renju.onnx".into(), is_default: true, ..Default::default() };
+    wb.save_engine_settings(vec![go, gomo], EngineStartup::Empty).unwrap();
+    let package = archive();
+    let cuda = Cuda { probe_passes: true, ..Default::default() };
+    let job = cuda_package_job(&mut wb, &package);
+    assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package), &cuda, |_, _, _| {})));
+    let probes = cuda.benchmarks.lock().unwrap();
+    assert!(probes.iter().any(|p| p.windows(2).any(|a| a[0] == "-model" && a[1] == model.to_string_lossy())), "missing custom weight probe");
+}
+
+#[test]
+fn a_relative_gomoku_weight_is_excluded_under_its_inventory_path() {
+    let (d, mut wb) = fixture();
+    let file = d.path().join("weights").join("strong.bin.gz");
+    weight_file(&file, B18);
+    let command = "KataGomo gtp -model weights/../weights/strong.bin.gz -config gtp.cfg";
+    let profile = EngineProfile { id: "relative".into(), command: command.into(), ..Default::default() };
+    wb.save_engine_settings(vec![profile], EngineStartup::Empty).unwrap();
+    let path = file.to_string_lossy().into_owned();
+    assert!(wb.gomoku_weight(&file));
+    let target = lizzie_core::api::ResourceEngineChoice {
+        asset_id: "local".into(), executable: "katago".into(), config: "gtp.cfg".into(),
+        backend: None, update_profile_id: None,
+    };
+    assert!(wb.begin_resource_task(ResourceCommand::Verify { target, weight: Some(path.clone()) }).is_err());
+    let mut choice = choice(d.path(), None);
+    choice.weight = file;
+    assert_eq!(refusal(wb.plan_resource_setup(choice)), "AutoSetup.setupInvalid");
+    assert!(wb.resource_snapshot().gomoku_weights.contains(&path));
+    assert_eq!(wb.config().engine.engines[0].command, command);
+}
+
+#[test]
+fn local_check_rejects_gomoku_before_launch() {
+    let (d, mut wb) = fixture();
+    let path = d.path().join("renju.onnx");
+    let gomo = EngineProfile {
+        id: "gomo".into(), command: format!(r#"KataGomo gtp -model "{}""#, path.display()),
+        ..Default::default()
+    };
+    wb.save_engine_settings(vec![gomo], EngineStartup::Empty).unwrap();
+    for (exe, weight) in [("KataGo", path.to_string_lossy().into_owned()), ("KataGomo.exe", "go.bin.gz".into())] {
+        let choice = lizzie_core::api::LocalEngineChoice {
+            executable: Some(exe.into()), config: Some("gtp.cfg".into()), weight: Some(weight),
+        };
+        let denied = wb.begin_resource_task(ResourceCommand::ChooseLocalEngine { choice });
+        assert!(denied.is_err(), "accepted an incompatible local check: {exe}");
     }
 }
 #[test]
@@ -765,6 +1450,123 @@ fn cancel_retains_partial_and_changes_no_profile() {
     assert_eq!(logs.iter().filter(|l| l.contains(&github)).count(), 1, "{logs:?}");
     assert!(logs.iter().any(|l| l.contains(&format!("gave up {github}: Cancelled"))), "{logs:?}");
 }
+#[derive(Clone, Copy, PartialEq)]
+enum StopAt {
+    FirstVersion,
+    VersionRetry,
+    Cuda,
+}
+
+#[test]
+fn stopping_import_during_cuda_check_does_not_offer_a_retry() {
+    stop_installed_import(StopAt::Cuda);
+}
+
+#[test]
+fn stopping_before_version_retry_keeps_the_first_answer() {
+    stop_installed_import(StopAt::VersionRetry);
+}
+
+#[test]
+fn stopping_the_first_version_check_drops_the_replaced_packages_answer() {
+    stop_installed_import(StopAt::FirstVersion);
+}
+
+fn stop_installed_import(stop: StopAt) {
+    struct Interrupt {
+        stop: StopAt,
+        first_version: AtomicBool,
+        cancel: Arc<AtomicBool>,
+        reached: std::sync::mpsc::Sender<()>,
+        resume: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+    impl r::Probe for Interrupt {
+        fn run(&self, program: &str, args: &[String], timeout: Duration) -> io::Result<r::ProbeOutput> {
+            if args.first().is_some_and(|s| s == "version") {
+                if self.first_version.swap(false, Ordering::Relaxed) {
+                    match self.stop {
+                        StopAt::Cuda => return Probe.run(program, args, timeout),
+                        StopAt::VersionRetry => return Ok(r::ProbeOutput {
+                            timed_out: true,
+                            stderr: "first timeout".into(),
+                            ..Default::default()
+                        }),
+                        StopAt::FirstVersion => {}
+                    }
+                }
+            } else if !args.first().is_some_and(|s| s == "benchmark") {
+                return Probe.run(program, args, timeout);
+            }
+            // Stop at the probe adapter before starting the requested process.
+            self.reached.send(()).unwrap();
+            self.resume.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(self.cancel.load(Ordering::Acquire));
+            Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"))
+        }
+        fn read_file(&self, path: &Path) -> io::Result<Vec<u8>> { Probe.read_file(path) }
+        fn list_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>> { Probe.list_dir(path) }
+        fn env_var(&self, key: &str) -> Option<String> { Probe.env_var(key) }
+    }
+    let (d, mut wb) = fixture();
+    let bytes = archive();
+    let asset = if stop == StopAt::Cuda { "linux-nvidia-cu128" } else { "linux-cpu" };
+    if stop == StopAt::FirstVersion {
+        let prior = package_job_for(&mut wb, asset, &bytes);
+        run(&mut wb, &prior, &Fetch(bytes.clone()));
+        assert_eq!(wb.resource_snapshot().verification.unwrap().status, r::ValidationStatus::Valid);
+    }
+    let path = d.path().join("engine.zip");
+    std::fs::write(&path, &bytes).unwrap();
+    let mut job = wb.begin_resource_task(ResourceCommand::ImportPackage {
+        path: Some(path.to_string_lossy().into_owned()), backend: None, confirmed: true,
+    }).unwrap();
+    let a = job.catalog.assets.get_mut(asset).unwrap();
+    a.size_bytes = bytes.len() as u64;
+    a.sha256 = digest(&bytes);
+    a.executable_sha256 = digest(b"fixture executable");
+    a.executable_size_bytes = b"fixture executable".len() as u64;
+    job.machine = Some(r::MachineFacts {
+        os: "linux".into(),
+        arch: "x86_64".into(),
+        cuda_compatibility: r::CudaCompatibility::ProbeRequired,
+        ..Default::default()
+    });
+    let weight = d.path().join("model.bin.gz");
+    weight_file(&weight, B18);
+    job.current_weight = Some(weight.to_string_lossy().into_owned());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (resume, wait) = std::sync::mpsc::channel();
+    let probe = Interrupt {
+        stop, first_version: AtomicBool::new(true), cancel: job.cancel.clone(), reached: tx, resume: Mutex::new(wait),
+    };
+    let id = job.id;
+    let worker = std::thread::spawn(move || {
+        run_resource_job(&job, &Fetch(Vec::new()), &probe, |_, _, _| {})
+    });
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matches!(wb.cancel_resource_task(id), ResourceResult::Cancelled));
+    resume.send(()).unwrap();
+    assert!(wb.complete_resource_task(id, worker.join().unwrap()));
+    let view = wb.resource_snapshot();
+    let installed = view.inventory.packages.iter().find(|p| p.receipt.asset_id == asset).unwrap();
+    let exe = installed.executable.to_string_lossy();
+    let outcome = view.last_outcome.unwrap();
+    assert_eq!(outcome.status, "cancelled", "{}", outcome.message_key);
+    assert_eq!(outcome.message_key, "AutoSetup.downloadCancelled");
+    assert!(view.cuda_probe.is_none());
+    assert!(wb.resource_verified_version(&exe).is_none());
+    if stop == StopAt::VersionRetry {
+        let answer = view.verification.unwrap();
+        assert_eq!(answer.status, r::ValidationStatus::TimedOut);
+        assert_eq!(answer.detail, "first timeout");
+        assert_eq!(view.verifications.get(exe.as_ref()), Some(&answer));
+    } else {
+        assert!(view.verification.is_none());
+        assert!(!view.verifications.contains_key(exe.as_ref()));
+    }
+    assert!(wb.config().engine.engines.is_empty());
+}
+
 #[test]
 fn mismatched_import_refuses_without_install() {
     let (d, mut wb) = fixture();
@@ -864,8 +1666,8 @@ fn an_added_profile_takes_the_given_name_or_the_default_and_other_engines_are_no
 /// 引擎列表's 从已下载资源新建 makes, from an installed package, a downloaded weight and the shared
 /// config, the entry 确认引擎配置 adds for the same files (the shell reads both choices with
 /// `prepare_resource_setup`): the same command byte for byte, the experimental backends'
-/// `-override-config` included, the same ownership marker, thread policy and default name. Only the
-/// identity, given when the entry is saved, stays apart.
+/// `-override-config` included, the same ownership marker, thread policy and default name.
+/// Saving assigns an identity and promotes the first usable entry to default.
 #[test]
 fn a_new_entry_from_downloaded_files_is_the_profile_the_setup_confirmation_adds() {
     let (d, mut wb) = fixture();
@@ -892,7 +1694,8 @@ fn a_new_entry_from_downloaded_files_is_the_profile_the_setup_confirmation_adds(
         wb.apply_resource_setup(id, false, false, None).unwrap();
         let added = wb.config().engine.engines.last().unwrap().clone();
         assert!(draft.id.is_empty() && !added.id.is_empty());
-        assert_eq!(EngineProfile { id: added.id.clone(), ..draft.clone() }, added, "{backend:?}");
+        let first = wb.config().engine.engines.len() == 1;
+        assert_eq!(EngineProfile { id: added.id.clone(), is_default: first, ..draft.clone() }, added, "{backend:?}");
         assert_eq!(draft.name, "KataGo (b18 c384.bin.gz)");
         assert!(r::is_managed(&draft));
         assert_eq!(draft.command.contains(" -override-config "), backend.is_some(), "{}", draft.command);
@@ -936,6 +1739,39 @@ fn targets(d: &Path, wb: &mut Workbench) -> (String, String) {
     (ids[0].clone(), ids[1].clone())
 }
 #[test]
+fn go_resources_keep_gomoku_visible_but_never_use_its_weight_or_replace_its_entry() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    let (d, mut wb) = fixture();
+    let weight = d.path().join("renju.bin.gz");
+    let gomo = EngineProfile {
+        id: "gomo".into(), is_default: true,
+        command: format!(r#"KataGomo.exe gtp -model "{}""#, weight.display()),
+        ..Default::default()
+    };
+    let caro = EngineProfile {
+        id: "caro".into(), command: "katago gtp -model caro.onnx".into(),
+        category: Some(CategoryChoice { category: EngineCategory::Caro, source: CategorySource::User }),
+        ..Default::default()
+    };
+    let go = EngineProfile { id: "go".into(), command: "katago gtp -model go.bin.gz -config a.cfg".into(), ..Default::default() };
+    wb.save_engine_settings(vec![gomo, caro, go], EngineStartup::Empty).unwrap();
+    let snapshot = wb.resource_snapshot();
+    assert_eq!(snapshot.current_setup.weight, None);
+    assert_eq!(snapshot.weight_users[weight.to_str().unwrap()], ["gomo"]);
+    assert_eq!(snapshot.setup_targets.iter().map(|t| t.profile_id.as_str()).collect::<Vec<_>>(), ["go"]);
+    for target in ["gomo", "caro"] {
+        let choice = choice_for(d.path(), "go.bin.gz", Some(target.into()), r::SetupScope::Weight);
+        assert_eq!(refusal(wb.plan_resource_setup(choice)), "AutoSetup.setupTargetGone");
+    }
+    let invalid = choice_for(d.path(), "renju.bin.gz", Some("go".into()), r::SetupScope::Engine);
+    assert_eq!(refusal(wb.plan_resource_setup(invalid)), "AutoSetup.setupInvalid");
+    let valid = plan(wb.plan_resource_setup(choice_for(d.path(), "new.bin.gz", Some("go".into()), r::SetupScope::Engine)));
+    wb.apply_resource_setup(valid, false, false, None).unwrap();
+    assert!(profile(&wb, "gomo").is_default);
+    assert!(profile(&wb, "go").command.contains("new.bin.gz"));
+}
+
+#[test]
 fn setup_targets_are_managed_profiles_by_ownership_and_local_katago_naming_its_weights() {
     let (d, mut wb) = fixture();
     let (first, second) = targets(d.path(), &mut wb);
@@ -970,6 +1806,12 @@ fn a_managed_profile_is_a_setup_target_only_while_it_is_a_local_katago() {
         command: command.into(),
         ..managed.clone()
     };
+    let moved = format!(
+        r#""{}" gtp -model "{}" -config "{}""#,
+        d.path().join("elsewhere/katago").display(),
+        d.path().join("moved.bin.gz").display(),
+        d.path().join("c.cfg").display()
+    );
     profiles.extend([
         copy("python", "python3 engine.py -model /w.bin.gz -config /c.cfg"),
         copy("plink", "ssh go@host katago gtp -model /w.bin.gz -config /c.cfg"),
@@ -977,7 +1819,7 @@ fn a_managed_profile_is_a_setup_target_only_while_it_is_a_local_katago() {
             ssh: Some(Default::default()),
             ..copy("sshManaged", "katago gtp -model /w.bin.gz -config /c.cfg")
         },
-        copy("moved", "/elsewhere/katago gtp -model /moved.bin.gz -config /c.cfg"),
+        copy("moved", &moved),
     ]);
     wb.save_engine_settings(profiles, EngineStartup::Empty).unwrap();
     let listed = wb
@@ -993,12 +1835,9 @@ fn a_managed_profile_is_a_setup_target_only_while_it_is_a_local_katago() {
             assert_eq!(refusal(wb.plan_resource_setup(c)), "AutoSetup.setupTargetGone", "{id}");
         }
     }
-    let id = plan(wb.plan_resource_setup(choice_for(d.path(), "new.bin.gz", Some("moved".into()), r::SetupScope::Weight)));
+    let id = plan(wb.plan_resource_setup(choice_for(d.path(), "new weight.bin.gz", Some("moved".into()), r::SetupScope::Weight)));
     wb.apply_resource_setup(id, false, false, None).unwrap();
-    assert_eq!(
-        profile(&wb, "moved").command,
-        format!("/elsewhere/katago gtp -model {} -config /c.cfg", d.path().join("new.bin.gz").display())
-    );
+    assert_eq!(profile(&wb, "moved").command, moved.replace("moved.bin.gz", "new weight.bin.gz"));
 }
 /// `version` answers per program: one whose path holds `116` is KataGo 1.16, any other 1.18.
 struct Versions;
@@ -2088,6 +2927,48 @@ fn detect_windows(wb: &mut Workbench) {
         })
     ));
 }
+
+#[test]
+fn windows_recommendations_follow_runtime_changes_without_redetecting_hardware() {
+    use lizzie_core::engine::diagnosis::HostSystem;
+    use r::MissingDependency::{NvidiaGpu, TensorRtRuntime, WindowsNvidiaRuntime};
+
+    let (dir, mut wb) = fixture();
+    detect_windows(&mut wb);
+    let host = || HostSystem {
+        os: "windows".into(),
+        loader_dirs: vec![dir.path().into()],
+        ..Default::default()
+    };
+    let check = |wb: &Workbench, shared: bool, trt: bool| {
+        let snapshot = wb.resource_snapshot();
+        let options = snapshot.recommendation.unwrap().packages;
+        for (id, needs_trt) in [("windows-nvidia", false), ("windows-tensorrt", true)] {
+            let missing = &options.iter().find(|p| p.asset_id == id).unwrap().missing_dependencies;
+            assert_eq!(missing.contains(&WindowsNvidiaRuntime), shared, "{id}");
+            assert_eq!(missing.contains(&TensorRtRuntime), needs_trt && trt, "{id}");
+            assert!(missing.contains(&NvidiaGpu), "keep missing hardware visible");
+        }
+    };
+    wb.set_host_system(host());
+    check(&wb, true, true);
+    for file in r::windows_nvidia_runtime_files("cuda") {
+        std::fs::write(dir.path().join(file), []).unwrap();
+    }
+    wb.set_host_system(host());
+    check(&wb, false, true);
+    let managed = wb.resource_store().runtime_dir();
+    std::fs::create_dir_all(&managed).unwrap();
+    for file in ["nvinfer_10.dll", "nvinfer_plugin_10.dll", "nvonnxparser_10.dll"] {
+        std::fs::write(managed.join(file), []).unwrap();
+    }
+    wb.set_host_system(host());
+    check(&wb, false, false);
+    std::fs::remove_file(dir.path().join("cudart64_12.dll")).unwrap();
+    wb.set_host_system(host());
+    check(&wb, true, false);
+}
+
 fn nvidia_runtime_job(wb: &mut Workbench) -> ResourceJob {
     wb.begin_resource_task(ResourceCommand::Download {
         item: ResourceItem::NvidiaRuntime {

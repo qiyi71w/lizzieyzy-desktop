@@ -13,7 +13,7 @@ import { chooseSave, confirm, formPanel, message, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { activateFirst, bindMenuRows, menuKey } from "../chrome/menuKeys";
 import type { SetupCard, SetupContext } from "../setup/card";
-import { openEngineSettings, refreshEngineSettings, resourceView, setupBusy } from "../setup/dialog";
+import { goWeights, openEngineSettings, refreshEngineSettings, resourceView, setupBusy } from "../setup/dialog";
 import { backendLabel, packageTitle } from "../setup/packages";
 import { resourceText } from "../setup/setupText";
 import { modelName } from "../setup/weightText";
@@ -155,7 +155,6 @@ function categoryTags(entry: EngineProfile): string[] {
  *  `extra` as neutral tags), replacing them only when they change, as `setText` writes. */
 function showTags(at: HTMLElement, entry: EngineProfile, remote: boolean, extra: string[] = []): void {
   const want: [on: boolean, text: string, tone: string][] = [
-    [entry.startupDefault, product("startupDefault"), "default"],
     [entry.isDefault, t("MoreEngines.column7"), "default"], [entry.preload, t("MoreEngines.column3"), ""], [remote, product("engineRemote"), ""],
     ...extra.map((text): [boolean, string, string] => [true, text, ""]),
   ];
@@ -306,9 +305,10 @@ export function engineListCard(): SetupCard {
   const missingFiles = (): string[] => {
     const r = resourceView();
     if (!r?.machine) return [product("setupPhaseDetecting")];
+    const packages = r.inventory.packages.filter((p) => p.usable);
     return [
-      !r.inventory.packages.some((p) => p.usable) && product("engineNeedsPackage", t("AutoSetup.navPackages")),
-      !r.inventory.weights.length && product("engineNeedsWeight", t("AutoSetup.navWeights")),
+      !packages.length && product("engineNeedsPackage", t("AutoSetup.navPackages")),
+      (packages.length ? !packages.some((p) => goWeights(r, p.executable).length) : !goWeights(r).length) && product("engineNeedsWeight", t("AutoSetup.navWeights")),
       !r.inventory.gtpConfig && product("engineNeedsConfig", t("AutoSetup.navPackages")),
     ].filter((why): why is string => !!why);
   };
@@ -638,13 +638,10 @@ export function engineListCard(): SetupCard {
   };
   for (const radio of komiMode.inputs) radio.addEventListener("change", showKomi);
 
-  // ---- 加载: 预加载, 默认引擎, 启动默认
+  // ---- 加载: 预加载, 默认引擎
   groupTitle(fields, product("engineGroupLoad"));
   const preload = switchRow(fields, t("MoreEngines.column3"), product("enginePreloadSub"), false);
-  const defaultEngine = switchRow(fields, t("MoreEngines.lblrdoDefault"), product("engineDefaultSub", categoryName("Go")), false);
-  const defaultSub = defaultEngine.row.querySelector<HTMLElement>(".ds-row-sub")!;
-  const startupDefault = switchRow(fields, product("startupDefault"), product("startupDefaultHint"), false);
-  startupDefault.input.dataset.key = "engine.startupDefault";
+  const defaultEngine = switchRow(fields, t("MoreEngines.lblrdoDefault"), product("engineDefaultSub"), false);
   preload.input.dataset.key = "engine.preload"; defaultEngine.input.dataset.key = "engine.default";
 
   // ---- 远程 (MoreEngines.java:479-493): the command runs on the SSH host as written.
@@ -671,7 +668,7 @@ export function engineListCard(): SetupCard {
     const profile = tuningView()?.profiles.find((item) => item.engineId === entry?.id);
     const policy = profile?.policy;
     const recommendation = policy?.["katago-benchmark-threads"] ?? 0;
-    const local = !!entry && !!draftReading?.files;
+    const local = !!draftReading?.benchmark && entryCategory(draftCategory()) === "Go";
     const remoteManaged = !!entry && !!draftReading?.remote;
     policyRow.hidden = !entry || (!local && !remoteManaged && !!command.value.trim() && !/katago/i.test(command.value));
     threadSource.hidden = benchmarkLine.hidden = remoteManaged;
@@ -693,7 +690,7 @@ export function engineListCard(): SetupCard {
    *  (resource ownership, thread policy, GTP configuration) stay. */
   const read = (): EngineProfile | null => selected < 0 ? null : ({
     ...engines[selected], name: name.value, command: command.value, initialCommand: initial.value,
-    preload: preload.input.checked, isDefault: defaultEngine.input.checked, startupDefault: startupDefault.input.checked,
+    preload: preload.input.checked, isDefault: defaultEngine.input.checked,
     width: Number(width.value), height: Number(height.value), komi: followsRules() ? "followRules" : { fixed: Number(komi.value) },
     ssh: remoteEngine.checked ? remote.read() : undefined, category: draftCategory(),
   });
@@ -704,13 +701,12 @@ export function engineListCard(): SetupCard {
   // that the draft and another part of the program (another page of this window, another window)
   // both changed keeps the draft's value; its row says 已在别处修改 and the footer (and the question
   // on closing the window) names it until it is saved, dropped or set back to the saved value.
-  type Field = "name" | "category" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "startupDefault" | "ssh";
+  type Field = "name" | "category" | "command" | "initialCommand" | "width" | "height" | "komi" | "preload" | "isDefault" | "ssh";
   const FIELDS: [Field, HTMLElement, string][] = [
     ["name", nameRow, caption(t("MoreEngines.lblName"))], ["category", categoryRow, product("gameType")], ["command", commandRow, caption(t("MoreEngines.lblCommand"))],
     ["initialCommand", initialRow, caption(t("MoreEngines.lblInitialCommand"))],
     ["width", boardRow, product("engineBoardSize")], ["height", boardRow, product("engineBoardSize")], ["komi", komiRow, product("engineNewGameKomi")],
     ["preload", preload.row, t("MoreEngines.column3")], ["isDefault", defaultEngine.row, t("MoreEngines.lblrdoDefault")],
-    ["startupDefault", startupDefault.row, product("startupDefault")],
     ["ssh", remoteRow.row, product("engineSsh")],
   ];
   const elsewhere = new Set<Field>();
@@ -743,7 +739,6 @@ export function engineListCard(): SetupCard {
       }
       case "preload": preload.input.checked = entry?.preload ?? false; break;
       case "isDefault": defaultEngine.input.checked = entry?.isDefault ?? false; break;
-      case "startupDefault": startupDefault.input.checked = entry?.startupDefault ?? false; break;
       case "ssh": remoteEngine.checked = !!entry?.ssh; remote.set(entry?.ssh); remote.setShown(!!entry?.ssh); break;
     }
   };
@@ -753,7 +748,6 @@ export function engineListCard(): SetupCard {
     setText(headName, !draft ? product("engineSelectedNone") : name.value || engines[selected].name);
     if (draft) showTags(headTags, draft, !!draftReading?.remote, categoryTags(draft)); else headTags.replaceChildren();
     setText(categorySub, categoryNote(draft?.category));
-    setText(defaultSub, product("engineDefaultSub", categoryName(entryCategory(draft?.category))));
   };
   /** The draft's state shows in the detail's head, the footer and its buttons; a mark goes once its
    *  field holds the saved value. */
@@ -978,7 +972,7 @@ export function engineListCard(): SetupCard {
   /** Fills the fields from the selected entry (or empties and disables them), discarding the draft. */
   const load = () => {
     const entry = engines[selected];
-    for (const control of [name, ...categoryChoice.inputs, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, startupDefault.input, remoteEngine]) control.disabled = !entry;
+    for (const control of [name, ...categoryChoice.inputs, command, initial, width, height, komi, ...komiMode.inputs, preload.input, defaultEngine.input, remoteEngine]) control.disabled = !entry;
     for (const control of [copy, remove]) control.disabled = !entry;
     for (const [field] of FIELDS) fill(field, entry);
     elsewhere.clear();
@@ -1093,12 +1087,9 @@ export function engineListCard(): SetupCard {
   const save = () => exclusive(async () => {
     const draft = read();
     if (!draft || ![width, height, komi].every((el) => el.reportValidity())) return false;
-    // One default per category: the draft's takes over from the one of the category it is saved in.
-    const kind = entryCategory(draft.category);
     const next = engines.map((entry, index) => index === selected ? draft : {
       ...entry,
-      isDefault: draft.isDefault && entryCategory(entry.category) === kind ? false : entry.isDefault,
-      startupDefault: !draft.startupDefault && entry.startupDefault,
+      isDefault: entry.isDefault && !(draft.isDefault && (draft.cloud || draft.command.trim())),
     });
     // A typed password is staged first, as an engine this save starts looks it up when
     // connecting; a refused or failed save puts the previous one back.
@@ -1147,7 +1138,7 @@ export function engineListCard(): SetupCard {
   const addEngine = async () => {
     if (!(await settled())) return;
     await edit((list) => {
-      const blank: EngineProfile = { id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", startupDefault: false, preload: false, isDefault: list.length === 0, width: 19, height: 19, komi: "followRules" };
+      const blank: EngineProfile = { id: "", name: t("MoreEngines.newEngine"), command: "", initialCommand: "", preload: false, isDefault: false, width: 19, height: 19, komi: "followRules" };
       list.unshift(blank);
       return blank;
     });
@@ -1161,11 +1152,12 @@ export function engineListCard(): SetupCard {
     if (!(await settled())) return;
     const r = resourceView();
     if (!r || missingFiles().length) return;
-    const usable = r.inventory.packages.filter((p) => p.usable);
+    const usable = r.inventory.packages.filter((p) => p.usable && goWeights(r, p.executable).length);
     const recommended = r.recommendation?.packages.find((p) => p.recommended)?.assetId;
     const pkg = usable.find((p) => p.receipt.assetId === recommended) ?? usable[0];
     const model = r.recommendation?.models.find((m) => m.isDefault)?.id;
-    const weight = r.inventory.weights.find((w) => !!model && w.catalogModelId === model) ?? r.inventory.weights[0];
+    const weights = goWeights(r, pkg.executable);
+    const weight = weights.find((w) => !!model && w.catalogModelId === model) ?? weights[0];
     let entry: EngineProfile;
     try {
       entry = await engineFromResources({ assetId: pkg.receipt.assetId, executable: pkg.executable, config: r.inventory.gtpConfig!, backend: pkg.receipt.experimentalBackend, updateProfileId: null }, weight.path);
@@ -1190,7 +1182,7 @@ export function engineListCard(): SetupCard {
     if (selected < 0 || !(await settled()) || engines.length !== count) return;
     const at = selected;
     const copied = await edit((list) => {
-      const copy = { ...structuredClone(list[at]), id: "", name: product("engineCopyName", list[at].name), startupDefault: false, isDefault: false };
+      const copy = { ...structuredClone(list[at]), id: "", name: product("engineCopyName", list[at].name), isDefault: false };
       list.splice(at + 1, 0, copy);
       return copy;
     });
@@ -1276,13 +1268,13 @@ export function engineListCard(): SetupCard {
       startup,
       rows: engines.map((entry) => ({
         id: entry.id, name: entry.name, command: entry.command, initialCommand: entry.initialCommand, preload: entry.preload,
-        width: entry.width, height: entry.height, komi: entry.komi, startupDefault: entry.startupDefault, isDefault: entry.isDefault, ssh: entry.ssh ?? null,
+        width: entry.width, height: entry.height, komi: entry.komi, isDefault: entry.isDefault, ssh: entry.ssh ?? null,
         category: entry.category ?? null,
       })),
       draft: { name: name.value, command: command.value, category: draftCategory() ?? null },
       // The list's category titles in order; 棋类's note and 默认引擎's line as shown.
       listGroups: [...list.querySelectorAll<HTMLElement>(".engine-list-group")].map((head) => head.textContent),
-      categoryNote: categorySub.textContent, defaultSub: defaultSub.textContent,
+      categoryNote: categorySub.textContent, defaultSub: defaultEngine.row.querySelector(".ds-row-sub")?.textContent,
       // The entry 从已下载资源新建 added and not saved yet: its index, or null.
       fresh: fresh && engines.indexOf(fresh.entry),
       // 程序 / 权重 / 配置 rows: what each shows (its name, the file the command names, its list's

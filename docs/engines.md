@@ -26,7 +26,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   The entries are grouped by engine category under the titles **Go** (围棋), **Gomoku** (五子棋)
   and **Caro**, at first in that order (a group without entries is not shown). Each entry shows its
   name (cut short with the whole name in the tooltip) with the tags
-  **Startup default** (启动默认引擎), **Default** (默认), **Preload** (预加载), **Remote** (远程) (an SSH or **Remote Compute** (远程算力)
+  **Default** (默认), **Preload** (预加载), **Remote** (远程) (an SSH or **Remote Compute** (远程算力)
   engine, or a command that starts `ssh` or `plink` by any path: the engines whose threads the host
   manages) and **Not identified** (未识别) (an entry whose game type is not known yet; it stands among
   the Go entries), and a
@@ -43,7 +43,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   and **Config** (配置) rows, **Game type** (棋类), **Command** (命令行) with **Generate** (自动生成) and **Strength
   settings** (棋力设置), **Initial commands** (初始命令), the thread setting), **Board** (棋盘) (**Board
   size** (棋盘大小) on one line, **New-game komi** (新局贴目)), **Loading** (加载) (**Preload**, **Default
-  engine**, **Startup default**) and **Remote**. **Game type** says how the entry's engine category
+  engine**) and **Remote**. **Game type** says how the entry's engine category
   is decided, with a line under it: **Auto-detect** (自动识别) (new entries) takes what the engine
   reports each time it starts and shows what it was identified as, or that it is not identified yet;
   **Go**, **Gomoku** and **Caro** set it by hand, and the engine's report never replaces that. Going
@@ -58,9 +58,13 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   entry set to **Go** by hand back on **Auto-detect**. The weights chooser of **Other file** (其他文件)
   below takes the same formats. Whether an engine reads `.onnx` depends on its build: KataGo's ONNX
   Runtime and TensorRT builds do from 1.18.0; its other builds fail to start with one.
-  **Default engine** marks the entry as the default of its category: each category has one
-  default, the marked entry or else the first entry of that category. An entry with no command yet
-  is passed over.
+  Package setup, weight replacement and acceleration use the selected program's build, not
+  the default engine. Among the available packages, TensorRT, DirectML and OpenVINO accept
+  ONNX weights. A local model already assigned to Gomoku or Caro is excluded from Go setup
+  even when the same file is reached under a different name.
+  **Default engine** selects one entry for all game types. Saving a new choice clears the
+  old one. If the choice is removed, the first entry with a command or a remote provider
+  takes its place. Changing the order of the groups does not change this choice.
   **New-game komi** is the komi a new empty game on this engine starts
   with: **Follow rules** (跟随规则) shows, not editable, the komi of the classic rules chosen in the
   [rules panel](analysis.md#rules-panel) (7.5 when none is chosen) and names them under the row;
@@ -144,7 +148,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   none running opens **Choose engine** (选择要加载的引擎); with more than 20 engines the engine
   menu (and the secondary engine's menu in the dual-engine layout) ends in **More engine**
   (更多引擎), which opens **Choose an engine** (选择要切换的引擎) for any of them. Both list every
-  engine as the engine list shows it: its number, name and tags (**Startup default**, **Default**, **Preload**,
+  engine as the engine list shows it: its number, name and tags (**Default**, **Preload**,
   **Remote**, and a board size other than 19×19 or a fixed komi, such as `13×13` or `Komi 6.5`)
   over its summary. As in Java no engine is chosen at first: click one to choose it, double-click
   it or press `Enter` to load it; `↑` / `↓`, `Home` / `End` move the choice. **No Engine**
@@ -360,18 +364,21 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   choice. Either way a board size that was the old category's default follows the category (see
   [Engine list](#engine-list-and-engine-options)). Changing an entry's category in the engine list
   restarts its running engine, which then speaks the new category's protocol.
-- **Load at startup** › **Default engine** loads the entry marked **Startup default** (启动默认引擎).
-  Turn it on for one entry and save the changes to replace the previous choice. This does not
-  change the defaults used for game records. With no startup choice (including after deleting
-  that entry or upgrading from an earlier version), the program loads the Go default, or the
-  first entry if there is no Go engine; entries with no command yet are passed over, and when no
-  entry has one, nothing is loaded. **Last engine** uses the last engine instead.
+- **Load at startup** › **Default engine** loads the global default, regardless of the open
+  record. On upgrade an explicit startup choice wins, followed by a marked default (Go first
+  if several were marked), then the first usable entry in saved order. Empty entries are
+  skipped. **Last engine** loads the last selected foreground engine that finished starting and
+  syncing, or the default if the remembered entry is missing. A failed start, a background
+  preload and a temporary local fallback for an unavailable account do not replace it.
+  An automatic reconnection can finish a pending selection. If the attempt ends, restarting
+  the engine later keeps the previous choice. Select the engine explicitly to remember it
+  once it is ready. This also works for an engine already running as a temporary fallback.
 - Game type mismatch: when the open record is not empty and the running engine's category is not
   the record's game type (a Go engine on a Gomoku record, a Caro engine on a Go record, and so
   on), the analysis pauses and the record stays as it is. The card above the status panel says
   `Game type mismatch, analysis paused`, names both, and offers
-  **Switch to "<engine>"** (换用「…」), the default engine of the record's category (or says that
-  the list has none), and **Engine settings**. **Resume analysis** (继续分析) in the
+  **Switch to "<engine>"** (换用「…」), the matching default or first matching entry available
+  for the foreground (excluding the comparison engine), and **Engine settings**. **Resume analysis** (继续分析) in
   bottom bar is unavailable meanwhile, with the reason in its tooltip. Analyses that would borrow
   the running engine (**Reuse current foreground engine** (复用当前前台引擎), and the other cases
   that borrow it) do not use it either: automatic quick analysis waits, and **Flash analysis**
@@ -630,8 +637,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     message identifies the participant by its original number and name, even after a colour
     swap. A connection limit is shown only when the service reports it explicitly.
   - The chosen weight decides the Zhizi entry's engine category when Zhizi is enabled: a Gomoku
-    weight makes it a Gomoku engine and `caro` a Caro engine, so the entry is grouped and chosen
-    as a default with the other engines of that category (the entry's **Game type** note says
+    weight makes it a Gomoku engine and `caro` a Caro engine, so the entry is grouped
+    with the other engines of that category (the entry's **Game type** note says
     `Set by the Zhizi model chosen in Remote Compute`); a known KataGo weight leaves a Go
     entry, identified at its start as before; for a weight the program does not know, the entry
     takes the open record's category unless its category was chosen by hand. A Gomoku or Caro
@@ -886,7 +893,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   program (the engine package and its version, or **External KataGo**), weight and **Running**
   (运行中), plus **Default engine** when the running engine is another entry; with no engine
   running (also while a non-default engine is still loading), **Engine not started** (引擎未启动)
-  with the default engine (the default of the open record's game type, as above) and its weight, and **Start**
+  with the default engine and its weight, and **Start**
   (启动), which switches to the default engine (**Engine is loading** shows while it starts); with
   no engine entry, **No engine yet** (还没有引擎) and **Go to Engine packages** (去引擎包页). A
   remote or non-KataGo engine shows its program instead of a weight. Next to it are **Choose
@@ -906,7 +913,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   installed, where it is and the result of its own last start-up check. Both **Overview** and
   **Details** list under **Missing dependencies** (缺少依赖) what detection reports absent or could
   not read (an NVIDIA GPU or driver, the OpenCL driver, AVX2+FMA, Linux libraries or an unreadable
-  library cache, FUSE) and the NVIDIA runtimes Windows downloads separately; what an experimental
+  library cache, FUSE). On Windows, they list only the NVIDIA runtime groups whose files are missing
+  from both the app's runtime and the system search paths, using the same check as the acceleration
+  page. The package's runtime requirements remain visible even when installed. What an experimental
   package needs that detection does not check (a DirectX 12 GPU, a matching Intel GPU or NPU, the
   AMD GPU family) is a separate **Requires** (需要) row. A row's state is **In use**, **Installed**
   or **Downloading** (正在下载), and its one action follows from it: **Download** (下载) when it is
@@ -1021,7 +1030,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   selecting and confirming that backend under **Experimental backends** (实验后端) fails with its
   own localized reason directing you to **Experimental backends** (no second detail line; the
   sanitized error goes to the log). **Import custom weight** (导入自定义权重) copies a weight file into the program's
-  weights folder: KataGo's `.bin.gz` or `.txt.gz`, or KataGomo's `.onnx`. Only the file name's
+  weights folder: `.bin.gz`, `.txt.gz` or `.onnx`. Only the file name's
   extension is checked, not the content; other files, `.onnx.gz`, `.zip` and files without an
   extension included, are refused and nothing is copied: the failure window (`Could not import
   custom weight`) gives the reason in the interface language with the formats it takes (`This
@@ -1100,14 +1109,15 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   default and switched to it. The update list holds the entries this dialog created (by ownership, even after their files
   were changed, while the command is still a KataGo on this computer) and local KataGo entries
   whose command names one `-model`; remote (SSH, **Remote Compute**, `ssh …`) engines and other
-  programs (an entry this dialog created included, once its command became one) and KataGo
+  programs, including KataGomo (an entry this dialog created included, once its command became one) and KataGo
   commands without `-model` are not listed. An
   update keeps the entry's name and other fields and changes its command only: **Use this
-  weight** replaces the `-model` value; **Use this setup** regenerates a managed entry's command
+  weight** replaces the `-model` value. If changing it would also select a different program,
+  configuration or auxiliary model, the change is refused. **Use this setup** regenerates a managed entry's command
   and, in an entry you wrote, replaces the program, `-model` and `-config` values, leaving every
   other argument as written (the same quoting rules as the engine list's **Program**, **Weights**
-  and **Config** lists). **Use this weight** is available for any weight on this computer, also one
-  marked **In use**: the entry chosen in the dialog decides, by its own
+  and **Config** lists). **Use this weight** accepts local weights, including those marked
+  **In use**, except files used by Gomoku or Caro entries. The chosen entry decides, by its own
   KataGo version. The next step shows the name and the command before and after, the
   changed part marked, each line wrapping only at its spaces, also those inside a quoted path (a
   run without spaces, such as `-config` or a folder name, moves to the next line whole when it fits
@@ -1115,17 +1125,24 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   command does not name exactly once, a path holding both quote kinds, a Transformer weight for an entry
   whose KataGo is older than 1.17 or whose version is not known yet (start that engine once), or
   **Use this setup** with an engine that has no passed check refuses the change with the
-  reason and nothing saved. A new entry can be named there; left blank it is `KataGo (<model>)`,
+  reason and nothing saved. If the CUDA check fails for a weight, choose another weight in the
+  first-use guide or **Overview** and try again without importing the package again. The new
+  choice must pass its own check. A new entry can be named there; left blank it is `KataGo (<model>)`,
   the placeholder shown. **NVIDIA GPU speed** is about NVIDIA only: on Windows its CUDA and
   TensorRT runtime rows list the runtime files found neither in the app's own runtime, the
   Windows system folders nor on the system `PATH` the app was started with (after changing
   `PATH`, restart the app). The CUDA row
   names both ways to supply them: the download below, or adding their folder to `PATH` and
-  restarting; Java's row asked for a reinstall of the NVIDIA package. On Windows **Check NVIDIA
-  package (CUDA/cuDNN)** (检查英伟达整合包（CUDA／cuDNN）) downloads the missing CUDA 12.8 / cuDNN 9
+  restarting. Get the CUDA and TensorRT engines from **Engine packages**. On other systems,
+  **NVIDIA GPU speed** links to the packages available for that computer. On Windows,
+  **Install CUDA/cuDNN runtime** (安装 CUDA／cuDNN 运行库) downloads the missing CUDA 12.8 / cuDNN 9
   runtime, and **Repair TensorRT** (修复 TensorRT) reinstalls the
   CUDA engine package (HumanSL CUDA companion), the TensorRT engine package and the TensorRT 10.9
-  runtime, each after confirming (drivers are never installed). Opening the **Weight management**
+  runtime, each after confirming (drivers are never installed). Only HumanSL needs the CUDA companion.
+  To enable TensorRT or switch to CUDA, select a local Go KataGo entry to update or add a new one, and select the weight.
+  Check the proposed change before applying it. The selected engine becomes the default only
+  if requested or if there was no usable entry. Switching remote providers preserves the
+  default too. Opening the **Weight management**
   page loads the official network list from katagotraining.org (its networks table, with the
   strongest
   network's digest and size from its API); a window open or **Refresh** (刷新) starts one load,
@@ -1138,7 +1155,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   from its catalog entry (architecture, family and purpose tier, such as **Transformer 11B ·
   strength first** (Transformer 11B · 棋力优先)), and the card of the catalog's default model ends
   in **(recommended)** (（推荐）), so the cards follow an update of the recommended weight. The page
-  is not tied to the running or default engine. The table's **Architecture**
+  is not tied to the running or default engine. Weights used by Gomoku or Caro entries remain
+  visible but are excluded from Go setup and package checks. Use **Engine list** to edit a
+  KataGomo entry directly. The table's **Architecture**
   (架构) column reads TF or CNN where the architecture is known: for an official network from the
   list, for a custom weight from the model name in a KataGo weight file's header. A weight that
   gives neither, such as a custom `.onnx` model, shows `—` there and no architecture in its

@@ -455,6 +455,7 @@ impl Workbench {
         let previous_analysis = self.config.engine.analysis.clone();
         let previous_update = self.config.update;
         self.config = config;
+        self.refresh_probe_exclusions();
         if untied {
             self.analysis_source_untied();
         }

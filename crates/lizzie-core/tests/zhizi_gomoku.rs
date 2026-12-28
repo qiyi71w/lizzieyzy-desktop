@@ -310,20 +310,22 @@ const FREESTYLE_17: &str = "(;GM[4]FF[4]RU[Gomoku Freestyle]SZ[17];B[ii];W[ij])"
 const CARO_15: &str = "(;GM[4]FF[4]RU[Caro]SZ[15];B[hh];W[hi])";
 const GO_19: &str = "(;SZ[19];B[pd];W[dd])";
 
-/// 一键启用 makes the 智子 entry the last engine, also with another category's default engine ahead
-/// of it in the list.
+/// A cloud activation becomes the last engine only after it is ready.
 #[test]
 fn the_activated_entry_is_the_last_engine_wherever_its_group_stands() {
     let s = service();
     let mut b = s.bench();
     let user = |category| Some(CategoryChoice { category, source: CategorySource::User });
-    let gomoku = EngineProfile { id: "gomo".into(), is_default: true, category: user(EngineCategory::Gomoku), ..EngineProfile::default() };
+    let gomoku = EngineProfile { id: "gomo".into(), command: "katagomo gtp".into(), is_default: true, category: user(EngineCategory::Gomoku), ..EngineProfile::default() };
     b.wb.save_engine_settings(vec![gomoku], EngineStartup::Empty).unwrap();
     b.wb.set_engine_category_order(CategoryOrder::new(&[EngineCategory::Gomoku])).unwrap();
     b.open(GO_19);
     activate(&mut b, "10b512t");
+    assert_eq!(b.wb.config().engine.last_engine, None);
+    settled(&mut b, &s, |_, s| analysing(s));
     let settings = &b.wb.config().engine;
     assert_eq!(settings.engines[0].id, "gomo");
+    assert_eq!(settings.default_index(), Some(0));
     assert_eq!(settings.last_engine, Some(zhizi_entry(&b.wb).id));
     b.finish();
 }
@@ -360,7 +362,7 @@ fn a_gomoku_weight_starts_a_gomoku_engine_with_that_weight() {
     b.finish();
 }
 
-/// The `caro` weight makes the entry a Caro engine, the Caro group's default engine, started as
+/// The `caro` weight makes the entry a Caro engine, started as
 /// a Gomoku engine type; a Go weight leaves a Go entry and its start exactly as they were.
 #[test]
 fn a_caro_weight_entry_is_a_caro_engine_and_a_go_weight_stays_go() {
@@ -372,8 +374,8 @@ fn a_caro_weight_entry_is_a_caro_engine_and_a_go_weight_stays_go() {
     let entry = zhizi_entry(&b.wb);
     assert_eq!(entry.engine_category(), EngineCategory::Caro);
     let settings = &b.wb.config().engine;
-    let caro = settings.default_index_for(EngineCategory::Caro).map(|i| settings.engines[i].id.clone());
-    assert_eq!(caro, Some(entry.id.clone()), "the Caro default engine");
+    let caro = settings.matching_index(EngineCategory::Caro).map(|i| settings.engines[i].id.clone());
+    assert_eq!(caro, Some(entry.id.clone()), "the compatible Caro engine");
     assert!(s.starts()[0].contains("--engine-type gomoku"), "{:?}", s.starts());
     assert!(!s.latest().iter().any(|c| matches!(c.as_str(), "freestyle" | "standard" | "renju")), "Caro takes no rule command");
     assert_eq!(b.wb.view(false).engine.mismatch, None);

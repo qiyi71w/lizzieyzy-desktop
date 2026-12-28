@@ -8,7 +8,7 @@ import type { InstalledPackage, WorkbenchView } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";
 import { product } from "../i18n";
 import { tagged } from "../setup/card";
-import { guideCommand, packageTarget, planSetup, resourceCommand, resourceView, setupBusy, setupVerified } from "../setup/dialog";
+import { canChooseSetup, guideCommand, packageTarget, planSetup, resourceCommand, resourceView, setupBusy } from "../setup/dialog";
 import { importPackage, validationText } from "../setup/packages";
 import { size } from "../setup/setupText";
 import { downloadState, recommendedDownload, startRecommendedDownload } from "./download";
@@ -57,10 +57,12 @@ function engineList(host: HTMLElement, ctx: GuideContext, view: WorkbenchView, c
     tags.append(engineStatus(view, k));
     row(host, engines[k].name, view.engine.engines[k]?.command ?? "", tags).classList.add("ob-engine");
   };
-  const first = view.settings.engine.startup_default!;
-  groupTitle(host, product("obEngineDefault"));
-  line(first);
-  if (engines.length > 1) {
+  const first = view.settings.engine.default_index;
+  if (first !== null) {
+    groupTitle(host, product("obEngineDefault"));
+    line(first);
+  }
+  if (first === null || engines.length > 1) {
     groupTitle(host, product("obEngineOthers"));
     engines.forEach((_, k) => { if (k !== first) line(k); });
   }
@@ -88,7 +90,17 @@ export function engineStep(ctx: GuideContext): Step {
   let pending: { way: Way; task: number } | null = null;
   /** The package the import installed, once it has. */
   let importedPackage: InstalledPackage | null = null;
-  let packagesBefore = new Set<string>();
+  // Installation can succeed even if the first CUDA check fails. The completion
+  // identifies the checked executable, including when the same ZIP was installed before.
+  const finishChoice = () => {
+    const r = resourceView(), outcome = r?.lastOutcome;
+    if (!pending || !r || !outcome || outcome.task !== pending.task) return;
+    if (pending.way === "package" && outcome.operation === "ImportPackage" &&
+        (outcome.status === "done" || (outcome.messageKey === "AutoSetup.packageInstalledCheckFailed" && r.cudaProbe?.passed === false))) {
+      importedPackage = r.inventory.packages.find((p) => p.usable && p.executable === r.verificationExecutable) ?? null;
+    }
+    pending = null;
+  };
   let drawn = "";
   /** The page lists the engines there are (no choices). */
   let listing = false;
@@ -115,7 +127,7 @@ export function engineStep(ctx: GuideContext): Step {
     const r = resourceView();
     const offer = recommendedDownload();
     const chain = downloadState();
-    const shape = JSON.stringify([engines.map((e) => e.name), view.settings.engine.startup_default, view.engine.engines.map((e) => [e.command, e.state]), view.engine.foreground?.index, view.engine.foreground?.ready, view.engine.down?.index,
+    const shape = JSON.stringify([engines.map((e) => e.name), view.settings.engine.default_index, view.engine.engines.map((e) => [e.command, e.state]), view.engine.foreground?.index, view.engine.foreground?.ready, view.engine.down?.index,
       "reason" in offer ? offer.reason : [offer.asset.id, offer.model.id, offer.size], chain?.phase, chain?.reason, r?.chosenEngine, r?.verification?.status, r?.verificationExecutable, pending?.task, importedPackage?.executable, setupBusy(), ctx.imported(), chosen]);
     if (shape === drawn) return;
     drawn = shape;
@@ -149,6 +161,7 @@ export function engineStep(ctx: GuideContext): Step {
       select("local");
       const result = await guideCommand(() => resourceCommand({ type: "ChooseLocalEngine", choice: { executable: null, config: null, weight: null } }));
       if (result?.type === "Started") pending = { way: "local", task: result.task };
+      finishChoice();
       redraw();
     };
     const chooseFile = el("button", "", product("obChooseFile"));
@@ -158,10 +171,10 @@ export function engineStep(ctx: GuideContext): Step {
     chooseFile.onclick = async () => {
       if (!r) return;
       select("package");
-      packagesBefore = new Set(r.inventory.packages.map((p) => `${p.executable}:${p.receipt.archiveSha256}`));
       importedPackage = null;
       const result = await guideCommand(() => importPackage(r));
       if (result?.type === "Started") pending = { way: "package", task: result.task };
+      finishChoice();
       redraw();
     };
     // A file on GitHub no address delivered: 下载源 can be changed before 下载并继续 starts it again.
@@ -228,14 +241,7 @@ export function engineStep(ctx: GuideContext): Step {
   return {
     element,
     update(view) {
-      const outcome = resourceView()?.lastOutcome;
-      if (pending && outcome?.task === pending.task) {
-        if (pending.way === "package" && outcome.status === "done") {
-          const r = resourceView();
-          importedPackage = r?.inventory.packages.find((p) => !packagesBefore.has(`${p.executable}:${p.receipt.archiveSha256}`)) ?? null;
-        }
-        pending = null;
-      }
+      finishChoice();
       draw(view);
     },
     shown: () => { if (state.view) draw(state.view); },
@@ -248,9 +254,8 @@ export function engineStep(ctx: GuideContext): Step {
         return { label: running ? product("obNext") : product("obDownloadContinue"), enabled: running || !("reason" in recommendedDownload()) };
       }
       const r = resourceView();
-      if (now === "local") return { label: product("obNext"), enabled: !pending && !!r?.chosenEngine && setupVerified(r.chosenEngine) };
-      const target = importedPackage && packageTarget(importedPackage);
-      return { label: product("obNext"), enabled: !pending && !!target && setupVerified(target) };
+      const target = now === "local" ? r?.chosenEngine : importedPackage && packageTarget(importedPackage);
+      return { label: product("obNext"), enabled: !pending && canChooseSetup(target ?? null) };
     },
     async commit() {
       const r = resourceView();

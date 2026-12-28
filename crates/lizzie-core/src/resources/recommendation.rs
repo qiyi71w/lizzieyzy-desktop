@@ -26,8 +26,8 @@ pub enum RecommendationReason {
     ExperimentalManualOnly,
     DependenciesMissing,
 }
-/// A dependency recommendation lists as missing: one machine detection reports absent or could not
-/// read (the Linux loader cache), or a separately downloaded NVIDIA or TensorRT runtime.
+/// A dependency reported absent or unreadable. Windows runtime checks come from the
+/// acceleration scan, which can change independently of the hardware recommendation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
 pub enum MissingDependency {
@@ -116,13 +116,7 @@ pub fn recommend(facts: &MachineFacts, catalog: &Catalog) -> Recommendation {
                                 .push(MissingDependency::MinimumDriver("528.33".into()));
                         }
                     }
-                    if facts.os != "linux" {
-                        option
-                            .missing_dependencies
-                            .push(MissingDependency::WindowsNvidiaRuntime);
-                    }
                     if asset.backend == "tensorrt" {
-                        option.missing_dependencies.push(MissingDependency::TensorRtRuntime);
                         match facts.best_gpu().and_then(|g| g.compute.as_ref()).map(|c| c.rank()) {
                             Some(75..=88) => option.reasons.push(RecommendationReason::TensorRtAllowed),
                             Some(_) => {

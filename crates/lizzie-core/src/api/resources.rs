@@ -18,6 +18,10 @@ pub enum ResourceItem {
         confirmed: bool,
         /// Optional experimental device variant.
         backend: Option<ExperimentalBackend>,
+        /// Explicit model for the first-use guide's installation check.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        weight: Option<String>,
     },
     /// Pinned model.
     Model {
@@ -159,10 +163,6 @@ pub enum ResourceCommand {
         /// Explicit download/install confirmation.
         confirmed: bool,
     },
-    /// Preview TensorRT using the current weight; apply remains separate.
-    EnableTensorRt,
-    /// Preview CUDA using the current weight; apply remains separate.
-    SwitchBackToCuda,
     /// Save Java-compatible network proxy settings.
     SetNetworkProxy {
         /// Direct/System/Manual configuration.
@@ -342,6 +342,10 @@ pub struct SetupTargetView {
     pub kind: SetupTargetKind,
     /// 使用此权重 can replace its weights: the command names `-model` exactly once.
     pub replaces_weight: bool,
+    /// Program kept when replacing only the weight.
+    pub executable: String,
+    /// The entry's resolved model for explicit package selection.
+    pub weight: Option<String>,
 }
 /// The engine 引擎设置 describes (GLOSSARY 运行中的引擎, 默认引擎): the foreground engine once it is
 /// ready, else the default engine (the one marked default, else the first), also while another
@@ -477,6 +481,12 @@ pub struct ResourcesView {
     /// The weight file each local engine profile opens → those profiles (by identity, in list
     /// order).
     pub weight_users: std::collections::BTreeMap<String, Vec<String>>,
+    /// Local models already assigned to Gomoku or Caro, not Go package inputs.
+    pub gomoku_weights: Vec<String>,
+    /// ONNX models among the available weight paths.
+    pub onnx_weights: Vec<String>,
+    /// Known programs that cannot load ONNX models.
+    pub non_onnx_programs: Vec<String>,
     /// Current foreground/default setup.
     pub current_setup: ResourceSetupView,
     /// The running engine, else the default engine; none without engine entries.
@@ -496,6 +506,7 @@ pub struct ResourcesView {
     pub verifications: std::collections::BTreeMap<String, EngineValidation>,
     /// Required CUDA inference result.
     pub cuda_probe: Option<CudaProbeResult>,
+    pub retryable_cuda: Vec<String>,
     /// Complete local selection after native choosers.
     pub chosen_engine: Option<ResourceEngineChoice>,
     /// Complete local weight selection.

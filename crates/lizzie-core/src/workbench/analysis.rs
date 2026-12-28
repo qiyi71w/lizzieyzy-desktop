@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use super::Workbench;
+use super::{selection::Selection, Workbench};
 use crate::api::{
     AnalysisScope, AnalysisStatus, ApiError, CandidateView, CategoryMismatchView, CommandResult, ConsoleLineKind,
     ConsoleLineView, EngineEntryView, EngineDownView, EngineFailureView, EngineNotice, EngineScope, EngineSettingsView,
@@ -632,7 +632,8 @@ impl Workbench {
             .map(|(i, _)| i)
             .collect();
         if let Some(i) = startup {
-            let _ = self.switch_engine_inner(i as u32, fallback.is_none());
+            let choice = if fallback.is_some() { Selection::TEMPORARY } else { Selection::ENGINE };
+            let _ = self.seat_foreground(i as u32, choice);
             // The record the program starts with follows its engine without a word.
             if let Some(follow) = &mut self.follow_engine {
                 follow.2 = false;
@@ -815,12 +816,18 @@ impl Workbench {
         // Not when another document, rules or engine came since the question.
         let answered = key.is_some() && key == self.rules_key();
         if answered {
+            let restoring = self.restart_restoring();
             if accept {
                 self.rules_override = key;
             } else if !self.restart_rules_declined() {
                 self.paused = true;
             }
             self.sync_engine();
+            // Answering can settle the restore without another engine reply.
+            if restoring {
+                self.restart_settle();
+                self.settle_selection();
+            }
         }
         self.human_sl_rules_answered(prompt, answered, accept) || answered
     }
@@ -962,7 +969,7 @@ impl Workbench {
 
     /// An empty board made before its engine ran is a new game too: the board the program starts
     /// with, and the board made for an engine entry of another size that is still starting
-    /// ([`Self::switch_engine_inner`]). The engine in the foreground when one is first ready
+    /// ([`Self::seat_foreground`]). The engine in the foreground when one is first ready
     /// there decides its 棋谱规则: a KataGo's are the rules it reports (the startup rules it
     /// confirmed with 启动时自动应用 on), also when moves were played on the board meanwhile;
     /// with any other engine the board has none, and no engine chosen later gives it any.
@@ -1241,12 +1248,21 @@ impl Workbench {
 
     /// Engine menu `[n] name`: the engine becomes the foreground engine; a running instance (kept
     /// or preloaded) is reused. The previous one keeps running with fast engine change. Starts of
-    /// a chosen foreground engine go through [`switch_engine_inner`](Self::switch_engine_inner),
+    /// a chosen foreground engine go through [`Self::seat_foreground`],
     /// so none starts during setup mode (`EngineManager.setupModeActive`).
     pub fn switch_engine(&mut self, index: u32) -> Result<bool, ApiError> {
+        self.select_engine(index, Selection::ENGINE)
+    }
+
+    pub(super) fn select_engine(&mut self, index: u32, choice: Selection) -> Result<bool, ApiError> {
+        self.check_foreground_change()?;
+        self.seat_foreground(index, choice)
+    }
+
+    fn check_foreground_change(&self) -> Result<(), ApiError> {
         if self.fox_owns_board() || self.fox_holds_engine() { return Err(ApiError::new(ErrorKind::Unavailable, "Fox.conflict")); }
         if let Some(key) = self.foreground_lifecycle_held() { return Err(ApiError::new(ErrorKind::Unavailable, key)); }
-        self.switch_engine_inner(index, true)
+        Ok(())
     }
 
     /// What keeps the foreground engine from a switch, restart or restart of all engines, also one
@@ -1277,7 +1293,17 @@ impl Workbench {
         self.web_trial_active().then_some(super::web_board::ENGINE_LEASED)
     }
 
-    fn switch_engine_inner(&mut self, index: u32, remember_selection: bool) -> Result<bool, ApiError> {
+    /// Both seats must use the confirmed command, even if an older one is preloaded.
+    fn reusable_engine(&mut self, profile: &EngineProfile) -> Option<InstanceId> {
+        let id = self.engines.instance_of(&profile.id)?;
+        if self.engines.profile_of(id)?.command == profile.command {
+            return Some(id);
+        }
+        self.engines.terminate(id);
+        None
+    }
+
+    fn seat_foreground(&mut self, index: u32, choice: Selection) -> Result<bool, ApiError> {
         let Some(profile) = self.config.engine.engines.get(index as usize).cloned() else {
             return Err(ApiError::new(ErrorKind::InvalidArgument, format!("no engine {index}")));
         };
@@ -1286,15 +1312,15 @@ impl Workbench {
             self.engine_notice = Some(EngineNotice::SetupModeActive);
             return Ok(true);
         }
-        let current = self
-            .engines
-            .foreground()
-            .and_then(|f| self.engines.profile_of(f))
-            .map(|p| p.id.clone());
-        if current.as_deref() == Some(profile.id.as_str()) {
+        if let Some(id) = self.engines.foreground().filter(|&id| {
+            self.engines.profile_of(id).is_some_and(|p| p.id == profile.id && p.command == profile.command)
+        }) {
+            // Explicitly choosing an already running fallback is a selection too.
+            self.bind_selection(id, choice);
+            self.settle_selection();
             return Ok(false);
         }
-        if self.double_engine() && self.secondary_profile().as_deref() == Some(profile.id.as_str()) {
+        if self.occupies_secondary(&profile.id) {
             // `rejectSameEngineSelection`: the notice is part of the next view.
             self.engine_notice = Some(EngineNotice::SameEngine);
             return Ok(true);
@@ -1320,7 +1346,7 @@ impl Workbench {
         self.start_komi = None;
         self.auto_analysis_abandon();
         self.quick_engine_changed();
-        let reused = self.engines.instance_of(&profile.id);
+        let reused = self.reusable_engine(&profile);
         let instance = match reused {
             Some(i) => i,
             None => match self.engines.start(&profile, self.bootstrap(&profile)) {
@@ -1347,7 +1373,7 @@ impl Workbench {
         self.empty_board_resumed = None;
         // A process kept running (fast engine change, preload) may hold an older 激进度 side.
         self.engines.sync_pda_side(instance, self.config.engine.kata_params.pda_side);
-        self.engines.set_foreground(Some(instance), keep);
+        self.install_foreground(instance, keep, choice);
         // An empty record follows the engine's 引擎类别 once it is ready, at once when it is
         // (never mutating a 死活分析 session's board size, game type or komi).
         if !self.tsumego_active() {
@@ -1371,20 +1397,31 @@ impl Workbench {
                 self.awaits_engine_rules = Some(board);
             }
         }
-        if remember_selection && self.config.engine.startup == EngineStartup::Last {
-            let id = profile.id.clone();
-            let _ = self.commit_config(|c| c.engine.last_engine = Some(id));
-        }
         self.sync_engine();
         self.drain_engine_events();
+        self.settle_selection(); // Reusing a synchronized engine may need no replies.
         Ok(true)
     }
 
     /// "重启当前引擎". An engine that ended and was not started again is still the current engine
     /// (Java keeps `Lizzie.leelaz` and restarts `currentEngineNo`).
     pub fn restart_engine(&mut self) -> Result<bool, ApiError> {
-        if self.fox_owns_board() || self.fox_holds_engine() { return Err(ApiError::new(ErrorKind::Unavailable, "Fox.conflict")); }
-        if let Some(key) = self.foreground_lifecycle_held() { return Err(ApiError::new(ErrorKind::Unavailable, key)); }
+        self.restart_current(None)
+    }
+
+    /// “Switch now” after resource setup selects the confirmed entry even when its
+    /// running process needs to be replaced by another launch of the same entry.
+    pub(super) fn switch_configured_engine(&mut self, index: usize) -> Result<bool, ApiError> {
+        let entry = &self.config.engine.engines[index];
+        if self.engines.foreground().and_then(|id| self.engines.profile_of(id)).is_some_and(|p| p.id == entry.id) {
+            self.restart_current(Some(Selection::ENGINE))
+        } else {
+            self.switch_engine(index as u32)
+        }
+    }
+
+    fn restart_current(&mut self, choice: Option<Selection>) -> Result<bool, ApiError> {
+        self.check_foreground_change()?;
         if self.setup_mode() {
             self.engine_notice = Some(EngineNotice::SetupModeActive);
             return Ok(true);
@@ -1399,13 +1436,14 @@ impl Workbench {
         };
         self.quick_engine_changed();
         self.auto_analysis_abandon();
+        let pending = fg.map(|instance| self.take_selection(instance));
         if let Some(fg) = fg {
             self.engines.terminate(fg);
         }
         let Some(index) = self.config.engine.index_of(&id) else {
             return Ok(true);
         };
-        self.switch_engine(index as u32)
+        self.seat_foreground(index as u32, choice.or(pending).unwrap_or(Selection::TEMPORARY))
     }
 
     /// "关闭当前引擎" / "关闭当前以外引擎" / "关闭所有引擎".
@@ -1432,6 +1470,11 @@ impl Workbench {
         }
         self.drain_engine_events();
         !targets.is_empty()
+    }
+
+    pub(super) fn occupies_secondary(&self, profile: &str) -> bool {
+        self.double_engine() && self.engines.secondary().and_then(|id| self.engines.profile_of(id))
+            .is_some_and(|p| p.id == profile)
     }
 
     /// The profile id of the secondary engine.
@@ -1481,7 +1524,7 @@ impl Workbench {
     /// as it was.
     fn seat_secondary(&mut self, index: u32) {
         let profile = self.config.engine.engines[index as usize].clone();
-        let instance = match self.engines.instance_of(&profile.id) {
+        let instance = match self.reusable_engine(&profile) {
             Some(i) => i,
             None => match self.engines.start(&profile, self.bootstrap(&profile)) {
                 Ok(i) => {
@@ -1582,13 +1625,8 @@ impl Workbench {
             return Ok(true);
         }
         if self.engines.foreground().is_none() {
-            // Java retries the unavailable primary engine. With 默认引擎 at start-up that is the
-            // open record's category's default engine.
-            let startup = match self.config.engine.startup {
-                EngineStartup::Default => self.record_default_index(),
-                _ => self.config.engine.startup_index(),
-            };
-            if let Some(i) = startup.or_else(|| self.record_default_index()) {
+            let settings = &self.config.engine;
+            if let Some(i) = settings.startup_index().or_else(|| settings.default_index()) {
                 return self.switch_engine(i as u32);
             }
             return Ok(false);
@@ -1619,10 +1657,18 @@ impl Workbench {
         Ok(true)
     }
 
-    /// GLOSSARY 默认引擎 while no engine runs: the default engine of the 引擎类别 the open record
-    /// needs (the Go category's when that one has no entry).
+    /// Analysis with no running engine requires a match for the record.
     pub(super) fn record_default_index(&self) -> Option<usize> {
-        self.config.engine.default_index_for(EngineCategory::of_record(&self.doc.record))
+        self.matching_record_engine(None)
+    }
+
+    fn matching_record_engine(&self, exclude: Option<&str>) -> Option<usize> {
+        let record = &self.doc.record;
+        self.config.engine.matching_index_where(EngineCategory::of_record(record), |p| {
+            Some(p.id.as_str()) != exclude
+                && (exclude.is_none() || !self.occupies_secondary(&p.id))
+                && Self::profile_weight(p).is_none_or(|(_, scope)| scope.fits(record))
+        })
     }
 
     /// Java enables pondering when H is turned on; switching H off resumes the same analysis
@@ -1843,6 +1889,7 @@ impl Workbench {
         let known = entry.category.is_some();
         entry.set_category(choice);
         EngineSettings::group(&mut engine.engines, engine.category_order);
+        self.refresh_probe_exclusions();
         self.config_unsaved.set(true);
         // Its engine is spoken to in its category from now on: whether it may analyse the open
         // record is decided before it is ready to.
@@ -1951,7 +1998,11 @@ impl Workbench {
 
     /// The weight of 智子 engine `id` and its scope, when this program knows the weight.
     fn zhizi_weight(&self, id: InstanceId) -> Option<(&str, WeightScope)> {
-        let launch = self.engines.profile_of(id)?.cloud.as_ref().filter(|c| c.provider == CloudProvider::Zhizi)?;
+        Self::profile_weight(self.engines.profile_of(id)?)
+    }
+
+    fn profile_weight(profile: &EngineProfile) -> Option<(&str, WeightScope)> {
+        let launch = profile.cloud.as_ref().filter(|c| c.provider == CloudProvider::Zhizi)?;
         let weight = crate::cloud::kata_weight(&launch.args);
         Some((weight, crate::cloud::weight_scope(weight)?))
     }
@@ -2355,13 +2406,11 @@ impl Workbench {
         self.save_engine_settings_with_cloud(engines, startup, None)
     }
 
-    /// `cloud`: 远程算力's settings saved with the catalog and the entry (by id) it gives the
-    /// foreground seat to.
     pub(super) fn save_engine_settings_with_cloud(
         &mut self,
         mut engines: Vec<EngineProfile>,
         startup: EngineStartup,
-        cloud: Option<(crate::cloud::CloudSettings, String)>,
+        cloud: Option<crate::cloud::CloudSettings>,
     ) -> Result<bool, ApiError> {
         for i in 0..engines.len() {
             if engines[i].id.is_empty() {
@@ -2371,7 +2420,6 @@ impl Workbench {
         }
         let paths = self.actual_paths();
         engines.iter_mut().for_each(|engine| paths.engine(engine));
-        // Grouped by 引擎类别, one default per category.
         EngineSettings::group(&mut engines, self.config.engine.category_order);
         let old = self.config.engine.engines.clone();
         if old == engines && self.config.engine.startup == startup && cloud.is_none() {
@@ -2379,16 +2427,14 @@ impl Workbench {
         }
         let list = engines.clone();
         let unchanged_rest = self.config.engine.startup == startup && cloud.is_none();
-        let switching_to_last = startup == EngineStartup::Last && self.config.engine.startup != startup;
-        let current = self.engines.last_foreground_profile().filter(|id| switching_to_last && list.iter().any(|e| e.id == *id)).map(str::to_owned);
         self.commit_config(|c| {
             c.engine.engines = list;
             c.engine.startup = startup;
-            if let Some((cloud, seated)) = cloud {
+            if let Some(cloud) = cloud {
                 c.cloud = cloud;
-                c.engine.last_engine = Some(seated);
-            } else if let Some(id) = current {
-                c.engine.last_engine = Some(id);
+            }
+            if c.engine.last_engine.as_deref().is_some_and(|id| c.engine.index_of(id).is_none()) {
+                c.engine.last_engine = None;
             }
         })?;
         // Only a password typed in place of a saved one: it went to the credential store and the
@@ -2396,11 +2442,7 @@ impl Workbench {
         if unchanged_rest && self.config.engine.engines == old {
             return Ok(false);
         }
-        let fg_profile = self
-            .engines
-            .foreground()
-            .and_then(|f| self.engines.profile_of(f))
-            .map(|p| p.id.clone());
+        let foreground = self.engines.foreground();
         let secondary_profile = self.secondary_profile();
         let (mut restart_fg, mut restart_secondary) = (None, None);
         for (instance, id, _) in self.engines.running() {
@@ -2413,17 +2455,19 @@ impl Workbench {
             let after = engines.iter().position(|p| p.id == id);
             let changed = after.is_none() || before != after.map(|a| launch(&engines[a]));
             if changed {
-                self.engines.terminate(instance);
-                if fg_profile.as_deref() == Some(id.as_str()) {
-                    restart_fg = after;
+                if foreground == Some(instance) {
+                    let choice = self.take_selection(instance);
+                    restart_fg = after.map(|index| (index, choice));
                 }
+                self.engines.terminate(instance);
                 if secondary_profile.as_deref() == Some(id.as_str()) {
                     restart_secondary = after;
                 }
             }
         }
-        if let Some(i) = restart_fg {
-            self.switch_engine(i as u32)?;
+        if let Some((i, choice)) = restart_fg {
+            self.check_foreground_change()?;
+            self.seat_foreground(i as u32, choice)?;
         }
         if let Some(i) = restart_secondary {
             self.seat_secondary(i as u32);
@@ -2466,10 +2510,7 @@ impl Workbench {
     /// are taken as arriving then.
     pub fn engine_input_at(&mut self, instance: InstanceId, input: EngineInput, now: std::time::Instant) -> bool {
         let events = self.engines.input(instance, input, now);
-        let changed = self.engine_events(events, now);
-        // A remote compute switch completes with its board sync ([`RuntimeEvent::Synced`]).
-        self.cloud_activation_settle();
-        changed
+        self.engine_events(events, now)
     }
 
     /// Engine starts waiting for an artifact fingerprint check, each handed out once. The
@@ -2767,10 +2808,10 @@ impl Workbench {
         if changed {
             // Readiness, rules answers and failures can change what the engine should do.
             self.sync_engine();
-            self.cloud_activation_settle();
             // GMA's notices, and an auto-play line waiting for GMA to give the engine back.
             self.readboard_after_engine();
         }
+        self.settle_selection();
         changed
     }
 
@@ -2915,6 +2956,8 @@ impl Workbench {
                 leela_sai: self.engines.takes_lz_options(f),
                 can_analyse: self.engines.can_analyse(f),
                 ready: self.engines.foreground_complete(),
+                switch_refused: self.refused_switch == Some(f),
+                switch_pending: self.activating_engine() == Some(f),
                 commands: self.engines.known_commands(f),
                 b11: self.engines.uses_b11(f),
                 startup: self.engines.startup(f).map(|s| EngineStartupView {
@@ -3007,11 +3050,7 @@ impl Workbench {
                 let record = EngineCategory::of_record(&self.doc.record);
                 let engine = self.known_category(f)?;
                 let own = self.engines.profile_of(f).map(|p| p.id.as_str());
-                let default = self
-                    .config
-                    .engine
-                    .default_index_of(record)
-                    .filter(|&i| Some(self.config.engine.engines[i].id.as_str()) != own);
+                let default = self.matching_record_engine(own);
                 Some(CategoryMismatchView {
                     record,
                     engine,
@@ -3029,7 +3068,7 @@ impl Workbench {
         EngineSettingsView {
             engines: s.engines.clone(),
             category_order: s.category_order,
-            startup_default: s.startup_default_index().map(|i| i as u32),
+            default_index: s.default_index().map(|i| i as u32),
             startup: s.startup,
             analysis: s.analysis.clone(),
             kata_rules: s.kata_rules.clone(),

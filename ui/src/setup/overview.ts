@@ -7,7 +7,7 @@ import type { EngineStatusView, ResourcesView } from "../contract/generated";
 import { icon } from "../design/icons";
 import { product, registerProduct, t } from "../i18n";
 import { tagged, type SetupCard, type SetupContext } from "./card";
-import { currentPackage, openEngineSettings, planSetup, resourceCommand, resourceShape, resourceView, setupHealthy, setupStatus, setupVerified, starts, taskPlace } from "./dialog";
+import { canChooseSetup, currentPackage, openEngineSettings, planSetup, resourceCommand, resourceShape, resourceView, setupHealthy, setupStatus, starts, taskPlace } from "./dialog";
 import { dependencyRows, packageLine, packageTitle, reasonText, recheckButton } from "./packages";
 import { action, actions, node, row, section, size } from "./setupText";
 
@@ -108,6 +108,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
     let primary: HTMLButtonElement | null = null;
     // 选择已有 KataGo is also where 初始化设置's choice of a local KataGo stops.
     const chooseLocal = taskPlace(starts(action("setup.chooseLocal", t("AutoSetup.chooseExistingKataGo"), () => resourceCommand({ type: "ChooseLocalEngine", choice: { executable: null, config: null, weight: null } }, "setup.chooseLocal"))), "choose", "local");
+    taskPlace(chooseLocal, "verify", "local");
     let status: HTMLElement;
     const lead: HTMLElement[] = [];
     if (s?.running) {
@@ -165,7 +166,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
     if (r.chosenEngine) {
       const chosen = section(t("AutoSetup.sourceManualSelection"));
       row(chosen, t("AutoSetup.localEngine"), r.chosenEngine.executable); row(chosen, t("AutoSetup.localWeight"), r.chosenWeight ?? t("AutoSetup.notFound"));
-      const useLocal = starts(action("setup.useLocal", product("setupUse"), () => planSetup(r.chosenEngine!, r.chosenWeight ?? undefined), setupVerified(r.chosenEngine)));
+      const useLocal = starts(action("setup.useLocal", product("setupUse"), () => planSetup(r.chosenEngine!, r.chosenWeight ?? undefined), canChooseSetup(r.chosenEngine)));
       // The KataGo just chosen is the next thing to set up.
       if (!healthy && !useLocal.disabled) primary = useLocal;
       actions(chosen, useLocal); status.append(chosen);

@@ -29,6 +29,9 @@ pub enum SetupTargetKind {
 /// Whether a setup may update `profile`: a local KataGo, managed by its ownership or else naming
 /// its weights; never a remote engine or another program, ownership marker or not.
 pub fn setup_target(profile: &EngineProfile) -> Option<SetupTargetKind> {
+    if !crate::engine::tuning::local_go_profile(profile) {
+        return None;
+    }
     let files = local_katago_files(profile)?;
     if profile.managed.as_ref().is_some_and(|m| !m.asset_id.is_empty()) {
         Some(SetupTargetKind::Managed)
@@ -205,6 +208,9 @@ fn generated(choice: &SetupChoice, resources_dir: &Path) -> Result<(String, Mana
 /// the engine list's 从已下载资源新建 holds it as an unsaved entry, whose save gives it one. Nothing
 /// is checked or committed here.
 pub fn new_profile(choice: &SetupChoice, resources_dir: &Path) -> Result<EngineProfile, SetupRefusal> {
+    if crate::engine::tuning::is_katagomo_program(&choice.executable.to_string_lossy()) {
+        return Err(SetupRefusal::NotATarget);
+    }
     let (command, marker) = generated(choice, resources_dir)?;
     Ok(EngineProfile {
         name: default_profile_name(&choice.model_display_name),
@@ -221,6 +227,9 @@ pub fn new_profile(choice: &SetupChoice, resources_dir: &Path) -> Result<EngineP
 pub fn plan_setup(profiles: &[EngineProfile], choice: &SetupChoice, resources_dir: &Path) -> Result<SetupPlan, SetupRefusal> {
     // 使用此权重 only replaces an existing profile's weights; new profiles come from 使用此配置….
     if choice.scope == SetupScope::Weight && choice.update_profile_id.is_none() {
+        return Err(SetupRefusal::NotATarget);
+    }
+    if choice.scope == SetupScope::Engine && crate::engine::tuning::is_katagomo_program(&choice.executable.to_string_lossy()) {
         return Err(SetupRefusal::NotATarget);
     }
     // 使用此权重 keeps that profile's program; 使用此配置… runs the chosen one.

@@ -134,9 +134,7 @@ fn windows_recommendation_follows_driver_and_compute_rules() {
     let cuda = r.packages.iter().find(|p| p.asset_id == "windows-nvidia").unwrap();
     assert!(cuda.recommended);
     assert!(cuda.reasons.contains(&RecommendationReason::DriverProbeRequired));
-    assert!(cuda
-        .missing_dependencies
-        .contains(&MissingDependency::WindowsNvidiaRuntime));
+    assert!(!cuda.missing_dependencies.contains(&MissingDependency::WindowsNvidiaRuntime));
     let r = recommend(&facts("windows", Some("RTX 3060"), "520.61"), &c);
     assert!(
         !r.packages
@@ -1276,11 +1274,11 @@ fn verification_classifies_java_markers_and_uses_exact_probe_arguments() {
     );
     let p = FixtureProbe::default();
     assert_eq!(
-        verify_engine(&p, Path::new("engine"), true, true).status,
+        verify_engine(&p, Path::new("engine"), true, true).unwrap().status,
         ValidationStatus::Active
     );
     assert!(p.calls.borrow().is_empty());
-    verify_engine(&p, Path::new("engine"), true, false);
+    verify_engine(&p, Path::new("engine"), true, false).unwrap();
     assert_eq!(p.calls.borrow()[0].2, Duration::from_secs(20));
     let args = cuda_probe_args(Path::new("gtp.cfg"), Path::new("weight.bin.gz"));
     assert_eq!(args.join(" "), "benchmark -config gtp.cfg -model weight.bin.gz -t 1 -n 1 -v 2 -time 1 -no-server-thread-test -no-half-batch-size-test -override-config numSearchThreads=1,logToStderr=false,logAllGTPCommunication=false,logSearchInfo=false");
@@ -1305,7 +1303,7 @@ fn a_windows_loader_failure_reads_as_a_missing_dependency_and_is_not_repeated() 
     };
     let p = ScriptedProbe::new(vec![exit(0xC000_0135), exit(0)]);
     assert_eq!(
-        verify_engine(&p, Path::new("katago.exe"), true, false).status,
+        verify_engine(&p, Path::new("katago.exe"), true, false).unwrap().status,
         ValidationStatus::MissingDependency
     );
     assert_eq!(p.calls.borrow().len(), 1, "a recognised cause is not run again");
@@ -1358,22 +1356,22 @@ fn timed_out() -> io::Result<ProbeOutput> {
 fn a_version_check_that_times_out_or_fails_to_start_is_answered_by_one_more_run() {
     let banner = || Ok(success("KataGo v1.18.2\nUsing Metal backend"));
     let p = ScriptedProbe::new(vec![timed_out(), banner()]);
-    let v = verify_engine(&p, Path::new("katago"), false, false);
+    let v = verify_engine(&p, Path::new("katago"), false, false).unwrap();
     assert_eq!((v.status, v.version.as_deref()), (ValidationStatus::Valid, Some("1.18.2")));
     assert_eq!(*p.calls.borrow(), [Duration::from_secs(8); 2]);
 
     let p = ScriptedProbe::new(vec![Err(io::ErrorKind::PermissionDenied.into()), banner()]);
-    assert_eq!(verify_engine(&p, Path::new("katago"), true, false).status, ValidationStatus::Valid);
+    assert_eq!(verify_engine(&p, Path::new("katago"), true, false).unwrap().status, ValidationStatus::Valid);
     assert_eq!(*p.calls.borrow(), [Duration::from_secs(20); 2]);
 
     // Only one more run: an engine that never answers is reported after the second.
     let p = ScriptedProbe::new(vec![timed_out(), timed_out()]);
-    assert_eq!(verify_engine(&p, Path::new("katago"), false, false).status, ValidationStatus::TimedOut);
+    assert_eq!(verify_engine(&p, Path::new("katago"), false, false).unwrap().status, ValidationStatus::TimedOut);
     assert_eq!(p.calls.borrow().len(), 2);
 
     // A check stopped before the second run keeps the first run's answer.
     let p = ScriptedProbe::new(vec![timed_out(), Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"))]);
-    assert_eq!(verify_engine(&p, Path::new("katago"), false, false).status, ValidationStatus::TimedOut);
+    assert_eq!(verify_engine(&p, Path::new("katago"), false, false).unwrap().status, ValidationStatus::TimedOut);
 
     // Answers that another run would not change, and a cancelled check, are not repeated.
     let missing = ProbeOutput {
@@ -1381,11 +1379,14 @@ fn a_version_check_that_times_out_or_fails_to_start_is_answered_by_one_more_run(
         stderr: "error while loading shared libraries: libzip.so.5".into(),
         ..Default::default()
     };
-    for reply in [banner(), Ok(missing), Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"))] {
+    for reply in [banner(), Ok(missing)] {
         let p = ScriptedProbe::new(vec![reply]);
-        verify_engine(&p, Path::new("katago"), false, false);
+        verify_engine(&p, Path::new("katago"), false, false).unwrap();
         assert_eq!(p.calls.borrow().len(), 1);
     }
+    let p = ScriptedProbe::new(vec![Err(io::ErrorKind::Interrupted.into())]);
+    assert_eq!(verify_engine(&p, Path::new("katago"), false, false).unwrap_err().kind(), io::ErrorKind::Interrupted);
+    assert_eq!(p.calls.borrow().len(), 1);
 }
 #[test]
 fn managed_setup_plan_roundtrips_paths_and_updates_only_setup_targets() {
