@@ -631,10 +631,9 @@ impl Workbench {
         if self.readboard.applying || self.readboard_waits() {
             return;
         }
-        // A variation at an earlier move is the user's own: clicked on the 弈客 page, it would be the
-        // next move of the game there.
-        let yike = self.readboard.helper.as_ref().is_some_and(|h| h.session.syncs_yike());
-        if yike && self.readboard_main_end() != node {
+        // A variation at an earlier move is the user's own: clicked on the target, it would be the
+        // next move of the game there. Java clicks it.
+        if self.readboard_main_end() != node {
             return;
         }
         let now = Instant::now();

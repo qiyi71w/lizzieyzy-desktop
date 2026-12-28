@@ -34,6 +34,9 @@ const PLAIN_USER_AGENT: &str = "Mozilla/5.0 (Linux; U; Android 2.3.6; zh-cn; GT-
 const PAGE_BODY_LIMIT: usize = 500_000;
 /// How often a 对局室 is read while a move sent there waits to appear in it.
 const SENT_READ_EVERY: Duration = Duration::from_millis(500);
+/// A page report sent before the last one of its kind is out of order, unless by more than this
+/// (ms): then the system's clock was set back.
+const PAGE_REPORT_LATE: f64 = 60_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
@@ -129,6 +132,8 @@ pub(super) struct OnlineFlow {
     page_address: Option<String>,
     /// The 对局室 whose board the page shows, and where; `None` while none there can be clicked.
     page_board: Option<(u64, YikeGeometry)>,
+    /// When the last address, board and 对局室 report were sent ([`Workbench::online_page_overtaken`]).
+    page_sent: [f64; 3],
     /// The web window is minimized or hidden: clicks sent to it are lost.
     browser_hidden: bool,
     /// The next read for a sent move ([`SENT_READ_EVERY`]).
@@ -472,6 +477,24 @@ impl Workbench {
     }
 
     // ---------------------------------------------------------------- page bridge
+
+    /// Whether a later report of its kind was here before this one, sent at `sent` (ms since the
+    /// epoch): it must be dropped, or it would bring back a board that is gone or take back moves
+    /// the room already has. The page's reports can arrive in another order than they were sent.
+    /// A later address overtakes a board too: the page reports its board again after each.
+    pub fn online_page_overtaken(&mut self, report: &PageReport, sent: f64) -> bool {
+        let late = |last: f64| sent < last && last - sent < PAGE_REPORT_LATE;
+        let [address, board, unite] = self.online.page_sent;
+        let (kind, overtaken) = match report {
+            PageReport::Address { .. } => (0, late(address)),
+            PageReport::Board { .. } => (1, late(board) || late(address)),
+            PageReport::Unite { .. } => (2, late(unite)),
+        };
+        if !overtaken {
+            self.online.page_sent[kind] = sent;
+        }
+        overtaken
+    }
 
     pub fn online_page(&mut self, report: PageReport) -> bool {
         let changed = self.online_page_report(report);

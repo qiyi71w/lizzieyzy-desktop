@@ -457,6 +457,33 @@ fn synced_frames_become_moves_and_a_local_move_is_clicked_on_the_target() {
     assert_eq!(r.helpers.sent_to(h).last().map(String::as_str), Some("place 16 16"));
 }
 
+/// With either tool a variation at an earlier move stays here; at the game's end the next move is
+/// clicked again.
+#[test]
+fn a_variation_at_an_earlier_move_is_not_clicked_on_the_target() {
+    for mut r in [Rig::new(), Rig::simplified()] {
+        let h = r.open();
+        r.lines(h, &["ready", "start 19 19", "bothSync", "sync"]);
+        r.frame(h, &[(15, 3, 3)]);
+        r.frame(h, &[(15, 3, 1), (3, 15, 4)]);
+        r.wb.navigate(Navigation::Last);
+        let (game, kept) = (r.main_line(), moves_kept(&r));
+        assert_eq!(game.len(), 2);
+        r.wb.navigate(Navigation::Back(1));
+        play(&mut r, 15, 15);
+        r.wb.engine_tick(Instant::now() + ACK_TIMEOUT);
+        assert_eq!(places(&r, h), [""; 0]);
+        assert_eq!(moves_kept(&r), kept + 1, "the variation stays");
+        r.frame(h, &[(15, 3, 1), (3, 15, 4)]);
+        assert_eq!(r.main_line(), game);
+
+        r.wb.navigate(Navigation::MainTrunk);
+        r.wb.navigate(Navigation::Last);
+        play(&mut r, 3, 3);
+        assert_eq!(places(&r, h), ["place 3 3"]);
+    }
+}
+
 #[test]
 fn one_way_sync_keeps_local_moves_off_the_synced_line() {
     let mut r = Rig::new();
@@ -1738,6 +1765,26 @@ fn readboard_is_told_the_room_and_where_its_board_is_once() {
     assert!(told(&r, h, from).is_empty(), "nothing changed");
     room_game(&mut r, ";B[pd];W[dp]");
     assert_eq!(told(&r, h, from), ["yike room=66304678 move=2"]);
+}
+
+/// The page's reports can arrive in another order than they were sent.
+#[test]
+fn a_page_report_overtaken_by_a_later_one_of_its_kind_is_told() {
+    const AT: f64 = 1_800_000_000_000.0;
+    let mut r = Rig::new();
+    let board = PageReport::Board { url: UNITE.into(), board: None };
+    let game = PageReport::Unite { room: 7, tag: "resp".into(), status: 200, body: String::new(), message: String::new() };
+    assert!(!r.wb.online_page_overtaken(&game, AT + 5.0));
+    assert!(!r.wb.online_page_overtaken(&board, AT + 1.0), "each kind has its own order");
+    assert!(r.wb.online_page_overtaken(&board, AT));
+    assert!(r.wb.online_page_overtaken(&game, AT + 4.9));
+    assert!(!r.wb.online_page_overtaken(&board, AT + 2.0));
+    let address = PageReport::Address { url: UNITE.into() };
+    assert!(!r.wb.online_page_overtaken(&address, AT + 4.0));
+    assert!(r.wb.online_page_overtaken(&board, AT + 3.0), "of the page before");
+    assert!(!r.wb.online_page_overtaken(&board, AT + 4.1));
+    assert!(!r.wb.online_page_overtaken(&board, AT - 3_600_000.0), "the clock was set back");
+    assert!(!r.wb.online_page_overtaken(&board, AT - 3_599_000.0));
 }
 
 /// Each of these leaves nothing to click: the helper is told before a move played right after.

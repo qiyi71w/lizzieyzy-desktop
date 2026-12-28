@@ -292,8 +292,9 @@ available again. Board synchronization and **Web Viewer** stay available.
   so do both tools: the simplified tool for macOS and Linux reads the visible screen only,
   and this helper's foreground and background ways of reading another program's board differ
   only in how the picture is taken. LizzieYzy Next (Java) does the
-  same. With two-way sync a move played here is clicked on the target
-  window, and the next move waits until the helper confirms it. The float board follows the helper's
+  same. With two-way sync a move played here at the end of the main line is clicked on the target
+  window, and the next move waits until the helper confirms it. A variation tried at an earlier move
+  stays here; Java clicks it on the target too. The float board follows the helper's
   target rectangle and draws like Java's: candidates, the hovered variation (only its own stones
   over the target's board, captured points as board-coloured discs with a crosshair, step-by-step
   with auto-replay of variations, the wheel setting the depth; without auto-replay a variation

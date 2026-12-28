@@ -88,9 +88,10 @@ enum Report {
     },
 }
 
-/// The page bridge (Java `cefQuery` `yikeUnite:` in BF 157-171, plus address reports).
+/// The page bridge (Java `cefQuery` `yikeUnite:` in BF 157-171, plus address reports). `sent`: when
+/// the page sent it (ms); calls run side by side and may get here in another order.
 #[tauri::command]
-async fn report(app: AppHandle, webview: Webview, report: Report) {
+async fn report(app: AppHandle, webview: Webview, report: Report, sent: f64) {
     if webview.label() != PAGE || !webview.url().is_ok_and(|url| is_yike_address(&url)) {
         return;
     }
@@ -98,7 +99,7 @@ async fn report(app: AppHandle, webview: Webview, report: Report) {
         Report::Address { url } => {
             if url.len() <= MAX_TEXT {
                 if let Some(url) = page_url(&url) {
-                    address_changed(&app, url.as_str());
+                    address_changed(&app, url.as_str(), Some(sent));
                 }
             }
         }
@@ -111,20 +112,27 @@ async fn report(app: AppHandle, webview: Webview, report: Report) {
             {
                 return;
             }
-            page_report(&app, PageReport::Unite { room, tag, status, body, message });
+            page_report(&app, PageReport::Unite { room, tag, status, body, message }, Some(sent));
         }
         Report::Board { url, board } => {
             if url.len() <= MAX_TEXT {
                 // A board that does not read as one is no board to click.
-                page_report(&app, PageReport::Board { url, board: serde_json::from_value(board).ok() });
+                page_report(&app, PageReport::Board { url, board: serde_json::from_value(board).ok() }, Some(sent));
             }
         }
     }
 }
 
-fn page_report(app: &AppHandle, report: PageReport) {
+/// `sent`: when the page sent it; `None` for what the platform itself knows now.
+fn page_report(app: &AppHandle, report: PageReport, sent: Option<f64>) {
     let shared = app.state::<State>().inner().clone();
-    let changed = shared.workbench.lock().unwrap().online_page(report);
+    let changed = {
+        let mut wb = shared.workbench.lock().unwrap();
+        if sent.is_some_and(|sent| wb.online_page_overtaken(&report, sent)) {
+            return;
+        }
+        wb.online_page(report)
+    };
     if changed {
         publish(app, &shared);
     }
@@ -132,17 +140,23 @@ fn page_report(app: &AppHandle, report: PageReport) {
 
 /// BF `onAddressChange` (311-337): the toolbar's address field and the follow flow hear each
 /// new page address.
-fn address_changed(app: &AppHandle, url: &str) {
-    {
+fn address_changed(app: &AppHandle, url: &str, sent: Option<f64>) {
+    let shared = app.state::<State>().inner().clone();
+    let changed = {
         let state = app.state::<PageState>();
         let mut last = state.address.lock().unwrap();
-        if *last == url {
+        let mut wb = shared.workbench.lock().unwrap();
+        let report = PageReport::Address { url: url.to_owned() };
+        if sent.is_some_and(|sent| wb.online_page_overtaken(&report, sent)) || *last == url {
             return;
         }
         url.clone_into(&mut *last);
-    }
+        wb.online_page(report)
+    };
     let _ = app.emit_to(EventTarget::webview(BAR), ADDRESS_EVENT, serde_json::json!({ "url": url }));
-    page_report(app, PageReport::Address { url: url.to_owned() });
+    if changed {
+        publish(app, &shared);
+    }
 }
 
 /// The next page load reports its address even when it equals the last one (the toolbar's
@@ -223,21 +237,21 @@ const READ_ROOM: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.read
 /// missed. The page's latest request for another room is kept (also across `stop`): `start`
 /// adopts it when it is for the new room and replays it at once. Requests overlap; an answer to an
 /// earlier one than the last delivered is dropped, or it would take the room's newer moves back.
-/// Each report waits for the one before it to be taken (2 s at most), since the bridge runs them
-/// side by side.
 /// (3) The board reporter: where the site's own WGo board can be clicked, in physical pixels
 /// (Java `BrowserFrame` sent CSS pixels, which miss on a scaled screen). `WGo.Board.prototype` is
 /// hooked before the site makes a board, which shows the instance; its numbers are measured every
 /// 250 ms and reported when they change, so that sizes, screens, routes and covering dialogs need
 /// no listeners of their own. Exactly one whole board that nothing covers at its centre and corners
 /// is a board; anything else is `null`, never a guess from the picture.
+///
+/// Every report carries when it was sent, strictly later than the one before it, for
+/// `Workbench::online_page_overtaken`.
 const PAGE_SCRIPT: &str = r#"(function(){
 if(location.protocol!=='https:'||!/(^|\.)yikeweiqi\.com$/i.test(location.hostname))return;
 if(window.__lizzieYikeUnite)return;
-var sending=Promise.resolve();
-var invoke=function(report){sending=sending.then(function(){
-return Promise.race([window.__TAURI_INTERNALS__.invoke('plugin:yike-page|report',{report:report}),new Promise(function(r){setTimeout(r,2000);})]);
-}).catch(function(){});};
+var sent=0;
+var invoke=function(report){sent=Math.max(sent+0.01,performance.timeOrigin+performance.now());
+try{var p=window.__TAURI_INTERNALS__.invoke('plugin:yike-page|report',{report:report,sent:sent});if(p&&p.catch)p.catch(function(){});}catch(e){}};
 var lastHref='';
 var lastBoard='';
 var reportAddress=function(){var h=location.href;if(h===lastHref)return;lastHref=h;lastBoard='';invoke({kind:'address',url:h});};
@@ -376,7 +390,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
             // Known before the page says so: the window shows again at once, and the board of the
             // room it leaves must not be clicked meanwhile. Not through `address_changed`, which
             // skips an address another report is only about to pass on.
-            page_report(&app, PageReport::Address { url: url.to_string() });
+            page_report(&app, PageReport::Address { url: url.to_string() }, None);
         }
         let _ = window.set_title(&title);
         place(&window, bounds);
@@ -681,7 +695,7 @@ fn page_loaded(webview: &Webview, url: &Url, event: PageLoadEvent) {
         let app = webview.app_handle().clone();
         let url = url.to_string();
         // Load events arrive on the main thread; the workbench is not locked there.
-        tauri::async_runtime::spawn_blocking(move || address_changed(&app, &url));
+        tauri::async_runtime::spawn_blocking(move || address_changed(&app, &url, None));
     }
     if matches!(event, PageLoadEvent::Finished) {
         let poller = *webview.state::<PageState>().poller.lock().unwrap();
