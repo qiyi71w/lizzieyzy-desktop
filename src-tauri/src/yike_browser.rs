@@ -126,9 +126,10 @@ fn reported_url(text: &str) -> Option<String> {
     (text.len() <= MAX_TEXT).then(|| page_url(text)).flatten().map(String::from)
 }
 
-/// The time the page's reports are sent by (JavaScript `Date.now()`).
+/// The time by the clock of the page's reports (JavaScript `Date.now()`, whole milliseconds and
+/// less than one more for reports of the same one), after every report already sent.
 fn page_time() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |t| t.as_millis() as f64)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |t| t.as_millis() as f64 + 1.0)
 }
 
 /// A report of the page, or an address the app itself knows, as of `sent` ([`page_time`]). BF
@@ -137,20 +138,24 @@ fn page_time() -> f64 {
 fn page_report(app: &AppHandle, report: PageReport, sent: f64) {
     let shared = app.state::<State>().inner().clone();
     let (moved, changed) = {
-        let state = app.state::<PageState>();
-        let mut last = state.address.lock().unwrap();
         let mut wb = shared.workbench.lock().unwrap();
         if wb.online_page_overtaken(&report, sent) {
             return;
         }
-        let moved = match &report {
-            PageReport::Address { url } if *last == *url => return,
-            PageReport::Address { url } | PageReport::Board { url, .. } if *last != *url => Some(url.clone()),
-            _ => None,
+        let moved = {
+            // Held for this only: the main thread waits for it (`forget_address`).
+            let state = app.state::<PageState>();
+            let mut last = state.address.lock().unwrap();
+            let moved = match &report {
+                PageReport::Address { url } if *last == *url => return,
+                PageReport::Address { url } | PageReport::Board { url, .. } if *last != *url => Some(url.clone()),
+                _ => None,
+            };
+            if let Some(url) = &moved {
+                last.clone_from(url);
+            }
+            moved
         };
-        if let Some(url) = &moved {
-            last.clone_from(url);
-        }
         (moved, wb.online_page(report))
     };
     if let Some(url) = moved {

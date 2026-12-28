@@ -1808,6 +1808,18 @@ fn reports_of_the_room_left_do_not_make_its_board_clickable_again() {
     assert_eq!(geometry.as_deref(), Some(NO_GEOMETRY));
 }
 
+/// A load that finishes repeats the address; a board covered meanwhile is still told.
+#[test]
+fn a_repeated_address_does_not_overtake_a_board() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    let from = sent(&r, h);
+    arrive(&mut r, [
+        (3.0, PageReport::Address { url: UNITE.into() }),
+        (2.0, PageReport::Board { url: UNITE.into(), board: None }),
+    ]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY]);
+}
+
 /// The page's reports can arrive in another order than they were sent.
 #[test]
 fn a_page_report_overtaken_by_a_later_one_is_told() {

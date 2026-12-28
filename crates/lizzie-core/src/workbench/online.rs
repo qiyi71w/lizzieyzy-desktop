@@ -482,11 +482,13 @@ impl Workbench {
     /// Whether a later report was here before this one, sent at `sent` (ms since the epoch): it must
     /// be dropped, or it would bring back a board that is gone or take back moves the room already
     /// has. The page's reports can arrive in another order than they were sent. Addresses and boards
-    /// share one order: a board report says which address it is of.
+    /// share one order: a board report says which address it is of. An address that is the page's
+    /// already says nothing about its board and overtakes none.
     pub fn online_page_overtaken(&mut self, report: &PageReport, sent: f64) -> bool {
+        let repeated = matches!(report, PageReport::Address { url } if self.online.page_address.as_ref() == Some(url));
         let last = &mut self.online.page_sent[usize::from(matches!(report, PageReport::Unite { .. }))];
         let overtaken = sent < *last && *last - sent < PAGE_REPORT_LATE;
-        if !overtaken {
+        if !overtaken && !repeated {
             *last = sent;
         }
         overtaken
