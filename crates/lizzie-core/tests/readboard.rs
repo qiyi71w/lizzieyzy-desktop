@@ -1905,6 +1905,15 @@ fn a_board_covered_after_the_clock_was_set_back_is_told() {
     let from = sent(&r, h);
     arrive(&mut r, [(AT - 59_000.0, board(None))]);
     assert_eq!(told(&r, h, from), [NO_GEOMETRY]);
+
+    // The reloaded page has no board yet; its address comes first. The next board counts again.
+    let (mut r, h) = unite_rig(";B[pd]");
+    arrive(&mut r, [(AT, board(Some(BOARD)))]);
+    let from = sent(&r, h);
+    arrive(&mut r, [(AT - 118_998.0, address(UNITE)), (AT - 119_000.0, board(None))]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY]);
+    arrive(&mut r, [(AT - 118_000.0, board(Some(BOARD)))]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY, GEOMETRY]);
 }
 
 /// Each of these leaves nothing to click: the helper is told before a move played right after.

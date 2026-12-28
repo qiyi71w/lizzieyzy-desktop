@@ -47,17 +47,9 @@ struct PageTimes {
     unite: f64,
 }
 
-impl PageTimes {
-    /// No report takes a minute: one that much older than the last was sent after the system's clock
-    /// was set back, and what is known is from before it.
-    fn follow_clock(&mut self, sent: f64) {
-        if self.here.max(self.unite) - sent >= 60_000.0 {
-            for time in [&mut self.here, &mut self.elsewhere, &mut self.board, &mut self.unite] {
-                *time = time.min(sent);
-            }
-        }
-    }
-}
+/// No report takes this long (ms): one that much older than the last was sent after the system's
+/// clock was set back.
+const CLOCK_SET_BACK: f64 = 60_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
@@ -502,9 +494,15 @@ impl Workbench {
     /// or it would bring back a board that is gone or take back moves the room already has. It may
     /// still tell that the page left its address and came back, which voids the board from before.
     pub fn online_page_overtaken(&mut self, report: &PageReport, sent: f64) -> bool {
+        if self.online.page_times.here.max(self.online.page_times.unite) - sent >= CLOCK_SET_BACK {
+            // The times known mean nothing now; the page's next report of its board, within 2 s,
+            // makes it clickable again.
+            self.online.page_times = PageTimes::default();
+            self.online.page_board = None;
+            self.readboard_yike_sync(Instant::now());
+        }
         let o = &mut self.online;
         let times = &mut o.page_times;
-        times.follow_clock(sent);
         let (url, board) = match report {
             PageReport::Address { url } => (url, false),
             PageReport::Board { url, .. } => (url, true),
