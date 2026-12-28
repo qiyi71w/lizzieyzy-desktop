@@ -971,9 +971,12 @@ impl Workbench {
         let f = self.online.follow.as_mut().expect("follow");
         f.made.retain(|&n, _| rec.contains(n));
         for n in rec.path_to(end) {
-            // The room's from now on, like the moves it brought: taken back there, it goes here.
-            if n >= before || sent == Some(n) {
+            if n >= before {
                 f.made.insert(n, rec.node(n).comment.clone());
+            } else if sent == Some(n) {
+                // The room's from now on, like the moves it brought: taken back there, it goes here,
+                // unless the user has commented on it.
+                f.made.insert(n, String::new());
             }
         }
         f.live_end = Some(end);

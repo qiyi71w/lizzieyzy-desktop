@@ -184,7 +184,8 @@ available again. Board synchronization and **Web Viewer** stay available.
   - With the Windows **Board synchronization tool** synchronizing Yike both ways, a move played here
     in a followed game room is clicked on the page's board and stays once the room's game shows it.
     A move the room does not show within three seconds is taken back, and comes back if the room
-    shows it later; when the room went on with another move there, it stays as a variation. A move
+    shows it later; when the room went on with another move there, it stays as a variation. Only the
+    game's next move is clicked: a variation tried at an earlier move stays here. A move
     is taken back at once while the page has no board to click: the window is minimized or closed,
     the page left the room, something covers the middle or a corner of the board, or the open record
     is not the room's game or is moves ahead of it. A dialog that has just opened, or that covers

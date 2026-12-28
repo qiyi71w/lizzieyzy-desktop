@@ -876,6 +876,11 @@ impl ReadBoardSession {
         events
     }
 
+    /// The helper is syncing 弈客.
+    pub fn syncs_yike(&self) -> bool {
+        self.yike
+    }
+
     /// A move clicked on the 弈客 page waits to appear in the followed game.
     pub fn yike_move_clicked(&self) -> bool {
         self.yike && self.is_pending() && self.local.any_click

@@ -173,23 +173,34 @@ impl YikeGeometry {
     /// The page is not trusted: `None` unless every number is in range and the board's first and
     /// last intersections lie inside its frame.
     pub fn of(board: &PageBoard) -> Option<YikeGeometry> {
-        const LIMIT: f64 = 20_000.0;
-        let whole = |v: f64, least: f64| Some(v.round()).filter(|v| (least..=LIMIT).contains(v)).map(|v| v as u32);
-        // Six decimals, as the line carries them.
-        let decimal = |v: f64| (v * 1e6).round() / 1e6;
-        let axis = |start: u32, length: u32, first: f64, cell: f64| {
-            let (first, cell) = (decimal(first), decimal(cell));
-            let last = first + cell * f64::from(board.size.saturating_sub(1));
-            (cell > 0.0 && first >= f64::from(start) && last <= f64::from(start + length)).then_some((first, cell))
-        };
-        if !(2..=25).contains(&board.size) || board.left < 0.0 || board.top < 0.0 {
+        if !(2..=25).contains(&board.size) {
             return None;
         }
-        let (left, top) = (whole(board.left, 0.0)?, whole(board.top, 0.0)?);
-        let (width, height) = (whole(board.width, 1.0)?, whole(board.height, 1.0)?);
-        let (first_x, cell_x) = axis(left, width, board.first_x, board.cell_x)?;
-        let (first_y, cell_y) = axis(top, height, board.first_y, board.cell_y)?;
-        Some(YikeGeometry { left, top, width, height, size: board.size, first: (first_x, first_y), cell: (cell_x, cell_y) })
+        let x = Self::axis(board.left, board.width, board.first_x, board.cell_x, board.size)?;
+        let y = Self::axis(board.top, board.height, board.first_y, board.cell_y, board.size)?;
+        Some(YikeGeometry {
+            left: x.0,
+            top: y.0,
+            width: x.1,
+            height: y.1,
+            size: board.size,
+            first: (x.2, y.2),
+            cell: (x.3, y.3),
+        })
+    }
+
+    /// One direction as the line carries it, checked as reported: the frame in whole pixels, the
+    /// intersections to six decimals.
+    fn axis(start: f64, length: f64, first: f64, cell: f64, size: u32) -> Option<(u32, u32, f64, f64)> {
+        const LIMIT: f64 = 20_000.0;
+        let decimal = |v: f64| (v * 1e6).round() / 1e6;
+        let last = first + cell * f64::from(size - 1);
+        let usable = (0.0..=LIMIT).contains(&start)
+            && (1.0..=LIMIT).contains(&length)
+            && first >= start
+            && last <= start + length
+            && decimal(cell) > 0.0;
+        usable.then(|| (start.round() as u32, length.round() as u32, decimal(first), decimal(cell)))
     }
 }
 

@@ -627,8 +627,14 @@ impl Workbench {
 
     /// A stone played at the main end by anything but the session: the helper is asked to click
     /// it (`place x y`) when both boards are synced.
-    pub(super) fn readboard_after_play(&mut self, point: Point) {
+    pub(super) fn readboard_after_play(&mut self, node: NodeId, point: Point) {
         if self.readboard.applying || self.readboard_waits() {
+            return;
+        }
+        // A variation at an earlier move is the user's own: clicked on the 弈客 page, it would be the
+        // next move of the game there.
+        let yike = self.readboard.helper.as_ref().is_some_and(|h| h.session.syncs_yike());
+        if yike && self.readboard_main_end() != node {
             return;
         }
         let now = Instant::now();

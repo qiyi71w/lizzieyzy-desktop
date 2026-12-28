@@ -1794,6 +1794,24 @@ fn only_the_rooms_own_game_is_clicked() {
     assert_eq!(told(&r, h, from), ["yike room=66304678 move=1", "place 15 15"], "two moves ahead of the room");
 }
 
+/// A variation tried at an earlier move is not the game's next move: it is not clicked, and what
+/// happens in the room leaves it and the game alone.
+#[test]
+fn a_variation_at_an_earlier_move_is_not_clicked_in_the_room() {
+    let (mut r, h) = unite_rig(";B[pd];W[dp]");
+    let game = r.main_line();
+    r.wb.navigate(Navigation::Back(1));
+    play(&mut r, 15, 15);
+    assert!(places(&r, h).is_empty());
+    r.wb.engine_tick(Instant::now() + ACK_TIMEOUT);
+    assert_eq!(r.main_line(), game);
+    assert_eq!(moves_kept(&r), 3);
+    r.wb.navigate(Navigation::MainTrunk);
+    r.wb.navigate(Navigation::Last);
+    play(&mut r, 3, 3);
+    assert_eq!(places(&r, h), ["place 3 3"], "back at the game's end");
+}
+
 #[test]
 fn a_helper_that_starts_syncing_again_is_told_everything_again() {
     let (mut r, h) = unite_rig(";B[pd]");
@@ -1804,6 +1822,14 @@ fn a_helper_that_starts_syncing_again_is_told_everything_again() {
     let from = sent(&r, h);
     r.lines(h, &["stopsync", "sync", "syncPlatform yike"]);
     assert_eq!(told(&r, h, from), all);
+    // Stopped by its own button it ends the follow; started again, the page reloads, and its board
+    // is told once it is there.
+    let from = sent(&r, h);
+    r.lines(h, &["yikeSyncStop", "stopsync", "sync", "yikeSyncStart"]);
+    assert_eq!(told(&r, h, from), ["yike room=66304678"]);
+    room_game(&mut r, ";B[pd]");
+    show_board(&mut r, UNITE, Some(BOARD));
+    assert_eq!(told(&r, h, from), ["yike room=66304678", all[0], all[1]]);
 
     // A helper opened after the window already follows the room.
     let mut r = Rig::new();
@@ -1851,10 +1877,11 @@ fn a_board_out_of_range_is_no_board() {
         PageBoard { left: -1.0, ..BOARD },
         PageBoard { top: f64::NAN, ..BOARD },
         PageBoard { width: 0.0, ..BOARD },
-        PageBoard { height: 20_001.0, ..BOARD },
+        PageBoard { height: 20_000.4, ..BOARD },
         PageBoard { size: 1, ..BOARD },
         PageBoard { size: 26, ..BOARD },
         PageBoard { first_x: 5.0, ..BOARD },
+        PageBoard { left: 7.4, first_x: 7.2, ..BOARD },
         PageBoard { first_y: f64::INFINITY, ..BOARD },
         PageBoard { cell_x: 0.0, ..BOARD },
         PageBoard { cell_y: -29.95, ..BOARD },
@@ -1874,15 +1901,16 @@ fn the_room_is_read_every_second_while_a_clicked_move_waits() {
     let (mut r, h) = unite_rig(";B[pd]");
     play(&mut r, 3, 15);
     assert_eq!(room_reads(&mut r), 0, "not clicked yet");
-    let clicked = Instant::now();
+    let before = Instant::now();
     r.line(h, "placeComplete");
+    let after = Instant::now();
     assert_eq!(room_reads(&mut r), 1);
-    r.wb.engine_tick(clicked + std::time::Duration::from_millis(900));
+    r.wb.engine_tick(before + std::time::Duration::from_millis(900));
     assert_eq!(room_reads(&mut r), 0);
-    r.wb.engine_tick(clicked + std::time::Duration::from_millis(1100));
+    r.wb.engine_tick(after + std::time::Duration::from_millis(1000));
     assert_eq!(room_reads(&mut r), 1);
     room_game(&mut r, ";B[pd];W[dp]");
-    r.wb.engine_tick(clicked + std::time::Duration::from_millis(2200));
+    r.wb.engine_tick(after + std::time::Duration::from_millis(2000));
     assert_eq!(room_reads(&mut r), 0, "confirmed");
 
     // The next move is read for as well, and a failed one no longer.
@@ -1908,8 +1936,10 @@ fn the_followed_game_confirms_a_move_played_here() {
         let (mut r, h) = unite_rig(";B[pd]");
         play(&mut r, 3, 15);
         assert_eq!(places(&r, h), ["place 3 15"]);
-        r.lines(h, &["placeComplete", "syncPlatform yike", "start 19 19"]);
-        r.frame(h, &[(15, 3, 1)]);
+        // A frame as ReadBoard sends it, showing both moves: 弈客 frames change and confirm nothing.
+        r.lines(h, &["placeComplete", "start 19 19", "syncPlatform yike"]);
+        r.frame(h, &[(15, 3, 1), (3, 15, 2), (9, 3, 1)]);
+        assert_eq!(r.main_line(), own, "{what}: the frame is not applied");
         room_game(&mut r, game);
         assert_eq!(r.main_line(), line, "{what}");
         r.wb.engine_tick(Instant::now() + ACK_TIMEOUT * 2);
@@ -1930,6 +1960,16 @@ fn a_confirmed_move_taken_back_in_the_room_goes_here() {
     room_game(&mut r, ";B[pd];W[dp];B[pp]");
     room_game(&mut r, ";B[pd]");
     assert_eq!(r.main_line(), [(Stone::Black, p(15, 3))]);
+
+    // Not with a comment the user wrote on it before the room confirmed it.
+    let (mut r, h) = unite_rig(";B[pd]");
+    play(&mut r, 3, 15);
+    let own = r.wb.document().record.line_end(ROOT);
+    r.wb.edit(EditCommand::SetComment { node: own, comment: "mine".into() }).unwrap();
+    r.line(h, "placeComplete");
+    room_game(&mut r, ";B[pd];W[dp]");
+    room_game(&mut r, ";B[pd]");
+    assert_eq!(r.main_line().len(), 2);
 }
 
 #[test]

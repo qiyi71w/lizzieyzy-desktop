@@ -221,7 +221,8 @@ const READ_ROOM: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.read
 /// the hooks when following started and on each load; here they are in place from document
 /// start and stay silent until `start` names the room, so the page's first request is never
 /// missed. The page's latest request for another room is kept (also across `stop`): `start`
-/// adopts it when it is for the new room and replays it at once.
+/// adopts it when it is for the new room and replays it at once. Requests overlap; an answer to an
+/// earlier one than the last delivered is dropped, or it would take the room's newer moves back.
 /// (3) The board reporter: where the site's own WGo board can be clicked, in physical pixels
 /// (Java `BrowserFrame` sent CSS pixels, which miss on a scaled screen). `WGo.Board.prototype` is
 /// hooked before the site makes a board, which shows the instance; its numbers are measured every
@@ -269,22 +270,23 @@ if(tag==='resp'){invoke({kind:'unite',room:Number(r),tag:'resp',status:body.stat
 else{invoke({kind:'unite',room:Number(r),tag:tag,status:0,body:'',message:String(body).substring(0,2000)});}};
 var matchHttp=function(u){return typeof u==='string'&&u.indexOf('game-server.yikeweiqi.com/game/info')>=0;};
 var matchRoom=function(u){return ROOM!==''&&matchHttp(u)&&new RegExp('[?&]id='+ROOM+'(&|#|$)').test(u);};
-var deliverResp=function(room,status,text){send('resp',{status:status,body:text.substring(0,500000)},room);};
+var asked=0,answered=0;
+var deliverResp=function(room,status,text,turn){if(turn<answered)return;answered=turn;send('resp',{status:status,body:text.substring(0,500000)},room);};
 var origFetch=window.fetch;
 var XO=window.XMLHttpRequest;
 var origXOpen=XO&&XO.prototype.open,origXSend=XO&&XO.prototype.send,origXSetHdr=XO&&XO.prototype.setRequestHeader;
 var poll=function(){
 if(!saved)return;
 if(!matchRoom(saved.url)){saved=null;send('ping','cleared stale request');return;}
-var s=saved,room=ROOM;
+var s=saved,room=ROOM,turn=++asked;
 if(s.kind==='fetch'){try{
-origFetch(s.req.clone()).then(function(r){return r.clone().text().then(function(t){deliverResp(room,r.status,t);});}).catch(function(e){send('error','poll fetch: '+e,room);});
+origFetch(s.req.clone()).then(function(r){return r.clone().text().then(function(t){deliverResp(room,r.status,t,turn);});}).catch(function(e){send('error','poll fetch: '+e,room);});
 }catch(e){send('error','poll fetch throw: '+e);}}
 else if(s.kind==='xhr'){try{
 var x=new XO();
 origXOpen.call(x,s.method||'GET',s.url,true);
 if(s.headers){for(var k in s.headers){try{origXSetHdr.call(x,k,s.headers[k]);}catch(e){}}}
-x.addEventListener('load',function(){deliverResp(room,x.status,x.responseText||'');});
+x.addEventListener('load',function(){deliverResp(room,x.status,x.responseText||'',turn);});
 x.addEventListener('error',function(){send('error','poll xhr: network',room);});
 origXSend.call(x,s.body||null);
 }catch(e){send('error','poll xhr throw: '+e);}}
@@ -294,27 +296,27 @@ if(poller)return;
 send('ping','start polling kind='+(saved?saved.kind:'waiting')+' period='+PERIOD);
 poller=setInterval(poll,PERIOD);
 };
-var captured=function(entry,status,text){
-if(matchRoom(entry.url)){deliverResp(ROOM,status,text);if(!saved){saved=entry;startPolling();}}
+var captured=function(entry,status,text,turn){
+if(matchRoom(entry.url)){deliverResp(ROOM,status,text,turn);if(!saved){saved=entry;startPolling();}}
 else if(matchHttp(entry.url)){early=entry;}
 };
 if(origFetch){window.fetch=function(input,init){
 var url=typeof input==='string'?input:(input&&input.url?input.url:String(input||''));
-var entry=null;
-if(matchHttp(url)){try{var req=null;
+var entry=null,turn=0;
+if(matchHttp(url)){turn=++asked;try{var req=null;
 if(input&&typeof input!=='string'&&typeof input.clone==='function'){req=input.clone();}
 else if(typeof Request!=='undefined'){req=new Request(url,init||{});}
 if(req)entry={kind:'fetch',url:url,req:req};
 }catch(e){send('error','save fetch: '+e);}}
 var p=origFetch.apply(this,arguments);
-if(entry){p.then(function(r){r.clone().text().then(function(t){captured(entry,r.status,t);}).catch(function(){});}).catch(function(){});}
+if(entry){p.then(function(r){r.clone().text().then(function(t){captured(entry,r.status,t,turn);}).catch(function(){});}).catch(function(){});}
 return p;};}
 if(XO&&XO.prototype){var XP=XO.prototype;
 XP.open=function(m,u){this.__yikeUrl=String(u);this.__yikeMethod=m;this.__yikeHdrs={};return origXOpen.apply(this,arguments);};
 XP.setRequestHeader=function(k,v){try{this.__yikeHdrs=this.__yikeHdrs||{};this.__yikeHdrs[k]=v;}catch(e){}return origXSetHdr.apply(this,arguments);};
 XP.send=function(body){var x=this;x.__yikeBody=body;
-if(matchHttp(x.__yikeUrl)){x.addEventListener('load',function(){try{
-captured({kind:'xhr',url:x.__yikeUrl,method:x.__yikeMethod||'GET',headers:x.__yikeHdrs||{},body:x.__yikeBody},x.status,x.responseText||'');
+if(matchHttp(x.__yikeUrl)){var turn=++asked;x.addEventListener('load',function(){try{
+captured({kind:'xhr',url:x.__yikeUrl,method:x.__yikeMethod||'GET',headers:x.__yikeHdrs||{},body:x.__yikeBody},x.status,x.responseText||'',turn);
 }catch(e){}});}
 return origXSend.apply(this,arguments);};}
 var WSO=window.WebSocket;
@@ -365,7 +367,10 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     forget_address(&app);
     if let Some(window) = app.get_window(BROWSER) {
         if let Some(page) = app.get_webview(PAGE) {
-            page.navigate(url).map_err(failed)?;
+            page.navigate(url.clone()).map_err(failed)?;
+            // Known before the page says so: the window shows again at once, and the board of the
+            // room it leaves must not be clicked meanwhile.
+            address_changed(&app, url.as_str());
         }
         let _ = window.set_title(&title);
         place(&window, bounds);
