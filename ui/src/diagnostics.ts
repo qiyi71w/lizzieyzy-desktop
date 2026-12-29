@@ -3,7 +3,7 @@
 // grouped rows (engine/controls.ts) in one column; its footer holds 应用 (the main button, with its
 // result at the footer's start) and 关闭, which closes it as the close box does.
 import { registerViewHandler, run, state } from "./app";
-import { logsStatus } from "./contract/client";
+import { logsStatus, logWritesFailed } from "./contract/client";
 import type { DiagnosticModule, HelperLoggingView, LoggingSettings, Persistence, Presentation, TraceScope } from "./contract/generated";
 import { confirm, formPanel } from "./dialogs";
 import { actions, button, footer, groupNote, groupTitle, primaryButton, row, switchRow } from "./engine/controls";
@@ -82,7 +82,7 @@ let refreshReadBoard: (() => void) | null = null;
 registerViewHandler(() => refreshReadBoard?.());
 
 export async function openDiagnostics(): Promise<void> {
-  const status = await logsStatus();
+  let writesFailed = await logWritesFailed();
   // One column of groups: LizzieYzy, ReadBoard, then the logs' health with the actions.
   const body = document.createElement("div");
   body.className = "diagnostics";
@@ -114,8 +114,9 @@ export async function openDiagnostics(): Promise<void> {
   const scopes = scopeRows().map(([s, label]) => [s, check(trace, label, `diagnostics.scope.${s}`, true)] as const);
   const scopeNote = groupNote(body, "");
   groupNote(body, t("DiagnosticsDialog.gtpMigrationNote"));
-  // A 完整日志 start or stop shows once the view after it arrives.
-  let refreshPending = false;
+  // A command reply can precede the view with the new session. Older engine views
+  // must not consume the transition or undo the user's next selection.
+  let wasRunning = false;
 
   const active = () => state.view?.full_trace ?? [];
   /** setModulesEnabled (DiagnosticsDialog.java:1097-1102). */
@@ -139,7 +140,8 @@ export async function openDiagnostics(): Promise<void> {
     enabled.checked = s.diagnosticsEnabled;
     for (const [m, box] of modules) box.checked = s.diagnosticModules.includes(m);
     const running = active();
-    fullLogs.checked = running.length > 0;
+    wasRunning = running.length > 0;
+    fullLogs.checked = wasRunning;
     const shown = running.length ? running : s.preferredFullTraceScopes;
     for (const [sc, box] of scopes) box.checked = shown.includes(sc);
     refreshScopes();
@@ -176,14 +178,14 @@ export async function openDiagnostics(): Promise<void> {
             applyStatus.textContent = t("DiagnosticsDialog.applyFailed");
           }
         }
-        refreshPending = true;
         refreshHost();
       } else {
         applyStatus.textContent = t("DiagnosticsDialog.activeScopesUnchanged");
       }
     } else if (active().length) {
-      await run({ type: "SetFullTrace", enabled: false });
-      refreshPending = true;
+      if ((await run({ type: "SetFullTrace", enabled: false })) === null) {
+        applyStatus.textContent = t("DiagnosticsDialog.applyFailed");
+      }
       refreshHost();
     }
   };
@@ -252,10 +254,14 @@ export async function openDiagnostics(): Promise<void> {
   // the status area under them.
   groupTitle(body, t("DiagnosticsDialog.health"));
   const health = block(body);
-  row(health, product("diagnosticsLogs", bytes(status.app_log_bytes), bytes(status.crash_log_bytes)), "");
+  const sizes = document.createElement("span");
+  row(health, sizes, "");
   const path = document.createElement("code");
   path.className = "diag-path";
-  path.textContent = status.directory;
+  void logsStatus().then(status => {
+    sizes.textContent = product("diagnosticsLogs", bytes(status.app_log_bytes), bytes(status.crash_log_bytes));
+    path.textContent = status.directory;
+  });
   row(health, t("DiagnosticsDialog.logsFolder"), "").firstElementChild!.append(path);
   const openLogs = button(t("DiagnosticsDialog.openLogs"), () => run({ type: "OpenLogFolder" }));
   openLogs.dataset.key = "diagnostics.openLogs";
@@ -283,8 +289,7 @@ export async function openDiagnostics(): Promise<void> {
   applyStatus.setAttribute("role", "status");
   const refresh = () => {
     updateReadBoard();
-    if (refreshPending) {
-      refreshPending = false;
+    if (wasRunning !== (active().length > 0)) {
       refreshHost();
     } else {
       refreshScopes();
@@ -296,10 +301,30 @@ export async function openDiagnostics(): Promise<void> {
   close.dataset.key = "diagnostics.close";
   const applyButton = primaryButton(t("DiagnosticsDialog.apply"), () => void apply());
   applyButton.dataset.key = "diagnostics.apply";
-  footer(body, { start: [applyStatus], primary: applyButton, cancel: close });
+  const writeStatus = document.createElement("span");
+  writeStatus.className = "diag-status";
+  writeStatus.setAttribute("role", "alert");
+  const showWrites = () => {
+    writeStatus.textContent = writesFailed ? product("diagnosticsWriteFailed") : "";
+    applyStatus.hidden = writesFailed;
+  };
+  showWrites();
+  footer(body, { start: [writeStatus, applyStatus], primary: applyButton, cancel: close });
+  // Read only the writer flag while open; never rescan the directory to refresh it.
+  const refreshWrites = async () => {
+    const failed = await logWritesFailed();
+    if (refreshReadBoard !== refresh) return;
+    if (failed !== writesFailed) {
+      writesFailed = failed;
+      showWrites();
+    }
+    timer = window.setTimeout(refreshWrites, 1000);
+  };
+  let timer = window.setTimeout(refreshWrites, 1000);
   try {
     await dialog.closed;
   } finally {
+    clearTimeout(timer);
     if (refreshReadBoard === refresh) refreshReadBoard = null;
   }
 }

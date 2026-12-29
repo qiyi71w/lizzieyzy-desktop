@@ -2,7 +2,8 @@
 //! runs, so without this a missing system web view (the WebView2 Runtime on Windows) would end a
 //! windowless release build with no message and no log line.
 
-use lizzie_core::diagnostics::journal::{record_crash, Crash};
+use crate::logging::record_crash;
+use lizzie_core::diagnostics::journal::Crash;
 use std::path::{Path, PathBuf};
 
 use lizzie_core::storage::portable::ExistingData;

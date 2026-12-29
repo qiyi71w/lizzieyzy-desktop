@@ -76,8 +76,7 @@ impl Package {
             .compression_method(zip::CompressionMethod::Deflated)
             .last_modified_time(zip::DateTime::default());
         zip.start_file("events.jsonl", options)?;
-        let mut previous = None;
-        let mut run = 0u64;
+        let mut runs = std::collections::HashMap::new();
         let mut unreadable = 0u64;
         let mut incomplete = 0u64;
         let mut omitted = 0u64;
@@ -91,10 +90,8 @@ impl Package {
                     unreadable += 1;
                     continue;
                 };
-                if previous != Some((channel, segment.run)) {
-                    previous = Some((channel, segment.run));
-                    run += 1;
-                }
+                let next = runs.len() as u64 + 1;
+                let run = *runs.entry(segment.run).or_insert(next);
                 incomplete += u64::from(segment.incomplete);
                 for row in segment.records {
                     if !shareable(&row) {
@@ -133,6 +130,29 @@ mod tests {
     use super::*;
     use lizzie_core::diagnostics::journal::{Crash, Notice};
     use std::io::Read;
+
+    #[test]
+    fn crash_and_daily_events_keep_their_order_across_a_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        let first = Diagnostics::new(logs.clone());
+        first.application(Notice::Startup, false);
+        first.record_crash(&logs, Crash::Panic).unwrap();
+        first.record_crash(&logs, Crash::Panic).unwrap();
+        assert!(first.finish());
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs, version: "1.2.3".into() };
+        package.recorder.application(Notice::Startup, false);
+        let path = temp.path().join("restart.zip");
+        package.write(&path).unwrap();
+        assert!(package.recorder.finish());
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut events = String::new();
+        archive.by_name("events.jsonl").unwrap().read_to_string(&mut events).unwrap();
+        let mut rows: Vec<(u64, Record)> = events.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        rows.sort_by_key(|(run, row)| (*run, row.seq));
+        assert_eq!(rows.iter().map(|(run, row)| (*run, row.seq)).collect::<Vec<_>>(), [(1, 1), (1, 2), (1, 3), (2, 1)]);
+        assert!(rows[1..3].iter().all(|(_, row)| row.event == Event::Crash(Crash::Panic) && row.us >= rows[0].1.us));
+    }
 
     #[test]
     fn only_shareable_neighbors_survive_untrusted_history_and_a_damaged_segment() {

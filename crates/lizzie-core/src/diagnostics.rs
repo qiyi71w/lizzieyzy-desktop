@@ -145,6 +145,14 @@ impl Diagnostics {
         diagnostics
     }
 
+    /// Use the running journal's identity without waiting for its writer or taking its locks.
+    pub fn record_crash(&self, logs: &std::path::Path, kind: journal::Crash) -> std::io::Result<PathBuf> {
+        match &self.0.journal {
+            Some(journal) => journal.crash(logs, kind),
+            None => journal::record_crash(logs, kind),
+        }
+    }
+
     /// A write failed and its gap could not yet be recorded, or the writer failed to close.
     pub fn journal_failed(&self) -> bool {
         self.0.journal.as_ref().is_some_and(Journal::failed)

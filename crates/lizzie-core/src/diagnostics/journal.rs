@@ -2,7 +2,7 @@
 //! supplied by peers, or dynamically sized fields cross the writer boundary.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(any(not(windows), test))]
@@ -204,7 +204,6 @@ fn buffer() -> Vec<Record> {
 #[derive(Default)]
 struct Queue {
     batch: Vec<Record>,
-    seq: u64,
     losses: Losses,
     closing: bool,
     finished: Option<bool>,
@@ -218,6 +217,8 @@ struct Shared {
     wake: Condvar,
     stopped: Condvar,
     failed: AtomicBool,
+    run: u64,
+    seq: AtomicU64,
 }
 
 // Keep the same monotonic source as Instant on Windows. Subtract the run anchor
@@ -279,6 +280,7 @@ impl Journal {
         let epoch = Epoch::now();
         let run = run_id();
         let shared = Arc::new(Shared {
+            run,
             queue: Mutex::new(Queue {
                 batch: buffer(),
                 ..Queue::default()
@@ -330,15 +332,11 @@ impl Journal {
         Self { epoch, shared }
     }
 
+    // A panic may interrupt a publisher holding the queue lock.
     #[inline(always)]
-    pub fn submit(&self, session: u64, connection: u64, frame: u64, event: Event) {
-        let mut q = self.shared.queue.lock().unwrap();
-        if q.closing {
-            return;
-        }
-        q.seq += 1;
-        let record = Record {
-            seq: q.seq,
+    fn stamp(&self, session: u64, connection: u64, frame: u64, event: Event) -> Record {
+        Record {
+            seq: self.shared.seq.fetch_add(1, Ordering::Relaxed) + 1,
             #[cfg(windows)]
             us: self.epoch.micros(),
             #[cfg(not(windows))]
@@ -347,11 +345,25 @@ impl Journal {
             connection,
             frame,
             event,
-        };
+        }
+    }
+
+    pub(super) fn crash(&self, logs: &std::path::Path, kind: Crash) -> std::io::Result<PathBuf> {
+        segments::write_crash(logs, self.shared.run, self.stamp(0, 0, 0, Event::Crash(kind)))
+    }
+
+    #[inline(always)]
+    pub fn submit(&self, session: u64, connection: u64, frame: u64, event: Event) {
+        let mut q = self.shared.queue.lock().unwrap();
+        if q.closing {
+            return;
+        }
+        let record = self.stamp(session, connection, frame, event);
         let limit = match event {
             Event::HelperLine { .. } | Event::SocketFrame { .. }
             | Event::Stdout { .. } | Event::Stderr { .. } | Event::WorkerInput { .. } => LIMIT / 2,
             Event::Progress { .. } => LIMIT * 3 / 4,
+            _ if session != 0 => LIMIT * 3 / 4,
             _ => LIMIT,
         };
         if q.batch.len() >= limit {
@@ -460,6 +472,28 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(50));
         let q = shared.queue.lock().unwrap();
         assert!(q.closing && q.finished.is_none());
+    }
+
+    #[test]
+    fn manual_traffic_cannot_displace_daily_failures() {
+        let journal = Journal { epoch: Epoch::now(), shared: Arc::default() };
+        let events = [
+            Event::Network { operation: Operation::Online, result: ResultCode::Ok, latency_ms: 1 },
+            Event::Command { kind: Command::Play, outcome: Outcome::Ok, latency_us: 1 },
+            Event::Sync(SyncStep::Confirmed),
+        ];
+        for i in 0..LIMIT {
+            journal.submit(1, 0, 0, events[i % events.len()]);
+        }
+        let failure = Event::NetworkFailure(ResultCode::Denied);
+        journal.submit(0, 0, 0, failure);
+        let q = journal.shared.queue.lock().unwrap();
+        assert_eq!(q.batch.last().unwrap().event, failure);
+        let gaps = &q.losses.0;
+        assert_eq!(gaps.len(), 3);
+        for channel in [Channel::EngineTrace, Channel::NetworkTrace, Channel::BoardTrace] {
+            assert!(gaps.iter().any(|row| row.channel() == channel && row.session == 1));
+        }
     }
 
     #[test]

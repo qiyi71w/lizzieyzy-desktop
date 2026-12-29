@@ -636,11 +636,15 @@ async fn send(socket: &mut Socket, message: Message, cancel: &mut watch::Receive
 }
 
 /// A failed startup attempt; `fatal` ends the startup without another attempt.
-struct Attempt { fatal: bool, reason: CloudStartFailure }
+struct Attempt {
+    fatal: bool,
+    reason: CloudStartFailure,
+    socket_failure: Option<ResultCode>,
+}
 
 impl Attempt {
     fn retry(reason: CloudStartFailure) -> Self {
-        Self { fatal: false, reason }
+        Self { fatal: false, reason, socket_failure: Some(ResultCode::Transport) }
     }
 }
 
@@ -677,10 +681,11 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
     let mut socket = match socket {
         Ok(Ok(socket)) => socket,
         // Turned away by the service (401, 403 to the upgrade).
-        Ok(Err(error)) if error.refused => return Err(Attempt { fatal: true, reason: CloudStartFailure::Refused { detail: String::new() } }),
+        Ok(Err(error)) if error.refused => return Err(Attempt { fatal: true, socket_failure: Some(ResultCode::Denied), reason: CloudStartFailure::Refused { detail: String::new() } }),
         // A proxy that refuses (407) or an address this connection cannot use: not 智子's answer.
-        Ok(Err(error)) if error.fatal => return Err(Attempt { fatal: true, reason: CloudStartFailure::Unreachable }),
-        _ => return Err(Attempt::retry(CloudStartFailure::Unreachable)),
+        Ok(Err(error)) if error.fatal => return Err(Attempt { fatal: true, socket_failure: Some(ResultCode::Transport), reason: CloudStartFailure::Unreachable }),
+        Ok(Err(_)) => return Err(Attempt::retry(CloudStartFailure::Unreachable)),
+        Err(_) => return Err(Attempt { fatal: false, socket_failure: Some(ResultCode::Timeout), reason: CloudStartFailure::Unreachable }),
     };
     let mut protocol = SocketIo::new(namespace, secrets);
     // socket.io-client holds a namespace's events until its CONNECT is answered: `ready` counts
@@ -693,7 +698,8 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
             biased;
             _ = cancel.changed() => return Err(Attempt::retry(CloudStartFailure::Disconnected)),
             _ = tokio::time::sleep_until(limit) => {
-                return Err(Attempt::retry(if opened { CloudStartFailure::NotReady } else { CloudStartFailure::Unreachable }));
+                let reason = if opened { CloudStartFailure::NotReady } else { CloudStartFailure::Unreachable };
+                return Err(Attempt { fatal: false, socket_failure: Some(ResultCode::Timeout), reason });
             }
             message = socket.next() => message,
         };
@@ -719,19 +725,19 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
             // Startup diagnostics are intentionally not forwarded: remote errors may echo tokens.
             Packet::Stdout(bytes) => {
                 if missing.seen(true, &bytes) {
-                    return Err(Attempt { fatal: true, reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
+                    return Err(Attempt { fatal: true, socket_failure: Some(ResultCode::Invalid), reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
                 }
                 continue;
             }
             Packet::Stderr(bytes) => {
                 if missing.seen(false, &bytes) {
-                    return Err(Attempt { fatal: true, reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
+                    return Err(Attempt { fatal: true, socket_failure: Some(ResultCode::Invalid), reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
                 }
                 output.emit(EngineInput::Stderr("Cloud engine is preparing".into()));
                 continue;
             }
             Packet::Closed => return Err(Attempt::retry(CloudStartFailure::Disconnected)),
-            Packet::Refused { fatal, detail } => return Err(Attempt { fatal, reason: CloudStartFailure::Refused { detail } }),
+            Packet::Refused { fatal, detail } => return Err(Attempt { fatal, socket_failure: Some(ResultCode::Denied), reason: CloudStartFailure::Refused { detail } }),
             _ => continue,
         };
         if send(&mut socket, Message::Text(answer.into()), cancel).await.is_err() {
@@ -776,7 +782,6 @@ async fn run_zhizi(
     for attempt in 0..3 {
         if *cancel.borrow() { return None; }
         let credentials = credentials(&connector, &launch, cancel, &endings).await?;
-        let started = Instant::now();
         let result = match credentials {
             Ok(credentials) => match socket_endpoint(&credentials) {
                 Some((url, namespace)) => {
@@ -794,19 +799,27 @@ async fn run_zhizi(
                     let encoded: Vec<String> = secrets.iter().map(|secret| form_urlencoded::byte_serialize(secret.as_bytes()).collect::<String>())
                         .filter(|encoded| !secrets.contains(encoded)).collect();
                     secrets.extend(encoded);
-                    zhizi_ready(client, url, namespace, secrets, &weight, output, cancel).await
+                    let started = Instant::now();
+                    let result = zhizi_ready(client, url, namespace, secrets, &weight, output, cancel).await;
+                    if *cancel.borrow() { return None; }
+                    let code = result.as_ref().map_or_else(|error| error.socket_failure, |_| Some(ResultCode::Ok));
+                    if let Some(code) = code {
+                        connector.diagnostics.network(Operation::SocketConnect, code, started.elapsed().as_millis() as u64);
+                    }
+                    result
                 }
                 // The service gave an address this transport cannot use.
-                None => Err(Attempt { fatal: true, reason: CloudStartFailure::Token { key: "invalid_response".into() } }),
+                None => Err(Attempt { fatal: true, socket_failure: None, reason: CloudStartFailure::Token { key: "invalid_response".into() } }),
             },
             // Resolver messages are not trusted to omit arbitrary service response bodies.
             Err(error) => Err(Attempt {
                 fatal: error.fatal || fatal_startup(&error.message),
+                socket_failure: None,
                 reason: CloudStartFailure::Token { key: error.key },
             }),
         };
         if *cancel.borrow() { return None; }
-        connector.diagnostics.network(Operation::SocketConnect, if result.is_ok() { ResultCode::Ok } else { ResultCode::Transport }, started.elapsed().as_millis() as u64);
+
         match result {
             Ok(session) => { ready = Some(session); break; }
             Err(failure) if failure.fatal || attempt == 2 => return Some(Ending::NotStarted(failure.reason)),
@@ -946,6 +959,7 @@ async fn run_custom(
     // Java `KataGoAnalysisWebSocketTransport.recordConnect`.
     let result = match &connection {
         Ok(Ok(_)) => ResultCode::Ok,
+        Ok(Err(error)) if error.refused => ResultCode::Denied,
         Ok(Err(_)) => ResultCode::Transport,
         Err(_) => ResultCode::Timeout,
     };

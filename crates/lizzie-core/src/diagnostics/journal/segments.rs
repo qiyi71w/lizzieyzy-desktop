@@ -249,11 +249,16 @@ impl Stream {
 /// A startup failure or panic can predate the worker, or occur under its lock.
 /// Use a separate file, no shared locks, and only the caller's closed category.
 pub fn record_crash(logs: &Path, kind: super::Crash) -> io::Result<PathBuf> {
-    let dir = logs.join(FOLDER);
-    let mut stream = Stream::default();
-    stream.open(&dir, super::run_id(), Channel::Crash, Local::now().date_naive())?;
-    let mut file = stream.active.take().ok_or_else(|| io::Error::other("crash record unavailable"))?;
     let row = Record { seq: 1, us: 0, session: 0, connection: 0, frame: 0, event: super::Event::Crash(kind) };
+    write_crash(logs, super::run_id(), row)
+}
+
+pub(super) fn write_crash(logs: &Path, run: u64, row: Record) -> io::Result<PathBuf> {
+    let dir = logs.join(FOLDER);
+    // Each crash owns its file, including concurrent panics in the same run.
+    let mut stream = Stream { index: row.seq - 1, ..Stream::default() };
+    stream.open(&dir, run, Channel::Crash, Local::now().date_naive())?;
+    let mut file = stream.active.take().ok_or_else(|| io::Error::other("crash record unavailable"))?;
     serde_json::to_writer(&mut file.file, &row)?;
     file.file.write_all(b"\n")?;
     file.close(false)?;

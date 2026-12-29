@@ -1,5 +1,5 @@
 //! The host, workbench and adapters share one typed journal. No formatted log messages.
-use lizzie_core::diagnostics::journal::{record_crash, Crash, Notice, Operation, ResultCode};
+use lizzie_core::diagnostics::journal::{self, Crash, Notice, Operation, ResultCode};
 use lizzie_core::diagnostics::Diagnostics;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -32,6 +32,13 @@ pub fn network(operation: Operation, result: ResultCode, started: Instant) {
 pub fn socket_frame(sent: bool) {
     if let Some(diagnostics) = DIAGNOSTICS.get() {
         diagnostics.socket_frame(sent);
+    }
+}
+
+pub fn record_crash(logs: &std::path::Path, kind: Crash) -> std::io::Result<PathBuf> {
+    match DIAGNOSTICS.get() {
+        Some(diagnostics) => diagnostics.record_crash(logs, kind),
+        None => journal::record_crash(logs, kind),
     }
 }
 

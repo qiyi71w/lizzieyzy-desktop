@@ -2060,8 +2060,16 @@ fn app_version(app: AppHandle) -> String {
 }
 
 #[tauri::command]
-fn logs_directory(state: tauri::State<'_, State>) -> LogsStatus {
-    state.workbench.lock().unwrap().logs_status()
+async fn logs_directory(state: tauri::State<'_, State>) -> Result<LogsStatus, ApiError> {
+    let dir = state.workbench.lock().unwrap().storage().logs_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || LogsStatus::read(&dir))
+        .await
+        .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))
+}
+
+#[tauri::command]
+fn log_writes_failed(state: tauri::State<'_, State>) -> bool {
+    state.log.0.journal_failed()
 }
 
 /// Java Overview's full-release action; no caller-provided URL is accepted.
@@ -3378,6 +3386,7 @@ macro_rules! command_handler {
             subscribe_workbench,
             unsubscribe_workbench,
             logs_directory,
+            log_writes_failed,
             engine_console,
             rule_set_of,
             read_engine_command,

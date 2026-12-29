@@ -485,6 +485,33 @@ pub struct Workbench {
     proof: tsumego::Verification,
 }
 
+impl LogsStatus {
+    /// Log location and sizes for Help > 诊断与日志.
+    pub fn read(dir: &Path) -> LogsStatus {
+        let journal = dir.join("journal-v1");
+        let mut daily = None;
+        let mut crash = None;
+        if let Ok(entries) = std::fs::read_dir(&journal) {
+            for entry in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())) {
+                let name = entry.file_name();
+                let size = if name.as_encoded_bytes().starts_with(b"daily.") {
+                    &mut daily
+                } else if name.as_encoded_bytes().starts_with(b"crash.") {
+                    &mut crash
+                } else {
+                    continue;
+                };
+                if let Ok(meta) = entry.metadata() { *size.get_or_insert(0) += meta.len(); }
+            }
+        }
+        LogsStatus {
+            directory: dir.to_string_lossy().into_owned(),
+            app_log_bytes: daily,
+            crash_log_bytes: crash,
+        }
+    }
+}
+
 impl Workbench {
     /// Loads committed settings and data; starts on an empty 19x19 record, Black to play,
     /// komi 7.5 (Java startup `new Board()`). Engines start with [`Workbench::start_engines`];
@@ -1826,31 +1853,7 @@ impl Workbench {
         }
     }
 
-    /// Log location and sizes for Help > 诊断与日志.
-    pub fn logs_status(&self) -> LogsStatus {
-        let dir = &self.storage.logs_dir;
-        let journal = dir.join("journal-v1");
-        let mut daily = None;
-        let mut crash = None;
-        if let Ok(entries) = std::fs::read_dir(&journal) {
-            for entry in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())) {
-                let name = entry.file_name();
-                let size = if name.as_encoded_bytes().starts_with(b"daily.") {
-                    &mut daily
-                } else if name.as_encoded_bytes().starts_with(b"crash.") {
-                    &mut crash
-                } else {
-                    continue;
-                };
-                if let Ok(meta) = entry.metadata() { *size.get_or_insert(0) += meta.len(); }
-            }
-        }
-        LogsStatus {
-            directory: dir.to_string_lossy().into_owned(),
-            app_log_bytes: daily,
-            crash_log_bytes: crash,
-        }
-    }
+
 
     fn document_view(&self) -> DocumentView {
         let rec = &self.doc.record;

@@ -121,6 +121,10 @@ export function appVersion(): Promise<string> {
   return invoke<string>("app_version");
 }
 
+export function logWritesFailed(): Promise<boolean> {
+  return invoke<boolean>("log_writes_failed");
+}
+
 export function logsStatus(): Promise<LogsStatus> {
   return invoke<LogsStatus>("logs_directory");
 }
