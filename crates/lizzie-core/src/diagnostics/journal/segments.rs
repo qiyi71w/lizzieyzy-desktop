@@ -174,6 +174,7 @@ pub struct Segment<T = Record> {
     pub index: u64,
     pub incomplete: bool,
     pub missing_prefix: bool,
+    pub missing_suffix: bool,
     pub records: Vec<T>,
 }
 
@@ -213,23 +214,27 @@ pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
         let mut incomplete = damaged || !data.ends_with(END) || data.len() as u64 > ACTIVE_FILE_MAX_BYTES;
         let mut records = Vec::new();
         let mut missing_prefix = false;
+        let mut bad_tail = false;
         for line in data.strip_suffix(END).unwrap_or(&data).split_inclusive(|b| *b == b'\n') {
             if line.ends_with(b"\n") && line.len() < 1024 {
                 if let Ok(row) = serde_json::from_slice::<T>(line) {
                     if keep(&row) {
                         records.push(row);
+                        bad_tail = false;
                         continue;
                     }
                 }
             }
             incomplete = true;
             missing_prefix |= records.is_empty();
+            bad_tail = true;
         }
         Ok(Segment {
             run: part.run,
             index: part.index,
             incomplete,
             missing_prefix,
+            missing_suffix: bad_tail || damaged || !data.ends_with(END) || data.len() as u64 > ACTIVE_FILE_MAX_BYTES,
             records,
         })
     }))

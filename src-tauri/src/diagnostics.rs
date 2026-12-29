@@ -127,6 +127,12 @@ impl Damage {
                 let first = if part.missing_prefix { None } else { part.records.first() };
                 let lower = first.and_then(|r| stamp(r).range(part.run)).map_or(part.run / 1_000_000, |[a, _]| a);
                 if window.after(lower) { return; }
+                // A sealed legacy segment with readable rows after the damage
+                // also has an upper bound. A missing seal or bad tail does not.
+                if !part.missing_suffix && !part.records.is_empty() && window.selection.is_some_and(|s|
+                    part.records.iter().all(|r| stamp(r).range(part.run).is_some_and(|[_, b]| b < s.start_ms))) {
+                    return;
+                }
             }
             self.uncertain += 1;
         }
@@ -515,8 +521,16 @@ mod tests {
             std::fs::write(file, format!("{}\npartial", serde_json::to_string(&row).unwrap())).unwrap();
         }
         let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
-        let h = package.history(Some(DiagnosticSelection { start_ms: 2000, end_ms: 3000, details: false }));
+        let chosen = Some(DiagnosticSelection { start_ms: 2000, end_ms: 3000, details: false });
+        let h = package.history(chosen);
         assert_eq!((h.selected, h.inventory_incomplete, h.incomplete, h.uncertain_files), (0, 2, 1, 1));
+        let mut file = std::fs::OpenOptions::new().append(true)
+            .open(dir.join(format!("daily.{day}.1000000000.1.jsonl"))).unwrap();
+        let closing = Record { seq: 3, wall: None, us: 500, session: 0, connection: 0, frame: 0,
+            event: Event::Application { kind: Notice::Exit, warn: false } };
+        writeln!(file, "\n{}\nnull", serde_json::to_string(&closing).unwrap()).unwrap();
+        let h = package.history(chosen);
+        assert_eq!((h.inventory_incomplete, h.incomplete, h.uncertain_files), (2, 0, 0));
         assert!(package.recorder.finish());
     }
 
