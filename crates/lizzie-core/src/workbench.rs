@@ -66,7 +66,7 @@ use analysis::AnalysisStore;
 pub use cloud::{CloudTicket, ZHIZI_ACTIVATION_RETIRED, ZHIZI_BUSY};
 pub use editing::{NOT_SQUARE, SETUP_MODE_ROOT_ONLY, SETUP_ROOT_ONLY};
 pub use flash::ANALYSIS_COMMAND_MISSING;
-pub use readboard::ReadBoardInstall;
+pub use readboard::{CaptureSave, ReadBoardInstall};
 pub use fox_kifu::FoxKifuJob;
 pub use tencent_kifu::TencentKifuJob;
 pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMITED};
@@ -469,6 +469,7 @@ pub struct Workbench {
     cloud_authenticated: bool,
     /// 棋盘同步工具 and its GMA auto-play.
     readboard: readboard::ReadBoardState,
+    capture: readboard::CapturePreferences,
     fox_kifu: fox_kifu::FoxKifuFlow,
     tencent_kifu: tencent_kifu::TencentKifuFlow,
     ogs_kifu: ogs_kifu::OgsKifuFlow,
@@ -608,6 +609,7 @@ impl Workbench {
         secondary_store.reset(1);
         let opening_libraries = crate::openings::load(&storage.opening_libraries_file());
         Workbench {
+            capture: readboard::CapturePreferences::load(&storage),
             storage,
             config,
             persisted,

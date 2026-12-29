@@ -37,17 +37,19 @@ impl History {
         self.mode = mode;
         self.view = CaptureView {
             settings,
+            session: self.view.session,
             generation: self.view.generation + 1,
             state: CaptureState::Waiting,
             boosted: mode == Mode::All,
             clearing: mode == Mode::Clear,
-            stats: None,
+            ..CaptureView::default()
         };
         self.request += 1;
         self.waiting = true;
         self.deadline = Some(now + CAPABILITY_TIMEOUT);
         let name = match mode { Mode::Normal => "normal", Mode::All => "all", Mode::Off => "off", Mode::Clear => "clear" };
-        format!("readboardHistorySet {} {} {} {name} {} {}", self.identity, self.request,
+        let session = if mode == Mode::All { self.view.session } else { 0 };
+        format!("readboardHistorySet {} {} {} {name} {} {} {session}", self.identity, self.request,
             self.view.generation, u64::from(settings.mib) << 20, settings.days)
     }
 
@@ -79,7 +81,7 @@ impl History {
         if self.view.generation == 0 {
             let nonce = fields.next()?;
             if verb != "readboardHistoryReady" || nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit())
-                || fields.next()? != "1" || fields.next().is_some() { return None; }
+                || fields.next()? != "2" || fields.next().is_some() { return None; }
             self.identity.push(' ');
             self.identity.push_str(nonce);
             let mode = if settings.consent == CaptureConsent::Allowed { Mode::Normal } else { Mode::Off };
@@ -106,7 +108,8 @@ impl History {
         };
         number(fields.next()?)?; // queued samples and bytes
         number(fields.next()?)?;
-        if fields.next().is_some() { return None; }
+        let session = number(fields.next()?)?;
+        if fields.next().is_some() || (actual == CaptureState::All && (session == 0 || session != self.view.session)) { return None; }
         let state = match health {
             "pending" => CaptureState::Waiting,
             "ready" if applied != self.view.generation || (self.mode == Mode::Clear && (used != 0 || first_ms.is_some())) => CaptureState::Waiting,
@@ -124,6 +127,7 @@ impl History {
             self.mode = Mode::Off;
             self.view.clearing = false;
         }
+        self.view.session = session;
         self.view.state = state;
         self.view.stats = (applied == self.view.generation).then_some(stats);
         self.waiting = false;
@@ -161,13 +165,16 @@ mod tests {
         let mut s = BoardCaptureSettings::default();
         let now = Instant::now();
         h.open("P", Peer { run: 1798541045214132499, connection: 3 }, now);
-        let ready = "readboardHistoryReady P 1798541045214132499 3 1 d017a42710024e6ba4fde03ee8fda47c 1";
+        let ready = "readboardHistoryReady P 1798541045214132499 3 1 d017a42710024e6ba4fde03ee8fda47c 2";
+        assert!(h.receive(&ready.replace("47c 2", "47c 1"), s, now).is_none());
         assert!(h.receive(ready, s, now + CAPABILITY_TIMEOUT).is_none());
         assert!(h.receive(&ready.replace(" 3 ", " 4 "), s, now).is_none());
-        assert!(h.receive(ready, s, now).unwrap().unwrap().ends_with(" 2 1 off 2147483648 7"));
+        assert!(h.receive(ready, s, now).unwrap().unwrap().ends_with(" 2 1 off 2147483648 7 0"));
         s.consent = CaptureConsent::Allowed;
-        h.set(Mode::All, s, now);
-        let observed = "readboardHistoryObserved P 1798541045214132499 3 d017a42710024e6ba4fde03ee8fda47c 3 2 all ready 1 2147483648 7 1314 639341378453374142 639341378453767504 2 639341378453433001 639341378453439234 0 0 0 0 0 0 0 0 0 0 0";
+        h.view.session = 9;
+        assert!(h.set(Mode::All, s, now).ends_with(" 7 9"));
+        let observed = "readboardHistoryObserved P 1798541045214132499 3 d017a42710024e6ba4fde03ee8fda47c 3 2 all ready 1 2147483648 7 1314 639341378453374142 639341378453767504 2 639341378453433001 639341378453439234 0 0 0 0 0 0 0 0 0 0 0 9";
+        assert!(h.receive(&observed.replace("0 9", "0 10"), s, now).is_none());
         h.receive(observed, s, now).unwrap();
         assert_eq!(h.view.state, CaptureState::Waiting);
         let now = now + Duration::from_secs(1);

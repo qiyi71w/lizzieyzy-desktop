@@ -12,6 +12,9 @@
 //! reported back to it as local moves.
 
 mod gma;
+mod capture;
+pub use capture::CaptureSave;
+pub(super) use capture::CapturePreferences;
 
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
@@ -553,8 +556,8 @@ impl Workbench {
                 }
                 Ok(CommandResult::Done)
             }
-            ReadBoardCommand::Capture { connection, process_session_id, generation, action } => {
-                self.capture_command(connection, process_session_id, generation, action)
+            ReadBoardCommand::Capture { connection, process_session_id, generation, session, action } => {
+                self.capture_command(connection, process_session_id, generation, session, action)
             }
             ReadBoardCommand::SetHelperLogging { connection, process_session_id, diagnostics, trace } => {
                 if !self.readboard.helper.as_ref().is_some_and(|h| {
@@ -796,7 +799,10 @@ impl Workbench {
             pondering_notice: self.readboard.gma.pondering_notice(),
             logging: helper.map(|h| logging_view(h.id, h.logging.snapshot(), h.timeline.peer.is_some())),
             capture: (self.readboard.kind == Some(HelperKind::Native)).then(|| CaptureView {
-                settings: self.board_capture_settings(),
+                settings: self.capture.settings,
+                saving: self.capture.saving(),
+                failed: self.capture.failed,
+                unsaved_denial: self.capture.unsaved_denial,
                 ..helper.map(|h| h.history.view).unwrap_or_default()
             }),
             always_sync_board_stat: self.config.read_board.always_sync_board_stat,
@@ -1344,67 +1350,6 @@ impl Workbench {
         CommandResult::Done
     }
 
-    fn board_capture_settings(&self) -> BoardCaptureSettings {
-        let settings = self.config.read_board.capture;
-        if settings.valid() { settings } else { BoardCaptureSettings::default() }
-    }
-
-    fn capture_command(&mut self, connection: Option<String>, process: String, generation: u64, action: CaptureAction)
-        -> Result<CommandResult, crate::api::ApiError>
-    {
-        use CaptureAction::*;
-        let helper = self.readboard.helper.as_ref();
-        if self.readboard.kind != Some(HelperKind::Native)
-            || connection != helper.map(|h| h.id.to_string())
-            || process != helper.and_then(|h| h.logging.process_session_id()).unwrap_or_default()
-        {
-            return Ok(CommandResult::Unchanged);
-        }
-        let view = helper.map(|h| h.history.view).unwrap_or_default();
-        if action != Revoke && (generation == 0 || generation != view.generation || view.clearing) {
-            return Ok(CommandResult::Unchanged);
-        }
-        let mut settings = self.board_capture_settings();
-        let allowed = settings.consent == CaptureConsent::Allowed;
-        let mode = match action {
-            Dismiss if settings.consent == CaptureConsent::Ask => {
-                settings.consent = CaptureConsent::Dismissed;
-                Mode::Off
-            }
-            Revoke => {
-                settings.consent = CaptureConsent::Denied;
-                Mode::Off
-            }
-            Allow => {
-                settings.consent = CaptureConsent::Allowed;
-                Mode::Normal
-            }
-            Boost if allowed && view.state == crate::api::CaptureState::Normal => Mode::All,
-            Normal if allowed => Mode::Normal,
-            Clear => Mode::Clear,
-            Limits { mib, days } => {
-                settings.mib = mib;
-                settings.days = days;
-                if !settings.valid() { return Ok(CommandResult::Unchanged); }
-                if allowed && helper.is_some_and(|h| h.history.mode != Mode::Off) { Mode::Normal } else { Mode::Off }
-            }
-            _ => return Ok(CommandResult::Unchanged),
-        };
-        // Never wait for a settings write before revoking, or keep a live in-memory
-        // grant if saving the refusal fails. A grant, conversely, must save first.
-        if action == Revoke {
-            self.config.read_board.capture = settings;
-            self.send_capture(mode, settings);
-            self.commit_config(|_| {})?;
-        } else {
-            if settings != self.config.read_board.capture {
-                self.commit_config(|c| c.read_board.capture = settings)?;
-            }
-            self.send_capture(mode, settings);
-        }
-        Ok(CommandResult::Done)
-    }
-
     fn send_capture(&mut self, mode: Mode, settings: BoardCaptureSettings) {
         if let Some(h) = self.readboard.helper.as_mut().filter(|h| h.history.view.generation != 0) {
             let line = h.history.set(mode, settings, Instant::now());
@@ -1416,7 +1361,7 @@ impl Workbench {
 
     fn readboard_control(&mut self, line: &str, now: Instant) -> bool {
         if line.starts_with("readboardHistory") {
-            let settings = self.board_capture_settings();
+            let settings = self.capture.settings;
             let Some(h) = self.readboard.helper.as_mut() else { return false };
             let previous = h.history.view;
             let Some(reply) = h.history.receive(line, settings, now) else { return false };

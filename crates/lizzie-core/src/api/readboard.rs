@@ -41,7 +41,7 @@ pub enum ReadBoardCommand {
     FloatBoardHidden { request: u64 },
     /// 诊断与日志 > ReadBoard: the helper's text writers.
     SetHelperLogging { connection: String, process_session_id: String, diagnostics: bool, trace: bool },
-    Capture { connection: Option<String>, process_session_id: String, generation: u64, action: CaptureAction },
+    Capture { connection: Option<String>, process_session_id: String, generation: u64, session: u64, action: CaptureAction },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -90,6 +90,10 @@ pub struct CaptureStats {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
 pub struct CaptureView {
     pub settings: crate::settings::BoardCaptureSettings,
+    pub session: u64,
+    pub saving: bool,
+    pub failed: bool,
+    pub unsaved_denial: bool,
     pub generation: u64,
     pub state: CaptureState,
     pub boosted: bool,

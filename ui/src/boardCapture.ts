@@ -1,6 +1,7 @@
 import { registerViewHandler, run, state } from "./app";
 import type { CaptureAction, ReadBoardView } from "./contract/generated";
-import { ask, formPanel } from "./dialogs";
+import { stepper } from "./design/stepper";
+import { ask, formPanel, message } from "./dialogs";
 import { actions, button, footer, groupNote, groupTitle, input, row } from "./engine/controls";
 import { product, registerProduct } from "./i18n";
 
@@ -14,6 +15,9 @@ registerProduct({
     shotsAllow: "允许留图",
     shotsDeny: "不留图",
     shotsRevoke: "撤销留图许可",
+    shotsSaveFailed: "上次选择未能保存，请检查设置目录是否可写后重试。",
+    shotsUnsaved: "本次已请求停止。撤销未保存，重启后可能恢复留图。请再次撤销。",
+    shotsSaving: "正在保存截图设置…",
     shotsBoost: "本次同步保存每张变化的画面",
     shotsStop: "停止加强留图",
     shotsResume: "恢复常规留图",
@@ -47,6 +51,9 @@ registerProduct({
     shotsAllow: "允許儲存截圖",
     shotsDeny: "不儲存截圖",
     shotsRevoke: "撤銷截圖許可",
+    shotsSaveFailed: "上次選擇未能儲存，請確認設定資料夾可寫入後重試。",
+    shotsUnsaved: "本次已要求停止。撤銷未儲存，重啟後可能恢復截圖。請再次撤銷。",
+    shotsSaving: "正在儲存截圖設定…",
     shotsBoost: "本次同步儲存每張變化的畫面",
     shotsStop: "停止加強儲存",
     shotsResume: "恢復一般截圖",
@@ -80,6 +87,9 @@ registerProduct({
     shotsAllow: "Allow screenshots",
     shotsDeny: "Don’t save",
     shotsRevoke: "Revoke permission",
+    shotsSaveFailed: "Could not save your choice. Check that the settings folder is writable and try again.",
+    shotsUnsaved: "Stop requested. Revocation was not saved. Saving may resume after restart. Revoke permission again.",
+    shotsSaving: "Saving screenshot settings…",
     shotsBoost: "Save every changed image this sync",
     shotsStop: "Return to key images",
     shotsResume: "Resume key images",
@@ -113,6 +123,9 @@ registerProduct({
     shotsAllow: "保存を許可",
     shotsDeny: "保存しない",
     shotsRevoke: "許可を取り消す",
+    shotsSaveFailed: "選択を保存できませんでした。設定フォルダーに書き込めることを確認して再試行してください。",
+    shotsUnsaved: "停止を要求しましたが、許可の取り消しを保存できませんでした。再起動後に保存が再開する可能性があります。もう一度許可を取り消してください。",
+    shotsSaving: "画像の設定を保存中…",
     shotsBoost: "今回の同期で変化した画像をすべて保存",
     shotsStop: "主な場面のみに戻す",
     shotsResume: "保存を再開",
@@ -146,6 +159,9 @@ registerProduct({
     shotsAllow: "저장 허용",
     shotsDeny: "저장 안 함",
     shotsRevoke: "허용 취소",
+    shotsSaveFailed: "선택을 저장하지 못했습니다. 설정 폴더에 쓸 수 있는지 확인하고 다시 시도하세요.",
+    shotsUnsaved: "중지를 요청했지만 취소를 저장하지 못했습니다. 다시 시작하면 저장이 재개될 수 있습니다. 허용을 다시 취소하세요.",
+    shotsSaving: "스크린샷 설정 저장 중…",
     shotsBoost: "이번 동기화에서 바뀐 화면 모두 저장",
     shotsStop: "주요 장면만 저장",
     shotsResume: "저장 재개",
@@ -179,6 +195,9 @@ registerProduct({
     shotsAllow: "อนุญาตให้เก็บภาพ",
     shotsDeny: "ไม่เก็บภาพ",
     shotsRevoke: "ถอนสิทธิ์เก็บภาพ",
+    shotsSaveFailed: "บันทึกตัวเลือกไม่ได้ โปรดตรวจสอบว่าเขียนลงในโฟลเดอร์การตั้งค่าได้ แล้วลองอีกครั้ง",
+    shotsUnsaved: "ขอให้หยุดแล้ว แต่บันทึกการถอนสิทธิ์ไม่ได้ หลังเริ่มใหม่อาจกลับมาเก็บภาพอีก โปรดถอนสิทธิ์อีกครั้ง",
+    shotsSaving: "กำลังบันทึกการตั้งค่าภาพ…",
     shotsBoost: "เก็บทุกภาพที่เปลี่ยนไปในการซิงค์ครั้งนี้",
     shotsStop: "กลับไปเก็บเฉพาะภาพสำคัญ",
     shotsResume: "เก็บภาพสำคัญต่อ",
@@ -209,7 +228,7 @@ function send(target: ReadBoardView, action: CaptureAction) {
   return run({ type: "ReadBoard", op: {
     type: "Capture", connection: target.logging?.connection ?? null,
     process_session_id: target.logging?.process_session_id ?? "",
-    generation: target.capture!.generation, action,
+    generation: target.capture!.generation, session: target.capture!.session, action,
   } }, null);
 }
 
@@ -221,7 +240,16 @@ function retention(target: ReadBoardView) {
 // The close box and Escape dismiss without consenting. Never focus Allow by default.
 let prompt: { connection: string; close: () => Promise<void> } | null = null;
 let asked = false;
+let reported = false;
+function saveStatus(board: ReadBoardView) {
+  const c = board.capture;
+  if (c?.saving) return product("shotsSaving");
+  if (!c?.failed) return "";
+  return product(c.unsaved_denial ? "shotsUnsaved" : "shotsSaveFailed");
+}
 registerViewHandler(({ readboard: board }) => {
+  if (board.capture?.failed && !reported) void message(product("shotsTitle"), saveStatus(board), "warning");
+  reported = !!board.capture?.failed;
   if (prompt && prompt.connection !== board.logging?.connection) void prompt.close();
   if (asked || !board.capture?.generation || board.capture.settings.consent !== "Ask") return;
   asked = true;
@@ -255,6 +283,8 @@ export function captureControls(body: HTMLElement) {
   const status = groupNote(body, "");
   status.setAttribute("role", "status");
   status.tabIndex = -1;
+  const persistence = groupNote(body, "");
+  persistence.setAttribute("role", "alert");
   const stats = groupNote(body, "");
   const details = document.createElement("div");
   body.append(details);
@@ -274,7 +304,7 @@ export function captureControls(body: HTMLElement) {
     el.min = "1";
     el.max = String(max);
     el.setAttribute("aria-label", product(key));
-    row(controls, product(key), "", el);
+    row(controls, product(key), "", stepper(el));
     return el;
   };
   const mib = field("shotsSize", 1048576);
@@ -294,13 +324,14 @@ export function captureControls(body: HTMLElement) {
       await send(target, "Clear");
     }
   });
+  clear.classList.add("danger");
   actions(controls, save, clear);
   const inputs = new Set<Element>([allow, revoke, boost, resume, mib, days, save, clear]);
   const validate = () => {
     for (const el of [mib, days]) el.setAttribute("aria-invalid", String(!el.validity.valid));
     error.hidden = mib.validity.valid && days.validity.valid;
     const c = current().capture!;
-    save.disabled = !error.hidden || c.clearing || (mib.valueAsNumber === c.settings.mib && days.valueAsNumber === c.settings.days);
+    save.disabled = !error.hidden || c.saving || c.clearing || (mib.valueAsNumber === c.settings.mib && days.valueAsNumber === c.settings.days);
   };
   mib.oninput = days.oninput = validate;
   let previous = "";
@@ -312,12 +343,16 @@ export function captureControls(body: HTMLElement) {
     const last = lastCapture;
     const connection = board.logging?.connection;
     if (last && connection === lastConnection && c.generation === last.generation && c.state === last.state
+        && c.session === last.session && c.saving === last.saving && c.failed === last.failed && c.unsaved_denial === last.unsaved_denial
+        && c.settings.mib === last.settings.mib && c.settings.days === last.settings.days
         && c.settings.consent === last.settings.consent && c.boosted === last.boosted && c.clearing === last.clearing
         && JSON.stringify(c.stats) === JSON.stringify(last.stats)) return;
     lastCapture = c;
     lastConnection = connection;
     const allowed = c.settings.consent === "Allowed";
-    const key = [board.logging?.connection, c.generation, c.settings.consent].join(":");
+    persistence.textContent = saveStatus(board);
+    persistence.hidden = !persistence.textContent;
+    const key = [connection, c.settings.mib, c.settings.days].join(":");
     if (key !== previous) {
       previous = key;
       mib.value = String(c.settings.mib);
@@ -330,12 +365,13 @@ export function captureControls(body: HTMLElement) {
     details.hidden = !c.generation && !allowed;
     controls.hidden = !c.generation;
     allow.hidden = !c.generation || allowed;
-    revoke.hidden = !allowed;
+    revoke.hidden = !allowed && !c.unsaved_denial;
+    revoke.disabled = c.unsaved_denial && c.saving;
     boost.hidden = !allowed || !c.generation || c.state === "Off" || c.clearing;
-    boost.disabled = !c.boosted && c.state !== "Normal";
+    boost.disabled = c.saving || (!c.boosted && (c.state !== "Normal" || !c.session));
     boost.textContent = product(c.boosted ? "shotsStop" : "shotsBoost");
     resume.hidden = !allowed || c.state !== "Off";
-    clear.disabled = allow.disabled = c.clearing;
+    clear.disabled = allow.disabled = resume.disabled = c.clearing || c.saving;
     validate();
     // Disabling or hiding the invoking control would send Escape and Tab outside the dialog.
     if (focused && inputs.has(focused) && (focused.matches(":disabled") || focused.closest("[hidden]"))) {

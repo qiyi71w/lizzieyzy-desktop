@@ -343,13 +343,15 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   of logging. Pop-ups, account details and chats covering the board may be visible.
   ReadBoard saves key images around changes, failures and automatic moves, plus an
   occasional check while the position is unchanged. You can save every changed image
-  for the current sync. Stopping sync or restarting ReadBoard ends that extra sampling.
+  for the current sync. Changing limits keeps that choice for the same sync.
+  Stopping sync or restarting ReadBoard ends that extra sampling.
 
   The initial limits are 2048 MiB (2 GiB) and seven days. Saving new limits can remove
   older images immediately. ReadBoard removes the oldest groups first when either limit
   is reached. Check the actual time range, gaps and storage status before relying on
   history. Low disk space pauses saving. Revoking permission discards pending images;
-  existing images still age out. **Clear screenshots** (清空截图) deletes managed images
+  existing images still age out. If the app cannot save your decision, revoke permission
+  again before restarting. Otherwise saving may resume. **Clear screenshots** (清空截图) deletes managed images
   and pauses saving. Permission stays unchanged, so if allowed, saving can resume
   manually or next time ReadBoard starts. If ReadBoard stops replying, close it to
   ensure saving stops.

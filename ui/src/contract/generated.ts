@@ -4862,7 +4862,7 @@ hideRules: boolean,
  */
 alwaysTop: boolean, };
 
-export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoardStat", enabled: boolean, } | { "type": "SetGetFocus", enabled: boolean, } | { "type": "SetNoSoundInSync", enabled: boolean, } | { "type": "AnswerUpdate", accept: boolean, } | { "type": "AnswerPonderingNotice", generation: number, decision: PonderingNoticeDecision, } | { "type": "ReturnFocus" } | { "type": "SetFloatEditMode", enabled: boolean, } | { "type": "SetFloatSuggestionsHidden", hidden: boolean, } | { "type": "FloatBoardHidden", request: number, } | { "type": "SetHelperLogging", connection: string, process_session_id: string, diagnostics: boolean, trace: boolean, } | { "type": "Capture", connection: string | null, process_session_id: string, generation: number, action: CaptureAction, };
+export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoardStat", enabled: boolean, } | { "type": "SetGetFocus", enabled: boolean, } | { "type": "SetNoSoundInSync", enabled: boolean, } | { "type": "AnswerUpdate", accept: boolean, } | { "type": "AnswerPonderingNotice", generation: number, decision: PonderingNoticeDecision, } | { "type": "ReturnFocus" } | { "type": "SetFloatEditMode", enabled: boolean, } | { "type": "SetFloatSuggestionsHidden", hidden: boolean, } | { "type": "FloatBoardHidden", request: number, } | { "type": "SetHelperLogging", connection: string, process_session_id: string, diagnostics: boolean, trace: boolean, } | { "type": "Capture", connection: string | null, process_session_id: string, generation: number, session: number, action: CaptureAction, };
 
 export type CaptureAction = "Dismiss" | "Allow" | "Revoke" | "Boost" | "Normal" | "Clear" | { "Limits": { mib: number, days: number, } };
 
@@ -4876,7 +4876,7 @@ export type CaptureRange = { count: number, first_ms: number | null, last_ms: nu
 
 export type CaptureStats = { used: number, first_ms: number | null, last_ms: number | null, failed: CaptureRange, dropped: CaptureRange, removed: CaptureRange, damaged: CaptureRange, };
 
-export type CaptureView = { settings: BoardCaptureSettings, generation: number, state: CaptureState, boosted: boolean, clearing: boolean, stats: CaptureStats | null, };
+export type CaptureView = { settings: BoardCaptureSettings, session: number, saving: boolean, failed: boolean, unsaved_denial: boolean, generation: number, state: CaptureState, boosted: boolean, clearing: boolean, stats: CaptureStats | null, };
 
 export type PonderingNoticeDecision = "Confirm" | "Suppress" | "Dismiss";
 
