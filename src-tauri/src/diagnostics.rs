@@ -99,41 +99,56 @@ struct Damage {
     incomplete: u64,
     unreadable: u64,
     uncertain: u64,
+    // An anchor plus elapsed time bounds only legacy records. Another volume
+    // (even an unselected trace) may identify a wall-stamped host run later.
+    wall_runs: HashSet<u64>,
+    legacy_exclusions: HashMap<u64, (u64, u64)>,
 }
 
 impl Damage {
+    fn finish(mut self, info: &mut DiagnosticHistory) {
+        for (run, (incomplete, unreadable)) in self.legacy_exclusions {
+            if self.wall_runs.contains(&run) {
+                self.incomplete += incomplete;
+                self.unreadable += unreadable;
+                self.uncertain += incomplete + unreadable;
+            }
+        }
+        info.inventory_incomplete += self.inventory_incomplete;
+        info.inventory_unreadable += self.inventory_unreadable;
+        info.unreadable += self.unreadable;
+        info.incomplete += self.incomplete;
+        info.uncertain_files += self.uncertain;
+    }
     fn unreadable(&mut self, error: io::Error, window: &Window, report: bool) {
         self.inventory_unreadable += 1;
         if !report { return; }
         let run = journal::unreadable_run(&error);
-        if run.is_some_and(|run| window.after(run / 1_000_000)) { return; }
+        if let Some(run) = run.filter(|run| window.after(run / 1_000_000)) {
+            self.legacy_exclusions.entry(run).or_default().1 += 1;
+            return;
+        }
         self.unreadable += 1;
         self.uncertain += 1;
     }
 
     fn damaged<T>(&mut self, part: &Segment<T>, stamp: impl Fn(&T) -> Stamp, window: &Window, report: bool) {
+        if window.selection.is_some() && part.records.iter().any(|r| stamp(r).wall.is_some()) {
+            self.wall_runs.insert(part.run);
+        }
         if !part.incomplete { return; }
         self.inventory_incomplete += 1;
         if !report { return; }
         let known = part.records.iter().any(|r| window.reports(part.run, stamp(r)));
         if !known {
-            // A later run is outside the period unless local stamps give evidence
-            // of a rollback. For legacy rows only, a valid prefix can tighten the
-            // lower bound; a damaged beginning cannot.
-            let anchor = part.run / 1_000_000;
-            if window.after(anchor) && !part.records.iter().any(|r| stamp(r).wall.is_some_and(|[lo, _]| lo < anchor)) {
+            // A broken prefix cannot tighten the lower bound, nor can a bad
+            // tail or missing seal establish an upper bound.
+            let first = if part.missing_prefix { None } else { part.records.first() };
+            let lower = first.and_then(|r| stamp(r).range(part.run)).map_or(part.run / 1_000_000, |[a, _]| a);
+            if window.after(lower) || (!part.missing_suffix && !part.records.is_empty() && window.selection.is_some_and(|s|
+                part.records.iter().all(|r| stamp(r).range(part.run).is_some_and(|[_, b]| b < s.start_ms)))) {
+                self.legacy_exclusions.entry(part.run).or_default().0 += 1;
                 return;
-            }
-            if part.records.iter().all(|r| stamp(r).wall.is_none()) {
-                let first = if part.missing_prefix { None } else { part.records.first() };
-                let lower = first.and_then(|r| stamp(r).range(part.run)).map_or(part.run / 1_000_000, |[a, _]| a);
-                if window.after(lower) { return; }
-                // A sealed legacy segment with readable rows after the damage
-                // also has an upper bound. A missing seal or bad tail does not.
-                if !part.missing_suffix && !part.records.is_empty() && window.selection.is_some_and(|s|
-                    part.records.iter().all(|r| stamp(r).range(part.run).is_some_and(|[_, b]| b < s.start_ms))) {
-                    return;
-                }
             }
             self.uncertain += 1;
         }
@@ -188,12 +203,7 @@ where I: Iterator<Item = io::Result<Segment<T>>> {
         visit(run, row, ordered, info)?;
     }
     drop(channels);
-    let damage = damage.into_inner();
-    info.inventory_incomplete += damage.inventory_incomplete;
-    info.inventory_unreadable += damage.inventory_unreadable;
-    info.unreadable += damage.unreadable;
-    info.incomplete += damage.incomplete;
-    info.uncertain_files += damage.uncertain;
+    damage.into_inner().finish(info);
     Ok(())
 }
 
@@ -523,6 +533,26 @@ mod tests {
             assert_eq!((row.seq, row.us, row.wall), (expected, expected * 1_000_000, None));
             assert!(!text.contains(&at.to_string()));
         }
+        assert!(package.recorder.finish());
+    }
+
+    #[test]
+    fn a_rollback_in_an_unselected_trace_invalidates_the_daily_anchor() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        let dir = logs.join("journal-v1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = chrono::Local::now().date_naive();
+        let run = 3_601_000_000_000u64;
+        let trace = Record { seq: 2, wall: Some([1000; 2]), us: 10, session: 1, connection: 0, frame: 0,
+            event: Event::Stdout { bytes: 8 } };
+        std::fs::write(dir.join(format!("daily.{day}.{run}.1.jsonl")), b"partial").unwrap();
+        std::fs::write(dir.join(format!("engine.{day}.{run}.1.jsonl")),
+            format!("{}\nnull\n", serde_json::to_string(&trace).unwrap())).unwrap();
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
+        let chosen = Some(DiagnosticSelection { start_ms: 1000, end_ms: 2000, details: false });
+        let h = package.history(chosen);
+        assert_eq!((h.selected, h.incomplete, h.uncertain_files), (0, 1, 1));
         assert!(package.recorder.finish());
     }
 
