@@ -1,6 +1,7 @@
 // UI controller: holds the latest projection from Rust and sends workbench commands in order,
 // so a quick Down/Up pair can never be applied in the opposite order.
 import { dispatch, lastReplaced, nativeDialog, OTHER_RECORD } from "./contract/client";
+import { CommandQueue } from "./commandQueue";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
 import { product, registerProduct, t } from "./i18n";
@@ -118,10 +119,7 @@ export function apply(view: WorkbenchView): void {
   listeners.forEach((l) => l());
 }
 
-let queue: Promise<unknown> = Promise.resolve();
-// While text history is busy, capture decisions can pass the disk wait. Keep
-// them together: a delayed Allow must never be dispatched after a later Revoke.
-let historyWait: { capture: Promise<unknown>; last: Promise<unknown> } | undefined;
+const queue = new CommandQueue();
 
 /** Refusals Java says in a 3 s message rather than a dialog: a desktop move during Web 试下
  *  (LizzieFrame.showTrialBlockedHint) and a delete during an AI 陪练 game
@@ -188,13 +186,13 @@ export function anotherRecordShown(record: number | null): Promise<void> {
 // Only synchronous requests from this control activation carry its displayed position.
 let toolPosition: { revision: number; node: number; numberView?: number } | undefined;
 export function fromTool(view: WorkbenchView, activate: () => void) {
-  const before = queue;
+  const before = queue.pending;
   const previous = toolPosition;
   const position: NonNullable<typeof toolPosition> = { revision: view.document.revision, node: view.position.node };
   toolPosition = position;
   try { activate(); } finally { toolPosition = previous; }
   // A subsequent number must bind to the view produced by this activation.
-  return queue === before ? undefined : queue.then(() => position.numberView);
+  return queue.pending === before ? undefined : queue.pending.then(() => position.numberView);
 }
 
 /** Sends a command for `record` (the record shown now unless
@@ -203,9 +201,7 @@ export function fromTool(view: WorkbenchView, activate: () => void) {
  *  shows it. */
 export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<CommandResult | null> {
   const position = toolPosition;
-  const capture = command.type === "ReadBoard" && command.op.type === "Capture";
-  const before = capture && historyWait ? historyWait.capture : queue;
-  const next = before.then(async () => {
+  return queue.run(command, async () => {
     try {
       const result = position && command.type === "Tsumego"
         ? await dispatch(command, record, position)
@@ -297,20 +293,6 @@ export function run(command: Command, record: number | null = shownRecord(), pre
       return null;
     }
   });
-  if (capture && historyWait) {
-    historyWait.capture = next;
-    // Later workbench commands still wait for both, including the original export.
-    queue = Promise.all([queue, next]);
-  } else {
-    if (command.type === "ExportDiagnostics" || command.type === "ClearDiagnosticHistory") {
-      historyWait = { capture: historyWait?.capture ?? queue, last: next };
-      void next.finally(() => {
-        if (historyWait?.last === next) historyWait = undefined;
-      });
-    }
-    queue = next;
-  }
-  return next;
 }
 
 export function navigate(nav: Navigation): void {

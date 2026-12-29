@@ -349,8 +349,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   The initial limits are 2048 MiB (2 GiB) and seven days. Saving new limits can remove
   older images immediately. ReadBoard removes the oldest groups first when either limit
   is reached. Check the actual time range, gaps and storage status before relying on
-  history. Low disk space pauses saving. Revoking permission discards pending images;
-  existing images still age out. If the app cannot save your decision, revoke permission
+  history. Low disk space pauses saving. Revoking permission discards pending images
+  without waiting for a log export or cleanup to finish. It cancels earlier requests
+  to enable saving that are still queued. Existing images still age out.
+  If the app cannot save your decision, revoke permission
   again before restarting. Otherwise saving may resume. **Clear screenshots** (清空截图) deletes managed images
   and pauses saving. Permission stays unchanged, so if allowed, saving can resume
   manually or next time ReadBoard starts. If ReadBoard stops replying, close it to
