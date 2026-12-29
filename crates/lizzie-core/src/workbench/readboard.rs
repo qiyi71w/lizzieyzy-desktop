@@ -20,9 +20,9 @@ use crate::api::{
     Command, CommandResult, EditCommand, FloatBoardView, FloatSceneView, GameCommand, HelperLoggingView, HumanSlCommand,
     MatchCommand, ReadBoardCommand, ReadBoardNotice, ReadBoardView, TuningCommand,
 };
-use crate::diagnostics::{DiagnosticModule, TraceScope};
+use crate::diagnostics::journal::SyncStep;
 use crate::engine::runtime::{InstanceId, Phase};
-use crate::readboard::diagnostics::{self, ReadBoardDiagnostics, SyncDiagnostics, SyncState};
+use crate::readboard::session::RecoveryOutcome;
 use crate::readboard::launch::{self, LaunchParams};
 use crate::readboard::simplified;
 use crate::readboard::logging::{self, LoggingControl, LoggingLaunch, LoggingSnapshot};
@@ -52,8 +52,8 @@ struct Helper {
     waiting_board: Option<GameRecord>,
 }
 
-/// How many lines of [`Helper::start_output`] are kept (a runtime's start error is a few lines).
-const START_OUTPUT_LINES: usize = 20;
+/// Only the first two lines appear in the local launch-failure notice.
+const START_OUTPUT_LINES: usize = 2;
 /// How much of one such line is kept.
 const START_OUTPUT_LINE_CHARS: usize = 300;
 
@@ -158,8 +158,6 @@ pub(super) struct ReadBoardState {
     /// The analysis was stopped because the helper asked for it (not the user's own pause).
     stopped_analysis: bool,
     notices: Vec<ReadBoardNotice>,
-    /// Recent protocol lines and sync decisions of this run's helpers, for the diagnostics package.
-    diagnostics: SyncDiagnostics,
 }
 
 fn refused(key: &str) -> CommandResult {
@@ -293,8 +291,8 @@ impl SyncBoard for SyncTarget<'_> {
         if self.read_only() {
             return;
         }
-        if let Err(e) = self.wb.run_edit(EditCommand::ChangeTurn) {
-            self.wb.log(true, format!("readboard: changing the side to play failed: {}", e.message));
+        if self.wb.run_edit(EditCommand::ChangeTurn).is_err() {
+            self.wb.log(true, crate::diagnostics::journal::Notice::TurnFailed);
         }
     }
 }
@@ -336,9 +334,7 @@ impl Workbench {
             if let Some(h) = self.readboard.helper.as_mut() {
                 h.note_start_output(line);
             }
-            let summary = self.readboard.diagnostics.record_line(line, SystemTime::now());
-            // Java `SyncDiagnosticsRecorder.recordProtocolLine` → `traceProtocol`.
-            self.diagnostics.trace(TraceScope::ReadBoardYike, || format!("readboard raw protocol={summary}"));
+            self.diagnostics.helper_line(line.len());
             if logging::is_control_line(line) {
                 if let Some(h) = self.readboard.helper.as_mut() {
                     h.logging.on_line(line, SystemTime::now());
@@ -346,8 +342,8 @@ impl Workbench {
                 return true;
             }
         }
-        if let HelperInput::Ended { error: Some(e) } = &input {
-            self.log(true, format!("readboard: reading the helper failed: {e}"));
+        if let HelperInput::Ended { error: Some(_) } = &input {
+            self.log(true, crate::diagnostics::journal::Notice::HelperReadFailed);
         }
         let now = Instant::now();
         self.with_session(|session, board, ctx| session.input(board, &input, ctx, now));
@@ -374,7 +370,7 @@ impl Workbench {
         let by_itself = self.readboard.exiting.take_if(|e| e.id == helper);
         let failed = match (by_itself, exit) {
             (Some(ended), HelperExit::Failed(status)) => {
-                self.readboard_failed(helper, &status, &ended.start_output);
+                self.readboard_failed(&status, &ended.start_output);
                 true
             }
             _ => false,
@@ -387,20 +383,10 @@ impl Workbench {
         true
     }
 
-    /// The tool's process left by itself with `status`: the log has the status and everything the
-    /// runtime printed instead of starting the tool, the notice the status and the first of it.
-    fn readboard_failed(&mut self, helper: HelperId, status: &str, start_output: &[String]) {
+    /// Keep runtime output local to the failure notice. Only the failure category is logged.
+    fn readboard_failed(&mut self, status: &str, start_output: &[String]) {
         let kind = self.readboard.kind.unwrap_or(HelperKind::Native);
-        let tool = match kind {
-            HelperKind::Native => "the board synchronization tool",
-            HelperKind::Simplified => "the simplified board synchronization tool",
-        };
-        let printed =
-            if start_output.is_empty() { String::new() } else { format!("; it printed: {}", start_output.join(" | ")) };
-        self.log(
-            true,
-            format!("readboard: {tool} (helper {helper}) ended unsuccessfully: {status}{printed}"),
-        );
+        self.log(true, crate::diagnostics::journal::Notice::HelperExitedUnexpectedly);
         let detail = match start_output {
             [] => status.to_string(),
             [first, rest @ ..] => {
@@ -424,8 +410,8 @@ impl Workbench {
     /// app is exiting ([`Workbench::readboard_shutdown`] dropped the restart).
     pub fn finish_readboard_install(&mut self, install: ReadBoardInstall, result: Result<(), String>) -> bool {
         let version = install.request.version_tag().to_string();
-        if let Err(detail) = &result {
-            self.log(true, format!("readboard: installing {version} failed: {detail}"));
+        if result.is_err() {
+            self.log(true, crate::diagnostics::journal::Notice::HelperInstallFailed);
         }
         if self.readboard.pending != Some(PendingStart::AfterInstall) {
             return false;
@@ -722,25 +708,6 @@ impl Workbench {
 
     // -------------------------------------------------------------------- view
 
-    /// The 棋盘同步 part of the diagnostics package (导出诊断包): the sync snapshots, the current
-    /// helper's logging state and the version it reported.
-    pub fn readboard_diagnostics(&self, app_version: &str) -> ReadBoardDiagnostics {
-        let helper = self.readboard.helper.as_ref();
-        let session = helper.map(|h| &h.session);
-        let state = SyncState {
-            attached: helper.is_some(),
-            syncing: session.is_some_and(|s| s.sync_board()),
-            awaiting_first_sync_frame: session.is_some_and(|s| s.awaiting_first_sync_frame()),
-            has_resolved_node: session.is_some_and(|s| s.resolved_node().is_some()),
-        };
-        let d = &self.readboard.diagnostics;
-        ReadBoardDiagnostics {
-            helper_version: d.helper_version().map(str::to_string),
-            snapshots: d.snapshot_entries(state, app_version, SystemTime::now()),
-            observed: diagnostics::observed_json(&helper.map_or_else(LoggingSnapshot::detached, |h| h.logging.snapshot())),
-        }
-    }
-
     pub(super) fn readboard_view(&self) -> ReadBoardView {
         let helper = self.readboard.helper.as_ref();
         let both_sync = helper.is_some_and(|h| h.session.both_sync());
@@ -797,21 +764,11 @@ impl Workbench {
         }
     }
 
-    /// The tool is not there: the notice naming it, and for 棋盘同步工具(简易版) where it was looked
-    /// for in the log.
+    /// The tool is not there: show the notice for that edition.
     fn readboard_unavailable(&mut self) {
         match self.readboard.kind {
             Some(HelperKind::Simplified) => {
-                let looked = simplified::candidates(&self.readboard.base_dirs);
-                let looked: Vec<String> = looked.iter().map(|d| d.display().to_string()).collect();
-                self.log(
-                    true,
-                    format!(
-                        "readboard: the simplified board synchronization tool is missing ({} with runtime/ not found in: {})",
-                        simplified::JAR,
-                        looked.join(", ")
-                    ),
-                );
+                self.log(true, crate::diagnostics::journal::Notice::HelperMissing);
                 self.readboard.notices.push(ReadBoardNotice::SimplifiedMissing);
             }
             _ => self.readboard.notices.push(message("FunctionSearch.unavailable.readBoard", Vec::new())),
@@ -834,7 +791,7 @@ impl Workbench {
             HelperKind::Simplified => match self.readboard_simplified_launch(&dir) {
                 Ok(spec) => (spec, None),
                 Err(e) => {
-                    self.readboard_start_failed(kind, &self.storage.readboard_java_dir.clone(), &e);
+                    self.readboard_start_failed(kind, &e);
                     return false;
                 }
             },
@@ -844,7 +801,7 @@ impl Workbench {
         let Some(host) = self.readboard.host.as_mut() else { return false };
         match host.launch(id, &spec) {
             Ok(()) => {
-                self.log(false, format!("readboard: helper {id} started from {}", dir.display()));
+                self.log(false, crate::diagnostics::journal::Notice::HelperStarted);
                 self.readboard.float = FloatBoard::default();
                 self.readboard.helper = Some(Helper {
                     id,
@@ -856,15 +813,15 @@ impl Workbench {
                 true
             }
             Err(e) => {
-                self.readboard_start_failed(kind, &spec.program, &e);
+                self.readboard_start_failed(kind, &e);
                 false
             }
         }
     }
 
     /// The tool could not be started: logged, and the notice of that tool.
-    fn readboard_start_failed(&mut self, kind: HelperKind, what: &std::path::Path, e: &std::io::Error) {
-        self.log(true, format!("readboard: starting {} failed: {e}", what.display()));
+    fn readboard_start_failed(&mut self, kind: HelperKind, e: &std::io::Error) {
+        self.log(true, crate::diagnostics::journal::Notice::HelperStartFailed);
         self.readboard.notices.push(match kind {
             HelperKind::Native => message("ReadBoard.loadFailed", Vec::new()),
             HelperKind::Simplified => ReadBoardNotice::SimplifiedLoadFailed { detail: e.to_string() },
@@ -900,8 +857,8 @@ impl Workbench {
     /// board is the open record's.
     fn readboard_simplified_launch(&mut self, dir: &std::path::Path) -> std::io::Result<crate::readboard::HelperLaunch> {
         let work_dir = self.storage.readboard_java_dir.clone();
-        for failure in simplified::prepare_work_dir(dir, &work_dir)? {
-            self.log(true, format!("readboard: copying a help document failed: {failure}"));
+        for _ in simplified::prepare_work_dir(dir, &work_dir)? {
+            self.log(true, crate::diagnostics::journal::Notice::HelpCopyFailed);
         }
         let scale = if self.readboard.display_scale > 0.0 { self.readboard.display_scale } else { 1.0 };
         let size = self.doc.record.size;
@@ -932,7 +889,7 @@ impl Workbench {
     fn readboard_ended(&mut self, id: HelperId) {
         let Some(mut helper) = self.readboard.helper.take_if(|h| h.id == id) else { return };
         helper.logging.disconnect();
-        self.log(false, format!("readboard: helper {id} ended"));
+        self.log(false, crate::diagnostics::journal::Notice::HelperExited);
         self.readboard.float.visible = false;
         self.readboard.float.hide_request = None;
         self.readboard.update.take_if(|u| u.helper == id);
@@ -943,8 +900,8 @@ impl Workbench {
     fn readboard_send(&mut self, line: &str) {
         let Some(id) = self.readboard.helper.as_ref().map(|h| h.id) else { return };
         let Some(host) = self.readboard.host.as_mut() else { return };
-        if let Err(e) = host.send(id, line) {
-            self.log(true, format!("readboard: sending to the helper failed: {e}"));
+        if host.send(id, line).is_err() {
+            self.log(true, crate::diagnostics::journal::Notice::HelperSendFailed);
         }
     }
 
@@ -1145,8 +1102,8 @@ impl Workbench {
                 SessionEvent::StartAnalysis | SessionEvent::ResumeAnalysis { .. } => self.readboard_resume_analysis(),
                 SessionEvent::StopAnalysis => self.readboard_stop_analysis(),
                 SessionEvent::ToggleAnalysisManual => {
-                    if let Err(e) = self.toggle_analysis() {
-                        self.log(true, format!("readboard: resuming the analysis failed: {}", e.message));
+                    if self.toggle_analysis().is_err() {
+                        self.log(true, crate::diagnostics::journal::Notice::ResumeAnalysisFailed);
                     }
                 }
                 SessionEvent::ResumeCancelled => self.readboard.normal_intent = false,
@@ -1208,7 +1165,7 @@ impl Workbench {
                 SessionEvent::VersionTooOld => {
                     self.readboard.notices.push(message("ReadBoard.versionCheckFaied", Vec::new()));
                 }
-                SessionEvent::ConsoleLine(line) => self.log(false, format!("readboard: {line}")),
+                SessionEvent::Observation(step) => self.diagnostics.sync(step),
                 SessionEvent::UpdateReady(line) => self.readboard_update_ready(&line),
                 SessionEvent::LoggingLine(line) => {
                     if let Some(h) = self.readboard.helper.as_mut() {
@@ -1227,28 +1184,14 @@ impl Workbench {
                 SessionEvent::YikeSyncStop => {
                     self.online_end_browser_sync();
                 }
-                SessionEvent::LocalMoveConfirmed { .. } => {
-                    self.diagnostics.debug(DiagnosticModule::ReadBoardYike, || {
-                        "readboard event=local-move outcome=confirmed".to_owned()
-                    });
-                }
-                SessionEvent::LocalMoveFailed { reason, .. } => {
-                    // Java `ReadBoardObservation.recordLocalMove("failed", reason)`.
-                    self.diagnostics.debug(DiagnosticModule::ReadBoardYike, || {
-                        format!("readboard event=local-move outcome=failed reason={reason}")
-                    });
-                }
-                SessionEvent::Decision(d) => {
-                    self.readboard.diagnostics.record_decision(d, SystemTime::now());
-                    // Java `ReadBoardObservation.recordDecision`.
-                    let result = diagnostics::outcome_name(d.outcome);
-                    self.diagnostics.debug(DiagnosticModule::ReadBoardYike, || {
-                        format!("readboard event=decision result={result} reason={}", d.reason)
-                    });
-                    self.diagnostics.trace(TraceScope::ReadBoardYike, || {
-                        format!("readboard raw decision result={result} reason={}", d.reason)
-                    });
-                }
+                SessionEvent::LocalMoveConfirmed { .. } => self.diagnostics.sync(SyncStep::Confirmed),
+                SessionEvent::LocalMoveFailed { .. } => self.diagnostics.sync(SyncStep::MoveFailed),
+                SessionEvent::Decision(d) => self.diagnostics.sync(match d.outcome {
+                    RecoveryOutcome::NoChange => SyncStep::NoChange,
+                    RecoveryOutcome::SingleMoveRecovery => SyncStep::SingleMove,
+                    RecoveryOutcome::Hold => SyncStep::Hold,
+                    RecoveryOutcome::ForceRebuild => SyncStep::Rebuild,
+                }),
             }
         }
     }

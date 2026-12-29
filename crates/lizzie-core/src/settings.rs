@@ -2695,7 +2695,7 @@ pub struct LoadedConfig {
     pub config: Config,
     pub file: SettingsFile,
     /// What became of a file that could not be used, for the log.
-    pub notice: Option<String>,
+    pub notice: Option<crate::diagnostics::journal::Notice>,
     /// The layout state of a settings file written by an earlier version (no `layouts`), which
     /// the workbench upgrades: written in the new form with the next write of the settings.
     pub(crate) legacy: Option<crate::layout::LegacyConfig>,
@@ -2724,7 +2724,7 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
     use std::io::ErrorKind::NotFound;
     let left = |cause: String| LoadedConfig {
         config: Config::default(),
-        notice: Some(format!("the settings file is left unchanged and settings are not saved: {cause}")),
+        notice: Some(crate::diagnostics::journal::Notice::SettingsUnreadable),
         file: SettingsFile::LeftAsItIs(cause),
         legacy: None,
     };
@@ -2746,13 +2746,12 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
         return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy };
     }
     match keep_unusable(path, &bytes) {
-        Ok(backup) => {
+        Ok(_) => {
             let config = Config::default();
             // The content is safe in the backup. A failed rebuild loses nothing: the next save
             // writes the file.
             let _ = save_json(path, &config);
-            let name = backup.file_name().unwrap_or_default().to_string_lossy();
-            let notice = format!("the settings file did not hold settings; it was kept as {name} and the defaults are in use");
+            let notice = crate::diagnostics::journal::Notice::SettingsBackup;
             LoadedConfig { config, file: SettingsFile::Usable, notice: Some(notice), legacy: None }
         }
         Err(e) => left(format!(

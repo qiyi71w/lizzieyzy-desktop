@@ -861,8 +861,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
   Engines are ended (`quit`, then killed after 3 s) when the application exits, including
   application Quit.
-- Engine journals use only predefined categories and numbers. Text logs, failure details
-  and exported diagnostics pass through a port of
+- Diagnostics and the exported ZIP use only predefined categories and numbers for engine events.
+  The failure dialog filters sensitive text with a port of
   Java's credential sanitizer (`--password …`, `token=…`, JSON credential keys, authorization
   headers, URL user info, encoded forms); the live console shows raw traffic like Java, except
   an iKataGo engine's password. Text
@@ -1036,8 +1036,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   is accepted only when its size and SHA-256 match one of this platform's packages in the built-in
   catalog. Importing an experimental-backend catalog package through the default entry without
   selecting and confirming that backend under **Experimental backends** (实验后端) fails with its
-  own localized reason directing you to **Experimental backends** (no second detail line; the
-  sanitized error goes to the log). **Import custom weight** (导入自定义权重) copies a weight file into the program's
+  own localized reason directing you to **Experimental backends** (no second detail line).
+  **Import custom weight** (导入自定义权重) copies a weight file into the program's
   weights folder: `.bin.gz`, `.txt.gz` or `.onnx`. Only the file name's
   extension is checked, not the content; other files, `.onnx.gz`, `.zip` and files without an
   extension included, are refused and nothing is copied: the failure window (`Could not import
@@ -1053,7 +1053,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   resource failure. When the failure has a reason of its own (a file type that is not
   supported, a package that does not match the catalog, a refused HumanSL model, a failed
   integrity check and the like), the window shows that one line in the interface language and
-  the technical detail goes to the log (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
+  diagnostics record the failure category (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
   only a general failure adds a second line with the detail, its sensitive parts removed.
   A download that no allowed address delivered says so, with why the last address failed, and
   offers, for a download started in this window, **Retry** (重试). When the file comes from

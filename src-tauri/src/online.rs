@@ -4,6 +4,7 @@
 //!
 //! URLs (their queries carry room tokens) and bodies are never logged.
 
+use lizzie_core::diagnostics::journal::{Operation, ResultCode};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -124,28 +125,22 @@ fn manual_host(settings: &NetworkSettings) -> Option<String> {
 /// Unusable manual proxy settings fail before any request (Java
 /// `InvalidNetworkProxyConfigException` → `showNetworkProxyConfigWarning`).
 async fn get(settings: &NetworkSettings, url: &str, headers: &[(String, String)], timeout: Duration) -> HttpReply {
+    let started = std::time::Instant::now();
     if let Some(message) = invalid_proxy_message(settings) {
+        crate::logging::network(Operation::Online, ResultCode::Invalid, started);
         return HttpReply::Failed { proxy: true, message };
     }
     let Some(client) = client(settings) else {
+        crate::logging::network(Operation::Online, ResultCode::Transport, started);
         return HttpReply::Failed { proxy: false, message: "could not create the HTTP client".into() };
     };
     let mut request = client.get(url).timeout(timeout);
     for (name, value) in headers {
         request = request.header(name, value);
     }
-    let started = std::time::Instant::now();
     // Java `AjaxHttpRequest.observeAjax`: a status of 400 or more is a failure.
     let observe = |status: Option<u16>| {
-        crate::logging::network(&lizzie_core::diagnostics::NetworkExchange {
-            remote: false,
-            method: "GET",
-            host: url,
-            category: lizzie_core::diagnostics::EndpointCategory::Other,
-            status,
-            latency_ms: started.elapsed().as_millis() as u64,
-            outcome: if status.is_some_and(|s| s < 400) { "ok" } else { "failed" },
-        })
+        crate::logging::network(Operation::Online, ResultCode::http(status, status.is_some_and(|s| s < 400)), started)
     };
     let response = match request.send().await {
         Ok(response) => response,
@@ -191,10 +186,18 @@ async fn run_socket(
     url: String,
     mut outgoing: mpsc::UnboundedReceiver<Frame>,
 ) {
+    let started = std::time::Instant::now();
     if let Some(message) = invalid_proxy_message(&network) {
+        crate::logging::network(Operation::SocketConnect, ResultCode::Invalid, started);
         return ended(app, conn, SocketEvent::Refused { message }).await;
     }
     let opened = tokio::time::timeout(SOCKET_OPEN_TIMEOUT, open_socket(&network, &url)).await;
+    let result = match &opened {
+        Ok(Ok(_)) => ResultCode::Ok,
+        Ok(Err(_)) => ResultCode::Transport,
+        Err(_) => ResultCode::Timeout,
+    };
+    crate::logging::network(Operation::SocketConnect, result, started);
     let socket = match opened {
         Ok(Ok(socket)) => socket,
         Ok(Err(message)) => return ended(app, conn, SocketEvent::Closed { error: Some(message) }).await,
@@ -205,6 +208,7 @@ async fn run_socket(
     }
     deliver(app.clone(), move |shared| shared.workbench.lock().unwrap().online_socket(conn, SocketEvent::Opened)).await;
     let (mut sink, mut stream) = socket.split();
+    let connected = std::time::Instant::now();
     let error = loop {
         tokio::select! {
             frame = outgoing.recv() => {
@@ -219,6 +223,7 @@ async fn run_socket(
                 if let Err(error) = sink.send(message).await {
                     break Some(error.to_string());
                 }
+                crate::logging::socket_frame(true);
             }
             message = stream.next() => {
                 let event = match message {
@@ -228,10 +233,13 @@ async fn run_socket(
                     Some(Ok(_)) => continue,
                     Some(Err(error)) => break Some(error.to_string()),
                 };
+                crate::logging::socket_frame(false);
                 deliver(app.clone(), move |shared| shared.workbench.lock().unwrap().online_socket(conn, event)).await;
             }
         }
     };
+    let result = if error.is_some() { ResultCode::Transport } else { ResultCode::Ok };
+    crate::logging::network(Operation::SocketClosed, result, connected);
     ended(app, conn, SocketEvent::Closed { error }).await;
 }
 

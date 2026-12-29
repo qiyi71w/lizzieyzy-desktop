@@ -15,6 +15,9 @@ impl Channel {
         match self {
             Self::Daily => "daily",
             Self::EngineTrace => "engine",
+            Self::BoardTrace => "board",
+            Self::NetworkTrace => "network",
+            Self::Crash => "crash",
         }
     }
 }
@@ -243,10 +246,27 @@ impl Stream {
     }
 }
 
+/// A startup failure or panic can predate the worker, or occur under its lock.
+/// Use a separate file, no shared locks, and only the caller's closed category.
+pub fn record_crash(logs: &Path, kind: super::Crash) -> io::Result<PathBuf> {
+    let dir = logs.join(FOLDER);
+    let mut stream = Stream::default();
+    stream.open(&dir, super::run_id(), Channel::Crash, Local::now().date_naive())?;
+    let mut file = stream.active.take().ok_or_else(|| io::Error::other("crash record unavailable"))?;
+    let row = Record { seq: 1, us: 0, session: 0, connection: 0, frame: 0, event: super::Event::Crash(kind) };
+    serde_json::to_writer(&mut file.file, &row)?;
+    file.file.write_all(b"\n")?;
+    file.close(false)?;
+    Ok(dir)
+}
+
+const CHANNELS: [Channel; 5] = [Channel::Daily, Channel::EngineTrace, Channel::BoardTrace, Channel::NetworkTrace, Channel::Crash];
+
 pub(super) struct Writer {
     dir: PathBuf,
     run: u64,
-    streams: [Stream; 2],
+    streams: [Stream; CHANNELS.len()],
+    last_sweep: Option<NaiveDate>,
 }
 
 impl Writer {
@@ -254,6 +274,7 @@ impl Writer {
         Self {
             dir: logs.join(FOLDER),
             run,
+            last_sweep: None,
             streams: Default::default(),
         }
     }
@@ -266,6 +287,20 @@ impl Writer {
         for stream in &mut self.streams {
             stream.flush();
         }
+        if self.last_sweep != Some(today) {
+            self.last_sweep = Some(today);
+            // Reopening a stream prunes it. Also retire idle traces, even if the user
+            // never turns on Full Logs again. This runs only on the writer thread.
+            for (stream, channel) in self.streams.iter_mut().zip(CHANNELS) {
+                if stream.active.as_ref().is_some_and(|file| file.day == today) {
+                    continue;
+                }
+                if let Some(file) = stream.active.take() {
+                    let _ = file.close(true);
+                }
+                let _ = prune(&self.dir, channel, today);
+            }
+        }
     }
 
     pub fn failed(&self) -> bool {
@@ -274,7 +309,7 @@ impl Writer {
 
     pub fn finish(self) -> bool {
         let mut ok = true;
-        for (mut stream, channel) in self.streams.into_iter().zip([Channel::Daily, Channel::EngineTrace]) {
+        for (mut stream, channel) in self.streams.into_iter().zip(CHANNELS) {
             if !stream.losses.0.is_empty() && stream.open(&self.dir, self.run, channel, Local::now().date_naive()).is_ok() {
                 for gap in std::mem::take(&mut stream.losses.0) { stream.append(gap); }
                 stream.flush();
@@ -356,6 +391,33 @@ mod tests {
             });
         }
         assert_eq!(rows[2..], [row(3), row(4), row(5), row(6)]);
+    }
+
+    #[test]
+    fn daily_only_restart_expires_idle_traces_and_crashes_but_leaves_older_formats_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = dir.path().join(FOLDER);
+        fs::create_dir(&journal).unwrap();
+        let old = Local::now().date_naive() - Days::new(RETENTION_DAYS + 1);
+        let legacy = dir.path().join("engine-trace.log");
+        fs::write(&legacy, "old").unwrap();
+        let channels = [Channel::EngineTrace, Channel::BoardTrace, Channel::NetworkTrace, Channel::Crash];
+        for channel in channels {
+            for day in [old, Local::now().date_naive()] {
+                fs::write(journal.join(format!("{}.{day}.1.1.jsonl", channel.prefix())), END).unwrap();
+            }
+        }
+        let mut writer = Writer::new(dir.path().into(), 42);
+        writer.write(std::iter::once(Record {
+            seq: 1, us: 0, session: 0, connection: 1, frame: 0, event: Event::Engine(Stage::Start),
+        }));
+        assert!(writer.finish());
+        for channel in channels {
+            let remaining = parts(&journal, channel).unwrap();
+            assert_eq!(remaining.len(), 1);
+            assert_ne!(remaining[0].day, old);
+        }
+        assert_eq!(fs::read(&legacy).unwrap(), b"old");
     }
 
     #[test]

@@ -335,16 +335,12 @@ pub struct ResourceRun {
     /// Package commits survive a later failure or cancellation of the same repair.
     pub replaced: Vec<PathBuf>,
     pub acceleration: Option<Vec<ResourceAccelerationView>>,
-    /// Every download address the task tried, with why it was given up (`None`: it delivered),
-    /// for the log.
-    pub sources: Vec<(String, Option<String>)>,
     /// The addresses of the download (or NVIDIA manifest read) the task failed in, when it failed
     /// while downloading: only such a failure is told as the addresses' or this computer's, and
     /// only a GitHub file's follows the download source. `None` for a failure after the files
     /// arrived (installing, checking) or in a task that downloads nothing.
     pub failed_download: Option<Vec<String>>,
-    /// Structured sanitized probe and source-switch events for diagnostics logs.
-    pub events: Vec<String>,
+    pub events: Vec<crate::diagnostics::journal::Notice>,
     /// Pure route observations from adaptive downloads in this job, committed only if the
     /// network/proxy environment has not changed since the job started.
     pub route_observations: Vec<r::RouteObservation>,
@@ -355,7 +351,6 @@ impl From<r::ResourceResult<ResourceCompletion>> for ResourceRun {
             result,
             replaced: Vec::new(),
             acceleration: None,
-            sources: Vec::new(),
             failed_download: None,
             events: Vec::new(),
             route_observations: Vec::new(),
@@ -423,10 +418,7 @@ impl Workbench {
         let had_entries = !self.resources.route_memory.is_empty();
         let changed = self.resources.route_memory.sync_environment(env);
         if changed && had_entries {
-            self.log(
-                false,
-                "download route cache and cooldowns cleared: network or proxy environment changed".into(),
-            );
+            self.log(false, crate::diagnostics::journal::Notice::NetworkChanged);
         }
         changed
     }
@@ -434,10 +426,7 @@ impl Workbench {
         let had_entries = !self.resources.route_memory.is_empty();
         let changed = self.resources.route_memory.sync_proxy(&self.config.network);
         if changed && had_entries {
-            self.log(
-                false,
-                "download route cache and cooldowns cleared: proxy settings changed".into(),
-            );
+            self.log(false, crate::diagnostics::journal::Notice::ProxyChanged);
         }
         changed
     }
@@ -553,16 +542,7 @@ impl Workbench {
             entries,
         });
         self.resources.revision += 1;
-        let destinations: Vec<&str> = candidates.iter().map(|c| c.destination.as_str()).collect();
-        self.log(
-            false,
-            format!(
-                "download speed test {id} started ({}, max {} bytes): {}",
-                target.file_name,
-                r::MANUAL_PROBE_BYTES,
-                destinations.join(", ")
-            ),
-        );
+        self.log(false, crate::diagnostics::journal::Notice::SpeedTestStarted);
         Ok(SpeedTestJob {
             id,
             cancel,
@@ -591,7 +571,7 @@ impl Workbench {
         run: u64,
         index: usize,
         entry: r::SpeedTestEntry,
-        detail: Option<&str>,
+        _detail: Option<&str>,
     ) -> bool {
         let Some(active) = self.resources.speed_test_active.as_ref().filter(|a| a.id == run) else {
             return false;
@@ -615,30 +595,10 @@ impl Workbench {
         } else {
             false
         };
-        let cleared_dest = cleared_cooldown.then(|| entry.destination.clone());
+        use crate::diagnostics::journal::Notice;
         let log_line = match entry.status {
-            r::SpeedTestEntryStatus::Done => Some((
-                false,
-                format!(
-                    "download speed test {run} [{}] ok: ttfb={}ms speed={}B/s read={}B",
-                    entry.destination,
-                    entry.ttfb_ms.unwrap_or(0),
-                    entry.bytes_per_sec.unwrap_or(0),
-                    entry.bytes_read
-                ),
-            )),
-            r::SpeedTestEntryStatus::Failed => {
-                let extra = detail
-                    .map(|d| safe_detail(d, &self.resources.store))
-                    .unwrap_or_default();
-                Some((
-                    true,
-                    format!(
-                        "download speed test {run} [{}] failed: {:?} {}",
-                        entry.destination, entry.failure, extra
-                    ),
-                ))
-            }
+            r::SpeedTestEntryStatus::Done => Some((false, Notice::SpeedTestSucceeded)),
+            r::SpeedTestEntryStatus::Failed => Some((true, Notice::SpeedTestFailed)),
             _ => None,
         };
         *slot = entry;
@@ -646,12 +606,7 @@ impl Workbench {
         if let Some((is_err, line)) = log_line {
             self.log(is_err, line);
         }
-        if let Some(dest) = cleared_dest {
-            self.log(
-                false,
-                format!("download source cooldown cleared by manual speed test: {dest}"),
-            );
-        }
+        if cleared_cooldown { self.log(false, Notice::CooldownCleared); }
         true
     }
     /// Finishes speed test `run`. If `fail_all` is given (for example an invalid manual proxy
@@ -677,19 +632,10 @@ impl Workbench {
             }
         }
         self.resources.revision += 1;
-        self.log(
-            fail_all.is_some(),
-            format!(
-                "download speed test {run} {}",
-                if fail_all.is_some() {
-                    "failed"
-                } else if cancelled {
-                    "cancelled"
-                } else {
-                    "done"
-                }
-            ),
-        );
+        use crate::diagnostics::journal::Notice;
+        self.log(fail_all.is_some(), if fail_all.is_some() { Notice::SpeedTestFailed } else if cancelled {
+            Notice::SpeedTestCancelled
+        } else { Notice::SpeedTestFinished });
         true
     }
     /// Starts one off-lock operation. Refusal never creates a task or changes settings.
@@ -983,7 +929,7 @@ impl Workbench {
             }
             Err(e) => {
                 let detail = safe_detail(&e.to_string(), &self.resources.store);
-                self.log(true, format!("official weight list {id} failed: {detail}"));
+                self.log(true, crate::diagnostics::journal::Notice::WeightListFailed);
                 self.resources.view.remote_status = if self.resources.online.is_empty() {
                     "AutoSetup.remoteUnavailable"
                 } else {
@@ -1011,7 +957,6 @@ impl Workbench {
             result,
             replaced,
             acceleration,
-            sources,
             failed_download,
             events,
             route_observations,
@@ -1063,8 +1008,6 @@ impl Workbench {
         // passed check does not point to 使用此配置….
         let installs_package = matches!(task.view.kind.as_str(), "download" | "import");
         let program_in_use = self.setup_profile().and_then(|(p, _)| split_command(&p.command).into_iter().next());
-        // The failure the log keeps when the message shown is the whole explanation.
-        let mut logged = None;
         // A download that failed on every address, or that this computer could not write: the
         // interface offers the way out of each (retry or change the download source; free the disk
         // or fix the folder) instead of the core's English.
@@ -1162,21 +1105,16 @@ impl Workbench {
                 if done.runtime_present {
                     self.engines.set_library_dirs(vec![self.resources.store.runtime_dir()]);
                 }
-                // A failed check has a key of its own: what the engine printed goes to the log.
                 if stopped_import {
                     ("cancelled", "AutoSetup.downloadCancelled", String::new())
                 } else if terminal.0 == "failed" {
-                    logged = Some(terminal_detail);
                     (terminal.0, terminal.1, String::new())
                 } else {
                     (terminal.0, terminal.1, terminal_detail)
                 }
             }
             Err(r::ResourceError::Cancelled) => ("cancelled", "AutoSetup.downloadCancelled", String::new()),
-            // The message names the location in the interface's language: the whole location is
-            // the detail it shows, the log keeps its file name.
             Err(r::ResourceError::ConfigBlocked(path)) => {
-                logged = path.file_name().map(|name| name.to_string_lossy().into_owned());
                 ("failed", "AutoSetup.packageConfigBlocked", path.to_string_lossy().into_owned())
             }
             Err(e) => {
@@ -1217,13 +1155,9 @@ impl Workbench {
                     _ if local_failure.is_some() => "AutoSetup.downloadLocalFailed",
                     _ => "AutoSetup.failed",
                 };
-                let text = safe_detail(&e.to_string(), &self.resources.store);
-                // A key of its own says why in the interface's language: the core's English goes
-                // to the log. Only the general failure shows it.
                 if key == "AutoSetup.failed" {
-                    ("failed", key, text)
+                    ("failed", key, safe_detail(&e.to_string(), &self.resources.store))
                 } else {
-                    logged = Some(text);
                     ("failed", key, String::new())
                 }
             }
@@ -1236,7 +1170,7 @@ impl Workbench {
             status: status.into(),
             message_key: key.into(),
             operation: task.operation,
-            detail: detail.clone(),
+            detail,
             kept_configs,
             diagnosis,
             source_failure,
@@ -1244,20 +1178,22 @@ impl Workbench {
                 && failed_download.iter().flatten().any(|url| url.contains("https://github.com/")),
             local_failure,
         });
-        for (url, failure) in &sources {
-            let safe = r::safe_log_url(url);
-            match failure {
-                None => self.log(false, format!("resource task {id} downloaded from {safe}")),
-                Some(why) => self.log(true, format!("resource task {id} gave up {safe}: {why}")),
-            }
+        use crate::diagnostics::journal::Notice;
+        for kind in events {
+            self.log(matches!(kind, Notice::SourceFailed | Notice::ProbeFailed), kind);
         }
-        for line in &events {
-            self.log(false, format!("resource task {id}: {line}"));
-        }
-        self.log(
-            status == "failed",
-            format!("resource task {id} {status}: {key} {}", logged.as_deref().unwrap_or(&detail)),
-        );
+        let kind = match (status, key) {
+            ("done", _) => Notice::ResourceCompleted,
+            ("cancelled", _) => Notice::ResourceCancelled,
+            (_, "AutoSetup.downloadSourcesFailed" | "AutoSetup.httpsIntercepted") => Notice::ResourceDownloadFailed,
+            (_, "AutoSetup.downloadLocalFailed") => Notice::ResourceWriteFailed,
+            (_, "AutoSetup.packageConfigBlocked") => Notice::ResourceConfigBlocked,
+            (_, "AutoSetup.importPackageExperimental") => Notice::ResourceExperimental,
+            (_, k) if k.ends_with("ChecksumFailed") => Notice::ResourceChecksumFailed,
+            (_, k) if k.starts_with("AutoSetup.validation") || k == "AutoSetup.packageInstalledCheckFailed" => Notice::ResourceValidationFailed,
+            _ => Notice::ResourceFailed,
+        };
+        self.log(status == "failed", kind);
         self.resources.revision += 1;
         true
     }
@@ -2089,7 +2025,6 @@ pub fn run_resource_job_adaptive(
     probe: &dyn r::Probe,
     progress: impl FnMut(&str, r::DownloadProgress),
 ) -> ResourceRun {
-    let mut sources = Vec::new();
     let mut events = Vec::new();
     let mut route_observations = Vec::new();
     let failed_download = RefCell::new(None);
@@ -2101,7 +2036,6 @@ pub fn run_resource_job_adaptive(
         policy,
         probe,
         progress,
-        &mut sources,
         &failed_download,
         &mut events,
         &mut route_observations,
@@ -2115,52 +2049,9 @@ pub fn run_resource_job_adaptive(
         result,
         replaced: installed_packages.into_iter().map(|package| package.executable).collect(),
         acceleration,
-        sources,
         failed_download: failed_download.into_inner(),
         events,
         route_observations,
-    }
-}
-
-pub(crate) fn format_download_event(ev: &r::DownloadEvent) -> Option<String> {
-    match ev {
-        r::DownloadEvent::CacheReused { source, age_secs, .. } => Some(format!(
-            "route cache reused {} (age {}s)",
-            source.destination, age_secs
-        )),
-        r::DownloadEvent::SourceSkippedCooldown { source, .. } => Some(format!(
-            "skipped cooled-down source {}",
-            source.destination
-        )),
-        r::DownloadEvent::ProbeSucceeded { source, sample, .. } => Some(format!(
-            "probe ok {} ({} B/s, ttfb {} ms, {} B)",
-            source.destination, sample.bytes_per_sec, sample.ttfb_ms, sample.bytes_read
-        )),
-        r::DownloadEvent::ProbeFailed {
-            source,
-            failure,
-            detail,
-            ..
-        } => Some(format!(
-            "probe failed {} ({failure:?}: {})",
-            source.destination,
-            crate::sanitize::sanitize(detail)
-        )),
-        r::DownloadEvent::Switched {
-            notice,
-            from_bps,
-            to_bps,
-        } => {
-            let from = notice
-                .from
-                .as_ref()
-                .map_or("initial", |s| s.destination.as_str());
-            Some(format!(
-                "switch #{} {} -> {} (reason={:?}, from_bps={:?}, to_bps={:?})",
-                notice.seq, from, notice.to.destination, notice.reason, from_bps, to_bps
-            ))
-        }
-        r::DownloadEvent::SourceAttemptEnded { .. } => None,
     }
 }
 
@@ -2172,9 +2063,8 @@ fn run_job(
     policy: &r::AdaptivePolicy,
     probe: &dyn r::Probe,
     mut progress: impl FnMut(&str, r::DownloadProgress),
-    sources: &mut Vec<(String, Option<String>)>,
     failed_download: &RefCell<Option<Vec<String>>>,
-    events: &mut Vec<String>,
+    events: &mut Vec<crate::diagnostics::journal::Notice>,
     route_observations: &mut Vec<r::RouteObservation>,
     installed_packages: &mut Vec<r::InstalledPackage>,
 ) -> r::ResourceResult<ResourceCompletion> {
@@ -2184,12 +2074,16 @@ fn run_job(
     let manifest_fetch = r::RetryingFetch::new(fetch, &job.cancel);
     let mut route_memory = job.route_memory.clone();
     let mut record_event = |ev: r::DownloadEvent| {
-        if let Some(line) = format_download_event(&ev) {
-            events.push(line);
-        }
-        if let r::DownloadEvent::SourceAttemptEnded { url, error, .. } = ev {
-            sources.push((url, error));
-        }
+        use crate::diagnostics::journal::Notice;
+        events.push(match ev {
+            r::DownloadEvent::CacheReused { .. } => Notice::RouteReused,
+            r::DownloadEvent::SourceSkippedCooldown { .. } => Notice::RouteSkipped,
+            r::DownloadEvent::ProbeSucceeded { .. } => Notice::ProbeSucceeded,
+            r::DownloadEvent::ProbeFailed { .. } => Notice::ProbeFailed,
+            r::DownloadEvent::Switched { .. } => Notice::SourceSwitched,
+            r::DownloadEvent::SourceAttemptEnded { error: Some(_), .. } => Notice::SourceFailed,
+            r::DownloadEvent::SourceAttemptEnded { .. } => Notice::SourceSucceeded,
+        });
     };
     let mut run_download = |dir: &Path,
                             spec: &r::DownloadSpec,

@@ -85,13 +85,13 @@ pub fn start(app: &AppHandle, shared: &State) -> CommandResult {
     let Some((http, http_port)) = bind(settings.http_port) else {
         shared
             .log
-            .warn(&format!("web board: no free page port from {}", settings.http_port));
+            .warn(lizzie_core::diagnostics::journal::Notice::BoardPortFailed);
         return CommandResult::Unchanged;
     };
     let Some((ws, ws_port)) = bind(settings.ws_port) else {
         shared
             .log
-            .warn(&format!("web board: no free stream port from {}", settings.ws_port));
+            .warn(lizzie_core::diagnostics::journal::Notice::BoardPortFailed);
         return CommandResult::Unchanged;
     };
     let session = web.next_session.fetch_add(1, Ordering::Relaxed) + 1;
@@ -103,9 +103,7 @@ pub fn start(app: &AppHandle, shared: &State) -> CommandResult {
         ..Hub::default()
     });
     shared.workbench.lock().unwrap().web_board_started(session, url.clone());
-    shared.log.info(&format!(
-        "web board started on page port {http_port}, stream port {ws_port}"
-    ));
+    shared.log.info(lizzie_core::diagnostics::journal::Notice::WebBoardStarted);
     let index: Arc<str> = index_page(language, ws_port).into();
     tauri::async_runtime::spawn(serve_pages(http, index, stopped.clone()));
     tauri::async_runtime::spawn(serve_stream(
@@ -131,7 +129,7 @@ pub fn stop(app: &AppHandle, shared: &Shared) -> CommandResult {
     };
     let _ = running.stop.send(true);
     shared.workbench.lock().unwrap().web_board_stopped(running.session);
-    shared.log.info("web board stopped");
+    shared.log.info(lizzie_core::diagnostics::journal::Notice::WebBoardStopped);
     publish(app, shared);
     CommandResult::Done
 }

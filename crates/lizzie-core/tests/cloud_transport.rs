@@ -287,7 +287,17 @@ fn custom_wrong_query_identity_retires_transport_once_without_echoing_server_sec
         write(&mut peer, json!({"id":"wrong-secret-id", "isDuringSearch":false, "moveInfos":[]}));
         let _ = peer.read();
     });
-    let mut engine = Running::custom(format!("{url}/private-url-secret"));
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, Operation, ResultCode};
+    use lizzie_core::diagnostics::{Diagnostics, TraceScope};
+    let dir = tempfile::tempdir().unwrap();
+    let diagnostics = Diagnostics::new(dir.path().into());
+    diagnostics.start_full_trace(&[TraceScope::NetworkWebSocket]).unwrap();
+    let launch = CloudLaunch {
+        provider: CloudProvider::Custom, identifier: "secret-user".into(), args: String::new(),
+        url: format!("{url}/private-url-secret?token=secret-token"),
+    };
+    let connector = CloudConnector::new(Arc::new(|_, _| panic!("unexpected account lookup")));
+    let mut engine = Running::launch(launch, connector.with_diagnostics(diagnostics.clone()));
     engine.send("1 kata-analyze B 50");
     let events = engine.until(|event| matches!(event, EngineInput::CloudRecovery { .. } | EngineInput::Exited(_)));
     assert!(events.iter().any(|event| matches!(event, EngineInput::Exited(None))),
@@ -296,6 +306,14 @@ fn custom_wrong_query_identity_retires_transport_once_without_echoing_server_sec
     assert!(engine.io.as_mut().unwrap().send("2 name").is_err());
     assert!(engine.events.recv_timeout(Duration::from_millis(100)).is_err());
     engine.stop(); peer.join().unwrap();
+    assert!(diagnostics.finish());
+    for channel in [Channel::Daily, Channel::NetworkTrace] {
+        let rows: Vec<_> = read(dir.path(), channel).unwrap().flat_map(|part| part.unwrap().records).collect();
+        assert!(rows.iter().any(|r| matches!(r.event, Event::Network {
+            operation: Operation::SocketClosed, result: ResultCode::Invalid, ..
+        })));
+        assert!(!serde_json::to_string(&rows).unwrap().contains("secret"));
+    }
 }
 
 #[test]

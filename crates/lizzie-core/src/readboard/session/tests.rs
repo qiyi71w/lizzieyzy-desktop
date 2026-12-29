@@ -259,7 +259,7 @@ fn helper_versions_below_the_minimum_are_reported() {
     let mut h = Harness::new();
     let old = h.line("version 220429");
     assert!(old.contains(&SessionEvent::VersionTooOld));
-    assert!(old.contains(&SessionEvent::ConsoleLine("Board synchronization tool version 220429".to_owned())));
+    assert!(old.contains(&SessionEvent::Observation(crate::diagnostics::journal::SyncStep::Version)));
     assert!(!h.line("version 220430").contains(&SessionEvent::VersionTooOld));
     assert!(!h.line("version abc").contains(&SessionEvent::VersionTooOld));
 }
@@ -686,7 +686,7 @@ fn a_failed_place_rolls_back_and_holds_local_moves_for_the_grace() {
         e,
         SessionEvent::LocalMoveFailed { node: Some(ROOT), reason } if reason.contains("placement failed")
     )));
-    assert!(events.contains(&SessionEvent::ConsoleLine("error place failed".to_owned())));
+    assert!(events.contains(&SessionEvent::Observation(crate::diagnostics::journal::SyncStep::Error)));
     assert!(h.b.main_line().is_empty());
 
     assert_eq!(h.gate(B, 2, 2), PlaceGate::Suppressed);

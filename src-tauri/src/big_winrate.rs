@@ -152,8 +152,8 @@ fn bounds(window: &WebviewWindow) -> Option<([i32; 4], [i32; 2])> {
 fn record(shared: &Shared, window: &WebviewWindow) {
     let Some((b, frame)) = bounds(window) else { return };
     let result = shared.workbench.lock().unwrap().record_big_winrate_bounds(b, frame);
-    if let Err(error) = result {
-        shared.log.warn(&error.message);
+    if result.is_err() {
+        shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
     }
 }
 
@@ -168,7 +168,7 @@ pub(super) fn closing(app: &AppHandle) {
 /// At exit: the open window's bounds.
 pub(super) fn capture(app: &AppHandle, shared: &Shared, wb: &mut Workbench) {
     let Some((b, frame)) = app.get_webview_window(LABEL).as_ref().and_then(bounds) else { return };
-    if let Err(error) = wb.record_big_winrate_bounds(b, frame) {
-        shared.log.warn(&error.message);
+    if wb.record_big_winrate_bounds(b, frame).is_err() {
+        shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
     }
 }

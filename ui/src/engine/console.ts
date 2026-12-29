@@ -106,7 +106,7 @@ export async function startConsole(): Promise<void> {
   registerViewHandler(relay);
   // A console that cannot be opened again must not stop the start-up.
   const reopened = await invoke<boolean>("reopen_gtp_console", { title: t("GtpConsolePane.title") })
-    .catch((e: unknown) => (console.error("reopening the GTP console failed", e), false));
+    .catch(() => (console.error("reopening the GTP console failed"), false));
   if (reopened) setShown(true);
 }
 

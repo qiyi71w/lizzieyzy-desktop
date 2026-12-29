@@ -773,8 +773,8 @@ pub(super) fn changed(app: &AppHandle) {
 /// Keeps where the window is for the next session, when it closes and at exit.
 pub(super) fn capture(app: &AppHandle, shared: &Shared, wb: &mut Workbench) {
     let place = app.state::<Host>().state.lock().unwrap().tool.as_ref().and_then(|tool| tool.place.to_keep());
-    if let Some(Err(error)) = place.map(|place| wb.record_tsumego_panel(place)) {
-        shared.log.warn(&error.message);
+    if let Some(Err(_)) = place.map(|place| wb.record_tsumego_panel(place)) {
+        shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
     }
 }
 

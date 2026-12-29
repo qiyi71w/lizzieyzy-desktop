@@ -317,24 +317,26 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   folder and exports a diagnostics zip. **Diagnostic recording** (诊断记录) and its four modules
   (**Engine**, **GTP Summary** (GTP 摘要), **ReadBoard/Yike** (读盘/弈客), **Network/Remote**
   (网络/远程)) take effect on **Apply** (应用) without a restart and are saved (config `logging`,
-  all on by default). Engine and GTP summaries go to `logs/journal-v1/daily.*.jsonl`.
-  ReadBoard and network summaries go to `app.log`; a failed network request is always recorded.
+  all on by default). Daily summaries go to `logs/journal-v1/daily.*.jsonl`. Network entries
+  give the operation, result and elapsed time. With network recording off, a failed request
+  still leaves its error category.
   **Full Logs** (完整日志) is a session, not a setting: after a confirmation
-  it writes the chosen scopes (**Engine/GTP** (引擎/GTP) → `logs/journal-v1/engine.*.jsonl`,
-  **ReadBoard/Yike** → `logs/readboard-trace.log`, **Network/WebSocket** (网络/WebSocket) →
-  `logs/network-trace.log`; none chosen means all) until it is stopped (here or with **Help** >
-  **Stop Full Logs** (停止完整日志)). The scope choice is saved for
+  it writes the chosen scopes (**Engine/GTP** (引擎/GTP), **ReadBoard/Yike** or
+  **Network/WebSocket** (网络/WebSocket); none chosen means all) to `engine.*.jsonl`,
+  `board.*.jsonl` or `network.*.jsonl` in the same folder until you stop it here or with **Help** >
+  **Stop Full Logs** (停止完整日志). The scope choice is saved for
   the next session; while one runs its scopes are locked, and a restart never resumes it.
-  Logs roll over at 10 MiB or on a new day, with seven days and 100 MiB of archives per log.
-  Engine journals keep compressed segments (`.jsonl.gz`) alongside the current files, separately
-  for summaries and traces. Earlier runs remain readable. A `gap` indicates lost records; a
-  missing end marker means the final segment may be incomplete. The other full logs roll into
-  `logs/archive/` (`<name>.<date>.<n>.log.gz`).
-  Diagnostics exports include the active legacy log files and, on Windows, the Windows version with its update
-  level (`osVersion` in `snapshots/runtime.txt`). Each exported log passes the credential filter
-  entry by entry: a timestamped line with the lines that follow it is one entry, and a log without
-  timestamps (JSON lines) goes line by line. An entry the filter cannot handle is replaced by
-  `[redaction-failed]` and the rest of the log is kept.
+  Daily and full logs roll over at 10 MiB or on a new day. Each keeps up to seven days and
+  100 MiB of compressed archives (`.jsonl.gz`) separately. A `gap` indicates lost records;
+  the last segment of an interrupted run may be incomplete.
+
+  To share diagnostics, export the ZIP rather than sending the log folder. The folder can
+  contain older logs and files the board synchronization tool wrote. The ZIP contains app and
+  platform details (including the Windows build and update level on Windows) in `manifest.json`
+  and summaries from daily and crash records in `events.jsonl`. Times are relative to the start
+  of each run. The export reads current and archived records, skips unreadable entries and
+  notes gaps and unfinished segments in the manifest. It leaves out Full Logs, old log files,
+  helper files, screenshots, game records and settings files.
 - **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
   of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset window positions**
   resets the saved window placement and last folder and turns the overwrite

@@ -358,8 +358,7 @@ pub enum SessionEvent {
     FloatBoard(FloatBoardEvent),
     /// `ReadBoard.versionCheckFaied`; the helper keeps running.
     VersionTooOld,
-    /// A line for the GTP console's ReadBoard pane.
-    ConsoleLine(String),
+    Observation(crate::diagnostics::journal::SyncStep),
     /// `readboardUpdateReady…` for the hosted updater.
     UpdateReady(String),
     /// A logging negotiation line.
@@ -960,20 +959,20 @@ impl ReadBoardSession {
             Inbound::RecordTitleFingerprint(f) => self.remote = self.remote.with_title_fingerprint(f),
             Inbound::ForceRebuild => self.remote = self.remote.with_force_rebuild(true),
             Inbound::Version { number } => {
-                c.emit(SessionEvent::ConsoleLine(format!("Board synchronization tool {line}")));
+                c.emit(SessionEvent::Observation(crate::diagnostics::journal::SyncStep::Version));
                 if number.is_some_and(|n| n < protocol::MIN_HELPER_VERSION) {
                     c.emit(SessionEvent::VersionTooOld);
                 }
             }
             Inbound::PlaceFailed { echo } => {
                 if !self.yike_move_sent() {
-                    self.handle_failure(c, format!("readboard line placement failed line={line}"));
+                    self.handle_failure(c, "readboard line placement failed".into());
                 }
                 if echo {
-                    c.emit(SessionEvent::ConsoleLine(line.to_owned()));
+                    c.emit(SessionEvent::Observation(crate::diagnostics::journal::SyncStep::Error));
                 }
             }
-            Inbound::Error => c.emit(SessionEvent::ConsoleLine(line.to_owned())),
+            Inbound::Error => c.emit(SessionEvent::Observation(crate::diagnostics::journal::SyncStep::Error)),
             Inbound::End => {
                 let yike = self.remote.platform == SyncPlatform::Yike;
                 if !self.invalid_frame && !yike {

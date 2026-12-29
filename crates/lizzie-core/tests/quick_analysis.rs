@@ -3,6 +3,11 @@
 //! record switches with late answers, failures and retries, and the 问题手 list built from the
 //! results.
 
+#[path = "support/journal.rs"]
+mod journal;
+use lizzie_core::diagnostics::journal::Event as LogEvent;
+use lizzie_core::diagnostics::journal::Notice as LogKind;
+
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -364,7 +369,7 @@ fn dedicated_worker_correlates_out_of_order_answers_and_distinguishes_silence_fr
     wb.engine_input(worker, EngineInput::Stderr("private-marker".into()));
     wb.engine_input(worker, EngineInput::Exited(Some(1)));
     assert!(wb.view(false).quick.retrying);
-    assert!(wb.take_logs().iter().all(|l| !l.text.contains("private-marker")));
+    assert!(!format!("{:?}", journal::daily(&wb)).contains("private-marker"));
     assert!(wb.diagnostics().finish());
     let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
     let rows = read(&logs, Channel::Daily).unwrap().next().unwrap().unwrap().records;
@@ -1037,13 +1042,9 @@ fn a_missing_analysis_engine_lets_quick_analysis_borrow_the_foreground_and_says_
         assert!(!v.quick.running);
         assert_eq!(v.problems.analyzed, 3);
     }
-    let notices: Vec<_> = wb
-        .take_logs()
-        .into_iter()
-        .filter(|l| l.text.contains("does not exist"))
-        .collect();
-    assert_eq!(notices.len(), 1, "one notice for the run of the application");
-    assert!(notices[0].warn && !notices[0].text.contains(&missing.display().to_string()), "{}", notices[0].text);
+    let notices = journal::daily(&wb);
+    assert_eq!(notices.iter().filter(|e| **e == LogEvent::Application { kind: LogKind::AnalysisFallback, warn: true }).count(), 1);
+    assert!(!format!("{notices:?}").contains(&missing.display().to_string()));
 
     // 整盘速览 of an unanalysed record runs the configured program, as before.
     wb.set_auto_quick_analyze(false).unwrap();

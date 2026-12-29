@@ -6,14 +6,6 @@ use crate::api::{ApiError, ErrorKind};
 use crate::diagnostics::{Diagnostics, LoggingSettings, TraceScope};
 
 impl Workbench {
-    /// Records through `diagnostics`, the application's recorder that the network adapters
-    /// share, with the saved switches.
-    pub fn set_diagnostics(&mut self, diagnostics: Diagnostics) {
-        diagnostics.apply(&self.config.logging);
-        self.engines.set_diagnostics(diagnostics.clone());
-        self.diagnostics = diagnostics;
-    }
-
     pub fn diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
     }
@@ -27,14 +19,14 @@ impl Workbench {
         }
         self.commit_config(|c| c.logging = settings.clone())?;
         self.engines.split_diagnostics();
-        self.diagnostics.apply(&settings);
+        self.diagnostics.apply_and_record(&settings);
         Ok(true)
     }
 
     /// The saved switches changed elsewhere (a Java import).
     pub(super) fn logging_replaced(&mut self) {
         self.engines.split_diagnostics();
-        self.diagnostics.apply(&self.config.logging);
+        self.diagnostics.apply_and_record(&self.config.logging);
     }
 
     /// 完整日志 on or off. Turning it on starts a session for `scopes` (none chosen means all,
@@ -48,7 +40,7 @@ impl Workbench {
             }
             let stopped = self.diagnostics.stop_full_trace();
             if stopped {
-                self.log(false, "full trace stopped".into());
+                self.log(false, crate::diagnostics::journal::Notice::TraceStopped);
             }
             return Ok(stopped);
         }
@@ -70,8 +62,7 @@ impl Workbench {
         self.diagnostics
             .start_full_trace(&scopes)
             .map_err(|e| ApiError::new(ErrorKind::Io, format!("full trace: {e}")))?;
-        let names: Vec<&str> = self.diagnostics.full_trace().into_iter().map(TraceScope::wire_name).collect();
-        self.log(false, format!("full trace started ({})", names.join(", ")));
+        self.log(false, crate::diagnostics::journal::Notice::TraceStarted);
         Ok(true)
     }
 }

@@ -391,6 +391,7 @@ impl Workbench {
         }
         // applyChangeWeb: "<prefix>已启动".
         if let Some(started) = started_status(&source) {
+            self.diagnostics.sync(crate::diagnostics::journal::SyncStep::YikeStart);
             self.online.browser_status = Some(started);
         }
     }
@@ -401,6 +402,9 @@ impl Workbench {
     pub(super) fn online_stop(&mut self) {
         self.ogs_kifu_link_stop();
         let Some(f) = self.online.follow.take() else { return };
+        if matches!(f.source, OnlineSource::YikeUnite { .. } | OnlineSource::YikeNewLive { .. } | OnlineSource::YikeLiveRoom { .. } | OnlineSource::YikeGameRoom { .. } | OnlineSource::YikeLiveBoard { .. }) {
+            self.diagnostics.sync(crate::diagnostics::journal::SyncStep::YikeStop);
+        }
         // A game still waiting for a borrowed engine is not adopted any more.
         if let Some(ticket) = f.adopting {
             self.withdraw_open(ticket);
@@ -621,17 +625,20 @@ impl Workbench {
         let session = f.session;
         match tag {
             "unavailable" => {
+                self.diagnostics.sync(crate::diagnostics::journal::SyncStep::YikeUnavailable);
                 self.online.browser_status = Some(OnlineText::new("Online.uniteNeedsPage"));
                 self.online_status(OnlineText::new("Online.uniteNeedsPage"));
                 true
             }
             "error" => {
+                self.diagnostics.sync(crate::diagnostics::journal::SyncStep::YikeFailed);
                 let message: String = message.chars().take(200).collect();
                 self.online.browser_status = Some(OnlineText::with("Online.fetchFailed", [message]));
                 true
             }
             "resp" => {
                 if status != 200 {
+                    self.diagnostics.sync(crate::diagnostics::journal::SyncStep::YikeFailed);
                     self.online.browser_status = Some(OnlineText::with("Online.httpStatus", [status.to_string()]));
                     return true;
                 }
@@ -639,13 +646,16 @@ impl Workbench {
                 let data = match serde_json::from_str::<serde_json::Value>(&body) {
                     Ok(root) => root.get("data").cloned().unwrap_or(serde_json::Value::Null),
                     Err(e) => {
+                        self.diagnostics.sync(crate::diagnostics::journal::SyncStep::YikeInvalid);
                         self.online.browser_status = Some(OnlineText::with("Online.parseFailed", [e.to_string()]));
                         return true;
                     }
                 };
                 if !data.is_object() {
+                    self.diagnostics.sync(crate::diagnostics::journal::SyncStep::YikeInvalid);
                     return false;
                 }
+                self.diagnostics.sync(crate::diagnostics::journal::SyncStep::YikeResponse);
                 let payload = yike::payload_of(&data);
                 let hands = payload.hands.unwrap_or(-1);
                 let f = self.online.follow.as_mut().expect("checked");

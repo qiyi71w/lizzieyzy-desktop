@@ -59,8 +59,8 @@ async function capture(pick: (s: CaptureSurface) => Rect | null): Promise<string
     }
     const url = canvas.toDataURL("image/png");
     return url.slice(url.indexOf(",") + 1);
-  } catch (e) {
-    console.error("picture capture failed", e);
+  } catch {
+    console.error("picture capture failed");
     return null;
   }
 }

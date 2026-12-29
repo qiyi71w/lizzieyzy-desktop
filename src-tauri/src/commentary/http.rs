@@ -1,5 +1,6 @@
 //! Synchronous core seam backed by a cancellable reqwest response task. Dropping the async
 //! request/response closes the stream, including when the server withholds all body bytes.
+use lizzie_core::diagnostics::journal::{Operation, ResultCode};
 use std::io::{self, BufReader, Read};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -53,7 +54,7 @@ impl Http {
             Duration::from_secs(30),
         )
     }
-    fn send(&self, method: &str, url: &str, request: reqwest::RequestBuilder, timeout: Duration) -> Result<HttpReply, HttpFailure> {
+    fn send(&self, request: reqwest::RequestBuilder, timeout: Duration) -> Result<HttpReply, HttpFailure> {
         if self.cancel.load(Ordering::Acquire) {
             return Err(failed(true));
         }
@@ -61,15 +62,8 @@ impl Http {
         // Java `TeacherLlmClient` `recordNetwork` (only 2xx succeeds; redirects are not followed);
         // a cancelled request is not an exchange.
         let observe = |status: Option<u16>| {
-            crate::logging::network(&lizzie_core::diagnostics::NetworkExchange {
-                remote: false,
-                method,
-                host: url,
-                category: lizzie_core::diagnostics::EndpointCategory::Other,
-                status,
-                latency_ms: started.elapsed().as_millis() as u64,
-                outcome: if status.is_some_and(|s| (200..300).contains(&s)) { "ok" } else { "failed" },
-            })
+            let result = ResultCode::http(status, status.is_some_and(|s| (200..300).contains(&s)));
+            crate::logging::network(Operation::Commentary, result, started)
         };
         let (headers_tx, headers_rx) = mpsc::sync_channel(1);
         // Bounded backpressure; chunks retain reqwest's Bytes allocation without copying.
@@ -169,7 +163,7 @@ impl HttpExchange for Http {
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        self.send("GET", url, request, timeout)
+        self.send(request, timeout)
     }
     fn post(
         &mut self,
@@ -182,7 +176,7 @@ impl HttpExchange for Http {
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        self.send("POST", url, request, timeout)
+        self.send(request, timeout)
     }
 }
 struct Body {

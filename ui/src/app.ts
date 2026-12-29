@@ -285,7 +285,7 @@ export function run(command: Command, record: number | null = shownRecord(), pre
       const text = command.type === "Tuning" ? errorText(e, tuningText) : errorText(e);
       // Only the command kind: arguments may hold credentials (ikatago scan, proxy settings).
       const op = "op" in command ? `.${"type" in command.op ? command.op.type : command.op.op}` : "";
-      console.error("command failed", `${command.type}${op}`, e);
+      console.error("command failed", `${command.type}${op}`);
       await message(t("Message.title"), text, "error");
       return null;
     }

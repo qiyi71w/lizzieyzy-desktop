@@ -7,6 +7,11 @@
 //! 棋盘同步工具(简易版) session at the end replays the real jar's lines recorded on X11
 //! (`fixtures/readboard_java/x11-sync.tsv`).
 
+#[path = "support/journal.rs"]
+mod journal;
+use lizzie_core::diagnostics::journal::Event as LogEvent;
+use lizzie_core::diagnostics::journal::Notice as LogKind;
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -1232,7 +1237,7 @@ fn application_exit_drops_a_waiting_restart() {
 }
 
 /// A native helper whose runtime refuses to start prints the reason and leaves before the
-/// protocol begins: told once with that reason, which the log keeps in full.
+/// protocol begins: the local notice retains the reason, the log only the error category.
 #[test]
 fn a_native_helper_that_fails_to_start_is_reported_once_with_what_it_printed() {
     let reason = "Your Windows doesn't fully support CET. Please install all available Windows updates.";
@@ -1241,16 +1246,17 @@ fn a_native_helper_that_fails_to_start_is_reported_once_with_what_it_printed() {
     r.helpers.0.lock().unwrap().exiting = true;
     r.line(first, "Fatal error.\r");
     r.line(first, &format!("{reason}\r"));
+    r.line(first, "Authorization: Bearer helper-marker; password=\"secret");
     assert!(r.wb.readboard_input(first, HelperInput::Ended { error: None }));
     assert_eq!(r.wb.view(false).readboard.notices, [], "the end of the output alone tells nothing yet");
-    r.wb.take_logs();
 
     let failed = || HelperExit::Failed("exit code: 0x80131506".into());
     assert!(r.wb.readboard_exited(first, failed()));
     let detail = format!("Fatal error. {reason} (exit code: 0x80131506)");
     assert_eq!(r.wb.view(false).readboard.notices, [ReadBoardNotice::NativeFailed { detail }]);
-    let logs = r.wb.take_logs();
-    assert!(logs.iter().any(|l| l.warn && l.text.contains(reason) && l.text.contains("0x80131506")));
+    let logs = journal::daily(&r.wb);
+    assert!(logs.contains(&LogEvent::Application { kind: LogKind::HelperExitedUnexpectedly, warn: true }));
+    assert!(!format!("{logs:?}").contains(reason));
     assert!(!r.wb.readboard_exited(first, failed()), "a repeated report");
 }
 
@@ -1434,51 +1440,26 @@ fn outside_the_edit_mode_the_float_board_draws_the_main_line_end() {
 
 // ------------------------------------------------------------------------ diagnostics
 
-/// 导出诊断包 carries Java's seven sync snapshot entries, the helper's logging state and its
-/// version; the protocol log keeps the latest 100 lines, payload lines only their command.
 #[test]
-fn the_diagnostics_package_holds_the_recent_sync_protocol_and_decisions() {
-    // Java SyncDiagnosticsExporter.writeSnapshotEntries's entries, in its order, and
-    // SyncDiagnosticsRecorder's 100 protocol lines and 50 decisions.
-    const ENTRIES: [&str; 7] = [
-        "summary.txt",
-        "sync-context.json",
-        "yike-session.json",
-        "recent-decisions.jsonl",
-        "readboard-protocol.log",
-        "yike-events.jsonl",
-        "environment.txt",
-    ];
+fn sync_journal_keeps_decisions_and_never_keeps_protocol_text() {
+    use lizzie_core::diagnostics::journal::{read, Channel, SyncStep};
     let mut r = Rig::new();
     let h = r.open();
+    r.wb.set_full_trace(true, None).unwrap();
     r.lines(h, &["ready", "version 230616", "roomToken secret-room", "start 19 19", "sync", "forceRebuild"]);
     // Two new stones are no single move: the frame goes to recovery, which rebuilds.
     r.frame(h, &[(3, 3, 1), (15, 15, 2)]);
     for i in 0..120 {
         r.line(h, &format!("unknownLine{i}"));
     }
-    let d = r.wb.readboard_diagnostics("9.9.9");
-    assert_eq!(d.helper_version.as_deref(), Some("230616"));
-    assert_eq!(d.snapshots.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ENTRIES);
-    let entry = |name: &str| d.snapshots.iter().find(|(n, _)| *n == name).unwrap().1.clone();
-    let protocol = entry("readboard-protocol.log");
-    let kept: Vec<&str> = protocol.lines().map(|l| l.rsplit_once('\t').unwrap().1).collect();
-    let latest: Vec<String> = (20..120).map(|i| format!("unknownLine{i}")).collect();
-    assert_eq!(kept, latest, "the latest 100 lines");
-    let decisions = entry("recent-decisions.jsonl");
-    assert!((1..=50).contains(&decisions.lines().count()));
-    assert!(decisions.contains("\"FORCE_REBUILD\"") && decisions.contains("remote_force_rebuild_requested"), "{decisions}");
-    assert!(entry("summary.txt").contains("  attached: true\n"));
-    assert!(entry("environment.txt").starts_with("appVersion: 9.9.9\n"));
-    let observed: serde_json::Value = serde_json::from_str(&d.observed).unwrap();
-    assert_eq!(observed["attached"], true);
-
-    // A payload line keeps only its command.
-    let mut early = Rig::new();
-    let h = early.open();
-    early.line(h, "roomToken secret-room");
-    let protocol = early.wb.readboard_diagnostics("9.9.9").snapshots[4].1.clone();
-    assert!(protocol.ends_with("\troomToken <redacted>\n") && !protocol.contains("secret-room"), "{protocol}");
+    assert!(r.wb.diagnostics().finish());
+    for channel in [Channel::Daily, Channel::BoardTrace] {
+        let rows = read(&r.wb.storage().logs_dir, channel).unwrap().next().unwrap().unwrap().records;
+        assert!(rows.iter().any(|e| e.event == LogEvent::Sync(SyncStep::Rebuild)));
+        assert_eq!(rows.iter().any(|e| matches!(e.event, LogEvent::HelperLine { .. })), channel == Channel::BoardTrace);
+        let text = serde_json::to_string(&rows).unwrap();
+        for marker in ["secret-room", "unknownLine"] { assert!(!text.contains(marker)); }
+    }
 }
 
 // ------------------------------------------------------------------------ custom WebSocket engine

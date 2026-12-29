@@ -139,6 +139,8 @@ LOCALES = {
 # that open it; ReadBoard.updateInstallConfirmMessage spells the product name as "LizzieYzy Next".
 CORRECTIONS: dict[str, dict[str, str]] = {
     "ZhCn": {
+        "DiagnosticsDialog.confirmMessage": "为所选范围记录更多细节？每类归档最多保留 7 天、100 MiB。导出的诊断包不包含完整日志或截图。",
+        "DiagnosticsDialog.gtpMigrationNote": "GTP 摘要记录命令类型、结果和耗时。完整日志还记录输出的字节数，不保存协议原文。",
         "ConfigDialog2.modern.proxy.subtitle": "控制程序自身网络请求使用的代理策略",
         "Menu.foxKifu": "野狐棋谱",
         "Teacher.settings.apiHint": "填写服务地址和密钥，再选择解说模型。HTTP 不加密，仅用于本机服务或可信局域网。网络代理为手动配置，或系统设置让该地址走代理时，代理能读到 HTTP 请求内容和密钥。",
@@ -182,6 +184,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next 将重启棋盘同步工具以安装 readboard %s。是否继续？",
     },
     "ZhTw": {
+        "DiagnosticsDialog.confirmMessage": "要為所選範圍記錄更多細節嗎？每類封存檔最多保留 7 天、100 MiB。匯出的診斷包不包含完整日誌或截圖。",
+        "DiagnosticsDialog.gtpMigrationNote": "GTP 摘要記錄命令類型、結果和耗時。完整日誌還會記錄輸出的位元組數，不儲存協定原文。",
         "ConfigDialog2.modern.proxy.subtitle": "選擇來自應用程式的網路請求如何使用代理",
         "Menu.foxKifu": "野狐棋譜",
         "Teacher.settings.apiHint": "填寫服務網址與金鑰，再選擇解說模型。HTTP 不加密，僅用於本機服務或可信區域網路。網路代理為手動配置，或系統設定讓該網址經過代理時，代理能讀到 HTTP 請求內容和金鑰。",
@@ -263,6 +267,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next 將重啟棋盤同步工具以安裝 readboard %s。是否繼續？",
     },
     "EnUs": {
+        "DiagnosticsDialog.confirmMessage": "Record extra detail for these scopes? Each log type keeps up to 7 days or 100 MiB of archives. The exported package excludes Full Logs and screenshots.",
+        "DiagnosticsDialog.gtpMigrationNote": "GTP Summary records command types, results and timing. Full Logs also count bytes received, without storing protocol text.",
         "ConfigDialog2.modern.proxy.subtitle": "Choose how network requests from the app use a proxy",
         "FunctionSearch.aliases.menu.kataScolreLead": "Show score lead|Including komi|Excluding komi",
         "FunctionSearch.aliases.settings.general": "comprehensive settings|application preferences|Config (Shift+X)",
@@ -572,6 +578,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next will restart board synchronization to install readboard %s. Continue?",
     },
     "JaJp": {
+        "DiagnosticsDialog.confirmMessage": "選択した範囲の詳細を記録しますか？各ログのアーカイブは最長 7 日間、最大 100 MiB 保持します。診断パッケージに完全ログとスクリーンショットは含まれません。",
+        "DiagnosticsDialog.gtpMigrationNote": "GTP 概要にはコマンドの種類、結果、所要時間を記録します。完全ログには出力のバイト数も記録しますが、通信の原文は保存しません。",
         "ConfigDialog2.modern.proxy.subtitle": "アプリからのネットワーク リクエストでプロキシを使用する方法を選択します",
         "HumanSlGame.btn.resign": "投了",
         "Lizzie.hint.restart": "Lizzieyzyを再起動すると変更内容が反映されます。",
@@ -705,6 +713,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next は、リードボード %s をインストールするためにボードの同期を再開します。続く？",
     },
     "KoKr": {
+        "DiagnosticsDialog.confirmMessage": "선택한 범위의 세부 정보를 기록할까요? 보관 파일은 종류별로 최대 7일, 100 MiB까지 유지합니다. 내보내는 진단 패키지에는 전체 로그와 스크린샷이 포함되지 않습니다.",
+        "DiagnosticsDialog.gtpMigrationNote": "GTP 요약에는 명령 종류, 결과, 소요 시간을 기록합니다. 전체 로그에는 출력 바이트 수도 기록하며 프로토콜 원문은 저장하지 않습니다.",
         "AnalysisFrame.concentration": "집중:",
         "AnalysisFrame.maxVisits": "최대 방문 수:",
         "Byoyomi.emptyTimeHint": "시간과 초읽기는 동시에 없을 수 없습니다!",
@@ -1041,6 +1051,8 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next은 리드 보드 %s을 설치하기 위해 보드 동기화를 다시 시작합니다. 계속하다?",
     },
     "ThTh": {
+        "DiagnosticsDialog.confirmMessage": "บันทึกรายละเอียดเพิ่มในขอบเขตที่เลือกไหม เก็บแฟ้มย้อนหลังแต่ละประเภทไม่เกิน 7 วันและ 100 MiB แพ็กเกจที่ส่งออกไม่รวมบันทึกแบบเต็มหรือภาพหน้าจอ",
+        "DiagnosticsDialog.gtpMigrationNote": "สรุป GTP บันทึกประเภทคำสั่ง ผลลัพธ์ และเวลาที่ใช้ บันทึกแบบเต็มจะนับจำนวนไบต์ที่รับด้วย โดยไม่เก็บข้อความโปรโตคอล",
         "AnalysisFrame.concentration": "ความเข้มข้น:",
         "AnalysisFrame.maxVisits": "วิสิตสูงสุด:",
         "AnalysisFrame.totalVisits": "จำนวนวิสิตทั้งหมด:",

@@ -87,8 +87,8 @@ async function loadPictures(revision: number, slots: SlotView[]): Promise<void> 
       pictures.urls.set(key, url);
       const picture = root?.querySelector<HTMLElement>(`[data-key="${key}.image"]`);
       if (picture) picture.style.backgroundImage = `url(${url})`;
-    } catch (e) {
-      console.error("slot picture unavailable", e);
+    } catch {
+      console.error("slot picture unavailable");
     }
   }));
 }

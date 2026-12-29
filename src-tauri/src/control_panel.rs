@@ -111,8 +111,8 @@ fn build(app: &AppHandle, shared: &Shared, title: String) -> Result<(), ApiError
 fn hide(shared: &Shared, window: &WebviewWindow) {
     let mut wb = shared.workbench.lock().unwrap();
     let placement = super::window_placement(window, wb.persisted().control_panel);
-    if let Err(error) = wb.record_control_panel(placement, false) {
-        shared.log.warn(&error.message);
+    if wb.record_control_panel(placement, false).is_err() {
+        shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
     }
     drop(wb);
     let _ = window.hide();
@@ -131,7 +131,7 @@ pub(super) fn closing(app: &AppHandle) {
 pub(super) fn capture(app: &AppHandle, shared: &Shared, wb: &mut Workbench) {
     let window = app.get_webview_window(LABEL).filter(|w| w.is_visible().unwrap_or(false));
     let placement = window.as_ref().and_then(|w| super::window_placement(w, wb.persisted().control_panel));
-    if let Err(error) = wb.record_control_panel(placement, window.is_some()) {
-        shared.log.warn(&error.message);
+    if wb.record_control_panel(placement, window.is_some()).is_err() {
+        shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
     }
 }

@@ -1702,13 +1702,12 @@ fn engine_failures_are_categorized_and_the_report_hides_credentials() {
     wb.engine_input(a, EngineInput::Stderr("connecting with password=CANARY_SECRET".into()));
     wb.engine_input(a, EngineInput::Exited(Some(1)));
     let v = wb.view(false);
-    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    assert!(!logs.iter().any(|l| l.contains("CANARY_SECRET")), "{logs:?}");
     assert!(wb.diagnostics().finish());
     use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
     let logs = storage(dir.path()).logs_dir;
     let records = read(&logs, Channel::Daily).unwrap().next().unwrap().unwrap().records;
     assert!(records.iter().any(|row| row.connection == a && row.event == Event::Engine(Stage::Failed)));
+    assert!(!format!("{records:?}").contains("CANARY_SECRET"));
     assert!(!v
         .engine_failures
         .into_iter()

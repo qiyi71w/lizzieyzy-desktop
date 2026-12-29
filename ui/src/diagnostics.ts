@@ -121,10 +121,10 @@ export async function openDiagnostics(): Promise<void> {
   /** setModulesEnabled (DiagnosticsDialog.java:1097-1102). */
   const modulesEnabled = () => { for (const [, box] of modules) box.disabled = !enabled.checked; };
   /** refreshScopeControls (DiagnosticsDialog.java:1007-1027): a running session's scopes are
-   *  shown and locked while 完整日志 stays checked. */
+   *  shown and locked until the session stops. */
   const refreshScopes = () => {
     const running = active();
-    const locked = running.length > 0 && fullLogs.checked;
+    const locked = running.length > 0;
     if (locked) for (const [s, box] of scopes) box.checked = running.includes(s);
     for (const [, box] of scopes) box.disabled = locked;
     scopeNote.textContent = running.length
@@ -271,6 +271,7 @@ export async function openDiagnostics(): Promise<void> {
     exportShows(r?.type === "Exported" ? `${t("DiagnosticsDialog.exportSuccess")}${r.path}` : r ? "" : t("DiagnosticsDialog.exportFailure"));
   });
   exportPackage.dataset.key = "diagnostics.export";
+  groupNote(body, product("diagnosticsShare"));
   actions(body, openLogs, exportPackage);
   // The export's result under the log buttons; 应用's at the footer's start, beside 应用.
   const exportStatus = groupNote(body, "");

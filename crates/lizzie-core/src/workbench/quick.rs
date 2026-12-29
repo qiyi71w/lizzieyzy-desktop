@@ -963,7 +963,7 @@ impl Workbench {
         if borrow {
             if reason == Some(Borrow::MissingEngine) && !self.quick.missing_engine_logged {
                 self.quick.missing_engine_logged = true;
-                self.log(true, "The analysis engine does not exist; automatic analysis uses the main engine".into());
+                self.log(true, crate::diagnostics::journal::Notice::AnalysisFallback);
             }
             // `shouldReplaceAutomaticQuickAnalysisEngine`: borrowing the foreground ends the idle
             // analysis process.
@@ -989,7 +989,7 @@ impl Workbench {
         let instance = match self.take_analysis_process(&command) {
             Ok(id) => id,
             Err(_) => {
-                self.log(true, "quick analysis engine failed to start".into());
+                self.log(true, crate::diagnostics::journal::Notice::AnalysisStartFailed);
                 return self.quick_released(true, false, now);
             }
         };
@@ -1301,8 +1301,8 @@ impl Workbench {
             }
             RuntimeEvent::LeaseEnded { lease, failure } if ours(lease) || self.quick.releasing == Some(lease) => {
                 let restore_failed = failure.is_some_and(LeaseFailure::unrestores);
-                if let Some(f) = failure {
-                    self.log(true, format!("foreground engine lease {lease} ended: {f:?}"));
+                if failure.is_some() {
+                    self.log(true, crate::diagnostics::journal::Notice::LeaseFailed);
                 }
                 if self.quick.releasing == Some(lease) {
                     self.quick.releasing = None;
@@ -1332,10 +1332,10 @@ impl Workbench {
             {
                 if self.quick.warm.take_if(|(id, _)| *id == instance).is_some() {
                     // An idle (preloaded) process that ends is only logged (`isPreLoad`).
-                    self.log(true, "idle analysis engine exited".into());
+                    self.log(true, crate::diagnostics::journal::Notice::IdleAnalysisExited);
                 }
                 if current_process == Some(instance) {
-                    self.log(true, "quick analysis engine exited".into());
+                    self.log(true, crate::diagnostics::journal::Notice::AnalysisExited);
                     if let Some(t) = self.quick.task.as_mut() {
                         t.attempt = None; // already gone
                         t.watchdog = None;
@@ -1383,7 +1383,7 @@ impl Workbench {
                 let mut known = id.as_ref().and_then(|id| queries.remove(id));
                 if let Some(q) = &mut known { q.answered(&self.diagnostics, bytes, None); }
                 *failed = true;
-                self.log(true, "quick analysis error".into());
+                self.log(true, crate::diagnostics::journal::Notice::AnalysisFailed);
                 if self.analysis_rules_refused(true, rules) {
                     self.analysis_refusal_noted(doc, true);
                     return self.quick_finish_attempt(true, now);
@@ -1423,7 +1423,7 @@ impl Workbench {
         let command = self.tuned_analysis_command(&self.analysis_command_base(false));
         match self.start_analysis_worker(&command) {
             Ok(id) => self.quick.warm = Some((id, command)),
-            Err(_) => self.log(true, "analysis engine preload failed".into()),
+            Err(_) => self.log(true, crate::diagnostics::journal::Notice::AnalysisPreloadFailed),
         }
     }
 

@@ -1,19 +1,13 @@
-//! "诊断与日志" support: log status and the diagnostics package (Java `DiagnosticsDialog`,
-//! `DiagnosticBundleExporter`), limited to the data this product produces so far: the
-//! application and crash logs, the 完整日志 files, versions/runtime, a redacted settings snapshot, and
-//! the 棋盘同步 helper's logs, logging state and sync snapshots (`SyncDiagnosticsExporter`).
+//! Build the default ZIP from the closed host schema, never from files or settings snapshots.
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
-use std::io::Write;
-use std::path::Path;
-
+use lizzie_core::diagnostics::journal::{self, Channel, Event, Loss, Record};
+use lizzie_core::diagnostics::Diagnostics;
 use lizzie_core::workbench::Workbench;
 
-pub fn default_file_name() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("lizzieyzy-next-diagnostics-{secs}.zip")
+pub fn default_file_name() -> &'static str {
+    "lizzieyzy-next-diagnostics.zip"
 }
 
 /// The Windows version with its update level (`10.0.19045.2965`), as `winver` shows it. The
@@ -34,7 +28,7 @@ fn windows_version() -> Option<String> {
     }
     let number = |name| read::<2>(name, RRF_RT_REG_DWORD).map(|[low, high]| u32::from(low) | u32::from(high) << 16);
     let build = read::<16>(w!("CurrentBuildNumber"), RRF_RT_REG_SZ)?;
-    let build = String::from_utf16_lossy(build.split(|c| *c == 0).next()?);
+    let build = String::from_utf16_lossy(build.split(|c| *c == 0).next()?).parse::<u32>().ok()?;
     let major = number(w!("CurrentMajorVersionNumber"))?;
     let minor = number(w!("CurrentMinorVersionNumber"))?;
     Some(format!("{major}.{minor}.{build}.{}", number(w!("UBR"))?))
@@ -46,107 +40,147 @@ fn windows_version() -> Option<String> {
 }
 
 pub struct Package {
-    entries: Vec<(String, Vec<u8>)>,
+    logs: PathBuf,
+    recorder: Diagnostics,
+    version: String,
+}
+
+/// Deliberately exhaustive. A new local event needs a sharing decision here.
+fn shareable(row: &Record) -> bool {
+    row.session == 0 && match row.event {
+        Event::Crash(_) | Event::Settings { .. } | Event::Application { .. } | Event::Import { .. }
+        | Event::Network { .. } | Event::NetworkFailure(_) | Event::Sync(_) | Event::Engine(_)
+        | Event::Command { .. } | Event::Progress { .. } | Event::Waiting => true,
+        Event::Gap { reason, .. } => matches!(reason, Loss::Overload | Loss::Storage),
+        Event::SocketFrame { .. } | Event::HelperLine { .. } | Event::Stdout { .. }
+        | Event::Stderr { .. } | Event::WorkerInput { .. } => false,
+    }
 }
 
 impl Package {
-    /// `version`: the program's display version, which the package records as the app's.
-    pub fn collect(wb: &Workbench, version: &str) -> Package {
-        let mut entries = Vec::new();
-        let logs = &wb.storage().logs_dir;
-        // Exported again through the sanitizer (`ExportSanitizer`): crash text and logs written by
-        // earlier versions or by the helper are not trusted to be clean. Entry by entry, so one
-        // entry the sanitizer cannot handle does not cost the rest of the log.
-        let sanitized = |path: std::path::PathBuf| {
-            std::fs::read(path).ok().map(|bytes| lizzie_core::sanitize::sanitize_log(&String::from_utf8_lossy(&bytes)))
-        };
-        let traces = lizzie_core::diagnostics::TraceScope::ALL.map(|scope| scope.file_name());
-        for name in ["app.log", "app.log.1", "crash.log"].into_iter().chain(traces) {
-            if let Some(text) = sanitized(logs.join(name)) {
-                entries.push((format!("logs/lizzie/{name}"), text.into_bytes()));
-            }
+    pub fn collect(wb: &Workbench, version: &str) -> Self {
+        Self {
+            logs: wb.storage().logs_dir.clone(),
+            recorder: wb.diagnostics().clone(),
+            version: version.to_owned(),
         }
-        // The helper writes its own logs under `<logs>/readboard` (`--log-dir`).
-        for name in ["app.log", "crash.log"] {
-            if let Some(text) = sanitized(logs.join("readboard").join(name)) {
-                entries.push((format!("logs/readboard/{name}"), text.into_bytes()));
-            }
-        }
-        let config = wb.config();
-        let redacted = serde_json::json!({
-            "record": config.record,
-            "ui": config.ui,
-            // Paths are personal data; only the count is exported.
-            "recentFiles": config.recent_files.len(),
-            // Engine command lines name local paths: only their count and the analysis settings.
-            "engines": config.engine.engines.len(),
-            "engineStartup": config.engine.startup,
-            "analysis": config.engine.analysis,
-            // Java `ConfigExportProjection`: the diagnostics switches and the running session.
-            "logging": config.logging,
-            "activeTraceScopes": wb.diagnostics().full_trace(),
-        });
-        entries.push((
-            "snapshots/config.json".into(),
-            serde_json::to_vec_pretty(&redacted).unwrap_or_default(),
-        ));
-        let readboard = wb.readboard_diagnostics(version);
-        let versions = serde_json::json!({ "app": version, "readboard": readboard.helper_version });
-        entries.push((
-            "snapshots/versions.json".into(),
-            serde_json::to_vec_pretty(&versions).unwrap_or_default(),
-        ));
-        entries.push((
-            "snapshots/readboard-observed.json".into(),
-            lizzie_core::sanitize::sanitize(&readboard.observed).into_bytes(),
-        ));
-        for (name, text) in readboard.snapshots {
-            // The protocol log and the JSON-lines snapshots go entry by entry, like the log files.
-            let safe = if name.ends_with(".log") || name.ends_with(".jsonl") {
-                lizzie_core::sanitize::sanitize_log(&text)
-            } else {
-                lizzie_core::sanitize::sanitize(&text)
-            };
-            entries.push((format!("snapshots/{name}"), safe.into_bytes()));
-        }
-        let mut runtime = format!("os={}\narch={}\n", std::env::consts::OS, std::env::consts::ARCH);
-        if let Some(version) = windows_version() {
-            runtime += &format!("osVersion={version}\n");
-        }
-        entries.push(("snapshots/runtime.txt".into(), runtime.into_bytes()));
-        let resources = wb.resource_snapshot();
-        let summary = serde_json::json!({
-            "machine": resources.machine,
-            "packages": resources.inventory.packages.iter().map(|p| serde_json::json!({
-                "asset": p.receipt.asset_id, "version": p.receipt.version,
-                "source": p.receipt.source, "usable": p.usable,
-            })).collect::<Vec<_>>(),
-            "weights": resources.inventory.weights.iter().map(|w| serde_json::json!({
-                "model": w.model_name, "size": w.size, "catalogModel": w.catalog_model_id,
-            })).collect::<Vec<_>>(),
-            "acceleration": resources.acceleration,
-            "proxyMode": resources.network.proxy_mode,
-        });
-        let summary = lizzie_core::sanitize::sanitize(&serde_json::to_string_pretty(&summary).unwrap_or_default());
-        entries.push(("snapshots/resources.json".into(), summary.into_bytes()));
-        let manifest: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
-        let manifest = serde_json::to_vec_pretty(&serde_json::json!({ "files": manifest })).unwrap_or_default();
-        entries.push(("manifest.json".into(), manifest));
-        Package { entries }
     }
 
-    pub fn write(&self, path: &Path) -> std::io::Result<()> {
-        let tmp = path.with_extension("zip.part");
-        {
-            let file = std::fs::File::create(&tmp)?;
-            let mut zip = zip::ZipWriter::new(file);
-            let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-            for (name, bytes) in &self.entries {
-                zip.start_file(name.as_str(), options).map_err(std::io::Error::other)?;
-                zip.write_all(bytes)?;
+    /// Drain, read and compress outside the workbench lock. Atomic replacement also keeps
+    /// an existing export intact on failure. File names and ZIP dates are constant.
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        let flushed = self.recorder.flush();
+        let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+        let mut zip = zip::ZipWriter::new(&mut tmp);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .last_modified_time(zip::DateTime::default());
+        zip.start_file("events.jsonl", options)?;
+        let mut previous = None;
+        let mut run = 0u64;
+        let mut unreadable = 0u64;
+        let mut incomplete = 0u64;
+        let mut omitted = 0u64;
+        for channel in [Channel::Daily, Channel::Crash] {
+            let Ok(segments) = journal::read(&self.logs, channel) else {
+                unreadable += 1;
+                continue;
+            };
+            for segment in segments {
+                let Ok(segment) = segment else {
+                    unreadable += 1;
+                    continue;
+                };
+                if previous != Some((channel, segment.run)) {
+                    previous = Some((channel, segment.run));
+                    run += 1;
+                }
+                incomplete += u64::from(segment.incomplete);
+                for row in segment.records {
+                    if !shareable(&row) {
+                        omitted += 1;
+                        continue;
+                    }
+                    // Never expose the local wall-clock anchor, even in a member name.
+                    serde_json::to_writer(&mut zip, &(run, row))?;
+                    zip.write_all(b"\n")?;
+                }
             }
-            zip.finish().map_err(std::io::Error::other)?;
         }
-        std::fs::rename(&tmp, path)
+        let other_history = match std::fs::read_dir(&self.logs) {
+            Ok(mut entries) => entries.any(|e| e.map_or(true, |entry| entry.file_name() != "journal-v1")),
+            Err(_) => true,
+        };
+        let manifest = serde_json::json!({
+            "app": self.version, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
+            "osVersion": windows_version(), "files": ["events.jsonl"],
+            "gaps": {
+                "pendingOrFailedWrites": !flushed || self.recorder.journal_failed(),
+                "unreadable": unreadable, "unsealedOrDamaged": incomplete,
+                "omitted": omitted, "excludedOtherHistory": other_history,
+            },
+        });
+        zip.start_file("manifest.json", options)?;
+        serde_json::to_writer_pretty(&mut zip, &manifest)?;
+        zip.finish()?;
+        tmp.persist(path)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lizzie_core::diagnostics::journal::{Crash, Notice};
+    use std::io::Read;
+
+    #[test]
+    fn only_shareable_neighbors_survive_untrusted_history_and_a_damaged_segment() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("private-folder");
+        let journal = logs.join("journal-v1");
+        std::fs::create_dir_all(logs.join("readboard")).unwrap();
+        std::fs::create_dir(&journal).unwrap();
+        for name in ["app.log", "crash.log", "readboard/app.log", "readboard/frame.png"] {
+            std::fs::write(logs.join(name), "Cookie: private-session").unwrap();
+        }
+        let make = |seq, event| Record { seq, us: seq, session: 0, frame: 0, connection: 0, event };
+        let mut source = std::fs::File::create(journal.join("daily.2026-12-27.1799900000000000000.1.jsonl")).unwrap();
+        for row in [
+            make(1, Event::Application { kind: Notice::Startup, warn: false }),
+            make(2, Event::Stdout { bytes: 500 }),
+            make(3, Event::Application { kind: Notice::ImportFailed, warn: true }),
+        ] {
+            writeln!(source, "{}", serde_json::to_string(&row).unwrap()).unwrap();
+            if row.seq == 1 {
+                let mut extra = serde_json::to_value(row).unwrap();
+                extra["detail"] = "private-echo".into();
+                writeln!(source, "{extra}").unwrap();
+            }
+        }
+        drop(source);
+        journal::record_crash(&logs, Crash::Startup).unwrap();
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs, version: "1.2.3".into() };
+        let path = temp.path().join("private-name.zip");
+        std::fs::write(&path, "old").unwrap();
+        package.write(&path).unwrap();
+        assert!(package.recorder.finish());
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        assert_eq!(archive.len(), 2);
+        let mut events = String::new();
+        let mut manifest = String::new();
+        archive.by_name("events.jsonl").unwrap().read_to_string(&mut events).unwrap();
+        archive.by_name("manifest.json").unwrap().read_to_string(&mut manifest).unwrap();
+        for text in [&events, &manifest] {
+            assert!(!text.contains("private-") && !text.contains("1799900000000000000"));
+        }
+        let rows: Vec<(u64, Record)> = events.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(rows.iter().map(|(run, row)| (*run, row.seq)).collect::<Vec<_>>(), [(1, 1), (1, 3), (2, 1)]);
+        assert_eq!(rows[1].1.event, Event::Application { kind: Notice::ImportFailed, warn: true });
+        assert_eq!(rows[2].1.event, Event::Crash(Crash::Startup));
+        let info: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(info["gaps"]["excludedOtherHistory"], true);
+        assert_eq!(info["gaps"]["unsealedOrDamaged"], 1);
+        assert_eq!(info["gaps"]["omitted"], 1);
     }
 }

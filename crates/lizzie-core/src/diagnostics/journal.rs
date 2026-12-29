@@ -9,12 +9,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::time::Instant;
 
 mod segments;
-pub use segments::{read, Segment};
+pub use segments::{read, record_crash, Segment};
+pub use super::events::{Notice, Operation, ResultCode, SyncStep};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
     Daily,
     EngineTrace,
+    BoardTrace,
+    NetworkTrace,
+    Crash,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,7 +96,25 @@ pub enum Stage {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Crash {
+    Startup,
+    ConfigUnavailable,
+    MissingRuntime,
+    Panic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
+    Crash(Crash),
+    Settings { enabled: bool, engine: bool, gtp: bool, board: bool, network: bool },
+    Application { kind: Notice, warn: bool },
+    Import { imported: u64, incompatible: u64, skipped: u64, engines: u32, games: u32 },
+    Network { operation: Operation, result: ResultCode, latency_ms: u64 },
+    NetworkFailure(ResultCode),
+    SocketFrame { sent: bool },
+    Sync(SyncStep),
+    HelperLine { bytes: u64 },
     Engine(Stage),
     Command {
         kind: Command,
@@ -128,6 +150,10 @@ pub enum Event {
 pub enum Loss {
     Overload,
     Storage,
+    BoardOverload,
+    BoardStorage,
+    NetworkOverload,
+    NetworkStorage,
 }
 
 /// Sequence and monotonic elapsed time are local to one run, across both channels.
@@ -146,10 +172,14 @@ pub struct Record {
 
 impl Record {
     fn channel(self) -> Channel {
-        if self.session == 0 {
-            Channel::Daily
-        } else {
-            Channel::EngineTrace
+        match self.event {
+            Event::Crash(_) => Channel::Crash,
+            _ if self.session == 0 => Channel::Daily,
+            Event::Network { .. } | Event::SocketFrame { .. }
+            | Event::Gap { reason: Loss::NetworkOverload | Loss::NetworkStorage, .. } => Channel::NetworkTrace,
+            Event::Sync(_) | Event::HelperLine { .. }
+            | Event::Gap { reason: Loss::BoardOverload | Loss::BoardStorage, .. } => Channel::BoardTrace,
+            _ => Channel::EngineTrace,
         }
     }
 }
@@ -161,6 +191,7 @@ const LIMIT: usize = 4096;
 // remaining loss unassigned instead of attributing it to another session.
 const GAP_LIMIT: usize = 64;
 pub const UNASSIGNED_SESSION: u64 = u64::MAX;
+const _: () = assert!(size_of::<Event>() <= 40);
 const _: () = assert!(2 * (LIMIT + GAP_LIMIT) * size_of::<Record>() <= 1024 * 1024);
 
 fn buffer() -> Vec<Record> {
@@ -177,6 +208,8 @@ struct Queue {
     losses: Losses,
     closing: bool,
     finished: Option<bool>,
+    flush: u64,
+    flushed: u64,
 }
 
 #[derive(Default)]
@@ -237,13 +270,14 @@ pub(super) struct Journal {
     shared: Arc<Shared>,
 }
 
+fn run_id() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as u64
+}
+
 impl Journal {
     pub fn new(dir: PathBuf) -> Self {
         let epoch = Epoch::now();
-        let run = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos() as u64;
+        let run = run_id();
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue {
                 batch: buffer(),
@@ -259,12 +293,13 @@ impl Journal {
                 let mut batch = buffer();
                 loop {
                     let mut q = writer.queue.lock().unwrap();
-                    while q.batch.is_empty() && !q.closing {
+                    while q.batch.is_empty() && !q.closing && q.flush == q.flushed {
                         q = writer.wake.wait(q).unwrap();
                     }
                     std::mem::swap(&mut batch, &mut q.batch);
                     let losses = std::mem::take(&mut q.losses.0);
                     let closing = q.closing;
+                    let flush = (q.flush != q.flushed).then_some(q.flush);
                     drop(q);
                     if !losses.is_empty() {
                         batch.extend(losses);
@@ -279,6 +314,10 @@ impl Journal {
                         return;
                     }
                     writer.failed.store(output.failed(), Ordering::Release);
+                    if let Some(flush) = flush {
+                        writer.queue.lock().unwrap().flushed = flush;
+                        writer.stopped.notify_all();
+                    }
                 }
             })
             .is_err()
@@ -310,7 +349,8 @@ impl Journal {
             event,
         };
         let limit = match event {
-            Event::Stdout { .. } | Event::Stderr { .. } | Event::WorkerInput { .. } => LIMIT / 2,
+            Event::HelperLine { .. } | Event::SocketFrame { .. }
+            | Event::Stdout { .. } | Event::Stderr { .. } | Event::WorkerInput { .. } => LIMIT / 2,
             Event::Progress { .. } => LIMIT * 3 / 4,
             _ => LIMIT,
         };
@@ -324,6 +364,18 @@ impl Journal {
         if notify {
             self.shared.wake.notify_one();
         }
+    }
+
+    // Only export workers wait. The UI, publishers and shutdown never wait on storage.
+    pub(super) fn flush(&self) -> bool {
+        let mut q = self.shared.queue.lock().unwrap();
+        q.flush += 1;
+        let target = q.flush;
+        self.shared.wake.notify_one();
+        let (q, _) = self.shared.stopped.wait_timeout_while(q, Duration::from_secs(2), |q| {
+            q.flushed < target && q.finished.is_none()
+        }).unwrap();
+        (q.flushed >= target || q.finished == Some(true)) && !self.failed()
     }
 
     pub(super) fn failed(&self) -> bool {
@@ -362,11 +414,20 @@ impl Losses {
             Event::Gap { count, first_us, last_us, .. } => (count, first_us, last_us),
             _ => (1, row.us, row.us),
         };
-        // Reserve a slot each for daily and unassigned losses regardless of order.
-        if row.session != 0 && self.0.len() >= GAP_LIMIT - 2 && !self.0.iter().any(|r| r.session == row.session) {
+        let channel = row.channel();
+        let reason = match (channel, reason) {
+            (Channel::NetworkTrace, Loss::Storage) => Loss::NetworkStorage,
+            (Channel::NetworkTrace, _) => Loss::NetworkOverload,
+            (Channel::BoardTrace, Loss::Storage) => Loss::BoardStorage,
+            (Channel::BoardTrace, _) => Loss::BoardOverload,
+            _ => reason,
+        };
+        // Reserve daily and one unassigned slot per trace scope.
+        if row.session != 0 && self.0.len() >= GAP_LIMIT - 4
+            && !self.0.iter().any(|r| r.session == row.session && r.channel() == channel) {
             row.session = UNASSIGNED_SESSION;
         }
-        if let Some(gap) = self.0.iter_mut().find(|r| r.session == row.session) {
+        if let Some(gap) = self.0.iter_mut().find(|r| r.session == row.session && r.channel() == channel) {
             if let Event::Gap { count, first_us, last_us, .. } = &mut gap.event {
                 *count += n;
                 *first_us = (*first_us).min(start);

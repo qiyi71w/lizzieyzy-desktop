@@ -67,12 +67,7 @@ fn start(app: AppHandle, session: u64) -> Worker {
             };
             // The searched account and Fox's reply text stay out of the log.
             if matches!(reply, fox_kifu::Reply::Failed { .. }) {
-                let kind = match job.request {
-                    fox_kifu::Request::Nickname { .. } | fox_kifu::Request::Account { .. } => "search",
-                    fox_kifu::Request::Page { .. } => "page",
-                    fox_kifu::Request::Record { .. } => "record",
-                };
-                shared.log.warn(&format!("fox kifu {kind} request failed"));
+                shared.log.warn(lizzie_core::diagnostics::journal::Notice::FoxRequestFailed);
             }
             if flag.load(Ordering::Acquire) {
                 return;

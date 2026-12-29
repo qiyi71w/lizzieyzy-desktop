@@ -633,8 +633,8 @@ impl Workbench {
     fn batch_show_setup(&mut self, mode: BatchMode) {
         self.batch.setup = Some(mode);
         if !self.config.auto_analysis.auto_save {
-            if let Err(e) = self.commit_config(|c| c.auto_analysis.auto_save = true) {
-                self.log(true, format!("batch: auto-save setting not written: {}", e.message));
+            if self.commit_config(|c| c.auto_analysis.auto_save = true).is_err() {
+                self.log(true, crate::diagnostics::journal::Notice::BatchSettingsFailed);
             }
         }
     }
@@ -1290,8 +1290,8 @@ impl Workbench {
                 self.batch_flash_failed(REQUEST_DISPATCH_FAILED)
             }
             RuntimeEvent::LeaseEnded { lease: l, failure } if lease == Some(l) || releasing == Some(l) => {
-                if let Some(f) = failure {
-                    self.log(true, format!("batch foreground engine lease {l} ended: {f:?}"));
+                if failure.is_some() {
+                    self.log(true, crate::diagnostics::journal::Notice::BatchLeaseFailed);
                 }
                 let restore_failed = failure.is_some_and(|f| f.unrestores() && f != LeaseFailure::TransportClosed);
                 if releasing == Some(l) {
@@ -1372,7 +1372,7 @@ impl Workbench {
                     q.answered(&self.diagnostics, bytes, None);
                     true
                 });
-                self.log(true, "batch analysis error".into());
+                self.log(true, crate::diagnostics::journal::Notice::BatchFailed);
                 if ours {
                     // A process that refused the record's rules as an engine of another 棋类 may
                     // is not kept for the next analysis.

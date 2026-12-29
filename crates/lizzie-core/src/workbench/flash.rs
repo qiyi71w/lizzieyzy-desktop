@@ -479,7 +479,7 @@ impl Workbench {
                     q.answered(&self.diagnostics, bytes, None);
                     true
                 });
-                self.log(true, "flash analysis error".into());
+                self.log(true, crate::diagnostics::journal::Notice::FlashFailed);
                 if ours {
                     let unfit = self.analysis_rules_refused(false, rules);
                     self.flash_request_failed(unfit);
@@ -757,8 +757,8 @@ impl Workbench {
             }
             RuntimeEvent::LeaseSearchFailed { lease: l } if lease == Some(l) => self.flash_lease_end(false),
             RuntimeEvent::LeaseEnded { lease: l, failure } if lease == Some(l) || releasing == Some(l) => {
-                if let Some(f) = failure {
-                    self.log(true, format!("foreground engine lease {l} ended: {f:?}"));
+                if failure.is_some() {
+                    self.log(true, crate::diagnostics::journal::Notice::LeaseFailed);
                 }
                 // A closed engine is reported as an engine failure, not as a failed restore.
                 let restore_failed = failure.is_some_and(|f| f.unrestores() && f != LeaseFailure::TransportClosed);

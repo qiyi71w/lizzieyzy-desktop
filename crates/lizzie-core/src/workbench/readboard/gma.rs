@@ -111,7 +111,6 @@ enum Step {
 #[derive(Debug)]
 struct Sent {
     command: u64,
-    text: String,
     /// The value this `kata-set-param` sets and whether it is GMA's own (vs. the original), or
     /// `None` for `kata-get-param`.
     set: Option<(String, bool)>,
@@ -361,8 +360,8 @@ impl Workbench {
     fn gma_set_pondering_off(&mut self, fg: InstanceId) {
         let game = match self.engines.reserve_readboard_gma() {
             Ok(game) => game,
-            Err(a) => {
-                self.log(false, format!("ReadBoard GMA pondering stays: {a:?}"));
+            Err(_) => {
+                self.log(false, crate::diagnostics::journal::Notice::GmaPonder);
                 return;
             }
         };
@@ -412,7 +411,7 @@ impl Workbench {
         off.snapshot = None;
         let value = text.trim();
         if !ok || value.is_empty() {
-            self.log(true, format!("ReadBoard GMA invalid parameter snapshot response: {}", Param::Pondering.name()));
+            self.log(true, crate::diagnostics::journal::Notice::GmaParameterInvalid);
             self.engines.abandon_game(game);
             self.drain_engine_events();
             return;
@@ -518,9 +517,9 @@ impl Workbench {
         }
         let game = match self.engines.reserve_readboard_gma() {
             Ok(game) => game,
-            Err(a) => {
+            Err(_) => {
                 // `genmoveAnalyzeForReadBoard` refused: this arming does not try again.
-                self.log(true, format!("ReadBoard GMA rejected by foreground lease: {a:?}"));
+                self.log(true, crate::diagnostics::journal::Notice::GmaBusy);
                 self.readboard.gma.failed_generation = Some(generation);
                 return;
             }
@@ -630,7 +629,7 @@ impl Workbench {
                     Some(original) => Some((original, false)),
                     None => {
                         let game = hand.game;
-                        self.gma_fail(game, format!("missing parameter snapshot: {}", param.name()));
+                        self.gma_fail(game);
                         return;
                     }
                 },
@@ -647,11 +646,11 @@ impl Workbench {
 
     fn gma_send(&mut self, game: u64, text: String, set: Option<(String, bool)>) {
         let Some(command) = self.engines.game_send(game, &text) else {
-            self.gma_fail(game, format!("parameter send failed: {text}"));
+            self.gma_fail(game);
             return;
         };
         if let Some(Hand { step: Step::Prepare { sent, .. }, .. }) = self.readboard.gma.hand.as_mut() {
-            *sent = Some(Sent { command, text, set, deadline: Instant::now() + RESPONSE_TIMEOUT });
+            *sent = Some(Sent { command, set, deadline: Instant::now() + RESPONSE_TIMEOUT });
         }
     }
 
@@ -673,7 +672,7 @@ impl Workbench {
         let (game, color) = (hand.game, hand.color);
         hand.step = Step::Genmove { request, node, stamp };
         if !self.engines.genmove(game, request, target, color, None, false) {
-            self.gma_fail(game, "ReadBoard GMA session admission failed".into());
+            self.gma_fail(game);
         }
     }
 
@@ -711,7 +710,7 @@ impl Workbench {
             pending.remove(at);
             let done = pending.is_empty();
             if !ok {
-                self.gma_fail(game, format!("restore command failed: {}", text.trim()));
+                self.gma_fail(game);
             } else if done {
                 // The parameters are back; the position may have changed meanwhile.
                 gma.overrides = None;
@@ -722,7 +721,7 @@ impl Workbench {
         let Step::Prepare { index, sent } = &mut hand.step else { return };
         let Some(s) = sent.take_if(|s| s.command == command) else { return };
         if !ok {
-            self.gma_fail(game, format!("parameter command failed: {}", text.trim()));
+            self.gma_fail(game);
             return;
         }
         let overrides = gma.overrides.as_mut().expect("a hand has overrides");
@@ -730,8 +729,7 @@ impl Workbench {
             None => {
                 let value = text.trim();
                 if value.is_empty() {
-                    let name = PARAMS[*index].name();
-                    self.gma_fail(game, format!("invalid parameter snapshot response: {name}"));
+                    self.gma_fail(game);
                     return;
                 }
                 overrides.params[*index].original = Some(value.to_string());
@@ -796,8 +794,8 @@ impl Workbench {
             self.readboard_stop_analysis();
         }
         match &reply {
-            GenmoveReply::Failed(text) => self.log(true, format!("ReadBoard GMA move failed: {text}")),
-            GenmoveReply::Resign => self.log(false, "ReadBoard GMA: the engine resigned".into()),
+            GenmoveReply::Failed(_) => self.log(true, crate::diagnostics::journal::Notice::GmaMoveFailed),
+            GenmoveReply::Resign => self.log(false, crate::diagnostics::journal::Notice::GmaResign),
             _ => {}
         }
         self.engines.game_move_dropped(game, request);
@@ -835,7 +833,7 @@ impl Workbench {
         }
         let (game, instance) = (hand.game, hand.instance);
         if self.engines.sync_refused(instance) {
-            self.gma_fail(game, "the engine refused the restored position".into());
+            self.gma_fail(game);
             return true;
         }
         if !self.engines.holds_wish(instance) {
@@ -858,7 +856,7 @@ impl Workbench {
         let mut pending = Vec::with_capacity(restores.len());
         for text in restores {
             let Some(command) = self.engines.game_send(game, text) else {
-                self.gma_fail(game, format!("restore send failed: {text}"));
+                self.gma_fail(game);
                 return;
             };
             pending.push(command);
@@ -903,11 +901,11 @@ impl Workbench {
                 self.engines.release_game(game, &restores);
                 self.drain_engine_events();
             }
-            Err(a @ (LeaseAvailability::NoForegroundEngine | LeaseAvailability::EngineStateUnrestored)) => {
-                self.log(true, format!("ReadBoard GMA runtime restore not admitted: {a:?}"));
+            Err(LeaseAvailability::NoForegroundEngine | LeaseAvailability::EngineStateUnrestored) => {
+                self.log(true, crate::diagnostics::journal::Notice::GmaRestoreDenied);
                 self.readboard.gma.overrides = None;
             }
-            Err(a) => self.log(false, format!("ReadBoard GMA runtime restore waits: {a:?}")),
+            Err(_) => self.log(false, crate::diagnostics::journal::Notice::GmaRestoreWaiting),
         }
     }
 
@@ -929,16 +927,16 @@ impl Workbench {
         if gma.restore == Some(game) {
             gma.restore = None;
             gma.overrides = None;
-            if let Some(f) = failure {
-                self.gma_quarantined(format!("restore response failed: {f:?}"));
+            if failure.is_some() {
+                self.gma_quarantined();
             }
             self.gma_hold();
             return;
         }
         if gma.ponder_off.take_if(|p| p.game == game).is_some() {
-            if let Some(f) = failure {
+            if failure.is_some() {
                 gma.overrides = None;
-                self.gma_quarantined(format!("ponder response failed: {f:?}"));
+                self.gma_quarantined();
                 self.gma_hold();
                 return;
             }
@@ -956,27 +954,27 @@ impl Workbench {
         let Some(hand) = gma.hand.take_if(|h| h.game == game) else { return };
         gma.failed_generation = Some(hand.generation);
         gma.overrides = None;
-        self.gma_quarantined(format!("{:?}", failure.unwrap_or(LeaseFailure::RestoreFailed)));
+        self.gma_quarantined();
         self.gma_hold();
     }
 
     /// A hand failed (`ReadBoardGmaPreparation.fail` / `failReadBoardGmaEngineRestore`): the
     /// reservation is dropped and the engine left unrestored.
-    fn gma_fail(&mut self, game: u64, detail: String) {
+    fn gma_fail(&mut self, game: u64) {
         let gma = &mut self.readboard.gma;
         let Some(hand) = gma.hand.take_if(|h| h.game == game) else { return };
         gma.failed_generation = Some(hand.generation);
         gma.overrides = None;
         self.engines.abandon_game(game);
-        self.gma_quarantined(detail);
+        self.gma_quarantined();
         self.drain_engine_events();
         self.gma_hold();
     }
 
     /// `quarantineSessionOwnedReadBoardGmaFailure`: the engine stays unrestored until the user
     /// switches or restarts it.
-    fn gma_quarantined(&mut self, detail: String) {
-        self.log(true, format!("ReadBoard GMA engine restore failed: {detail}"));
+    fn gma_quarantined(&mut self) {
+        self.log(true, crate::diagnostics::journal::Notice::GmaRestoreFailed);
     }
 
     /// Preparation commands, the parameter restore, the exact restore and the snapshot a
@@ -984,7 +982,7 @@ impl Workbench {
     pub(in crate::workbench) fn gma_tick(&mut self, now: Instant) -> bool {
         let off = self.readboard.gma.ponder_off.as_ref();
         if let Some(game) = off.filter(|p| p.snapshot.is_some_and(|(_, d)| now >= d)).map(|p| p.game) {
-            self.log(true, format!("ReadBoard GMA parameter response timeout: kata-get-param {}", Param::Pondering.name()));
+            self.log(true, crate::diagnostics::journal::Notice::GmaTimeout);
             self.engines.abandon_game(game);
             self.drain_engine_events();
             return true;
@@ -993,12 +991,11 @@ impl Workbench {
         let game = hand.game;
         match &hand.step {
             Step::Prepare { sent: Some(s), .. } if now >= s.deadline => {
-                let text = s.text.clone();
-                self.gma_fail(game, format!("parameter response timeout: {text}"));
+                self.gma_fail(game);
                 true
             }
             Step::Settling { deadline } | Step::Restoring { deadline, .. } if now >= *deadline => {
-                self.gma_fail(game, "restore response timeout".into());
+                self.gma_fail(game);
                 true
             }
             _ => false,

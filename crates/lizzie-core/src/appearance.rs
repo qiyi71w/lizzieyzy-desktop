@@ -544,7 +544,8 @@ fn renamed_earlier(name: &str) -> Option<String> {
 /// already there, the stored theme keeps its name and stays selected: nothing is written over a
 /// theme here, and the next import of that Java theme asks before replacing the one of its name,
 /// as for any theme of the same name. Returns what was done, for the log.
-pub(crate) fn rename_earlier_java_themes(storage: &Storage, selected: &mut String) -> Vec<String> {
+pub(crate) fn rename_earlier_java_themes(storage: &Storage, selected: &mut String) -> Vec<crate::diagnostics::journal::Notice> {
+    use crate::diagnostics::journal::Notice;
     let dir = themes_dir(storage);
     let mut notes = Vec::new();
     let mut folders: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten()
@@ -553,12 +554,12 @@ pub(crate) fn rename_earlier_java_themes(storage: &Storage, selected: &mut Strin
     for old in folders {
         let Some(new) = renamed_earlier(&old) else { continue };
         if !folder_entries(&dir,&new).is_empty() {
-            notes.push(format!("theme \"{old}\" keeps its name: a theme \"{new}\" exists"));
+            notes.push(Notice::ThemeConflict);
             continue;
         }
         match std::fs::rename(dir.join(&old),dir.join(&new)) {
-            Ok(()) => notes.push(format!("theme \"{old}\" renamed \"{new}\"")),
-            Err(e) => notes.push(format!("theme \"{old}\" not renamed \"{new}\": {e}")),
+            Ok(()) => notes.push(Notice::ThemeRenamed),
+            Err(_) => notes.push(Notice::ThemeRenameFailed),
         }
     }
     // Also when an earlier start renamed the folder but the settings were not written since.

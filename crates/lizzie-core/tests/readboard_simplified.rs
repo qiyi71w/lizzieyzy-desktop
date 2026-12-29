@@ -5,6 +5,11 @@
 //! `checkVersion` and hosted-update announcement (`:782-783, 4546-4558`), and the language
 //! resource `ReadBoard.language` (Thai sends a word the tool does not know, so it shows English).
 
+#[path = "support/journal.rs"]
+mod journal;
+use lizzie_core::diagnostics::journal::Event as LogEvent;
+use lizzie_core::diagnostics::journal::Notice as LogKind;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -121,8 +126,11 @@ impl Rig {
     fn notices(&mut self) -> Vec<ReadBoardNotice> {
         self.wb.view(false).readboard.notices
     }
-    fn warnings(&mut self) -> Vec<String> {
-        self.wb.take_logs().into_iter().filter(|l| l.warn).map(|l| l.text).collect()
+    fn warnings(&self) -> Vec<LogKind> {
+        journal::daily(&self.wb).into_iter().filter_map(|e| match e {
+            LogEvent::Application { kind, warn: true } => Some(kind),
+            _ => None,
+        }).collect()
     }
 }
 
@@ -236,7 +244,7 @@ fn a_chinese_go_record_sends_cn_and_its_board_and_help_documents_are_refreshed()
 
 #[test]
 fn missing_or_unreadable_help_documents_are_logged_while_the_tool_still_starts_and_copies_the_rest() {
-    // Missing packaged help document: logged with file and reason, others still copied, tool launches.
+    // Missing packaged help: other documents still copied, tool launches.
     let mut r = rig(None, Some("en-US"), true, true);
     let missing = r.tool.join("help_en.docx");
     std::fs::remove_file(&missing).unwrap();
@@ -249,11 +257,7 @@ fn missing_or_unreadable_help_documents_are_logged_while_the_tool_still_starts_a
     assert_eq!(std::fs::read_to_string(work.join("help_jp.docx")).unwrap(), "ja");
     assert!(!work.join("help_en.docx").exists());
     let warnings = r.warnings();
-    let expected_prefix = format!("readboard: copying a help document failed: {}:", missing.display());
-    assert!(
-        warnings.iter().any(|w| w.starts_with(&expected_prefix) && w.len() > expected_prefix.len() + 1),
-        "{warnings:?}"
-    );
+    assert!(warnings.contains(&LogKind::HelpCopyFailed));
 
     // Unreadable packaged help document (a directory where a file is expected): same behavior.
     let mut r = rig(None, Some("ja-JP"), true, true);
@@ -269,11 +273,7 @@ fn missing_or_unreadable_help_documents_are_logged_while_the_tool_still_starts_a
     assert_eq!(std::fs::read_to_string(work.join("help_en.docx")).unwrap(), "en");
     assert!(!work.join("help_jp.docx").exists());
     let warnings = r.warnings();
-    let expected_prefix = format!("readboard: copying a help document failed: {}:", unreadable.display());
-    assert!(
-        warnings.iter().any(|w| w.starts_with(&expected_prefix) && w.len() > expected_prefix.len() + 1),
-        "{warnings:?}"
-    );
+    assert!(warnings.contains(&LogKind::HelpCopyFailed));
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn without_its_runtime_or_its_jar_the_tool_is_unavailable_and_opening_says_so() 
         assert!(r.launches().is_empty());
         assert_eq!(r.notices(), [ReadBoardNotice::SimplifiedMissing]);
         let warnings = r.warnings();
-        assert!(warnings.iter().any(|w| w.contains("simplified board synchronization tool is missing") && w.contains(JAR)), "{warnings:?}");
+        assert!(warnings.contains(&LogKind::HelperMissing));
     }
 }
 
@@ -318,8 +318,7 @@ fn a_tool_that_fails_to_start_is_reported_by_name_and_logged() {
     r.open();
     assert_eq!(r.notices(), [ReadBoardNotice::SimplifiedLoadFailed { detail: "Permission denied".into() }]);
     let warnings = r.warnings();
-    let program = launcher(&r.tool).display().to_string();
-    assert!(warnings.iter().any(|w| w.contains(&program) && w.contains("Permission denied")), "{warnings:?}");
+    assert!(warnings.contains(&LogKind::HelperStartFailed));
     let view = r.wb.view(false).readboard;
     assert!(!view.running);
     // The next attempt starts it.
@@ -357,7 +356,7 @@ fn a_runtime_that_exits_unsuccessfully_right_after_starting_is_reported_once_and
     assert_eq!(r.notices(), [], "the end of the output alone tells nothing yet");
     // Asked for again before its exit is known: that start waits, and still happens.
     r.open();
-    r.warnings();
+    assert!(r.warnings().is_empty());
 
     assert!(r.wb.readboard_exited(id, failed("exit status: 1")));
     let expected = ReadBoardNotice::SimplifiedLoadFailed {
@@ -365,11 +364,7 @@ fn a_runtime_that_exits_unsuccessfully_right_after_starting_is_reported_once_and
     };
     assert_eq!(r.notices(), [expected]);
     let warnings = r.warnings();
-    assert!(
-        warnings.iter().any(|w| w.contains("ended unsuccessfully: exit status: 1")
-            && w.contains("Error occurred during initialization of VM | Failed setting boot class path.")),
-        "{warnings:?}"
-    );
+    assert_eq!(warnings, [LogKind::HelperExitedUnexpectedly]);
     assert_eq!(r.launches().len(), 2, "the start that waited");
 
     assert!(!r.wb.readboard_exited(id, failed("exit status: 1")), "a repeated report");
@@ -390,7 +385,7 @@ fn a_tool_that_breaks_down_while_running_is_reported_with_its_exit_status() {
     assert!(r.wb.readboard_exited(id, failed("signal: 6 (SIGABRT)")));
     assert_eq!(r.notices(), [ReadBoardNotice::SimplifiedLoadFailed { detail: "signal: 6 (SIGABRT)".into() }]);
     let warnings = r.warnings();
-    assert!(warnings.iter().any(|w| w.contains("ended unsuccessfully: signal: 6 (SIGABRT)")), "{warnings:?}");
+    assert_eq!(warnings, [LogKind::HelperExitedUnexpectedly]);
 }
 
 /// The user closing the tool (it exits successfully) and the host ending a process that closed
@@ -402,7 +397,7 @@ fn a_tool_that_is_closed_gives_no_notice() {
         let id = r.run_until_its_output_ends(&["nobothSync", "playponder on"]);
         assert!(!r.wb.readboard_exited(id, exit.clone()), "{exit:?}");
         assert_eq!(r.notices(), [], "{exit:?}");
-        assert_eq!(r.warnings(), [] as [String; 0], "{exit:?}");
+        assert_eq!(r.warnings(), [] as [LogKind; 0], "{exit:?}");
         // It opens again at once.
         r.open();
         assert_eq!(r.launches().len(), 2);
@@ -425,12 +420,12 @@ fn a_tool_the_program_stopped_gives_no_notice_whatever_its_exit_status() {
     assert!(r.wb.readboard_exited(first, failed("exit status: 143")));
     assert_eq!(r.launches().len(), 2);
     assert_eq!(r.notices(), []);
-    assert_eq!(r.warnings(), [] as [String; 0]);
+    assert_eq!(r.warnings(), [] as [LogKind; 0]);
 
     // Application exit.
     let second = r.helpers.0.lock().unwrap().launched[1].0;
     r.wb.readboard_shutdown();
     assert!(!r.wb.readboard_exited(second, failed("exit status: 1")));
     assert_eq!(r.notices(), []);
-    assert_eq!(r.warnings(), [] as [String; 0]);
+    assert_eq!(r.warnings(), [] as [LogKind; 0]);
 }

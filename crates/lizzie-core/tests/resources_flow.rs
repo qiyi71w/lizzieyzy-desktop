@@ -20,12 +20,24 @@ use std::{
     },
     time::Duration,
 };
+#[path = "support/journal.rs"]
+mod journal;
+use lizzie_core::diagnostics::journal::Event as LogEvent;
+use lizzie_core::diagnostics::journal::Notice as LogKind;
+
 struct NoLaunch;
 impl Launcher for NoLaunch {
     fn launch(&self, _: InstanceId, _: &LaunchSpec) -> io::Result<Box<dyn EngineIo>> {
         Err(io::Error::other("not launched in this test"))
     }
 }
+fn app_log(wb: &Workbench) -> Vec<(bool, LogKind)> {
+    journal::daily(wb).into_iter().filter_map(|e| match e {
+        LogEvent::Application { kind, warn } => Some((warn, kind)),
+        _ => None,
+    }).collect()
+}
+
 struct Probe;
 impl r::Probe for Probe {
     fn run(&self, program: &str, args: &[String], _: Duration) -> io::Result<r::ProbeOutput> {
@@ -197,10 +209,7 @@ fn download_install_inventory_and_one_shot_outcome() {
     assert_eq!(view.verification_executable.as_deref(), Some(executable.as_str()));
     assert_eq!(view.verification.unwrap().status, r::ValidationStatus::Valid);
     assert!(wb.view(false).resources.is_none_or(|v| v.last_outcome.is_none()));
-    // The address it came from, then the outcome.
-    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    assert_eq!(logs.len(), 2, "{logs:?}");
-    assert!(logs[0].contains("downloaded from https://github.com/"), "{logs:?}");
+    assert_eq!(app_log(&wb), [(false, LogKind::SourceSucceeded), (false, LogKind::ResourceCompleted)]);
     assert!(wb.config().engine.engines.is_empty());
 }
 /// Every address answers with an error.
@@ -232,9 +241,9 @@ fn failed_download_says_whether_addresses_or_this_computer_failed() {
     assert_eq!((outcome.source_failure, outcome.local_failure), (Some(SourceFailure::Http { status: 503 }), None));
     assert_eq!(outcome.detail, "", "the interface says why in its own language");
     assert!(outcome.follows_download_source, "a package on GitHub follows the download source");
-    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    assert!(logs.iter().any(|l| l.contains("gave up https://github.com/")), "{logs:?}");
-    assert!(logs.iter().any(|l| l.contains("failed: AutoSetup.downloadSourcesFailed") && l.contains("503")), "{logs:?}");
+    let logs = app_log(&wb);
+    assert!(logs.contains(&(true, LogKind::SourceFailed)));
+    assert_eq!(logs.last(), Some(&(true, LogKind::ResourceDownloadFailed)));
 
     // Each reason the interface has words for reaches it without the core's English.
     let job = package_job(&mut wb, &bytes);
@@ -336,7 +345,7 @@ impl r::Fetch for Intercepting {
     }
 }
 /// Intercepted connections are made again; when every one is, the message explains it and the
-/// log keeps the error.
+/// log keeps the failure category.
 #[test]
 fn intercepted_download_is_tried_again_and_then_explained() {
     let (_d, mut wb) = fixture();
@@ -353,8 +362,7 @@ fn intercepted_download_is_tried_again_and_then_explained() {
     assert!(view.inventory.packages.is_empty());
     let outcome = view.last_outcome.unwrap();
     assert_eq!((outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()), ("failed", "AutoSetup.httpsIntercepted", ""));
-    let logs = wb.take_logs();
-    assert!(logs.iter().any(|l| l.warn && l.text.contains("AutoSetup.httpsIntercepted") && l.text.contains("InvalidContentType")), "{:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+    assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceDownloadFailed)));
 }
 /// Serves `good` at `https://github.com/` and katagotraining addresses, and other bytes of the
 /// same length everywhere else; keeps each address asked for with the offset it asked from.
@@ -369,7 +377,7 @@ impl r::Fetch for ByAddress {
 }
 /// Through a chosen accelerator, an engine package is asked for through it first; bytes from
 /// there that are not the package (its SHA-256 differs) are discarded and the GitHub address
-/// delivers the package, which is installed. Each address is logged.
+/// delivers the package, which is installed. Both attempts are recorded.
 #[test]
 fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
     let (_d, mut wb) = fixture();
@@ -384,9 +392,8 @@ fn an_engine_package_goes_on_to_its_next_address_when_the_digest_differs() {
     assert_eq!(wb.resource_snapshot().inventory.packages.len(), 1);
     let accelerated = format!("https://acc.test/{github}");
     assert_eq!(*fetch.1.lock().unwrap(), [(accelerated.clone(), None), (github.clone(), None)]);
-    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| (l.warn, l.text)).collect();
-    assert!(logs[0].0 && logs[0].1.contains(&format!("gave up {accelerated}: Integrity failure")), "{logs:?}");
-    assert!(!logs[1].0 && logs[1].1.contains(&format!("downloaded from {github}")), "{logs:?}");
+    let attempts: Vec<_> = app_log(&wb).into_iter().filter(|(_, kind)| matches!(kind, LogKind::SourceFailed | LogKind::SourceSucceeded)).collect();
+    assert_eq!(attempts, [(true, LogKind::SourceFailed), (false, LogKind::SourceSucceeded)]);
 }
 /// An accelerator saved with a user name or password (taken before the format refused it) is not
 /// put before an engine package's address, nor is any other, and the settings file keeps it as it is.
@@ -829,14 +836,11 @@ fn a_cuda_package_that_needs_the_probe_is_checked_with_the_weight_downloaded_bef
     assert!(wb.complete_resource_task(job.id, run_resource_job(&job, &Fetch(package.clone()), &cuda, |_, _, _| {})));
     let view = wb.resource_snapshot();
     let outcome = view.last_outcome.unwrap();
-    // The message says the check failed; why (here the core's own wording) is in the log only.
     assert_eq!(
         (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
         ("failed", "AutoSetup.packageInstalledCheckFailed", "")
     );
-    let said = format!("resource task {} failed: AutoSetup.packageInstalledCheckFailed CUDA probe requires a weight", job.id);
-    let logs = wb.take_logs();
-    assert!(logs.iter().any(|l| l.warn && l.text == said), "{:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+    assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceValidationFailed)));
     assert_eq!(view.cuda_probe.unwrap().detail, "CUDA probe requires a weight");
     assert!(cuda.benchmarks.lock().unwrap().is_empty());
     // Weight first, then the package: its check probes with that weight and passes.
@@ -1424,14 +1428,13 @@ impl r::Fetch for CancelFetch {
         })
     }
 }
-/// 取消 stops the download at the address under way: the log names it, the partial file stays and
+/// 取消 stops the download at the address under way, the partial file stays and
 /// no profile changes.
 #[test]
 fn cancel_retains_partial_and_changes_no_profile() {
     let (_d, mut wb) = fixture();
     let bytes = archive();
     let job = package_job(&mut wb, &bytes);
-    let github = job.catalog.asset_url(&job.catalog.assets["linux-cpu"]).unwrap();
     let fetch = CancelFetch {
         bytes,
         cancel: job.cancel.clone(),
@@ -1446,9 +1449,9 @@ fn cancel_retains_partial_and_changes_no_profile() {
     assert_eq!(wb.resource_snapshot().last_outcome.unwrap().status, "cancelled");
     assert!(wb.config().engine.engines.is_empty());
     assert!(job.store.inventory().unwrap().packages.is_empty());
-    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    assert_eq!(logs.iter().filter(|l| l.contains(&github)).count(), 1, "{logs:?}");
-    assert!(logs.iter().any(|l| l.contains(&format!("gave up {github}: Cancelled"))), "{logs:?}");
+    let logs = app_log(&wb);
+    assert_eq!(logs.iter().filter(|l| **l == (true, LogKind::SourceFailed)).count(), 1);
+    assert_eq!(logs.last(), Some(&(false, LogKind::ResourceCancelled)));
 }
 #[derive(Clone, Copy, PartialEq)]
 enum StopAt {
@@ -1583,15 +1586,13 @@ fn mismatched_import_refuses_without_install() {
             confirmed: true,
         })
         .unwrap();
-    wb.take_logs();
     run(&mut wb, &job, &Fetch(Vec::new()));
     let outcome = wb.resource_snapshot().last_outcome.unwrap();
-    // The message says why in the interface's language; the core's wording is in the log only.
     assert_eq!(
         (outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
         (lizzie_core::api::ResourceOperation::ImportPackage, "AutoSetup.importPackageMismatch", "")
     );
-    assert!(wb.take_logs().iter().any(|l| l.warn && l.text.contains("does not match")));
+    assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceFailed)));
     assert!(wb.resource_snapshot().inventory.packages.is_empty());
 }
 fn choice(d: &Path, update: Option<String>) -> r::SetupChoice {
@@ -2667,9 +2668,9 @@ fn task_progress_does_not_resend_the_official_table() {
 }
 
 /// A failed task says which operation it was. A failure with a message of its own shows no
-/// second line: the core's wording of it is in the log only.
+/// second line: the log records only the category.
 #[test]
-fn a_failed_import_names_its_operation_and_keeps_the_core_wording_in_the_log() {
+fn a_failed_import_names_its_operation_and_logs_the_failure() {
     use lizzie_core::api::ResourceOperation;
     let (directory, mut wb) = fixture();
     let file = |name: &str| {
@@ -2690,7 +2691,6 @@ fn a_failed_import_names_its_operation_and_keeps_the_core_wording_in_the_log() {
         ),
     ];
     for (command, operation, key) in cases {
-        wb.take_logs();
         let job = wb.begin_resource_task(command).unwrap();
         run(&mut wb, &job, &Fetch(Vec::new()));
         let outcome = wb.resource_snapshot().last_outcome.unwrap();
@@ -2698,9 +2698,7 @@ fn a_failed_import_names_its_operation_and_keeps_the_core_wording_in_the_log() {
             (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
             ("failed", operation, key, "")
         );
-        let said = format!("resource task {} failed: {key} ", job.id);
-        let logs = wb.take_logs();
-        assert!(logs.iter().any(|l| l.warn && l.text.len() > said.len() && l.text.starts_with(&said)), "{key}");
+        assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceFailed)), "{key}");
     }
 }
 
@@ -2728,10 +2726,9 @@ impl r::Probe for Fails {
 }
 
 /// An engine check that fails says why with a message of its own, so the outcome shows no second
-/// line: what the engine printed is in the warning log, without personal paths, and stays on the
-/// check.
+/// line. Engine output stays on the check.
 #[test]
-fn a_failed_engine_check_keeps_what_the_engine_printed_in_the_log() {
+fn a_failed_engine_check_logs_only_the_validation_failure() {
     use lizzie_core::api::ResourceOperation;
     let (d, mut wb) = fixture();
     let c = choice(d.path(), None);
@@ -2749,7 +2746,6 @@ fn a_failed_engine_check_keeps_what_the_engine_printed_in_the_log() {
         (Some(127), "error while loading shared libraries: libzip.so.5", "AutoSetup.validationMissingDependency"),
     ];
     for (exit, printed, key) in cases {
-        wb.take_logs();
         let job = wb
             .begin_resource_task(ResourceCommand::Verify { target: target.clone(), weight: None })
             .unwrap();
@@ -2762,9 +2758,8 @@ fn a_failed_engine_check_keeps_what_the_engine_printed_in_the_log() {
             (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
             ("failed", ResourceOperation::Verify, key, "")
         );
-        let said = format!("resource task {} failed: {key} {printed} [path-or-url]", job.id);
-        let logs = wb.take_logs();
-        assert!(logs.iter().any(|l| l.warn && l.text == said), "{key}: {:?}", logs.iter().map(|l| &l.text).collect::<Vec<_>>());
+        assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceValidationFailed)));
+        assert!(!format!("{:?}", journal::daily(&wb)).contains(printed));
         assert_eq!(view.verification.unwrap().detail, format!("{printed} [path-or-url]"), "{key}");
     }
 }
@@ -3076,16 +3071,12 @@ fn nvidia_runtime_trusts_only_the_built_in_versions_and_digests() {
     // content is not the pinned package is refused as a checksum failure and nothing is installed.
     let (_d, mut wb) = fixture();
     let source = NvidiaSource::new(b"not the NVIDIA archive".to_vec(), |_, _| {});
-    wb.take_logs();
     let outcome = install_nvidia_runtime(&mut wb, &source);
     assert_eq!(
         (outcome.status.as_str(), outcome.message_key.as_str(), outcome.detail.as_str()),
         ("failed", "AutoSetup.packageChecksumFailed", "")
     );
-    assert!(wb
-        .take_logs()
-        .iter()
-        .any(|l| l.warn && l.text.contains("2c7aa62a195d79229d4381c8bd0174a30502cf3d8124c6e94ee50a7fc8a1e9f4")));
+    assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceChecksumFailed)));
     assert_eq!(
         source.archives_asked(),
         ["https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/cuda_cudart-archive.zip"]
@@ -3334,9 +3325,9 @@ fn each_installed_package_keeps_its_own_check() {
 
 /// Importing a catalog experimental-backend package through the default entry without confirmation
 /// fails with its own localized reason key, leaves the UI detail empty, and writes the sanitized
-/// core reason only to the warning log.
+/// failure category in the warning log.
 #[test]
-fn experimental_package_default_import_uses_localized_key_and_keeps_detail_in_log() {
+fn experimental_package_default_import_uses_localized_key_and_logs_category() {
     use lizzie_core::api::ResourceOperation;
     let (d, mut wb) = fixture();
     let inspect = wb
@@ -3364,7 +3355,6 @@ fn experimental_package_default_import_uses_localized_key_and_keeps_detail_in_lo
     asset.size_bytes = bytes.len() as u64;
     asset.sha256 = digest(&bytes);
 
-    wb.take_logs();
     run(&mut wb, &job, &Fetch(Vec::new()));
     let outcome = wb.resource_snapshot().last_outcome.unwrap();
     assert_eq!(
@@ -3381,13 +3371,6 @@ fn experimental_package_default_import_uses_localized_key_and_keeps_detail_in_lo
             "",
         )
     );
-    let prefix = format!("resource task {} failed: AutoSetup.importPackageExperimental ", job.id);
-    let logs = wb.take_logs();
-    let summary: Vec<_> = logs.iter().map(|l| (l.warn, l.text.as_str())).collect();
-    assert!(
-        logs.iter()
-            .any(|l| l.warn && l.text.starts_with(&prefix) && l.text.len() > prefix.len() && !l.text.contains(&d.path().to_string_lossy().to_string())),
-        "expected sanitized warning log with core detail: {summary:?}"
-    );
+    assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceExperimental)));
     assert!(wb.resource_snapshot().inventory.packages.is_empty());
 }

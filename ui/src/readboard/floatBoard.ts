@@ -225,8 +225,8 @@ function sync(): void {
           // Off the screen only once the hide succeeded (a failed hide keeps it placed).
           win.placed = null;
         }
-      } catch (e) {
-        console.error("placing the float board failed", e);
+      } catch {
+        console.error("placing the float board failed");
       }
       sync();
     });

@@ -164,7 +164,7 @@ impl Workbench {
             }
             Err(ResourceError::Cancelled) => Ok(false),
             Err(e) => {
-                self.log(true, format!("java import: copying the engine files failed: {e}"));
+                self.log(true, crate::diagnostics::journal::Notice::CopyEnginesFailed);
                 Err(ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))
             }
         }
@@ -501,54 +501,17 @@ impl Workbench {
         }))
     }
 
-    /// Writes an import's report to the log (帮助 > 诊断与日志): the totals, then what happened to
-    /// each Java setting, engine and saved game; the report window shows only what needs the
-    /// user's attention. The adapter calls it with the report as the user gets it, once the
-    /// credentials it copies are settled, so the log and the report say the same.
+    /// Count final outcomes after credential settlement. Keys and details can be user input.
     pub fn log_java_import(&mut self, report: &ImportReportView) {
         let ImportReportView { items, engines, recovery, .. } = report;
         let count = |s: ImportStatus| items.iter().filter(|i| i.status == s).count();
-        self.log(
-            false,
-            format!(
-                "java import from {}: {} imported, {} incompatible, {} not migrated; engines {} of {}; saved games {} of {}",
-                std::path::Path::new(&report.config_file).parent().unwrap_or(std::path::Path::new("")).display(),
-                count(ImportStatus::Imported),
-                count(ImportStatus::Incompatible),
-                count(ImportStatus::NotMigrated),
-                engines.iter().filter(|e| e.status == ImportStatus::Imported).count(),
-                engines.len(),
-                recovery.iter().filter(|s| s.status == ImportStatus::Imported).count(),
-                recovery.len(),
-            ),
-        );
-        for i in items {
-            let mut line = format!("java import item {}: {:?}", i.key, i.status);
-            if let Some(target) = i.target { line += &format!(", target {target:?}"); }
-            if let Some(reason) = i.reason { line += &format!(", reason {reason:?}"); }
-            if let Some(value) = &i.value { line += &format!(", value {value}"); }
-            if let Some(detail) = &i.detail { line += &format!(", detail {detail}"); }
-            self.log(false, line);
-        }
-        for e in engines {
-            let mut line = format!("java import engine {} {}: {:?}", e.index + 1, e.name, e.status);
-            if e.java_files != JavaEngineFiles::Elsewhere { line += &format!(", files {:?}", e.java_files); }
-            if e.java_app_missing { line += ", missing from a LizzieYzy Next (Java) app"; }
-            if let Some(reason) = e.reason { line += &format!(", reason {reason:?}"); }
-            if !e.problems.is_empty() { line += &format!(", problems {:?}", e.problems); }
-            if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }
-            if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
-            self.log(false, line);
-        }
-        if report.analysis_java_files != JavaEngineFiles::Elsewhere {
-            self.log(false, format!("java import analysis command: files {:?}", report.analysis_java_files));
-        }
-        for s in recovery {
-            let mut line = format!("java import saved game {} {} {}: {:?}", s.key, s.name, s.time, s.status);
-            if let Some(reason) = s.reason { line += &format!(", reason {reason:?}"); }
-            if let Some(detail) = &s.detail { line += &format!(", detail {detail}"); }
-            self.log(false, line);
-        }
+        self.diagnostics.daily(crate::diagnostics::journal::Event::Import {
+            imported: count(ImportStatus::Imported) as u64,
+            incompatible: count(ImportStatus::Incompatible) as u64,
+            skipped: count(ImportStatus::NotMigrated) as u64,
+            engines: engines.iter().filter(|e| e.status == ImportStatus::Imported).count().try_into().unwrap_or(u32::MAX),
+            games: recovery.iter().filter(|s| s.status == ImportStatus::Imported).count().try_into().unwrap_or(u32::MAX),
+        });
     }
 
     /// Settings of this product the candidate would change with the credentials in

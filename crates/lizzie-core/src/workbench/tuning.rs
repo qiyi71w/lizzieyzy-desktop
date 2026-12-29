@@ -327,7 +327,7 @@ impl Workbench {
             crate::sanitize::sanitize(&message).chars().take(300).collect()
         };
         // The log contains only the key: helper stderr may include full user paths or credentials.
-        self.log(!success, format!("benchmark {key}"));
+        self.log(!success, crate::diagnostics::journal::Notice::Benchmark);
         self.tuning.outcome = Some(TuningOutcome {
             task_id: id,
             engine_id,

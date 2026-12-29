@@ -1534,9 +1534,9 @@ impl Workbench {
             return false;
         };
         let (_, game) = self.contribution.saves.remove(at);
-        if let Err(detail) = result {
+        if result.is_err() {
             self.contribution.save_failed = true;
-            self.log(true, format!("saving the contribution game failed: {detail}"));
+            self.log(true, crate::diagnostics::journal::Notice::ContributionSaveFailed);
             if let (Some((id, index)), Some(session)) = (game, self.contribution.session.as_mut()) {
                 if session.id == id {
                     if let Some(game) = session.games.get_mut(index) {

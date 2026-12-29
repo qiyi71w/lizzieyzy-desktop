@@ -92,7 +92,7 @@ impl Workbench {
                 if let Some(profile) = self.engines.foreground_failure().cloned() {
                     self.engines.foreground_launch_failed(&profile, f);
                 }
-                self.log(true, format!("engine restart: session lost after {reconnections} reconnections"));
+                self.log(true, crate::diagnostics::journal::Notice::RestartExhausted);
                 return true;
             }
             if admitted {
@@ -249,7 +249,7 @@ impl Workbench {
         }
         self.restart.restoring = None;
         self.engines.restore_failed(instance);
-        self.log(true, "engine restart: the position was refused; the engine is left unrestored".into());
+        self.log(true, crate::diagnostics::journal::Notice::PositionRefused);
         true
     }
 
@@ -263,7 +263,7 @@ impl Workbench {
         }
         self.restart.restoring = None;
         self.engines.restore_failed(instance);
-        self.log(true, "engine restart: the rules override was declined; the engine is left unrestored".into());
+        self.log(true, crate::diagnostics::journal::Notice::RulesRefused);
         true
     }
 

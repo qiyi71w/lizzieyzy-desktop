@@ -305,8 +305,10 @@ available again. Board synchronization and **Web Viewer** stay available.
   continuously, they use the main board's six levels and colours, so a move looks the same on both.
   Output of a helper that was replaced or has ended is ignored, and exit stops only the helpers this
   program started. When the helper ends by itself with an error, a message gives the reason it
-  printed before starting, if any, and its exit status; `logs/app.log` has the same with everything
-  it printed before starting. Java shows nothing. **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
+  printed before starting, if any, and its exit status. Java shows nothing. Diagnostics record
+  the outcome, not the helper's output. **Full Logs** (完整日志) can add byte counts; starting
+  them does not turn on screenshots. The exported ZIP excludes the helper's own files.
+  **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
   board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
   (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.
 - **Board synchronization tool(Simplified)** (macOS and Linux): starts Java's simplified
@@ -322,8 +324,8 @@ available again. Board synchronization and **Web Viewer** stay available.
   played here. The tool reads only what is visible on the screen: it has no float board, platform
   choice, background reading, logging or update of its own. It keeps its settings (**Two-Way Sync**
   among them, saved when its window closes) in `readboard_java/` of the data directory, where its
-  help documents are copied. When its files are missing the menu says so and names the folders
-  it looked in in `logs/app.log`; when it cannot be started the message gives the reason. See
+  help documents are copied. When its files are missing the menu says so; when it cannot be
+  started the message gives the reason. See
   [platform verification](platform-status.md) for where it has been verified.
 - **Board synchronization tool(Simplified)** in a Linux Wayland session: the tool is an X11
   program and runs through XWayland. When the program runs in a Wayland session

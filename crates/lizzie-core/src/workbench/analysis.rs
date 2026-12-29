@@ -523,12 +523,6 @@ impl AnalysisStore {
     }
 }
 
-/// A line for the application log.
-pub struct LogLine {
-    pub warn: bool,
-    pub text: String,
-}
-
 /// KataGo ownership of the side to move, Black-positive and rounded to thousandths (the
 /// painters use it as an alpha of at most 255 levels).
 fn black_ownership(values: Vec<f64>, to_play: Stone) -> Vec<f64> {
@@ -671,12 +665,8 @@ impl Workbench {
         self.engines.console_seq()
     }
 
-    pub fn take_logs(&mut self) -> Vec<LogLine> {
-        std::mem::take(&mut self.logs)
-    }
-
-    pub(super) fn log(&mut self, warn: bool, text: String) {
-        self.logs.push(LogLine { warn, text });
+    pub(super) fn log(&self, warn: bool, kind: crate::diagnostics::journal::Notice) {
+        self.diagnostics.application(kind, warn);
     }
 
     // -------------------------------------------------------------------- the engines' wishes
@@ -1890,8 +1880,8 @@ impl Workbench {
     /// category, [`Self::engine_category_reported`]).
     fn save_unsaved_config(&mut self) {
         if self.config_unsaved.replace(false) {
-            if let Err(e) = self.save_config() {
-                self.log(true, format!("engine category not saved: {}", e.message));
+            if self.save_config().is_err() {
+                self.log(true, crate::diagnostics::journal::Notice::EngineSettingsFailed);
             }
         }
     }

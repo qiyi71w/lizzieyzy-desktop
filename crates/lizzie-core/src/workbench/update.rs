@@ -94,8 +94,8 @@ pub enum UpdateTask {
 /// A line for the program's log about an update operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateNote {
-    Info(String),
-    Warning(String),
+    Info(crate::diagnostics::journal::Notice),
+    Warning(crate::diagnostics::journal::Notice),
 }
 
 /// What an update operation did: whether the view changed, the work to start and what to log.
@@ -403,9 +403,7 @@ impl Workbench {
     /// The record of accepted releases, or the log line saying why it cannot be read.
     fn accepted_releases(&self) -> Result<AcceptedReleases, UpdateNote> {
         let path = self.storage.update_releases_file();
-        AcceptedReleases::load(&path).map_err(|e| {
-            UpdateNote::Warning(format!("update check: the record of accepted releases {} cannot be read: {e}", path.display()))
-        })
+        AcceptedReleases::load(&path).map_err(|_| UpdateNote::Warning(crate::diagnostics::journal::Notice::UpdateAcceptanceFailed))
     }
 
     /// The finished check `id` (Java `complete`), judged against the record of accepted releases
@@ -450,28 +448,27 @@ impl Workbench {
         let path = self.storage.update_releases_file();
         let _lock = match AcceptedReleases::lock(&path) {
             Ok(lock) => lock,
-            Err(e) => {
-                let note = format!("update check: the record of accepted releases {} cannot be locked: {e}", path.display());
-                return (failed(), vec![UpdateNote::Warning(note)]);
-            }
+            Err(_) => return (failed(), vec![UpdateNote::Warning(crate::diagnostics::journal::Notice::UpdateAcceptanceFailed)]),
         };
         let accepted = match self.accepted_releases() {
             Ok(accepted) => accepted,
             Err(note) => return (failed(), vec![note]),
         };
         let (result, next) = found.settle(&accepted);
-        let mut notes = vec![UpdateNote::Info(format!("update check: {}", result.outcome))];
+        use crate::diagnostics::journal::Notice;
+        let mut notes = vec![match result.outcome {
+            CheckOutcome::Failed(_) => UpdateNote::Warning(Notice::UpdateCheckFailed),
+            CheckOutcome::Offer(_) => UpdateNote::Info(Notice::UpdateSelected),
+            _ => UpdateNote::Info(Notice::UpdateChecked),
+        }];
         if next != accepted {
-            if let Err(e) = next.save(&path) {
-                notes.push(UpdateNote::Warning(format!(
-                    "update check: the record of accepted releases {} cannot be saved, so the result is not used: {e}",
-                    path.display()
-                )));
+            if next.save(&path).is_err() {
+                notes.push(UpdateNote::Warning(Notice::UpdateAcceptanceFailed));
                 return (failed(), notes);
             }
-            for (channel, before, after) in [("stable", &accepted.stable, &next.stable), ("beta", &accepted.beta, &next.beta)] {
-                if let Some(after) = after.as_ref().filter(|_| before != after) {
-                    notes.push(UpdateNote::Info(format!("update check: accepted {channel} release #{}", after.sequence)));
+            for (before, after) in [(&accepted.stable, &next.stable), (&accepted.beta, &next.beta)] {
+                if after.is_some() && before != after {
+                    notes.push(UpdateNote::Info(Notice::UpdateAccepted));
                 }
             }
         }
