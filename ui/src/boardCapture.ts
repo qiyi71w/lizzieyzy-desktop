@@ -254,6 +254,7 @@ export function captureControls(body: HTMLElement) {
   groupTitle(body, product("shotsTitle"));
   const status = groupNote(body, "");
   status.setAttribute("role", "status");
+  status.tabIndex = -1;
   const stats = groupNote(body, "");
   const details = document.createElement("div");
   body.append(details);
@@ -294,6 +295,7 @@ export function captureControls(body: HTMLElement) {
     }
   });
   actions(controls, save, clear);
+  const inputs = new Set<Element>([allow, revoke, boost, resume, mib, days, save, clear]);
   const validate = () => {
     for (const el of [mib, days]) el.setAttribute("aria-invalid", String(!el.validity.valid));
     error.hidden = mib.validity.valid && days.validity.valid;
@@ -322,6 +324,7 @@ export function captureControls(body: HTMLElement) {
       days.value = String(c.settings.days);
       keep.textContent = retention(board);
     }
+    const focused = document.activeElement;
     const label = product("shots" + c.state);
     if (status.textContent !== label) status.textContent = label;
     details.hidden = !c.generation && !allowed;
@@ -334,6 +337,10 @@ export function captureControls(body: HTMLElement) {
     resume.hidden = !allowed || c.state !== "Off";
     clear.disabled = allow.disabled = c.clearing;
     validate();
+    // Disabling or hiding the invoking control would send Escape and Tab outside the dialog.
+    if (focused && inputs.has(focused) && (focused.matches(":disabled") || focused.closest("[hidden]"))) {
+      status.focus();
+    }
     const s = c.stats;
     stats.hidden = !s;
     if (!s) return;
