@@ -34,6 +34,25 @@
   word-break: break-all;
   user-select: text;
 }
+.diagnostics .diag-time {
+  width: 14em;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.diagnostics .diag-feedback {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.diagnostics .diag-feedback[data-key="diagnostics.rangeStatus"] {
+  min-height: 1.5em;
+}
+.diagnostics .diag-feedback[role="alert"] {
+  color: var(--ds-danger-text);
+}
+.diagnostics .diag-time[aria-invalid="true"] {
+  border-color: var(--ds-danger-text);
+  background: var(--ds-danger-soft);
+}
 /* 应用's result at the footer's start, beside the button; a long one wraps within the start. */
 .diag-status {
   min-width: 0;

@@ -1359,8 +1359,10 @@ impl Workbench {
             }
             let desired = h.logging.desired();
             self.readboard_request_logging(desired.diagnostics, desired.trace);
-        } else if !h.timeline.daily_confirmed && h.logging.confirmed().is_some_and(|o| o.diagnostics == logging::Toggle::On) {
-            h.timeline.daily_confirmed = true;
+        } else if !h.timeline.recording_confirmed && h.logging.confirmed().is_some_and(|o| {
+            o.diagnostics == logging::Toggle::On || o.trace == logging::Toggle::On
+        }) {
+            h.timeline.recording_confirmed = true;
             if !self.diagnostics.records(crate::diagnostics::DiagnosticModule::ReadBoardYike) {
                 self.readboard_link();
             }
@@ -1372,7 +1374,7 @@ impl Workbench {
     pub(super) fn readboard_link(&self) {
         let Some(h) = self.readboard.helper.as_ref() else { return };
         if let Some(peer) = h.timeline.peer {
-            self.diagnostics.board_link(h.id, peer.run, peer.connection, h.timeline.daily_confirmed);
+            self.diagnostics.board_link(h.id, peer.run, peer.connection, h.timeline.recording_confirmed);
         }
     }
 

@@ -1,9 +1,11 @@
-//! Build the default ZIP from closed, separately clocked host and helper records.
-use std::collections::{HashMap, HashSet};
+//! The dialog and ZIP use the same closed projection of separately clocked journals.
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-use lizzie_core::diagnostics::journal::{self, Channel, Event, Loss, Record};
+use lizzie_core::api::{DiagnosticHistory, DiagnosticSelection};
+use lizzie_core::diagnostics::journal::{self, helper, Channel, Event, Loss, Record, Segment};
 use lizzie_core::diagnostics::Diagnostics;
 use lizzie_core::workbench::Workbench;
 
@@ -43,19 +45,19 @@ fn windows_version() -> Option<String> {
 pub struct Package {
     logs: PathBuf,
     recorder: Diagnostics,
-    version: String,
 }
 
 /// Deliberately exhaustive. A new local event needs a sharing decision here.
 fn shareable(row: &Record) -> bool {
-    row.session == 0 && match row.event {
+    match row.event {
         Event::Crash(_) | Event::Settings { .. } | Event::Application { .. } | Event::Import { .. }
         | Event::Network { .. } | Event::NetworkFailure(_) | Event::Sync(_) | Event::Engine(_)
         | Event::Command { .. } | Event::Progress { .. } | Event::Waiting
         | Event::BoardReceived { .. } | Event::BoardConsumed { .. } | Event::BoardInterrupted { .. } => true,
-        Event::Gap { reason, .. } => matches!(reason, Loss::Overload | Loss::Storage),
-        Event::BoardLink { .. } | Event::SocketFrame { .. } | Event::HelperLine { .. } | Event::Stdout { .. }
-        | Event::Stderr { .. } | Event::WorkerInput { .. } => false,
+        Event::Gap { reason, .. } => row.session != 0 || matches!(reason, Loss::Overload | Loss::Storage),
+        Event::SocketFrame { .. } | Event::HelperLine { .. } | Event::Stdout { .. }
+        | Event::Stderr { .. } | Event::WorkerInput { .. } => row.session != 0,
+        Event::BoardLink { .. } => false,
     }
 }
 
@@ -83,18 +85,194 @@ impl Links {
     }
 }
 
-impl Package {
-    pub fn collect(wb: &Workbench, version: &str) -> Self {
-        Self {
-            logs: wb.storage().logs_dir.clone(),
-            recorder: wb.diagnostics().clone(),
-            version: version.to_owned(),
+// Serialize user-initiated disk operations only. Neither producer nor writer takes this lock.
+static HISTORY: Mutex<()> = Mutex::new(());
+
+// Merge the bounded segment readers, not the entire decompressed history. Sequence is
+// shared by channels within one process; gaps can be flushed after a later event.
+fn merge<T, I>(
+    streams: impl Iterator<Item = io::Result<I>>,
+    stamp: impl Fn(&T) -> (u64, u64, u64) + Copy,
+    window: &Window,
+    info: &mut DiagnosticHistory,
+    mut visit: impl FnMut(u64, T, bool, &mut DiagnosticHistory) -> io::Result<()>,
+) -> io::Result<()>
+where I: Iterator<Item = io::Result<Segment<T>>> {
+    let errors = std::cell::Cell::new(0);
+    let incomplete = std::cell::Cell::new(0);
+    let mut channels: Vec<_> = streams.filter_map(|stream| match stream {
+        Ok(parts) => Some(parts.filter_map(|part| match part {
+            Err(_) => { errors.set(errors.get() + 1); None }
+            Ok(mut part) => {
+                let run = part.run;
+                if part.incomplete && (part.records.is_empty() || part.records.iter().any(|r| window.reports(run, stamp(r)))) {
+                    incomplete.set(incomplete.get() + 1);
+                }
+                part.records.sort_unstable_by_key(|r| stamp(r).0);
+                Some(part.records.into_iter().map(move |row| (run, row)))
+            }
+        }).flatten().peekable()),
+        Err(_) => { errors.set(errors.get() + 1); None }
+    }).collect();
+    let mut previous = None;
+    while let Some((key, i)) = channels.iter_mut().enumerate().filter_map(|(i, stream)| {
+        stream.peek().map(|(run, row)| ((*run, stamp(row).0), i))
+    }).min() {
+        let (run, row) = channels[i].next().unwrap();
+        let ordered = key.1 != 0 && previous.is_none_or(|p| key > p);
+        if ordered { previous = Some(key); }
+        else if window.reports(run, stamp(&row)) { info.omitted += 1; }
+        // Even a duplicate sequence can contradict another row's connection binding.
+        visit(run, row, ordered, info)?;
+    }
+    info.unreadable += errors.get();
+    info.incomplete += incomplete.get();
+    Ok(())
+}
+
+#[derive(Default)]
+struct Projection {
+    info: DiagnosticHistory,
+    runs: HashMap<u64, usize>,
+    bounds: BTreeMap<(u64, bool), [u64; 2]>,
+    linked: HashSet<Endpoint>,
+    found: HashSet<Endpoint>,
+}
+
+struct Window {
+    selection: Option<DiagnosticSelection>,
+    preview: bool,
+}
+
+impl Window {
+    fn details(&self) -> bool { self.selection.is_some_and(|s| s.details) }
+
+    // The on-disk anchor is Unix ns, relative stamps are µs. Do not round the
+    // microseconds before adding the anchor, or a boundary event can slip through.
+    fn time(run: u64, us: u64) -> Option<u64> {
+        us.checked_mul(1000)?.checked_add(run).map(|ns| ns / 1_000_000)
+    }
+
+    // The local inventory describes every channel. Omission counts in a shared
+    // package only describe rows in the selected channels and period.
+    fn reports(&self, run: u64, (_, us, session): (u64, u64, u64)) -> bool {
+        self.preview || ((session == 0 || self.details()) && self.selection.is_none_or(|s| {
+            Self::time(run, us).is_some_and(|at| (s.start_ms..s.end_ms).contains(&at))
+        }))
+    }
+
+    fn includes(&self, run: u64, us: u64, gap: Option<(u64, u64)>, trace: bool,
+        bounds: &mut BTreeMap<(u64, bool), [u64; 2]>, info: &mut DiagnosticHistory) -> bool {
+        if trace && !self.preview && !self.details() { return false; }
+        let time = |elapsed| Self::time(run, elapsed);
+        let (first, last) = gap.unwrap_or((us, us));
+        let (Some(start), Some(end), Some(at)) = (time(first), time(last), time(us)) else {
+            info.omitted += 1;
+            return false;
+        };
+        if first > last { info.omitted += 1; return false; }
+        if self.preview {
+            let span = bounds.entry((run, trace)).or_insert([start, end]);
+            span[0] = span[0].min(start);
+            span[1] = span[1].max(end);
+            if gap.is_some() { info.losses.push([start, end]); }
         }
+        if trace && !self.details() { return false; }
+        if let Some(s) = self.selection {
+            if end < s.start_ms || start >= s.end_ms { return false; }
+            // A coalesced count cannot be split accurately. Report a gap rather than
+            // revealing timestamps or attributing the whole count to this interval.
+            if start < s.start_ms || end >= s.end_ms || !(s.start_ms..s.end_ms).contains(&at) {
+                info.omitted += 1;
+                return false;
+            }
+        }
+        info.selected += 1;
+        true
+    }
+}
+
+enum Entry {
+    Host(Record),
+    Helper(helper::Record),
+}
+
+impl Package {
+    pub fn collect(wb: &Workbench) -> Self {
+        Self { logs: wb.storage().logs_dir.clone(), recorder: wb.diagnostics().clone() }
+    }
+
+    pub fn clear_previous(&self) -> io::Result<()> {
+        let _guard = HISTORY.lock().unwrap();
+        self.recorder.clear_previous(&self.logs)
+    }
+
+    pub fn history(&self, selection: Option<DiagnosticSelection>) -> DiagnosticHistory {
+        let _guard = HISTORY.lock().unwrap();
+        let _ = self.recorder.flush();
+        let mut scan = self.project(Window { selection, preview: true }, |_, _| Ok(())).unwrap();
+        for ((_, trace), span) in scan.bounds {
+            if trace { scan.info.details.push(span); } else { scan.info.daily.push(span); }
+        }
+        scan.info
+    }
+
+    fn project(&self, window: Window, mut emit: impl FnMut(usize, Entry) -> io::Result<()>) -> io::Result<Projection> {
+        let mut projection = Projection::default();
+        let mut links = Links::default();
+        let Projection { info, runs, bounds, linked, found } = &mut projection;
+        let all = window.preview || window.details();
+        // Board trace can also contain a binding. Never serialize the binding itself.
+        let channels = [Channel::Daily, Channel::Crash, Channel::BoardTrace, Channel::EngineTrace, Channel::NetworkTrace];
+        let host = channels.into_iter().take(if all { 5 } else { 3 }).map(|c| journal::read(&self.logs, c));
+        let host_stamp = |r: &Record| (r.seq, r.us, r.session);
+        merge(host, host_stamp, &window, info, |run, row, ordered, info| {
+            if let Event::BoardLink { run: peer, connection } = row.event {
+                if row.seq != 0 && row.connection != 0 && row.frame == 0 && peer != 0 && connection != 0 {
+                    links.insert((run, row.connection), (peer, connection));
+                } else if ordered && window.reports(run, host_stamp(&row)) { info.omitted += 1; }
+                return Ok(());
+            }
+            if !ordered { return Ok(()); }
+            if !shareable(&row) {
+                if window.reports(run, host_stamp(&row)) { info.omitted += 1; }
+                return Ok(());
+            }
+            let gap = match row.event { Event::Gap { first_us, last_us, .. } => Some((first_us, last_us)), _ => None };
+            if window.includes(run, row.us, gap, row.session != 0, bounds, info) {
+                if !window.preview && matches!(row.event, Event::BoardReceived { .. } | Event::BoardConsumed { .. } | Event::BoardInterrupted { .. }) {
+                    linked.insert((run, row.connection));
+                }
+                let next = runs.len() + 1;
+                emit(*runs.entry(run).or_insert(next), Entry::Host(row))?;
+            }
+            Ok(())
+        })?;
+        let streams = [false, true].into_iter().take(if all { 2 } else { 1 }).map(|trace| helper::read(&self.logs, trace));
+        let peer_stamp = |r: &helper::Record| (r.seq, r.us, r.session);
+        merge(streams, peer_stamp, &window, info, |peer, mut row, ordered, info| {
+            if !ordered { return Ok(()); }
+            let Some((run, connection)) = links.host((peer, row.connection)) else {
+                if window.reports(peer, peer_stamp(&row)) { info.omitted += 1; }
+                return Ok(());
+            };
+            let gap = match row.event { helper::Event::Gap { first_us, last_us, .. } => Some((first_us, last_us)), _ => None };
+            if window.includes(peer, row.us, gap, row.session != 0, bounds, info) {
+                if !window.preview { found.insert((run, connection)); }
+                row.connection = connection;
+                let next = runs.len() + 1;
+                emit(*runs.entry(run).or_insert(next), Entry::Helper(row))?;
+            }
+            Ok(())
+        })?;
+        linked.retain(|endpoint| links.hosts.contains_key(endpoint));
+        Ok(projection)
     }
 
     /// Drain, read and compress outside the workbench lock. Atomic replacement also keeps
     /// an existing export intact on failure. File names and ZIP dates are constant.
-    pub fn write(&self, path: &Path) -> io::Result<()> {
+    pub fn write(&self, path: &Path, selection: Option<DiagnosticSelection>, version: &str) -> io::Result<()> {
+        let _guard = HISTORY.lock().unwrap();
         let flushed = self.recorder.flush();
         let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
         let mut zip = zip::ZipWriter::new(&mut tmp);
@@ -102,91 +280,33 @@ impl Package {
             .compression_method(zip::CompressionMethod::Deflated)
             .last_modified_time(zip::DateTime::default());
         zip.start_file("events.jsonl", options)?;
-        let mut runs = HashMap::new();
-        let mut links = Links::default();
-        let mut unreadable = 0u64;
-        let mut incomplete = 0u64;
-        let mut omitted = 0u64;
-        for channel in [Channel::Daily, Channel::Crash] {
-            let Ok(segments) = journal::read(&self.logs, channel) else {
-                unreadable += 1;
-                continue;
-            };
-            for segment in segments {
-                let Ok(segment) = segment else {
-                    unreadable += 1;
-                    continue;
-                };
-                let next = runs.len() as u64 + 1;
-                let run = *runs.entry(segment.run).or_insert(next);
-                incomplete += u64::from(segment.incomplete);
-                for row in segment.records {
-                    if let Event::BoardLink { run: peer, connection } = row.event {
-                        if row.connection != 0 && row.frame == 0 && peer != 0 && connection != 0 {
-                            links.insert((run, row.connection), (peer, connection));
-                        } else {
-                            omitted += 1;
-                        }
-                        continue;
-                    }
-                    if !shareable(&row) {
-                        omitted += 1;
-                        continue;
-                    }
-                    // Never expose the local wall-clock anchor, even in a member name.
-                    serde_json::to_writer(&mut zip, &(run, row))?;
-                    zip.write_all(b"\n")?;
-                }
-            }
-        }
         let mut files = vec!["events.jsonl"];
-        let mut found = HashSet::new();
-        // A trace may copy the same frame under a different sequence number. Only
-        // the daily channel belongs in a default export, even for damaged history.
-        match journal::helper::read(&self.logs, false) {
-            Err(_) => unreadable += 1,
-            Ok(segments) => {
-                let mut previous = (0, 0);
-                for segment in segments {
-                    let Ok(segment) = segment else {
-                        unreadable += 1;
-                        continue;
-                    };
-                    incomplete += u64::from(segment.incomplete);
-                    for mut row in segment.records {
-                        let Some((run, connection)) = links.host((segment.run, row.connection)) else {
-                            omitted += 1;
-                            continue;
-                        };
-                        if (segment.run, row.seq) <= previous {
-                            omitted += 1;
-                            continue;
-                        }
-                        previous = (segment.run, row.seq);
-                        if found.is_empty() {
-                            zip.start_file("helper.jsonl", options)?;
-                            files.push("helper.jsonl");
-                        }
-                        found.insert((run, connection));
-                        row.connection = connection;
-                        serde_json::to_writer(&mut zip, &(run, row))?;
-                        zip.write_all(b"\n")?;
+        let scan = self.project(Window { selection, preview: false }, |run, entry| {
+            match entry {
+                Entry::Host(row) => serde_json::to_writer(&mut zip, &(run, row))?,
+                Entry::Helper(row) => {
+                    if files.len() == 1 {
+                        zip.start_file("helper.jsonl", options)?;
+                        files.push("helper.jsonl");
                     }
+                    serde_json::to_writer(&mut zip, &(run, row))?;
                 }
             }
-        }
+            zip.write_all(b"\n")
+        })?;
+        if scan.info.selected == 0 { return Err(io::Error::other("no selected records")); }
         let other_history = match std::fs::read_dir(&self.logs) {
             Ok(mut entries) => entries.any(|e| e.map_or(true, |entry| entry.file_name() != "journal-v1")),
             Err(_) => true,
         };
         let manifest = serde_json::json!({
-            "app": self.version, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
-            "osVersion": windows_version(), "files": files,
+            "exporter": { "app": version, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
+                "osVersion": windows_version() }, "files": files,
             "gaps": {
                 "pendingOrFailedWrites": !flushed || self.recorder.journal_failed(),
-                "unreadable": unreadable, "unsealedOrDamaged": incomplete,
-                "omitted": omitted, "excludedOtherHistory": other_history,
-                "connectionsWithoutHelperHistory": links.hosts.len() - found.len(),
+                "unreadable": scan.info.unreadable, "unsealedOrDamaged": scan.info.incomplete,
+                "omitted": scan.info.omitted, "excludedOtherHistory": other_history,
+                "connectionsWithoutHelperHistory": scan.linked.difference(&scan.found).count(),
             },
         });
         zip.start_file("manifest.json", options)?;
@@ -212,16 +332,15 @@ mod tests {
         first.record_crash(&logs, Crash::Panic).unwrap();
         first.record_crash(&logs, Crash::Panic).unwrap();
         assert!(first.finish());
-        let package = Package { recorder: Diagnostics::new(logs.clone()), logs, version: "1.2.3".into() };
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         package.recorder.application(Notice::Startup, false);
         let path = temp.path().join("restart.zip");
-        package.write(&path).unwrap();
+        package.write(&path, None, "1.2.3").unwrap();
         assert!(package.recorder.finish());
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         let mut events = String::new();
         archive.by_name("events.jsonl").unwrap().read_to_string(&mut events).unwrap();
-        let mut rows: Vec<(u64, Record)> = events.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-        rows.sort_by_key(|(run, row)| (*run, row.seq));
+        let rows: Vec<(u64, Record)> = events.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
         assert_eq!(rows.iter().map(|(run, row)| (*run, row.seq)).collect::<Vec<_>>(), [(1, 1), (1, 2), (1, 3), (2, 1)]);
         assert!(rows[1..3].iter().all(|(_, row)| row.event == Event::Crash(Crash::Panic) && row.us >= rows[0].1.us));
     }
@@ -262,9 +381,9 @@ mod tests {
         }
         write!(file, "PRIVATE_MARKER").unwrap();
         drop(file);
-        let package = Package { recorder: Diagnostics::new(logs.clone()), logs, version: "1.2.3".into() };
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         let path = temp.path().join("linked.zip");
-        package.write(&path).unwrap();
+        package.write(&path, None, "1.2.3").unwrap();
         assert!(package.recorder.finish());
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         let mut member = |name| {
@@ -288,6 +407,82 @@ mod tests {
         assert_eq!(info["gaps"]["unsealedOrDamaged"], 1);
         assert_eq!(info["gaps"]["omitted"], 3);
     }
+    #[test]
+    fn helper_only_trace_uses_a_binding_before_the_window_without_exporting_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        let helper = logs.join("readboard-v1/journal-v1");
+        let host = logs.join("journal-v1");
+        std::fs::create_dir_all(&helper).unwrap();
+        std::fs::create_dir(&host).unwrap();
+        let peer = 1_798_537_673_050_999_900;
+        let mut file = std::fs::File::create(host.join("daily.2026-12-27.1200000000.1.jsonl")).unwrap();
+        let link = Record { seq: 1, us: 1, session: 0, connection: 5, frame: 0,
+            event: Event::BoardLink { run: peer, connection: 719 } };
+        writeln!(file, "{}\nnull", serde_json::to_string(&link).unwrap()).unwrap();
+        drop(file);
+        let mut file = std::fs::File::create(helper.join(format!("trace.2026-12-29.{peer}.1.jsonl"))).unwrap();
+        for (seq, us) in [(1, 0), (2, 1), (3, 1000), (4, 1001)] {
+            let row = helper::Record { seq, us, session: 4, connection: 719, frame: 2,
+                event: helper::Event::Gap { count: 1, first_us: us, last_us: us, reason: helper::Loss::Overload } };
+            writeln!(file, "{}", serde_json::to_string(&row).unwrap()).unwrap();
+        }
+        writeln!(file, "{{\"token\":\"PRIVATE_MARKER\"}}").unwrap();
+        drop(file);
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
+        let path = temp.path().join("saved.zip");
+        let selection = DiagnosticSelection { start_ms: 1798537673051, end_ms: 1798537673052, details: true };
+        let history = package.history(Some(selection));
+        assert_eq!((history.selected, history.incomplete), (2, 1));
+        assert_eq!(history.details, [[1798537673050, 1798537673052]]);
+        package.write(&path, Some(selection), "1.2.3").unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let mut archive = zip::ZipArchive::new(io::Cursor::new(&bytes)).unwrap();
+        assert_eq!(archive.by_name("events.jsonl").unwrap().size(), 0);
+        let mut events = String::new();
+        archive.by_name("helper.jsonl").unwrap().read_to_string(&mut events).unwrap();
+        let rows: Vec<(u64, helper::Record)> = events.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(rows.iter().map(|(run, r)| (*run, r.connection, r.seq)).collect::<Vec<_>>(), [(1, 5, 2), (1, 5, 3)]);
+        assert!(!events.contains("PRIVATE_MARKER") && !events.contains(&peer.to_string()));
+        assert!(package.write(&path, Some(DiagnosticSelection { details: false, ..selection }), "1.2.3").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert!(package.recorder.finish());
+    }
+
+    #[test]
+    fn cleanup_and_export_cannot_publish_half_a_history() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        let host = logs.join("journal-v1");
+        std::fs::create_dir_all(&host).unwrap();
+        for index in 1..=3 {
+            let row = Record { seq: index, us: 1, session: 0, connection: 0, frame: 0,
+                event: Event::NetworkFailure(journal::ResultCode::Denied) };
+            let path = host.join(format!("daily.2026-12-28.1000000000.{index}.jsonl"));
+            std::fs::write(path, format!("{}\nnull\n", serde_json::to_string(&row).unwrap())).unwrap();
+        }
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
+        let path = temp.path().join("output.zip");
+        std::fs::write(&path, "prior").unwrap();
+        let selection = DiagnosticSelection { start_ms: 1000, end_ms: 1001, details: false };
+        std::thread::scope(|s| {
+            let clearing = s.spawn(|| package.clear_previous());
+            let result = package.write(&path, Some(selection), "1.2.3");
+            clearing.join().unwrap().unwrap();
+            if result.is_ok() {
+                let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+                let mut events = String::new();
+                archive.by_name("events.jsonl").unwrap().read_to_string(&mut events).unwrap();
+                assert_eq!(events.matches("denied").count(), 3);
+            } else {
+                assert_eq!(std::fs::read(&path).unwrap(), b"prior");
+            }
+        });
+        assert_eq!(package.history(Some(selection)).selected, 0);
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 2);
+        assert!(package.recorder.finish());
+    }
+
     #[test]
     fn only_shareable_neighbors_survive_untrusted_history_and_a_damaged_segment() {
         let temp = tempfile::tempdir().unwrap();
@@ -314,10 +509,10 @@ mod tests {
         }
         drop(source);
         journal::record_crash(&logs, Crash::Startup).unwrap();
-        let package = Package { recorder: Diagnostics::new(logs.clone()), logs, version: "1.2.3".into() };
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         let path = temp.path().join("private-name.zip");
         std::fs::write(&path, "old").unwrap();
-        package.write(&path).unwrap();
+        package.write(&path, None, "1.2.3").unwrap();
         assert!(package.recorder.finish());
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         assert_eq!(archive.len(), 2);
@@ -329,9 +524,11 @@ mod tests {
             assert!(!text.contains("private-") && !text.contains("1799900000000000000"));
         }
         let rows: Vec<(u64, Record)> = events.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-        assert_eq!(rows.iter().map(|(run, row)| (*run, row.seq)).collect::<Vec<_>>(), [(1, 1), (1, 3), (2, 1)]);
-        assert_eq!(rows[1].1.event, Event::Application { kind: Notice::ImportFailed, warn: true });
-        assert_eq!(rows[2].1.event, Event::Crash(Crash::Startup));
+        let app: Vec<_> = rows.iter().filter(|(_, row)| matches!(row.event, Event::Application { .. })).collect();
+        assert_eq!(app.iter().map(|(_, row)| row.seq).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(app[1].1.event, Event::Application { kind: Notice::ImportFailed, warn: true });
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().any(|(run, row)| *run != app[0].0 && row.event == Event::Crash(Crash::Startup)));
         let info: serde_json::Value = serde_json::from_str(&manifest).unwrap();
         assert_eq!(info["gaps"]["excludedOtherHistory"], true);
         assert_eq!(info["gaps"]["unsealedOrDamaged"], 1);

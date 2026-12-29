@@ -4,7 +4,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandReply, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, RecordReplaced, ResourceEngineChoice, SlotRef, SlotThumbnail, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
+import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandReply, CommandResult, ConsoleLineView, DiagnosticHistory, DiagnosticSelection, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, RecordReplaced, ResourceEngineChoice, SlotRef, SlotThumbnail, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
  *  goes to the Rust side, so what a modal dialog ends (布局编辑模式) ends before it shows. */
@@ -123,6 +123,10 @@ export function appVersion(): Promise<string> {
 
 export function logWritesFailed(): Promise<boolean> {
   return invoke<boolean>("log_writes_failed");
+}
+
+export function diagnosticHistory(selection: DiagnosticSelection | null): Promise<DiagnosticHistory> {
+  return invoke<DiagnosticHistory>("diagnostic_history", { selection });
 }
 
 export function logsStatus(): Promise<LogsStatus> {

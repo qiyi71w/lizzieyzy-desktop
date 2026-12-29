@@ -6,7 +6,8 @@ import { registerViewHandler, run, state } from "./app";
 import { logsStatus, logWritesFailed } from "./contract/client";
 import type { DiagnosticModule, LoggingSettings, Persistence, Presentation, TraceScope } from "./contract/generated";
 import { confirm, formPanel } from "./dialogs";
-import { actions, button, footer, groupNote, groupTitle, primaryButton, row, switchRow } from "./engine/controls";
+import { button, footer, groupNote, groupTitle, primaryButton, row, switchRow } from "./engine/controls";
+import { textExport } from "./textExport";
 import { product, registerProduct, t } from "./i18n";
 import "./diagnostics.css";
 
@@ -280,31 +281,13 @@ export async function openDiagnostics(): Promise<void> {
   row(health, sizes, "");
   const path = document.createElement("code");
   path.className = "diag-path";
-  void logsStatus().then(status => {
+  const refreshSize = () => logsStatus().then(status => {
     sizes.textContent = product("diagnosticsLogs", bytes(status.app_log_bytes), bytes(status.crash_log_bytes));
     path.textContent = status.directory;
   });
   row(health, t("DiagnosticsDialog.logsFolder"), "").firstElementChild!.append(path);
-  const openLogs = button(t("DiagnosticsDialog.openLogs"), () => run({ type: "OpenLogFolder" }));
-  openLogs.dataset.key = "diagnostics.openLogs";
-  /** The export's state under the buttons; the content scrolls to its end (the note is the last
-   *  row) so a result that adds lines is not left under the footer. */
-  const exportShows = (text: string) => {
-    exportStatus.textContent = text;
-    body.scrollTop = body.scrollHeight;
-  };
-  const exportPackage = button(t("DiagnosticsDialog.exportDefault"), async () => {
-    exportShows(t("DiagnosticsDialog.exporting"));
-    const r = await run({ type: "ExportDiagnostics" });
-    exportShows(r?.type === "Exported" ? `${t("DiagnosticsDialog.exportSuccess")}${r.path}` : r ? "" : t("DiagnosticsDialog.exportFailure"));
-  });
-  exportPackage.dataset.key = "diagnostics.export";
-  groupNote(body, product("diagnosticsShare"));
-  actions(body, openLogs, exportPackage);
-  // The export's result under the log buttons; 应用's at the footer's start, beside 应用.
-  const exportStatus = groupNote(body, "");
-  exportStatus.setAttribute("role", "status");
-  exportStatus.dataset.key = "diagnostics.exportStatus";
+  void refreshSize();
+  const text = textExport(body, refreshSize);
   const applyStatus = document.createElement("span");
   applyStatus.className = "diag-status";
   applyStatus.dataset.key = "diagnostics.applyStatus";
@@ -347,6 +330,7 @@ export async function openDiagnostics(): Promise<void> {
     await dialog.closed;
   } finally {
     clearTimeout(timer);
+    text.dispose();
     if (refreshReadBoard === refresh) refreshReadBoard = null;
   }
 }

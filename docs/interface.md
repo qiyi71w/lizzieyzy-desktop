@@ -338,15 +338,25 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   simplified tool provides no internal logs or screenshots. The desktop app can still
   record when it receives a board and what it does with it.
 
-  To share diagnostics, export the ZIP rather than sending the log folder. The folder can
-  contain older logs and files the board synchronization tool wrote. The ZIP contains app and
-  platform details (including the Windows build and update level on Windows) in `manifest.json`
-  and summaries from daily and crash records in `events.jsonl`. When ReadBoard supports
-  linking sync frames, `helper.jsonl` contains its corresponding daily summaries. Times
-  are relative to the start of each program’s run. The export reads current and archived
-  records, skips unreadable entries and
-  notes gaps and unfinished segments in the manifest. It leaves out Full Logs, old log files,
-  raw helper files, screenshots, game records and settings files.
+  Under **Export period (local time)** (导出时段（本地时间）), check the first and last
+  available times for daily and full logs. A span can have gaps. Enter the time of the
+  incident as `YYYY-MM-DD HH:mm:ss`. The start is included and the end is excluded;
+  you can span midnight and app restarts. Check the matching count and any warnings
+  about missing, unfinished or unreadable records before choosing **Export package**
+  (导出诊断包). Refresh the list to pick up recent writes.
+
+  Share the ZIP rather than the log folder. By default it contains daily and crash summaries
+  in `events.jsonl` and, when available, linked ReadBoard summaries in `helper.jsonl`.
+  **Include protocol details this time** (仅本次附加协议细节) adds events and counts from
+  Full Logs for one save attempt. It resets even if you cancel. The ZIP leaves out raw
+  messages, original log files, screenshots, game records and settings files. Follow sequence
+  numbers within each program’s run and match sync frames by run and connection. Elapsed
+  times start separately in each program. `manifest.json` notes gaps and identifies the app
+  and platform that exported the ZIP (including the Windows build and update level on Windows).
+
+  **Clear previous text logs** (清除以往文字记录) permanently removes daily, crash and full
+  logs from earlier runs, including ReadBoard text logs. It keeps this run’s records, images
+  and legacy files.
 - **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
   of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset window positions**
   resets the saved window placement and last folder and turns the overwrite

@@ -361,6 +361,10 @@ impl Journal {
         }
     }
 
+    pub(super) fn clear_previous(&self, logs: &std::path::Path) -> std::io::Result<()> {
+        segments::clear_before(logs, self.shared.run)
+    }
+
     pub(super) fn crash(&self, logs: &std::path::Path, kind: Crash) -> std::io::Result<PathBuf> {
         segments::write_crash(logs, self.shared.run, self.stamp(0, 0, 0, Event::Crash(kind)))
     }

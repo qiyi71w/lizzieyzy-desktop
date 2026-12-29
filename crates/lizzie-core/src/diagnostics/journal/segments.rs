@@ -67,6 +67,27 @@ fn parts(dir: &Path, prefix: &str) -> io::Result<Vec<Part>> {
     Ok(parts)
 }
 
+pub(super) fn clear_before(logs: &Path, run: u64) -> io::Result<()> {
+    let helper = crate::readboard::logging::readboard_log_directory(logs);
+    for root in [logs, &helper] {
+        let dir = root.join(FOLDER);
+        if root.is_symlink() || dir.is_symlink() {
+            return Err(io::Error::other("unexpected journal link"));
+        }
+        let prefixes: &[&str] = if root == logs { &CHANNELS.map(Channel::prefix) } else { &["daily", "trace"] };
+        for prefix in prefixes {
+            let list = match parts(&dir, prefix) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+                result => result?,
+            };
+            for part in list.into_iter().take_while(|p| p.run < run) {
+                fs::remove_file(part.path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The local run anchor is Unix nanoseconds. Files are read a segment at a time;
 /// failures are per segment so a damaged archive cannot hide subsequent history.
 pub struct Segment<T = Record> {
@@ -86,7 +107,7 @@ pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
     keep: impl Fn(&T) -> bool,
 ) -> io::Result<impl Iterator<Item = io::Result<Segment<T>>>> {
     let dir = logs.join(FOLDER);
-    if dir.is_symlink() { return Err(io::Error::other("unexpected journal link")); }
+    if logs.is_symlink() || dir.is_symlink() { return Err(io::Error::other("unexpected journal link")); }
     let mut list = match parts(&dir, prefix) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
         result => result?,

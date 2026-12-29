@@ -967,7 +967,15 @@ async fn run_command(
                 .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
             Ok(CommandResult::Done)
         }
-        Command::ExportDiagnostics => {
+        Command::ClearDiagnosticHistory => {
+            let package = diagnostics::Package::collect(&shared.workbench.lock().unwrap());
+            tauri::async_runtime::spawn_blocking(move || package.clear_previous())
+                .await
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))?
+                .map_err(|_| ApiError::new(ErrorKind::Io, "cannot clear diagnostics history"))?;
+            Ok(CommandResult::Done)
+        }
+        Command::ExportDiagnostics { selection } => {
             let dialog = app.dialog().clone();
             let picked = tauri::async_runtime::spawn_blocking(move || {
                 dialog
@@ -981,12 +989,10 @@ async fn run_command(
             let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
                 return Ok(CommandResult::Unchanged);
             };
-            let package = {
-                let wb = shared.workbench.lock().unwrap();
-                diagnostics::Package::collect(&wb, &lizzie_core::version::display_version(&app.package_info().version))
-            };
+            let package = diagnostics::Package::collect(&shared.workbench.lock().unwrap());
+            let version = lizzie_core::version::display_version(&app.package_info().version);
             let destination = path.clone();
-            tauri::async_runtime::spawn_blocking(move || package.write(&destination))
+            tauri::async_runtime::spawn_blocking(move || package.write(&destination, selection, &version))
                 .await
                 .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))?
                 .map_err(|_| ApiError::new(ErrorKind::Io, "cannot write diagnostics package"))?;
@@ -2063,6 +2069,16 @@ fn app_version(app: AppHandle) -> String {
 async fn logs_directory(state: tauri::State<'_, State>) -> Result<LogsStatus, ApiError> {
     let dir = state.workbench.lock().unwrap().storage().logs_dir.clone();
     tauri::async_runtime::spawn_blocking(move || LogsStatus::read(&dir))
+        .await
+        .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))
+}
+
+#[tauri::command]
+async fn diagnostic_history(
+    state: tauri::State<'_, State>, selection: Option<lizzie_core::api::DiagnosticSelection>,
+) -> Result<lizzie_core::api::DiagnosticHistory, ApiError> {
+    let package = diagnostics::Package::collect(&state.workbench.lock().unwrap());
+    tauri::async_runtime::spawn_blocking(move || package.history(selection))
         .await
         .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))
 }
@@ -3387,6 +3403,7 @@ macro_rules! command_handler {
             subscribe_workbench,
             unsubscribe_workbench,
             logs_directory,
+            diagnostic_history,
             log_writes_failed,
             engine_console,
             rule_set_of,

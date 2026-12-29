@@ -200,7 +200,8 @@ fn addresses_record(command: &Command) -> bool {
         | C::ClearPersonalData
         | C::ResetUiPosition
         | C::OpenLogFolder
-        | C::ExportDiagnostics
+        | C::ExportDiagnostics { .. }
+        | C::ClearDiagnosticHistory
         | C::ToggleAnalysis
         | C::HoldAnalysis { .. }
         | C::SwitchEngine { .. }
