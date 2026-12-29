@@ -2691,6 +2691,7 @@ fn a_failed_import_names_its_operation_and_logs_the_failure() {
         ),
     ];
     for (command, operation, key) in cases {
+        let before = app_log(&wb).len();
         let job = wb.begin_resource_task(command).unwrap();
         run(&mut wb, &job, &Fetch(Vec::new()));
         let outcome = wb.resource_snapshot().last_outcome.unwrap();
@@ -2698,7 +2699,7 @@ fn a_failed_import_names_its_operation_and_logs_the_failure() {
             (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
             ("failed", operation, key, "")
         );
-        assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceFailed)), "{key}");
+        assert_eq!(app_log(&wb)[before..].last(), Some(&(true, LogKind::ResourceFailed)), "{key}");
     }
 }
 
@@ -2746,6 +2747,7 @@ fn a_failed_engine_check_logs_only_the_validation_failure() {
         (Some(127), "error while loading shared libraries: libzip.so.5", "AutoSetup.validationMissingDependency"),
     ];
     for (exit, printed, key) in cases {
+        let before = app_log(&wb).len();
         let job = wb
             .begin_resource_task(ResourceCommand::Verify { target: target.clone(), weight: None })
             .unwrap();
@@ -2758,7 +2760,7 @@ fn a_failed_engine_check_logs_only_the_validation_failure() {
             (outcome.status.as_str(), outcome.operation, outcome.message_key.as_str(), outcome.detail.as_str()),
             ("failed", ResourceOperation::Verify, key, "")
         );
-        assert_eq!(app_log(&wb).last(), Some(&(true, LogKind::ResourceValidationFailed)));
+        assert_eq!(app_log(&wb)[before..].last(), Some(&(true, LogKind::ResourceValidationFailed)));
         assert!(!format!("{:?}", journal::daily(&wb)).contains(printed));
         assert_eq!(view.verification.unwrap().detail, format!("{printed} [path-or-url]"), "{key}");
     }

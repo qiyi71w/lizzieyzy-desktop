@@ -307,7 +307,7 @@ available again. Board synchronization and **Web Viewer** stay available.
   program started. When the helper ends by itself with an error, a message gives the reason it
   printed before starting, if any, and its exit status. Java shows nothing. Diagnostics record
   the outcome, not the helper's output. **Full Logs** (完整日志) can add byte counts; starting
-  them does not turn on screenshots. When **Diagnostics and Logs** shows that sync frames
+  them does not turn on screenshots. When **Diagnostics and Logs** (诊断与日志) shows that sync frames
   are linked, the exported ZIP can trace a board from capture and recognition through
   delivery to the desktop app. A sent board may never arrive. The app records receipt
   separately from the outcome, such as no change, a move played, a conflict held for
@@ -315,7 +315,9 @@ available again. Board synchronization and **Web Viewer** stay available.
   on the board are separate events. A move rolled back after a missing confirmation
   is recorded as a failure. Older helpers can still sync without linking frames.
   For linked boards, match the desktop run and connection in the ZIP, then compare
-  `helper_frame` on receipt with the helper's sent frame number. A missing send record
+  `helper_frame` on receipt with the helper's sent frame number. A screenshot's `elapsedUs` and
+  the helper journal's `us` have different starting points. Match the host, connection and
+  frame number rather than subtracting these timestamps. A missing send record
   can mean it fell outside the chosen period. It does not mean the board was never sent.
   If only the linked helper records diagnostics, its entries can still be exported after
   restarting the app. The desktop app keeps the connection reference but skips its own

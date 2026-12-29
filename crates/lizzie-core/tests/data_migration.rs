@@ -1515,7 +1515,8 @@ fn an_unreadable_settings_file_at_the_upgrade_is_backed_up_and_recorded_once() {
     // The fixture's folder has a backup already: this one takes the next free name.
     let backup = "config.json.unreadable-backup.1";
     assert_eq!(std::fs::read(s.roaming.join(backup)).unwrap(), damaged);
-    assert!(logs.contains(&LogEvent::Application { kind: LogKind::SettingsBackup, warn: true }));
+    let notice = LogEvent::Application { kind: LogKind::SettingsBackup, warn: true };
+    assert_eq!(logs.iter().filter(|event| **event == notice).count(), 1);
 }
 
 /// Files already in the local data root, the same as their sources, whose names are not on disk

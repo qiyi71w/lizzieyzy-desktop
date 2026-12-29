@@ -71,9 +71,8 @@ files back. When the link is the update's working folder `.lizzieyzy-update` its
 what the next start needs to put the files back (the record of the update and the original
 files): put that folder, with its contents, back in place of the link as an ordinary folder, then
 start the program again. An empty folder in its place does not bring the original files back; the
-program then stays partly updated, so download it again from the Release page. The log names such
-a location relative to the program folder (for example `readboard is a link`), not by its full
-path.
+program then stays partly updated, so download it again from the Release page. Diagnostics
+omit the path of the link.
 
 For the deb, the program asks for no password itself and never uses `sudo`: authorization is the
 system's own prompt. The package must be the offered version of the installed package for this
@@ -96,7 +95,7 @@ read from the package manager's records, not from the download or the command al
 
 If the program is closed after authorization, while the package manager is still installing, the
 installation continues; the next start reports it only when it did not install the new version.
-The complete output of the package manager is in the program's log.
+Diagnostics omit the package manager's output.
 
 The package is checked while this program runs as you, and the package manager then reads the
 same file from your cache folder as the administrator; as with any package you install from your
@@ -219,8 +218,7 @@ that still has the wrong size from the last address, is deleted and refused as a
 error, without **Change download source**: it is never retried as a network error against another
 address, and an installed version is never downgraded. **Pause** and **Cancel** stop both the active transfer and
 any in-flight probes immediately, keep the partial file so **Resume** continues from it, and try no
-further address. The log records probed sources, switches and each address tried, without
-credentials.
+further address. Diagnostics record download outcomes without individual addresses.
 
 ## Where updates come from
 
@@ -302,13 +300,9 @@ fails verification, was published for the other channel than its pointer's, or i
 accepted one. No other accelerator is asked. **GitHub only** reads the manifests at GitHub
 directly. **Automatic** reads them at GitHub (and the website mirror's, once approved), and also
 through each built-in accelerator site (currently **GH-Proxy** at `https://gh-proxy.org/`) for a
-channel that no official address gave a usable manifest within 5 seconds (or at all). The
-program's log has one `update check:` line per manifest address read (`website mirror` for the
-mirror's), with its version and release sequence or why it was not used, then the
-result of the check and any release sequence it accepted. When the saved manual proxy cannot be
-used to make any connection, the check fails with that reason, and each manifest address the check
-would have read has its line saying `not read: no connection can be made through the saved proxy
-(<reason>)`.
+channel that no official address gave a usable manifest within 5 seconds (or at all). If the
+saved manual proxy cannot make a connection, the check fails. Diagnostics record the outcome
+without manifest addresses, version details or the proxy error text.
 
 ## Update signing
 

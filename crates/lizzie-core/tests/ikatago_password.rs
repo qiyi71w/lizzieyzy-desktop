@@ -534,6 +534,11 @@ fn a_password_in_a_successful_answer_reaches_no_log() {
     bench.wb.start_engines();
     bench.failure();
     assert!(bench.wb.diagnostics().finish());
+    use lizzie_core::diagnostics::journal::{read, Channel, Command, Event, Outcome};
+    let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
+    assert!(read(&logs, Channel::Daily).unwrap().any(|segment| segment.unwrap().records.iter().any(|row| {
+        matches!(row.event, Event::Command { kind: Command::Version, outcome: Outcome::Ok, .. })
+    })));
     assert!(files_holding(&dir.path().join("data"), "tailZ", &[]).is_empty());
 }
 

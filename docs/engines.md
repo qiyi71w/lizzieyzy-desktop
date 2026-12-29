@@ -801,8 +801,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   accepted updates and visits. A quiet interval with no updates helps locate a stall after a restart.
   Background analysis also records when a query was sent, whether the engine answered or rejected it,
   and how long it took. A waiting entry means a query or a Leela summary table was still outstanding.
-  **Full Logs** (完整日志) with the **Engine/GTP** (引擎/GTP) scope adds individual input and
-  output sizes and timing. Neither journal stores command arguments, response text or board data.
+  **Full Logs** (完整日志) with the **Engine/GTP** (引擎/GTP) scope adds individual output sizes
+  and timing. Neither journal stores command arguments, response text or board data.
   With **Keep logging GTP when the console is hidden**
   (控制台隐藏时仍记录 GTP) (**Config > Advanced > Logging and analysis refresh**, on by default)
   turned off, a hidden console records only engines
@@ -1008,18 +1008,18 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   are tried. Local write errors and invalid manual proxy settings end the download immediately
   without trying another address, and an existing valid file is never replaced before verification
   succeeds. Only when every allowed address fails does the download fail, with the last address's
-  reason; the log records probes, switches and every address tried, without credentials.
+  reason. Diagnostics record outcomes without the download addresses.
   Stopping a download stops both the active transfer and any in-flight probes immediately, keeps the
-  partial file for resume and tries no other address; the log names that address (`gave up
-  <address>: Cancelled`). The two b10 networks on GitHub follow **Download source** like the
-  packages and are checked against the catalog's size and SHA-256 whichever address delivers them;
+  partial file for resume and tries no other address. The two b10 networks on GitHub follow
+  **Download source** like the packages and are checked against the catalog's size and SHA-256
+  whichever address delivers them;
   katagotraining.org's weights and the NVIDIA runtime keep their one address and never go through an
   accelerator. A download that still
   cannot reach its server says why (the network error). One whose HTTPS connection was
   intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
   blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the
-  program from that filtering, otherwise to check the network and proxy settings; the log keeps
-  the TLS error. The official weight list and the update manifests make each request once
+  program from that filtering, otherwise to check the network and proxy settings. Diagnostics
+  omit the TLS error text. The official weight list and the update manifests make each request once
   (see [Updates](updates.md#downloading-a-package) for program updates).
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,

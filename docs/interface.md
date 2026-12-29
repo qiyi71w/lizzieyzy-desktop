@@ -406,8 +406,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   a source number local to this ZIP and, when known, the desktop run and connection
   in `host`. A screenshot records what the helper saw, not whether the desktop applied it.
   **Clear previous text logs** (清除以往文字记录) permanently removes daily, crash and full
-  logs from earlier runs, including ReadBoard text logs. It keeps this run’s records, images
-  and legacy files. Close other instances and ReadBoard first. The app skips logs that
+  logs from earlier runs in the managed journals, including ReadBoard’s. It keeps this run’s
+  records, images and older files. ReadBoard also writes compatibility logs (`app.log`,
+  `trace.log`, `crash.log` and their archives). Those stay on disk too.
+  Close other instances and ReadBoard first. The app skips logs that
   may still be in use or whose runs it did not find at startup. If logs were skipped,
   restart after closing those programs and try again.
 - **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
