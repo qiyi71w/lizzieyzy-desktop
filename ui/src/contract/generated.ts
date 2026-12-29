@@ -4989,7 +4989,7 @@ ownership: Array<number> | null,
  */
 forbidden_points: Array<ForbiddenPoint>, };
 
-export type ReadBoardNotice = { "type": "Message", key: string, args: Array<string>, } | { "type": "GmaUnsupported" } | { "type": "SimplifiedMissing" } | { "type": "SimplifiedLoadFailed", detail: string, };
+export type ReadBoardNotice = { "type": "Message", key: string, args: Array<string>, } | { "type": "GmaUnsupported" } | { "type": "NativeFailed", detail: string, } | { "type": "SimplifiedMissing" } | { "type": "SimplifiedLoadFailed", detail: string, };
 
 export type HelperLoggingView = { status: LoggingStatus, 
 /**

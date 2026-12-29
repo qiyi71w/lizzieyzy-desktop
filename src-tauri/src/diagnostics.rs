@@ -16,6 +16,35 @@ pub fn default_file_name() -> String {
     format!("lizzieyzy-next-diagnostics-{secs}.zip")
 }
 
+/// The Windows version with its update level (`10.0.19045.2965`), as `winver` shows it. The
+/// update level is only in the registry; the version APIs stop at the build number.
+#[cfg(windows)]
+fn windows_version() -> Option<String> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, REG_ROUTINE_FLAGS, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
+
+    fn read<const N: usize>(name: PCWSTR, kind: REG_ROUTINE_FLAGS) -> Option<[u16; N]> {
+        let mut value = [0u16; N];
+        let mut size = std::mem::size_of_val(&value) as u32;
+        let key = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
+        // SAFETY: `value` is writable for the `size` bytes given.
+        unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, name, kind, None, Some(value.as_mut_ptr().cast()), Some(&mut size)) }
+            .is_ok()
+            .then_some(value)
+    }
+    let number = |name| read::<2>(name, RRF_RT_REG_DWORD).map(|[low, high]| u32::from(low) | u32::from(high) << 16);
+    let build = read::<16>(w!("CurrentBuildNumber"), RRF_RT_REG_SZ)?;
+    let build = String::from_utf16_lossy(build.split(|c| *c == 0).next()?);
+    let major = number(w!("CurrentMajorVersionNumber"))?;
+    let minor = number(w!("CurrentMinorVersionNumber"))?;
+    Some(format!("{major}.{minor}.{build}.{}", number(w!("UBR"))?))
+}
+
+#[cfg(not(windows))]
+fn windows_version() -> Option<String> {
+    None
+}
+
 pub struct Package {
     entries: Vec<(String, Vec<u8>)>,
 }
@@ -80,7 +109,10 @@ impl Package {
             };
             entries.push((format!("snapshots/{name}"), safe.into_bytes()));
         }
-        let runtime = format!("os={}\narch={}\n", std::env::consts::OS, std::env::consts::ARCH);
+        let mut runtime = format!("os={}\narch={}\n", std::env::consts::OS, std::env::consts::ARCH);
+        if let Some(version) = windows_version() {
+            runtime += &format!("osVersion={version}\n");
+        }
         entries.push(("snapshots/runtime.txt".into(), runtime.into_bytes()));
         let resources = wb.resource_snapshot();
         let summary = serde_json::json!({

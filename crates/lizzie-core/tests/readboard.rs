@@ -1231,19 +1231,49 @@ fn application_exit_drops_a_waiting_restart() {
     assert_eq!(r.helpers.0.lock().unwrap().launched.len(), 1);
 }
 
-/// The native helper's own end stays silent whatever its exit status (Java's reader loop just
-/// ends): the unsuccessful-exit notice belongs to 棋盘同步工具(简易版) alone.
+/// A native helper whose runtime refuses to start prints the reason and leaves before the
+/// protocol begins: told once with that reason, which the log keeps in full.
 #[test]
-fn the_native_helper_ending_unsuccessfully_by_itself_gives_no_notice() {
+fn a_native_helper_that_fails_to_start_is_reported_once_with_what_it_printed() {
+    let reason = "Your Windows doesn't fully support CET. Please install all available Windows updates.";
     let mut r = Rig::new();
     let first = r.open();
     r.helpers.0.lock().unwrap().exiting = true;
-    r.wb.readboard_input(first, HelperInput::Line("Unhandled exception. System.IO.FileNotFoundException".into()));
+    r.line(first, "Fatal error.\r");
+    r.line(first, &format!("{reason}\r"));
     assert!(r.wb.readboard_input(first, HelperInput::Ended { error: None }));
+    assert_eq!(r.wb.view(false).readboard.notices, [], "the end of the output alone tells nothing yet");
     r.wb.take_logs();
-    assert!(!r.wb.readboard_exited(first, HelperExit::Failed("exit status: 1".into())));
+
+    let failed = || HelperExit::Failed("exit code: 0x80131506".into());
+    assert!(r.wb.readboard_exited(first, failed()));
+    let detail = format!("Fatal error. {reason} (exit code: 0x80131506)");
+    assert_eq!(r.wb.view(false).readboard.notices, [ReadBoardNotice::NativeFailed { detail }]);
+    let logs = r.wb.take_logs();
+    assert!(logs.iter().any(|l| l.warn && l.text.contains(reason) && l.text.contains("0x80131506")));
+    assert!(!r.wb.readboard_exited(first, failed()), "a repeated report");
+}
+
+/// Closing the native helper's window (a successful exit), the host ending a lingering process
+/// and a helper the program stopped itself are no failures.
+#[test]
+fn a_native_helper_that_is_closed_or_stopped_gives_no_notice() {
+    for exit in [HelperExit::Success, HelperExit::Killed] {
+        let mut r = Rig::new();
+        let first = r.open();
+        r.line(first, "ready");
+        r.helpers.0.lock().unwrap().exiting = true;
+        r.wb.readboard_input(first, HelperInput::Ended { error: None });
+        assert!(!r.wb.readboard_exited(first, exit.clone()), "{exit:?}");
+        assert_eq!(r.wb.view(false).readboard.notices, [], "{exit:?}");
+    }
+    let mut r = Rig::new();
+    let first = r.open();
+    r.line(first, "ready");
+    r.helpers.0.lock().unwrap().exiting = true;
+    r.wb.readboard(ReadBoardCommand::Open).unwrap();
+    assert!(r.wb.readboard_exited(first, HelperExit::Failed("exit code: 1".into())), "its successor starts");
     assert_eq!(r.wb.view(false).readboard.notices, []);
-    assert!(r.wb.take_logs().iter().all(|l| !l.warn));
 }
 
 // ------------------------------------------------------------------------ snapshot carry

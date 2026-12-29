@@ -45,9 +45,8 @@ struct Helper {
     id: HelperId,
     session: ReadBoardSession,
     logging: LoggingControl,
-    /// 棋盘同步工具(简易版): what the process printed before its first protocol line, which is the
-    /// runtime's own error when it never becomes the tool. `None` once the protocol began, and
-    /// for the native helper.
+    /// What the process printed before its first protocol line, which is the runtime's own error
+    /// when it never becomes the tool. `None` once the protocol began.
     start_output: Option<Vec<String>>,
     /// The new board it asked for while a problem was solved ([`SyncTarget`]).
     waiting_board: Option<GameRecord>,
@@ -367,15 +366,15 @@ impl Workbench {
     }
 
     /// The exit sequence of stopped helper `helper` finished: its process exited or was killed
-    /// ([`HelperHost::stop`]). 棋盘同步工具(简易版) that ended by itself (not stopped or replaced by
-    /// the program) with an unsuccessful status did not start or broke down: that is logged and
-    /// its notice is given. A start that waited for the exit happens now, once, as a new helper
+    /// ([`HelperHost::stop`]). A tool that ended by itself (not stopped or replaced by the
+    /// program) with an unsuccessful status did not start or broke down: that is logged and its
+    /// notice is given. A start that waited for the exit happens now, once, as a new helper
     /// (Java `finishReadBoardRestart`). Returns whether the view changed.
     pub fn readboard_exited(&mut self, helper: HelperId, exit: HelperExit) -> bool {
         let by_itself = self.readboard.exiting.take_if(|e| e.id == helper);
         let failed = match (by_itself, exit) {
-            (Some(ended), HelperExit::Failed(status)) if self.readboard.kind == Some(HelperKind::Simplified) => {
-                self.readboard_simplified_failed(helper, &status, &ended.start_output);
+            (Some(ended), HelperExit::Failed(status)) => {
+                self.readboard_failed(helper, &status, &ended.start_output);
                 true
             }
             _ => false,
@@ -388,17 +387,19 @@ impl Workbench {
         true
     }
 
-    /// 棋盘同步工具(简易版)'s process left by itself with `status`: the log has the status and
-    /// everything the runtime printed instead of starting the tool, the notice the status and
-    /// the first of it.
-    fn readboard_simplified_failed(&mut self, helper: HelperId, status: &str, start_output: &[String]) {
+    /// The tool's process left by itself with `status`: the log has the status and everything the
+    /// runtime printed instead of starting the tool, the notice the status and the first of it.
+    fn readboard_failed(&mut self, helper: HelperId, status: &str, start_output: &[String]) {
+        let kind = self.readboard.kind.unwrap_or(HelperKind::Native);
+        let tool = match kind {
+            HelperKind::Native => "the board synchronization tool",
+            HelperKind::Simplified => "the simplified board synchronization tool",
+        };
         let printed =
             if start_output.is_empty() { String::new() } else { format!("; it printed: {}", start_output.join(" | ")) };
         self.log(
             true,
-            format!(
-                "readboard: the simplified board synchronization tool (helper {helper}) ended unsuccessfully: {status}{printed}"
-            ),
+            format!("readboard: {tool} (helper {helper}) ended unsuccessfully: {status}{printed}"),
         );
         let detail = match start_output {
             [] => status.to_string(),
@@ -407,7 +408,10 @@ impl Workbench {
                 format!("{reason} ({status})")
             }
         };
-        self.readboard.notices.push(ReadBoardNotice::SimplifiedLoadFailed { detail });
+        self.readboard.notices.push(match kind {
+            HelperKind::Native => ReadBoardNotice::NativeFailed { detail },
+            HelperKind::Simplified => ReadBoardNotice::SimplifiedLoadFailed { detail },
+        });
     }
 
     /// A confirmed helper update to install, once (the platform waits for the old helper's exit,
@@ -846,7 +850,7 @@ impl Workbench {
                     id,
                     session: ReadBoardSession::new(self.readboard_settings(), kind),
                     logging: LoggingControl::for_launch(logging.as_ref()),
-                    start_output: (kind == HelperKind::Simplified).then(Vec::new),
+                    start_output: Some(Vec::new()),
                     waiting_board: None,
                 });
                 true

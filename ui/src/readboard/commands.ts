@@ -19,30 +19,37 @@ registerProduct({
   ThTh: { readBoardGmaUnsupported: "โหมดนี้รองรับเฉพาะ KataGo" },
 });
 
-// 棋盘同步工具(简易版) is missing or did not start: this product's messages (Java showed the
-// exception's own text). {0} is the system's reason, {1} the 诊断与日志 dialog's title.
+// 棋盘同步工具 ended unsuccessfully, or 棋盘同步工具(简易版) is missing or did not start: this
+// product's messages (Java showed the exception's own text, and nothing when the native tool
+// ended). {0} is the system's reason, {1} the 诊断与日志 dialog's title.
 registerProduct({
   ZhCn: {
+    readBoardNativeFailed: "棋盘同步工具意外退出：{0}。详细信息见“{1}”中的 app.log。",
     readBoardSimplifiedMissing: "无法打开棋盘同步工具(简易版)：本程序的安装中缺少它的文件。请重新安装 LizzieYzy Next。",
     readBoardSimplifiedLoadFailed: "棋盘同步工具(简易版)未能启动：{0}。详细信息见“{1}”中的 app.log。",
   },
   ZhTw: {
+    readBoardNativeFailed: "棋盤同步工具意外結束：{0}。詳細資訊見「{1}」中的 app.log。",
     readBoardSimplifiedMissing: "無法開啟棋盤同步工具(簡易版)：本程式的安裝中缺少它的檔案。請重新安裝 LizzieYzy Next。",
     readBoardSimplifiedLoadFailed: "棋盤同步工具(簡易版)未能啟動：{0}。詳細資訊見「{1}」中的 app.log。",
   },
   EnUs: {
+    readBoardNativeFailed: "Board synchronization tool closed unexpectedly: {0}. See app.log in {1} for details.",
     readBoardSimplifiedMissing: "Board synchronization tool(Simplified) can't open: its files are missing from this installation. Reinstall LizzieYzy Next.",
     readBoardSimplifiedLoadFailed: "Board synchronization tool(Simplified) didn't start: {0}. See app.log in {1} for details.",
   },
   JaJp: {
+    readBoardNativeFailed: "碁盤同期ツールが予期せず終了しました：{0}。詳細は「{1}」の app.log を確認してください。",
     readBoardSimplifiedMissing: "碁盤同期ツール (簡易版) を開けません。このインストールにはツールのファイルがありません。LizzieYzy Next を再インストールしてください。",
     readBoardSimplifiedLoadFailed: "碁盤同期ツール (簡易版) を起動できませんでした：{0}。詳細は「{1}」の app.log を確認してください。",
   },
   KoKr: {
+    readBoardNativeFailed: "바둑판 동기화 도구가 예기치 않게 종료되었습니다: {0}. 자세한 내용은 '{1}'의 app.log를 확인하세요.",
     readBoardSimplifiedMissing: "바둑판 동기화 도구(간단한)를 열 수 없습니다. 이 설치에 도구 파일이 없습니다. LizzieYzy Next를 다시 설치하세요.",
     readBoardSimplifiedLoadFailed: "바둑판 동기화 도구(간단한)를 시작하지 못했습니다: {0}. 자세한 내용은 '{1}'의 app.log를 확인하세요.",
   },
   ThTh: {
+    readBoardNativeFailed: "เครื่องมือซิงโครไนซ์บอร์ดปิดตัวลงโดยไม่คาดคิด: {0} ดูรายละเอียดได้ใน app.log ที่ \"{1}\"",
     readBoardSimplifiedMissing: "เปิดเครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย) ไม่ได้ เพราะการติดตั้งนี้ไม่มีไฟล์ของเครื่องมือ โปรดติดตั้ง LizzieYzy Next ใหม่",
     readBoardSimplifiedLoadFailed: "เครื่องมือซิงโครไนซ์บอร์ด (แบบง่าย) เริ่มทำงานไม่ได้: {0} ดูรายละเอียดได้ใน app.log ที่ \"{1}\"",
   },
@@ -95,6 +102,7 @@ function fill(text: string, args: string[]): string {
  *  the Java string extraction. */
 function noticeText(n: ReadBoardNotice): string {
   if (n.type === "GmaUnsupported") return product("readBoardGmaUnsupported");
+  if (n.type === "NativeFailed") return product("readBoardNativeFailed", n.detail, t("DiagnosticsDialog.title"));
   if (n.type === "SimplifiedMissing") return product("readBoardSimplifiedMissing");
   if (n.type === "SimplifiedLoadFailed") return product("readBoardSimplifiedLoadFailed", n.detail, t("DiagnosticsDialog.title"));
   const texts: Record<string, string> = {
