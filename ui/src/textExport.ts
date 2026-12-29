@@ -86,11 +86,12 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
     message.textContent = product("textConfirm");
     if (!await ask(product("textRemove"), message, product("textRemove"), product("cancel"), true)) return;
     busy(true);
-    const result = await run({ type: "ClearDiagnosticHistory" });
+    const result = await run({ type: "ClearDiagnosticHistory" }, undefined, key => key === "product.textFailed");
     busy(false);
     if (document.activeElement === body) remove.focus({ preventScroll: true });
     extra.checked = false;
-    show(product(result ? "textRemoved" : "textFailed"), !result);
+    const cleared = result?.type === "Done";
+    show(product(cleared ? "textRemoved" : "textFailed"), !cleared);
     void refreshSize();
     void check(true);
   });
@@ -125,10 +126,11 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
     busy(true);
     extra.checked = false;
     show(t("DiagnosticsDialog.exporting"));
-    const result = await run({ type: "ExportDiagnostics", selection });
+    const result = await run({ type: "ExportDiagnostics", selection }, undefined, key => key === "product.textSave");
     busy(false);
-    show(result?.type === "Exported" ? `${t("DiagnosticsDialog.exportSuccess")} ${result.path}`
-      : result ? "" : `${t("DiagnosticsDialog.exportFailure")} ${product("textSave")}`, !result);
+    if (result?.type === "Exported") show(`${t("DiagnosticsDialog.exportSuccess")} ${result.path}`);
+    else if (result?.type === "Unchanged") show("");
+    else show(`${t("DiagnosticsDialog.exportFailure")} ${product("textSave")}`, true);
     await check(false);
     if (document.activeElement === body) (save.disabled ? refresh : save).focus({ preventScroll: true });
   });

@@ -216,6 +216,8 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "product.importStale": product("importStale"),
           "product.importNeedsReplace": product("importNeedsReplace"),
           "product.quickLinkFailed": product("quickLinkFailed"),
+          "product.textSave": `${t("DiagnosticsDialog.exportFailure")} ${product("textSave")}`,
+          "product.textFailed": product("textFailed"),
           "LizzieFrame.setupEditRequiresRootOnly": t("LizzieFrame.setupEditRequiresRootOnly"),
           "LizzieFrame.setupModeRequiresRootOnly": t("LizzieFrame.setupModeRequiresRootOnly"),
           "EngineManager.setupModeActive": t("EngineManager.setupModeActive"),

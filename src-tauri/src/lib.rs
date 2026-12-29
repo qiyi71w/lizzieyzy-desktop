@@ -969,33 +969,34 @@ async fn run_command(
         }
         Command::ClearDiagnosticHistory => {
             let package = diagnostics::Package::collect(&shared.workbench.lock().unwrap());
-            tauri::async_runtime::spawn_blocking(move || package.clear_previous())
-                .await
-                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))?
-                .map_err(|_| ApiError::new(ErrorKind::Io, "cannot clear diagnostics history"))?;
-            Ok(CommandResult::Done)
+            Ok(match tauri::async_runtime::spawn_blocking(move || package.clear_previous()).await {
+                Ok(Ok(())) => CommandResult::Done,
+                _ => CommandResult::Refused { message_key: "product.textFailed".into() },
+            })
         }
         Command::ExportDiagnostics { selection } => {
             let dialog = app.dialog().clone();
-            let picked = tauri::async_runtime::spawn_blocking(move || {
+            let failed = || CommandResult::Refused { message_key: "product.textSave".into() };
+            let path = match tauri::async_runtime::spawn_blocking(move || {
                 dialog
                     .file()
                     .add_filter("ZIP", &["zip"])
                     .set_file_name(diagnostics::default_file_name())
                     .blocking_save_file()
-            })
-            .await
-            .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
-            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
-                return Ok(CommandResult::Unchanged);
+            }).await {
+                Ok(Some(file)) => match file.into_path() {
+                    Ok(path) => path,
+                    Err(_) => return Ok(failed()),
+                },
+                Ok(None) => return Ok(CommandResult::Unchanged),
+                Err(_) => return Ok(failed()),
             };
             let package = diagnostics::Package::collect(&shared.workbench.lock().unwrap());
             let version = lizzie_core::version::display_version(&app.package_info().version);
             let destination = path.clone();
-            tauri::async_runtime::spawn_blocking(move || package.write(&destination, selection, &version))
-                .await
-                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))?
-                .map_err(|_| ApiError::new(ErrorKind::Io, "cannot write diagnostics package"))?;
+            if !matches!(tauri::async_runtime::spawn_blocking(move || package.write(&destination, selection, &version)).await, Ok(Ok(()))) {
+                return Ok(failed());
+            }
             shared.log.info(Notice::Exported);
             Ok(CommandResult::Exported {
                 path: path.to_string_lossy().into_owned(),
