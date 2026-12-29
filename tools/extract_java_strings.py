@@ -139,7 +139,7 @@ LOCALES = {
 # that open it; ReadBoard.updateInstallConfirmMessage spells the product name as "LizzieYzy Next".
 CORRECTIONS: dict[str, dict[str, str]] = {
     "ZhCn": {
-        "DiagnosticsDialog.confirmMessage": "为所选范围记录更多细节？每类归档最多保留 7 天、100 MiB。导出的诊断包不包含完整日志或截图。",
+        "DiagnosticsDialog.confirmMessage": "为所选范围记录更多细节？每类归档最多保留 7 天、100 MiB。此操作不授权留图。导出时不附完整原文，截图默认不选，只附本次勾选的图片。",
         "DiagnosticsDialog.gtpMigrationNote": "GTP 摘要记录命令类型、结果和耗时。完整日志还记录输出的字节数，不保存协议原文。",
         "ConfigDialog2.modern.proxy.subtitle": "控制程序自身网络请求使用的代理策略",
         "Menu.foxKifu": "野狐棋谱",
@@ -184,7 +184,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next 将重启棋盘同步工具以安装 readboard %s。是否继续？",
     },
     "ZhTw": {
-        "DiagnosticsDialog.confirmMessage": "要為所選範圍記錄更多細節嗎？每類封存檔最多保留 7 天、100 MiB。匯出的診斷包不包含完整日誌或截圖。",
+        "DiagnosticsDialog.confirmMessage": "要為所選範圍記錄更多細節嗎？每類封存檔最多保留 7 天、100 MiB。此操作不會授權儲存截圖。匯出時不附完整原文，截圖預設不選，只附這次勾選的圖片。",
         "DiagnosticsDialog.gtpMigrationNote": "GTP 摘要記錄命令類型、結果和耗時。完整日誌還會記錄輸出的位元組數，不儲存協定原文。",
         "ConfigDialog2.modern.proxy.subtitle": "選擇來自應用程式的網路請求如何使用代理",
         "Menu.foxKifu": "野狐棋譜",
@@ -267,7 +267,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next 將重啟棋盤同步工具以安裝 readboard %s。是否繼續？",
     },
     "EnUs": {
-        "DiagnosticsDialog.confirmMessage": "Record extra detail for these scopes? Each log type keeps up to 7 days or 100 MiB of archives. The exported package excludes Full Logs and screenshots.",
+        "DiagnosticsDialog.confirmMessage": "Record extra detail for these scopes? Each log type keeps up to 7 days or 100 MiB of archives. This does not authorize screenshot capture. Exports omit raw Full Logs. Screenshots are off by default. Only images you select for that export are included.",
         "DiagnosticsDialog.gtpMigrationNote": "GTP Summary records command types, results and timing. Full Logs also count bytes received, without storing protocol text.",
         "ConfigDialog2.modern.proxy.subtitle": "Choose how network requests from the app use a proxy",
         "FunctionSearch.aliases.menu.kataScolreLead": "Show score lead|Including komi|Excluding komi",
@@ -578,7 +578,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next will restart board synchronization to install readboard %s. Continue?",
     },
     "JaJp": {
-        "DiagnosticsDialog.confirmMessage": "選択した範囲の詳細を記録しますか？各ログのアーカイブは最長 7 日間、最大 100 MiB 保持します。診断パッケージに完全ログとスクリーンショットは含まれません。",
+        "DiagnosticsDialog.confirmMessage": "選択した範囲の詳細を記録しますか？各ログのアーカイブは最長 7 日間、最大 100 MiB 保持します。この操作では画像の保存を許可しません。完全ログの原文は書き出しません。画像は初期状態では未選択で、書き出す際に選んだ画像だけを添付します。",
         "DiagnosticsDialog.gtpMigrationNote": "GTP 概要にはコマンドの種類、結果、所要時間を記録します。完全ログには出力のバイト数も記録しますが、通信の原文は保存しません。",
         "ConfigDialog2.modern.proxy.subtitle": "アプリからのネットワーク リクエストでプロキシを使用する方法を選択します",
         "HumanSlGame.btn.resign": "投了",
@@ -713,7 +713,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next は、リードボード %s をインストールするためにボードの同期を再開します。続く？",
     },
     "KoKr": {
-        "DiagnosticsDialog.confirmMessage": "선택한 범위의 세부 정보를 기록할까요? 보관 파일은 종류별로 최대 7일, 100 MiB까지 유지합니다. 내보내는 진단 패키지에는 전체 로그와 스크린샷이 포함되지 않습니다.",
+        "DiagnosticsDialog.confirmMessage": "선택한 범위의 세부 정보를 기록할까요? 보관 파일은 종류별로 최대 7일, 100 MiB까지 유지합니다. 이 작업은 스크린샷 저장을 허용하지 않습니다. 전체 로그 원문은 내보내지 않습니다. 스크린샷은 기본적으로 선택되지 않으며 내보낼 때 선택한 이미지만 첨부됩니다.",
         "DiagnosticsDialog.gtpMigrationNote": "GTP 요약에는 명령 종류, 결과, 소요 시간을 기록합니다. 전체 로그에는 출력 바이트 수도 기록하며 프로토콜 원문은 저장하지 않습니다.",
         "AnalysisFrame.concentration": "집중:",
         "AnalysisFrame.maxVisits": "최대 방문 수:",
@@ -1051,7 +1051,7 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "ReadBoard.updateInstallConfirmMessage": "LizzieYzy Next은 리드 보드 %s을 설치하기 위해 보드 동기화를 다시 시작합니다. 계속하다?",
     },
     "ThTh": {
-        "DiagnosticsDialog.confirmMessage": "บันทึกรายละเอียดเพิ่มในขอบเขตที่เลือกไหม เก็บแฟ้มย้อนหลังแต่ละประเภทไม่เกิน 7 วันและ 100 MiB แพ็กเกจที่ส่งออกไม่รวมบันทึกแบบเต็มหรือภาพหน้าจอ",
+        "DiagnosticsDialog.confirmMessage": "บันทึกรายละเอียดเพิ่มในขอบเขตที่เลือกไหม เก็บแฟ้มย้อนหลังแต่ละประเภทไม่เกิน 7 วันและ 100 MiB การตั้งค่านี้ไม่อนุญาตให้เก็บภาพหน้าจอ ไฟล์ส่งออกไม่รวมข้อความต้นฉบับของบันทึกแบบเต็ม โดยค่าเริ่มต้นจะไม่แนบภาพ จะแนบเฉพาะภาพที่เลือกในการส่งออกครั้งนั้น",
         "DiagnosticsDialog.gtpMigrationNote": "สรุป GTP บันทึกประเภทคำสั่ง ผลลัพธ์ และเวลาที่ใช้ บันทึกแบบเต็มจะนับจำนวนไบต์ที่รับด้วย โดยไม่เก็บข้อความโปรโตคอล",
         "AnalysisFrame.concentration": "ความเข้มข้น:",
         "AnalysisFrame.maxVisits": "วิสิตสูงสุด:",
