@@ -35,7 +35,7 @@
   user-select: text;
 }
 .diagnostics .diag-time {
-  width: 14em;
+  width: 17em;
   max-width: 100%;
   font-variant-numeric: tabular-nums;
 }

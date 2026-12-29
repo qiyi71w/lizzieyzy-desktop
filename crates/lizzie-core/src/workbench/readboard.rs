@@ -1370,6 +1370,14 @@ impl Workbench {
         true
     }
 
+    pub fn helper_writer(&self) -> crate::diagnostics::journal::HelperWriter {
+        use crate::diagnostics::journal::HelperWriter;
+        match &self.readboard.helper {
+            None => HelperWriter::Idle,
+            Some(h) => h.timeline.peer.map_or(HelperWriter::Unconfirmed, |p| HelperWriter::Active(p.run)),
+        }
+    }
+
     /// A new recording interval may start after the handshake.
     pub(super) fn readboard_link(&self) {
         let Some(h) = self.readboard.helper.as_ref() else { return };

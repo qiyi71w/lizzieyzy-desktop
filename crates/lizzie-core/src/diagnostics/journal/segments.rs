@@ -67,25 +67,104 @@ fn parts(dir: &Path, prefix: &str) -> io::Result<Vec<Part>> {
     Ok(parts)
 }
 
-pub(super) fn clear_before(logs: &Path, run: u64) -> io::Result<()> {
+#[derive(Clone, Copy)]
+pub enum HelperWriter { Idle, Unconfirmed, Active(u64) }
+
+pub(super) fn clear_before(logs: &Path, run: u64, writer: HelperWriter) -> io::Result<bool> {
     let helper = crate::readboard::logging::readboard_log_directory(logs);
+    let mut complete = true;
+    let mut active = std::collections::HashSet::new();
     for root in [logs, &helper] {
         let dir = root.join(FOLDER);
         if root.is_symlink() || dir.is_symlink() {
             return Err(io::Error::other("unexpected journal link"));
         }
-        let prefixes: &[&str] = if root == logs { &CHANNELS.map(Channel::prefix) } else { &["daily", "trace"] };
+        let host = root == logs;
+        let prefixes: &[&str] = if host { &CHANNELS.map(Channel::prefix) } else { &["daily", "trace"] };
+        let mut candidates = Vec::new();
         for prefix in prefixes {
             let list = match parts(&dir, prefix) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => break,
                 result => result?,
             };
-            for part in list.into_iter().take_while(|p| p.run < run) {
-                fs::remove_file(part.path)?;
+            for part in list {
+                if part.run == run { continue; }
+                let plain = part.path.extension().is_some_and(|ext| ext == "jsonl");
+                if host && plain && idle_guard(&part.path)?.is_none() { active.insert(part.run); }
+                if part.run >= run { continue; }
+                // ReadBoard appends by path, closing after each batch. An idle
+                // handle alone is not evidence that its plain segment is retired.
+                if !host && (matches!(writer, HelperWriter::Active(id) if id == part.run)
+                    || (plain && (!active.is_empty() || matches!(writer, HelperWriter::Unconfirmed)))) {
+                    complete = false;
+                    continue;
+                }
+                candidates.push(part);
             }
         }
+        for part in candidates {
+            if (host && active.contains(&part.run)) || !remove_idle(&part.path)? { complete = false; }
+        }
     }
-    Ok(())
+    Ok(complete)
+}
+
+// On Unix, lock before publishing the name, and keep the descriptor through
+// rotation. The kernel releases the lock even when a process dies without sealing.
+// Windows enforces share modes on deletion, without locking out history readers.
+#[cfg(not(windows))]
+fn create_active(path: &Path) -> io::Result<File> {
+    let tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    tmp.as_file().try_lock()?;
+    Ok(tmp.persist_noclobber(path)?)
+}
+
+#[cfg(windows)]
+fn create_active(path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    File::options().write(true).create_new(true).share_mode(1 | 2).open(path)
+}
+
+fn idle_guard(path: &Path) -> io::Result<Option<File>> {
+    #[cfg(not(windows))]
+    let _guard = {
+        let file = File::open(path)?;
+        match file.try_lock() {
+            Ok(()) => file,
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(fs::TryLockError::Error(e)) => return Err(e),
+        }
+    };
+    #[cfg(windows)]
+    let _guard = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Share read and delete, but do not acquire this handle alongside a writer.
+        match File::options().read(true).share_mode(1 | 4).open(path) {
+            Err(e) if e.raw_os_error() == Some(32) => return Ok(None), // ERROR_SHARING_VIOLATION
+            result => result?,
+        }
+    };
+    Ok(Some(_guard))
+}
+
+fn remove_idle(path: &Path) -> io::Result<bool> {
+    let Some(_guard) = idle_guard(path)? else { return Ok(false) };
+    fs::remove_file(path)?;
+    Ok(true)
+}
+
+#[derive(Debug)]
+struct ReadFailure(u64, io::Error);
+
+impl std::fmt::Display for ReadFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.1.fmt(f) }
+}
+impl std::error::Error for ReadFailure {}
+
+/// An inaccessible directory has no known run. Individual files retain their
+/// validated name even when open or decompression fails before the first byte.
+pub fn unreadable_run(error: &io::Error) -> Option<u64> {
+    error.get_ref()?.downcast_ref::<ReadFailure>().map(|e| e.0)
 }
 
 /// The local run anchor is Unix nanoseconds. Files are read a segment at a time;
@@ -94,6 +173,7 @@ pub struct Segment<T = Record> {
     pub run: u64,
     pub index: u64,
     pub incomplete: bool,
+    pub missing_prefix: bool,
     pub records: Vec<T>,
 }
 
@@ -118,7 +198,8 @@ pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
     list.dedup_by_key(|part| (part.run, part.index));
     list.reverse();
     Ok(list.into_iter().map(move |part| {
-        let file = File::open(&part.path)?;
+        let failed = |e: io::Error| io::Error::new(e.kind(), ReadFailure(part.run, e));
+        let file = File::open(&part.path).map_err(failed)?;
         let source: Box<dyn Read> = if part.path.extension().is_some_and(|s| s == "gz") {
             Box::new(GzDecoder::new(file))
         } else {
@@ -126,11 +207,12 @@ pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
         };
         let mut data = Vec::new();
         let damaged = match source.take(ACTIVE_FILE_MAX_BYTES + 1).read_to_end(&mut data) {
-            Err(e) if data.is_empty() => return Err(e),
+            Err(e) if data.is_empty() => return Err(failed(e)),
             result => result.is_err(),
         };
         let mut incomplete = damaged || !data.ends_with(END) || data.len() as u64 > ACTIVE_FILE_MAX_BYTES;
         let mut records = Vec::new();
+        let mut missing_prefix = false;
         for line in data.strip_suffix(END).unwrap_or(&data).split_inclusive(|b| *b == b'\n') {
             if line.ends_with(b"\n") && line.len() < 1024 {
                 if let Ok(row) = serde_json::from_slice::<T>(line) {
@@ -141,11 +223,13 @@ pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
                 }
             }
             incomplete = true;
+            missing_prefix |= records.is_empty();
         }
         Ok(Segment {
             run: part.run,
             index: part.index,
             incomplete,
+            missing_prefix,
             records,
         })
     }))
@@ -157,7 +241,7 @@ fn prune(dir: &Path, channel: Channel, today: NaiveDate) -> io::Result<()> {
     for part in parts(dir, channel.prefix())?.into_iter().rev() {
         let size = part.path.metadata()?.len();
         if part.day < oldest || total + size > ARCHIVE_SIZE_CAP_BYTES {
-            fs::remove_file(part.path)?;
+            remove_idle(&part.path)?;
         } else {
             total += size;
         }
@@ -175,13 +259,13 @@ struct FilePart {
 impl FilePart {
     fn close(mut self, compress: bool) -> io::Result<()> {
         self.file.write_all(END)?;
-        drop(self.file);
         if compress {
             let mut tmp = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
             let mut gz = GzEncoder::new(&mut tmp, Compression::fast());
             io::copy(&mut File::open(&self.path)?, &mut gz)?;
             gz.finish()?;
             tmp.persist_noclobber(self.path.with_extension("jsonl.gz"))?;
+            drop(self.file);
             fs::remove_file(self.path)?;
         }
         Ok(())
@@ -240,7 +324,7 @@ impl Stream {
         prune(dir, channel, day)?;
         self.index += 1;
         let path = dir.join(format!("{}.{day}.{run}.{}.jsonl", channel.prefix(), self.index));
-        let file = File::create_new(&path)?;
+        let file = create_active(&path)?;
         self.active = Some(FilePart {
             file,
             path,
@@ -286,8 +370,9 @@ impl Stream {
 /// A startup failure or panic can predate the worker, or occur under its lock.
 /// Use a separate file, no shared locks, and only the caller's closed category.
 pub fn record_crash(logs: &Path, kind: super::Crash) -> io::Result<PathBuf> {
-    let row = Record { seq: 1, us: 0, session: 0, connection: 0, frame: 0, event: super::Event::Crash(kind) };
-    write_crash(logs, super::run_id(), row)
+    let run = super::run_id();
+    let row = Record { wall: Some([run / 1_000_000; 2]), seq: 1, us: 0, session: 0, connection: 0, frame: 0, event: super::Event::Crash(kind) };
+    write_crash(logs, run, row)
 }
 
 pub(super) fn write_crash(logs: &Path, run: u64, row: Record) -> io::Result<PathBuf> {
@@ -377,6 +462,7 @@ mod tests {
         fs::write(&path, b"obstruction").unwrap();
         let mut writer = Writer::new(dir.path().into(), 42);
         let row = |seq| Record {
+            wall: Some([seq; 2]),
             seq,
             us: seq * 10,
             session: 0,
@@ -403,6 +489,7 @@ mod tests {
                 last_us: 1000
             }
         );
+        assert_eq!(segment.records[0].wall, Some([1, 100]));
         assert_eq!(segment.records[1], row(101));
     }
 
@@ -412,6 +499,7 @@ mod tests {
         let path = dir.path().join(FOLDER);
         let mut writer = Writer::new(dir.path().into(), 42);
         let row = |seq| Record {
+            wall: Some([seq; 2]),
             seq, us: seq * 10, session: seq.min(2), connection: 1, frame: 0, event: Event::Engine(Stage::Start),
         };
         fs::write(&path, b"blocked").unwrap();
@@ -451,6 +539,7 @@ mod tests {
         }
         let mut writer = Writer::new(dir.path().into(), 42);
         writer.write(std::iter::once(Record {
+            wall: None,
             seq: 1, us: 0, session: 0, connection: 1, frame: 0, event: Event::Engine(Stage::Start),
         }));
         assert!(writer.finish());
@@ -463,10 +552,31 @@ mod tests {
     }
 
     #[test]
+    fn clearing_skips_active_runs_and_unsealed_helper_files_until_the_writer_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = Writer::new(dir.path().into(), 42);
+        let row = |seq| Record { wall: None, seq, us: seq, session: 0, connection: 0, frame: 0, event: Event::Engine(Stage::Start) };
+        writer.write(std::iter::once(row(1)));
+        let peer = crate::readboard::logging::readboard_log_directory(dir.path()).join(FOLDER);
+        fs::create_dir_all(&peer).unwrap();
+        let path = peer.join(format!("daily.{}.9.1.jsonl", Local::now().date_naive()));
+        fs::write(&path, b"partial").unwrap();
+        assert!(!clear_before(dir.path(), 43, HelperWriter::Idle).unwrap());
+        writer.write(std::iter::once(row(2)));
+        assert!(writer.finish());
+        assert_eq!(read(dir.path(), Channel::Daily).unwrap().next().unwrap().unwrap().records, [row(1), row(2)]);
+        assert!(!clear_before(dir.path(), 43, HelperWriter::Active(9)).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"partial");
+        assert!(clear_before(dir.path(), 43, HelperWriter::Idle).unwrap());
+        assert!(!path.exists() && read(dir.path(), Channel::Daily).unwrap().next().is_none());
+    }
+
+    #[test]
     fn rotation_preserves_the_closed_prefix_and_reads_a_later_independent_segment() {
         let dir = tempfile::tempdir().unwrap();
         let mut writer = Writer::new(dir.path().into(), 42);
         let row = |seq| Record {
+            wall: Some([seq; 2]),
             seq,
             us: seq * 10,
             session: 1,

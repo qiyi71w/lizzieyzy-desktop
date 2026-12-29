@@ -3144,9 +3144,15 @@ pub struct DiagnosticHistory {
     pub daily: Vec<[u64; 2]>,
     pub details: Vec<[u64; 2]>,
     pub losses: Vec<[u64; 2]>,
+    pub inventory_incomplete: u64,
+    pub inventory_unreadable: u64,
     pub incomplete: u64,
     pub unreadable: u64,
+    pub uncertain_files: u64,
     pub omitted: u64,
+    pub missing_frames: u64,
+    pub missing_connections: u64,
+    pub pending_or_failed_writes: bool,
 }
 
 /// Help > 诊断与日志: where the logs are and their sizes (`None` when a log does not exist).

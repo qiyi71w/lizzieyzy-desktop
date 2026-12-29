@@ -341,22 +341,37 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Under **Export period (local time)** (导出时段（本地时间）), check the first and last
   available times for daily and full logs. A span can have gaps. Enter the time of the
   incident as `YYYY-MM-DD HH:mm:ss`. The start is included and the end is excluded;
-  you can span midnight and app restarts. Check the matching count and any warnings
-  about missing, unfinished or unreadable records before choosing **Export package**
-  (导出诊断包). Refresh the list to pick up recent writes.
+  you can span midnight and app restarts. If the clock goes back and an hour repeats,
+  include the UTC offset shown after the time. For example, in New York on the day
+  daylight saving time ends, `01:10:00-04:00` comes before `01:10:00-05:00`. A time
+  skipped when the clock goes forward is invalid.
+
+  The list describes all files. Below the time fields, check the matching count and
+  warnings for your selection before choosing **Export package** (导出诊断包).
+  Some damaged or unreadable files may overlap the period even if no matching line
+  could be read. If writes are still pending, refresh to check again. Older records
+  and ReadBoard logs use the time at startup plus elapsed time. They cannot recover
+  past clock changes. When a detected clock change makes a helper event's inclusion
+  uncertain, the ZIP reports an omission instead of including that event.
 
   Share the ZIP rather than the log folder. By default it contains daily and crash summaries
   in `events.jsonl` and, when available, linked ReadBoard summaries in `helper.jsonl`.
   **Include protocol details this time** (仅本次附加协议细节) adds events and counts from
   Full Logs for one save attempt. It resets even if you cancel. The ZIP leaves out raw
   messages, original log files, screenshots, game records and settings files. Follow sequence
-  numbers within each program’s run and match sync frames by run and connection. Elapsed
-  times start separately in each program. `manifest.json` notes gaps and identifies the app
-  and platform that exported the ZIP (including the Windows build and update level on Windows).
+  numbers within each program’s run. In `manifest.json`, `runOrder` lists the desktop run
+  numbers in recorded startup order. Each group in `helperRuns` represents one ReadBoard
+  run, also in recorded startup order. Find the pair of desktop run number and connection
+  number in a group to identify the helper clock, even across reconnects. These lists
+  do not show how overlapping runs interleave. Elapsed times start separately in each
+  program; do not subtract them across clocks. The manifest notes gaps and identifies
+  the app and platform that exported the ZIP (including the Windows build and update
+  level on Windows).
 
   **Clear previous text logs** (清除以往文字记录) permanently removes daily, crash and full
   logs from earlier runs, including ReadBoard text logs. It keeps this run’s records, images
-  and legacy files.
+  and legacy files. Close other instances and ReadBoard first. If some logs were skipped
+  because they may still be in use, retry after closing those programs.
 - **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
   of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset window positions**
   resets the saved window placement and last folder and turns the overwrite

@@ -10,7 +10,7 @@ use std::time::Instant;
 
 pub mod helper;
 mod segments;
-pub use segments::{read, record_crash, Segment};
+pub use segments::{read, record_crash, unreadable_run, HelperWriter, Segment};
 pub use super::events::{Notice, Operation, ResultCode, SyncStep};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,6 +174,10 @@ pub enum Loss {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
+    /// Local Unix milliseconds at publication. A coalesced loss keeps both extrema,
+    /// including across a clock correction. Earlier journals have only run + us.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall: Option<[u64; 2]>,
     pub seq: u64,
     pub us: u64,
     pub session: u64,
@@ -209,7 +213,7 @@ const _: () = assert!(2 * (LIMIT + GAP_LIMIT) * size_of::<Record>() <= 1024 * 10
 
 fn buffer() -> Vec<Record> {
     // Fault in the producer's pages at initialization, not on the first burst.
-    let mut rows = vec![Record { seq: 0, us: 0, session: 0, connection: 0, frame: 0, event: Event::Engine(Stage::Start) }; LIMIT + GAP_LIMIT];
+    let mut rows = vec![Record { wall: None, seq: 0, us: 0, session: 0, connection: 0, frame: 0, event: Event::Engine(Stage::Start) }; LIMIT + GAP_LIMIT];
     rows.clear();
     rows
 }
@@ -348,7 +352,9 @@ impl Journal {
     // A panic may interrupt a publisher holding the queue lock.
     #[inline(always)]
     fn stamp(&self, session: u64, connection: u64, frame: u64, event: Event) -> Record {
+        let ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
         Record {
+            wall: Some([ms; 2]),
             seq: self.shared.seq.fetch_add(1, Ordering::Relaxed) + 1,
             #[cfg(windows)]
             us: self.epoch.micros(),
@@ -361,8 +367,8 @@ impl Journal {
         }
     }
 
-    pub(super) fn clear_previous(&self, logs: &std::path::Path) -> std::io::Result<()> {
-        segments::clear_before(logs, self.shared.run)
+    pub(super) fn clear_previous(&self, logs: &std::path::Path, helper: HelperWriter) -> std::io::Result<bool> {
+        segments::clear_before(logs, self.shared.run, helper)
     }
 
     pub(super) fn crash(&self, logs: &std::path::Path, kind: Crash) -> std::io::Result<PathBuf> {
@@ -461,6 +467,10 @@ impl Losses {
                 *count += n;
                 *first_us = (*first_us).min(start);
                 *last_us = (*last_us).max(end);
+                if let (Some(span), Some([lo, hi])) = (&mut gap.wall, row.wall) {
+                    span[0] = span[0].min(lo);
+                    span[1] = span[1].max(hi);
+                }
             }
         } else {
             self.0.push(Record {

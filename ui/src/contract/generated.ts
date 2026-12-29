@@ -1206,7 +1206,7 @@ export type LogsStatus = { directory: string, app_log_bytes: number | null, cras
 
 export type DiagnosticSelection = { start_ms: number, end_ms: number, details: boolean, };
 
-export type DiagnosticHistory = { selected: number, daily: Array<[number, number]>, details: Array<[number, number]>, losses: Array<[number, number]>, incomplete: number, unreadable: number, omitted: number, };
+export type DiagnosticHistory = { selected: number, daily: Array<[number, number]>, details: Array<[number, number]>, losses: Array<[number, number]>, inventory_incomplete: number, inventory_unreadable: number, incomplete: number, unreadable: number, uncertain_files: number, omitted: number, missing_frames: number, missing_connections: number, pending_or_failed_writes: boolean, };
 
 export type JavaImportView = { 
 /**

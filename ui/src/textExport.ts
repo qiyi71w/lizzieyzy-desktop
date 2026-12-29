@@ -7,6 +7,10 @@ import { product, registerProduct, t } from "./i18n";
 
 registerProduct({
   ZhCn: {
+    textInventory: "全部文件：未封口或损坏 {0}，无法读取 {1}。",
+    textOffset: "重复的本地时间须注明时差，如 01:10:00-04:00 或 01:10:00-05:00。", textPending: "部分记录尚未写完或写入失败。请稍后刷新。",
+    textUncertain: "其中 {0} 个文件无法确认是否涉及该时段。", textFrames: "缺少对应助手记录的连接：{0}；缺少发送记录的帧：{1}。",
+    textInUse: "已跳过可能仍在使用的记录。请关闭其他实例和助手后重试。",
     textPeriod: "导出时段（本地时间）", textFrom: "开始（含）", textUntil: "结束（不含）",
     textExtra: "仅本次附加协议细节", textScope: "只附加完整日志中的事件和计数，不含报文原文。",
     textDaily: "日常与崩溃记录", textManual: "完整日志", textLoss: "记录丢失", textScan: "正在读取记录…", textRefresh: "刷新时段",
@@ -18,6 +22,10 @@ registerProduct({
     textRemoved: "已清除以往文字记录。", textFailed: "清除未完成，请检查文件夹权限后重试。", textSave: "请刷新时段并检查保存位置。",
   },
   ZhTw: {
+    textInventory: "所有檔案：未結束或損壞 {0}，無法讀取 {1}。",
+    textOffset: "重複的本機時間須註明時差，如 01:10:00-04:00 或 01:10:00-05:00。", textPending: "部分記錄尚未寫完或寫入失敗。請稍後重新整理。",
+    textUncertain: "其中 {0} 個檔案無法確認是否涉及此時段。", textFrames: "缺少對應助手記錄的連線：{0}；缺少傳送記錄的畫面：{1}。",
+    textInUse: "已略過可能仍在使用的記錄。請關閉其他執行個體和助手後重試。",
     textPeriod: "匯出時段（本機時間）", textFrom: "開始（含）", textUntil: "結束（不含）",
     textExtra: "僅本次附加通訊協定細節", textScope: "只附加完整記錄中的事件和計數，不含訊息原文。",
     textDaily: "日常與當機記錄", textManual: "完整記錄", textLoss: "遺失記錄", textScan: "正在讀取記錄…", textRefresh: "重新整理時段",
@@ -29,6 +37,10 @@ registerProduct({
     textRemoved: "已清除以往文字記錄。", textFailed: "清除未完成，請檢查資料夾權限後重試。", textSave: "請重新整理時段並檢查儲存位置。",
   },
   EnUs: {
+    textInventory: "All files: {0} open or damaged, {1} unreadable.",
+    textOffset: "For a repeated hour, add the UTC offset, e.g. 01:10:00-04:00 or 01:10:00-05:00.", textPending: "Some writes are pending or failed. Refresh in a moment.",
+    textUncertain: "Files that may overlap this period: {0}.", textFrames: "Connections without helper logs: {0}. Frames without a send record: {1}.",
+    textInUse: "Logs that may still be in use were skipped. Close other instances and ReadBoard, then retry.",
     textPeriod: "Export period (local time)", textFrom: "Start (inclusive)", textUntil: "End (exclusive)",
     textExtra: "Include protocol details this time", textScope: "Adds events and counts from Full Logs, not raw messages.",
     textDaily: "Daily and crash logs", textManual: "Full Logs", textLoss: "Lost records", textScan: "Reading logs…", textRefresh: "Refresh times",
@@ -40,6 +52,10 @@ registerProduct({
     textRemoved: "Previous text logs cleared.", textFailed: "Could not clear all logs. Check folder permissions and try again.", textSave: "Refresh the times and check the save location.",
   },
   JaJp: {
+    textInventory: "全ファイル：記録中または破損 {0}、読み取り不可 {1}。",
+    textOffset: "同じ時刻が繰り返される場合は 01:10:00-04:00 や 01:10:00-05:00 のように時差を付けてください。", textPending: "書き込みが未完了または失敗しました。しばらくしてから更新してください。",
+    textUncertain: "期間が重なる可能性のあるファイル：{0}。", textFrames: "補助ツールの記録がない接続：{0}、送信記録のないフレーム：{1}。",
+    textInUse: "使用中の可能性がある記録を残しました。他のインスタンスと補助ツールを閉じて再試行してください。",
     textPeriod: "書き出す期間（現地時間）", textFrom: "開始（含む）", textUntil: "終了（含まない）",
     textExtra: "今回のみプロトコルの詳細を追加", textScope: "完全ログのイベントと件数のみを追加します。通信内容は含みません。",
     textDaily: "通常ログとクラッシュ記録", textManual: "完全ログ", textLoss: "記録の欠落", textScan: "ログを読み込み中…", textRefresh: "期間を更新",
@@ -51,6 +67,10 @@ registerProduct({
     textRemoved: "過去のテキストログを削除しました。", textFailed: "一部のログを削除できません。フォルダーの権限を確認し、再試行してください。", textSave: "期間を更新し、保存先を確認してください。",
   },
   KoKr: {
+    textInventory: "전체 파일: 미완료 또는 손상 {0}개, 읽기 실패 {1}개.",
+    textOffset: "시간이 반복되는 경우 01:10:00-04:00 또는 01:10:00-05:00처럼 시차를 붙이세요.", textPending: "일부 기록을 쓰는 중이거나 쓰지 못했습니다. 잠시 후 새로 고치세요.",
+    textUncertain: "이 기간과 겹칠 수 있는 파일: {0}개.", textFrames: "도우미 기록이 없는 연결: {0}개. 전송 기록이 없는 프레임: {1}개.",
+    textInUse: "사용 중일 수 있는 기록은 건너뛰었습니다. 다른 인스턴스와 도우미를 닫고 다시 시도하세요.",
     textPeriod: "내보낼 기간(현지 시간)", textFrom: "시작(포함)", textUntil: "종료(제외)",
     textExtra: "이번에만 프로토콜 세부 정보 포함", textScope: "전체 로그의 이벤트와 횟수만 추가합니다. 메시지 원문은 제외합니다.",
     textDaily: "일상 및 충돌 기록", textManual: "전체 로그", textLoss: "누락된 기록", textScan: "기록 읽는 중…", textRefresh: "기간 새로 고침",
@@ -62,6 +82,10 @@ registerProduct({
     textRemoved: "이전 텍스트 로그를 삭제했습니다.", textFailed: "일부 로그를 삭제하지 못했습니다. 폴더 권한을 확인하고 다시 시도하세요.", textSave: "기간을 새로 고치고 저장 위치를 확인하세요.",
   },
   ThTh: {
+    textInventory: "ไฟล์ทั้งหมด: ยังไม่ปิดหรือเสียหาย {0} อ่านไม่ได้ {1}",
+    textOffset: "หากเวลาซ้ำกัน ให้ระบุผลต่างจาก UTC เช่น 01:10:00-04:00 หรือ 01:10:00-05:00", textPending: "บางรายการยังเขียนไม่เสร็จหรือเขียนไม่สำเร็จ โปรดรีเฟรชอีกครั้งในภายหลัง",
+    textUncertain: "ไฟล์ที่อาจอยู่ในช่วงเวลานี้: {0}", textFrames: "การเชื่อมต่อที่ไม่มีบันทึกจากผู้ช่วย: {0} เฟรมที่ไม่มีบันทึกการส่ง: {1}",
+    textInUse: "ข้ามบันทึกที่อาจยังใช้งานอยู่ โปรดปิดแอปที่เปิดซ้ำและ ReadBoard แล้วลองอีกครั้ง",
     textPeriod: "ช่วงเวลาที่ส่งออก (เวลาท้องถิ่น)", textFrom: "เริ่ม (รวมเวลานี้)", textUntil: "สิ้นสุด (ไม่รวมเวลานี้)",
     textExtra: "เพิ่มรายละเอียดโปรโตคอลเฉพาะครั้งนี้", textScope: "เพิ่มเฉพาะเหตุการณ์และจำนวนจากบันทึกแบบเต็ม ไม่รวมข้อความต้นฉบับ",
     textDaily: "บันทึกประจำวันและข้อขัดข้อง", textManual: "บันทึกแบบเต็ม", textLoss: "บันทึกที่สูญหาย", textScan: "กำลังอ่านบันทึก…", textRefresh: "รีเฟรชช่วงเวลา",
@@ -74,13 +98,29 @@ registerProduct({
   },
 });
 
+function civil(ms: number, offset: number): string {
+  return new Date(ms - offset * 60000).toISOString().slice(0, 19).replace("T", " ");
+}
+
 function local(ms: number): string {
-  const d = new Date(ms);
-  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace("T", " ");
+  const offset = new Date(ms).getTimezoneOffset();
+  const text = civil(ms, offset);
+  // Try the offsets on either side of a transition. Not all changes are one hour.
+  for (const day of [-1, 1]) {
+    const other = new Date(ms + day * 86400000).getTimezoneOffset();
+    if (other !== offset && new Date(ms + (other - offset) * 60000).getTimezoneOffset() === other) {
+      const minutes = Math.abs(offset);
+      const two = (n: number) => String(n).padStart(2, "0");
+      return text + (offset > 0 ? "-" : "+") + two(Math.floor(minutes / 60)) + ":" + two(minutes % 60);
+    }
+  }
+  return text;
 }
 
 function parse(value: string): number {
   const ms = Date.parse(value.replace(" ", "T"));
+  // Round-trip the offset too: a missing hour, an ambiguous bare hour and
+  // an offset that does not apply here must not silently change the selection.
   return ms >= 0 && local(ms) === value ? ms : NaN;
 }
 
@@ -92,12 +132,14 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
     message.textContent = product("textConfirm");
     if (!await ask(product("textRemove"), message, product("textRemove"), product("cancel"), true)) return;
     busy(true);
-    const result = await run({ type: "ClearDiagnosticHistory" }, undefined, key => key === "product.textFailed");
+    const result = await run({ type: "ClearDiagnosticHistory" }, undefined,
+      key => key === "product.textFailed" || key === "product.textInUse");
     busy(false);
     if (document.activeElement === body) remove.focus({ preventScroll: true });
     extra.checked = false;
     const cleared = result?.type === "Done";
-    show(product(cleared ? "textRemoved" : "textFailed"), !cleared);
+    const skipped = result?.type === "Refused" && result.message_key === "product.textInUse";
+    show(product(cleared ? "textRemoved" : skipped ? "textInUse" : "textFailed"), !cleared);
     void refreshSize();
     void check(true);
   });
@@ -178,8 +220,8 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
       }).join("\n")}` : "";
     };
     times.textContent = [spans(product("textDaily"), h.daily), spans(product("textManual"), h.details),
-      spans(product("textLoss"), h.losses), h.incomplete || h.unreadable || h.omitted
-        ? product("textGap", h.incomplete, h.unreadable, h.omitted) : ""].filter(Boolean).join("\n");
+      spans(product("textLoss"), h.losses), h.inventory_incomplete || h.inventory_unreadable
+        ? product("textInventory", h.inventory_incomplete, h.inventory_unreadable) : ""].filter(Boolean).join("\n");
   }
   let generation = 0, timer = 0, edited = false;
   let pending: Promise<DiagnosticHistory> | undefined;
@@ -193,7 +235,7 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
       start.setAttribute("aria-invalid", String(!Number.isFinite(parse(start.value))));
       end.setAttribute("aria-invalid", String(Number.isFinite(parse(start.value)) || !Number.isFinite(parse(end.value))));
       feedback.setAttribute("role", "alert");
-      feedback.textContent = product("textInvalid");
+      feedback.textContent = product("textInvalid") + " " + product("textOffset");
       return;
     }
     feedback.textContent = product("textScan");
@@ -204,7 +246,7 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
         if (id !== generation) return;
       }
       pending = diagnosticHistory(choice);
-      const h = await pending;
+      let h = await pending;
       if (id !== generation) return;
       const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 2;
       describe(h);
@@ -215,11 +257,27 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
         const all = [...h.daily, ...h.details];
         start.value = local(all.reduce((n, span) => Math.min(n, span[0]), Date.now()));
         end.value = local(all.reduce((n, span) => Math.max(n, span[1]), Date.now()) + 1000);
+        // Inventory includes all channels and even files beyond the last known
+        // event. Scope its warnings to the concrete selection before display.
+        if (!h.pending_or_failed_writes && (h.incomplete || h.unreadable || h.omitted)) {
+          pending = diagnosticHistory(selected());
+          h = await pending;
+          if (id !== generation) return;
+          describe(h);
+        }
       }
-      if (h.selected) feedback.textContent = product("textSelected", h.selected);
-      else if (!choice?.details && h.details.some(([a, b]) => !choice || (b >= choice.start_ms && a < choice.end_ms))) {
-        feedback.textContent = product("textManualOnly");
-      } else feedback.textContent = product(h.unreadable ? "textRead" : "textMissing");
+      const messages: string[] = [];
+      if (h.pending_or_failed_writes) messages.push(product("textPending"));
+      if (h.selected) messages.push(product("textSelected", h.selected));
+      else if (!h.pending_or_failed_writes) {
+        if (!choice?.details && h.details.some(([a, b]) => !choice || (b >= choice.start_ms && a < choice.end_ms))) {
+          messages.push(product("textManualOnly"));
+        } else if (!h.unreadable && !h.incomplete && !h.omitted) messages.push(product("textMissing"));
+      }
+      if (h.incomplete || h.unreadable || h.omitted) messages.push(product("textGap", h.incomplete, h.unreadable, h.omitted));
+      if (h.uncertain_files) messages.push(product("textUncertain", h.uncertain_files));
+      if (h.missing_frames || h.missing_connections) messages.push(product("textFrames", h.missing_connections, h.missing_frames));
+      feedback.textContent = messages.join(" ");
       save.disabled = !h.selected;
       if (atBottom) body.scrollTop = body.scrollHeight;
     } catch {

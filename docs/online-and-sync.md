@@ -314,6 +314,9 @@ available again. Board synchronization and **Web Viewer** stay available.
   another look or a rebuild. For automatic moves, an attempted click and a stone seen
   on the board are separate events. A move rolled back after a missing confirmation
   is recorded as a failure. Older helpers can still sync without linking frames.
+  For linked boards, match the desktop run and connection in the ZIP, then compare
+  `helper_frame` on receipt with the helper's sent frame number. A missing send record
+  can mean it fell outside the chosen period. It does not mean the board was never sent.
   If only the linked helper records diagnostics, its entries can still be exported after
   restarting the app. The desktop app keeps the connection reference but skips its own
   board events. For a helper that recorded only Full Logs, select **Include protocol details

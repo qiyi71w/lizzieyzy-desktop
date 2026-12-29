@@ -191,8 +191,8 @@ impl Diagnostics {
     }
 
     /// Called only from a background task. Leave all runs begun since this launch alone.
-    pub fn clear_previous(&self, logs: &std::path::Path) -> std::io::Result<()> {
-        self.0.journal.as_ref().ok_or_else(|| std::io::Error::other("no journal"))?.clear_previous(logs)
+    pub fn clear_previous(&self, logs: &std::path::Path, helper: journal::HelperWriter) -> std::io::Result<bool> {
+        self.0.journal.as_ref().ok_or_else(|| std::io::Error::other("no journal"))?.clear_previous(logs, helper)
     }
 
     pub fn flush(&self) -> bool {

@@ -88,35 +88,90 @@ impl Links {
 // Serialize user-initiated disk operations only. Neither producer nor writer takes this lock.
 static HISTORY: Mutex<()> = Mutex::new(());
 
+// Keep the run from a validated filename even when no row could be decoded.
+// Unsealed legacy streams can extend past their readable prefix. File inventory
+// is local; once a period is chosen report only affected or indeterminate files.
+#[derive(Default)]
+struct Damage {
+    inventory_incomplete: u64,
+    inventory_unreadable: u64,
+    incomplete: u64,
+    unreadable: u64,
+    uncertain: u64,
+}
+
+impl Damage {
+    fn unreadable(&mut self, error: io::Error, window: &Window, report: bool) {
+        self.inventory_unreadable += 1;
+        if !report { return; }
+        let run = journal::unreadable_run(&error);
+        if run.is_some_and(|run| window.after(run / 1_000_000)) { return; }
+        self.unreadable += 1;
+        self.uncertain += 1;
+    }
+
+    fn damaged<T>(&mut self, part: &Segment<T>, stamp: impl Fn(&T) -> Stamp, window: &Window, report: bool) {
+        if !part.incomplete { return; }
+        self.inventory_incomplete += 1;
+        if !report { return; }
+        let known = part.records.iter().any(|r| window.reports(part.run, stamp(r)));
+        if !known {
+            // A later run is outside the period unless local stamps give evidence
+            // of a rollback. For legacy rows only, a valid prefix can tighten the
+            // lower bound; a damaged beginning cannot.
+            let anchor = part.run / 1_000_000;
+            if window.after(anchor) && !part.records.iter().any(|r| stamp(r).wall.is_some_and(|[lo, _]| lo < anchor)) {
+                return;
+            }
+            if part.records.iter().all(|r| stamp(r).wall.is_none()) {
+                let first = if part.missing_prefix { None } else { part.records.first() };
+                let lower = first.and_then(|r| stamp(r).range(part.run)).map_or(part.run / 1_000_000, |[a, _]| a);
+                if window.after(lower) { return; }
+            }
+            self.uncertain += 1;
+        }
+        self.incomplete += 1;
+    }
+}
+
 // Merge the bounded segment readers, not the entire decompressed history. Sequence is
 // shared by channels within one process; gaps can be flushed after a later event.
 fn merge<T, I>(
-    streams: impl Iterator<Item = io::Result<I>>,
-    stamp: impl Fn(&T) -> (u64, u64, u64) + Copy,
+    streams: impl Iterator<Item = (bool, io::Result<I>)>,
+    stamp: impl Fn(&T) -> Stamp + Copy,
     window: &Window,
     info: &mut DiagnosticHistory,
     mut visit: impl FnMut(u64, T, bool, &mut DiagnosticHistory) -> io::Result<()>,
 ) -> io::Result<()>
 where I: Iterator<Item = io::Result<Segment<T>>> {
-    let errors = std::cell::Cell::new(0);
-    let incomplete = std::cell::Cell::new(0);
-    let mut channels: Vec<_> = streams.filter_map(|stream| match stream {
-        Ok(parts) => Some(parts.filter_map(|part| match part {
-            Err(_) => { errors.set(errors.get() + 1); None }
-            Ok(mut part) => {
-                let run = part.run;
-                if part.incomplete && (part.records.is_empty() || part.records.iter().any(|r| window.reports(run, stamp(r)))) {
-                    incomplete.set(incomplete.get() + 1);
-                }
-                part.records.sort_unstable_by_key(|r| stamp(r).0);
-                Some(part.records.into_iter().map(move |row| (run, row)))
+    let damage = std::cell::RefCell::new(Damage::default());
+    let mut channels: Vec<_> = streams.filter_map(|(trace, stream)| {
+        let report = window.channel(trace);
+        let damage = &damage;
+        let parts = match stream {
+            Ok(parts) => parts,
+            Err(e) => {
+                damage.borrow_mut().unreadable(e, window, report);
+                return None;
             }
-        }).flatten().peekable()),
-        Err(_) => { errors.set(errors.get() + 1); None }
+        };
+        Some(parts.filter_map(move |part| {
+            let mut part = match part {
+                Ok(part) => part,
+                Err(e) => {
+                    damage.borrow_mut().unreadable(e, window, report);
+                    return None;
+                }
+            };
+            damage.borrow_mut().damaged(&part, stamp, window, report);
+            part.records.sort_unstable_by_key(|r| stamp(r).seq);
+            let run = part.run;
+            Some(part.records.into_iter().map(move |row| (run, row)))
+        }).flatten().peekable())
     }).collect();
     let mut previous = None;
     while let Some((key, i)) = channels.iter_mut().enumerate().filter_map(|(i, stream)| {
-        stream.peek().map(|(run, row)| ((*run, stamp(row).0), i))
+        stream.peek().map(|(run, row)| ((*run, stamp(row).seq), i))
     }).min() {
         let (run, row) = channels[i].next().unwrap();
         let ordered = key.1 != 0 && previous.is_none_or(|p| key > p);
@@ -125,18 +180,75 @@ where I: Iterator<Item = io::Result<Segment<T>>> {
         // Even a duplicate sequence can contradict another row's connection binding.
         visit(run, row, ordered, info)?;
     }
-    info.unreadable += errors.get();
-    info.incomplete += incomplete.get();
+    drop(channels);
+    let damage = damage.into_inner();
+    info.inventory_incomplete += damage.inventory_incomplete;
+    info.inventory_unreadable += damage.inventory_unreadable;
+    info.unreadable += damage.unreadable;
+    info.incomplete += damage.incomplete;
+    info.uncertain_files += damage.uncertain;
     Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct Stamp {
+    seq: u64,
+    us: u64,
+    trace: bool,
+    gap: Option<[u64; 2]>,
+    wall: Option<[u64; 2]>,
+}
+
+impl Stamp {
+    fn host(r: &Record) -> Self {
+        let gap = match r.event { Event::Gap { first_us, last_us, .. } => Some([first_us, last_us]), _ => None };
+        Self { seq: r.seq, us: r.us, trace: r.session != 0, gap, wall: r.wall }
+    }
+
+    fn helper(r: &helper::Record) -> Self {
+        let gap = match r.event { helper::Event::Gap { first_us, last_us, .. } => Some([first_us, last_us]), _ => None };
+        Self { seq: r.seq, us: r.us, trace: r.session != 0, gap, wall: None }
+    }
+
+    fn relative(run: u64, us: u64) -> Option<u64> {
+        us.checked_mul(1000)?.checked_add(run).map(|ns| ns / 1_000_000)
+    }
+
+    fn range(self, run: u64) -> Option<[u64; 2]> {
+        let [first, last] = self.gap.unwrap_or([self.us; 2]);
+        if first > last { return None; }
+        match self.wall {
+            Some([lo, hi]) => (lo <= hi && hi <= u64::MAX / 1_000_000 && (lo == hi || self.gap.is_some())).then_some([lo, hi]),
+            None => Some([Self::relative(run, first)?, Self::relative(run, last)?]),
+        }
+    }
+}
+
+// A helper has its own monotonic clock. Do not correct it from the host clock.
+// Instead, withhold rows whose membership depends on an observed wall-clock step.
+#[derive(Default)]
+struct Drift { min: i64, max: i64 }
+
+impl Drift {
+    fn observe(&mut self, run: u64, stamp: Stamp) {
+        if let (Some([ms, _]), None, Some(estimate)) = (stamp.wall, stamp.gap, Stamp::relative(run, stamp.us)) {
+            if ms <= u64::MAX / 1_000_000 {
+                let delta = ms as i64 - estimate as i64;
+                self.min = self.min.min(delta);
+                self.max = self.max.max(delta);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
 struct Projection {
     info: DiagnosticHistory,
-    runs: HashMap<u64, usize>,
-    bounds: BTreeMap<(u64, bool), [u64; 2]>,
-    linked: HashSet<Endpoint>,
-    found: HashSet<Endpoint>,
+    // Run IDs in the data files are assigned on first emission. Only the sorted
+    // values, never the keys (local clocks), are published in the manifest.
+    runs: BTreeMap<u64, usize>,
+    helpers: BTreeMap<u64, std::collections::BTreeSet<(usize, u64)>>,
+    bounds: BTreeMap<(u64, bool, bool), [u64; 2]>,
 }
 
 struct Window {
@@ -146,43 +258,35 @@ struct Window {
 
 impl Window {
     fn details(&self) -> bool { self.selection.is_some_and(|s| s.details) }
+    fn channel(&self, trace: bool) -> bool { !trace || self.details() || (self.preview && self.selection.is_none()) }
+    fn after(&self, start: u64) -> bool { self.selection.is_some_and(|s| start >= s.end_ms) }
 
-    // The on-disk anchor is Unix ns, relative stamps are µs. Do not round the
-    // microseconds before adding the anchor, or a boundary event can slip through.
-    fn time(run: u64, us: u64) -> Option<u64> {
-        us.checked_mul(1000)?.checked_add(run).map(|ns| ns / 1_000_000)
+    fn reports(&self, run: u64, stamp: Stamp) -> bool {
+        self.channel(stamp.trace) && self.selection.is_none_or(|s| {
+            stamp.range(run).is_none_or(|[a, b]| b >= s.start_ms && a < s.end_ms)
+        })
     }
 
-    // The local inventory describes every channel. Omission counts in a shared
-    // package only describe rows in the selected channels and period.
-    fn reports(&self, run: u64, (_, us, session): (u64, u64, u64)) -> bool {
-        self.preview || ((session == 0 || self.details()) && self.selection.is_none_or(|s| {
-            Self::time(run, us).is_some_and(|at| (s.start_ms..s.end_ms).contains(&at))
-        }))
-    }
-
-    fn includes(&self, run: u64, us: u64, gap: Option<(u64, u64)>, trace: bool,
-        bounds: &mut BTreeMap<(u64, bool), [u64; 2]>, info: &mut DiagnosticHistory) -> bool {
-        if trace && !self.preview && !self.details() { return false; }
-        let time = |elapsed| Self::time(run, elapsed);
-        let (first, last) = gap.unwrap_or((us, us));
-        let (Some(start), Some(end), Some(at)) = (time(first), time(last), time(us)) else {
-            info.omitted += 1;
+    fn includes(&self, run: u64, stamp: Stamp, helper: Option<&Drift>,
+        bounds: &mut BTreeMap<(u64, bool, bool), [u64; 2]>, info: &mut DiagnosticHistory) -> bool {
+        let Some([start, end]) = stamp.range(run) else {
+            if self.channel(stamp.trace) { info.omitted += 1; }
             return false;
         };
-        if first > last { info.omitted += 1; return false; }
         if self.preview {
-            let span = bounds.entry((run, trace)).or_insert([start, end]);
+            let span = bounds.entry((run, helper.is_some(), stamp.trace)).or_insert([start, end]);
             span[0] = span[0].min(start);
             span[1] = span[1].max(end);
-            if gap.is_some() { info.losses.push([start, end]); }
+            if stamp.gap.is_some() && self.reports(run, stamp) { info.losses.push([start, end]); }
         }
-        if trace && !self.details() { return false; }
+        if stamp.trace && !self.details() { return false; }
         if let Some(s) = self.selection {
-            if end < s.start_ms || start >= s.end_ms { return false; }
-            // A coalesced count cannot be split accurately. Report a gap rather than
-            // revealing timestamps or attributing the whole count to this interval.
-            if start < s.start_ms || end >= s.end_ms || !(s.start_ms..s.end_ms).contains(&at) {
+            let (lo, hi) = helper.map_or((start, end), |d| (start.saturating_add_signed(d.min), end.saturating_add_signed(d.max)));
+            if hi < s.start_ms || lo >= s.end_ms { return false; }
+            // A coalesced loss cannot be split. Older gap records also have a
+            // separate flush stamp; it must not disclose an out-of-window time.
+            if lo < s.start_ms || hi >= s.end_ms || (stamp.wall.is_none() && stamp.gap.is_some()
+                && !Stamp::relative(run, stamp.us).is_some_and(|at| (s.start_ms..s.end_ms).contains(&at))) {
                 info.omitted += 1;
                 return false;
             }
@@ -192,8 +296,19 @@ impl Window {
     }
 }
 
+// An allowlist, not the local record: no wall time or future local fields in a ZIP.
+#[derive(serde::Serialize)]
+struct SharedHost {
+    seq: u64,
+    us: u64,
+    session: u64,
+    connection: u64,
+    frame: u64,
+    event: Event,
+}
+
 enum Entry {
-    Host(Record),
+    Host(SharedHost),
     Helper(helper::Record),
 }
 
@@ -202,16 +317,17 @@ impl Package {
         Self { logs: wb.storage().logs_dir.clone(), recorder: wb.diagnostics().clone() }
     }
 
-    pub fn clear_previous(&self) -> io::Result<()> {
+    pub fn clear_previous(&self, helper: journal::HelperWriter) -> io::Result<bool> {
         let _guard = HISTORY.lock().unwrap();
-        self.recorder.clear_previous(&self.logs)
+        self.recorder.clear_previous(&self.logs, helper)
     }
 
     pub fn history(&self, selection: Option<DiagnosticSelection>) -> DiagnosticHistory {
         let _guard = HISTORY.lock().unwrap();
-        let _ = self.recorder.flush();
+        let flushed = self.recorder.flush();
         let mut scan = self.project(Window { selection, preview: true }, |_, _| Ok(())).unwrap();
-        for ((_, trace), span) in scan.bounds {
+        scan.info.pending_or_failed_writes = !flushed || self.recorder.journal_failed();
+        for ((_, _, trace), span) in scan.bounds {
             if trace { scan.info.details.push(span); } else { scan.info.daily.push(span); }
         }
         scan.info
@@ -220,52 +336,78 @@ impl Package {
     fn project(&self, window: Window, mut emit: impl FnMut(usize, Entry) -> io::Result<()>) -> io::Result<Projection> {
         let mut projection = Projection::default();
         let mut links = Links::default();
-        let Projection { info, runs, bounds, linked, found } = &mut projection;
+        let mut drift = HashMap::<u64, Drift>::new();
+        let mut linked = HashMap::new();
+        let mut missing = HashSet::new();
+        let Projection { info, runs, helpers, bounds } = &mut projection;
         let all = window.preview || window.details();
         // Board trace can also contain a binding. Never serialize the binding itself.
         let channels = [Channel::Daily, Channel::Crash, Channel::BoardTrace, Channel::EngineTrace, Channel::NetworkTrace];
-        let host = channels.into_iter().take(if all { 5 } else { 3 }).map(|c| journal::read(&self.logs, c));
-        let host_stamp = |r: &Record| (r.seq, r.us, r.session);
-        merge(host, host_stamp, &window, info, |run, row, ordered, info| {
+        // Selected archives also inspect out-of-scope clock samples, exactly as
+        // the preview does. No manual payload is shared without this selection.
+        let host = channels.into_iter().take(if window.preview || window.selection.is_some() { 5 } else { 3 }).map(|c|
+            (!matches!(c, Channel::Daily | Channel::Crash), journal::read(&self.logs, c)));
+        merge(host, Stamp::host, &window, info, |run, row, ordered, info| {
+            let stamp = Stamp::host(&row);
+            if ordered && row.wall.is_some() && window.selection.is_some() {
+                drift.entry(run).or_default().observe(run, stamp);
+            }
             if let Event::BoardLink { run: peer, connection } = row.event {
                 if row.seq != 0 && row.connection != 0 && row.frame == 0 && peer != 0 && connection != 0 {
                     links.insert((run, row.connection), (peer, connection));
-                } else if ordered && window.reports(run, host_stamp(&row)) { info.omitted += 1; }
+                } else if ordered && window.reports(run, stamp) { info.omitted += 1; }
                 return Ok(());
             }
             if !ordered { return Ok(()); }
             if !shareable(&row) {
-                if window.reports(run, host_stamp(&row)) { info.omitted += 1; }
+                if window.reports(run, stamp) { info.omitted += 1; }
                 return Ok(());
             }
-            let gap = match row.event { Event::Gap { first_us, last_us, .. } => Some((first_us, last_us)), _ => None };
-            if window.includes(run, row.us, gap, row.session != 0, bounds, info) {
-                if !window.preview && matches!(row.event, Event::BoardReceived { .. } | Event::BoardConsumed { .. } | Event::BoardInterrupted { .. }) {
-                    linked.insert((run, row.connection));
+            if window.includes(run, stamp, None, bounds, info) {
+                let endpoint = (run, row.connection);
+                match row.event {
+                    Event::BoardReceived { helper_frame, .. } | Event::BoardInterrupted { helper_frame }
+                        if helper_frame != 0 => {
+                            linked.insert(endpoint, true);
+                            missing.insert((endpoint, helper_frame));
+                        }
+                    Event::BoardConsumed { .. } | Event::BoardReceived { .. } | Event::BoardInterrupted { .. } => {
+                        linked.entry(endpoint).or_insert(false);
+                    }
+                    _ => {}
                 }
                 let next = runs.len() + 1;
-                emit(*runs.entry(run).or_insert(next), Entry::Host(row))?;
+                let Record { seq, us, session, connection, frame, event, .. } = row;
+                emit(*runs.entry(run).or_insert(next), Entry::Host(SharedHost { seq, us, session, connection, frame, event }))?;
             }
             Ok(())
         })?;
-        let streams = [false, true].into_iter().take(if all { 2 } else { 1 }).map(|trace| helper::read(&self.logs, trace));
-        let peer_stamp = |r: &helper::Record| (r.seq, r.us, r.session);
-        merge(streams, peer_stamp, &window, info, |peer, mut row, ordered, info| {
+        let streams = [false, true].into_iter().take(if all { 2 } else { 1 }).map(|trace| (trace, helper::read(&self.logs, trace)));
+        merge(streams, Stamp::helper, &window, info, |peer, mut row, ordered, info| {
             if !ordered { return Ok(()); }
-            let Some((run, connection)) = links.host((peer, row.connection)) else {
-                if window.reports(peer, peer_stamp(&row)) { info.omitted += 1; }
+            let stamp = Stamp::helper(&row);
+            let Some(endpoint @ (run, connection)) = links.host((peer, row.connection)) else {
+                if window.reports(peer, stamp) { info.omitted += 1; }
                 return Ok(());
             };
-            let gap = match row.event { helper::Event::Gap { first_us, last_us, .. } => Some((first_us, last_us)), _ => None };
-            if window.includes(peer, row.us, gap, row.session != 0, bounds, info) {
-                if !window.preview { found.insert((run, connection)); }
+            let drift = drift.get(&run).unwrap_or(&Drift { min: 0, max: 0 });
+            if window.includes(peer, stamp, Some(drift), bounds, info) {
+                linked.remove(&endpoint);
+                if matches!(row.event, helper::Event::Sync { stage: helper::Stage::Dispatch,
+                    outcome: helper::Outcome::Sent | helper::Outcome::StableSent, .. }) {
+                    missing.remove(&(endpoint, row.frame));
+                }
                 row.connection = connection;
                 let next = runs.len() + 1;
-                emit(*runs.entry(run).or_insert(next), Entry::Helper(row))?;
+                let id = *runs.entry(run).or_insert(next);
+                if !window.preview { helpers.entry(peer).or_default().insert((id, connection)); }
+                emit(id, Entry::Helper(row))?;
             }
             Ok(())
         })?;
-        linked.retain(|endpoint| links.hosts.contains_key(endpoint));
+        info.missing_frames = missing.len() as u64;
+        info.missing_connections = linked.into_iter().filter(|(endpoint, referenced)|
+            *referenced || links.hosts.contains_key(endpoint)).count() as u64;
         Ok(projection)
     }
 
@@ -294,7 +436,7 @@ impl Package {
             }
             zip.write_all(b"\n")
         })?;
-        if scan.info.selected == 0 { return Err(io::Error::other("no selected records")); }
+        if selection.is_some() && scan.info.selected == 0 { return Err(io::Error::other("no selected records")); }
         let other_history = match std::fs::read_dir(&self.logs) {
             Ok(mut entries) => entries.any(|e| e.map_or(true, |entry| entry.file_name() != "journal-v1")),
             Err(_) => true,
@@ -302,11 +444,15 @@ impl Package {
         let manifest = serde_json::json!({
             "exporter": { "app": version, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
                 "osVersion": windows_version() }, "files": files,
+            "runOrder": scan.runs.values().collect::<Vec<_>>(),
+            "helperRuns": scan.helpers.values().collect::<Vec<_>>(),
             "gaps": {
                 "pendingOrFailedWrites": !flushed || self.recorder.journal_failed(),
                 "unreadable": scan.info.unreadable, "unsealedOrDamaged": scan.info.incomplete,
                 "omitted": scan.info.omitted, "excludedOtherHistory": other_history,
-                "connectionsWithoutHelperHistory": scan.linked.difference(&scan.found).count(),
+                "uncertainFiles": scan.info.uncertain_files,
+                "connectionsWithoutHelperHistory": scan.info.missing_connections,
+                "missingHelperFrames": scan.info.missing_frames,
             },
         });
         zip.start_file("manifest.json", options)?;
@@ -322,6 +468,57 @@ mod tests {
     use super::*;
     use lizzie_core::diagnostics::journal::{Crash, Notice};
     use std::io::Read;
+
+    #[test]
+    fn wall_clock_steps_select_by_occurrence_but_never_leave_the_machine() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        let dir = logs.join("journal-v1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = chrono::Local::now().date_naive();
+        let run = 1_800_000_000_000_000_000u64;
+        let base = run / 1_000_000;
+        for (seq, wall) in [(1, base), (2, base + 3_600_000), (3, base - 10_000)] {
+            let row = Record { seq, wall: Some([wall; 2]), us: seq * 1_000_000, session: 0,
+                connection: 0, frame: 0, event: Event::NetworkFailure(journal::ResultCode::Denied) };
+            let file = dir.join(format!("daily.{day}.{run}.{seq}.jsonl"));
+            std::fs::write(file, format!("{}\nnull\n", serde_json::to_string(&row).unwrap())).unwrap();
+        }
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
+        let period = |start_ms| Some(DiagnosticSelection { start_ms, end_ms: start_ms + 1000, details: false });
+        assert_eq!(package.history(period(base + 2000)).selected, 0);
+        for (expected, at) in [(1, base), (2, base + 3_600_000), (3, base - 10_000)] {
+            let file = temp.path().join("selected.zip");
+            assert_eq!(package.history(period(at)).selected, 1);
+            package.write(&file, period(at), "1").unwrap();
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
+            let mut text = String::new();
+            archive.by_name("events.jsonl").unwrap().read_to_string(&mut text).unwrap();
+            let (_, row): (u64, Record) = serde_json::from_str(&text).unwrap();
+            assert_eq!((row.seq, row.us, row.wall), (expected, expected * 1_000_000, None));
+            assert!(!text.contains(&at.to_string()));
+        }
+        assert!(package.recorder.finish());
+    }
+
+    #[test]
+    fn a_partial_tail_can_cross_into_the_window_but_a_later_run_cannot() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        let dir = logs.join("journal-v1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = chrono::Local::now().date_naive();
+        for run in [1_000_000_000, 3_000_000_000u64] {
+            let row = Record { seq: 1, wall: None, us: 50, session: 0, connection: 0, frame: 0,
+                event: Event::NetworkFailure(journal::ResultCode::Denied) };
+            let file = dir.join(format!("daily.{day}.{run}.1.jsonl"));
+            std::fs::write(file, format!("{}\npartial", serde_json::to_string(&row).unwrap())).unwrap();
+        }
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
+        let h = package.history(Some(DiagnosticSelection { start_ms: 2000, end_ms: 3000, details: false }));
+        assert_eq!((h.selected, h.inventory_incomplete, h.incomplete, h.uncertain_files), (0, 2, 1, 1));
+        assert!(package.recorder.finish());
+    }
 
     #[test]
     fn crash_and_daily_events_keep_their_order_across_a_restart() {
@@ -358,7 +555,7 @@ mod tests {
             let mut file = std::fs::File::create(host.join(format!("daily.2026-12-27.{run}.1.jsonl"))).unwrap();
             for (seq, event) in [Event::BoardLink { run: peer, connection: remote },
                 Event::BoardReceived { helper_frame: 1, wait_us: 20 }].into_iter().enumerate() {
-                let row = Record { seq: seq as u64 + 1, us: 30, session: 0, connection: local, frame: seq as u64, event };
+                let row = Record { wall: None, seq: seq as u64 + 1, us: 30, session: 0, connection: local, frame: seq as u64, event };
                 writeln!(file, "{}", serde_json::to_string(&row).unwrap()).unwrap();
             }
             writeln!(file, "null").unwrap();
@@ -404,6 +601,8 @@ mod tests {
         assert_eq!(rows[1][1]["event"]["gap"]["count"], 3);
         let info: serde_json::Value = serde_json::from_str(&member("manifest.json")).unwrap();
         assert_eq!(info["gaps"]["connectionsWithoutHelperHistory"], 2);
+        assert_eq!(info["gaps"]["missingHelperFrames"], 3);
+        assert_eq!(info["helperRuns"], serde_json::json!([[[1, 7], [2, 7]]]));
         assert_eq!(info["gaps"]["unsealedOrDamaged"], 1);
         assert_eq!(info["gaps"]["omitted"], 3);
     }
@@ -417,7 +616,7 @@ mod tests {
         std::fs::create_dir(&host).unwrap();
         let peer = 1_798_537_673_050_999_900;
         let mut file = std::fs::File::create(host.join("daily.2026-12-27.1200000000.1.jsonl")).unwrap();
-        let link = Record { seq: 1, us: 1, session: 0, connection: 5, frame: 0,
+        let link = Record { wall: None, seq: 1, us: 1, session: 0, connection: 5, frame: 0,
             event: Event::BoardLink { run: peer, connection: 719 } };
         writeln!(file, "{}\nnull", serde_json::to_string(&link).unwrap()).unwrap();
         drop(file);
@@ -456,7 +655,7 @@ mod tests {
         let host = logs.join("journal-v1");
         std::fs::create_dir_all(&host).unwrap();
         for index in 1..=3 {
-            let row = Record { seq: index, us: 1, session: 0, connection: 0, frame: 0,
+            let row = Record { wall: None, seq: index, us: 1, session: 0, connection: 0, frame: 0,
                 event: Event::NetworkFailure(journal::ResultCode::Denied) };
             let path = host.join(format!("daily.2026-12-28.1000000000.{index}.jsonl"));
             std::fs::write(path, format!("{}\nnull\n", serde_json::to_string(&row).unwrap())).unwrap();
@@ -466,7 +665,7 @@ mod tests {
         std::fs::write(&path, "prior").unwrap();
         let selection = DiagnosticSelection { start_ms: 1000, end_ms: 1001, details: false };
         std::thread::scope(|s| {
-            let clearing = s.spawn(|| package.clear_previous());
+            let clearing = s.spawn(|| package.clear_previous(journal::HelperWriter::Idle));
             let result = package.write(&path, Some(selection), "1.2.3");
             clearing.join().unwrap().unwrap();
             if result.is_ok() {
@@ -493,7 +692,7 @@ mod tests {
         for name in ["app.log", "crash.log", "readboard/app.log", "readboard/frame.png"] {
             std::fs::write(logs.join(name), "Cookie: private-session").unwrap();
         }
-        let make = |seq, event| Record { seq, us: seq, session: 0, frame: 0, connection: 0, event };
+        let make = |seq, event| Record { wall: None, seq, us: seq, session: 0, frame: 0, connection: 0, event };
         let mut source = std::fs::File::create(journal.join("daily.2026-12-27.1799900000000000000.1.jsonl")).unwrap();
         for row in [
             make(1, Event::Application { kind: Notice::Startup, warn: false }),

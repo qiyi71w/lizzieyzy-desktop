@@ -968,9 +968,13 @@ async fn run_command(
             Ok(CommandResult::Done)
         }
         Command::ClearDiagnosticHistory => {
-            let package = diagnostics::Package::collect(&shared.workbench.lock().unwrap());
-            Ok(match tauri::async_runtime::spawn_blocking(move || package.clear_previous()).await {
-                Ok(Ok(())) => CommandResult::Done,
+            let (package, helper) = {
+                let wb = shared.workbench.lock().unwrap();
+                (diagnostics::Package::collect(&wb), wb.helper_writer())
+            };
+            Ok(match tauri::async_runtime::spawn_blocking(move || package.clear_previous(helper)).await {
+                Ok(Ok(true)) => CommandResult::Done,
+                Ok(Ok(false)) => CommandResult::Refused { message_key: "product.textInUse".into() },
                 _ => CommandResult::Refused { message_key: "product.textFailed".into() },
             })
         }
