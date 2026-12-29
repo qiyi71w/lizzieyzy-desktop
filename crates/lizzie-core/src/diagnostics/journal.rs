@@ -10,7 +10,7 @@ use std::time::Instant;
 
 pub mod helper;
 mod segments;
-pub use segments::{read, record_crash, unreadable_run, HelperWriter, Segment};
+pub use segments::{read, record_crash, unreadable_run, HelperWriter, RunOrder, Segment};
 pub use super::events::{Notice, Operation, ResultCode, SyncStep};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,6 +235,7 @@ struct Shared {
     stopped: Condvar,
     failed: AtomicBool,
     run: u64,
+    previous: std::sync::OnceLock<segments::Previous>,
     seq: AtomicU64,
 }
 
@@ -308,6 +309,10 @@ impl Journal {
         if std::thread::Builder::new()
             .name("diagnostics".into())
             .spawn(move || {
+                let guard = segments::Previous::register(&dir, run).ok().map(|(previous, guard)| {
+                    let _ = writer.previous.set(previous);
+                    guard
+                });
                 let mut output = segments::Writer::new(dir, run);
                 let mut batch = buffer();
                 loop {
@@ -327,6 +332,7 @@ impl Journal {
                     output.write(batch.drain(..));
                     if closing {
                         let ok = output.finish();
+                        drop(guard);
                         writer.failed.store(!ok, Ordering::Release);
                         writer.queue.lock().unwrap().finished = Some(ok);
                         writer.stopped.notify_all();
@@ -368,7 +374,9 @@ impl Journal {
     }
 
     pub(super) fn clear_previous(&self, logs: &std::path::Path, helper: HelperWriter) -> std::io::Result<bool> {
-        segments::clear_before(logs, self.shared.run, helper)
+        if self.shared.previous.get().is_none() { self.flush(); }
+        let Some(previous) = self.shared.previous.get() else { return Ok(false) };
+        segments::clear_before(logs, self.shared.run, previous, helper)
     }
 
     pub(super) fn crash(&self, logs: &std::path::Path, kind: Crash) -> std::io::Result<PathBuf> {

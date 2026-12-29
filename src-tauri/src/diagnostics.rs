@@ -106,9 +106,9 @@ struct Damage {
 }
 
 impl Damage {
-    fn finish(mut self, info: &mut DiagnosticHistory) {
+    fn finish(mut self, order: &journal::RunOrder, info: &mut DiagnosticHistory) {
         for (run, (incomplete, unreadable)) in self.legacy_exclusions {
-            if self.wall_runs.contains(&run) {
+            if order.rank(run) != 0 || self.wall_runs.contains(&run) {
                 self.incomplete += incomplete;
                 self.unreadable += unreadable;
                 self.uncertain += incomplete + unreadable;
@@ -161,6 +161,7 @@ impl Damage {
 fn merge<T, I>(
     streams: impl Iterator<Item = (bool, io::Result<I>)>,
     stamp: impl Fn(&T) -> Stamp + Copy,
+    order: &journal::RunOrder,
     window: &Window,
     info: &mut DiagnosticHistory,
     mut visit: impl FnMut(u64, T, bool, &mut DiagnosticHistory) -> io::Result<()>,
@@ -188,22 +189,23 @@ where I: Iterator<Item = io::Result<Segment<T>>> {
             damage.borrow_mut().damaged(&part, stamp, window, report);
             part.records.sort_unstable_by_key(|r| stamp(r).seq);
             let run = part.run;
-            Some(part.records.into_iter().map(move |row| (run, row)))
+            let rank = order.rank(run);
+            Some(part.records.into_iter().map(move |row| (rank, run, row)))
         }).flatten().peekable())
     }).collect();
     let mut previous = None;
     while let Some((key, i)) = channels.iter_mut().enumerate().filter_map(|(i, stream)| {
-        stream.peek().map(|(run, row)| ((*run, stamp(row).seq), i))
+        stream.peek().map(|(rank, run, row)| ((*rank, *run, stamp(row).seq), i))
     }).min() {
-        let (run, row) = channels[i].next().unwrap();
-        let ordered = key.1 != 0 && previous.is_none_or(|p| key > p);
+        let (_, run, row) = channels[i].next().unwrap();
+        let ordered = key.2 != 0 && previous.is_none_or(|p| key > p);
         if ordered { previous = Some(key); }
         else if window.reports(run, stamp(&row)) { info.omitted += 1; }
         // Even a duplicate sequence can contradict another row's connection binding.
         visit(run, row, ordered, info)?;
     }
     drop(channels);
-    damage.into_inner().finish(info);
+    damage.into_inner().finish(order, info);
     Ok(())
 }
 
@@ -262,9 +264,9 @@ impl Drift {
 struct Projection {
     info: DiagnosticHistory,
     links: Links,
-    // Run IDs in the data files are assigned on first emission. Only the sorted
-    // values, never the keys (local clocks), are published in the manifest.
-    runs: BTreeMap<u64, usize>,
+    // Assign archive IDs at first emission, even for helper-only selections.
+    runs: HashMap<u64, usize>,
+    order: journal::RunOrder,
     helpers: BTreeMap<u64, std::collections::BTreeSet<(usize, u64)>>,
     bounds: BTreeMap<(u64, bool, bool), [u64; 2]>,
 }
@@ -356,15 +358,16 @@ impl Package {
         let mut drift = HashMap::<u64, Drift>::new();
         let mut linked = HashMap::new();
         let mut missing = HashSet::new();
-        let Projection { info, runs, helpers, bounds, links } = &mut projection;
+        let Projection { info, runs, helpers, bounds, links, order } = &mut projection;
+        *order = journal::RunOrder::load(&self.logs).unwrap_or_default();
         let all = window.preview || window.details();
         // Board trace can also contain a binding. Never serialize the binding itself.
         let channels = [Channel::Daily, Channel::Crash, Channel::BoardTrace, Channel::EngineTrace, Channel::NetworkTrace];
         // Selected archives also inspect out-of-scope clock samples, exactly as
         // the preview does. No manual payload is shared without this selection.
         let host = channels.into_iter().take(if window.preview || window.selection.is_some() { 5 } else { 3 }).map(|c|
-            (!matches!(c, Channel::Daily | Channel::Crash), journal::read(&self.logs, c)));
-        merge(host, Stamp::host, &window, info, |run, row, ordered, info| {
+            (!matches!(c, Channel::Daily | Channel::Crash), order.read(&self.logs, c)));
+        merge(host, Stamp::host, order, &window, info, |run, row, ordered, info| {
             let stamp = Stamp::host(&row);
             if ordered && row.wall.is_some() && window.selection.is_some() {
                 drift.entry(run).or_default().observe(run, stamp);
@@ -400,7 +403,7 @@ impl Package {
             Ok(())
         })?;
         let streams = [false, true].into_iter().take(if all { 2 } else { 1 }).map(|trace| (trace, helper::read(&self.logs, trace)));
-        merge(streams, Stamp::helper, &window, info, |peer, mut row, ordered, info| {
+        merge(streams, Stamp::helper, &Default::default(), &window, info, |peer, mut row, ordered, info| {
             if !ordered { return Ok(()); }
             let stamp = Stamp::helper(&row);
             let Some(endpoint @ (run, connection)) = links.host((peer, row.connection)) else {
@@ -475,10 +478,21 @@ impl Package {
             Ok(mut entries) => entries.any(|e| e.map_or(true, |entry| entry.file_name() != "journal-v1")),
             Err(_) => true,
         };
+        // Only archive IDs leave the machine. Missing or tied registrations
+        // use the recorded clock, with no claim about overlapping processes.
+        let mut ordered: Vec<_> = scan.runs.iter().map(|(&run, &id)| (scan.order.rank(run), run, id)).collect();
+        ordered.sort_unstable();
+        let mut clock_only = Vec::new();
+        for group in ordered.chunk_by(|a, b| a.0 == b.0) {
+            if group[0].0 == 0 || group.len() > 1 { clock_only.extend(group.iter().map(|r| r.2)); }
+        }
         let mut manifest = serde_json::json!({
             "exporter": { "app": version, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
                 "osVersion": windows_version() }, "files": files,
-            "runOrder": scan.runs.values().collect::<Vec<_>>(),
+            "runOrder": ordered.iter().map(|r| r.2).collect::<Vec<_>>(),
+            "runOrderBasis": "journalRegistration",
+            "clockOrderedRuns": clock_only,
+            "helperOrderBasis": "startupClock",
             "helperRuns": scan.helpers.values().collect::<Vec<_>>(),
             "gaps": {
                 "pendingOrFailedWrites": !flushed || self.recorder.journal_failed(),
@@ -598,6 +612,9 @@ mod tests {
         package.write(&path, None, "1.2.3", &[]).unwrap();
         assert!(package.recorder.finish());
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let manifest: serde_json::Value = serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+        assert_eq!(manifest["runOrder"], serde_json::json!([1, 2]));
+        assert_eq!(manifest["clockOrderedRuns"], serde_json::json!([]));
         let mut events = String::new();
         archive.by_name("events.jsonl").unwrap().read_to_string(&mut events).unwrap();
         let rows: Vec<(u64, Record)> = events.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
@@ -666,6 +683,8 @@ mod tests {
         assert_eq!(info["gaps"]["connectionsWithoutHelperHistory"], 2);
         assert_eq!(info["gaps"]["missingHelperFrames"], 3);
         assert_eq!(info["helperRuns"], serde_json::json!([[[1, 7], [2, 7]]]));
+        assert_eq!(info["helperOrderBasis"], "startupClock");
+        assert_eq!(info["clockOrderedRuns"], serde_json::json!([1, 2, 3, 4]));
         assert_eq!(info["gaps"]["unsealedOrDamaged"], 1);
         assert_eq!(info["gaps"]["omitted"], 3);
     }

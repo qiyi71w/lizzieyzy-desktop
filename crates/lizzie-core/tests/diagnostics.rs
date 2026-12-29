@@ -146,7 +146,8 @@ fn a_new_run_reads_valid_rows_before_a_damaged_tail_and_respects_the_saved_switc
     let first = Diagnostics::new(logs.into());
     first.engine_event(1, 0, Event::Engine(Stage::Start));
     assert!(first.finish());
-    let file = std::fs::read_dir(logs.join("journal-v1")).unwrap().next().unwrap().unwrap().path();
+    let file = std::fs::read_dir(logs.join("journal-v1")).unwrap().map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "jsonl")).unwrap();
     let mut f = std::fs::OpenOptions::new().append(true).open(file).unwrap();
     f.set_len(f.metadata().unwrap().len() - 5).unwrap();
     f.write_all(b"{\"event\":\"private-tail").unwrap();

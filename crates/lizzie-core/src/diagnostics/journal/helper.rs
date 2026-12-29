@@ -60,7 +60,7 @@ pub struct Record {
 pub fn read(logs: &Path, trace: bool) -> io::Result<impl Iterator<Item = io::Result<Segment<Record>>>> {
     let dir = readboard_log_directory(logs);
     if logs.is_symlink() || dir.is_symlink() { return Err(io::Error::other("unexpected helper link")); }
-    segments::read_stream(&dir, if trace { "trace" } else { "daily" }, move |row: &Record| {
+    segments::read_stream(&dir, if trace { "trace" } else { "daily" }, &Default::default(), move |row: &Record| {
         row.seq != 0 && (row.session != 0) == trace
             && (trace || !matches!(row.event, Event::Sync { stage: Stage::Inbound, .. }))
     })

@@ -377,9 +377,13 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   **Include protocol details this time** (仅本次附加协议细节) adds events and counts from
   Full Logs for one save attempt. It resets even if you cancel. The ZIP leaves out raw
   messages, original log files, game records and settings files. Follow sequence
-  numbers within each program’s run. In `manifest.json`, `runOrder` lists the desktop run
-  numbers in recorded startup order. Each group in `helperRuns` represents one ReadBoard
-  run, also in recorded startup order. Find the pair of desktop run number and connection
+  numbers within each program’s run. In `manifest.json`, `runOrder` lists desktop runs
+  by journal registration, so restarting after a clock change preserves their order.
+  `clockOrderedRuns` identifies exceptions: runs without registration evidence (such as
+  older logs) appear first, and simultaneous registrations can tie. Their recorded clocks
+  break ties but cannot prove startup order. Each group in `helperRuns` represents one
+  ReadBoard run, sorted only by its recorded startup clock. A clock change can reverse
+  that order. Find the pair of desktop run number and connection
   number in a group to identify the helper clock, even across reconnects. These lists
   do not show how overlapping runs interleave. Elapsed times start separately in each
   program; do not subtract them across clocks. The manifest notes gaps and identifies
@@ -403,8 +407,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   in `host`. A screenshot records what the helper saw, not whether the desktop applied it.
   **Clear previous text logs** (清除以往文字记录) permanently removes daily, crash and full
   logs from earlier runs, including ReadBoard text logs. It keeps this run’s records, images
-  and legacy files. Close other instances and ReadBoard first. If some logs were skipped
-  because they may still be in use, retry after closing those programs.
+  and legacy files. Close other instances and ReadBoard first. The app skips logs that
+  may still be in use or whose runs it did not find at startup. If logs were skipped,
+  restart after closing those programs and try again.
 - **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
   of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset window positions**
   resets the saved window placement and last folder and turns the overwrite
