@@ -252,9 +252,14 @@ impl Diagnostics {
     }
 
     pub fn sync(&self, step: SyncStep) {
-        let event = Event::Sync(step);
-        if self.records(DiagnosticModule::ReadBoardYike) { self.daily(event); }
-        self.trace(&self.0.board_session, event);
+        self.board_event(0, 0, Event::Sync(step));
+    }
+
+    pub(crate) fn board_event(&self, connection: u64, frame: u64, event: Event) {
+        let Some(journal) = &self.0.journal else { return };
+        if self.records(DiagnosticModule::ReadBoardYike) { journal.submit(0, connection, frame, event); }
+        let session = self.0.board_session.load(Ordering::Acquire);
+        if session != 0 { journal.submit(session, connection, frame, event); }
     }
 
     pub(crate) fn helper_line(&self, bytes: usize) {

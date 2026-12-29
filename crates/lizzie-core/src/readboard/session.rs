@@ -33,6 +33,7 @@ use super::protocol::{
     self, FloatBoardGeometry, Inbound, LastMoveSource, Outbound, PlayConfig, StartSize, SyncPlatform, YikeGeometry,
 };
 use super::{HelperInput, HelperKind};
+use crate::diagnostics::journal::FrameOutcome;
 use crate::record::{
     BoardSize, GameRecord, NodeId, NodeKind, PlayRules, Point, Position, Property, Setup, Stone, ROOT,
 };
@@ -513,6 +514,9 @@ pub struct ReadBoardSession {
     /// `tempcount`.
     frame: Vec<u8>,
     invalid_frame: bool,
+    /// Result of the current end marker, read after its synchronous effects.
+    pub(crate) disposition: FrameOutcome,
+    pub(crate) changes: Option<u32>,
     /// `pendingRemoteContext`.
     remote: RemoteContext,
     awaiting_first_sync_frame: bool,
@@ -560,6 +564,8 @@ impl ReadBoardSession {
             turn_trusted: false,
             frame: Vec::new(),
             invalid_frame: false,
+            disposition: FrameOutcome::Invalid,
+            changes: None,
             remote: RemoteContext::generic(false),
             awaiting_first_sync_frame: true,
             conflict: None,
@@ -687,9 +693,22 @@ impl ReadBoardSession {
 
     /// One helper line (Java `parseLine`, then `handleReady` for `ready`).
     pub fn line(&mut self, board: &mut dyn SyncBoard, line: &str, ctx: &HostContext, now: Instant) -> Vec<SessionEvent> {
+        self.parsed_line(board, line, protocol::parse_line(line), ctx, now)
+    }
+
+    pub(crate) fn complete_frame(&self, size: BoardSize) -> bool {
+        !self.invalid_frame && self.frame.len() == size.area()
+    }
+
+    pub(crate) fn source(&self) -> LastMoveSource {
+        self.remote.last_move_source
+    }
+
+    pub(crate) fn parsed_line(
+        &mut self, board: &mut dyn SyncBoard, line: &str, inbound: Inbound, ctx: &HostContext, now: Instant,
+    ) -> Vec<SessionEvent> {
         let mut c = Call { board, ctx, now, events: Vec::new() };
-        let raw = line.strip_suffix('\r').unwrap_or(line);
-        self.handle(&mut c, raw, protocol::parse_line(raw));
+        self.handle(&mut c, line.strip_suffix('\r').unwrap_or(line), inbound);
         c.events
     }
 
@@ -975,6 +994,8 @@ impl ReadBoardSession {
             Inbound::Error => c.emit(SessionEvent::Observation(crate::diagnostics::journal::SyncStep::Error)),
             Inbound::End => {
                 let yike = self.remote.platform == SyncPlatform::Yike;
+                self.changes = None;
+                self.disposition = if yike { FrameOutcome::Yike } else { FrameOutcome::Invalid };
                 if !self.invalid_frame && !yike {
                     self.sync_board_stones(c);
                 }
@@ -1446,6 +1467,7 @@ impl ReadBoardSession {
     /// engine; while a normal auto-play intent drains it runs locally.
     fn sync_board_stones(&mut self, c: &mut Call<'_>) {
         if self.shut_down {
+            self.disposition = FrameOutcome::Stopped;
             return;
         }
         if c.ctx.normal_auto_play_intent && c.ctx.normal_auto_play_draining {
@@ -1484,13 +1506,16 @@ impl ReadBoardSession {
         if !comparable(size, &codes, &start.stones) {
             return;
         }
+        self.changes = Some(delta.changed_points(&start.stones, &codes));
         self.update_failed_suppression(size, &codes);
         if let Some(acked) = self.ack_if_caught_up(size, &codes) {
+            self.disposition = FrameOutcome::Confirmed;
             self.update_turn_trust(c.board.record(), &start, &codes, &delta, &remote, fox, false);
             self.finish_after_ack(c, acked);
             return;
         }
         if self.retry_if_missing(c, size, &codes) {
+            self.disposition = FrameOutcome::Retry;
             return;
         }
 
@@ -1549,10 +1574,17 @@ impl ReadBoardSession {
             c.emit(SessionEvent::Decision(SyncDecision { outcome: decision.outcome, reason: decision.reason }));
             match decision.outcome {
                 RecoveryOutcome::Hold => {
+                    self.disposition = FrameOutcome::Hold;
                     self.resume_failed_after_hold(c);
                     return;
                 }
                 RecoveryOutcome::ForceRebuild => {
+                    self.disposition = match decision.reason {
+                        "remote_force_rebuild_requested" => FrameOutcome::RemoteRebuild,
+                        "resume_context_conflict" => FrameOutcome::ContextRebuild,
+                        "first_sync_force_rebuild" => FrameOutcome::MetadataRebuild,
+                        _ => FrameOutcome::ConflictRebuild,
+                    };
                     self.rebuild_from_snapshot(c, &start, &codes, &delta, fox);
                     return;
                 }
@@ -1585,9 +1617,19 @@ impl ReadBoardSession {
         }
         let end_view = self.view(c.board.record(), end);
         if self.should_rebuild_for_fox_metadata(c.board.record(), &end_view, &remote, &codes, &delta) {
+            self.disposition = FrameOutcome::MetadataRebuild;
             self.rebuild_from_snapshot(c, &end_view, &codes, &delta, fox);
             return;
         }
+        self.disposition = if single {
+            FrameOutcome::SingleMove
+        } else if played {
+            FrameOutcome::Applied
+        } else if need_resync {
+            FrameOutcome::HistoryMatch
+        } else {
+            FrameOutcome::Unchanged
+        };
         self.update_turn_trust(c.board.record(), &end_view, &codes, &delta, &remote, fox, played);
         // `applySyncViewState`: in the float board's edit mode the main line grows but the view
         // stays on the node the user was looking at.
@@ -1952,6 +1994,7 @@ impl ReadBoardSession {
         let rec = c.board.record();
         let had_start_setup = self.has_start_setup(rec);
         let Some((snapshot, setup_risk)) = self.build_snapshot(rec, start, codes, delta, fox, &resolved, had_start_setup) else {
+            self.disposition = FrameOutcome::RebuildFailed;
             return;
         };
         let facts = RebuiltFacts {

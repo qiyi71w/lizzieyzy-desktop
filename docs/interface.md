@@ -330,13 +330,23 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   100 MiB of compressed archives (`.jsonl.gz`) separately. A `gap` indicates lost records;
   the last segment of an interrupted run may be incomplete.
 
+  On Windows, **ReadBoard** shows the settings and storage status the tool last confirmed.
+  A switch shows what you requested. If the tool hasn’t replied, its status is unknown.
+  The tool starts with the **ReadBoard/Yike** daily setting and follows changes to it.
+  Its own **Full Logs** switch is independent and starts off each time. Screenshot saving
+  is unavailable without limits on space and retention time. On macOS and Linux, the
+  simplified tool provides no internal logs or screenshots. The desktop app can still
+  record when it receives a board and what it does with it.
+
   To share diagnostics, export the ZIP rather than sending the log folder. The folder can
   contain older logs and files the board synchronization tool wrote. The ZIP contains app and
   platform details (including the Windows build and update level on Windows) in `manifest.json`
-  and summaries from daily and crash records in `events.jsonl`. Times are relative to the start
-  of each run. The export reads current and archived records, skips unreadable entries and
+  and summaries from daily and crash records in `events.jsonl`. When ReadBoard supports
+  linking sync frames, `helper.jsonl` contains its corresponding daily summaries. Times
+  are relative to the start of each program’s run. The export reads current and archived
+  records, skips unreadable entries and
   notes gaps and unfinished segments in the manifest. It leaves out Full Logs, old log files,
-  helper files, screenshots, game records and settings files.
+  raw helper files, screenshots, game records and settings files.
 - **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
   of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset window positions**
   resets the saved window placement and last folder and turns the overwrite

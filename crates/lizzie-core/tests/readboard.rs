@@ -1442,20 +1442,41 @@ fn outside_the_edit_mode_the_float_board_draws_the_main_line_end() {
 
 #[test]
 fn sync_journal_keeps_decisions_and_never_keeps_protocol_text() {
-    use lizzie_core::diagnostics::journal::{read, Channel, SyncStep};
+    use lizzie_core::diagnostics::journal::{read, Channel, FrameOutcome, SyncStep};
     let mut r = Rig::new();
     let h = r.open();
     r.wb.set_full_trace(true, None).unwrap();
     r.lines(h, &["ready", "version 230616", "roomToken secret-room", "start 19 19", "sync", "forceRebuild"]);
     // Two new stones are no single move: the frame goes to recovery, which rebuilds.
     r.frame(h, &[(3, 3, 1), (15, 15, 2)]);
+    r.frame(h, &[(3, 3, 1), (15, 15, 2)]);
+    r.lines(h, &["re=0", "end", "error place failed"]);
     for i in 0..120 {
         r.line(h, &format!("unknownLine{i}"));
     }
     assert!(r.wb.diagnostics().finish());
     for channel in [Channel::Daily, Channel::BoardTrace] {
         let rows = read(&r.wb.storage().logs_dir, channel).unwrap().next().unwrap().unwrap().records;
-        assert!(rows.iter().any(|e| e.event == LogEvent::Sync(SyncStep::Rebuild)));
+        let frames: Vec<_> = rows.iter().filter(|e| e.connection == h && e.frame != 0).collect();
+        let mut consumed = Vec::new();
+        let mut received = None;
+        for row in frames {
+            match row.event {
+                LogEvent::BoardReceived { helper_frame: 0, .. } => {
+                    assert_eq!(received.replace(row.frame), None);
+                }
+                LogEvent::BoardConsumed { outcome, changes, .. } => {
+                    assert_eq!(received.take(), Some(row.frame));
+                    consumed.push((row.frame, outcome, changes));
+                }
+                LogEvent::Sync(SyncStep::Rebuild) => assert_eq!(received, Some(1)),
+                _ => {}
+            }
+        }
+        assert_eq!(consumed, [(1, FrameOutcome::RemoteRebuild, Some(2)),
+            (2, FrameOutcome::Unchanged, Some(0)), (3, FrameOutcome::Invalid, None)]);
+        assert!(rows.iter().any(|e| e.frame == 1 && e.event == LogEvent::Sync(SyncStep::Rebuild)));
+        assert!(rows.iter().any(|e| e.connection == h && e.frame == 0 && e.event == LogEvent::Sync(SyncStep::Error)));
         assert_eq!(rows.iter().any(|e| matches!(e.event, LogEvent::HelperLine { .. })), channel == Channel::BoardTrace);
         let text = serde_json::to_string(&rows).unwrap();
         for marker in ["secret-room", "unknownLine"] { assert!(!text.contains(marker)); }

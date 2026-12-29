@@ -2981,10 +2981,11 @@ fn start(
     let exit_cell = cell.clone();
     let helper_host = readboard::ProcessHelperHost::new(
         Arc::new(move |helper, input| {
+            let received = std::time::Instant::now();
             #[cfg(feature = "acceptance")]
             acceptance::wire_input(helper, &input);
             let Some(shared) = helper_cell.get() else { return };
-            if shared.workbench.lock().unwrap().readboard_input(helper, input) {
+            if shared.workbench.lock().unwrap().readboard_received(helper, input, received) {
                 shared.request_refresh(true, false);
             }
         }),

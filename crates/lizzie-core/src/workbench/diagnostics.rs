@@ -17,9 +17,12 @@ impl Workbench {
         if settings == self.config.logging {
             return Ok(false);
         }
+        let module = crate::diagnostics::DiagnosticModule::ReadBoardYike;
+        let changed = settings.records(module) != self.config.logging.records(module);
         self.commit_config(|c| c.logging = settings.clone())?;
         self.engines.split_diagnostics();
         self.diagnostics.apply_and_record(&settings);
+        if changed { self.readboard_policy(); }
         Ok(true)
     }
 
@@ -27,6 +30,7 @@ impl Workbench {
     pub(super) fn logging_replaced(&mut self) {
         self.engines.split_diagnostics();
         self.diagnostics.apply_and_record(&self.config.logging);
+        self.readboard_policy();
     }
 
     /// 完整日志 on or off. Turning it on starts a session for `scopes` (none chosen means all,
@@ -62,6 +66,9 @@ impl Workbench {
         self.diagnostics
             .start_full_trace(&scopes)
             .map_err(|e| ApiError::new(ErrorKind::Io, format!("full trace: {e}")))?;
+        if scopes.is_empty() || scopes.contains(&TraceScope::ReadBoardYike) {
+            self.readboard_link();
+        }
         self.log(false, crate::diagnostics::journal::Notice::TraceStarted);
         Ok(true)
     }

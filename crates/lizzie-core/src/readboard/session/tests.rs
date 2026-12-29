@@ -410,9 +410,11 @@ fn a_conflicting_frame_is_held_once_then_rebuilt() {
     let first = h.frame(&changed);
     assert_eq!(decisions(&first), [(RecoveryOutcome::Hold, "conflict_hold")]);
     assert_eq!(h.b.main_line(), [(B, p(2, 2))]);
+    assert_eq!((h.s.disposition, h.s.changes), (FrameOutcome::Hold, Some(1)));
 
     let second = h.frame(&changed);
     assert_eq!(decisions(&second), [(RecoveryOutcome::ForceRebuild, "fallback_force_rebuild")]);
+    assert_eq!((h.s.disposition, h.s.changes), (FrameOutcome::ConflictRebuild, Some(1)));
     assert!(h.b.main_line().is_empty());
     assert_eq!(h.b.rec.node(ROOT).setup.add_white, [p(2, 2)]);
     assert_eq!(h.b.cursor, ROOT);

@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(any(not(windows), test))]
 use std::time::Instant;
 
+pub mod helper;
 mod segments;
 pub use segments::{read, record_crash, Segment};
 pub use super::events::{Notice, Operation, ResultCode, SyncStep};
@@ -104,6 +105,13 @@ pub enum Crash {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameOutcome {
+    Applied, Unchanged, HistoryMatch, SingleMove, Confirmed, Retry, Hold, ConflictRebuild,
+    RemoteRebuild, ContextRebuild, MetadataRebuild, RebuildFailed, Invalid, Yike, ReadOnly, Stopped,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
     Crash(Crash),
@@ -114,6 +122,10 @@ pub enum Event {
     NetworkFailure(ResultCode),
     SocketFrame { sent: bool },
     Sync(SyncStep),
+    BoardLink { run: u64, connection: u64 },
+    BoardInterrupted { helper_frame: u64 },
+    BoardReceived { helper_frame: u64, wait_us: u64 },
+    BoardConsumed { outcome: FrameOutcome, duration_us: u64, changes: Option<u32>, source: crate::readboard::protocol::LastMoveSource },
     HelperLine { bytes: u64 },
     Engine(Stage),
     Command {
@@ -178,6 +190,7 @@ impl Record {
             Event::Network { .. } | Event::SocketFrame { .. }
             | Event::Gap { reason: Loss::NetworkOverload | Loss::NetworkStorage, .. } => Channel::NetworkTrace,
             Event::Sync(_) | Event::HelperLine { .. }
+            | Event::BoardLink { .. } | Event::BoardReceived { .. } | Event::BoardConsumed { .. } | Event::BoardInterrupted { .. }
             | Event::Gap { reason: Loss::BoardOverload | Loss::BoardStorage, .. } => Channel::BoardTrace,
             _ => Channel::EngineTrace,
         }

@@ -4862,7 +4862,7 @@ hideRules: boolean,
  */
 alwaysTop: boolean, };
 
-export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoardStat", enabled: boolean, } | { "type": "SetGetFocus", enabled: boolean, } | { "type": "SetNoSoundInSync", enabled: boolean, } | { "type": "AnswerUpdate", accept: boolean, } | { "type": "AnswerPonderingNotice", generation: number, decision: PonderingNoticeDecision, } | { "type": "ReturnFocus" } | { "type": "SetFloatEditMode", enabled: boolean, } | { "type": "SetFloatSuggestionsHidden", hidden: boolean, } | { "type": "FloatBoardHidden", request: number, } | { "type": "SetHelperLogging", diagnostics: boolean, capture: boolean, trace: boolean, };
+export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoardStat", enabled: boolean, } | { "type": "SetGetFocus", enabled: boolean, } | { "type": "SetNoSoundInSync", enabled: boolean, } | { "type": "AnswerUpdate", accept: boolean, } | { "type": "AnswerPonderingNotice", generation: number, decision: PonderingNoticeDecision, } | { "type": "ReturnFocus" } | { "type": "SetFloatEditMode", enabled: boolean, } | { "type": "SetFloatSuggestionsHidden", hidden: boolean, } | { "type": "FloatBoardHidden", request: number, } | { "type": "SetHelperLogging", diagnostics: boolean, trace: boolean, };
 
 export type PonderingNoticeDecision = "Confirm" | "Suppress" | "Dismiss";
 
@@ -4995,11 +4995,7 @@ export type HelperLoggingView = { status: LoggingStatus,
 /**
  * The helper process's log session (`DiagnosticsDialog.helperCapability`), empty while unknown.
  */
-process_session_id: string, persistence: Persistence | null, drop_count: number | null, desired_diagnostics: boolean, desired_capture: boolean, desired_trace: boolean, diagnostics: Presentation, capture: Presentation, trace: Presentation, 
-/**
- * `DiagnosticsDialog.captureSummary`.
- */
-capture_summary: string, };
+process_session_id: string, persistence: Persistence | null, drop_count: number | null, desired_diagnostics: boolean, journal_connected: boolean, desired_trace: boolean, diagnostics: Presentation, capture: Presentation, trace: Presentation, };
 
 export type LoggingStatus = "Starting" | "CapabilityReady" | "Applying" | "Observed" | "Unknown" | "LegacyUnconfirmed";
 

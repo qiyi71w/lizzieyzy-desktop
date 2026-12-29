@@ -17,7 +17,8 @@ use crate::record::Stone;
 pub const MIN_HELPER_VERSION: i32 = 220430;
 
 /// Where the helper says the last-move marker of a frame comes from (Java `ReadBoardLastMoveSource`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LastMoveSource {
     /// No `lastMoveSource` line in this frame (an older helper).
     LegacyUnknown,

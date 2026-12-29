@@ -39,9 +39,8 @@ pub enum ReadBoardCommand {
     /// off the screen; the `place` waiting for it is written (Java hides it on the EDT before
     /// writing). A number that is not the current request changes nothing.
     FloatBoardHidden { request: u64 },
-    /// 诊断与日志 > ReadBoard: the helper's diagnostics, capture and trace writers
-    /// (`readboardLoggingSet`; the UI asks before capture, `DiagnosticsDialog.captureConfirmMessage`).
-    SetHelperLogging { diagnostics: bool, capture: bool, trace: bool },
+    /// 诊断与日志 > ReadBoard: the helper's text writers.
+    SetHelperLogging { diagnostics: bool, trace: bool },
 }
 
 /// What the client shows of the helper.
@@ -171,11 +170,9 @@ pub struct HelperLoggingView {
     pub persistence: Option<Persistence>,
     pub drop_count: Option<u32>,
     pub desired_diagnostics: bool,
-    pub desired_capture: bool,
+    pub journal_connected: bool,
     pub desired_trace: bool,
     pub diagnostics: Presentation,
     pub capture: Presentation,
     pub trace: Presentation,
-    /// `DiagnosticsDialog.captureSummary`.
-    pub capture_summary: String,
 }

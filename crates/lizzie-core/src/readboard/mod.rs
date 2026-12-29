@@ -12,6 +12,7 @@ pub mod logging;
 pub mod protocol;
 pub mod session;
 pub mod simplified;
+pub(crate) mod timeline;
 pub mod update;
 
 use std::path::PathBuf;

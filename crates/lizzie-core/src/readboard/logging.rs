@@ -6,7 +6,7 @@
 //! A host that has an absolute Windows log directory and an opaque session id launches the helper
 //! with named arguments (`--log-dir … --logging-contract 1 …`); such a helper answers `ready` with
 //! a `readboardLoggingV1` capability line, after which the host may ask it to switch its
-//! diagnostics, capture and trace writers with `readboardLoggingSet` and waits for the matching
+//! diagnostics and trace writers with `readboardLoggingSet` and waits for the matching
 //! `readboardLoggingObserved`. Nothing is ever reported as enabled before the helper confirmed it,
 //! and a missing answer within [`CAPABILITY_TIMEOUT`] leaves the state unknown, never successful.
 //! Everything here is pure: the caller passes clock readings and random request-id bytes.
@@ -74,6 +74,7 @@ impl Toggle {
         }
     }
 
+    #[cfg(test)]
     fn token(self) -> &'static str {
         match self {
             Toggle::Off => "off",
@@ -101,13 +102,6 @@ impl Persistence {
         }
     }
 
-    fn token(self) -> &'static str {
-        match self {
-            Persistence::Healthy => "healthy",
-            Persistence::Degraded => "degraded",
-            Persistence::Unavailable => "unavailable",
-        }
-    }
 }
 
 /// Why the helper reports its observed state. Only these fixed tokens are accepted, so raw paths
@@ -176,15 +170,11 @@ fn java_trim(text: &str) -> &str {
     text.trim_matches(|c: char| c <= ' ')
 }
 
-fn without_line_breaks(line: &str) -> String {
-    line.chars().filter(|&c| c != '\r' && c != '\n').collect()
-}
 
 /// Java `ReadBoardLoggingProtocol.isControlLine`: the first word names one of the three logging
 /// commands, whether or not the rest is valid. Such lines never reach the sync protocol.
 pub fn is_control_line(line: &str) -> bool {
-    let cleaned = without_line_breaks(line);
-    let command = java_trim(&cleaned).split(' ').next().unwrap_or("");
+    let command = java_trim(line).split(' ').next().unwrap_or("");
     command == CAPABILITY_COMMAND || command == SET_COMMAND || command == OBSERVED_COMMAND
 }
 
@@ -247,9 +237,9 @@ impl LoggingLaunch {
     }
 }
 
-/// Java `ReadBoardLoggingControl.readBoardLogDirectory`: `<logs>/readboard`.
-pub fn readboard_log_directory(logs_dir: &Path) -> String {
-    logs_dir.join("readboard").to_string_lossy().into_owned()
+/// Keep unversioned helper files and the host journal outside this root.
+pub fn readboard_log_directory(logs_dir: &Path) -> std::path::PathBuf {
+    logs_dir.join("readboard-v1")
 }
 
 /// Java `ReadBoardLoggingControl.appendNamedLoggingArguments`: the named arguments that follow the
@@ -272,19 +262,14 @@ pub fn named_launch_arguments(launch: &LoggingLaunch) -> Vec<String> {
     ]
 }
 
-/// Java `splitFields`: line breaks removed, trimmed, split on single spaces; exactly `count`
-/// non-empty fields.
-fn split_fields(line: &str, count: usize) -> Option<Vec<String>> {
-    let cleaned = without_line_breaks(line);
-    let trimmed = java_trim(&cleaned);
-    if trimmed.is_empty() {
-        return None;
+/// Wire lines use one space. Never join fragments on opposite sides of a line break.
+fn split_fields<const N: usize>(line: &str) -> Option<[&str; N]> {
+    let mut tokens = line.strip_suffix('\r').unwrap_or(line).split(' ');
+    let mut fields = [""; N];
+    for field in &mut fields {
+        *field = tokens.next().filter(|s| !s.is_empty())?;
     }
-    let fields: Vec<String> = trimmed.split(' ').map(str::to_string).collect();
-    if fields.len() != count || fields.iter().any(String::is_empty) {
-        return None;
-    }
-    Some(fields)
+    tokens.next().is_none().then_some(fields)
 }
 
 /// Java `parseDropCount`: ASCII digits only, within Java's `int` range.
@@ -297,49 +282,49 @@ fn parse_drop_count(token: &str) -> Option<u32> {
 
 /// Java `tryParseCapability`.
 pub fn parse_capability(line: &str) -> Option<Capability> {
-    let f = split_fields(line, 7)?;
-    if f[0] != CAPABILITY_COMMAND || !is_opaque_id(&f[1]) {
+    let f = split_fields::<7>(line)?;
+    if f[0] != CAPABILITY_COMMAND || !is_opaque_id(f[1]) {
         return None;
     }
     Some(Capability {
-        diagnostics: Toggle::parse_determinate(&f[2])?,
-        capture: Toggle::parse_determinate(&f[3])?,
-        trace: Toggle::parse_determinate(&f[4])?,
-        persistence: Persistence::parse(&f[5])?,
-        drop_count: parse_drop_count(&f[6])?,
-        process_session_id: f[1].clone(),
+        diagnostics: Toggle::parse_determinate(f[2])?,
+        capture: Toggle::parse_determinate(f[3])?,
+        trace: Toggle::parse_determinate(f[4])?,
+        persistence: Persistence::parse(f[5])?,
+        drop_count: parse_drop_count(f[6])?,
+        process_session_id: f[1].to_owned(),
     })
 }
 
 /// Java `tryParseSet`.
 pub fn parse_set(line: &str) -> Option<SetRequest> {
-    let f = split_fields(line, 5)?;
-    if f[0] != SET_COMMAND || !is_opaque_id(&f[1]) {
+    let f = split_fields::<5>(line)?;
+    if f[0] != SET_COMMAND || !is_opaque_id(f[1]) {
         return None;
     }
     Some(SetRequest {
-        diagnostics: Toggle::parse_determinate(&f[2])?,
-        capture: Toggle::parse_determinate(&f[3])?,
-        trace: Toggle::parse_determinate(&f[4])?,
-        request_id: f[1].clone(),
+        diagnostics: Toggle::parse_determinate(f[2])?,
+        capture: Toggle::parse_determinate(f[3])?,
+        trace: Toggle::parse_determinate(f[4])?,
+        request_id: f[1].to_owned(),
     })
 }
 
 /// Java `tryParseObserved`.
 pub fn parse_observed(line: &str) -> Option<Observed> {
-    let f = split_fields(line, 9)?;
-    if f[0] != OBSERVED_COMMAND || !is_opaque_id(&f[1]) || !is_opaque_id(&f[2]) {
+    let f = split_fields::<9>(line)?;
+    if f[0] != OBSERVED_COMMAND || !is_opaque_id(f[1]) || !is_opaque_id(f[2]) {
         return None;
     }
     Some(Observed {
-        diagnostics: Toggle::parse_observed(&f[3])?,
-        capture: Toggle::parse_observed(&f[4])?,
-        trace: Toggle::parse_observed(&f[5])?,
-        persistence: Persistence::parse(&f[6])?,
-        drop_count: parse_drop_count(&f[7])?,
-        reason: Reason::parse(&f[8])?,
-        request_id: f[1].clone(),
-        process_session_id: f[2].clone(),
+        diagnostics: Toggle::parse_observed(f[3])?,
+        capture: Toggle::parse_observed(f[4])?,
+        trace: Toggle::parse_observed(f[5])?,
+        persistence: Persistence::parse(f[6])?,
+        drop_count: parse_drop_count(f[7])?,
+        reason: Reason::parse(f[8])?,
+        request_id: f[1].to_owned(),
+        process_session_id: f[2].to_owned(),
     })
 }
 
@@ -358,14 +343,13 @@ pub fn format_set(request: &SetRequest) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Desired {
     pub diagnostics: bool,
-    pub capture: bool,
     pub trace: bool,
 }
 
 impl Desired {
     /// Java `Desired.launchDefaults`: the diagnostics policy, capture and trace off.
     pub fn launch_defaults(diagnostics: bool) -> Desired {
-        Desired { diagnostics, capture: false, trace: false }
+        Desired { diagnostics, trace: false }
     }
 }
 
@@ -443,14 +427,10 @@ pub struct LoggingSnapshot {
     pub diagnostics_presentation: Presentation,
     pub capture_presentation: Presentation,
     pub trace_presentation: Presentation,
-    /// Java `captureSummary`: `no capture session`, or
-    /// `processSession=<id> desired=<on|off> observed=<toggle> persistence=<health|none>`.
-    pub capture_summary: String,
     /// When the process session was first seen (wall clock passed in by the caller).
     pub process_session_observed_at: Option<SystemTime>,
 }
 
-const NO_CAPTURE_SESSION: &str = "no capture session";
 
 impl LoggingSnapshot {
     /// Java `ReadBoardLoggingSnapshot.detached`: no helper; unknown, never success.
@@ -471,7 +451,6 @@ impl LoggingSnapshot {
             diagnostics_presentation: Presentation::Unknown,
             capture_presentation: Presentation::Unknown,
             trace_presentation: Presentation::Unknown,
-            capture_summary: NO_CAPTURE_SESSION.to_string(),
             process_session_observed_at: None,
         }
     }
@@ -578,10 +557,7 @@ impl LoggingControl {
             self.invalidate_wait();
             return;
         }
-        if matches!(
-            self.status,
-            LoggingStatus::CapabilityReady | LoggingStatus::Observed | LoggingStatus::Applying
-        ) {
+        if self.status != LoggingStatus::Starting || self.wait.is_some() {
             return;
         }
         self.status = LoggingStatus::Starting;
@@ -604,9 +580,7 @@ impl LoggingControl {
     /// Java `onCapability`: establishes the process session (a capability from another session is
     /// ignored) and its initial observed state; any pending wait is settled.
     fn on_capability(&mut self, capability: Capability, now: SystemTime) -> bool {
-        if self.disconnected
-            || self.process_session_id.as_ref().is_some_and(|id| *id != capability.process_session_id)
-        {
+        if self.disconnected || self.status != LoggingStatus::Starting || capability.process_session_id.len() > 64 {
             return false;
         }
         // Java `observedSessionAt`: the first sighting of the session is kept.
@@ -654,22 +628,23 @@ impl LoggingControl {
     pub fn request_set(
         &mut self,
         diagnostics: bool,
-        capture: bool,
         trace: bool,
         id_bytes: [u8; 12],
         now: Instant,
     ) -> Option<String> {
-        if self.disconnected || self.process_session_id.as_deref().is_none_or(str::is_empty) {
+        if self.disconnected || !self.contract_launch {
             return None;
         }
+        self.desired = Desired { diagnostics, trace };
+        self.process_session_id.as_ref()?;
         let request_id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(id_bytes);
         let line = format_set(&SetRequest {
             request_id: request_id.clone(),
             diagnostics: Toggle::of(diagnostics),
-            capture: Toggle::of(capture),
+            // V1 offers no storage limits or retention policy.
+            capture: Toggle::Off,
             trace: Toggle::of(trace),
         });
-        self.desired = Desired { diagnostics, capture, trace };
         self.latest_request = Some(request_id);
         self.status = LoggingStatus::Applying;
         self.arm_wait(now);
@@ -743,23 +718,17 @@ impl LoggingControl {
 
     /// Java `ReadBoardLoggingSnapshot.from`.
     pub fn snapshot(&self) -> LoggingSnapshot {
-        let observed = self.observed.as_ref();
+        let observed = self.observed.as_ref().filter(|o| {
+            matches!(self.status, LoggingStatus::CapabilityReady | LoggingStatus::Observed)
+                && matches!(o.reason, Reason::Applied | Reason::WriterFault | Reason::PathUnavailable)
+                && (o.reason == Reason::Applied || o.persistence != Persistence::Healthy)
+        });
         let toggle = |pick: fn(&Observed) -> Toggle| observed.map_or(Toggle::Unknown, pick);
         let diagnostics = toggle(|o| o.diagnostics);
         let capture = toggle(|o| o.capture);
         let trace = toggle(|o| o.trace);
         let persistence = observed.map(|o| o.persistence);
         let session = self.process_session_id.clone().unwrap_or_default();
-        let capture_summary = if session.is_empty() {
-            NO_CAPTURE_SESSION.to_string()
-        } else {
-            format!(
-                "processSession={session} desired={} observed={} persistence={}",
-                if self.desired.capture { "on" } else { "off" },
-                capture.token(),
-                persistence.map_or("none", Persistence::token)
-            )
-        };
         LoggingSnapshot {
             attached: true,
             contract_launch: self.contract_launch,
@@ -774,9 +743,8 @@ impl LoggingControl {
             drop_count: observed.map(|o| o.drop_count),
             reason: observed.map(|o| o.reason),
             diagnostics_presentation: presentation(self.status, self.desired.diagnostics, diagnostics, persistence),
-            capture_presentation: presentation(self.status, self.desired.capture, capture, persistence),
+            capture_presentation: presentation(self.status, false, capture, persistence),
             trace_presentation: presentation(self.status, self.desired.trace, trace, persistence),
-            capture_summary,
             process_session_observed_at: self.process_session_observed_at,
         }
     }
@@ -914,9 +882,10 @@ mod tests {
     }
 
     #[test]
-    fn readboard_log_directory_is_logs_readboard_child() {
+    fn helper_journal_is_separate_from_legacy_logs() {
         let logs = Path::new("work").join("logs");
-        assert_eq!(readboard_log_directory(&logs), logs.join("readboard").to_string_lossy());
+        assert_ne!(readboard_log_directory(&logs), logs.join("readboard"));
+        assert_ne!(readboard_log_directory(&logs), logs.join("journal-v1"));
     }
 
     #[test]
@@ -943,12 +912,30 @@ mod tests {
     }
 
     #[test]
+    fn capability_replay_does_not_settle_a_request_or_revive_an_expired_launch() {
+        let mut control = contract(true);
+        let now = Instant::now();
+        control.on_ready(now);
+        assert!(control.on_line(CAPABILITY, wall()));
+        let request = control.request_set(false, true, [1; 12], now).unwrap();
+        assert!(!control.on_line(CAPABILITY, wall()));
+        assert!(control.on_line(&observed_for(&request), wall()));
+        assert_eq!(control.snapshot().trace_presentation, Presentation::On);
+
+        let mut expired = contract(true);
+        expired.on_ready(now);
+        expired.tick(now + CAPABILITY_TIMEOUT);
+        assert!(!expired.on_line(CAPABILITY, wall()));
+        assert_eq!(expired.snapshot().diagnostics_presentation, Presentation::Unknown);
+    }
+
+    #[test]
     fn newest_request_id_wins_and_late_ack_is_ignored() {
         let mut control = contract(false);
         let now = Instant::now();
         control.on_line(CAPABILITY, wall());
-        let first = control.request_set(true, false, false, [1; 12], now).unwrap();
-        let second = control.request_set(false, false, true, [2; 12], now).unwrap();
+        let first = control.request_set(true, false, [1; 12], now).unwrap();
+        let second = control.request_set(false, true, [2; 12], now).unwrap();
         assert_ne!(parse_set(&first).unwrap().request_id, parse_set(&second).unwrap().request_id);
 
         assert!(!control.on_line(&observed_for(&first), wall()));
@@ -957,7 +944,6 @@ mod tests {
         assert_eq!(control.status(), LoggingStatus::Observed);
         let observed = control.observed().unwrap();
         assert_eq!((observed.trace, observed.diagnostics), (Toggle::On, Toggle::Off));
-        assert!(!control.desired().capture);
         assert!(control.desired().trace);
     }
 
@@ -965,17 +951,17 @@ mod tests {
     fn request_set_formats_frozen_wire_and_needs_a_process_session() {
         let mut control = contract(false);
         let now = Instant::now();
-        assert_eq!(control.request_set(false, true, true, [0; 12], now), None);
+        assert_eq!(control.request_set(false, true, [0; 12], now), None);
         assert_eq!(control.status(), LoggingStatus::Starting);
 
         control.on_line(CAPABILITY, wall());
-        let line = control.request_set(true, false, true, [0xfb; 12], now).unwrap();
+        let line = control.request_set(true, true, [0xfb; 12], now).unwrap();
         let request = parse_set(&line).unwrap();
         assert!(is_opaque_id(&request.request_id));
         assert_eq!(request.request_id, "-_v7-_v7-_v7-_v7");
         assert_eq!(line, format!("readboardLoggingSet {} on off on", request.request_id));
         assert_eq!(control.next_deadline(), Some(now + CAPABILITY_TIMEOUT));
-        let again = control.request_set(true, false, false, [3; 12], now).unwrap();
+        let again = control.request_set(true, false, [3; 12], now).unwrap();
         assert!(again.ends_with(" on off off"));
     }
 
@@ -996,7 +982,7 @@ mod tests {
         after_ready.disconnect();
         assert_eq!(after_ready.status(), LoggingStatus::Unknown);
         assert!(after_ready.observed().is_none());
-        assert_eq!(after_ready.request_set(true, false, false, [0; 12], t0), None);
+        assert_eq!(after_ready.request_set(true, false, [0; 12], t0), None);
     }
 
     #[test]
@@ -1041,24 +1027,26 @@ mod tests {
     fn snapshot_does_not_report_enabled_before_observed_ack() {
         let mut control = contract(false);
         control.on_line("readboardLoggingV1 dGVzdFByb2Nlc3NJRA off off off healthy 0", wall());
-        control.request_set(true, false, false, [0; 12], Instant::now());
+        control.request_set(true, false, [0; 12], Instant::now());
 
         let snapshot = control.snapshot();
         assert!(snapshot.desired.diagnostics);
-        assert_eq!(snapshot.observed_diagnostics, Toggle::Off);
-        assert_eq!(snapshot.diagnostics_presentation, Presentation::NotApplied);
+        assert_eq!(snapshot.observed_diagnostics, Toggle::Unknown);
+        assert_eq!(snapshot.diagnostics_presentation, Presentation::Unknown);
     }
 
     #[test]
-    fn snapshot_keeps_observed_on_until_disable_ack() {
+    fn disabling_does_not_present_an_earlier_confirmation() {
         let mut control = contract(true);
         control.on_line(CAPABILITY, wall());
-        control.request_set(false, false, false, [0; 12], Instant::now());
+        control.request_set(false, false, [0; 12], Instant::now());
 
         let snapshot = control.snapshot();
         assert!(!snapshot.desired.diagnostics);
-        assert_eq!(snapshot.observed_diagnostics, Toggle::On);
-        assert_eq!(snapshot.diagnostics_presentation, Presentation::On);
+        assert_eq!(snapshot.observed_diagnostics, Toggle::Unknown);
+        assert_eq!(snapshot.diagnostics_presentation, Presentation::Unknown);
+        assert_eq!(snapshot.persistence, None);
+        assert_eq!(snapshot.drop_count, None);
     }
 
     #[test]
@@ -1074,25 +1062,20 @@ mod tests {
         assert_eq!(snapshot.drop_count, Some(4));
         assert_eq!(snapshot.diagnostics_presentation, Presentation::OnStorageDegraded);
         assert_eq!(snapshot.capture_presentation, Presentation::Off);
-        assert_eq!(
-            snapshot.capture_summary,
-            "processSession=dGVzdFByb2Nlc3NJRA desired=off observed=off persistence=degraded"
-        );
     }
 
     #[test]
-    fn snapshot_after_disconnect_is_unknown_and_does_not_keep_capture_desired() {
+    fn snapshot_after_disconnect_is_unknown_and_drops_the_trace_wish() {
         let mut control = contract(true);
         control.on_line(CAPABILITY, wall());
-        control.request_set(true, true, true, [0; 12], Instant::now());
+        control.request_set(true, true, [0; 12], Instant::now());
         control.disconnect();
 
         let snapshot = control.snapshot();
         assert_eq!(snapshot.status, LoggingStatus::Unknown);
-        assert_eq!(snapshot.desired, Desired { diagnostics: true, capture: false, trace: false });
+        assert_eq!(snapshot.desired, Desired { diagnostics: true, trace: false });
         assert_eq!(snapshot.capture_presentation, Presentation::Unknown);
         assert_eq!(snapshot.diagnostics_presentation, Presentation::Unknown);
-        assert_eq!(snapshot.capture_summary, "no capture session");
         assert_eq!(control.next_deadline(), None);
     }
 
@@ -1104,7 +1087,6 @@ mod tests {
         assert_eq!(snapshot.diagnostics_presentation, Presentation::Unknown);
         assert_eq!(snapshot.capture_presentation, Presentation::Unknown);
         assert_eq!(snapshot.trace_presentation, Presentation::Unknown);
-        assert_eq!(snapshot.capture_summary, "no capture session");
     }
 
     #[test]
@@ -1112,7 +1094,7 @@ mod tests {
         let mut control = contract(false);
         let t0 = Instant::now();
         control.on_line(CAPABILITY, wall());
-        let line = control.request_set(true, false, false, [7; 12], t0).unwrap();
+        let line = control.request_set(true, false, [7; 12], t0).unwrap();
         assert!(control.tick(t0 + CAPABILITY_TIMEOUT));
         assert_eq!(control.status(), LoggingStatus::Unknown);
         assert_eq!(control.snapshot().diagnostics_presentation, Presentation::Unknown);
@@ -1127,14 +1109,14 @@ mod tests {
         let t0 = Instant::now();
         control.on_line(CAPABILITY, wall());
 
-        let first = control.request_set(true, false, false, [1; 12], t0).unwrap();
+        let first = control.request_set(true, false, [1; 12], t0).unwrap();
         assert!(control.on_line(&observed_for(&first), wall()));
         // The first request's timeout passes after its acknowledgement: nothing changes.
         assert!(!control.tick(t0 + CAPABILITY_TIMEOUT));
         assert_eq!(control.status(), LoggingStatus::Observed);
 
         let t1 = t0 + Duration::from_secs(10);
-        let second = control.request_set(false, false, true, [2; 12], t1).unwrap();
+        let second = control.request_set(false, true, [2; 12], t1).unwrap();
         assert!(control.tick(t1 + CAPABILITY_TIMEOUT));
         assert_eq!(control.status(), LoggingStatus::Unknown);
         assert!(!control.on_line(&observed_for(&second), wall()));
@@ -1146,7 +1128,7 @@ mod tests {
         let mut control = contract(false);
         let t0 = Instant::now();
         control.on_line(CAPABILITY, wall());
-        let line = control.request_set(true, false, false, [1; 12], t0).unwrap();
+        let line = control.request_set(true, false, [1; 12], t0).unwrap();
         control.disconnect();
 
         assert_eq!(control.next_deadline(), None);
@@ -1160,7 +1142,7 @@ mod tests {
     fn send_failure_fails_applying_state_closed() {
         let mut control = contract(false);
         control.on_line(CAPABILITY, wall());
-        control.request_set(true, false, false, [1; 12], Instant::now()).unwrap();
+        control.request_set(true, false, [1; 12], Instant::now()).unwrap();
         control.send_failed();
         assert_eq!(control.status(), LoggingStatus::Unknown);
         assert_eq!(control.next_deadline(), None);

@@ -307,7 +307,12 @@ available again. Board synchronization and **Web Viewer** stay available.
   program started. When the helper ends by itself with an error, a message gives the reason it
   printed before starting, if any, and its exit status. Java shows nothing. Diagnostics record
   the outcome, not the helper's output. **Full Logs** (完整日志) can add byte counts; starting
-  them does not turn on screenshots. The exported ZIP excludes the helper's own files.
+  them does not turn on screenshots. When **Diagnostics and Logs** shows that sync frames
+  are linked, the exported ZIP can trace a board from capture and recognition through
+  delivery to the desktop app. A sent board may never arrive. The app records receipt
+  separately from the outcome, such as no change, a move played, a conflict held for
+  another look or a rebuild. For automatic moves, an attempted click and a stone seen
+  on the board are separate events. Older helpers can still sync without linking frames.
   **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
   board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
   (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.

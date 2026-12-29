@@ -92,6 +92,12 @@ impl SnapshotDelta {
         self.additions + self.removals()
     }
 
+    /// A colour conflict stops the recovery classifier at the first such point.
+    pub fn changed_points(&self, current: &[Option<Stone>], codes: &[u8]) -> u32 {
+        if self.valid { return self.changed_stones(); }
+        current.iter().zip(codes).filter(|&(&stone, &code)| stone != code_stone(code)).count() as u32
+    }
+
     pub fn has_only_additions(&self) -> bool {
         self.valid && self.removals() == 0
     }

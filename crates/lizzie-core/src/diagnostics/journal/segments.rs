@@ -30,7 +30,7 @@ struct Part {
     path: PathBuf,
 }
 
-fn parts(dir: &Path, channel: Channel) -> io::Result<Vec<Part>> {
+fn parts(dir: &Path, prefix: &str) -> io::Result<Vec<Part>> {
     let mut parts = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -43,7 +43,7 @@ fn parts(dir: &Path, channel: Channel) -> io::Result<Vec<Part>> {
             continue;
         };
         let mut fields = stem.split('.');
-        if fields.next() != Some(channel.prefix()) {
+        if fields.next() != Some(prefix) {
             continue;
         }
         let (Some(day), Some(run), Some(index), None) = (fields.next(), fields.next(), fields.next(), fields.next())
@@ -54,7 +54,7 @@ fn parts(dir: &Path, channel: Channel) -> io::Result<Vec<Part>> {
         else {
             continue;
         };
-        if stem == format!("{}.{day}.{run}.{index}", channel.prefix()) {
+        if stem == format!("{prefix}.{day}.{run}.{index}") {
             parts.push(Part {
                 run,
                 index,
@@ -69,20 +69,33 @@ fn parts(dir: &Path, channel: Channel) -> io::Result<Vec<Part>> {
 
 /// The local run anchor is Unix nanoseconds. Files are read a segment at a time;
 /// failures are per segment so a damaged archive cannot hide subsequent history.
-pub struct Segment {
+pub struct Segment<T = Record> {
     pub run: u64,
     pub index: u64,
     pub incomplete: bool,
-    pub records: Vec<Record>,
+    pub records: Vec<T>,
 }
 
 pub fn read(logs: &Path, channel: Channel) -> io::Result<impl Iterator<Item = io::Result<Segment>>> {
-    let mut list = match parts(&logs.join(FOLDER), channel) {
+    read_stream(logs, channel.prefix(), move |row: &Record| row.channel() == channel)
+}
+
+pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
+    logs: &Path,
+    prefix: &str,
+    keep: impl Fn(&T) -> bool,
+) -> io::Result<impl Iterator<Item = io::Result<Segment<T>>>> {
+    let dir = logs.join(FOLDER);
+    if dir.is_symlink() { return Err(io::Error::other("unexpected journal link")); }
+    let mut list = match parts(&dir, prefix) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
         result => result?,
     };
     // An interruption after publishing a gzip but before removing its source can leave both.
+    // In reverse path order the sealed .gz wins over its plain original.
+    list.reverse();
     list.dedup_by_key(|part| (part.run, part.index));
+    list.reverse();
     Ok(list.into_iter().map(move |part| {
         let file = File::open(&part.path)?;
         let source: Box<dyn Read> = if part.path.extension().is_some_and(|s| s == "gz") {
@@ -91,13 +104,16 @@ pub fn read(logs: &Path, channel: Channel) -> io::Result<impl Iterator<Item = io
             Box::new(file)
         };
         let mut data = Vec::new();
-        source.take(ACTIVE_FILE_MAX_BYTES + 1).read_to_end(&mut data)?;
-        let mut incomplete = !data.ends_with(END) || data.len() as u64 > ACTIVE_FILE_MAX_BYTES;
+        let damaged = match source.take(ACTIVE_FILE_MAX_BYTES + 1).read_to_end(&mut data) {
+            Err(e) if data.is_empty() => return Err(e),
+            result => result.is_err(),
+        };
+        let mut incomplete = damaged || !data.ends_with(END) || data.len() as u64 > ACTIVE_FILE_MAX_BYTES;
         let mut records = Vec::new();
         for line in data.strip_suffix(END).unwrap_or(&data).split_inclusive(|b| *b == b'\n') {
             if line.ends_with(b"\n") && line.len() < 1024 {
-                if let Ok(row) = serde_json::from_slice::<Record>(line) {
-                    if row.channel() == channel {
+                if let Ok(row) = serde_json::from_slice::<T>(line) {
+                    if keep(&row) {
                         records.push(row);
                         continue;
                     }
@@ -117,7 +133,7 @@ pub fn read(logs: &Path, channel: Channel) -> io::Result<impl Iterator<Item = io
 fn prune(dir: &Path, channel: Channel, today: NaiveDate) -> io::Result<()> {
     let oldest = today - Days::new(RETENTION_DAYS);
     let mut total = 0;
-    for part in parts(dir, channel)?.into_iter().rev() {
+    for part in parts(dir, channel.prefix())?.into_iter().rev() {
         let size = part.path.metadata()?.len();
         if part.day < oldest || total + size > ARCHIVE_SIZE_CAP_BYTES {
             fs::remove_file(part.path)?;
@@ -418,7 +434,7 @@ mod tests {
         }));
         assert!(writer.finish());
         for channel in channels {
-            let remaining = parts(&journal, channel).unwrap();
+            let remaining = parts(&journal, channel.prefix()).unwrap();
             assert_eq!(remaining.len(), 1);
             assert_ne!(remaining[0].day, old);
         }
