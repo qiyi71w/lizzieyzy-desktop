@@ -97,9 +97,13 @@ impl Root {
         let mut data = [0; 96];
         file.read_exact(&mut data)?;
         let ticks = |v: &[u8]| (u64::from_le_bytes(v.try_into().unwrap()).saturating_sub(621355968000000000)) / 10000;
-        Ok(data
-            .chunks_exact(24)
-            .any(|g| g[..8] != [0; 8] && ticks(&g[8..16]) < period.end_ms && ticks(&g[16..]) >= period.start_ms))
+        // Damage records date discovery, not the lost frames. Only failures,
+        // drops and normal eviction have a known original time span.
+        let (dated, damage) = data.split_at(3 * 24);
+        Ok(damage[..8] != [0; 8]
+            || dated
+                .chunks_exact(24)
+                .any(|g| g[..8] != [0; 8] && ticks(&g[8..16]) < period.end_ms && ticks(&g[16..]) >= period.start_ms))
     }
 }
 
@@ -159,12 +163,14 @@ impl Page {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(page),
             other => other?,
         };
-        // Keep a bounded index, not a decoded history. Stop with a visible gap
-        // on excessive directory contents; never enqueue work per group.
-        for (i, entry) in fs::read_dir(&root.path)?.enumerate() {
-            if i >= 65536 {
-                review.gaps = true;
-                break;
+        // Count the intervals before each checked frame, in the same order
+        // as the UI. Directory iteration order and unrelated files don't matter.
+        let mut ranks = vec![(0usize, false); kept.len()];
+        let compare = |a: &Frame, b: &Frame| {
+            if reverse {
+                b.order().cmp(&a.order())
+            } else {
+                a.order().cmp(&b.order())
             }
         };
         for entry in fs::read_dir(&root.path)? {
@@ -239,6 +245,73 @@ impl Page {
         Ok(page)
     }
 
+    fn range(&self) -> std::ops::Range<usize> {
+        self.offset..self.offset + self.frames.len()
+    }
+}
+
+struct Review {
+    id: String,
+    period: DiagnosticSelection,
+    page: Page,
+    kept: Vec<(usize, Frame)>,
+}
+
+impl Review {
+    fn scan(logs: &Path, period: DiagnosticSelection) -> io::Result<Self> {
+        if period.start_ms >= period.end_ms {
+            return Err(invalid());
+        }
+        use ring::rand::{SecureRandom, SystemRandom};
+        let mut nonce = [0u8; 16];
+        SystemRandom::new().fill(&mut nonce).map_err(|_| invalid())?;
+        Ok(Self {
+            id: format!("{:032x}", u128::from_le_bytes(nonce)),
+            period,
+            page: Page::scan(logs, period, None, false, &[])?,
+            kept: Vec::new(),
+        })
+    }
+
+    fn inventory(&self) -> Inventory {
+        Inventory {
+            id: self.id.clone(),
+            times: self.page.frames.iter().map(|f| f.ms).collect(),
+            offset: self.page.offset,
+            total: self.page.total,
+            limit: MAX_SELECTION,
+            gaps: self.page.gaps,
+        }
+    }
+
+    fn turn(&mut self, logs: &Path, s: DiagnosticSelection, target: usize, indices: &[u32]) -> io::Result<()> {
+        let range = self.page.range();
+        let (anchor, reverse) = if target == 0 {
+            (None, false)
+        } else if target.checked_add(1) == Some(self.page.total) {
+            (None, true)
+        } else if target == range.end {
+            (self.page.frames.last(), false)
+        } else if target.checked_add(1) == Some(range.start) {
+            (self.page.frames.first(), true)
+        } else {
+            return Err(invalid());
+        };
+        let mut kept: Vec<_> = indices
+            .iter()
+            .map(|i| *i as usize)
+            .zip(self.selected(s, indices)?)
+            .collect();
+        let page = Page::scan(logs, s, anchor, reverse, &kept)?;
+        if page.total != self.page.total || !page.range().contains(&target) {
+            return Err(invalid());
+        }
+        kept.retain(|(i, _)| !page.range().contains(i));
+        self.kept = kept;
+        self.page = page;
+        Ok(())
+    }
+
     fn preview(&mut self, logs: &Path, index: usize) -> io::Result<Vec<u8>> {
         let at = index.checked_sub(self.page.offset).ok_or_else(invalid)?;
         let frame = self.page.frames.get_mut(at).ok_or_else(invalid)?;
@@ -258,12 +331,15 @@ impl Page {
         }
         indices
             .iter()
-            .map(|i| {
-                self.frames
-                    .get(*i as usize)
-                    .filter(|f| f.previewed)
-                    .cloned()
-                    .ok_or_else(invalid)
+            .map(|&index| {
+                let i = index as usize;
+                let frame = if self.page.range().contains(&i) {
+                    &self.page.frames[i - self.page.offset]
+                } else {
+                    let at = self.kept.binary_search_by_key(&i, |(k, _)| *k).map_err(|_| invalid())?;
+                    &self.kept[at].1
+                };
+                frame.previewed.then(|| frame.clone()).ok_or_else(invalid)
             })
             .collect()
     }
@@ -347,6 +423,69 @@ mod tests {
         }
         data.extend(Sha256::digest(&data));
         data
+    }
+
+    #[test]
+    fn discovery_time_does_not_date_a_lost_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path();
+        let root = readboard_log_directory(logs).join("boards-v1");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("rb-42-1-1-00000000000000000000000000000000-2.rbg"), group()).unwrap();
+        let old = DiagnosticSelection {
+            start_ms: 4,
+            end_ms: 5,
+            details: false,
+        };
+        let mut data = [0u8; 96];
+        let summary = root.join("history-v1.bin");
+        for field in [2, 3] {
+            let slot = &mut data[field * 24..][..24];
+            slot[..8].copy_from_slice(&1u64.to_le_bytes());
+            for stamp in slot[8..].chunks_exact_mut(8) {
+                stamp.copy_from_slice(&621356832000000000u64.to_le_bytes());
+            }
+            fs::write(&summary, data).unwrap();
+            let mut review = Review::scan(logs, old).unwrap();
+            assert_eq!(review.page.gaps, field == 3);
+            review.preview(logs, 0).unwrap();
+            assert_eq!(review.selected(old, &[0]).unwrap()[0].number, 4);
+        }
+    }
+
+    #[test]
+    fn changing_windows_keeps_checked_identities_not_directory_positions() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path();
+        let root = readboard_log_directory(logs).join("boards-v1");
+        fs::create_dir_all(&root).unwrap();
+        let file = |run| root.join(format!("rb-{run}-1-1-00000000000000000000000000000000-2.rbg"));
+        let data = group();
+        for n in 2..=WINDOW / 3 + 2 {
+            fs::write(file(n), &data).unwrap();
+        }
+        let s = DiagnosticSelection {
+            start_ms: 2,
+            end_ms: 6,
+            details: false,
+        };
+        let mut review = Review::scan(logs, s).unwrap();
+        let last = review.page.total - 1;
+        assert!(last >= WINDOW);
+        review.preview(logs, 0).unwrap();
+        review.turn(logs, s, last, &[0]).unwrap();
+        assert!(review.selected(s, &[0, last as u32]).is_err());
+        review.preview(logs, last).unwrap();
+        let checked = [0, last as u32];
+        let selected = review.selected(s, &checked).unwrap();
+        assert_eq!(selected[0].peer(), (2, 1));
+        assert_eq!(selected[1].number, 5);
+        fs::write(root.join("unrelated"), &data).unwrap();
+        review.turn(logs, s, 0, &checked).unwrap();
+        assert_eq!(review.selected(s, &checked).unwrap()[0].peer(), (2, 1));
+        // Keep the same number of frames but shift the checked one to a new rank.
+        fs::rename(file(3), file(1)).unwrap();
+        assert!(review.turn(logs, s, last, &checked).is_err());
     }
 
     #[test]
