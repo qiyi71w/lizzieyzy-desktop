@@ -647,6 +647,7 @@ fn a_local_move_is_sent_and_confirmed_by_the_frame_that_shows_it() {
 
     let frame = h.frame(&["00000", "00000", "00300", "00000", "00000"]);
     assert!(frame.contains(&SessionEvent::LocalMoveConfirmed { node }));
+    assert_eq!(h.s.disposition, FrameOutcome::Confirmed);
     assert!(frame.contains(&SessionEvent::Synced { node, reason: "ack" }));
     assert_eq!(h.s.pending_local_move(), None);
     assert_eq!(h.b.main_line(), [(B, p(2, 2))]);
@@ -659,6 +660,17 @@ fn local_moves_are_not_sent_without_both_way_sync() {
     let (_, events) = h.local_move(B, 2, 2);
     assert!(events.is_empty());
     assert_eq!(h.s.pending_local_move(), None);
+}
+
+#[test]
+fn a_frame_missing_the_stone_at_timeout_ends_the_move_without_another_click() {
+    let mut h = Harness::both_sync();
+    h.local_move(B, 2, 2);
+    h.now += PENDING_LOCAL_MOVE_ACK_TIMEOUT;
+    let events = h.frame(&EMPTY);
+    assert!(sends(&events).is_empty());
+    assert!(h.b.main_line().is_empty());
+    assert_eq!(h.s.disposition, FrameOutcome::MoveFailed);
 }
 
 #[test]
@@ -718,6 +730,8 @@ fn a_remote_change_without_the_pending_stone_fails_it() {
         e,
         SessionEvent::LocalMoveFailed { reason, .. } if reason == "pending local move remote changed without target"
     )));
+    assert!(sends(&events).is_empty());
+    assert_eq!(h.s.disposition, FrameOutcome::MoveFailed);
     assert!(h.b.main_line().is_empty());
 }
 

@@ -40,7 +40,7 @@ pub enum ReadBoardCommand {
     /// writing). A number that is not the current request changes nothing.
     FloatBoardHidden { request: u64 },
     /// 诊断与日志 > ReadBoard: the helper's text writers.
-    SetHelperLogging { diagnostics: bool, trace: bool },
+    SetHelperLogging { connection: String, process_session_id: String, diagnostics: bool, trace: bool },
 }
 
 /// What the client shows of the helper.
@@ -164,6 +164,7 @@ pub enum ReadBoardNotice {
 /// on; a missing answer is unknown, never success.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct HelperLoggingView {
+    pub connection: String,
     pub status: LoggingStatus,
     /// The helper process's log session (`DiagnosticsDialog.helperCapability`), empty while unknown.
     pub process_session_id: String,

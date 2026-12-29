@@ -255,9 +255,19 @@ impl Diagnostics {
         self.board_event(0, 0, Event::Sync(step));
     }
 
+    /// Only the binding belongs in the daily channel when the helper records alone.
+    pub(crate) fn board_link(&self, connection: u64, run: u64, peer: u64, helper_daily: bool) {
+        let event = Event::BoardLink { run, connection: peer };
+        self.submit_board(connection, 0, event, helper_daily);
+    }
+
     pub(crate) fn board_event(&self, connection: u64, frame: u64, event: Event) {
+        self.submit_board(connection, frame, event, false);
+    }
+
+    fn submit_board(&self, connection: u64, frame: u64, event: Event, helper_daily: bool) {
         let Some(journal) = &self.0.journal else { return };
-        if self.records(DiagnosticModule::ReadBoardYike) { journal.submit(0, connection, frame, event); }
+        if helper_daily || self.records(DiagnosticModule::ReadBoardYike) { journal.submit(0, connection, frame, event); }
         let session = self.0.board_session.load(Ordering::Acquire);
         if session != 0 { journal.submit(session, connection, frame, event); }
     }

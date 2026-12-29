@@ -107,7 +107,7 @@ pub enum Crash {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FrameOutcome {
-    Applied, Unchanged, HistoryMatch, SingleMove, Confirmed, Retry, Hold, ConflictRebuild,
+    Applied, Unchanged, HistoryMatch, SingleMove, Confirmed, MoveFailed, Hold, ConflictRebuild,
     RemoteRebuild, ContextRebuild, MetadataRebuild, RebuildFailed, Invalid, Yike, ReadOnly, Stopped,
 }
 

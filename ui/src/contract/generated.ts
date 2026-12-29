@@ -4862,7 +4862,7 @@ hideRules: boolean,
  */
 alwaysTop: boolean, };
 
-export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoardStat", enabled: boolean, } | { "type": "SetGetFocus", enabled: boolean, } | { "type": "SetNoSoundInSync", enabled: boolean, } | { "type": "AnswerUpdate", accept: boolean, } | { "type": "AnswerPonderingNotice", generation: number, decision: PonderingNoticeDecision, } | { "type": "ReturnFocus" } | { "type": "SetFloatEditMode", enabled: boolean, } | { "type": "SetFloatSuggestionsHidden", hidden: boolean, } | { "type": "FloatBoardHidden", request: number, } | { "type": "SetHelperLogging", diagnostics: boolean, trace: boolean, };
+export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoardStat", enabled: boolean, } | { "type": "SetGetFocus", enabled: boolean, } | { "type": "SetNoSoundInSync", enabled: boolean, } | { "type": "AnswerUpdate", accept: boolean, } | { "type": "AnswerPonderingNotice", generation: number, decision: PonderingNoticeDecision, } | { "type": "ReturnFocus" } | { "type": "SetFloatEditMode", enabled: boolean, } | { "type": "SetFloatSuggestionsHidden", hidden: boolean, } | { "type": "FloatBoardHidden", request: number, } | { "type": "SetHelperLogging", connection: string, process_session_id: string, diagnostics: boolean, trace: boolean, };
 
 export type PonderingNoticeDecision = "Confirm" | "Suppress" | "Dismiss";
 
@@ -4991,7 +4991,7 @@ forbidden_points: Array<ForbiddenPoint>, };
 
 export type ReadBoardNotice = { "type": "Message", key: string, args: Array<string>, } | { "type": "GmaUnsupported" } | { "type": "NativeFailed", detail: string, } | { "type": "SimplifiedMissing" } | { "type": "SimplifiedLoadFailed", detail: string, };
 
-export type HelperLoggingView = { status: LoggingStatus, 
+export type HelperLoggingView = { connection: string, status: LoggingStatus, 
 /**
  * The helper process's log session (`DiagnosticsDialog.helperCapability`), empty while unknown.
  */

@@ -143,7 +143,12 @@ function helperControls(body: HTMLElement, block: (host: HTMLElement) => HTMLEle
     trace.observed.textContent = presentationText(l?.trace ?? "Unknown");
   };
   diagnostics.box.onchange = trace.box.onchange = async () => {
-    await run({ type: "ReadBoard", op: { type: "SetHelperLogging", diagnostics: diagnostics.box.checked, trace: trace.box.checked } });
+    const target = state.view?.readboard.logging;
+    if (!target?.process_session_id) return update();
+    await run({ type: "ReadBoard", op: {
+      type: "SetHelperLogging", connection: target.connection, process_session_id: target.process_session_id,
+      diagnostics: diagnostics.box.checked, trace: trace.box.checked,
+    } });
     update();
   };
   update();

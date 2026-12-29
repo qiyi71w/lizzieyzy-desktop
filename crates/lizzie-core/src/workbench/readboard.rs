@@ -549,7 +549,13 @@ impl Workbench {
                 }
                 Ok(CommandResult::Done)
             }
-            ReadBoardCommand::SetHelperLogging { diagnostics, trace } => {
+            ReadBoardCommand::SetHelperLogging { connection, process_session_id, diagnostics, trace } => {
+                if !self.readboard.helper.as_ref().is_some_and(|h| {
+                    connection.parse::<HelperId>() == Ok(h.id)
+                        && h.logging.process_session_id() == Some(process_session_id.as_str())
+                }) {
+                    return Ok(CommandResult::Unchanged);
+                }
                 Ok(if self.readboard_request_logging(diagnostics, trace) {
                     CommandResult::Done
                 } else {
@@ -775,7 +781,7 @@ impl Workbench {
             float_hide_request: f.hide_request.filter(|_| helper.is_some()),
             update_offer: self.readboard.update.as_ref().map(|u| u.request.version_tag().to_string()),
             pondering_notice: self.readboard.gma.pondering_notice(),
-            logging: helper.map(|h| logging_view(h.logging.snapshot(), h.timeline.peer.is_some())),
+            logging: helper.map(|h| logging_view(h.id, h.logging.snapshot(), h.timeline.peer.is_some())),
             always_sync_board_stat: self.config.read_board.always_sync_board_stat,
             get_focus: self.config.read_board.get_focus,
             no_sound_in_sync: self.config.read_board.no_sound_in_sync,
@@ -1325,7 +1331,9 @@ impl Workbench {
     fn readboard_control(&mut self, line: &str, now: Instant) -> bool {
         let Some(h) = self.readboard.helper.as_mut() else { return false };
         if line.starts_with("readboardJournalFrame") {
-            if h.timeline.header(line).is_none() {
+            // An invalid start resets context but can leave rows in the session.
+            if h.timeline.header(line).is_none() || h.session.has_buffered_rows() {
+                h.timeline.interrupt();
                 self.diagnostics.board_event(h.id, 0, Event::BoardInterrupted { helper_frame: 0 });
             }
             return false;
@@ -1346,11 +1354,16 @@ impl Workbench {
             let Some(process) = h.logging.process_session_id() else { return false };
             let request = format!("j{}", u128::from_le_bytes(Self::readboard_request_id()));
             let open = h.timeline.open(process, request, now);
-            let desired = h.logging.desired();
             if !self.readboard.host.as_mut().is_some_and(|host| host.send(h.id, &open).is_ok()) {
                 h.timeline.open_failed();
             }
+            let desired = h.logging.desired();
             self.readboard_request_logging(desired.diagnostics, desired.trace);
+        } else if !h.timeline.daily_confirmed && h.logging.confirmed().is_some_and(|o| o.diagnostics == logging::Toggle::On) {
+            h.timeline.daily_confirmed = true;
+            if !self.diagnostics.records(crate::diagnostics::DiagnosticModule::ReadBoardYike) {
+                self.readboard_link();
+            }
         }
         true
     }
@@ -1359,14 +1372,18 @@ impl Workbench {
     pub(super) fn readboard_link(&self) {
         let Some(h) = self.readboard.helper.as_ref() else { return };
         if let Some(peer) = h.timeline.peer {
-            self.diagnostics.board_event(h.id, 0, Event::BoardLink { run: peer.run, connection: peer.connection });
+            self.diagnostics.board_link(h.id, peer.run, peer.connection, h.timeline.daily_confirmed);
         }
     }
 
     pub(super) fn readboard_policy(&mut self) {
-        let Some(h) = self.readboard.helper.as_ref() else { return };
-        let desired = h.logging.desired();
+        let Some(h) = self.readboard.helper.as_mut() else { return };
         let daily = self.config.logging.records(crate::diagnostics::DiagnosticModule::ReadBoardYike);
+        if h.logging.process_session_id().is_none() {
+            h.logging.set_daily_policy(daily);
+            return;
+        }
+        let desired = h.logging.desired();
         if daily { self.readboard_link(); }
         self.readboard_request_logging(daily, desired.trace);
     }
@@ -1396,8 +1413,9 @@ impl Workbench {
     }
 }
 
-fn logging_view(s: LoggingSnapshot, journal_connected: bool) -> HelperLoggingView {
+fn logging_view(id: HelperId, s: LoggingSnapshot, journal_connected: bool) -> HelperLoggingView {
     HelperLoggingView {
+        connection: id.to_string(),
         status: s.status,
         process_session_id: s.process_session_id,
         persistence: s.persistence,

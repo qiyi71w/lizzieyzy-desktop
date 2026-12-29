@@ -14,6 +14,8 @@ pub(crate) struct Peer {
 pub(crate) struct Timeline {
     offer: Option<(String, Instant)>,
     pub peer: Option<Peer>,
+    /// The writer can be confirmed before the journal offer is accepted.
+    pub daily_confirmed: bool,
     highest: u64,
     header: Option<u64>,
     batch: bool,

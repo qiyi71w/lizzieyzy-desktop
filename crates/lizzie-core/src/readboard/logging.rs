@@ -508,6 +508,13 @@ impl LoggingControl {
         self.status
     }
 
+    /// Host policy can change before capability; manual switches need a live session.
+    pub(crate) fn set_daily_policy(&mut self, enabled: bool) {
+        if self.contract_launch && !self.disconnected {
+            self.desired.diagnostics = enabled;
+        }
+    }
+
     pub fn desired(&self) -> Desired {
         self.desired
     }
@@ -635,8 +642,8 @@ impl LoggingControl {
         if self.disconnected || !self.contract_launch {
             return None;
         }
-        self.desired = Desired { diagnostics, trace };
         self.process_session_id.as_ref()?;
+        self.desired = Desired { diagnostics, trace };
         let request_id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(id_bytes);
         let line = format_set(&SetRequest {
             request_id: request_id.clone(),
@@ -716,13 +723,17 @@ impl LoggingControl {
         self.invalidate_wait();
     }
 
-    /// Java `ReadBoardLoggingSnapshot.from`.
-    pub fn snapshot(&self) -> LoggingSnapshot {
-        let observed = self.observed.as_ref().filter(|o| {
+    pub(crate) fn confirmed(&self) -> Option<&Observed> {
+        self.observed.as_ref().filter(|o| {
             matches!(self.status, LoggingStatus::CapabilityReady | LoggingStatus::Observed)
                 && matches!(o.reason, Reason::Applied | Reason::WriterFault | Reason::PathUnavailable)
                 && (o.reason == Reason::Applied || o.persistence != Persistence::Healthy)
-        });
+        })
+    }
+
+    /// Java `ReadBoardLoggingSnapshot.from`.
+    pub fn snapshot(&self) -> LoggingSnapshot {
+        let observed = self.confirmed();
         let toggle = |pick: fn(&Observed) -> Toggle| observed.map_or(Toggle::Unknown, pick);
         let diagnostics = toggle(|o| o.diagnostics);
         let capture = toggle(|o| o.capture);
@@ -952,6 +963,7 @@ mod tests {
         let mut control = contract(false);
         let now = Instant::now();
         assert_eq!(control.request_set(false, true, [0; 12], now), None);
+        assert_eq!(control.desired(), Desired { diagnostics: false, trace: false });
         assert_eq!(control.status(), LoggingStatus::Starting);
 
         control.on_line(CAPABILITY, wall());

@@ -696,6 +696,10 @@ impl ReadBoardSession {
         self.parsed_line(board, line, protocol::parse_line(line), ctx, now)
     }
 
+    pub(crate) fn has_buffered_rows(&self) -> bool {
+        !self.frame.is_empty()
+    }
+
     pub(crate) fn complete_frame(&self, size: BoardSize) -> bool {
         !self.invalid_frame && self.frame.len() == size.area()
     }
@@ -1514,8 +1518,8 @@ impl ReadBoardSession {
             self.finish_after_ack(c, acked);
             return;
         }
-        if self.retry_if_missing(c, size, &codes) {
-            self.disposition = FrameOutcome::Retry;
+        if self.fail_if_missing(c, size, &codes) {
+            self.disposition = FrameOutcome::MoveFailed;
             return;
         }
 
@@ -2486,7 +2490,7 @@ impl ReadBoardSession {
     /// `retryPendingLocalMoveIfSnapshotStillMissing` without the retry Java never runs
     /// (`LOCAL_MOVE_PLACE_RETRY_LIMIT = 0`): a frame without the pending stone fails it when the
     /// rest of the board moved on or the place result is overdue. Returns whether it failed.
-    fn retry_if_missing(&mut self, c: &mut Call<'_>, size: BoardSize, codes: &[u8]) -> bool {
+    fn fail_if_missing(&mut self, c: &mut Call<'_>, size: BoardSize, codes: &[u8]) -> bool {
         if !self.is_current_confirmation(&*c.board) || self.present_in_frame(size, codes) {
             return false;
         }
