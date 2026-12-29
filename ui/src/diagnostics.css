@@ -35,6 +35,10 @@
   user-select: text;
 }
 /* 应用's result at the footer's start, beside the button; a long one wraps within the start. */
+.diagnostics .shots-error {
+  color: var(--ds-danger-text);
+}
+/* 应用's result at the footer's start, beside 应用; a long one wraps within the start. */
 .diag-status {
   min-width: 0;
   color: var(--ds-text-2);

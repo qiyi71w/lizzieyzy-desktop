@@ -4862,7 +4862,21 @@ hideRules: boolean,
  */
 alwaysTop: boolean, };
 
-export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoardStat", enabled: boolean, } | { "type": "SetGetFocus", enabled: boolean, } | { "type": "SetNoSoundInSync", enabled: boolean, } | { "type": "AnswerUpdate", accept: boolean, } | { "type": "AnswerPonderingNotice", generation: number, decision: PonderingNoticeDecision, } | { "type": "ReturnFocus" } | { "type": "SetFloatEditMode", enabled: boolean, } | { "type": "SetFloatSuggestionsHidden", hidden: boolean, } | { "type": "FloatBoardHidden", request: number, } | { "type": "SetHelperLogging", connection: string, process_session_id: string, diagnostics: boolean, trace: boolean, };
+export type ReadBoardCommand = { "type": "Open" } | { "type": "SetAlwaysSyncBoardStat", enabled: boolean, } | { "type": "SetGetFocus", enabled: boolean, } | { "type": "SetNoSoundInSync", enabled: boolean, } | { "type": "AnswerUpdate", accept: boolean, } | { "type": "AnswerPonderingNotice", generation: number, decision: PonderingNoticeDecision, } | { "type": "ReturnFocus" } | { "type": "SetFloatEditMode", enabled: boolean, } | { "type": "SetFloatSuggestionsHidden", hidden: boolean, } | { "type": "FloatBoardHidden", request: number, } | { "type": "SetHelperLogging", connection: string, process_session_id: string, diagnostics: boolean, trace: boolean, } | { "type": "Capture", connection: string | null, process_session_id: string, generation: number, action: CaptureAction, };
+
+export type CaptureAction = "Dismiss" | "Allow" | "Revoke" | "Boost" | "Normal" | "Clear" | { "Limits": { mib: number, days: number, } };
+
+export type CaptureConsent = "Ask" | "Dismissed" | "Denied" | "Allowed";
+
+export type BoardCaptureSettings = { consent: CaptureConsent, mib: number, days: number, };
+
+export type CaptureState = "Unavailable" | "Waiting" | "Unknown" | "Off" | "Normal" | "All" | "Limit" | "Space" | "Storage";
+
+export type CaptureRange = { count: number, first_ms: number | null, last_ms: number | null, };
+
+export type CaptureStats = { used: number, first_ms: number | null, last_ms: number | null, failed: CaptureRange, dropped: CaptureRange, removed: CaptureRange, damaged: CaptureRange, };
+
+export type CaptureView = { settings: BoardCaptureSettings, generation: number, state: CaptureState, boosted: boolean, clearing: boolean, stats: CaptureStats | null, };
 
 export type PonderingNoticeDecision = "Confirm" | "Suppress" | "Dismiss";
 
@@ -4920,7 +4934,7 @@ pondering_notice: number | null,
 /**
  * The helper's log writers (诊断与日志 > ReadBoard), while a helper runs.
  */
-logging: HelperLoggingView | null, 
+logging: HelperLoggingView | null, capture: CaptureView | null, 
 /**
  * 棋盘同步工具选项 > `Menu.alwaysKeepBoardStatSync` (Java `ui.always-sync-boardstat`).
  */

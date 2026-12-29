@@ -333,10 +333,26 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   On Windows, **ReadBoard** shows the settings and storage status the tool last confirmed.
   A switch shows what you requested. If the tool hasn’t replied, its status is unknown.
   The tool starts with the **ReadBoard/Yike** daily setting and follows changes to it.
-  Its own **Full Logs** switch is independent and starts off each time. Screenshot saving
-  is unavailable without limits on space and retention time. On macOS and Linux, the
+  Its own **Full Logs** switch is independent and starts off each time. On macOS and Linux, the
   simplified tool provides no internal logs or screenshots. The desktop app can still
   record when it receives a board and what it does with it.
+
+  On Windows, a compatible ReadBoard asks once whether to save images of the selected
+  area on this device. Closing the question leaves saving off. Sync works either way.
+  Under **Board screenshots** (棋盘截图), you can grant or revoke permission independently
+  of logging. Pop-ups, account details and chats covering the board may be visible.
+  ReadBoard saves key images around changes, failures and automatic moves, plus an
+  occasional check while the position is unchanged. You can save every changed image
+  for the current sync. Stopping sync or restarting ReadBoard ends that extra sampling.
+
+  The initial limits are 2048 MiB (2 GiB) and seven days. Saving new limits can remove
+  older images immediately. ReadBoard removes the oldest groups first when either limit
+  is reached. Check the actual time range, gaps and storage status before relying on
+  history. Low disk space pauses saving. Revoking permission discards pending images;
+  existing images still age out. **Clear screenshots** (清空截图) deletes managed images
+  and pauses saving. Permission stays unchanged, so if allowed, saving can resume
+  manually or next time ReadBoard starts. If ReadBoard stops replying, close it to
+  ensure saving stops.
 
   To share diagnostics, export the ZIP rather than sending the log folder. The folder can
   contain older logs and files the board synchronization tool wrote. The ZIP contains app and

@@ -41,6 +41,60 @@ pub enum ReadBoardCommand {
     FloatBoardHidden { request: u64 },
     /// 诊断与日志 > ReadBoard: the helper's text writers.
     SetHelperLogging { connection: String, process_session_id: String, diagnostics: bool, trace: bool },
+    Capture { connection: Option<String>, process_session_id: String, generation: u64, action: CaptureAction },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub enum CaptureAction {
+    Dismiss,
+    Allow,
+    Revoke,
+    Boost,
+    Normal,
+    Clear,
+    Limits { mib: u32, days: u16 },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub enum CaptureState {
+    #[default]
+    Unavailable,
+    Waiting,
+    Unknown,
+    Off,
+    Normal,
+    All,
+    Limit,
+    Space,
+    Storage,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub struct CaptureRange {
+    pub count: u64,
+    pub first_ms: Option<i64>,
+    pub last_ms: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub struct CaptureStats {
+    pub used: u64,
+    pub first_ms: Option<i64>,
+    pub last_ms: Option<i64>,
+    pub failed: CaptureRange,
+    pub dropped: CaptureRange,
+    pub removed: CaptureRange,
+    pub damaged: CaptureRange,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub struct CaptureView {
+    pub settings: crate::settings::BoardCaptureSettings,
+    pub generation: u64,
+    pub state: CaptureState,
+    pub boosted: bool,
+    pub clearing: bool,
+    pub stats: Option<CaptureStats>,
 }
 
 /// What the client shows of the helper.
@@ -76,6 +130,7 @@ pub struct ReadBoardView {
     pub pondering_notice: Option<u64>,
     /// The helper's log writers (诊断与日志 > ReadBoard), while a helper runs.
     pub logging: Option<HelperLoggingView>,
+    pub capture: Option<CaptureView>,
     /// 棋盘同步工具选项 > `Menu.alwaysKeepBoardStatSync` (Java `ui.always-sync-boardstat`).
     pub always_sync_board_stat: bool,
     /// 棋盘同步工具选项 > `Menu.readBoardGetFocus` (Java `ui.read-board-get-focus`).

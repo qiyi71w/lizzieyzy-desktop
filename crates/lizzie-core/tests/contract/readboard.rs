@@ -6,5 +6,8 @@ use lizzie_core::readboard::HelperKind;
 use ts_rs::Config;
 
 pub fn decls(cfg: &Config) -> Vec<String> {
-    crate::decls![cfg; ReadBoardCommand, PonderingNoticeDecision, HelperKind, ReadBoardView, FloatBoardView, FloatSceneView, ReadBoardNotice, HelperLoggingView, LoggingStatus, Persistence, Presentation]
+    crate::decls![cfg; ReadBoardCommand, CaptureAction, lizzie_core::settings::CaptureConsent,
+        lizzie_core::settings::BoardCaptureSettings, CaptureState, CaptureRange, CaptureStats, CaptureView,
+        PonderingNoticeDecision, HelperKind, ReadBoardView, FloatBoardView, FloatSceneView,
+        ReadBoardNotice, HelperLoggingView, LoggingStatus, Persistence, Presentation]
 }
