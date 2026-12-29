@@ -326,7 +326,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   the next session; while one runs its scopes are locked, and a restart never resumes it.
   Like Java, each full log rolls over at 10 MB or on a new day into `logs/archive/`
   (`<name>.<date>.<n>.log.gz`), keeping 7 days and at most 100 MB of archives per log.
-  Diagnostics exports include the active files. Each exported log passes the credential filter
+  Diagnostics exports include the active files and, on Windows, the Windows version with its update
+  level (`osVersion` in `snapshots/runtime.txt`). Each exported log passes the credential filter
   entry by entry: a timestamped line with the lines that follow it is one entry, and a log without
   timestamps (JSON lines) goes line by line. An entry the filter cannot handle is replaced by
   `[redaction-failed]` and the rest of the log is kept.

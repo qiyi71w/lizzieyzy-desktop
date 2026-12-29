@@ -152,6 +152,9 @@ pub enum ReadBoardNotice {
     Message { key: String, args: Vec<String> },
     /// `该模式仅支持 KataGo` (a literal in Java, not a resource).
     GmaUnsupported,
+    /// 棋盘同步工具 left by itself with an unsuccessful status, right after starting or later;
+    /// `detail` is what it printed instead of starting, if anything, and that status.
+    NativeFailed { detail: String },
     /// 棋盘同步工具(简易版) is not in this installation (its jar or its Java runtime is missing).
     SimplifiedMissing,
     /// 棋盘同步工具(简易版) could not be started; `detail` is the system's reason.

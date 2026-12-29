@@ -304,7 +304,9 @@ available again. Board synchronization and **Web Viewer** stay available.
   only while move numbers are off. Unlike Java's float board, which shades **Move rating** marks
   continuously, they use the main board's six levels and colours, so a move looks the same on both.
   Output of a helper that was replaced or has ended is ignored, and exit stops only the helpers this
-  program started. **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
+  program started. When the helper ends by itself with an error, a message gives the reason it
+  printed before starting, if any, and its exit status; `logs/app.log` has the same with everything
+  it printed before starting. Java shows nothing. **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
   board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
   (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.
 - **Board synchronization tool(Simplified)** (macOS and Linux): starts Java's simplified
