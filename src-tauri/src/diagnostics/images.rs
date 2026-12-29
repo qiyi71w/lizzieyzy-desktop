@@ -127,29 +127,36 @@ impl Frame {
     }
 }
 
-struct Review {
-    id: String,
-    period: DiagnosticSelection,
+// Limit working memory, not the time interval. Navigation beyond this window
+// streams the directory again; only checked frames survive a window change.
+const WINDOW: usize = 4096;
+const MAX_SELECTION: usize = 65536;
+
+impl Frame {
+    fn order(&self) -> ((u64, u64), u64, u64, &str) {
+        (self.peer(), self.ticks, self.number, &self.group.name)
+    }
+}
+
+#[derive(Default)]
+struct Page {
     frames: Vec<Frame>,
+    offset: usize,
+    total: usize,
     gaps: bool,
 }
 
-impl Review {
-    fn scan(logs: &Path, period: DiagnosticSelection) -> io::Result<Self> {
-        if period.start_ms >= period.end_ms {
-            return Err(invalid());
-        }
-        use ring::rand::{SecureRandom, SystemRandom};
-        let mut nonce = [0u8; 16];
-        SystemRandom::new().fill(&mut nonce).map_err(|_| invalid())?;
-        let mut review = Self {
-            id: format!("{:032x}", u128::from_le_bytes(nonce)),
-            period,
-            frames: vec![],
-            gaps: false,
-        };
+impl Page {
+    fn scan(
+        logs: &Path,
+        period: DiagnosticSelection,
+        anchor: Option<&Frame>,
+        reverse: bool,
+        kept: &[(usize, Frame)],
+    ) -> io::Result<Self> {
+        let mut page = Self::default();
         let root = match Root::open(logs) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(review),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(page),
             other => other?,
         };
         // Keep a bounded index, not a decoded history. Stop with a visible gap
@@ -159,16 +166,18 @@ impl Review {
                 review.gaps = true;
                 break;
             }
+        };
+        for entry in fs::read_dir(&root.path)? {
             let name = entry?.file_name();
             if name == "history-v1.bin" {
-                review.gaps |= root.possible_gap(period).unwrap_or(true);
+                page.gaps |= root.possible_gap(period).unwrap_or(true);
                 continue;
             }
             let Some(key) = name.into_string().ok().and_then(Group::parse) else {
                 continue;
             };
             let Ok(group) = root.read(&key) else {
-                review.gaps = true;
+                page.gaps = true;
                 continue;
             };
             let group_key = Arc::new(key);
@@ -178,28 +187,61 @@ impl Review {
                     continue;
                 }
                 if record.missing() {
-                    review.gaps = true;
+                    page.gaps = true;
                     continue;
                 }
-                if review.frames.len() >= 65536 {
-                    return Err(invalid());
-                }
-                review.frames.push(Frame {
+                let mut frame = Frame {
                     group: group_key.clone(),
                     digest: group.digest,
                     number: record.n,
                     ticks: record.ticks,
                     ms,
                     previewed: false,
-                });
+                };
+                let slot = kept.partition_point(|(_, old)| old.order() < frame.order());
+                if let Some((_, old)) = kept.get(slot) {
+                    if old.order() == frame.order() {
+                        if old.digest != frame.digest {
+                            return Err(invalid());
+                        }
+                        ranks[slot].1 = true;
+                        frame.previewed = true;
+                    } else {
+                        ranks[slot].0 += 1;
+                    }
+                }
+                page.total += 1;
+                if anchor.is_some_and(|a| !compare(&frame, a).is_gt()) {
+                    page.offset += 1;
+                    continue;
+                }
+                page.frames.push(frame);
+                if page.frames.len() == 2 * WINDOW {
+                    page.frames.select_nth_unstable_by(WINDOW, compare);
+                    page.frames.truncate(WINDOW);
+                }
             }
         }
-        review.frames.sort_unstable_by_key(|f| (f.peer(), f.ticks, f.number));
-        Ok(review)
+        let mut position = 0;
+        for ((index, _), (before, matched)) in kept.iter().zip(ranks) {
+            position += before;
+            if !matched || position != *index {
+                return Err(invalid());
+            }
+            position += 1;
+        }
+        page.frames.sort_unstable_by(compare);
+        page.frames.truncate(WINDOW);
+        if reverse {
+            page.frames.reverse();
+            page.offset = page.total - page.offset - page.frames.len();
+        }
+        Ok(page)
     }
 
     fn preview(&mut self, logs: &Path, index: usize) -> io::Result<Vec<u8>> {
-        let frame = self.frames.get_mut(index).ok_or_else(invalid)?;
+        let at = index.checked_sub(self.page.offset).ok_or_else(invalid)?;
+        let frame = self.page.frames.get_mut(at).ok_or_else(invalid)?;
         frame.previewed = false;
         let png = frame.png(logs)?;
         frame.previewed = true;
@@ -209,8 +251,7 @@ impl Review {
     fn selected(&self, s: DiagnosticSelection, indices: &[u32]) -> io::Result<Vec<Frame>> {
         if s.start_ms != self.period.start_ms
             || s.end_ms != self.period.end_ms
-            || indices.is_empty()
-            || indices.len() > self.frames.len()
+            || indices.len() > MAX_SELECTION
             || indices.windows(2).any(|a| a[0] >= a[1])
         {
             return Err(invalid());
@@ -236,19 +277,26 @@ static DECODER: Mutex<()> = Mutex::new(());
 pub struct Inventory {
     id: String,
     times: Vec<u64>,
+    offset: usize,
+    total: usize,
+    limit: usize,
     gaps: bool,
 }
 
 pub fn scan(logs: &Path, s: DiagnosticSelection) -> io::Result<Inventory> {
     let _worker = DECODER.try_lock().map_err(|_| invalid())?;
     let review = Review::scan(logs, s)?;
-    let info = Inventory {
-        id: review.id.clone(),
-        times: review.frames.iter().map(|f| f.ms).collect(),
-        gaps: review.gaps,
-    };
+    let info = review.inventory();
     *REVIEW.lock().unwrap() = Some(review);
     Ok(info)
+}
+
+pub fn turn(logs: &Path, s: DiagnosticSelection, id: &str, target: usize, checked: &[u32]) -> io::Result<Inventory> {
+    let _worker = DECODER.try_lock().map_err(|_| invalid())?;
+    let mut slot = REVIEW.lock().unwrap();
+    let review = slot.as_mut().filter(|r| r.id == id).ok_or_else(invalid)?;
+    review.turn(logs, s, target, checked)?;
+    Ok(review.inventory())
 }
 
 pub fn preview(logs: &Path, id: &str, index: usize) -> io::Result<Vec<u8>> {
@@ -266,9 +314,9 @@ pub fn take(id: &str, selection: Option<DiagnosticSelection>, indices: &[u32]) -
     let mut current = REVIEW.lock().unwrap();
     let review = current.take_if(|r| r.id == id).ok_or_else(invalid)?;
     match selection {
-        Some(s) => review.selected(s, indices),
+        Some(s) if !indices.is_empty() => review.selected(s, indices),
         None if indices.is_empty() => Ok(vec![]),
-        None => Err(invalid()),
+        _ => Err(invalid()),
     }
 }
 
@@ -315,7 +363,7 @@ mod tests {
             details: false,
         };
         let mut review = Review::scan(logs, selection).unwrap();
-        assert_eq!(review.frames.len(), 1);
+        assert_eq!(review.page.total, 1);
         assert!(review.selected(selection, &[0]).is_err());
         let png = review.preview(logs, 0).unwrap();
         let rgb = image::load_from_memory(&png).unwrap().into_rgb8();

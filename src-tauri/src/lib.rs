@@ -2116,11 +2116,14 @@ async fn diagnostic_history(
 #[tauri::command]
 async fn diagnostic_images(
     state: tauri::State<'_, State>, window: tauri::WebviewWindow, selection: lizzie_core::api::DiagnosticSelection,
+    continuation: Option<(String, usize, Vec<u32>)>,
 ) -> Result<diagnostics::images::Inventory, ()> {
     if !cfg!(windows) || window.label() != "main" { return Err(()); }
     let logs = state.workbench.lock().unwrap().storage().logs_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || diagnostics::images::scan(&logs,selection))
-        .await.map_err(|_| ())?.map_err(|_| ())
+    tauri::async_runtime::spawn_blocking(move || match continuation {
+        None => diagnostics::images::scan(&logs, selection),
+        Some((id, target, checked)) => diagnostics::images::turn(&logs, selection, &id, target, &checked),
+    }).await.map_err(|_| ())?.map_err(|_| ())
 }
 
 #[tauri::command]

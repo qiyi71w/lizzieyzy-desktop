@@ -391,6 +391,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   Check for private details such as chat messages. Turn **Include this screenshot**
   (附加这张截图) on or off for each image. Only checked images go into this export,
   independently of protocol details. Changing either time clears the image selection.
+  In a long review, **First** (第一张) and **Last** (最后一张) jump to the ends of the
+  period. You can review all available images and attach up to 65,536 per ZIP.
+  Export larger selections in batches. Missing or damaged images may leave gaps;
+  when ReadBoard discovers damage later, the original time may be unknown.
   Cancelling or attempting a save resets both options. If a selected screenshot changes
   or becomes unavailable, the export stops. Preview again and check the save location.
 
