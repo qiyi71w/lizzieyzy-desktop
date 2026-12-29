@@ -171,15 +171,28 @@ available again. Board synchronization and **Web Viewer** stay available.
     follows it, and from then on a Yike room address the page moves to is followed automatically;
     any other address shows `URL not recognized`. The **Board synchronization tool** (棋盘同步工具) helper's Yike
     signals act on this window as in Java: its start follows the room the page shows (reloading it)
-    unless it is followed already, and its stop ends the sync. The window title shows the follow's
+    unless it is followed already, and its stop ends the sync. **Stop Sync** also stops the helper
+    when it is synchronizing Yike. The window title shows the follow's
     status in the interface language, for example `Yike live (new), room 186031: started` or
     `Yike play, room 66304678: move 37`, with a failed read's detail as it came; Java showed these
     statuses, and **Stop Sync**'s `Sync stopped`, in Chinese in every language.
     Only `https://yikeweiqi.com` and its subdomains load in the window, plus the frames of
     the Tencent captcha the Yike login shows; other links go to the system browser. The page can
-    call exactly one bridge command, which reports its address and game room replies. The client
-    checks these reports again before using them. Following a game room (`#/unite/…`) reads the
-    page's own signed-in requests, so it needs a Yike login in that window.
+    call exactly one bridge command, which reports its address, game room replies and where its
+    board is. The client checks these reports again before using them. Following a game room
+    (`#/unite/…`) reads the page's own signed-in requests, so it needs a Yike login in that window.
+  - With the Windows **Board synchronization tool** synchronizing Yike both ways, a move played here
+    in a followed game room is clicked on the page's board and stays once the room's game shows it.
+    A move the room does not show within three seconds is taken back, and comes back if the room
+    shows it later; when the room went on with another move there, it stays as a variation. Only the
+    game's next move is clicked: a variation tried at an earlier move stays here. A move
+    is taken back at once while the page has no board to click: the window is minimized or closed,
+    the page left the room, something covers the middle or a corner of the board, or the open record
+    is not the room's game or is moves ahead of it. A dialog that has just opened, or that covers
+    only another part of the board, can still receive the click. Broadcast rooms are followed only:
+    turn two-way sync off to try moves of your own there. The tool finds the Yike window by its
+    title in the Chinese (Simplified) interface; in other languages it may not. Playing into a room
+    was tested on Windows with a stand-in board in the Yike window, not yet in a real Yike game.
   - Reads use **Settings > Network proxy** like Java; the Yike Socket.IO room connects directly, as
     in Java. An unusable manual proxy shows a warning titled `Network proxy settings` (Java's title
     was Chinese in every language) and stops the polling or the broadcast connection.
@@ -280,8 +293,9 @@ available again. Board synchronization and **Web Viewer** stay available.
   so do both tools: the simplified tool for macOS and Linux reads the visible screen only,
   and this helper's foreground and background ways of reading another program's board differ
   only in how the picture is taken. LizzieYzy Next (Java) does the
-  same. With two-way sync a move played here is clicked on the target
-  window, and the next move waits until the helper confirms it. The float board follows the helper's
+  same. With two-way sync a move played here at the end of the main line is clicked on the target
+  window, and the next move waits until the helper confirms it. A variation tried at an earlier move
+  stays here; Java clicks it on the target too. The float board follows the helper's
   target rectangle and draws like Java's: candidates, the hovered variation (only its own stones
   over the target's board, captured points as board-coloured discs with a crosshair, step-by-step
   with auto-replay of variations, the wheel setting the depth; without auto-replay a variation

@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use lizzie_core::api::{
-    BatchMode, Command, CommandResult, EditCommand, GameCommand, GameKind, ImportStatus, ImportTarget, LeaseAvailabilityView, OnlineJob,
-    OpenSource, PageReport, PonderingNoticeDecision, ReadBoardCommand, ReadBoardNotice, TsumegoAnalysis, TsumegoCommand, TsumegoMode, TsumegoPhase,
+    BatchMode, Command, CommandResult, EditCommand, GameCommand, GameKind, ImportStatus, ImportTarget, LeaseAvailabilityView, OnlineCommand, OnlineJob,
+    OpenSource, PageBoard, PageReport, PonderingNoticeDecision, ReadBoardCommand, ReadBoardNotice, TsumegoAnalysis, TsumegoCommand, TsumegoMode, TsumegoPhase,
 };
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
@@ -22,6 +22,7 @@ use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats;
 use lizzie_core::java_import::{self, JavaSource};
+use lizzie_core::online::OnlineText;
 use lizzie_core::readboard::{HelperExit, HelperHost, HelperId, HelperInput, HelperKind, HelperLaunch};
 use lizzie_core::record::{NodeKind, Point, Stone, ROOT};
 use lizzie_core::settings::{AutoAnalysisSettings, GameSettings, Onboarding, Storage};
@@ -454,6 +455,33 @@ fn synced_frames_become_moves_and_a_local_move_is_clicked_on_the_target() {
     r.frame(h, &[(3, 3, 1), (15, 15, 4)]);
     r.wb.edit(lizzie_core::api::EditCommand::Play { point: p(16, 16), color: None }).unwrap();
     assert_eq!(r.helpers.sent_to(h).last().map(String::as_str), Some("place 16 16"));
+}
+
+/// With either tool a variation at an earlier move stays here; at the game's end the next move is
+/// clicked again.
+#[test]
+fn a_variation_at_an_earlier_move_is_not_clicked_on_the_target() {
+    for mut r in [Rig::new(), Rig::simplified()] {
+        let h = r.open();
+        r.lines(h, &["ready", "start 19 19", "bothSync", "sync"]);
+        r.frame(h, &[(15, 3, 3)]);
+        r.frame(h, &[(15, 3, 1), (3, 15, 4)]);
+        r.wb.navigate(Navigation::Last);
+        let (game, kept) = (r.main_line(), moves_kept(&r));
+        assert_eq!(game.len(), 2);
+        r.wb.navigate(Navigation::Back(1));
+        play(&mut r, 15, 15);
+        r.wb.engine_tick(Instant::now() + ACK_TIMEOUT);
+        assert_eq!(places(&r, h), [""; 0]);
+        assert_eq!(moves_kept(&r), kept + 1, "the variation stays");
+        r.frame(h, &[(15, 3, 1), (3, 15, 4)]);
+        assert_eq!(r.main_line(), game);
+
+        r.wb.navigate(Navigation::MainTrunk);
+        r.wb.navigate(Navigation::Last);
+        play(&mut r, 3, 3);
+        assert_eq!(places(&r, h), ["place 3 3"]);
+    }
 }
 
 #[test]
@@ -1614,6 +1642,569 @@ fn the_helpers_yike_signals_start_and_stop_the_web_window_sync() {
     r.line(h, "yikeSyncStop");
     let o = r.wb.view(true).online;
     assert!(!o.browser_sync && o.following.is_none(), "the helper's stop ends the web window's sync");
+    assert_eq!(browser_stops(&r, h), 0, "a stop of the helper's own is not sent back to it");
+}
+
+fn browser_stops(r: &Rig, helper: HelperId) -> usize {
+    r.helpers.sent_to(helper).iter().filter(|l| *l == "yikeBrowserSyncStop").count()
+}
+
+/// 停止同步 in the 弈客 web window stops the helper too: it is told once, its answer
+/// (`yikeSyncStop`, `stopsync`) leaves the window's 已停止同步 and is not answered, and a move
+/// played afterwards stays on the board without being sent to it.
+#[test]
+fn stopping_in_the_yike_web_window_stops_the_helper() {
+    let mut r = Rig::new();
+    let h = r.open();
+    r.wb.online_page(PageReport::Address { url: YIKE_ROOM.into() });
+    r.lines(h, &["ready", "start 19 19", "bothSync", "sync", "syncPlatform yike", "yikeSyncStart"]);
+    assert!(r.wb.view(true).online.following.is_some());
+
+    r.wb.online(OnlineCommand::BrowserStopSync).unwrap();
+    assert_eq!(browser_stops(&r, h), 1);
+    let stopped = Some(OnlineText::new("Online.stopped"));
+    assert_eq!(r.wb.view(true).online.browser_status, stopped);
+
+    r.lines(h, &["yikeSyncStop", "stopsync"]);
+    assert_eq!(r.wb.view(true).online.browser_status, stopped);
+    assert_eq!(browser_stops(&r, h), 1);
+    r.wb.edit(EditCommand::Play { point: p(15, 15), color: None }).unwrap();
+    assert_eq!(r.main_line(), [(Stone::Black, p(15, 15))]);
+    assert!(places(&r, h).is_empty());
+}
+
+/// 棋盘同步工具(简易版) knows no 弈客 sync and is sent nothing about it.
+#[test]
+fn stopping_in_the_yike_web_window_sends_the_simplified_tool_nothing() {
+    let mut r = Rig::simplified();
+    let h = r.open();
+    r.line(h, "ready");
+    r.wb.online(OnlineCommand::BrowserStopSync).unwrap();
+    assert_eq!(browser_stops(&r, h), 0);
+}
+
+// ------------------------------------------------------------------------ 弈客 two-way placement
+
+const UNITE: &str = "https://home.yikeweiqi.com/#/unite/66304678";
+/// The 对局室 board measured on the live page at 100% (1240×684), as ReadBoard's
+/// `LegacyProtocolAdapter.ParseYikeGeometry` reads it.
+const BOARD: PageBoard = PageBoard {
+    left: 7.5,
+    top: 60.0,
+    width: 614.0,
+    height: 614.0,
+    size: 19,
+    first_x: 44.94,
+    first_y: 97.44,
+    cell_x: 29.95,
+    cell_y: 29.95,
+};
+const GEOMETRY: &str = "yikeGeometry left=8 top=60 width=614 height=614 board=19 firstX=44.94 firstY=97.44 cellX=29.95 cellY=29.95";
+const NO_GEOMETRY: &str = "yikeGeometry";
+const ACK_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(3000);
+
+fn show_board(r: &mut Rig, url: &str, board: Option<PageBoard>) {
+    r.wb.online_page(PageReport::Board { url: url.into(), board });
+}
+
+/// The followed room's game is now `moves` (SGF).
+fn room_game(r: &mut Rig, moves: &str) {
+    let hands = moves.matches(';').count();
+    let body = serde_json::json!({ "data": { "sgf": format!("(;GM[1]SZ[19]{moves})"), "hands_count": hands } }).to_string();
+    r.wb.online_page(PageReport::Unite { room: 66304678, tag: "resp".into(), status: 200, body, message: String::new() });
+}
+
+/// ReadBoard syncing the 对局室 on the page both ways, `moves` played there.
+fn unite_rig(moves: &str) -> (Rig, HelperId) {
+    let mut r = Rig::new();
+    let h = r.open();
+    r.wb.online_page(PageReport::Address { url: UNITE.into() });
+    r.lines(h, &["ready", "start 19 19", "bothSync", "sync", "yikeSyncStart"]);
+    room_game(&mut r, moves);
+    show_board(&mut r, UNITE, Some(BOARD));
+    r.wb.navigate(Navigation::Last);
+    r.wb.take_online_jobs();
+    (r, h)
+}
+
+fn play(r: &mut Rig, x: u16, y: u16) {
+    r.wb.edit(EditCommand::Play { point: p(x, y), color: None }).unwrap();
+}
+
+/// What the helper was told about 弈客 and asked to click since `from` lines.
+fn told(r: &Rig, helper: HelperId, from: usize) -> Vec<String> {
+    r.helpers.sent_to(helper).split_off(from).into_iter().filter(|l| l.starts_with("yike") || l.starts_with("place")).collect()
+}
+
+fn sent(r: &Rig, helper: HelperId) -> usize {
+    r.helpers.sent_to(helper).len()
+}
+
+/// The moves in the record, variations included.
+fn moves_kept(r: &Rig) -> usize {
+    let rec = &r.wb.document().record;
+    let (mut open, mut count) = (vec![ROOT], 0);
+    while let Some(node) = open.pop() {
+        open.extend(&rec.node(node).children);
+        count += rec.node(node).children.len();
+    }
+    count
+}
+
+fn room_reads(r: &mut Rig) -> usize {
+    r.wb.take_online_jobs().iter().filter(|j| **j == OnlineJob::ReadUnite).count()
+}
+
+#[test]
+fn readboard_is_told_the_room_and_where_its_board_is_once() {
+    let (mut r, h) = unite_rig("");
+    assert_eq!(told(&r, h, 0), ["yike room=66304678", GEOMETRY]);
+    let from = sent(&r, h);
+    show_board(&mut r, UNITE, Some(BOARD));
+    r.lines(h, &["syncPlatform yike", "end", "syncPlatform yike"]);
+    assert!(told(&r, h, from).is_empty(), "nothing changed");
+    room_game(&mut r, ";B[pd];W[dp]");
+    assert_eq!(told(&r, h, from), ["yike room=66304678 move=2"]);
+}
+
+const LOBBY: &str = "https://home.yikeweiqi.com/#/live";
+
+/// Page reports as the platform hands them over: `(sent, report)` in the order they arrive.
+fn arrive(r: &mut Rig, reports: impl IntoIterator<Item = (f64, PageReport)>) {
+    for (sent, report) in reports {
+        if !r.wb.online_page_overtaken(&report, sent) {
+            r.wb.online_page(report);
+        }
+    }
+}
+
+/// Every arrival order of what a page sends: after each report the room's board can be clicked
+/// exactly when nothing that has arrived says otherwise. That is, the latest report is of an address
+/// of the room, and the latest board of that address is there and was sent after the page was last
+/// at another.
+#[test]
+fn page_reports_in_any_arrival_order_leave_the_latest_board() {
+    let address = |url: &'static str| (url, None);
+    let board = |url: &'static str, there: bool| (url, Some(there));
+    const SAME_ROOM: &str = "https://home.yikeweiqi.com/#/unite/66304678?from=list";
+    // Each starts in the room with its board there; `n` is sent n + 1 ms after that, or more than a
+    // minute later (a page in the background measures its board rarely).
+    let histories = [
+        // Out to the lobby and back.
+        [address(LOBBY), board(LOBBY, false), address(UNITE), board(UNITE, true), board(UNITE, false)],
+        // Straight through the room, then back in it before its board is there.
+        [address(LOBBY), address(UNITE), board(UNITE, true), address(LOBBY), address(UNITE)],
+        // The address repeated while the board is covered and uncovered.
+        [board(UNITE, false), address(UNITE), board(UNITE, true), address(LOBBY), board(UNITE, true)],
+        // The same room at another address and back.
+        [address(SAME_ROOM), board(SAME_ROOM, true), address(UNITE), board(UNITE, false), board(UNITE, true)],
+    ];
+    let orders = (0..3125).map(|n| [n / 625, n / 125 % 5, n / 25 % 5, n / 5 % 5, n % 5]);
+    let (mut r, h) = unite_rig(";B[pd]");
+    let mut now = 0;
+    for order in orders.filter(|o| (0..5).all(|i| o.contains(&i))) {
+        for (history, pause) in histories.iter().flat_map(|h| [(h, 0), (h, 61_000)]) {
+            let start = now + 10;
+            now = start + pause + 5;
+            arrive(&mut r, [(start as f64, PageReport::Board { url: UNITE.into(), board: Some(BOARD) })]);
+            let mut arrived = vec![(0, board(UNITE, true))];
+            for i in order {
+                let (url, there) = history[i];
+                let report = match there {
+                    None => PageReport::Address { url: url.into() },
+                    Some(there) => PageReport::Board { url: url.into(), board: there.then_some(BOARD) },
+                };
+                arrive(&mut r, [((start + pause + i + 1) as f64, report)]);
+                arrived.push((i + 1, history[i]));
+                let latest = |of: &dyn Fn(&(&str, Option<bool>)) -> bool| arrived.iter().filter(|(_, a)| of(a)).max_by_key(|(at, _)| *at);
+                let here = latest(&|_| true).unwrap().1 .0;
+                let elsewhere = latest(&|a| a.0 != here).map(|(at, _)| *at);
+                let there = latest(&|a| a.0 == here && a.1.is_some()).is_some_and(|(at, a)| a.1 == Some(true) && Some(*at) > elsewhere);
+                let expected = if here != LOBBY && there { GEOMETRY } else { NO_GEOMETRY };
+                let geometry = r.helpers.sent_to(h).into_iter().rfind(|l| l.starts_with("yikeGeometry"));
+                assert_eq!(geometry.as_deref(), Some(expected), "{arrived:?}");
+            }
+        }
+    }
+}
+
+/// The app took the page to the lobby while reports of the room were still under way.
+#[test]
+fn reports_of_the_room_left_do_not_make_its_board_clickable_again() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    arrive(&mut r, [
+        (3.0, PageReport::Address { url: LOBBY.into() }),
+        (1.0, PageReport::Address { url: UNITE.into() }),
+        (2.0, PageReport::Board { url: UNITE.into(), board: Some(BOARD) }),
+    ]);
+    let geometry = told(&r, h, 0).into_iter().filter(|l| l.starts_with("yikeGeometry")).next_back();
+    assert_eq!(geometry.as_deref(), Some(NO_GEOMETRY));
+}
+
+/// From the lobby into the room and straight back: the room's board arrives last.
+#[test]
+fn a_room_only_passed_through_does_not_leave_its_board_clickable() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    arrive(&mut r, [(1.0, PageReport::Address { url: LOBBY.into() })]);
+    let from = sent(&r, h);
+    arrive(&mut r, [
+        (4.0, PageReport::Address { url: LOBBY.into() }),
+        (2.0, PageReport::Address { url: UNITE.into() }),
+        (3.0, PageReport::Board { url: UNITE.into(), board: Some(BOARD) }),
+    ]);
+    assert_eq!(told(&r, h, from), [""; 0]);
+}
+
+/// A load that finishes repeats the address; a board covered meanwhile is still told.
+#[test]
+fn a_repeated_address_does_not_overtake_a_board() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    let from = sent(&r, h);
+    arrive(&mut r, [
+        (3.0, PageReport::Address { url: UNITE.into() }),
+        (2.0, PageReport::Board { url: UNITE.into(), board: None }),
+    ]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY]);
+}
+
+/// The page's reports can arrive in another order than they were sent.
+#[test]
+fn a_page_report_overtaken_by_a_later_one_is_told() {
+    const AT: f64 = 1_800_000_000_000.0;
+    let mut r = Rig::new();
+    let board = PageReport::Board { url: UNITE.into(), board: None };
+    let game = PageReport::Unite { room: 7, tag: "resp".into(), status: 200, body: String::new(), message: String::new() };
+    assert!(!r.wb.online_page_overtaken(&game, AT + 5.0));
+    assert!(!r.wb.online_page_overtaken(&board, AT + 1.0), "the game has its own order");
+    assert!(r.wb.online_page_overtaken(&board, AT));
+    assert!(r.wb.online_page_overtaken(&game, AT + 4.9));
+    assert!(!r.wb.online_page_overtaken(&board, AT + 2.0));
+    let address = PageReport::Address { url: UNITE.into() };
+    assert!(!r.wb.online_page_overtaken(&address, AT + 4.0));
+    assert!(r.wb.online_page_overtaken(&board, AT + 3.0), "of the page before");
+    assert!(!r.wb.online_page_overtaken(&board, AT + 4.1));
+    assert!(!r.wb.online_page_overtaken(&board, AT - 3_600_000.0), "the clock was set back");
+    assert!(!r.wb.online_page_overtaken(&board, AT - 3_599_000.0));
+    let lobby = PageReport::Address { url: LOBBY.into() };
+    assert!(!r.wb.online_page_overtaken(&lobby, AT - 7_200_000.0), "set back again, then elsewhere");
+    r.wb.online_page(lobby);
+    let board = PageReport::Board { url: LOBBY.into(), board: None };
+    assert!(!r.wb.online_page_overtaken(&board, AT - 3_600_000.0 - 1.0), "as late as before it was set back");
+}
+
+/// The clock was set back and the room reloaded: what was sent by the old time counts no more, also
+/// once the clock is about there again.
+#[test]
+fn a_board_covered_after_the_clock_was_set_back_is_told() {
+    const AT: f64 = 1_800_000_000_000.0;
+    let address = |url: &str| PageReport::Address { url: url.into() };
+    let board = |board| PageReport::Board { url: UNITE.into(), board };
+    let (mut r, h) = unite_rig(";B[pd]");
+    arrive(&mut r, [(AT, address(LOBBY)), (AT + 1_000.0, board(Some(BOARD)))]);
+    arrive(&mut r, [(AT - 119_000.0, board(Some(BOARD))), (AT - 61_000.0, board(Some(BOARD)))]);
+    let from = sent(&r, h);
+    arrive(&mut r, [(AT - 59_000.0, board(None))]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY]);
+
+    // The reloaded page has no board yet; its address comes first. The next board counts again.
+    let (mut r, h) = unite_rig(";B[pd]");
+    arrive(&mut r, [(AT, board(Some(BOARD)))]);
+    let from = sent(&r, h);
+    arrive(&mut r, [(AT - 118_998.0, address(UNITE)), (AT - 119_000.0, board(None))]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY]);
+    arrive(&mut r, [(AT - 118_000.0, board(Some(BOARD)))]);
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY, GEOMETRY]);
+}
+
+/// Each of these leaves nothing to click: the helper is told before a move played right after.
+#[test]
+fn a_board_that_cannot_be_clicked_is_taken_back_before_the_next_move() {
+    type Change = fn(&mut Rig);
+    let restorable: [(&str, Change, Change); 3] = [
+        ("hidden or minimized", |r| r.wb.yike_browser_shown(false), |r| r.wb.yike_browser_shown(true)),
+        ("covered or gone", |r| show_board(r, UNITE, None), |r| show_board(r, UNITE, Some(BOARD))),
+        (
+            "the lobby",
+            |r| {
+                r.wb.online_page(PageReport::Address { url: "https://home.yikeweiqi.com/#/live".into() });
+            },
+            |r| {
+                r.wb.online_page(PageReport::Address { url: UNITE.into() });
+                show_board(r, UNITE, Some(BOARD));
+            },
+        ),
+    ];
+    for (what, away, back) in restorable {
+        let (mut r, h) = unite_rig(";B[pd]");
+        let from = sent(&r, h);
+        away(&mut r);
+        play(&mut r, 3, 15);
+        assert_eq!(told(&r, h, from), [NO_GEOMETRY, "place 3 15"], "{what}");
+        r.lines(h, &["error: Yike geometry unavailable.", "error place failed"]);
+        assert_eq!(r.main_line(), [(Stone::Black, p(15, 3))], "{what}");
+        let from = sent(&r, h);
+        back(&mut r);
+        assert_eq!(told(&r, h, from), [GEOMETRY], "{what}");
+    }
+    let (mut r, h) = unite_rig(";B[pd]");
+    let from = sent(&r, h);
+    r.wb.online_page(PageReport::Address { url: "https://home.yikeweiqi.com/#/unite/5".into() });
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY, "yike room=5"], "another room");
+    let (mut r, h) = unite_rig(";B[pd]");
+    let from = sent(&r, h);
+    r.wb.online(OnlineCommand::BrowserStopSync).unwrap();
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY, "yikeBrowserSyncStop"], "stopped");
+}
+
+/// A move of another record, or of one that went ahead of the room, never reaches the room.
+#[test]
+fn only_the_rooms_own_game_is_clicked() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    let from = sent(&r, h);
+    r.lines(h, &["nobothSync"]);
+    r.line(h, "endsync");
+    play(&mut r, 3, 15);
+    play(&mut r, 3, 3);
+    r.lines(h, &["bothSync", "sync", "yikeSyncStart"]);
+    play(&mut r, 15, 15);
+    assert_eq!(told(&r, h, from), ["yike room=66304678 move=1", "place 15 15"], "two moves ahead of the room");
+}
+
+/// A variation tried at an earlier move is not the game's next move: it is not clicked, and what
+/// happens in the room leaves it and the game alone.
+#[test]
+fn a_variation_at_an_earlier_move_is_not_clicked_in_the_room() {
+    let (mut r, h) = unite_rig(";B[pd];W[dp]");
+    let game = r.main_line();
+    r.wb.navigate(Navigation::Back(1));
+    play(&mut r, 15, 15);
+    assert!(places(&r, h).is_empty());
+    r.wb.engine_tick(Instant::now() + ACK_TIMEOUT);
+    assert_eq!(r.main_line(), game);
+    assert_eq!(moves_kept(&r), 3);
+    r.wb.navigate(Navigation::MainTrunk);
+    r.wb.navigate(Navigation::Last);
+    play(&mut r, 3, 3);
+    assert_eq!(places(&r, h), ["place 3 3"], "back at the game's end");
+}
+
+#[test]
+fn a_helper_that_starts_syncing_again_is_told_everything_again() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    let all = ["yike room=66304678 move=1", GEOMETRY];
+    let from = sent(&r, h);
+    r.line(h, "yikeSyncStart");
+    assert_eq!(told(&r, h, from), all);
+    let from = sent(&r, h);
+    r.lines(h, &["stopsync", "sync", "syncPlatform yike"]);
+    assert_eq!(told(&r, h, from), all);
+    // Stopped by its own button it ends the follow; started again, the page reloads, and its board
+    // is told once it is there.
+    let from = sent(&r, h);
+    r.lines(h, &["yikeSyncStop", "stopsync", "sync", "yikeSyncStart"]);
+    assert_eq!(told(&r, h, from), ["yike room=66304678"]);
+    room_game(&mut r, ";B[pd]");
+    show_board(&mut r, UNITE, Some(BOARD));
+    assert_eq!(told(&r, h, from), ["yike room=66304678", all[0], all[1]]);
+
+    // A helper opened after the window already follows the room.
+    let mut r = Rig::new();
+    r.wb.online(OnlineCommand::BrowserLoad { url: UNITE.into() }).unwrap();
+    r.wb.online_page(PageReport::Address { url: UNITE.into() });
+    room_game(&mut r, ";B[pd]");
+    show_board(&mut r, UNITE, Some(BOARD));
+    let h = r.open();
+    r.lines(h, &["ready", "start 19 19", "bothSync", "sync", "yikeSyncStart"]);
+    assert_eq!(told(&r, h, 0), all);
+}
+
+#[test]
+fn nothing_but_a_followed_game_room_synced_by_readboard_has_a_board_to_click() {
+    // A broadcast room.
+    let mut r = Rig::new();
+    let h = r.open();
+    r.wb.online_page(PageReport::Address { url: YIKE_ROOM.into() });
+    r.lines(h, &["ready", "bothSync", "sync", "yikeSyncStart"]);
+    show_board(&mut r, YIKE_ROOM, Some(BOARD));
+    assert!(told(&r, h, 0).is_empty());
+    // Another room's board, before that room's game is here.
+    let (mut r, h) = unite_rig(";B[pd]");
+    let from = sent(&r, h);
+    show_board(&mut r, "https://home.yikeweiqi.com/#/unite/5", Some(BOARD));
+    assert_eq!(told(&r, h, from), [NO_GEOMETRY, "yike room=5"]);
+    // The helper syncs another platform.
+    let from = sent(&r, h);
+    r.line(h, "syncPlatform fox");
+    show_board(&mut r, UNITE, Some(BOARD));
+    assert!(told(&r, h, from).is_empty());
+    // 棋盘同步工具(简易版).
+    let mut r = Rig::simplified();
+    let h = r.open();
+    r.wb.online_page(PageReport::Address { url: UNITE.into() });
+    r.lines(h, &["ready", "bothSync", "sync", "yikeSyncStart"]);
+    room_game(&mut r, ";B[pd]");
+    show_board(&mut r, UNITE, Some(BOARD));
+    assert!(told(&r, h, 0).is_empty());
+}
+
+#[test]
+fn a_board_out_of_range_is_no_board() {
+    let bad = [
+        PageBoard { left: -1.0, ..BOARD },
+        PageBoard { top: f64::NAN, ..BOARD },
+        PageBoard { width: 0.0, ..BOARD },
+        PageBoard { height: 20_000.4, ..BOARD },
+        PageBoard { size: 1, ..BOARD },
+        PageBoard { size: 26, ..BOARD },
+        PageBoard { first_x: 5.0, ..BOARD },
+        PageBoard { left: 7.4, first_x: 7.2, ..BOARD },
+        PageBoard { first_y: f64::INFINITY, ..BOARD },
+        PageBoard { cell_x: 0.0, ..BOARD },
+        PageBoard { cell_y: -29.95, ..BOARD },
+        PageBoard { cell_x: 33.0, ..BOARD },
+    ];
+    for board in bad {
+        let (mut r, h) = unite_rig(";B[pd]");
+        let from = sent(&r, h);
+        show_board(&mut r, UNITE, Some(board));
+        assert_eq!(told(&r, h, from), [NO_GEOMETRY], "{board:?}");
+    }
+}
+
+/// The poller alone reads the room every 5 seconds, later than the wait for a move ends, and
+/// ReadBoard answers only once it recognised the stone or gave up.
+#[test]
+fn the_room_is_read_twice_a_second_while_a_sent_move_waits() {
+    let half = std::time::Duration::from_millis(500);
+    let (mut r, _) = unite_rig(";B[pd]");
+    r.wb.engine_tick(Instant::now() + half);
+    assert_eq!(room_reads(&mut r), 0, "nothing waits");
+    let before = Instant::now();
+    play(&mut r, 3, 15);
+    let after = Instant::now();
+    r.wb.engine_tick(before + half * 9 / 10);
+    assert_eq!(room_reads(&mut r), 0, "not clicked yet");
+    r.wb.engine_tick(after + half);
+    assert_eq!(room_reads(&mut r), 1);
+    r.wb.engine_tick(after + half * 2);
+    assert_eq!(room_reads(&mut r), 1);
+    room_game(&mut r, ";B[pd];W[dp]");
+    r.wb.engine_tick(after + half * 3);
+    assert_eq!(room_reads(&mut r), 0, "confirmed");
+
+    // The next move is read for as well, and one taken back no longer.
+    play(&mut r, 3, 3);
+    let after = Instant::now();
+    r.wb.engine_tick(after + half);
+    assert_eq!(room_reads(&mut r), 1);
+    r.wb.engine_tick(after + ACK_TIMEOUT);
+    room_reads(&mut r);
+    r.wb.engine_tick(after + ACK_TIMEOUT + half);
+    assert_eq!(room_reads(&mut r), 0, "taken back");
+}
+
+/// The room's own game confirms the move: alone, with the opponent's answer, after a frame's end.
+#[test]
+fn the_followed_game_confirms_a_move_played_here() {
+    let own = [(Stone::Black, p(15, 3)), (Stone::White, p(3, 15))];
+    let answer = (Stone::Black, p(15, 15));
+    for (what, game, line) in [
+        ("alone", ";B[pd];W[dp]", own.to_vec()),
+        ("with the answer", ";B[pd];W[dp];B[pp]", [own.to_vec(), vec![answer]].concat()),
+    ] {
+        let (mut r, h) = unite_rig(";B[pd]");
+        play(&mut r, 3, 15);
+        assert_eq!(places(&r, h), ["place 3 15"]);
+        // A frame as ReadBoard sends it, showing both moves: 弈客 frames change and confirm nothing.
+        r.lines(h, &["placeComplete", "start 19 19", "syncPlatform yike"]);
+        r.frame(h, &[(15, 3, 1), (3, 15, 2), (9, 3, 1)]);
+        assert_eq!(r.main_line(), own, "{what}: the frame is not applied");
+        room_game(&mut r, game);
+        assert_eq!(r.main_line(), line, "{what}");
+        r.wb.engine_tick(Instant::now() + ACK_TIMEOUT * 2);
+        assert_eq!(r.main_line(), line, "{what}: kept");
+        assert_eq!(moves_kept(&r), line.len(), "{what}: no copy of the move");
+        play(&mut r, 9, 9);
+        assert_eq!(places(&r, h), ["place 3 15", "place 9 9"], "{what}: the next move is sent");
+        assert_eq!(r.main_line().len(), line.len() + 1, "{what}");
+    }
+}
+
+/// The confirmed move is the room's: taken back there, it goes here too.
+#[test]
+fn a_confirmed_move_taken_back_in_the_room_goes_here() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    play(&mut r, 3, 15);
+    r.line(h, "placeComplete");
+    room_game(&mut r, ";B[pd];W[dp];B[pp]");
+    room_game(&mut r, ";B[pd]");
+    assert_eq!(r.main_line(), [(Stone::Black, p(15, 3))]);
+
+    // Not with a comment the user wrote on it before the room confirmed it.
+    let (mut r, h) = unite_rig(";B[pd]");
+    play(&mut r, 3, 15);
+    let own = r.wb.document().record.line_end(ROOT);
+    r.wb.edit(EditCommand::SetComment { node: own, comment: "mine".into() }).unwrap();
+    r.line(h, "placeComplete");
+    room_game(&mut r, ";B[pd];W[dp]");
+    room_game(&mut r, ";B[pd]");
+    assert_eq!(r.main_line().len(), 2);
+}
+
+#[test]
+fn a_move_the_room_does_not_show_in_time_is_taken_back_and_comes_back_once() {
+    let (mut r, h) = unite_rig(";B[pd];W[dd]");
+    let before = r.main_line();
+    play(&mut r, 3, 15);
+    r.line(h, "placeComplete");
+    room_game(&mut r, ";B[pd]");
+    assert_eq!(r.main_line().len(), 3, "a shorter line of the room does not end the wait");
+    r.wb.engine_tick(Instant::now() + ACK_TIMEOUT);
+    assert_eq!(r.main_line(), before);
+    room_game(&mut r, ";B[pd];W[dd];B[dp]");
+    assert_eq!(r.main_line(), [before, vec![(Stone::Black, p(3, 15))]].concat());
+    assert_eq!(moves_kept(&r), 3);
+}
+
+/// The room went on with another move there: the wait ends, the move stays as a variation, and
+/// the next one is sent.
+#[test]
+fn another_move_in_the_room_ends_the_wait() {
+    let (mut r, h) = unite_rig(";B[pd]");
+    play(&mut r, 3, 15);
+    r.line(h, "placeComplete");
+    room_game(&mut r, ";B[pd];W[dd]");
+    assert_eq!(r.main_line(), [(Stone::Black, p(15, 3)), (Stone::White, p(3, 3))]);
+    assert_eq!(moves_kept(&r), 3, "the own move stays beside it");
+    play(&mut r, 9, 9);
+    assert_eq!(places(&r, h), ["place 3 15", "place 9 9"]);
+    r.wb.engine_tick(Instant::now() + ACK_TIMEOUT);
+    assert_eq!(r.main_line().len(), 2, "only the unconfirmed one is taken back");
+}
+
+/// ReadBoard clicks, then answers `error place failed` when it cannot recognise the page's board
+/// (v3.2.0 after 2 seconds): the room decides, before that answer or after it. Without a board to
+/// click its answer is final (`a_board_that_cannot_be_clicked_is_taken_back_before_the_next_move`).
+#[test]
+fn a_click_readboard_could_not_see_is_judged_by_the_room() {
+    for result in ["error place failed", "placeComplete"] {
+        let (mut r, h) = unite_rig(";B[pd]");
+        play(&mut r, 3, 15);
+        r.line(h, result);
+        assert_eq!(r.main_line().len(), 2, "{result}: still waiting");
+        room_game(&mut r, ";B[pd];W[dp]");
+        r.wb.engine_tick(Instant::now() + ACK_TIMEOUT * 2);
+        assert_eq!(r.main_line().len(), 2, "{result} first");
+
+        let (mut r, h) = unite_rig(";B[pd]");
+        play(&mut r, 3, 15);
+        room_game(&mut r, ";B[pd];W[dp];B[pp]");
+        play(&mut r, 3, 3);
+        r.line(h, result);
+        assert_eq!(r.main_line().len(), 4, "{result} late: the next move waits on");
+        r.wb.engine_tick(Instant::now() + ACK_TIMEOUT);
+        assert_eq!(r.main_line().len(), 3, "{result} late");
+    }
 }
 
 /// While GMA holds the foreground KataGo the 引擎参数 window refuses a new 激进度 side as the

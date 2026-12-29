@@ -63,8 +63,8 @@ fn page_url(text: &str) -> Option<Url> {
     Url::parse(text.trim()).ok().filter(is_yike_address)
 }
 
-/// What the page may report (`{ kind: "address" | "unite", … }`); anything else fails to
-/// deserialize and is dropped.
+/// What the page may report (`{ kind: "address" | "unite" | "board", … }`); anything else fails
+/// to deserialize and is dropped.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Report {
@@ -81,20 +81,24 @@ enum Report {
         #[serde(default)]
         message: String,
     },
+    Board {
+        url: String,
+        #[serde(default)]
+        board: serde_json::Value,
+    },
 }
 
-/// The page bridge (Java `cefQuery` `yikeUnite:` in BF 157-171, plus address reports).
+/// The page bridge (Java `cefQuery` `yikeUnite:` in BF 157-171, plus address reports). `sent`: when
+/// the page sent it (ms); calls run side by side and may get here in another order.
 #[tauri::command]
-async fn report(app: AppHandle, webview: Webview, report: Report) {
+async fn report(app: AppHandle, webview: Webview, report: Report, sent: f64) {
     if webview.label() != PAGE || !webview.url().is_ok_and(|url| is_yike_address(&url)) {
         return;
     }
     match report {
         Report::Address { url } => {
-            if url.len() <= MAX_TEXT {
-                if let Some(url) = page_url(&url) {
-                    address_changed(&app, url.as_str());
-                }
+            if let Some(url) = reported_url(&url) {
+                page_report(&app, PageReport::Address { url }, sent);
             }
         }
         Report::Unite { room, tag, status, body, message } => {
@@ -106,32 +110,60 @@ async fn report(app: AppHandle, webview: Webview, report: Report) {
             {
                 return;
             }
-            page_report(&app, PageReport::Unite { room, tag, status, body, message });
+            page_report(&app, PageReport::Unite { room, tag, status, body, message }, sent);
+        }
+        Report::Board { url, board } => {
+            if let Some(url) = reported_url(&url) {
+                // A board that does not read as one is no board to click.
+                page_report(&app, PageReport::Board { url, board: serde_json::from_value(board).ok() }, sent);
+            }
         }
     }
 }
 
-fn page_report(app: &AppHandle, report: PageReport) {
+/// An address the page reports, in the form the navigations have it.
+fn reported_url(text: &str) -> Option<String> {
+    (text.len() <= MAX_TEXT).then(|| page_url(text)).flatten().map(String::from)
+}
+
+/// The time by the clock of the page's reports (JavaScript `Date.now()`, whole milliseconds and
+/// less than one more for reports of the same one), after every report already sent.
+fn page_time() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |t| t.as_millis() as f64 + 1.0)
+}
+
+/// A report of the page, or an address the app itself knows, as of `sent` ([`page_time`]). BF
+/// `onAddressChange` (311-337): the toolbar's address field and the follow flow hear each new page
+/// address.
+fn page_report(app: &AppHandle, report: PageReport, sent: f64) {
     let shared = app.state::<State>().inner().clone();
-    let changed = shared.workbench.lock().unwrap().online_page(report);
+    let (moved, changed) = {
+        let mut wb = shared.workbench.lock().unwrap();
+        if wb.online_page_overtaken(&report, sent) {
+            return;
+        }
+        let moved = {
+            // Held for this only: the main thread waits for it (`forget_address`).
+            let state = app.state::<PageState>();
+            let mut last = state.address.lock().unwrap();
+            let moved = match &report {
+                PageReport::Address { url } if *last == *url => return,
+                PageReport::Address { url } | PageReport::Board { url, .. } if *last != *url => Some(url.clone()),
+                _ => None,
+            };
+            if let Some(url) = &moved {
+                last.clone_from(url);
+            }
+            moved
+        };
+        (moved, wb.online_page(report))
+    };
+    if let Some(url) = moved {
+        let _ = app.emit_to(EventTarget::webview(BAR), ADDRESS_EVENT, serde_json::json!({ "url": url }));
+    }
     if changed {
         publish(app, &shared);
     }
-}
-
-/// BF `onAddressChange` (311-337): the toolbar's address field and the follow flow hear each
-/// new page address.
-fn address_changed(app: &AppHandle, url: &str) {
-    {
-        let state = app.state::<PageState>();
-        let mut last = state.address.lock().unwrap();
-        if *last == url {
-            return;
-        }
-        url.clone_into(&mut *last);
-    }
-    let _ = app.emit_to(EventTarget::webview(BAR), ADDRESS_EVENT, serde_json::json!({ "url": url }));
-    page_report(app, PageReport::Address { url: url.to_owned() });
 }
 
 /// The next page load reports its address even when it equals the last one (the toolbar's
@@ -173,6 +205,11 @@ pub fn page_job(app: &AppHandle, shared: &Shared, job: OnlineJob) {
                 let _ = page.eval(STOP_POLLER);
             }
         }
+        OnlineJob::ReadUnite => {
+            if let Some(page) = page {
+                let _ = page.eval(READ_ROOM);
+            }
+        }
         // BF 327-331: `browser_.loadURL(url)` after an automatic room switch. A 弈客 room switch
         // only changes the address's fragment, which a navigation would take as a same-document
         // jump; the page reloads at that address so its hooks see the room's first request.
@@ -193,6 +230,7 @@ fn start_poller(room: u64, interval_ms: u64) -> String {
 }
 
 const STOP_POLLER: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.stop();";
+const READ_ROOM: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.read();";
 
 /// Main-frame document-start script of every 弈客 page document.
 ///
@@ -204,40 +242,78 @@ const STOP_POLLER: &str = "window.__lizzieYikeUnite&&window.__lizzieYikeUnite.st
 /// the hooks when following started and on each load; here they are in place from document
 /// start and stay silent until `start` names the room, so the page's first request is never
 /// missed. The page's latest request for another room is kept (also across `stop`): `start`
-/// adopts it when it is for the new room and replays it at once.
+/// adopts it when it is for the new room and replays it at once. Requests overlap; an answer to an
+/// earlier one than the last delivered is dropped, or it would take the room's newer moves back.
+/// (3) The board reporter: where the site's own WGo board can be clicked, in physical pixels
+/// (Java `BrowserFrame` sent CSS pixels, which miss on a scaled screen). `WGo.Board.prototype` is
+/// hooked before the site makes a board, which shows the instance; its numbers are measured every
+/// 250 ms and reported when they change, so that sizes, screens, routes and covering dialogs need
+/// no listeners of their own; also every 2 s, in case a report was lost. Exactly one whole board
+/// that nothing covers at its centre and corners is a board; anything else is `null`, never a guess
+/// from the picture.
+///
+/// Every report carries when it was sent, strictly later than the one before it, for
+/// `Workbench::online_page_overtaken`.
 const PAGE_SCRIPT: &str = r#"(function(){
 if(location.protocol!=='https:'||!/(^|\.)yikeweiqi\.com$/i.test(location.hostname))return;
 if(window.__lizzieYikeUnite)return;
-var invoke=function(report){try{var p=window.__TAURI_INTERNALS__.invoke('plugin:yike-page|report',{report:report});if(p&&p.catch)p.catch(function(){});}catch(e){}};
+var sent=0;
+var invoke=function(report){sent=Math.max(sent+0.01,Date.now());
+try{var p=window.__TAURI_INTERNALS__.invoke('plugin:yike-page|report',{report:report,sent:sent});if(p&&p.catch)p.catch(function(){});}catch(e){}};
 var lastHref='';
-var reportAddress=function(){var h=location.href;if(h===lastHref)return;lastHref=h;invoke({kind:'address',url:h});};
+var lastBoard='',boardAt=0;
+var reportAddress=function(){var h=location.href;if(h===lastHref)return;lastHref=h;lastBoard='';invoke({kind:'address',url:h});};
 window.addEventListener('hashchange',reportAddress,{passive:true});
 window.addEventListener('popstate',reportAddress,{passive:true});
 try{var origPush=history.pushState;history.pushState=function(){var r=origPush.apply(this,arguments);setTimeout(reportAddress,0);return r;};}catch(e){}
 try{var origReplace=history.replaceState;history.replaceState=function(){var r=origReplace.apply(this,arguments);setTimeout(reportAddress,0);return r;};}catch(e){}
 if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',reportAddress);}else{reportAddress();}
+var boards=new Map(),hooked=null;
+var hookBoards=function(){var B=window.WGo&&window.WGo.Board;if(!B||!B.prototype||B===hooked)return;hooked=B;
+Object.getOwnPropertyNames(B.prototype).forEach(function(n){var f=B.prototype[n];if(n==='constructor'||typeof f!=='function')return;
+B.prototype[n]=function(){if(!boards.has(this))boards.set(this,false);return f.apply(this,arguments);};});};
+try{var wgo=window.WGo;Object.defineProperty(window,'WGo',{configurable:true,enumerable:true,get:function(){return wgo;},
+set:function(v){wgo=v;Promise.resolve().then(hookBoards);}});}catch(e){}
+var measureBoard=function(){
+hookBoards();
+var shown=[];boards.forEach(function(seen,b){
+if(b.element&&b.element.isConnected){boards.set(b,true);shown.push(b);}else if(seen){boards.delete(b);}});
+if(shown.length!==1)return null;
+var b=shown[0],s=b.section||{},canvas=b.element.querySelector('canvas');
+if(!canvas||s.top||s.right||s.bottom||s.left)return null;
+var c=canvas.getBoundingClientRect(),r=b.pixelRatio||1,d=window.devicePixelRatio,n=b.size;
+if(Math.abs(canvas.width/r-c.width)>1||Math.abs(canvas.height/r-c.height)>1)return null;
+var x=c.left+b.left/r,y=c.top+b.top/r,w=b.fieldWidth/r,h=b.fieldHeight/r;
+var free=[[0,0],[n-1,0],[(n-1)/2,(n-1)/2],[0,n-1],[n-1,n-1]].every(function(p){
+var px=x+w*p[0],py=y+h*p[1];return isFinite(px)&&isFinite(py)&&b.element.contains(document.elementFromPoint(px,py));});
+return free?{left:c.left*d,top:c.top*d,width:c.width*d,height:c.height*d,size:n,firstX:x*d,firstY:y*d,cellX:w*d,cellY:h*d}:null;
+};
+var reportBoard=function(){var board=null;try{board=measureBoard();}catch(e){}
+var now=JSON.stringify([location.href,board]),at=Date.now();if(now===lastBoard&&Math.abs(at-boardAt)<2000)return;lastBoard=now;boardAt=at;invoke({kind:'board',url:location.href,board:board});};
+reportBoard();setInterval(reportBoard,250);
 var ROOM='',PERIOD=1000,poller=null,debounce=null,saved=null,early=null;
 var send=function(tag,body,room){var r=room===undefined?ROOM:room;if(ROOM===''||r!==ROOM)return;
 if(tag==='resp'){invoke({kind:'unite',room:Number(r),tag:'resp',status:body.status,body:body.body,message:''});}
 else{invoke({kind:'unite',room:Number(r),tag:tag,status:0,body:'',message:String(body).substring(0,2000)});}};
 var matchHttp=function(u){return typeof u==='string'&&u.indexOf('game-server.yikeweiqi.com/game/info')>=0;};
 var matchRoom=function(u){return ROOM!==''&&matchHttp(u)&&new RegExp('[?&]id='+ROOM+'(&|#|$)').test(u);};
-var deliverResp=function(room,status,text){send('resp',{status:status,body:text.substring(0,500000)},room);};
+var asked=0,answered=0;
+var deliverResp=function(room,status,text,turn){if(turn<answered)return;answered=turn;send('resp',{status:status,body:text.substring(0,500000)},room);};
 var origFetch=window.fetch;
 var XO=window.XMLHttpRequest;
 var origXOpen=XO&&XO.prototype.open,origXSend=XO&&XO.prototype.send,origXSetHdr=XO&&XO.prototype.setRequestHeader;
 var poll=function(){
 if(!saved)return;
 if(!matchRoom(saved.url)){saved=null;send('ping','cleared stale request');return;}
-var s=saved,room=ROOM;
+var s=saved,room=ROOM,turn=++asked;
 if(s.kind==='fetch'){try{
-origFetch(s.req.clone()).then(function(r){return r.clone().text().then(function(t){deliverResp(room,r.status,t);});}).catch(function(e){send('error','poll fetch: '+e,room);});
+origFetch(s.req.clone()).then(function(r){return r.clone().text().then(function(t){deliverResp(room,r.status,t,turn);});}).catch(function(e){send('error','poll fetch: '+e,room);});
 }catch(e){send('error','poll fetch throw: '+e);}}
 else if(s.kind==='xhr'){try{
 var x=new XO();
 origXOpen.call(x,s.method||'GET',s.url,true);
 if(s.headers){for(var k in s.headers){try{origXSetHdr.call(x,k,s.headers[k]);}catch(e){}}}
-x.addEventListener('load',function(){deliverResp(room,x.status,x.responseText||'');});
+x.addEventListener('load',function(){deliverResp(room,x.status,x.responseText||'',turn);});
 x.addEventListener('error',function(){send('error','poll xhr: network',room);});
 origXSend.call(x,s.body||null);
 }catch(e){send('error','poll xhr throw: '+e);}}
@@ -247,27 +323,27 @@ if(poller)return;
 send('ping','start polling kind='+(saved?saved.kind:'waiting')+' period='+PERIOD);
 poller=setInterval(poll,PERIOD);
 };
-var captured=function(entry,status,text){
-if(matchRoom(entry.url)){deliverResp(ROOM,status,text);if(!saved){saved=entry;startPolling();}}
+var captured=function(entry,status,text,turn){
+if(matchRoom(entry.url)){deliverResp(ROOM,status,text,turn);if(!saved){saved=entry;startPolling();}}
 else if(matchHttp(entry.url)){early=entry;}
 };
 if(origFetch){window.fetch=function(input,init){
 var url=typeof input==='string'?input:(input&&input.url?input.url:String(input||''));
-var entry=null;
-if(matchHttp(url)){try{var req=null;
+var entry=null,turn=0;
+if(matchHttp(url)){turn=++asked;try{var req=null;
 if(input&&typeof input!=='string'&&typeof input.clone==='function'){req=input.clone();}
 else if(typeof Request!=='undefined'){req=new Request(url,init||{});}
 if(req)entry={kind:'fetch',url:url,req:req};
 }catch(e){send('error','save fetch: '+e);}}
 var p=origFetch.apply(this,arguments);
-if(entry){p.then(function(r){r.clone().text().then(function(t){captured(entry,r.status,t);}).catch(function(){});}).catch(function(){});}
+if(entry){p.then(function(r){r.clone().text().then(function(t){captured(entry,r.status,t,turn);}).catch(function(){});}).catch(function(){});}
 return p;};}
 if(XO&&XO.prototype){var XP=XO.prototype;
 XP.open=function(m,u){this.__yikeUrl=String(u);this.__yikeMethod=m;this.__yikeHdrs={};return origXOpen.apply(this,arguments);};
 XP.setRequestHeader=function(k,v){try{this.__yikeHdrs=this.__yikeHdrs||{};this.__yikeHdrs[k]=v;}catch(e){}return origXSetHdr.apply(this,arguments);};
 XP.send=function(body){var x=this;x.__yikeBody=body;
-if(matchHttp(x.__yikeUrl)){x.addEventListener('load',function(){try{
-captured({kind:'xhr',url:x.__yikeUrl,method:x.__yikeMethod||'GET',headers:x.__yikeHdrs||{},body:x.__yikeBody},x.status,x.responseText||'');
+if(matchHttp(x.__yikeUrl)){var turn=++asked;x.addEventListener('load',function(){try{
+captured({kind:'xhr',url:x.__yikeUrl,method:x.__yikeMethod||'GET',headers:x.__yikeHdrs||{},body:x.__yikeBody},x.status,x.responseText||'',turn);
 }catch(e){}});}
 return origXSend.apply(this,arguments);};}
 var WSO=window.WebSocket;
@@ -295,7 +371,8 @@ stop:function(){
 if(poller){clearInterval(poller);poller=null;}
 if(debounce){clearTimeout(debounce);debounce=null;}
 saved=null;ROOM='';
-}};
+},
+read:poll};
 })();"#;
 
 /// Java `LizzieFrame.bowser` / `BrowserFrame.openURL` (BF 653-672): reuses or creates the 弈客
@@ -317,12 +394,17 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
     forget_address(&app);
     if let Some(window) = app.get_window(BROWSER) {
         if let Some(page) = app.get_webview(PAGE) {
-            page.navigate(url).map_err(failed)?;
+            let at = page_time();
+            page.navigate(url.clone()).map_err(failed)?;
+            // Known before the page says so: the window shows again at once, and the board of the
+            // room it leaves must not be clicked meanwhile.
+            page_report(&app, PageReport::Address { url: url.to_string() }, at);
         }
         let _ = window.set_title(&title);
         place(&window, bounds);
         let _ = window.unminimize();
         let _ = window.show();
+        shown_changed(&window);
         let _ = window.set_focus();
         return Ok(());
     }
@@ -374,6 +456,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         }
         if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
             normal_bounds::tracked(&laid_out, keep_bounds);
+            shown_changed(&laid_out);
         }
     });
     // Closed maximized, it opens maximized over its normal bounds, maximized before it shows so
@@ -382,6 +465,7 @@ pub async fn open_yike_browser(app: AppHandle, url: String, title: String) -> Re
         let _ = window.maximize();
     }
     window.show().map_err(failed)?;
+    shown_changed(&window);
     let _ = window.set_focus();
     // Java's first focusable component, the address field (the back button is not focusable),
     // takes the keys of a new window. Focusing a window of two child webviews does not focus
@@ -617,9 +701,9 @@ fn popup(app: &AppHandle, url: Url) {
 fn page_loaded(webview: &Webview, url: &Url, event: PageLoadEvent) {
     if is_yike_address(url) {
         let app = webview.app_handle().clone();
-        let url = url.to_string();
+        let (url, at) = (url.to_string(), page_time());
         // Load events arrive on the main thread; the workbench is not locked there.
-        tauri::async_runtime::spawn_blocking(move || address_changed(&app, &url));
+        tauri::async_runtime::spawn_blocking(move || page_report(&app, PageReport::Address { url }, at));
     }
     if matches!(event, PageLoadEvent::Finished) {
         let poller = *webview.state::<PageState>().poller.lock().unwrap();
@@ -658,8 +742,20 @@ pub fn hide(window: &Window) {
         keep_bounds(window, normal);
     }
     let maximized = window.is_maximized().unwrap_or(false);
-    window.app_handle().state::<State>().workbench.lock().unwrap().record_yike_browser(maximized);
+    {
+        let shared = window.app_handle().state::<State>();
+        let mut wb = shared.workbench.lock().unwrap();
+        wb.record_yike_browser(maximized);
+        wb.yike_browser_shown(false);
+    }
     let _ = window.hide();
+}
+
+/// Whether the web window can take clicks now: Windows takes a minimized window's page out of it,
+/// where a click posted to it is lost without an error. Minimizing and restoring move or resize it.
+fn shown_changed(window: &Window) {
+    let shown = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+    window.app_handle().state::<State>().workbench.lock().unwrap().yike_browser_shown(shown);
 }
 
 /// The web window's latest normal bounds, kept until it closes.

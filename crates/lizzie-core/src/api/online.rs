@@ -41,6 +41,24 @@ pub enum PageReport {
     /// the game-server reply's HTTP status and body, for `error` its message. Only the follow of
     /// that room takes it.
     Unite { room: u64, tag: String, status: u16, body: String, message: String },
+    /// Where the page at `url` shows its board; `None` while no board there can take a click.
+    Board { url: String, board: Option<PageBoard> },
+}
+
+/// The site's own board in the 弈客 page, in physical pixels of the page's window: its frame, its
+/// first intersection (top left) and the distance between two intersections.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageBoard {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+    pub size: u32,
+    pub first_x: f64,
+    pub first_y: f64,
+    pub cell_x: f64,
+    pub cell_y: f64,
 }
 
 /// Platform work the follow flow asks for ([`crate::workbench::Workbench::take_online_jobs`]).
@@ -58,6 +76,8 @@ pub enum OnlineJob {
     UnitePoller { room: u64, interval_ms: u64, info_url: String },
     /// `stopYikeUnitePoller`.
     StopUnitePoller,
+    /// Reads the 对局室 once now, besides the poller's own reads.
+    ReadUnite,
     /// Reloads the 弈客 page at `url` so the page hooks are in place before its first request
     /// (`onAddressChange` after an automatic follow).
     ReloadPage { url: String },

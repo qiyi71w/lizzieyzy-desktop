@@ -155,8 +155,8 @@ impl Workbench {
         }
         if let Some((_, _, point)) = placed {
             self.foreground_pondered();
-            if local && applied.content && applied.node.is_some() {
-                self.readboard_after_play(point);
+            if let Some(node) = applied.node.filter(|_| local && applied.content) {
+                self.readboard_after_play(node, point);
             }
         }
         if applied.content && matches!(edit, DocumentEdit::Play { .. } | DocumentEdit::Pass { .. }) {
