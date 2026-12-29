@@ -191,7 +191,8 @@ available again. Board synchronization and **Web Viewer** stay available.
     is not the room's game or is moves ahead of it. A dialog that has just opened, or that covers
     only another part of the board, can still receive the click. Broadcast rooms are followed only:
     turn two-way sync off to try moves of your own there. The tool finds the Yike window by its
-    title in the Chinese (Simplified) interface; in other languages it may not.
+    title in the Chinese (Simplified) interface; in other languages it may not. Playing into a room
+    was tested on Windows with a stand-in board in the Yike window, not yet in a real Yike game.
   - Reads use **Settings > Network proxy** like Java; the Yike Socket.IO room connects directly, as
     in Java. An unusable manual proxy shows a warning titled `Network proxy settings` (Java's title
     was Chinese in every language) and stops the polling or the broadcast connection.
