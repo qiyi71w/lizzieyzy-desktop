@@ -1272,6 +1272,7 @@ impl Workbench {
                     self.batch.run.as_mut().unwrap().done += 1;
                     self.batch_absorb(
                         &Query {
+                            request: None,
                             node,
                             stamp,
                             komi,
@@ -1354,17 +1355,24 @@ impl Workbench {
         else {
             return;
         };
+        let bytes = line.len();
         let (query, line) = match kata_analysis::parse(line, size) {
             Response::Result { id, line } => {
                 self.engines.worker_answered(*instance);
                 match queries.remove(&id) {
-                    Some(q) => (q, line),
+                    Some(mut q) => {
+                        q.answered(&self.diagnostics, bytes, Some(&line));
+                        (q, line)
+                    }
                     None => return,
                 }
             }
-            Response::Error { id, message, rules } => {
-                let ours = id.is_some_and(|id| queries.contains_key(&id));
-                self.log(true, format!("batch analysis error: {message}"));
+            Response::Error { id, rules, .. } => {
+                let ours = id.and_then(|id| queries.get_mut(&id)).is_some_and(|q| {
+                    q.answered(&self.diagnostics, bytes, None);
+                    true
+                });
+                self.log(true, "batch analysis error".into());
                 if ours {
                     // A process that refused the record's rules as an engine of another 棋类 may
                     // is not kept for the next analysis.

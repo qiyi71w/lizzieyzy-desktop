@@ -3376,8 +3376,7 @@ pub fn run() {
                 // left as it is.
                 shared.workbench.lock().unwrap().readboard_shutdown();
                 shared.workbench.lock().unwrap().end_engines();
-                let diagnostics = shared.workbench.lock().unwrap().diagnostics().clone();
-                diagnostics.finish();
+                shared.workbench.lock().unwrap().diagnostics().close();
                 web_board::stop(app, &shared);
                 shared.workbench.lock().unwrap().stop_benchmark();
                 shared.workbench.lock().unwrap().cancel_resource_tasks();

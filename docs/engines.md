@@ -799,6 +799,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   position. [Diagnostics](interface.md) records engine starts, switches and exits, command types,
   response times and outcomes. During analysis each interval reports output lines and bytes,
   accepted updates and visits. A quiet interval with no updates helps locate a stall after a restart.
+  Background analysis also records when a query was sent, whether the engine answered or rejected it,
+  and how long it took. A waiting entry means a query or a Leela summary table was still outstanding.
   **Full Logs** (完整日志) with the **Engine/GTP** (引擎/GTP) scope adds individual input and
   output sizes and timing. Neither journal stores command arguments, response text or board data.
   With **Keep logging GTP when the console is hidden**

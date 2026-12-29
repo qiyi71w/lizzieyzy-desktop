@@ -155,6 +155,7 @@ struct Session {
     diagnostics: std::collections::VecDeque<String>,
 }
 struct Request {
+    receipt: Option<crate::engine::runtime::WorkerRequest>,
     id: String,
     generation: u64,
     node: NodeId,

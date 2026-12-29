@@ -50,6 +50,7 @@ struct Prepared {
     policies: Value,
 }
 struct Pending {
+    request: crate::engine::runtime::WorkerRequest,
     id: String,
     turn: usize,
     profile: usize,
@@ -872,10 +873,10 @@ impl Workbench {
                             task.policies[s::PROFILES[profile]][turn] = json!(policy);
                             task.profiles[turn] += 1;
                         } else {
-                            if !self.engines.worker_send(worker, &query.to_string()) {
-                                return Err("Policy engine input closed".into());
-                            }
+                            let request = self.engines.worker_query(worker, &query.to_string())
+                                .ok_or("Policy engine input closed")?;
                             task.pending.push(Pending {
+                                request,
                                 id,
                                 turn,
                                 profile,
@@ -947,7 +948,9 @@ impl Workbench {
                 let task = self.strength.task.as_mut().unwrap();
                 let index = task.pending.iter().position(|p| value["id"] == p.id)?;
                 let pending = task.pending.remove(index);
-                match s::validate_policy(&value, &pending.id) {
+                let result = s::validate_policy(&value, &pending.id);
+                pending.request.answer(&self.diagnostics, line.len(), result.is_ok().then_some(0));
+                match result {
                     Ok(policy) => {
                         let temporary =
                             pending

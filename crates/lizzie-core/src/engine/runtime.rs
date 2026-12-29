@@ -387,6 +387,7 @@ pub enum RuntimeEvent {
     /// One analysis line of a request, for the position the request was made for.
     Analysis {
         instance: InstanceId,
+        frame: u64,
         doc: u64,
         node: NodeId,
         /// The node's stamp when the request was made.
@@ -640,6 +641,7 @@ struct Lease {
 /// an idle one. Visits come from the accepted business result, never a second parse.
 struct Progress {
     command: u64,
+    complete: bool,
     due: Instant,
     lines: u64,
     bytes: u64,
@@ -649,7 +651,7 @@ struct Progress {
 
 impl Progress {
     fn new(command: u64) -> Self {
-        Self { command, due: Instant::now() + Duration::from_secs(1), lines: 0, bytes: 0, updates: 0, visits: 0 }
+        Self { command, complete: false, due: Instant::now() + Duration::from_secs(1), lines: 0, bytes: 0, updates: 0, visits: 0 }
     }
 
     fn publish(&mut self, diagnostics: &Diagnostics, id: InstanceId) {
@@ -661,6 +663,28 @@ impl Progress {
     }
 }
 
+/// Held by the consumer's existing query until it is answered or cancelled.
+/// No second map of wire IDs or parsed responses is needed for diagnostics.
+pub(crate) struct WorkerRequest {
+    worker: InstanceId,
+    frame: u64,
+    sent: Instant,
+    _pending: Arc<()>,
+}
+
+impl WorkerRequest {
+    pub(crate) fn answer(self, diagnostics: &Diagnostics, bytes: usize, visits: Option<u64>) {
+        diagnostics.engine_event(self.worker, self.frame, Event::Command {
+            kind: Command::Analyze,
+            outcome: if visits.is_some() { Outcome::Ok } else { Outcome::Rejected },
+            latency_us: self.sent.elapsed().as_micros() as u64,
+        });
+        diagnostics.engine_event(self.worker, self.frame, Event::Progress {
+            lines: 1, bytes: bytes as u64, updates: u64::from(visits.is_some()), visits: visits.unwrap_or(0),
+        });
+    }
+}
+
 /// A KataGo analysis process (`katago analysis`): JSON lines in and out, no GTP.
 struct Worker {
     id: InstanceId,
@@ -668,6 +692,9 @@ struct Worker {
     tail: VecDeque<String>,
     queued: Option<Vec<String>>,
     report_diagnostics: bool,
+    requests: Arc<()>,
+    next_frame: u64,
+    due: Instant,
     /// Report stderr as its own event (stdout and stderr stay distinguishable); its exit output
     /// is then its stderr alone.
     separate_stderr: bool,
@@ -779,8 +806,8 @@ struct Instance {
     /// while its [`ModelLookup`] is outstanding.
     b11: bool,
     io: Option<Box<dyn EngineIo>>,
-    /// Lines written before the process exists (its launch waits for a [`LaunchCheck`]).
-    queued: Option<Vec<String>>,
+    /// Numbered commands awaiting the off-lock launch check.
+    queued: Option<Vec<(u64, Command, String)>>,
     phase: Phase,
     gtp_name: String,
     version: String,
@@ -793,7 +820,7 @@ struct Instance {
     waiting: HashMap<u64, Purpose>,
     /// Only locally assigned command numbers enter the journal.
     sent: HashMap<u64, (Command, Instant)>,
-    progress: Option<Progress>,
+    progress: VecDeque<Progress>,
     framer: Framer,
     boot: Option<Bootstrap>,
     ready_fence: Option<u64>,
@@ -811,7 +838,7 @@ struct Instance {
     requests: VecDeque<(u64, Request)>,
     /// One summary per Leela 0.11 pondering cycle, retained across stop/navigation: stderr
     /// has no command ids, so its tables must be consumed in engine order, not reassigned.
-    summaries: VecDeque<(u64, Request, InfoLine)>,
+    summaries: VecDeque<(u64, u64, Request, InfoLine)>,
     ponder_due: Option<Instant>,
     /// A position whose sync the engine refused; not retried until the wish changes.
     rejected: Option<TargetKey>,
@@ -1355,6 +1382,13 @@ impl Instance {
         self.kind == EngineKind::KataGo
             && self.category().is_go()
             && (major > 1 || (major == 1 && (minor > 16 || (minor == 16 && patch >= 4))))
+    }
+
+    fn count_line(&mut self, n: u64, bytes: usize) {
+        if let Some(p) = self.progress.iter_mut().find(|p| p.command == n) {
+            p.lines += 1;
+            p.bytes += bytes as u64;
+        }
     }
 
     fn request(&self, n: u64) -> Option<Request> {
@@ -1912,7 +1946,7 @@ impl Engines {
     /// A switch in recording policy is a hard boundary, even within one search.
     pub(crate) fn split_diagnostics(&mut self) {
         for inst in &mut self.instances {
-            if let Some(p) = &mut inst.progress {
+            for p in &mut inst.progress {
                 if p.lines != 0 || p.updates != 0 { p.publish(&self.diagnostics, inst.id); }
                 *p = Progress::new(p.command);
             }
@@ -1925,8 +1959,12 @@ impl Engines {
 
     fn record_answer(&mut self, id: InstanceId, n: u64, ok: bool) {
         let Some(inst) = self.get_mut(id) else { return };
-        if let Some(mut progress) = inst.progress.take_if(|p| p.command == n) {
-            progress.publish(&self.diagnostics, id);
+        // time_left is acknowledged before the corresponding stderr table.
+        if !matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
+            if let Some(index) = inst.progress.iter().position(|p| p.command == n) {
+                let mut progress = inst.progress.remove(index).unwrap();
+                progress.publish(&self.diagnostics, id);
+            }
         }
         let Some((kind, sent)) = self.get_mut(id).and_then(|i| i.sent.remove(&n)) else { return };
         let outcome = if ok { Outcome::Ok } else { Outcome::Rejected };
@@ -2106,7 +2144,7 @@ impl Engines {
             tuning,
             exited: None,
             sent: HashMap::new(),
-            progress: None,
+            progress: VecDeque::new(),
             confirmed_rules: None,
             rules_request: None,
             rules_given_up: None,
@@ -2236,13 +2274,14 @@ impl Engines {
                 inst.launch_threads = launch_threads(&inst.profile.command, &checked.spec);
                 inst.dynamic_pda = checked.spec.katago_setting(DYNAMIC_PDA_SETTING).is_some();
                 inst.fox_pda_compatibility = fox_pda_compatibility;
-                for line in inst.queued.take().unwrap_or_default() {
-                    if io.send(&line).is_err() {
-                        break;
-                    }
-                }
-                inst.io = Some(io);
+                let queue = inst.queued.take().unwrap_or_default();
                 inst.secrets = secrets;
+                for (n, kind, line) in queue {
+                    let ok = io.send(&line).is_ok();
+                    self.command_written(id, n, kind, ok);
+                    if !ok { break; }
+                }
+                self.get_mut(id).unwrap().io = Some(io);
                 Vec::new()
             }
         }
@@ -2355,7 +2394,7 @@ impl Engines {
                 failure: Some(LeaseFailure::TransportClosed),
             });
         }
-        if let Some(mut progress) = inst.progress.take() { progress.publish(&self.diagnostics, id); }
+        for mut progress in inst.progress { progress.publish(&self.diagnostics, id); }
         self.stage(id, Stage::Terminate);
         if let Some(io) = inst.io.take() {
             io.terminate();
@@ -2516,9 +2555,10 @@ impl Engines {
         [
             self.due(self.foreground),
             self.due(self.secondary),
+            self.workers.iter().filter(|w| Arc::strong_count(&w.requests) > 1).map(|w| w.due).min(),
             self.lease.as_ref().and_then(|l| l.deadline),
             self.game_deadline(),
-            self.instances.iter().filter_map(|i| i.progress.as_ref().map(|p| p.due)).min(),
+            self.instances.iter().flat_map(|i| i.progress.iter().map(|p| p.due)).min(),
             self.instances.iter().flat_map(|i| i.thread_requests.values().map(|r| r.deadline)).min(),
         ]
         .into_iter()
@@ -2537,12 +2577,24 @@ impl Engines {
             }
         }
         let mut events = Vec::new();
+        for w in &mut self.workers {
+            if now >= w.due && Arc::strong_count(&w.requests) > 1 {
+                self.diagnostics.engine_event(w.id, 0, Event::Waiting);
+                w.due = now + Duration::from_secs(1);
+            }
+        }
         // A numSearchThreads request that timed out fails; its late answer is ignored.
         for inst in &mut self.instances {
-            if let Some(p) = inst.progress.as_mut().filter(|p| now >= p.due) {
-                p.publish(&self.diagnostics, inst.id);
+            inst.progress.retain_mut(|p| {
+                if now < p.due { return true; }
+                if inst.summaries.iter().any(|&(_, cycle, _, _)| cycle == p.command) {
+                    self.diagnostics.engine_event(inst.id, p.command, Event::Waiting);
+                } else {
+                    p.publish(&self.diagnostics, inst.id);
+                }
                 p.due = now + Duration::from_secs(1);
-            }
+                !p.complete
+            });
             let expired: Vec<u64> = inst.thread_requests.iter().filter(|(_, r)| now >= r.deadline).map(|(n, _)| *n).collect();
             for n in expired {
                 let request = inst.thread_requests.remove(&n).unwrap();
@@ -2712,7 +2764,7 @@ impl Engines {
                                 i.stream_focus = args.focus_points;
                                 i.requests.push_back((n, request));
                                 if d == Dialect::Leela011 {
-                                    i.summaries.push_back((n, request, InfoLine::default()));
+                                    i.summaries.push_back((n, n, request, InfoLine::default()));
                                     i.ponder_due = Some(Instant::now() + PONDER_INTERVAL);
                                 }
                                 while i.requests.len() > REQUEST_MEMORY {
@@ -2729,11 +2781,11 @@ impl Engines {
                             let n = i.stream.unwrap();
                             // A completed table starts the next cycle for the same request;
                             // its elapsed time and position ownership do not restart.
-                            if i.ponder_due.is_none() && !i.summaries.iter().any(|(owner, _, _)| *owner == n) {
+                            if i.ponder_due.is_none() && !i.summaries.iter().any(|(owner, _, _, _)| *owner == n) {
                                 let request = i.request(n).unwrap();
-                                if self.send(id, "time_left b 0 0", Purpose::Ponder).is_some() {
+                                if let Some(cycle) = self.send(id, "time_left b 0 0", Purpose::Ponder) {
                                     let i = self.get_mut(id).unwrap();
-                                    i.summaries.push_back((n, request, InfoLine::default()));
+                                    i.summaries.push_back((n, cycle, request, InfoLine::default()));
                                     i.ponder_due = Some(Instant::now() + PONDER_INTERVAL);
                                 }
                             }
@@ -2752,10 +2804,31 @@ impl Engines {
         }
     }
 
+    /// Start the answer clock only after transport has actually accepted a command.
+    fn command_written(&mut self, id: InstanceId, n: u64, kind: Command, ok: bool) {
+        let outcome = if ok { Outcome::Sent } else { Outcome::WriteFailed };
+        if ok {
+            let enabled = self.diagnostics.engine_enabled(DiagnosticModule::GtpSummary);
+            let inst = self.get_mut(id).unwrap();
+            if enabled {
+                if inst.sent.len() >= 256 { inst.sent.retain(|&k, _| k > n.saturating_sub(256)); }
+                inst.sent.insert(n, (kind, Instant::now()));
+            }
+            if kind == Command::Analyze || matches!(inst.waiting.get(&n), Some(Purpose::Ponder)) {
+                // An old stream may still own lines after the next command was written.
+                inst.progress.push_back(Progress::new(n));
+                if inst.progress.len() > REQUEST_MEMORY {
+                    let mut old = inst.progress.pop_front().unwrap();
+                    old.publish(&self.diagnostics, id);
+                }
+            }
+        }
+        self.diagnostics.engine_event(id, n, Event::Command { kind, outcome, latency_us: 0 });
+    }
+
     /// Writes a numbered command. A non-analysis command ends the current stream, except
     /// Leela 0.11 cycle commands, whose table retains the original request owner.
     fn send(&mut self, id: InstanceId, command: &str, purpose: Purpose) -> Option<u64> {
-        let summary = self.diagnostics.engine_enabled(DiagnosticModule::GtpSummary);
         let inst = self.get_mut(id)?;
         let n = inst.next_id;
         inst.next_id += 1;
@@ -2763,28 +2836,18 @@ impl Engines {
             inst.stream = None;
             inst.ponder_due = None;
         }
+        let kind = Command::classify(command);
+        let deferred = inst.queued.is_some();
         let line = format!("{n} {command}");
         let ok = match (inst.queued.as_mut(), inst.io.as_mut()) {
             (Some(queue), _) => {
-                queue.push(line.clone());
+                queue.push((n, kind, line));
                 true
             }
             (None, Some(io)) => io.send(&line).is_ok(),
             (None, None) => false,
         };
         inst.waiting.insert(n, purpose);
-        let kind = Command::classify(command);
-        if summary && ok {
-            // A peer can leave requests unanswered. Bound diagnostic bookkeeping
-            // independently of the protocol's own outstanding command state.
-            if inst.sent.len() >= 256 { inst.sent.retain(|&k, _| k > n.saturating_sub(256)); }
-            inst.sent.insert(n, (kind, Instant::now()));
-        }
-        let previous = if ok && (kind == Command::Analyze || matches!(purpose, Purpose::Ponder)) {
-            inst.progress.replace(Progress::new(n))
-        } else if inst.stream.is_none() && !matches!(purpose, Purpose::Probe) {
-            inst.progress.take()
-        } else { None };
         // Whoever sets or reads PDA / WRN or sets the 激进度 side, the answer tells what the engine
         // holds: read the command as KataGo does.
         let as_read = gtp_line_as_read(command);
@@ -2832,9 +2895,7 @@ impl Engines {
             _ => {}
         }
         let (name, phase) = (inst.display_name(), inst.phase);
-        if let Some(mut progress) = previous { progress.publish(&self.diagnostics, id); }
-        let outcome = if ok { Outcome::Sent } else { Outcome::WriteFailed };
-        self.diagnostics.engine_event(id, n, Event::Command { kind, outcome, latency_us: 0 });
+        if !deferred { self.command_written(id, n, kind, ok); }
         self.console_record(name, phase, ConsoleKind::Sent, command.to_string());
         ok.then_some(n)
     }
@@ -3364,13 +3425,13 @@ impl Engines {
         let Some(inst) = self.get_mut(id) else {
             return events; // a retired instance
         };
-        if let (Some(p), EngineInput::Stdout(line) | EngineInput::Stderr(line)) = (&mut inst.progress, &input) {
-            p.lines += 1;
-            p.bytes += line.len() as u64;
-        }
+
         let (name, phase) = (inst.display_name(), inst.phase);
         match input {
             EngineInput::Stderr(line) => {
+                if let Some(&(_, cycle, _, _)) = inst.summaries.front() {
+                    inst.count_line(cycle, line.len());
+                }
                 // Read as printed, shown and kept without the password.
                 let masked = inst.secrets.mask(&line);
                 push_tail(&mut inst.output_tail, &masked);
@@ -3433,6 +3494,11 @@ impl Engines {
                     events.push(RuntimeEvent::CustomPda { instance: id });
                 }
                 inst.framer.feed(&line, &mut frames);
+                let owner = match frames.first() {
+                    Some(Frame::Header { id } | Frame::Info { id, .. } | Frame::Response { id, .. }) => Some(*id),
+                    None => inst.framer.owner(),
+                };
+                if let Some(n) = owner { inst.count_line(n, line.len()); }
                 // Read as printed, shown and kept without the password. An error answer is only
                 // ever told, never read for numbers.
                 let masked = inst.secrets.mask(&line);
@@ -3494,7 +3560,7 @@ impl Engines {
     /// including a late table produced by the command that stopped an old position.
     fn summary(&mut self, id: InstanceId, line: &str, events: &mut Vec<RuntimeEvent>) {
         let Some(inst) = self.get_mut(id) else { return };
-        let Some((_, request, table)) = inst.summaries.front_mut() else {
+        let Some((_, _, request, table)) = inst.summaries.front_mut() else {
             return;
         };
         if !line.starts_with("=====") {
@@ -3504,7 +3570,10 @@ impl Engines {
             }
             return;
         }
-        let (owner, request, table) = inst.summaries.pop_front().unwrap();
+        let (owner, cycle, request, table) = inst.summaries.pop_front().unwrap();
+        if let Some(p) = inst.progress.iter_mut().find(|p| p.command == cycle) {
+            p.complete = true;
+        }
         if inst.stream == Some(owner) {
             inst.ponder_due = None;
         }
@@ -3516,6 +3585,7 @@ impl Engines {
         }
         events.push(RuntimeEvent::Analysis {
             instance: id,
+            frame: cycle,
             doc: request.key.doc,
             node: request.key.node,
             stamp: request.key.stamp,
@@ -3559,6 +3629,7 @@ impl Engines {
                 let Some(dialect) = inst.dialect() else { return };
                 events.push(RuntimeEvent::Analysis {
                     instance: id,
+                    frame: n,
                     doc: request.key.doc,
                     node: request.key.node,
                     stamp: request.key.stamp,
@@ -4006,13 +4077,18 @@ impl Engines {
         self.get(id)?.unrestored
     }
 
-    pub fn analysis_progress_accepted(&mut self, id: InstanceId, total: u64) {
+    pub(crate) fn analysis_progress_accepted(&mut self, id: InstanceId, frame: u64, total: u64) {
         if let Some(inst) = self.get_mut(id) {
-            if let Some(p) = &mut inst.progress {
+            if let Some(io) = &mut inst.io { io.analysis_progress_accepted(total); }
+            if let Some(index) = inst.progress.iter().position(|p| p.command == frame) {
+                let p = &mut inst.progress[index];
                 p.updates += 1;
                 p.visits = total;
+                if p.complete {
+                    let mut p = inst.progress.remove(index).unwrap();
+                    p.publish(&self.diagnostics, id);
+                }
             }
-            if let Some(io) = &mut inst.io { io.analysis_progress_accepted(total); }
         }
     }
 
@@ -4641,7 +4717,7 @@ impl Engines {
                 }
                 let complete = total >= s.target_visits && step == LeaseStep::Search && analyze == Some(*n);
                 if accepted {
-                    self.analysis_progress_accepted(id, total);
+                    self.analysis_progress_accepted(id, *n, total);
                 }
                 if complete && !self.lease_overview_advance(now) {
                     self.lease_stop_search(now);
@@ -4926,6 +5002,9 @@ impl Engines {
             tail: VecDeque::new(),
             queued: None,
             report_diagnostics: false,
+            requests: Arc::new(()),
+            next_frame: 1,
+            due: Instant::now(),
             separate_stderr: false,
             secrets,
             remote: ssh.cloned(),
@@ -4982,10 +5061,26 @@ impl Engines {
             roots: self.roots.clone(), spec, apple: None, measured: Some(hardware.clone()),
             whole_game: saved.map(|p| p.command.clone()) });
         self.stage(id, Stage::WorkerStart);
-        self.workers.push(Worker { id, io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, secrets: Secrets::default(), remote: None, answered: false });
+        self.workers.push(Worker { id, io: None, tail: VecDeque::new(), queued: Some(Vec::new()), requests: Arc::new(()), next_frame: 1, due: Instant::now(), report_diagnostics: false, separate_stderr: false, secrets: Secrets::default(), remote: None, answered: false });
         Ok(id)
     }
 
+    /// JSON analysis queries are dispatched once the worker is ready. The local
+    /// frame stays with the business query even when answers arrive out of order.
+    pub(crate) fn worker_query(&mut self, id: InstanceId, line: &str) -> Option<WorkerRequest> {
+        let w = self.workers.iter_mut().find(|w| w.id == id)?;
+        let frame = w.next_frame;
+        w.next_frame += 1;
+        let ok = w.io.as_mut()?.send(line).is_ok();
+        let sent = Instant::now();
+        self.diagnostics.engine_event(id, frame, Event::WorkerInput { bytes: line.len() as u64 });
+        self.diagnostics.engine_event(id, frame, Event::Command {
+            kind: Command::Analyze, outcome: if ok { Outcome::Sent } else { Outcome::WriteFailed }, latency_us: 0,
+        });
+        if !ok { return None; }
+        if Arc::strong_count(&w.requests) == 1 { w.due = sent + Duration::from_secs(1); }
+        Some(WorkerRequest { worker: id, frame, sent, _pending: w.requests.clone() })
+    }
     /// Writes one line to analysis process `id`; `false` when it is gone or its input closed.
     pub fn worker_send(&mut self, id: InstanceId, line: &str) -> bool {
         let Some(w) = self.workers.iter_mut().find(|w| w.id == id) else {

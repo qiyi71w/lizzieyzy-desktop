@@ -2640,6 +2640,7 @@ impl Workbench {
                 }
                 RuntimeEvent::Analysis {
                     instance,
+                    frame,
                     doc,
                     node,
                     stamp,
@@ -2679,7 +2680,7 @@ impl Workbench {
                             elapsed,
                         ) {
                             self.restart_proven(instance);
-                            self.engines.analysis_progress_accepted(instance, progress);
+                            self.engines.analysis_progress_accepted(instance, frame, progress);
                         }
                         continue;
                     }
@@ -2703,7 +2704,7 @@ impl Workbench {
                     };
                     self.restart_proven(instance);
                     let visits = result.visits;
-                    self.engines.analysis_progress_accepted(instance, visits);
+                    self.engines.analysis_progress_accepted(instance, frame, visits);
                     let played = (!secondary && self.play_wants_analysis(node)).then(|| result.clone());
                     let matched = (!secondary && self.match_wants_analysis(node)).then(|| result.clone());
                     let first_visits = result.candidates.first().map_or(0, |c| c.visits);

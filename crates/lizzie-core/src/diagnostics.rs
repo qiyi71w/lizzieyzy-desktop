@@ -348,7 +348,19 @@ impl Diagnostics {
         diagnostics
     }
 
-    /// Seal this run. Never wait indefinitely for a blocked disk on application exit.
+    /// A write failed and its gap could not yet be recorded, or the writer failed to close.
+    pub fn journal_failed(&self) -> bool {
+        self.0.journal.as_ref().is_some_and(Journal::failed)
+    }
+
+    /// Stop accepting engine events and ask the background writer to seal its files.
+    /// The desktop exit callback must not wait for the disk.
+    pub fn close(&self) {
+        self.0.engine_session.store(0, Ordering::Release);
+        if let Some(journal) = &self.0.journal { journal.close(); }
+    }
+
+    /// Bounded drain for callers that need to inspect completed files, not for desktop exit.
     pub fn finish(&self) -> bool {
         self.0.engine_session.store(0, Ordering::Release);
         self.0.journal.as_ref().is_none_or(Journal::finish)
@@ -359,12 +371,13 @@ impl Diagnostics {
     }
 
     /// `connection` and `frame` are assigned locally, never parsed from untrusted text.
+    #[inline]
     pub fn engine_event(&self, connection: u64, frame: u64, event: Event) {
         let Some(journal) = &self.0.journal else { return };
         let flags = self.0.engine_flags.load(Ordering::Acquire);
         let daily = match event {
             Event::Engine(_) => flags & 1 != 0,
-            Event::Command { .. } | Event::Progress { .. } => flags & 2 != 0,
+            Event::Command { .. } | Event::Progress { .. } | Event::Waiting => flags & 2 != 0,
             _ => false,
         };
         if daily { journal.submit(0, connection, frame, event); }

@@ -1,4 +1,4 @@
-use super::{lose, Channel, Loss, Record};
+use super::{Channel, Loss, Losses, Record};
 use crate::diagnostics::{ACTIVE_FILE_MAX_BYTES, ARCHIVE_SIZE_CAP_BYTES, RETENTION_DAYS};
 use chrono::{Days, Local, NaiveDate};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
@@ -153,10 +153,7 @@ struct Stream {
     index: u64,
     active: Option<FilePart>,
     bytes: Vec<u8>,
-    first: Option<Record>,
-    count: u64,
-    last_us: u64,
-    loss: Option<Record>,
+    losses: Losses,
     retry: Option<Instant>,
 }
 
@@ -164,36 +161,36 @@ impl Stream {
     fn fail(&mut self, row: Record) {
         self.active = None;
         self.retry = Some(Instant::now() + Duration::from_secs(1));
-        lose(&mut self.loss, row, Loss::Storage);
+        self.losses.add(row, Loss::Storage);
     }
 
     fn flush(&mut self) {
-        if let Some(mut first) = self.first.take() {
-            let file = self.active.as_mut().unwrap();
-            if file.file.write_all(&self.bytes).is_ok() {
-                file.size += self.bytes.len() as u64;
-            } else {
-                first.event = super::Event::Gap {
-                    count: self.count,
-                    first_us: first.us,
-                    last_us: self.last_us,
-                    reason: Loss::Storage,
-                };
-                self.fail(first);
+        if self.bytes.is_empty() { return; }
+        let file = self.active.as_mut().unwrap();
+        let mut written = 0;
+        while written < self.bytes.len() {
+            match file.file.write(&self.bytes[written..]) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Ok(0) | Err(_) => {
+                    // Only complete newline-terminated rows are readable. Recover the
+                    // unwritten suffix from our own encoded batch on this rare path.
+                    let start = self.bytes[..written].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+                    for line in self.bytes[start..].split_inclusive(|&b| b == b'\n') {
+                        self.losses.add(serde_json::from_slice(line).unwrap(), Loss::Storage);
+                    }
+                    self.active = None;
+                    self.retry = Some(Instant::now() + Duration::from_secs(1));
+                    self.bytes.clear();
+                    return;
+                }
+                Ok(n) => written += n,
             }
-            self.count = 0;
-            self.bytes.clear();
         }
+        file.size += written as u64;
+        self.bytes.clear();
     }
 
     fn append(&mut self, row: Record) {
-        self.first.get_or_insert(row);
-        let (count, end) = match row.event {
-            super::Event::Gap { count, last_us, .. } => (count, last_us),
-            _ => (1, row.us),
-        };
-        self.last_us = self.last_us.max(end);
-        self.count += count;
         serde_json::to_writer(&mut self.bytes, &row).unwrap();
         self.bytes.push(b'\n');
     }
@@ -215,11 +212,11 @@ impl Stream {
 
     fn push(&mut self, dir: &Path, run: u64, day: NaiveDate, row: Record) {
         if self.retry.is_some_and(|t| Instant::now() < t) {
-            lose(&mut self.loss, row, Loss::Storage);
+            self.losses.add(row, Loss::Storage);
             return;
         }
         self.retry = None;
-        // Reserve space for an optional gap and this record before the end marker.
+        // A failed write retires its segment, so pending losses start in a fresh file.
         if self
             .active
             .as_ref()
@@ -227,17 +224,19 @@ impl Stream {
         {
             self.flush();
             if let Some(file) = self.active.take() {
-                if file.close(true).is_err() {
-                    self.fail(row);
-                    return;
-                }
+                // A failed seal is a readable incomplete segment; failed compression
+                // leaves the original. Neither prevents opening the next segment.
+                let _ = file.close(true);
+            } else {
+                self.losses.add(row, Loss::Storage);
+                return;
             }
         }
         if self.active.is_none() && self.open(dir, run, row.channel(), day).is_err() {
             self.fail(row);
             return;
         }
-        if let Some(gap) = self.loss.take() {
+        for gap in std::mem::take(&mut self.losses.0) {
             self.append(gap);
         }
         self.append(row);
@@ -269,10 +268,18 @@ impl Writer {
         }
     }
 
+    pub fn failed(&self) -> bool {
+        self.streams.iter().any(|s| !s.losses.0.is_empty())
+    }
+
     pub fn finish(self) -> bool {
         let mut ok = true;
-        for stream in self.streams {
-            ok &= stream.loss.is_none();
+        for (mut stream, channel) in self.streams.into_iter().zip([Channel::Daily, Channel::EngineTrace]) {
+            if !stream.losses.0.is_empty() && stream.open(&self.dir, self.run, channel, Local::now().date_naive()).is_ok() {
+                for gap in std::mem::take(&mut stream.losses.0) { stream.append(gap); }
+                stream.flush();
+            }
+            ok &= stream.losses.0.is_empty();
             if let Some(file) = stream.active {
                 ok &= file.close(false).is_ok();
             }
@@ -301,9 +308,11 @@ mod tests {
             event: Event::Engine(Stage::Start),
         };
         writer.write((1..=100).map(row));
+        assert!(writer.failed());
         fs::remove_file(path).unwrap();
         writer.streams[Channel::Daily as usize].retry = Some(Instant::now());
         writer.write(std::iter::once(row(101)));
+        assert!(!writer.failed());
         assert!(writer.finish());
         let segment = read(dir.path(), Channel::Daily).unwrap().next().unwrap().unwrap();
         assert!(!segment.incomplete);
@@ -318,6 +327,35 @@ mod tests {
             }
         );
         assert_eq!(segment.records[1], row(101));
+    }
+
+    #[test]
+    fn recovery_preserves_manual_sessions_and_a_blocked_gzip_does_not_drop_the_next_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FOLDER);
+        let mut writer = Writer::new(dir.path().into(), 42);
+        let row = |seq| Record {
+            seq, us: seq * 10, session: seq.min(2), connection: 1, frame: 0, event: Event::Engine(Stage::Start),
+        };
+        fs::write(&path, b"blocked").unwrap();
+        writer.write((1..=2).map(row));
+        fs::remove_file(&path).unwrap();
+        writer.streams[1].retry = None;
+        writer.write(std::iter::once(row(3)));
+        let file = writer.streams[1].active.as_mut().unwrap();
+        file.size = ACTIVE_FILE_MAX_BYTES;
+        fs::create_dir(file.path.with_extension("jsonl.gz")).unwrap();
+        writer.write((4..=6).map(row));
+        assert!(writer.finish());
+        let rows: Vec<_> = read(dir.path(), Channel::EngineTrace).unwrap().flat_map(|s| s.unwrap().records).collect();
+        for (n, gap) in rows[..2].iter().enumerate() {
+            let session = n as u64 + 1;
+            assert_eq!(gap.session, session);
+            assert_eq!(gap.event, Event::Gap {
+                reason: Loss::Storage, count: 1, first_us: session * 10, last_us: session * 10,
+            });
+        }
+        assert_eq!(rows[2..], [row(3), row(4), row(5), row(6)]);
     }
 
     #[test]

@@ -335,6 +335,17 @@ fn results_belong_to_the_position_they_were_requested_for() {
     );
     // Stored root analysis (80 visits) is shown again without waiting for the engine.
     assert_eq!(wb.view(false).analysis.unwrap().visits, 80);
+    use lizzie_core::diagnostics::journal::{read, Channel, Event};
+    wb.end_engines();
+    assert!(wb.diagnostics().finish());
+    let rows = read(&storage(dir.path()).logs_dir, Channel::Daily).unwrap().next().unwrap().unwrap().records;
+    let (owner, lines, bytes) = rows.iter().find_map(|r| match r.event {
+        Event::Progress { updates: 2, visits: 80, lines, bytes } => Some((r.frame, lines, bytes)),
+        _ => None,
+    }).unwrap();
+    assert!(owner < number(&first[1]));
+    assert_eq!(lines, 4); // header, two info lines, terminator
+    assert_eq!(bytes, (format!("={owner}").len() + info("Q16", 50).len() + info("D4", 80).len()) as u64);
 }
 
 #[test]
@@ -1849,8 +1860,17 @@ fn leela011_probes_collects_tables_and_pause_cancels_probes() {
     wb.engine_tick(Instant::now() + Duration::from_secs(10));
     assert!(world.take(id).is_empty());
     assert!(!wb.view(false).engine.analysing);
+    use lizzie_core::diagnostics::journal::{read, Channel, Event};
+    wb.end_engines();
+    assert!(wb.diagnostics().finish());
+    let rows = read(&storage(dir.path()).logs_dir, Channel::Daily).unwrap().next().unwrap().unwrap().records;
+    let cycles: Vec<_> = rows.iter().filter_map(|r| match r.event {
+        Event::Progress { updates: 1, visits: 1234, .. } => Some(r.frame),
+        _ => None,
+    }).collect();
+    assert_eq!(cycles.len(), 2);
+    assert!(cycles[0] < cycles[1] && cycles[1] < number(&probe[0]));
 }
-
 #[test]
 fn leela011_late_stderr_table_never_moves_to_a_new_position() {
     let dir = tempfile::tempdir().unwrap();

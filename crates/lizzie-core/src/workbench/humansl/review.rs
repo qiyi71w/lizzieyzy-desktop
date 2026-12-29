@@ -57,6 +57,7 @@ enum Task {
 }
 
 struct Running {
+    receipt: crate::engine::runtime::WorkerRequest,
     id: String,
     task: Task,
     /// The position searched: the task's own, or a judged move's position after it.
@@ -251,19 +252,18 @@ impl Workbench {
             visits,
             seconds,
         );
+        let Some(receipt) = self.engines.worker_query(worker, &line) else {
+            return self.human_sl_review_settle(task, node, None, now);
+        };
         r.running = Some(Running {
+            receipt,
             id,
             task: task.clone(),
             node,
             stamp: self.doc.record.node(node).stamp,
             deadline: now + TIMEOUT,
         });
-        if !self.engines.worker_send(worker, &line) {
-            if let Some(r) = self.human_sl.session.as_mut().and_then(|s| s.review.as_mut()) {
-                r.running = None;
-            }
-            self.human_sl_review_settle(task, node, None, now);
-        }
+
     }
 
     /// `review` of `node` came back for `task` (`None`: the engine could not review it): it is
@@ -369,7 +369,7 @@ impl Workbench {
     /// A companion answer for the running review; false when `response` is not one. An answer
     /// read past the review's 15 s comes too late: the review counts as none, as when its time
     /// runs out first.
-    pub(super) fn human_sl_review_line(&mut self, response: &Value, now: Instant) -> bool {
+    pub(super) fn human_sl_review_line(&mut self, response: &Value, bytes: usize, now: Instant) -> bool {
         let Some(r) = self.human_sl.session.as_ref().and_then(|s| s.review.as_ref()) else {
             return false;
         };
@@ -386,6 +386,8 @@ impl Workbench {
             .map(|review| (stamp, review));
         let running = self.human_sl.session.as_mut().and_then(|s| s.review.as_mut()).and_then(|r| r.running.take());
         if let Some(running) = running {
+            let visits = response.get("error").is_none().then(|| response["rootInfo"]["visits"].as_u64().unwrap_or(0));
+            running.receipt.answer(&self.diagnostics, bytes, visits);
             self.human_sl_review_settle(running.task, node, review, now);
         }
         true

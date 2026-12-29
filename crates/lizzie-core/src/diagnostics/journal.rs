@@ -2,6 +2,7 @@
 //! supplied by peers, or dynamically sized fields cross the writer boundary.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -108,6 +109,7 @@ pub enum Event {
     Stderr {
         bytes: u64,
     },
+    Waiting,
     WorkerInput {
         bytes: u64,
     },
@@ -153,13 +155,24 @@ impl Record {
 // Two fixed-size batches (one being written, one accepting new records). Reserve space
 // for lifecycle and command outcomes even when a noisy trace fills its allowance.
 const LIMIT: usize = 4096;
-const _: () = assert!(2 * LIMIT * size_of::<Record>() <= 1024 * 1024);
+// Beyond this many different manual sessions during a single stall, keep the
+// remaining loss unassigned instead of attributing it to another session.
+const GAP_LIMIT: usize = 64;
+pub const UNASSIGNED_SESSION: u64 = u64::MAX;
+const _: () = assert!(2 * (LIMIT + GAP_LIMIT) * size_of::<Record>() <= 1024 * 1024);
+
+fn buffer() -> Vec<Record> {
+    // Fault in the producer's pages at initialization, not on the first burst.
+    let mut rows = vec![Record { seq: 0, us: 0, session: 0, connection: 0, frame: 0, event: Event::Engine(Stage::Start) }; LIMIT + GAP_LIMIT];
+    rows.clear();
+    rows
+}
 
 #[derive(Default)]
 struct Queue {
     batch: Vec<Record>,
     seq: u64,
-    losses: [Option<Record>; 2],
+    losses: Losses,
     closing: bool,
     finished: Option<bool>,
 }
@@ -169,6 +182,7 @@ struct Shared {
     queue: Mutex<Queue>,
     wake: Condvar,
     stopped: Condvar,
+    failed: AtomicBool,
 }
 
 pub(super) struct Journal {
@@ -185,7 +199,7 @@ impl Journal {
             .as_nanos() as u64;
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue {
-                batch: Vec::with_capacity(LIMIT + 2),
+                batch: buffer(),
                 ..Queue::default()
             }),
             ..Shared::default()
@@ -195,27 +209,29 @@ impl Journal {
             .name("diagnostics".into())
             .spawn(move || {
                 let mut output = segments::Writer::new(dir, run);
-                let mut batch = Vec::with_capacity(LIMIT + 2);
+                let mut batch = buffer();
                 loop {
                     let mut q = writer.queue.lock().unwrap();
                     while q.batch.is_empty() && !q.closing {
                         q = writer.wake.wait(q).unwrap();
                     }
                     std::mem::swap(&mut batch, &mut q.batch);
-                    let losses = std::mem::take(&mut q.losses);
+                    let losses = std::mem::take(&mut q.losses.0);
                     let closing = q.closing;
                     drop(q);
-                    if losses.iter().any(Option::is_some) {
-                        batch.extend(losses.into_iter().flatten());
+                    if !losses.is_empty() {
+                        batch.extend(losses);
                         batch.sort_unstable_by_key(|r| r.seq);
                     }
                     output.write(batch.drain(..));
                     if closing {
                         let ok = output.finish();
+                        writer.failed.store(!ok, Ordering::Release);
                         writer.queue.lock().unwrap().finished = Some(ok);
                         writer.stopped.notify_all();
                         return;
                     }
+                    writer.failed.store(output.failed(), Ordering::Release);
                 }
             })
             .is_err()
@@ -223,10 +239,12 @@ impl Journal {
             let mut q = shared.queue.lock().unwrap();
             q.closing = true;
             q.finished = Some(false);
+            shared.failed.store(true, Ordering::Release);
         }
         Self { epoch, shared }
     }
 
+    #[inline]
     pub fn submit(&self, session: u64, connection: u64, frame: u64, event: Event) {
         let mut q = self.shared.queue.lock().unwrap();
         if q.closing {
@@ -247,7 +265,7 @@ impl Journal {
             _ => LIMIT,
         };
         if q.batch.len() >= limit {
-            lose(&mut q.losses[record.channel() as usize], record, Loss::Overload);
+            q.losses.add(record, Loss::Overload);
             return;
         }
         let notify = q.batch.is_empty();
@@ -258,7 +276,10 @@ impl Journal {
         }
     }
 
-    fn close(&self) {
+    pub(super) fn failed(&self) -> bool {
+        self.shared.failed.load(Ordering::Acquire)
+    }
+    pub(super) fn close(&self) {
         self.shared.queue.lock().unwrap().closing = true;
         self.shared.wake.notify_one();
     }
@@ -281,41 +302,53 @@ impl Drop for Journal {
     }
 }
 
-fn lose(slot: &mut Option<Record>, row: Record, reason: Loss) {
-    let (n, start, end) = match row.event {
-        Event::Gap {
-            count,
-            first_us,
-            last_us,
-            ..
-        } => (count, first_us, last_us),
-        _ => (1, row.us, row.us),
-    };
-    if let Some(Record {
-        event: Event::Gap { count, last_us, .. },
-        ..
-    }) = slot
-    {
-        *count += n;
-        *last_us = (*last_us).max(end);
-    } else {
-        *slot = Some(Record {
-            connection: 0,
-            frame: 0,
-            event: Event::Gap {
-                count: n,
-                first_us: start,
-                last_us: end,
-                reason,
-            },
-            ..row
-        });
+#[derive(Default)]
+struct Losses(Vec<Record>);
+
+impl Losses {
+    fn add(&mut self, mut row: Record, reason: Loss) {
+        let (n, start, end) = match row.event {
+            Event::Gap { count, first_us, last_us, .. } => (count, first_us, last_us),
+            _ => (1, row.us, row.us),
+        };
+        // Reserve a slot each for daily and unassigned losses regardless of order.
+        if row.session != 0 && self.0.len() >= GAP_LIMIT - 2 && !self.0.iter().any(|r| r.session == row.session) {
+            row.session = UNASSIGNED_SESSION;
+        }
+        if let Some(gap) = self.0.iter_mut().find(|r| r.session == row.session) {
+            if let Event::Gap { count, first_us, last_us, .. } = &mut gap.event {
+                *count += n;
+                *first_us = (*first_us).min(start);
+                *last_us = (*last_us).max(end);
+            }
+        } else {
+            self.0.push(Record {
+                connection: 0,
+                frame: 0,
+                event: Event::Gap { count: n, first_us: start, last_us: end, reason },
+                ..row
+            });
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_exit_signals_a_stalled_writer_without_waiting_for_drain() {
+        let shared = Arc::new(Shared::default());
+        let diagnostics = super::super::Diagnostics(Arc::new(super::super::Inner {
+            journal: Some(Journal { epoch: Instant::now(), shared: shared.clone() }),
+            ..Default::default()
+        }));
+        let start = Instant::now();
+        diagnostics.close();
+        assert!(start.elapsed() < Duration::from_millis(50));
+        let q = shared.queue.lock().unwrap();
+        assert!(q.closing && q.finished.is_none());
+    }
 
     #[test]
     fn stalled_writer_preserves_critical_events_and_reports_bounded_loss() {
@@ -331,7 +364,8 @@ mod tests {
         let q = journal.shared.queue.lock().unwrap();
         assert!(q.batch.len() <= LIMIT);
         assert_eq!(q.batch.last().unwrap().event, Event::Engine(Stage::Failed));
-        let gap = q.losses[Channel::EngineTrace as usize].unwrap();
+        let gap = q.losses.0[0];
+        assert_eq!(gap.session, 1);
         let Event::Gap {
             count,
             first_us,
@@ -343,5 +377,15 @@ mod tests {
         };
         assert!(first_us <= last_us);
         assert_eq!(count as usize + q.batch.len() - 1, LIMIT * 3);
+        drop(q);
+        for session in 2..=128 {
+            journal.submit(session, 1, 0, Event::Stdout { bytes: 99 });
+        }
+        let q = journal.shared.queue.lock().unwrap();
+        assert!(q.losses.0.len() <= GAP_LIMIT);
+        assert_eq!(q.losses.0[0], gap);
+        assert_eq!(q.losses.0[1].session, 2);
+        assert!(matches!(q.losses.0[1].event, Event::Gap { count: 1, .. }));
+        assert_eq!(q.losses.0.last().unwrap().session, UNASSIGNED_SESSION);
     }
 }
