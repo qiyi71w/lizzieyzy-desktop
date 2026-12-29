@@ -2299,7 +2299,7 @@ fn weight_file(path: &Path, header: &str) {
 fn use_weight(wb: &mut Workbench, weight: &Path) {
     let profile = EngineProfile {
         id: "katago".into(),
-        command: format!("katago gtp -model {} -config /c/gtp.cfg", weight.display()),
+        command: format!("katago gtp -model \"{}\" -config /c/gtp.cfg", weight.display()),
         is_default: true,
         ..Default::default()
     };
@@ -2461,7 +2461,7 @@ fn a_weight_is_in_use_by_every_local_profile_whose_weight_it_is() {
     let entry = |id: &str, weight: &Path, default: bool| EngineProfile {
         id: id.into(),
         name: id.into(),
-        command: format!("katago gtp -model {} -config /c/gtp.cfg", weight.display()),
+        command: format!("katago gtp -model \"{}\" -config /c/gtp.cfg", weight.display()),
         is_default: default,
         ..Default::default()
     };
@@ -2534,6 +2534,7 @@ fn every_profile_weight_header_is_read_so_a_renamed_network_is_in_use() {
         .filter_map(|p| Some((p.clone(), r::read_weight_model_name(Path::new(p))?)))
         .collect();
     wb.record_weight_headers(headers);
+    assert!(!wb.unread_weight_headers().contains(&renamed.display().to_string()));
     assert_eq!(row(&table(&mut wb), B18).unwrap().presence.used_by, ["noConfig"]);
 }
 /// A profile naming a weight file that is gone still uses that network, but its path is never the
@@ -2645,6 +2646,163 @@ fn a_relative_weight_in_use_is_the_file_the_engine_opens() {
     };
     wb.save_engine_settings(vec![profile], EngineStartup::Empty).unwrap();
     assert_eq!(wb.resource_snapshot().current_setup.weight.as_deref(), Some("weights/absent.bin.gz"));
+}
+#[cfg(unix)]
+#[test]
+fn an_unopenable_profile_path_does_not_hide_the_installed_file() {
+    let (d, mut wb) = fixture();
+    let installed = wb.resource_store().weights_dir().join(format!("{B18}.bin.gz"));
+    let external = d.path().join("external copy").join(format!("{B18}.bin.gz"));
+    weight_file(&installed, B18);
+    weight_file(&external, B18);
+    use_weight(&mut wb, &external);
+    load_list(&mut wb, &Katago::new());
+    let fallback = wb.config().engine.engines[0].clone();
+    for suffix in ["/", "/."] {
+        let invalid = EngineProfile {
+            id: "invalid".into(),
+            command: format!("katago gtp -model \"{}{suffix}\" -config /c/gtp.cfg", installed.display()),
+            ..Default::default()
+        };
+        wb.save_engine_settings(vec![invalid, fallback.clone()], EngineStartup::Empty).unwrap();
+        for rows in [wb.inspect().official_weights.unwrap(), table(&mut wb)] {
+            let presence = &row(&rows, B18).unwrap().presence;
+            assert_eq!(presence.used_by, ["invalid", "katago"]);
+            assert_eq!(presence.path.as_deref(), installed.to_str(), "{suffix}");
+        }
+    }
+    std::fs::remove_file(&installed).unwrap();
+    assert_eq!(row(&table(&mut wb), B18).unwrap().presence.path.as_deref(), external.to_str());
+}
+#[test]
+fn losing_an_unused_fallback_keeps_the_official_table_until_the_selected_file_changes() {
+    let (d, mut wb) = fixture();
+    let installed = wb.resource_store().weights_dir().join("local.bin.gz");
+    let external = d.path().join("external copy").join(format!("{B18}.bin.gz"));
+    weight_file(&installed, B18);
+    weight_file(&external, B18);
+    use_weight(&mut wb, &external);
+    load_list(&mut wb, &Katago::new());
+    let initial = table(&mut wb);
+    assert_eq!(row(&initial, B18).unwrap().presence.path.as_deref(), installed.to_str());
+    let job = model_job(&mut wb, b"model");
+    std::fs::remove_file(&external).unwrap();
+    assert!(wb.resource_progress(job.id, "downloading", 1, Some(10)));
+    let progress = wb.view(false);
+    assert_eq!(progress.resources.unwrap().task.unwrap().bytes, 1);
+    assert_eq!(wb.inspect().official_weights.unwrap(), initial);
+    assert!(progress.official_weights.is_none());
+    std::fs::remove_file(&installed).unwrap();
+    assert!(wb.resource_progress(job.id, "downloading", 2, Some(10)));
+    let changed = wb.view(false).official_weights.unwrap();
+    let presence = &row(&changed, B18).unwrap().presence;
+    assert_eq!(presence.used_by, ["katago"]);
+    assert_eq!(presence.path, None);
+}
+#[test]
+fn inspecting_weight_copies_leaves_the_card_and_official_row_for_the_next_update() {
+    let (d, mut wb) = fixture();
+    let name = card();
+    let installed = wb.resource_store().weights_dir().join("local.bin.gz");
+    let external = d.path().join("external copy").join(format!("{name}.bin.gz"));
+    weight_file(&installed, &name);
+    weight_file(&external, &name);
+    use_weight(&mut wb, &external);
+    load_list(&mut wb, &Katago::marking(&name, LATEST));
+    let card_id = r::Catalog::embedded().unwrap().default_model_id;
+    let check = |view: lizzie_core::api::WorkbenchView, path: Option<&Path>| {
+        let resources = view.resources.unwrap();
+        let presence = &resources.model_presence[&card_id];
+        assert_eq!(presence.used_by, ["katago"]);
+        assert_eq!(presence.path.as_deref().map(Path::new), path);
+        assert_eq!(&row(&view.official_weights.unwrap(), &name).unwrap().presence, presence);
+    };
+    check(wb.inspect(), Some(&installed));
+    check(wb.view(false), Some(&installed));
+
+    // Progress alone keeps the table. Losing either copy changes it even without a list reload.
+    let job = model_job(&mut wb, b"model");
+    assert!(wb.resource_progress(job.id, "downloading", 1, Some(10)));
+    let progress = wb.view(false);
+    assert_eq!(progress.resources.unwrap().task.unwrap().bytes, 1);
+    assert!(progress.official_weights.is_none());
+    std::fs::remove_file(&installed).unwrap();
+    assert!(wb.resource_progress(job.id, "downloading", 2, Some(10)));
+    check(wb.view(false), Some(&external));
+    std::fs::remove_file(&external).unwrap();
+    assert!(wb.resource_progress(job.id, "downloading", 3, Some(10)));
+    check(wb.inspect(), None);
+    check(wb.view(false), None);
+}
+/// The card knows the renamed copy by digest. The latest row has no digest and can only
+/// identify the copy with the official filename: the Transformer header names a family.
+#[test]
+fn the_official_row_tracks_its_copy_even_when_the_card_switches_to_another() {
+    let (d, mut wb) = fixture();
+    let name = card();
+    let catalog = r::Catalog::embedded().unwrap();
+    let card_id = &catalog.default_model_id;
+    let store = wb.resource_store();
+    let renamed = store.weights_dir().join("a-renamed.bin.gz");
+    let original = store.weights_dir().join(format!("{name}.bin.gz"));
+    let away = d.path().join("away.bin.gz");
+    weight_file(&renamed, "b11c768h12nbt3tflrs-fson-silu");
+    std::fs::copy(&renamed, &original).unwrap();
+    // Supply the receipt identity that a verified download gives the first copy.
+    store.register_weight(&catalog, &r::Downloaded {
+        path: renamed.clone(),
+        size: std::fs::metadata(&renamed).unwrap().len(),
+        reused: false,
+        sha256: catalog.model(card_id).unwrap().sha256.clone(),
+    }).unwrap();
+    let inspect = wb.begin_resource_task(ResourceCommand::Inspect { refresh: false }).unwrap();
+    run(&mut wb, &inspect, &Fetch(Vec::new()));
+    load_list(&mut wb, &Katago::marking(STRONGEST, &name));
+    std::fs::rename(&renamed, &away).unwrap();
+    let first = wb.view(true);
+    assert_eq!(first.resources.unwrap().model_presence[card_id].path.as_deref(), original.to_str());
+    let rows = first.official_weights.unwrap();
+    assert_eq!(row(&rows, &name).unwrap().presence.path.as_deref(), original.to_str());
+
+    let job = model_job(&mut wb, b"model");
+    std::fs::rename(&away, &renamed).unwrap();
+    assert!(wb.resource_progress(job.id, "downloading", 1, Some(10)));
+    assert_eq!(wb.inspect().official_weights.unwrap(), rows);
+    let progress = wb.view(false);
+    let resources = progress.resources.unwrap();
+    assert_eq!(resources.task.unwrap().bytes, 1);
+    assert_eq!(resources.model_presence[card_id].path.as_deref(), renamed.to_str());
+    assert!(progress.official_weights.is_none());
+
+    std::fs::remove_file(&original).unwrap();
+    assert!(wb.resource_progress(job.id, "downloading", 2, Some(10)));
+    let changed = wb.view(false);
+    assert_eq!(changed.resources.unwrap().model_presence[card_id].path.as_deref(), renamed.to_str());
+    assert_eq!(row(&changed.official_weights.unwrap(), &name).unwrap().presence.path, None);
+}
+#[test]
+fn losing_a_card_only_copy_does_not_resend_the_official_table() {
+    let (d, mut wb) = fixture();
+    let name = card();
+    let installed = wb.resource_store().weights_dir().join("local.bin.gz");
+    let external = d.path().join("external copy").join(format!("{name}.bin.gz"));
+    weight_file(&installed, &name);
+    weight_file(&external, &name);
+    use_weight(&mut wb, &external);
+    load_list(&mut wb, &Katago::new());
+    let card_id = r::Catalog::embedded().unwrap().default_model_id;
+    let first = wb.view(false);
+    assert!(row(&first.official_weights.unwrap(), &name).is_none());
+    assert_eq!(first.resources.unwrap().model_presence[&card_id].path.as_deref(), installed.to_str());
+
+    let job = model_job(&mut wb, b"model");
+    std::fs::remove_file(&installed).unwrap();
+    assert!(wb.resource_progress(job.id, "downloading", 1, Some(10)));
+    let progress = wb.view(false);
+    let resources = progress.resources.unwrap();
+    assert_eq!(resources.task.unwrap().bytes, 1);
+    assert_eq!(resources.model_presence[&card_id].path.as_deref(), external.to_str());
+    assert!(progress.official_weights.is_none());
 }
 #[test]
 fn task_progress_does_not_resend_the_official_table() {

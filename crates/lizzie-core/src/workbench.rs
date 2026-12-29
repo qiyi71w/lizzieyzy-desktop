@@ -1658,9 +1658,9 @@ impl Workbench {
         v.record_followed = self.record_followed.clone();
         v.flash_outcome = self.flash_outcome();
         v.rules_prompt = self.rules_prompt.clone();
-        let resources = self.resources_view();
-        v.official_weights = Some(self.official_weights_view(&resources));
+        let (resources, official_weights) = self.inspect_resources();
         v.resources = Some(resources);
+        v.official_weights = Some(official_weights);
         v.tuning = Some(self.tuning_view());
         (v.game_outcome, v.game_notices, v.byoyomi_voices) = self.play_outcome_copy();
         (v.match_outcome, v.match_notices, v.match_winrate_image) = self.match_outcome_copy();
