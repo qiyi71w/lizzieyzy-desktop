@@ -99,19 +99,27 @@ struct Damage {
     incomplete: u64,
     unreadable: u64,
     uncertain: u64,
-    // An anchor plus elapsed time bounds only legacy records. Another volume
-    // (even an unselected trace) may identify a wall-stamped host run later.
-    wall_runs: HashSet<u64>,
-    legacy_exclusions: HashMap<u64, (u64, u64)>,
+    runs: HashMap<u64, RunDamage>,
+}
+
+// A missing registration does not date a run. Wait for all channels before
+// applying bounds that assume the host used only its elapsed clock.
+#[derive(Default)]
+struct RunDamage {
+    elapsed: bool,
+    wall: bool,
+    outside_incomplete: u64,
+    outside_unreadable: u64,
 }
 
 impl Damage {
-    fn finish(mut self, order: &journal::RunOrder, info: &mut DiagnosticHistory) {
-        for (run, (incomplete, unreadable)) in self.legacy_exclusions {
-            if order.rank(run) != 0 || self.wall_runs.contains(&run) {
-                self.incomplete += incomplete;
-                self.unreadable += unreadable;
-                self.uncertain += incomplete + unreadable;
+    fn finish(mut self, host: Option<&journal::RunOrder>, info: &mut DiagnosticHistory) {
+        if let Some(order) = host {
+            for (run, evidence) in self.runs {
+                if evidence.elapsed && !evidence.wall && !order.registered(run) { continue; }
+                self.incomplete += evidence.outside_incomplete;
+                self.unreadable += evidence.outside_unreadable;
+                self.uncertain += evidence.outside_incomplete + evidence.outside_unreadable;
             }
         }
         info.inventory_incomplete += self.inventory_incomplete;
@@ -125,21 +133,30 @@ impl Damage {
         if !report { return; }
         let run = journal::unreadable_run(&error);
         if let Some(run) = run.filter(|run| window.after(run / 1_000_000)) {
-            self.legacy_exclusions.entry(run).or_default().1 += 1;
+            self.runs.entry(run).or_default().outside_unreadable += 1;
             return;
         }
         self.unreadable += 1;
         self.uncertain += 1;
     }
 
-    fn damaged<T>(&mut self, part: &Segment<T>, stamp: impl Fn(&T) -> Stamp, window: &Window, report: bool) {
-        if window.selection.is_some() && part.records.iter().any(|r| stamp(r).wall.is_some()) {
-            self.wall_runs.insert(part.run);
+    fn damaged<T>(&mut self, part: &Segment<T>, stamp: impl Fn(&T) -> Stamp, window: &Window, report: bool, host: bool) {
+        if host && window.selection.is_some() {
+            let evidence = self.runs.entry(part.run).or_default();
+            evidence.wall |= part.rejected_wall;
+            for row in &part.records {
+                let time = stamp(row);
+                if time.wall.is_some() { evidence.wall = true; break; }
+                if time.seq != 0 && time.range(part.run).is_some() { evidence.elapsed = true; }
+            }
         }
         if !part.incomplete { return; }
         self.inventory_incomplete += 1;
         if !report { return; }
-        let known = part.records.iter().any(|r| window.reports(part.run, stamp(r)));
+        let known = part.records.iter().any(|r| {
+            let time = stamp(r);
+            window.reports(part.run, time) && time.range(part.run).is_some()
+        });
         if !known {
             // A broken prefix cannot tighten the lower bound, nor can a bad
             // tail or missing seal establish an upper bound.
@@ -147,7 +164,7 @@ impl Damage {
             let lower = first.and_then(|r| stamp(r).range(part.run)).map_or(part.run / 1_000_000, |[a, _]| a);
             if window.after(lower) || (!part.missing_suffix && !part.records.is_empty() && window.selection.is_some_and(|s|
                 part.records.iter().all(|r| stamp(r).range(part.run).is_some_and(|[_, b]| b < s.start_ms)))) {
-                self.legacy_exclusions.entry(part.run).or_default().0 += 1;
+                self.runs.entry(part.run).or_default().outside_incomplete += 1;
                 return;
             }
             self.uncertain += 1;
@@ -161,7 +178,7 @@ impl Damage {
 fn merge<T, I>(
     streams: impl Iterator<Item = (bool, io::Result<I>)>,
     stamp: impl Fn(&T) -> Stamp + Copy,
-    order: &journal::RunOrder,
+    host: Option<&journal::RunOrder>,
     window: &Window,
     info: &mut DiagnosticHistory,
     mut visit: impl FnMut(u64, T, bool, &mut DiagnosticHistory) -> io::Result<()>,
@@ -186,10 +203,10 @@ where I: Iterator<Item = io::Result<Segment<T>>> {
                     return None;
                 }
             };
-            damage.borrow_mut().damaged(&part, stamp, window, report);
+            damage.borrow_mut().damaged(&part, stamp, window, report, host.is_some());
             part.records.sort_unstable_by_key(|r| stamp(r).seq);
             let run = part.run;
-            let rank = order.rank(run);
+            let rank = host.map_or(0, |order| order.rank(run));
             Some(part.records.into_iter().map(move |row| (rank, run, row)))
         }).flatten().peekable())
     }).collect();
@@ -205,7 +222,7 @@ where I: Iterator<Item = io::Result<Segment<T>>> {
         visit(run, row, ordered, info)?;
     }
     drop(channels);
-    damage.into_inner().finish(order, info);
+    damage.into_inner().finish(host, info);
     Ok(())
 }
 
@@ -367,7 +384,7 @@ impl Package {
         // the preview does. No manual payload is shared without this selection.
         let host = channels.into_iter().take(if window.preview || window.selection.is_some() { 5 } else { 3 }).map(|c|
             (!matches!(c, Channel::Daily | Channel::Crash), order.read(&self.logs, c)));
-        merge(host, Stamp::host, order, &window, info, |run, row, ordered, info| {
+        merge(host, Stamp::host, Some(order), &window, info, |run, row, ordered, info| {
             let stamp = Stamp::host(&row);
             if ordered && row.wall.is_some() && window.selection.is_some() {
                 drift.entry(run).or_default().observe(run, stamp);
@@ -403,7 +420,7 @@ impl Package {
             Ok(())
         })?;
         let streams = [false, true].into_iter().take(if all { 2 } else { 1 }).map(|trace| (trace, helper::read(&self.logs, trace)));
-        merge(streams, Stamp::helper, &Default::default(), &window, info, |peer, mut row, ordered, info| {
+        merge(streams, Stamp::helper, None, &window, info, |peer, mut row, ordered, info| {
             if !ordered { return Ok(()); }
             let stamp = Stamp::helper(&row);
             let Some(endpoint @ (run, connection)) = links.host((peer, row.connection)) else {
@@ -571,7 +588,44 @@ mod tests {
     }
 
     #[test]
-    fn a_partial_tail_can_cross_into_the_window_but_a_later_run_cannot() {
+    fn only_positive_elapsed_time_evidence_can_exclude_a_damaged_host_run() {
+        let temp = tempfile::tempdir().unwrap();
+        let logs = temp.path().join("logs");
+        let dir = logs.join("journal-v1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let day = chrono::Local::now().date_naive();
+        let run = 3_601_000_000_000u64;
+        let row = |seq, wall| Record { seq, wall, us: 0, session: 0, connection: 0, frame: 0,
+            event: Event::Application { kind: Notice::Startup, warn: false } };
+        let sealed = |r: Record| format!("{}\nnull\n", serde_json::to_string(&r).unwrap());
+        std::fs::write(dir.join(format!("daily.{day}.1000000000.1.jsonl")), sealed(row(1, None))).unwrap();
+        std::fs::write(dir.join(format!("daily.{day}.{run}.1.jsonl")), b"partial").unwrap();
+        let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
+        let chosen = Some(DiagnosticSelection { start_ms: 1000, end_ms: 2000, details: false });
+        let check = |count| {
+            let h = package.history(chosen);
+            assert_eq!((h.selected, h.incomplete, h.uncertain_files), (1, count, count));
+            let file = temp.path().join("selected.zip");
+            package.write(&file, chosen, "1", &[]).unwrap();
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
+            let manifest: serde_json::Value = serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+            assert_eq!(manifest["gaps"]["uncertainFiles"], count);
+            assert_eq!(manifest["gaps"]["unsealedOrDamaged"], count);
+        };
+        check(1); // No marker and no readable record from this run.
+        std::fs::write(dir.join(format!("daily.{day}.{run}.2.jsonl")), sealed(row(2, None))).unwrap();
+        check(0);
+        let trace = dir.join(format!("engine.{day}.{run}.1.jsonl"));
+        let modern = sealed(Record { session: 1, event: Event::Stdout { bytes: 8 }, ..row(3, Some([1000; 2])) });
+        std::fs::write(&trace, &modern).unwrap();
+        check(1); // Conflicting evidence, even in an unselected channel.
+        std::fs::write(&trace, modern.replace("[1000,1000]", "null")).unwrap();
+        check(1);
+        assert!(package.recorder.finish());
+    }
+
+    #[test]
+    fn a_partial_tail_can_cross_into_the_window_but_a_later_legacy_run_cannot() {
         let temp = tempfile::tempdir().unwrap();
         let logs = temp.path().join("logs");
         let dir = logs.join("journal-v1");

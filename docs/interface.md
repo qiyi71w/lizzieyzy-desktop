@@ -367,7 +367,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   The list describes all files. Below the time fields, check the matching count and
   warnings for your selection before choosing **Export package** (导出诊断包).
   Some damaged or unreadable files may overlap the period even if no matching line
-  could be read. If writes are still pending, refresh to check again. Older records
+  could be read. If the app cannot tell which clock a run used, both the preview
+  and the ZIP flag a possible gap even if the filename dates it after the period.
+  If writes are still pending, refresh to check again. Older records
   and ReadBoard logs use the time at startup plus elapsed time. They cannot recover
   past clock changes. When a detected clock change makes a helper event's inclusion
   uncertain, the ZIP reports an omission instead of including that event.

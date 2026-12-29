@@ -86,6 +86,9 @@ impl RunOrder {
 
     pub fn rank(&self, run: u64) -> u64 { self.0.get(&run).copied().unwrap_or(0) }
 
+    // Conflicting ordinals lose their rank but still identify a modern writer.
+    pub fn registered(&self, run: u64) -> bool { self.0.contains_key(&run) }
+
     pub fn read(&self, logs: &Path, channel: Channel) -> io::Result<impl Iterator<Item = io::Result<Segment>>> {
         read_stream(logs, channel.prefix(), self, move |row: &Record| row.channel() == channel)
     }
@@ -255,6 +258,7 @@ pub struct Segment<T = Record> {
     pub incomplete: bool,
     pub missing_prefix: bool,
     pub missing_suffix: bool,
+    pub rejected_wall: bool,
     pub records: Vec<T>,
 }
 
@@ -297,6 +301,7 @@ pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
         let mut records = Vec::new();
         let mut missing_prefix = false;
         let mut bad_tail = false;
+        let mut rejected_wall = false;
         for line in data.strip_suffix(END).unwrap_or(&data).split_inclusive(|b| *b == b'\n') {
             if line.ends_with(b"\n") && line.len() < 1024 {
                 if let Ok(row) = serde_json::from_slice::<T>(line) {
@@ -308,6 +313,9 @@ pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
                 }
             }
             incomplete = true;
+            // Even a truncated wall field contradicts an elapsed-only run.
+            // This hint can only prevent exclusion, never admit a record.
+            rejected_wall |= line.windows(6).any(|key| key == b"\"wall\"");
             missing_prefix |= records.is_empty();
             bad_tail = true;
         }
@@ -316,6 +324,7 @@ pub(super) fn read_stream<T: serde::de::DeserializeOwned>(
             index: part.index,
             incomplete,
             missing_prefix,
+            rejected_wall,
             missing_suffix: bad_tail || damaged || !data.ends_with(END) || data.len() as u64 > ACTIVE_FILE_MAX_BYTES,
             records,
         })

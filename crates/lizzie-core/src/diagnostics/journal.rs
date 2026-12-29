@@ -176,7 +176,7 @@ pub enum Loss {
 pub struct Record {
     /// Local Unix milliseconds at publication. A coalesced loss keeps both extrema,
     /// including across a clock correction. Earlier journals have only run + us.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "wall_stamp", skip_serializing_if = "Option::is_none")]
     pub wall: Option<[u64; 2]>,
     pub seq: u64,
     pub us: u64,
@@ -184,6 +184,11 @@ pub struct Record {
     pub connection: u64,
     pub frame: u64,
     pub event: Event,
+}
+
+// Only an absent field denotes the old format; an explicit null is corrupt.
+fn wall_stamp<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<[u64; 2]>, D::Error> {
+    <[u64; 2]>::deserialize(d).map(Some)
 }
 
 impl Record {
