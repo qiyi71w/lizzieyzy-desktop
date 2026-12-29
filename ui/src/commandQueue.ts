@@ -1,4 +1,9 @@
-import type { Command, CommandResult } from "./contract/generated";
+import type { DesktopResult } from "./contract/client";
+import type { CaptureAction, Command } from "./contract/generated";
+
+export function grantsCapture(action: CaptureAction | null) {
+  return action === "Allow" || action === "Boost" || action === "Normal";
+}
 
 // Each disk operation opens a bypass only for revocation. Its entry fence is
 // the preceding workbench command (including any grant already in flight).
@@ -10,7 +15,7 @@ export class CommandQueue {
 
   get pending() { return this.tail; }
 
-  run(command: Command, send: () => Promise<CommandResult | null>): Promise<CommandResult | null> {
+  run(command: Command, send: () => Promise<DesktopResult | null>): Promise<DesktopResult | null> {
     const action = command.type === "ReadBoard" && command.op.type === "Capture" ? command.op.action : null;
     if (action === "Revoke") {
       this.consent++;
@@ -23,7 +28,7 @@ export class CommandQueue {
     }
 
     const before = this.tail;
-    const grant = action === "Allow" || action === "Boost" || action === "Normal";
+    const grant = grantsCapture(action);
     const consent = this.consent;
     const next = before.then(() => grant && consent !== this.consent ? null : send());
     if (command.type === "ExportDiagnostics" || command.type === "ClearDiagnosticHistory") {

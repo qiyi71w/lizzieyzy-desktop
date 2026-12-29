@@ -1,6 +1,6 @@
 // UI controller: holds the latest projection from Rust and sends workbench commands in order,
 // so a quick Down/Up pair can never be applied in the opposite order.
-import { dispatch, lastReplaced, nativeDialog, OTHER_RECORD } from "./contract/client";
+import { dispatch, lastReplaced, nativeDialog, OTHER_RECORD, type DesktopResult } from "./contract/client";
 import { CommandQueue } from "./commandQueue";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
@@ -199,7 +199,7 @@ export function fromTool(view: WorkbenchView, activate: () => void) {
  *  the caller took it earlier, as a dialog does when it opens). Errors are shown, not thrown. A
  *  refusal is shown too, unless `presented` returns true for its message key: the caller then
  *  shows it. */
-export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<CommandResult | null> {
+export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<DesktopResult | null> {
   const position = toolPosition;
   return queue.run(command, async () => {
     try {

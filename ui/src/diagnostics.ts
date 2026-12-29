@@ -96,7 +96,7 @@ registerProduct({
   },
 });
 
-function helperControls(body: HTMLElement, block: (host: HTMLElement) => HTMLElement): (() => void) | null {
+function helperControls(body: HTMLElement, block: (host: HTMLElement) => HTMLElement, signal: AbortSignal): (() => void) | null {
   if (state.view?.readboard.kind !== "Native") {
     groupNote(body, product("syncLocal"));
     return null;
@@ -120,7 +120,7 @@ function helperControls(body: HTMLElement, block: (host: HTMLElement) => HTMLEle
   };
   const diagnostics = helperRow(t("DiagnosticsDialog.helperDiagnostics"));
   const trace = helperRow(t("DiagnosticsDialog.helperFullTrace"));
-  const refreshCapture = captureControls(body);
+  const refreshCapture = captureControls(body, signal);
   const update = () => {
     const l = state.view?.readboard.logging;
     const pending = l?.status === "Starting" || l?.status === "Applying";
@@ -268,7 +268,8 @@ export async function openDiagnostics(): Promise<void> {
   refreshHost();
 
   groupTitle(body, t("DiagnosticsDialog.readBoardPane"));
-  const updateReadBoard = helperControls(body, block);
+  const captureLifetime = new AbortController();
+  const updateReadBoard = helperControls(body, block, captureLifetime.signal);
 
   // 日志健康状态: the log sizes, the folder on a line of its own under its name, the actions and
   // the status area under them.
@@ -327,6 +328,7 @@ export async function openDiagnostics(): Promise<void> {
     await dialog.closed;
   } finally {
     clearTimeout(timer);
+    captureLifetime.abort();
     text.dispose();
     if (refreshReadBoard === refresh) refreshReadBoard = null;
   }

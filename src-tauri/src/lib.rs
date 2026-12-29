@@ -701,7 +701,7 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
-    dispatch_at(app, shared, command, document, chooser_owner, None, &mut None).await
+    dispatch_at(app, shared, command, document, chooser_owner, None, &mut ViewReceipt::default()).await
 }
 
 #[derive(Clone, Copy, serde::Deserialize)]
@@ -723,7 +723,7 @@ async fn dispatch_at(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
     position: Option<ToolPosition>,
-    number_view: &mut Option<u64>,
+    receipt: &mut ViewReceipt,
 ) -> Result<CommandReply, ApiError> {
     // 粘贴 reads the clipboard once, before the gates. Text that does not read as a record opens
     // nothing and, during 死活分析, asks nothing (outside a session a damaged record still opens to
@@ -757,7 +757,7 @@ async fn dispatch_at(
             result
         }
         None => {
-            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, position, pasted, number_view).await;
+            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, position, pasted, receipt).await;
             // A command may start an engine without changing the view.
             check_launches(&app, &shared);
             result?
@@ -786,7 +786,7 @@ async fn run_command(
     chooser_owner: Option<tauri::Window>,
     position: Option<ToolPosition>,
     pasted: Option<Pasted>,
-    number_view: &mut Option<u64>,
+    receipt: &mut ViewReceipt,
 ) -> Result<CommandResult, ApiError> {
     match command {
         Command::CloudAccount { op, owner } => cloud_dispatch::account_scoped(app, shared, op, owner).await,
@@ -1488,7 +1488,7 @@ async fn run_command(
             };
             let published = publish_view(&app, &shared);
             if number && matches!(result, CommandResult::Done | CommandResult::TsumegoFrameApplied { .. }) {
-                *number_view = published;
+                receipt.number_view = published;
             }
             Ok(result)
         }
@@ -1525,7 +1525,10 @@ async fn run_command(
             if let Some(install) = install {
                 readboard::install_update(app.clone(), shared.clone(), install);
             }
-            publish(&app, &shared);
+            let published = publish_view(&app, &shared);
+            if capture && matches!(result, CommandResult::Done) {
+                receipt.capture_view = published;
+            }
             Ok(result)
         }
         Command::Strength { op } => {
@@ -2031,18 +2034,30 @@ fn engine_roots() -> Vec<PathBuf> {
 struct DesktopReply {
     #[serde(flatten)]
     reply: CommandReply,
+    #[serde(flatten)]
+    receipt: ViewReceipt,
+}
+
+#[derive(Default, serde::Serialize)]
+struct ViewReceipt {
     #[serde(rename = "numberView", skip_serializing_if = "Option::is_none")]
     number_view: Option<u64>,
+    #[serde(rename = "captureView", skip_serializing_if = "Option::is_none")]
+    capture_view: Option<u64>,
 }
 
 #[test]
-fn number_view_receipt_is_optional_and_leaves_the_command_reply_flat() {
+fn desktop_view_receipts_are_optional_and_leave_the_command_reply_flat() {
     let reply = CommandReply { result: CommandResult::Done, replaced: None, other_record: false };
     let mut expected = serde_json::to_value(&reply).unwrap();
-    let mut desktop = DesktopReply { reply, number_view: None };
+    let mut desktop = DesktopReply { reply, receipt: ViewReceipt::default() };
     assert_eq!(serde_json::to_value(&desktop).unwrap(), expected);
-    desktop.number_view = Some(42);
+    desktop.receipt.number_view = Some(42);
     expected["numberView"] = serde_json::json!(42);
+    assert_eq!(serde_json::to_value(&desktop).unwrap(), expected);
+    desktop.receipt = ViewReceipt { capture_view: Some(43), ..Default::default() };
+    expected = serde_json::to_value(&desktop.reply).unwrap();
+    expected["captureView"] = serde_json::json!(43);
     assert_eq!(serde_json::to_value(&desktop).unwrap(), expected);
 }
 
@@ -2056,9 +2071,9 @@ async fn dispatch_command(
     document: Option<u64>,
     tool_position: Option<ToolPosition>,
 ) -> Result<DesktopReply, ApiError> {
-    let mut number_view = None;
-    let reply = dispatch_at(app, state.inner().clone(), command, document, Some(window), tool_position, &mut number_view).await?;
-    Ok(DesktopReply { reply, number_view })
+    let mut receipt = ViewReceipt::default();
+    let reply = dispatch_at(app, state.inner().clone(), command, document, Some(window), tool_position, &mut receipt).await?;
+    Ok(DesktopReply { reply, receipt })
 }
 
 /// Full view including the variation tree (UI start, reload).

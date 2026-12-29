@@ -351,7 +351,10 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   is reached. Check the actual time range, gaps and storage status before relying on
   history. Low disk space pauses saving. Revoking permission discards pending images
   without waiting for a log export or cleanup to finish. It cancels earlier requests
-  to enable saving that are still queued. Existing images still age out.
+  to enable saving that are still queued. You can revoke permission as soon as
+  you request it, even while the app is saving the choice. Wait for the other
+  controls to become available before changing limits or clearing screenshots.
+  Existing images still age out.
   If the app cannot save your decision, revoke permission
   again before restarting. Otherwise saving may resume. **Clear screenshots** (清空截图) deletes managed images
   and pauses saving. Permission stays unchanged, so if allowed, saving can resume

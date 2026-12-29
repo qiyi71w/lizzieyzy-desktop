@@ -1,4 +1,5 @@
 import { registerViewHandler, run, state } from "./app";
+import { CaptureRequests } from "./captureRequests";
 import type { CaptureAction, ReadBoardView } from "./contract/generated";
 import { stepper } from "./design/stepper";
 import { ask, formPanel, message } from "./dialogs";
@@ -224,12 +225,14 @@ registerProduct({
   },
 });
 
+const requests = new CaptureRequests(() => state.view!);
+
 function send(target: ReadBoardView, action: CaptureAction) {
-  return run({ type: "ReadBoard", op: {
+  return requests.send(target.logging?.connection, action, () => run({ type: "ReadBoard", op: {
     type: "Capture", connection: target.logging?.connection ?? null,
     process_session_id: target.logging?.process_session_id ?? "",
     generation: target.capture!.generation, session: target.capture!.session, action,
-  } }, null);
+  } }, null));
 }
 
 function retention(target: ReadBoardView) {
@@ -248,6 +251,7 @@ function saveStatus(board: ReadBoardView) {
   return product(c.unsaved_denial ? "shotsUnsaved" : "shotsSaveFailed");
 }
 registerViewHandler(({ readboard: board }) => {
+  requests.observe();
   if (board.capture?.failed && !reported) void message(product("shotsTitle"), saveStatus(board), "warning");
   reported = !!board.capture?.failed;
   if (prompt && prompt.connection !== board.logging?.connection) void prompt.close();
@@ -277,7 +281,7 @@ function range(first: number | null, last: number | null) {
   return first === last ? start : start + " – " + new Date(last).toLocaleString();
 }
 
-export function captureControls(body: HTMLElement) {
+export function captureControls(body: HTMLElement, signal?: AbortSignal) {
   const current = () => state.view!.readboard;
   groupTitle(body, product("shotsTitle"));
   const status = groupNote(body, "");
@@ -331,13 +335,13 @@ export function captureControls(body: HTMLElement) {
     for (const el of [mib, days]) el.setAttribute("aria-invalid", String(!el.validity.valid));
     error.hidden = mib.validity.valid && days.validity.valid;
     const c = current().capture!;
-    save.disabled = !error.hidden || c.saving || c.clearing || (mib.valueAsNumber === c.settings.mib && days.valueAsNumber === c.settings.days);
+    save.disabled = requests.busy || !error.hidden || c.saving || c.clearing || (mib.valueAsNumber === c.settings.mib && days.valueAsNumber === c.settings.days);
   };
   mib.oninput = days.oninput = validate;
   let previous = "";
   let lastCapture: ReadBoardView["capture"] = null;
   let lastConnection: string | undefined;
-  return () => {
+  const refresh = () => {
     const board = current();
     const c = board.capture!;
     const last = lastCapture;
@@ -365,13 +369,13 @@ export function captureControls(body: HTMLElement) {
     details.hidden = !c.generation && !allowed;
     controls.hidden = !c.generation;
     allow.hidden = !c.generation || allowed;
-    revoke.hidden = !allowed && !c.unsaved_denial;
-    revoke.disabled = c.unsaved_denial && c.saving;
+    revoke.hidden = !requests.allowing && !requests.revoking && !allowed && !c.unsaved_denial;
+    revoke.disabled = requests.revoking || (!requests.allowing && c.unsaved_denial && c.saving);
     boost.hidden = !allowed || !c.generation || c.state === "Off" || c.clearing;
-    boost.disabled = c.saving || (!c.boosted && (c.state !== "Normal" || !c.session));
+    boost.disabled = requests.busy || c.saving || (!c.boosted && (c.state !== "Normal" || !c.session));
     boost.textContent = product(c.boosted ? "shotsStop" : "shotsBoost");
     resume.hidden = !allowed || c.state !== "Off";
-    clear.disabled = allow.disabled = resume.disabled = c.clearing || c.saving;
+    clear.disabled = allow.disabled = resume.disabled = requests.busy || c.clearing || c.saving;
     validate();
     // Disabling or hiding the invoking control would send Escape and Tab outside the dialog.
     if (focused && inputs.has(focused) && (focused.matches(":disabled") || focused.closest("[hidden]"))) {
@@ -386,4 +390,9 @@ export function captureControls(body: HTMLElement) {
     }
     stats.textContent = lines.join("\n");
   };
+  requests.addEventListener("change", () => {
+    lastCapture = null;
+    refresh();
+  }, { signal });
+  return refresh;
 }

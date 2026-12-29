@@ -68,16 +68,22 @@ export function lastReplaced(): RecordReplaced | null {
  *  its answer with this one (`===`) and closes without a word, undoing what its opening did. */
 export const OTHER_RECORD: CommandResult = Object.freeze({ type: "Unchanged" });
 
+/** The first published view known to include the capture decision, not a save receipt. */
+export type DesktopResult = CommandResult & { captureView?: number };
+
 /** Sends `command` for the record `document`: the one a dialog was opened on, or the one the
  *  page shows (app.ts shownRecord). A command that acts on the open record does nothing, and
  *  answers `OTHER_RECORD`, when the core has another record open by then; commands of no record
  *  (settings, engines, layouts) run whatever is open. Null names no record. */
-export async function dispatch(command: Command, document: number | null, toolPosition?: { revision: number; node: number; numberView?: number }): Promise<CommandResult> {
+export async function dispatch(command: Command, document: number | null, toolPosition?: { revision: number; node: number; numberView?: number }): Promise<DesktopResult> {
   if (chooses(command)) nativeDialog();
-  const reply = await invoke<CommandReply & { numberView?: number }>("dispatch_command", { command, document, toolPosition });
+  const reply = await invoke<CommandReply & { numberView?: number; captureView?: number }>("dispatch_command", { command, document, toolPosition });
   if (toolPosition && reply.numberView !== undefined) toolPosition.numberView = reply.numberView;
   if (reply.replaced) replaced = reply.replaced;
-  return reply.other_record ? OTHER_RECORD : reply.result;
+  if (reply.other_record) return OTHER_RECORD;
+  const result: DesktopResult = reply.result;
+  if (reply.captureView !== undefined) result.captureView = reply.captureView;
+  return result;
 }
 
 export function searchFunctions(query: string, language: Language): Promise<FunctionMatch[]> {
