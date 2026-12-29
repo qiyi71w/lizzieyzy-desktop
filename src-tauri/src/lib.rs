@@ -1489,14 +1489,28 @@ async fn run_command(
             } else {
                 None
             };
-            let (result, install) = {
+            let capture = matches!(op, lizzie_core::api::ReadBoardCommand::Capture { .. });
+            let (result, install, save) = {
                 let mut wb = shared.workbench.lock().unwrap();
                 if let Some(scale) = scale {
                     wb.set_readboard_display_scale(scale);
                 }
                 let result = wb.readboard(op)?;
-                (result, wb.take_readboard_install())
+                let save = if capture && matches!(result, CommandResult::Done) { wb.capture_save() } else { None };
+                (result, wb.take_readboard_install(), save)
             };
+            if let Some(save) = save {
+                let shared = shared.clone();
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let mut next = Some(save);
+                    while let Some(job) = next {
+                        let saved = job.write().is_ok();
+                        next = shared.workbench.lock().unwrap().finish_capture_save(job, saved);
+                    }
+                    publish(&app, &shared);
+                });
+            }
             if let Some(install) = install {
                 readboard::install_update(app.clone(), shared.clone(), install);
             }
@@ -3345,7 +3359,14 @@ pub fn run() {
                 shared.workbench.lock().unwrap().flush_engine_settings();
                 // Only this run's own helper is asked to quit and stopped; the target window is
                 // left as it is.
-                shared.workbench.lock().unwrap().readboard_shutdown();
+                let save = {
+                    let mut wb = shared.workbench.lock().unwrap();
+                    wb.readboard_shutdown();
+                    wb.close_capture()
+                };
+                if let Some(job) = save {
+                    if let Err(error) = job.write() { eprintln!("Could not save screenshot settings: {error}"); }
+                }
                 shared.workbench.lock().unwrap().end_engines();
                 web_board::stop(app, &shared);
                 shared.workbench.lock().unwrap().stop_benchmark();

@@ -295,6 +295,79 @@ impl Rig {
     }
 }
 
+#[test]
+fn revocation_after_helper_exit_retries_a_failed_save_on_shutdown() {
+    use lizzie_core::api::CaptureAction;
+    use lizzie_core::settings::{BoardCaptureSettings, CaptureConsent};
+    let mut r = Rig::new();
+    let file = r.wb.storage().config_dir.join("board-capture.json");
+    let allowed = BoardCaptureSettings { consent: CaptureConsent::Allowed, ..Default::default() };
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, serde_json::to_vec(&allowed).unwrap()).unwrap();
+    let revoke = ReadBoardCommand::Capture {
+        connection: Some("stale".into()), process_session_id: "old".into(), generation: 0, session: 0, action: CaptureAction::Revoke,
+    };
+    r.wb.readboard(revoke).unwrap();
+    let failed = r.wb.capture_save().unwrap();
+    r.wb.finish_capture_save(failed, false);
+    assert!(r.wb.view(false).readboard.capture.unwrap().unsaved_denial);
+    let retry = r.wb.close_capture().unwrap();
+    retry.write().unwrap();
+    let saved: BoardCaptureSettings = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(saved.consent, CaptureConsent::Denied);
+}
+
+// The native launch requires an absolute Windows path for its private log directory.
+#[cfg(windows)]
+#[test]
+fn history_requires_a_bound_offer_and_rejects_stale_grants() {
+    use lizzie_core::api::CaptureAction;
+    let mut r = Rig::new();
+    let h = r.open();
+    r.lines(h, &["ready", "readboardLoggingV1 P1 on off off healthy 0"]);
+    let lines = r.helpers.sent_to(h);
+    let offer = lines.iter().find_map(|s| s.strip_prefix("readboardJournalOpen P1 ")).unwrap();
+    r.line(h, &format!("readboardJournalReady P1 {offer} 1798541045214132499 3"));
+    let peer = "P1 1798541045214132499 3";
+    let nonce = "d017a42710024e6ba4fde03ee8fda47c";
+    let last = |r: &Rig| r.helpers.sent_to(h).pop().unwrap();
+    assert_eq!(last(&r), format!("readboardHistoryOpen {peer} 1"));
+    let ready = format!("readboardHistoryReady {peer} 1 {nonce} 2");
+    for wrong in [ready.replace(" 3 ", " 4 "), ready.replace("P1", "P2"), ready.replace(nonce, "test")] {
+        assert!(!r.line(h, &wrong));
+    }
+    assert!(r.line(h, &ready));
+    let set = format!("readboardHistorySet {peer} {nonce}");
+    assert_eq!(last(&r), format!("{set} 2 1 off 2147483648 7 0"));
+    let command = |generation, action| ReadBoardCommand::Capture {
+        connection: Some(h.to_string()), process_session_id: "P1".into(), generation, session: 0, action,
+    };
+    let allow = command(1, CaptureAction::Allow);
+    r.wb.readboard(allow.clone()).unwrap();
+    let save = r.wb.capture_save().unwrap();
+    assert_eq!(last(&r), format!("{set} 2 1 off 2147483648 7 0"));
+    save.write().unwrap();
+    r.wb.finish_capture_save(save, true);
+    assert_eq!(last(&r), format!("{set} 3 2 normal 2147483648 7 0"));
+    let observed = format!("readboardHistoryObserved {peer} {nonce} 3 2 normal ready 2 2147483648 7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1");
+    assert!(!r.line(h, &observed.replace(nonce, "00000000000000000000000000000000")));
+    assert!(r.line(h, &observed));
+    r.wb.readboard(command(2, CaptureAction::Revoke)).unwrap();
+    let refusal = r.wb.capture_save().unwrap();
+    r.wb.finish_capture_save(refusal, false);
+    assert!(r.wb.view(false).readboard.capture.unwrap().unsaved_denial);
+    assert!(!r.line(h, &observed));
+    assert!(!r.line(h, &ready));
+    assert_eq!(r.wb.readboard(allow.clone()).unwrap(), CommandResult::Unchanged);
+    assert_eq!(last(&r), format!("{set} 4 3 off 2147483648 7 0"));
+    r.open();
+    assert_eq!(r.wb.readboard(allow).unwrap(), CommandResult::Unchanged);
+    assert_eq!(r.wb.readboard(command(2, CaptureAction::Revoke)).unwrap(), CommandResult::Done);
+    let refusal = r.wb.capture_save().unwrap();
+    refusal.write().unwrap();
+    r.wb.finish_capture_save(refusal, true);
+    assert!(!r.wb.view(false).readboard.capture.unwrap().unsaved_denial);
+}
 fn p(x: u16, y: u16) -> Point {
     Point { x, y }
 }

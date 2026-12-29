@@ -2091,6 +2091,35 @@ fn stored_phase_bounds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u32; 2
     Ok(crate::strength::parse_phase_bounds(&value).unwrap_or(crate::strength::DEFAULT_PHASE_BOUNDS))
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum CaptureConsent {
+    #[default]
+    Ask,
+    Dismissed,
+    Denied,
+    Allowed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardCaptureSettings {
+    pub consent: CaptureConsent,
+    pub mib: u32,
+    pub days: u16,
+}
+
+impl Default for BoardCaptureSettings {
+    fn default() -> Self {
+        Self { consent: CaptureConsent::Ask, mib: 2048, days: 7 }
+    }
+}
+
+impl BoardCaptureSettings {
+    pub(crate) fn valid(self) -> bool {
+        (1..=1_048_576).contains(&self.mib) && (1..=365).contains(&self.days)
+    }
+}
+
 /// 棋盘同步工具 (ReadBoard) options (Java `ui.*` keys; defaults from `Config.java`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]

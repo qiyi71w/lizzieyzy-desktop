@@ -12,6 +12,9 @@
 //! reported back to it as local moves.
 
 mod gma;
+mod capture;
+pub use capture::CaptureSave;
+pub(super) use capture::CapturePreferences;
 
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
@@ -22,6 +25,9 @@ use crate::api::{
 };
 use crate::diagnostics::journal::{Event, FrameOutcome, SyncStep};
 use crate::readboard::timeline::Timeline;
+use crate::readboard::history::{History, Mode};
+use crate::settings::{CaptureConsent, BoardCaptureSettings};
+use crate::api::{CaptureAction, CaptureView};
 use crate::engine::runtime::{InstanceId, Phase};
 use crate::readboard::session::RecoveryOutcome;
 use crate::readboard::launch::{self, LaunchParams};
@@ -47,6 +53,7 @@ struct Helper {
     session: ReadBoardSession,
     logging: LoggingControl,
     timeline: Timeline,
+    history: History,
     /// What the process printed before its first protocol line, which is the runtime's own error
     /// when it never becomes the tool. `None` once the protocol began.
     start_output: Option<Vec<String>>,
@@ -341,7 +348,7 @@ impl Workbench {
         if let HelperInput::Line(line) = &input {
             let line = line.strip_suffix('\r').unwrap_or(line);
             self.diagnostics.helper_line(line.len());
-            if line.starts_with("readboardJournal") || logging::is_control_line(line) {
+            if line.starts_with("readboardJournal") || line.starts_with("readboardHistory") || logging::is_control_line(line) {
                 if let Some(helper_frame) = h.timeline.interrupt() {
                     self.diagnostics.board_event(helper, 0, Event::BoardInterrupted { helper_frame });
                 }
@@ -549,6 +556,9 @@ impl Workbench {
                 }
                 Ok(CommandResult::Done)
             }
+            ReadBoardCommand::Capture { connection, process_session_id, generation, session, action } => {
+                self.capture_command(connection, process_session_id, generation, session, action)
+            }
             ReadBoardCommand::SetHelperLogging { connection, process_session_id, diagnostics, trace } => {
                 if !self.readboard.helper.as_ref().is_some_and(|h| {
                     connection.parse::<HelperId>() == Ok(h.id)
@@ -707,6 +717,7 @@ impl Workbench {
             self.readboard.gma.deadline(),
             helper.and_then(|h| h.session.next_deadline()),
             helper.and_then(|h| h.logging.next_deadline()),
+            helper.and_then(|h| h.history.deadline),
         ]
         .into_iter()
         .flatten()
@@ -717,6 +728,11 @@ impl Workbench {
         let mut changed = self.gma_tick(now);
         if let Some(h) = self.readboard.helper.as_mut() {
             changed |= h.logging.tick(now);
+            let previous = h.history.view.state;
+            if let Some(query) = h.history.tick(now) {
+                changed |= previous != h.history.view.state;
+                self.readboard_send(&query);
+            }
         }
         if self.readboard.helper.as_ref().and_then(|h| h.session.next_deadline()).is_some_and(|d| d <= now) {
             changed |= self.with_session(|session, board, ctx| session.tick(board, ctx, now));
@@ -782,6 +798,13 @@ impl Workbench {
             update_offer: self.readboard.update.as_ref().map(|u| u.request.version_tag().to_string()),
             pondering_notice: self.readboard.gma.pondering_notice(),
             logging: helper.map(|h| logging_view(h.id, h.logging.snapshot(), h.timeline.peer.is_some())),
+            capture: (self.readboard.kind == Some(HelperKind::Native)).then(|| CaptureView {
+                settings: self.capture.settings,
+                saving: self.capture.saving(),
+                failed: self.capture.failed,
+                unsaved_denial: self.capture.unsaved_denial,
+                ..helper.map(|h| h.history.view).unwrap_or_default()
+            }),
             always_sync_board_stat: self.config.read_board.always_sync_board_stat,
             get_focus: self.config.read_board.get_focus,
             no_sound_in_sync: self.config.read_board.no_sound_in_sync,
@@ -852,6 +875,7 @@ impl Workbench {
                     session: ReadBoardSession::new(self.readboard_settings(), kind),
                     logging: LoggingControl::for_launch(logging.as_ref()),
                     timeline: Timeline::default(),
+                    history: History::default(),
                     start_output: Some(Vec::new()),
                     waiting_board: None,
                 });
@@ -1326,9 +1350,25 @@ impl Workbench {
         CommandResult::Done
     }
 
+    fn send_capture(&mut self, mode: Mode, settings: BoardCaptureSettings) {
+        if let Some(h) = self.readboard.helper.as_mut().filter(|h| h.history.view.generation != 0) {
+            let line = h.history.set(mode, settings, Instant::now());
+            self.readboard_send(&line);
+        }
+    }
+
     // -------------------------------------------------------------------- logging
 
     fn readboard_control(&mut self, line: &str, now: Instant) -> bool {
+        if line.starts_with("readboardHistory") {
+            let settings = self.capture.settings;
+            let Some(h) = self.readboard.helper.as_mut() else { return false };
+            let previous = h.history.view;
+            let Some(reply) = h.history.receive(line, settings, now) else { return false };
+            let changed = previous != h.history.view;
+            if let Some(set) = reply { self.readboard_send(&set); }
+            return changed;
+        }
         let Some(h) = self.readboard.helper.as_mut() else { return false };
         if line.starts_with("readboardJournalFrame") {
             // An invalid start resets context but can leave rows in the session.
@@ -1343,6 +1383,10 @@ impl Workbench {
             let Some((accept, peer)) = h.timeline.ready(process, line, now) else { return false };
             if self.readboard.host.as_mut().is_some_and(|host| host.send(h.id, &accept).is_ok()) {
                 h.timeline.peer = Some(peer);
+                if self.readboard.kind == Some(HelperKind::Native) {
+                    let probe = h.history.open(process, peer, now);
+                    self.readboard_send(&probe);
+                }
                 self.readboard_link();
                 return true;
             }
