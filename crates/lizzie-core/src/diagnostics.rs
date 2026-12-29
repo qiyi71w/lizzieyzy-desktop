@@ -371,7 +371,7 @@ impl Diagnostics {
     }
 
     /// `connection` and `frame` are assigned locally, never parsed from untrusted text.
-    #[inline]
+    #[inline(always)]
     pub fn engine_event(&self, connection: u64, frame: u64, event: Event) {
         let Some(journal) = &self.0.journal else { return };
         let flags = self.0.engine_flags.load(Ordering::Acquire);

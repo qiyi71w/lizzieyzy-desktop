@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(any(not(windows), test))]
+use std::time::Instant;
 
 mod segments;
 pub use segments::{read, Segment};
@@ -185,14 +187,59 @@ struct Shared {
     failed: AtomicBool,
 }
 
+// Keep the same monotonic source as Instant on Windows. Subtract the run anchor
+// before converting to microseconds, without an intermediate absolute Duration.
+#[cfg(windows)]
+mod clock {
+    use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+
+    fn ticks() -> u64 {
+        let mut value = 0;
+        // SAFETY: Windows provides QPC on all supported versions; the pointer is a
+        // writable, aligned LARGE_INTEGER for the duration of the call.
+        unsafe { QueryPerformanceCounter(&mut value); }
+        value as u64
+    }
+
+    pub(super) struct Epoch {
+        start: u64,
+        frequency: u64,
+    }
+
+    impl Epoch {
+        pub(super) fn now() -> Self {
+            let mut frequency = 0;
+            // SAFETY: same writable LARGE_INTEGER contract as QPC. Its positive
+            // frequency is fixed at system boot and shared across processors.
+            unsafe { QueryPerformanceFrequency(&mut frequency); }
+            Self { start: ticks(), frequency: frequency as u64 }
+        }
+
+        #[inline]
+        pub(super) fn micros(&self) -> u64 {
+            let delta = ticks().saturating_sub(self.start);
+            if self.frequency % 1_000_000 == 0 {
+                delta / (self.frequency / 1_000_000)
+            } else {
+                (u128::from(delta) * 1_000_000 / u128::from(self.frequency)) as u64
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+use clock::Epoch;
+#[cfg(not(windows))]
+type Epoch = Instant;
+
 pub(super) struct Journal {
-    epoch: Instant,
+    epoch: Epoch,
     shared: Arc<Shared>,
 }
 
 impl Journal {
     pub fn new(dir: PathBuf) -> Self {
-        let epoch = Instant::now();
+        let epoch = Epoch::now();
         let run = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -244,7 +291,7 @@ impl Journal {
         Self { epoch, shared }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn submit(&self, session: u64, connection: u64, frame: u64, event: Event) {
         let mut q = self.shared.queue.lock().unwrap();
         if q.closing {
@@ -253,6 +300,9 @@ impl Journal {
         q.seq += 1;
         let record = Record {
             seq: q.seq,
+            #[cfg(windows)]
+            us: self.epoch.micros(),
+            #[cfg(not(windows))]
             us: self.epoch.elapsed().as_micros() as u64,
             session,
             connection,
@@ -306,6 +356,7 @@ impl Drop for Journal {
 struct Losses(Vec<Record>);
 
 impl Losses {
+    #[cold]
     fn add(&mut self, mut row: Record, reason: Loss) {
         let (n, start, end) = match row.event {
             Event::Gap { count, first_us, last_us, .. } => (count, first_us, last_us),
@@ -340,7 +391,7 @@ mod tests {
     fn desktop_exit_signals_a_stalled_writer_without_waiting_for_drain() {
         let shared = Arc::new(Shared::default());
         let diagnostics = super::super::Diagnostics(Arc::new(super::super::Inner {
-            journal: Some(Journal { epoch: Instant::now(), shared: shared.clone() }),
+            journal: Some(Journal { epoch: Epoch::now(), shared: shared.clone() }),
             ..Default::default()
         }));
         let start = Instant::now();
@@ -354,7 +405,7 @@ mod tests {
     fn stalled_writer_preserves_critical_events_and_reports_bounded_loss() {
         // Withhold the worker entirely: not one slot can be returned during the burst.
         let journal = Journal {
-            epoch: Instant::now(),
+            epoch: Epoch::now(),
             shared: Arc::default(),
         };
         for _ in 0..LIMIT * 3 {
