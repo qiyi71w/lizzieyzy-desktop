@@ -383,7 +383,7 @@ impl Workbench {
     /// Starts the analysis engine process for `command`, on the SSH host when 远程引擎 is on.
     fn start_analysis_worker(&mut self, command: &str) -> Result<InstanceId, LaunchError> {
         let ssh = self.analysis_ssh().cloned();
-        self.engines.start_worker_on(command, "AnalysisEngine", ssh.as_ref())
+        self.engines.start_worker_on(command, ssh.as_ref())
     }
 
     /// `QuickAnalysisPrimaryReuse`: the one rule for whether an analysis borrows the foreground

@@ -100,7 +100,7 @@ impl Workbench {
         if let Some(worker) = s.worker.filter(|&worker| self.engines.worker_alive(worker)) {
             return Some(worker);
         }
-        let worker = self.engines.start_worker(&s.command, "HumanSL").ok()?;
+        let worker = self.engines.start_worker(&s.command).ok()?;
         self.engines.report_worker_diagnostics(worker);
         self.human_sl.session.as_mut()?.worker = Some(worker);
         Some(worker)

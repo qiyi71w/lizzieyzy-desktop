@@ -485,14 +485,11 @@ impl Workbench {
         session.version_seen = false;
         session.tip_key = "ContributeView.lblTip".into();
         let command = session.engine_command.clone();
-        let shown = session.shown_command.clone();
         let ssh = session.remote.clone();
         let cwd = session.cwd.clone();
         session.launch = Launch::default();
         match self.engines.start_worker_in_dir(
             &command,
-            &shown,
-            CONSOLE_ENGINE,
             ssh.as_ref(),
             Some(cwd.as_path()),
         ) {

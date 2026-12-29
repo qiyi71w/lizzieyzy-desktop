@@ -814,7 +814,7 @@ impl Workbench {
         if let Some(result) = launch {
             let started = result.map_err(|message| (message, None)).and_then(|(command, fp)| {
                 self.engines
-                    .start_worker(&command, "HumanSL 40 policy")
+                    .start_worker(&command)
                     .map(|worker| (worker, fp))
                     .map_err(|e| (e.message, e.diagnosis))
             });

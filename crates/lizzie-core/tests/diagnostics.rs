@@ -147,3 +147,40 @@ fn a_full_log_rolls_over_at_10_mib_and_keeps_7_days_and_100_mib_of_archives() {
     std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(std::fs::File::open(archive.join(today)).unwrap()), &mut rolled).unwrap();
     assert_eq!(rolled.len(), 10 << 20);
 }
+
+#[test]
+fn a_new_run_reads_valid_rows_before_a_damaged_tail_and_respects_the_saved_switches() {
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
+    use lizzie_core::diagnostics::Diagnostics;
+    use std::io::Write;
+    let root = tempfile::tempdir().unwrap();
+    let logs = root.path();
+    let old = logs.join("engine-trace.log");
+    std::fs::write(&old, "legacy-private").unwrap();
+    let first = Diagnostics::new(logs.into());
+    first.engine_event(1, 0, Event::Engine(Stage::Start));
+    assert!(first.finish());
+    let file = std::fs::read_dir(logs.join("journal-v1")).unwrap().next().unwrap().unwrap().path();
+    let mut f = std::fs::OpenOptions::new().append(true).open(file).unwrap();
+    f.set_len(f.metadata().unwrap().len() - 5).unwrap();
+    f.write_all(b"{\"event\":\"private-tail").unwrap();
+    drop(f);
+    let next = Diagnostics::new(logs.into());
+    next.apply(&LoggingSettings { diagnostics_enabled: false, ..Default::default() });
+    next.engine_event(2, 0, Event::Engine(Stage::Start));
+    next.start_full_trace(&[TraceScope::EngineGtp]).unwrap();
+    next.engine_event(2, 0, Event::Stderr { bytes: 30 });
+    next.stop_full_trace();
+    next.engine_event(2, 0, Event::Stderr { bytes: 42 });
+    assert!(next.finish());
+    let daily = read(logs, Channel::Daily).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(daily.len(), 1);
+    assert!(daily[0].incomplete);
+    assert_eq!(daily[0].records.len(), 1);
+    assert_eq!(daily[0].records[0].event, Event::Engine(Stage::Start));
+    let trace = read(logs, Channel::EngineTrace).unwrap().next().unwrap().unwrap();
+    assert!(!trace.incomplete);
+    assert_eq!(trace.records.len(), 1);
+    assert_eq!(trace.records[0].event, Event::Stderr { bytes: 30 });
+    assert_eq!(std::fs::read_to_string(old).unwrap(), "legacy-private");
+}

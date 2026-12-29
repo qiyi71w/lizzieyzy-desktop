@@ -449,7 +449,7 @@ impl Workbench {
         self.paused = true;
         self.engines.set_human_sl(true);
         self.sync_engine();
-        let worker = match self.engines.start_worker(&command, "HumanSL") {
+        let worker = match self.engines.start_worker(&command) {
             Ok(w) => w,
             Err(error) => {
                 self.engines.set_human_sl(false);

@@ -219,7 +219,7 @@ impl Workbench {
             // 远程引擎: measured scenes describe this machine, not the SSH host
             // (`MeasuredKataGoTuning` refuses remote analysis).
             let started = match self.analysis_ssh().cloned() {
-                Some(ssh) => self.engines.start_worker_on(&command, "WholeGameAnalysis", Some(&ssh)),
+                Some(ssh) => self.engines.start_worker_on(&command, Some(&ssh)),
                 None => self.engines.start_whole_game_worker(&command, &base, saved),
             };
             started.ok().map(|instance| Engine::Process { instance, queries: HashMap::new() })

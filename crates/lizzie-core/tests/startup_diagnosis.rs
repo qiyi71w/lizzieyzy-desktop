@@ -327,7 +327,7 @@ fn an_analysis_process_of_a_refused_engine_is_not_started_either() {
     let mut engines = Engines::new(Box::new(FakeLauncher(world.clone())), Vec::new());
     engines.set_host_system(mac("14.6"), r::Catalog::embedded().unwrap());
     let katago = package(dir.path(), "macos-amd64");
-    let refused = engines.start_worker(&format!("{} analysis", katago.display()), "AnalysisEngine");
+    let refused = engines.start_worker(&format!("{} analysis", katago.display()));
     assert_eq!(refused.unwrap_err().diagnosis, too_old("14.6"));
     assert!(world.launched().is_empty());
 }

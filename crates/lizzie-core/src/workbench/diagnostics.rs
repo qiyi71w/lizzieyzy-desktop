@@ -26,12 +26,14 @@ impl Workbench {
             return Ok(false);
         }
         self.commit_config(|c| c.logging = settings.clone())?;
+        self.engines.split_diagnostics();
         self.diagnostics.apply(&settings);
         Ok(true)
     }
 
     /// The saved switches changed elsewhere (a Java import).
     pub(super) fn logging_replaced(&mut self) {
+        self.engines.split_diagnostics();
         self.diagnostics.apply(&self.config.logging);
     }
 
@@ -41,6 +43,9 @@ impl Workbench {
     /// stops. Off ends the session (停止完整日志).
     pub fn set_full_trace(&mut self, enabled: bool, scopes: Option<Vec<TraceScope>>) -> Result<bool, ApiError> {
         if !enabled {
+            if self.diagnostics.full_trace().contains(&TraceScope::EngineGtp) {
+                self.engines.split_diagnostics();
+            }
             let stopped = self.diagnostics.stop_full_trace();
             if stopped {
                 self.log(false, "full trace stopped".into());
@@ -59,6 +64,9 @@ impl Workbench {
             }
             None => self.config.logging.preferred_full_trace_scopes.clone(),
         };
+        if scopes.is_empty() || scopes.contains(&TraceScope::EngineGtp) {
+            self.engines.split_diagnostics();
+        }
         self.diagnostics
             .start_full_trace(&scopes)
             .map_err(|e| ApiError::new(ErrorKind::Io, format!("full trace: {e}")))?;

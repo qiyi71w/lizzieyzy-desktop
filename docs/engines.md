@@ -529,8 +529,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     engine list is saved; **Discard changes**, or quitting without saving, keeps the
     earlier one, and a scan with an empty password field keeps it too.
   - Starting the engine gives the client the saved password in place of `{saved-password}`. The
-    engine list shows the command with the placeholder; failure messages, logs and diagnostics show
-    it with the password masked (`--password <redacted>`). The client prints the password itself
+    engine list shows the command with the placeholder; failure messages show it with the
+    password masked (`--password <redacted>`). Engine journals omit the command line.
+    The client prints the password itself
     when its login fails; that text is masked as a whole, whatever characters the password holds, in
     the failure message, the GTP console, the logs, diagnostics and the performance page's
     benchmark output. A local engine gets the saved password
@@ -795,8 +796,12 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   the console stays usable. Like Java, `komi <v>` sets the
   game komi and `undo` steps back in the record; other commands that would change the engine's
   board (`play`, `clear_board`, `place_free_handicap`, …) are refused because the record owns the
-  position. **Full Logs** (完整日志) with the **Engine/GTP** (引擎/GTP) scope writes the GTP traffic
-  to `logs/engine-trace.log`. With **Keep logging GTP when the console is hidden**
+  position. [Diagnostics](interface.md) records engine starts, switches and exits, command types,
+  response times and outcomes. During analysis each interval reports output lines and bytes,
+  accepted updates and visits. A quiet interval with no updates helps locate a stall after a restart.
+  **Full Logs** (完整日志) with the **Engine/GTP** (引擎/GTP) scope adds individual input and
+  output sizes and timing. Neither journal stores command arguments, response text or board data.
+  With **Keep logging GTP when the console is hidden**
   (控制台隐藏时仍记录 GTP) (**Config > Advanced > Logging and analysis refresh**, on by default)
   turned off, a hidden console records only engines
   that are still starting; once an engine is ready its traffic appears only while the console is
@@ -854,7 +859,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
   Engines are ended (`quit`, then killed after 3 s) when the application exits, including
   application Quit.
-- Logs, the full-log files, failure details and exported diagnostics pass through a port of
+- Engine journals use only predefined categories and numbers. Text logs, failure details
+  and exported diagnostics pass through a port of
   Java's credential sanitizer (`--password …`, `token=…`, JSON credential keys, authorization
   headers, URL user info, encoded forms); the live console shows raw traffic like Java, except
   an iKataGo engine's password. Text

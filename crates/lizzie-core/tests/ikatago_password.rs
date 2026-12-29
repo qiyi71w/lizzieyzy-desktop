@@ -278,7 +278,10 @@ fn the_launched_client_gets_the_saved_password_while_the_failure_logs_and_settin
     assert!(!shown.contains(secret), "{shown}");
     assert!(shown.contains("login refused"), "the client's output is shown: {shown}");
     let log = bench.log.lock().unwrap().clone();
-    assert!(!log.is_empty(), "the failure was logged");
+    assert!(bench.wb.diagnostics().finish());
+    let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
+    assert!(read(&logs, Channel::Daily).unwrap().any(|s| s.unwrap().records.iter().any(|r| r.event == Event::Engine(Stage::Failed))));
     assert!(!log.contains(secret), "{log}");
     assert_eq!(files_holding(dir.path(), secret, &[&program]), Vec::<PathBuf>::new());
 }
@@ -318,6 +321,7 @@ fn a_password_the_client_prints_is_masked_whole_in_the_failure_the_console_and_t
             for text in [&shown, &console.join("\n"), &log] {
                 assert!(!text.contains("tailZ"), "{secret}: {text}");
             }
+            assert!(bench.wb.diagnostics().finish());
             let files = files_holding(&dir.path().join("data"), "tailZ", &[]);
             assert!(files.is_empty(), "{secret}: {files:?}");
         }
@@ -546,7 +550,9 @@ fn a_password_in_a_successful_answer_reaches_no_log() {
     let mut log: Vec<_> = bench.wb.take_logs().into_iter().map(|l| l.text).collect();
     log.push(bench.log.lock().unwrap().clone());
     let log = log.join("\n");
-    assert!(log.contains("engine ready: KataGo 1.16.4") && !log.contains("tailZ"), "{log}");
+    assert!(!log.contains("tailZ"), "{log}");
+    assert!(bench.wb.diagnostics().finish());
+    assert!(files_holding(&dir.path().join("data"), "tailZ", &[]).is_empty());
 }
 
 /// Settings as an earlier version (or a hand edit) left them, written before the workbench starts:

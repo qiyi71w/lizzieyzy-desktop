@@ -317,16 +317,20 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   folder and exports a diagnostics zip. **Diagnostic recording** (诊断记录) and its four modules
   (**Engine**, **GTP Summary** (GTP 摘要), **ReadBoard/Yike** (读盘/弈客), **Network/Remote**
   (网络/远程)) take effect on **Apply** (应用) without a restart and are saved (config `logging`,
-  all on by default); they decide which summary records reach `app.log`. A failed network request
-  is always recorded. **Full Logs** (完整日志) is a session, not a setting: after a confirmation
-  it writes the chosen scopes (**Engine/GTP** (引擎/GTP) → `logs/engine-trace.log`,
+  all on by default). Engine and GTP summaries go to `logs/journal-v1/daily.*.jsonl`.
+  ReadBoard and network summaries go to `app.log`; a failed network request is always recorded.
+  **Full Logs** (完整日志) is a session, not a setting: after a confirmation
+  it writes the chosen scopes (**Engine/GTP** (引擎/GTP) → `logs/journal-v1/engine.*.jsonl`,
   **ReadBoard/Yike** → `logs/readboard-trace.log`, **Network/WebSocket** (网络/WebSocket) →
   `logs/network-trace.log`; none chosen means all) until it is stopped (here or with **Help** >
   **Stop Full Logs** (停止完整日志)). The scope choice is saved for
   the next session; while one runs its scopes are locked, and a restart never resumes it.
-  Like Java, each full log rolls over at 10 MB or on a new day into `logs/archive/`
-  (`<name>.<date>.<n>.log.gz`), keeping 7 days and at most 100 MB of archives per log.
-  Diagnostics exports include the active files and, on Windows, the Windows version with its update
+  Logs roll over at 10 MiB or on a new day, with seven days and 100 MiB of archives per log.
+  Engine journals keep compressed segments (`.jsonl.gz`) alongside the current files, separately
+  for summaries and traces. Earlier runs remain readable. A `gap` indicates lost records; a
+  missing end marker means the final segment may be incomplete. The other full logs roll into
+  `logs/archive/` (`<name>.<date>.<n>.log.gz`).
+  Diagnostics exports include the active legacy log files and, on Windows, the Windows version with its update
   level (`osVersion` in `snapshots/runtime.txt`). Each exported log passes the credential filter
   entry by entry: a timestamped line with the lines that follow it is one entry, and a log without
   timestamps (JSON lines) goes line by line. An entry the filter cannot handle is replaced by

@@ -1351,10 +1351,6 @@ impl Workbench {
             Some(i) => i,
             None => match self.engines.start(&profile, self.bootstrap(&profile)) {
                 Ok(i) => {
-                    self.log(
-                        false,
-                        format!("engine start [{}] {}", profile.name, sanitize(&profile.command)),
-                    );
                     if !self.tsumego_active() {
                         self.start_komi = Some((i, target_komi));
                     }
@@ -1527,17 +1523,7 @@ impl Workbench {
         let instance = match self.reusable_engine(&profile) {
             Some(i) => i,
             None => match self.engines.start(&profile, self.bootstrap(&profile)) {
-                Ok(i) => {
-                    self.log(
-                        false,
-                        format!(
-                            "secondary engine start [{}] {}",
-                            profile.name,
-                            sanitize(&profile.command)
-                        ),
-                    );
-                    i
-                }
+                Ok(i) => i,
                 Err(mut f) => {
                     f.secondary = true;
                     self.engine_failed(*f);
@@ -2617,9 +2603,6 @@ impl Workbench {
             match ev {
                 RuntimeEvent::Ready { instance } => {
                     self.restart_ready(instance);
-                    if let Some((name, version, _)) = self.engines.identity(instance) {
-                        self.log(false, format!("engine ready: {name} {version}"));
-                    }
                     // An empty record follows the engine first: the engine's komi then applies to
                     // the record it now is (Go only; a Gomoku record has no komi).
                     if !self.tsumego_active() && self.follow_engine_ready(instance) {
@@ -2881,7 +2864,6 @@ impl Workbench {
     /// A failed engine: logged, and reported with the launch command, message and output passed
     /// through the credential sanitizer like Java's failure dialog and copy (`redactSensitiveText`).
     pub(super) fn engine_failed(&mut self, f: EngineFailure) {
-        self.log_engine_failure(&f);
         let remote = f.remote.map(masked_remote);
         let cloud = f.cloud.map(masked_cloud);
         // Java diagnoses the output of a start-up attempt only (`EngineStartupDiagnostics`).
@@ -2901,15 +2883,6 @@ impl Workbench {
             profile_id: f.profile_id,
             secondary: f.secondary,
         });
-    }
-
-    /// The failure's log line: command, message and the last output lines, sanitized.
-    pub(super) fn log_engine_failure(&mut self, f: &EngineFailure) {
-        let tail = f.output.iter().rev().take(5).rev().map(|l| sanitize(l)).collect::<Vec<_>>().join(" / ");
-        self.log(
-            true,
-            format!("engine failed [{}] {}: {} | {tail}", f.engine_name, sanitize(&f.command), sanitize(&f.message)),
-        );
     }
 
     // -------------------------------------------------------------------- projection

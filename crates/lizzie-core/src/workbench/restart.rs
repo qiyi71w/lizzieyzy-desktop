@@ -35,7 +35,6 @@ use std::time::Duration;
 use super::{selection::Selection, Workbench};
 use crate::engine::cloud::CloudStartFailure;
 use crate::engine::runtime::{EngineFailure, InstanceId, Phase};
-use crate::sanitize::sanitize;
 
 /// How long each reconnection in a row of a lost 智子 session waits before it connects. A
 /// session lost again after the last one is not reconnected.
@@ -77,7 +76,6 @@ impl Workbench {
         let proven = !self.restart.unproven.remove(&f.instance);
         let reconnections = self.restart.reconnection.take_if(|(i, _)| *i == f.instance).map_or(0, |(_, n)| n);
         if self.restart.quiet.remove(&f.instance) && f.during_startup {
-            self.log(true, format!("engine restart [{}] failed: {}", f.engine_name, sanitize(&f.message)));
             return false;
         }
         // A deliberately retired cloud session uses Java's transport-recovery path, independent
@@ -94,7 +92,7 @@ impl Workbench {
                 if let Some(profile) = self.engines.foreground_failure().cloned() {
                     self.engines.foreground_launch_failed(&profile, f);
                 }
-                self.log(true, format!("engine restart [{}]: the session was lost after {reconnections} reconnections in a row", f.engine_name));
+                self.log(true, format!("engine restart: session lost after {reconnections} reconnections"));
                 return true;
             }
             if admitted {
@@ -102,7 +100,6 @@ impl Workbench {
                     profile: f.profile_id.clone(), previous: f.instance, reconnections: Some(reconnections), choice,
                 });
             }
-            self.log_engine_failure(f);
             return false;
         }
         // `checkEngineAlive`: the foreground engine only, once it was ready, not while a holder
@@ -157,7 +154,6 @@ impl Workbench {
                 return false;
             }
         };
-        self.log(false, format!("engine restart [{}] {}", profile.name, sanitize(&profile.command)));
         self.restart.unproven.insert(instance);
         if let Some(n) = reconnections {
             self.restart.reconnection = Some((instance, n + 1));
@@ -201,7 +197,6 @@ impl Workbench {
             Some(instance) => instance,
             None => match self.engines.start(&profile, self.bootstrap(&profile)) {
                 Ok(instance) => {
-                    self.log(false, format!("engine restart [{}] {}", profile.name, sanitize(&profile.command)));
                     self.restart.quiet.insert(instance);
                     instance
                 }
@@ -209,7 +204,6 @@ impl Workbench {
                     if seat {
                         self.engines.foreground_launch_failed(&profile, &f);
                     }
-                    self.log(true, format!("engine restart [{}] failed: {}", profile.name, sanitize(&f.message)));
                     return;
                 }
             },

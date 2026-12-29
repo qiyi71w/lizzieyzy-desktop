@@ -2,10 +2,12 @@
 //! `DiagnosticModule`, `TraceScope`) and the 完整日志 session (Java `LoggingRuntime`).
 //!
 //! One [`Diagnostics`] is shared by everything that records: the engines, the 棋盘同步 flow and
-//! the network adapters. A module's diagnostic records reach the application log only while
-//! 诊断记录 and that module are on; a full-log file is written only while a session started for
-//! its scope runs. Every line passes the credential sanitizer before it is written. A full log
-//! rolls over into `archive/` like Java's (`LoggingRuntime.rollingAppender`, `LoggingLimits`).
+//! the network adapters. Engine events use the typed journal; the remaining text scopes
+//! use the application sink and rolling trace files.
+
+pub mod journal;
+use journal::{Event, Journal};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -192,6 +194,10 @@ struct Inner {
     settings: RwLock<LoggingSettings>,
     session: Mutex<Option<Session>>,
     sink: RwLock<Option<LogSink>>,
+    journal: Option<Journal>,
+    engine_flags: AtomicU8,
+    engine_session: AtomicU64,
+    next_session: AtomicU64,
 }
 
 /// Java `LoggingLimits`: the active file rolls over at 10 MiB or on a new day; a log keeps its
@@ -202,6 +208,7 @@ const ARCHIVE_SIZE_CAP_BYTES: u64 = 100 * 1024 * 1024;
 
 struct Session {
     dir: PathBuf,
+    scopes: Vec<TraceScope>,
     files: Vec<TraceFile>,
 }
 
@@ -335,7 +342,34 @@ fn safe_host(host: &str) -> String {
 impl Diagnostics {
     /// Full logs go to `logs_dir`; with the Java defaults until [`Diagnostics::apply`].
     pub fn new(logs_dir: PathBuf) -> Diagnostics {
-        Diagnostics(Arc::new(Inner { logs_dir: Some(logs_dir), ..Inner::default() }))
+        let journal = Some(Journal::new(logs_dir.clone()));
+        let diagnostics = Diagnostics(Arc::new(Inner { logs_dir: Some(logs_dir), journal, ..Inner::default() }));
+        diagnostics.apply(&LoggingSettings::default());
+        diagnostics
+    }
+
+    /// Seal this run. Never wait indefinitely for a blocked disk on application exit.
+    pub fn finish(&self) -> bool {
+        self.0.engine_session.store(0, Ordering::Release);
+        self.0.journal.as_ref().is_none_or(Journal::finish)
+    }
+
+    pub(crate) fn engine_enabled(&self, module: DiagnosticModule) -> bool {
+        self.0.journal.is_some() && (self.records(module) || self.0.engine_session.load(Ordering::Acquire) != 0)
+    }
+
+    /// `connection` and `frame` are assigned locally, never parsed from untrusted text.
+    pub fn engine_event(&self, connection: u64, frame: u64, event: Event) {
+        let Some(journal) = &self.0.journal else { return };
+        let flags = self.0.engine_flags.load(Ordering::Acquire);
+        let daily = match event {
+            Event::Engine(_) => flags & 1 != 0,
+            Event::Command { .. } | Event::Progress { .. } => flags & 2 != 0,
+            _ => false,
+        };
+        if daily { journal.submit(0, connection, frame, event); }
+        let session = self.0.engine_session.load(Ordering::Acquire);
+        if session != 0 { journal.submit(session, connection, frame, event); }
     }
 
     /// Sends application-log lines to `sink`.
@@ -346,7 +380,10 @@ impl Diagnostics {
     /// The saved switches take effect at once (Java `applySettings`); a running session keeps
     /// its scopes.
     pub fn apply(&self, settings: &LoggingSettings) {
-        *self.0.settings.write().unwrap() = settings.clone();
+        let mut current = self.0.settings.write().unwrap();
+        let flags = u8::from(settings.records(DiagnosticModule::Engine)) | (u8::from(settings.records(DiagnosticModule::GtpSummary)) << 1);
+        self.0.engine_flags.store(flags, Ordering::Release);
+        current.clone_from(settings);
     }
 
     pub fn records(&self, module: DiagnosticModule) -> bool {
@@ -394,23 +431,31 @@ impl Diagnostics {
         let scopes = if scopes.is_empty() { TraceScope::ALL.to_vec() } else { scopes_in_order(scopes) };
         std::fs::create_dir_all(&dir)?;
         let mut files = Vec::new();
-        for scope in scopes {
-            files.push(TraceFile::open(&dir, scope)?);
+        for &scope in &scopes {
+            if scope != TraceScope::EngineGtp {
+                files.push(TraceFile::open(&dir, scope)?);
+            }
         }
         self.stop_full_trace();
         let now = millis(SystemTime::now());
         for f in &mut files {
             f.write(&dir, &format!("{now} full trace session started scope={}", f.scope.wire_name()));
         }
-        *self.0.session.lock().unwrap() = Some(Session { dir, files });
+        let mut session = self.0.session.lock().unwrap();
+        if scopes.contains(&TraceScope::EngineGtp) {
+            let n = self.0.next_session.fetch_add(1, Ordering::Relaxed) + 1;
+            self.0.engine_session.store(n, Ordering::Release);
+        }
+        *session = Some(Session { dir, files, scopes });
         Ok(())
     }
 
     /// Ends the running session; `false` when none ran.
     pub fn stop_full_trace(&self) -> bool {
-        let Some(mut session) = self.0.session.lock().unwrap().take() else {
-            return false;
-        };
+        let mut current = self.0.session.lock().unwrap();
+        let Some(mut session) = current.take() else { return false };
+        self.0.engine_session.store(0, Ordering::Release);
+        drop(current);
         let now = millis(SystemTime::now());
         for f in &mut session.files {
             f.write(&session.dir, &format!("{now} full trace session stopped scope={}", f.scope.wire_name()));
@@ -420,13 +465,13 @@ impl Diagnostics {
 
     /// The running session's scopes; empty when none runs.
     pub fn full_trace(&self) -> Vec<TraceScope> {
-        self.0.session.lock().unwrap().as_ref().map(|s| s.files.iter().map(|f| f.scope).collect()).unwrap_or_default()
+        self.0.session.lock().unwrap().as_ref().map(|s| s.scopes.clone()).unwrap_or_default()
     }
 
     /// One line of `scope`'s full log, built only while the session records it.
     pub fn trace(&self, scope: TraceScope, text: impl FnOnce() -> String) {
         let mut session = self.0.session.lock().unwrap();
-        let Some(Session { dir, files }) = session.as_mut() else { return };
+        let Some(Session { dir, files, .. }) = session.as_mut() else { return };
         let Some(file) = files.iter_mut().find(|f| f.scope == scope) else { return };
         file.write(dir, &format!("{} {}", millis(SystemTime::now()), bounded(&text())));
     }

@@ -30,7 +30,8 @@ use super::profile::{CustomPdaMode, CustomPdaSettings, EngineProfile};
 use super::raw_net::{self, RawNetMode, RawNetView};
 use super::rules::KataRules;
 use super::ssh::{RemoteFailure, SshSettings};
-use crate::diagnostics::{DiagnosticModule, Diagnostics, TraceScope};
+use crate::diagnostics::journal::{Command, Event, Outcome, Stage};
+use crate::diagnostics::{DiagnosticModule, Diagnostics};
 use crate::record::{BoardSize, GameRecord, GameType, GomokuRule, NodeId, NodeKind, Point, Stone, ROOT};
 use crate::resources::Catalog;
 
@@ -635,10 +636,34 @@ struct Lease {
     overview: Option<Overview>,
 }
 
+/// One active analysis command. Empty intervals distinguish a stalled engine from
+/// an idle one. Visits come from the accepted business result, never a second parse.
+struct Progress {
+    command: u64,
+    due: Instant,
+    lines: u64,
+    bytes: u64,
+    updates: u64,
+    visits: u64,
+}
+
+impl Progress {
+    fn new(command: u64) -> Self {
+        Self { command, due: Instant::now() + Duration::from_secs(1), lines: 0, bytes: 0, updates: 0, visits: 0 }
+    }
+
+    fn publish(&mut self, diagnostics: &Diagnostics, id: InstanceId) {
+        let Self { lines, bytes, updates, visits, .. } = *self;
+        diagnostics.engine_event(id, self.command, Event::Progress { lines, bytes, updates, visits });
+        self.lines = 0;
+        self.bytes = 0;
+        self.updates = 0;
+    }
+}
+
 /// A KataGo analysis process (`katago analysis`): JSON lines in and out, no GTP.
 struct Worker {
     id: InstanceId,
-    name: String,
     io: Option<Box<dyn EngineIo>>,
     tail: VecDeque<String>,
     queued: Option<Vec<String>>,
@@ -766,8 +791,9 @@ struct Instance {
     commands: Vec<String>,
     next_id: u64,
     waiting: HashMap<u64, Purpose>,
-    /// GTP 摘要: the name of each numbered command and when it was written, while it waits.
-    sent: HashMap<u64, (String, Instant)>,
+    /// Only locally assigned command numbers enter the journal.
+    sent: HashMap<u64, (Command, Instant)>,
+    progress: Option<Progress>,
     framer: Framer,
     boot: Option<Bootstrap>,
     ready_fence: Option<u64>,
@@ -1883,32 +1909,28 @@ impl Engines {
         self.diagnostics = diagnostics;
     }
 
-    /// 完整日志 (engine GTP scope): every line to and from engines.
-    fn trace(&self, engine: &str, dir: &str, text: &str) {
-        self.diagnostics.trace(TraceScope::EngineGtp, || format!("[{engine}] {dir} {text}"));
-    }
-
-    /// Java `EngineObservation.recordRecentStderr` when an engine ends: its last output lines.
-    fn record_recent_output(&self, engine: &str, tail: &VecDeque<String>) {
-        if tail.is_empty() {
-            return;
+    /// A switch in recording policy is a hard boundary, even within one search.
+    pub(crate) fn split_diagnostics(&mut self) {
+        for inst in &mut self.instances {
+            if let Some(p) = &mut inst.progress {
+                if p.lines != 0 || p.updates != 0 { p.publish(&self.diagnostics, inst.id); }
+                *p = Progress::new(p.command);
+            }
         }
-        self.diagnostics.debug(DiagnosticModule::Engine, || {
-            let facts: Vec<&str> = tail.iter().map(String::as_str).collect();
-            format!("engine event=stderr engine={engine} facts={}", facts.join(" / "))
-        });
     }
 
-    /// Java `EngineObservation.recordCommandOutcome` (GTP 摘要) for a numbered answer.
+    fn stage(&self, id: InstanceId, stage: Stage) {
+        self.diagnostics.engine_event(id, 0, Event::Engine(stage));
+    }
+
     fn record_answer(&mut self, id: InstanceId, n: u64, ok: bool) {
         let Some(inst) = self.get_mut(id) else { return };
-        let Some((command, sent)) = inst.sent.remove(&n) else { return };
-        let name = inst.display_name();
-        let latency = sent.elapsed().as_millis();
-        let outcome = if ok { "ok" } else { "error" };
-        self.diagnostics.debug(DiagnosticModule::GtpSummary, || {
-            format!("gtp command={command} outcome={outcome} latencyMs={latency} engine={name}")
-        });
+        if let Some(mut progress) = inst.progress.take_if(|p| p.command == n) {
+            progress.publish(&self.diagnostics, id);
+        }
+        let Some((kind, sent)) = self.get_mut(id).and_then(|i| i.sent.remove(&n)) else { return };
+        let outcome = if ok { Outcome::Ok } else { Outcome::Rejected };
+        self.diagnostics.engine_event(id, n, Event::Command { kind, outcome, latency_us: sent.elapsed().as_micros() as u64 });
     }
 
     /// `ui.always-gtp` (控制台隐藏时仍记录 GTP).
@@ -1960,22 +1982,26 @@ impl Engines {
     ) -> Result<InstanceId, Box<EngineFailure>> {
         let id = self.next_instance;
         self.next_instance += 1;
-        let fail = |message: String| EngineFailure {
-            instance: id,
-            profile_id: profile.id.clone(),
-            engine_name: profile.name.clone(),
-            command: profile.command.clone(),
-            during_startup: true,
-            message,
-            output: Vec::new(),
-            remote: None,
-            cloud: None,
-            diagnosis: None,
-            foreground: false,
-            secondary: false,
-            held: false,
-            reserved: false,
-            cloud_recovery: false,
+        self.stage(id, Stage::Start);
+        let fail = |message: String| {
+            self.stage(id, Stage::LaunchFailed);
+            EngineFailure {
+                instance: id,
+                profile_id: profile.id.clone(),
+                engine_name: profile.name.clone(),
+                command: profile.command.clone(),
+                during_startup: true,
+                message,
+                output: Vec::new(),
+                remote: None,
+                cloud: None,
+                diagnosis: None,
+                foreground: false,
+                secondary: false,
+                held: false,
+                reserved: false,
+                cloud_recovery: false,
+            }
         };
         // A remote engine's command runs on its host as written: no local paths, thread policy
         // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`). A cloud engine
@@ -2080,6 +2106,7 @@ impl Engines {
             tuning,
             exited: None,
             sent: HashMap::new(),
+            progress: None,
             confirmed_rules: None,
             rules_request: None,
             rules_given_up: None,
@@ -2123,8 +2150,6 @@ impl Engines {
         if let speed_model::SpeedModel::Lookup(lookup) = speed {
             self.model_lookups.push(lookup);
         }
-        let name = profile.name.clone();
-        self.trace(&name, "--", &format!("start {}", profile.command));
         self.send(id, "name", Purpose::Name);
         self.send(id, "version", Purpose::Version);
         self.send(id, "list_commands", Purpose::ListCommands);
@@ -2187,11 +2212,12 @@ impl Engines {
                 }
                 Err(e) => {
                     self.terminate(id);
+                    self.stage(id, Stage::LaunchFailed);
                     return vec![RuntimeEvent::WorkerLaunchFailed { instance: id, message: e.message, diagnosis: e.diagnosis }];
                 }
             }
         }
-        let Some(name) = self.get(id).filter(|i| i.queued.is_some()).map(Instance::display_name) else {
+        if !self.get(id).is_some_and(|i| i.queued.is_some()) {
             return Vec::new();
         };
         let fox_pda_compatibility = fox::inspect(&checked.spec);
@@ -2203,7 +2229,7 @@ impl Engines {
             Err(e) => {
                 let mut failure = inst.failure(e.message.clone());
                 failure.diagnosis = e.diagnosis;
-                self.trace(&name, "--", &format!("launch failed: {}", e.message));
+                self.stage(id, Stage::LaunchFailed);
                 vec![self.fail(id, failure)]
             }
             Ok((mut io, secrets)) => {
@@ -2236,6 +2262,7 @@ impl Engines {
             self.secondary_wish = None;
         }
         self.foreground = id;
+        self.stage(id.unwrap_or_default(), Stage::Foreground);
         if let Some((_, analyse)) = &mut self.wish {
             *analyse = false;
         }
@@ -2254,6 +2281,7 @@ impl Engines {
             return;
         }
         self.secondary = id;
+        self.stage(id.unwrap_or_default(), Stage::Secondary);
         self.seat(previous, id, keep_previous);
     }
 
@@ -2278,6 +2306,7 @@ impl Engines {
     /// Ends instance `id` that failed: a foreground engine's failure is remembered. The failure
     /// says which seat the instance held and whether a holder owned its state at that moment.
     fn fail(&mut self, id: InstanceId, mut failure: EngineFailure) -> RuntimeEvent {
+        self.stage(id, Stage::Failed);
         failure.foreground = self.foreground == Some(id);
         failure.secondary = self.secondary == Some(id);
         failure.reserved = self.get(id).is_some_and(|i| i.unrestored.is_some())
@@ -2302,12 +2331,7 @@ impl Engines {
         self.checks.retain(|c| c.instance != id);
         if let Some(at) = self.workers.iter().position(|w| w.id == id) {
             let mut w = self.workers.remove(at);
-            self.trace(&w.name, "--", "terminate");
-            // Java `AnalysisResourceCoordinator` `process-stopped`.
-            self.diagnostics.debug(DiagnosticModule::Engine, || {
-                format!("engine event=process-stopped purpose={} pid=-1 command=", w.name)
-            });
-            self.record_recent_output(&w.name, &w.tail);
+            self.stage(id, Stage::Terminate);
             if let Some(io) = w.io.take() {
                 io.terminate();
             }
@@ -2331,9 +2355,8 @@ impl Engines {
                 failure: Some(LeaseFailure::TransportClosed),
             });
         }
-        let name = inst.display_name();
-        self.trace(&name, "--", "terminate");
-        self.record_recent_output(&name, &inst.output_tail);
+        if let Some(mut progress) = inst.progress.take() { progress.publish(&self.diagnostics, id); }
+        self.stage(id, Stage::Terminate);
         if let Some(io) = inst.io.take() {
             io.terminate();
         }
@@ -2495,6 +2518,7 @@ impl Engines {
             self.due(self.secondary),
             self.lease.as_ref().and_then(|l| l.deadline),
             self.game_deadline(),
+            self.instances.iter().filter_map(|i| i.progress.as_ref().map(|p| p.due)).min(),
             self.instances.iter().flat_map(|i| i.thread_requests.values().map(|r| r.deadline)).min(),
         ]
         .into_iter()
@@ -2515,6 +2539,10 @@ impl Engines {
         let mut events = Vec::new();
         // A numSearchThreads request that timed out fails; its late answer is ignored.
         for inst in &mut self.instances {
+            if let Some(p) = inst.progress.as_mut().filter(|p| now >= p.due) {
+                p.publish(&self.diagnostics, inst.id);
+                p.due = now + Duration::from_secs(1);
+            }
             let expired: Vec<u64> = inst.thread_requests.iter().filter(|(_, r)| now >= r.deadline).map(|(n, _)| *n).collect();
             for n in expired {
                 let request = inst.thread_requests.remove(&n).unwrap();
@@ -2727,7 +2755,7 @@ impl Engines {
     /// Writes a numbered command. A non-analysis command ends the current stream, except
     /// Leela 0.11 cycle commands, whose table retains the original request owner.
     fn send(&mut self, id: InstanceId, command: &str, purpose: Purpose) -> Option<u64> {
-        let summary = self.diagnostics.records(DiagnosticModule::GtpSummary);
+        let summary = self.diagnostics.engine_enabled(DiagnosticModule::GtpSummary);
         let inst = self.get_mut(id)?;
         let n = inst.next_id;
         inst.next_id += 1;
@@ -2745,10 +2773,18 @@ impl Engines {
             (None, None) => false,
         };
         inst.waiting.insert(n, purpose);
-        let command_name = command.split_whitespace().next().unwrap_or_default().to_string();
-        if summary {
-            inst.sent.insert(n, (command_name.clone(), Instant::now()));
+        let kind = Command::classify(command);
+        if summary && ok {
+            // A peer can leave requests unanswered. Bound diagnostic bookkeeping
+            // independently of the protocol's own outstanding command state.
+            if inst.sent.len() >= 256 { inst.sent.retain(|&k, _| k > n.saturating_sub(256)); }
+            inst.sent.insert(n, (kind, Instant::now()));
         }
+        let previous = if ok && (kind == Command::Analyze || matches!(purpose, Purpose::Ponder)) {
+            inst.progress.replace(Progress::new(n))
+        } else if inst.stream.is_none() && !matches!(purpose, Purpose::Probe) {
+            inst.progress.take()
+        } else { None };
         // Whoever sets or reads PDA / WRN or sets the 激进度 side, the answer tells what the engine
         // holds: read the command as KataGo does.
         let as_read = gtp_line_as_read(command);
@@ -2796,9 +2832,9 @@ impl Engines {
             _ => {}
         }
         let (name, phase) = (inst.display_name(), inst.phase);
-        self.trace(&name, ">>", &line);
-        // Java `EngineObservation.recordCommandSent` (GTP 摘要).
-        self.diagnostics.debug(DiagnosticModule::GtpSummary, || format!("gtp command={command_name} outcome=sent engine={name}"));
+        if let Some(mut progress) = previous { progress.publish(&self.diagnostics, id); }
+        let outcome = if ok { Outcome::Sent } else { Outcome::WriteFailed };
+        self.diagnostics.engine_event(id, n, Event::Command { kind, outcome, latency_us: 0 });
         self.console_record(name, phase, ConsoleKind::Sent, command.to_string());
         ok.then_some(n)
     }
@@ -3312,13 +3348,26 @@ impl Engines {
     /// Output of instance `id`, read at `now`. Returns what the application flow must act on.
     pub fn input(&mut self, id: InstanceId, input: EngineInput, now: Instant) -> Vec<RuntimeEvent> {
         let mut events = std::mem::take(&mut self.pending);
-        if self.workers.iter().any(|w| w.id == id) {
+        let worker = self.workers.iter().any(|w| w.id == id);
+        if !worker && self.get(id).is_none() { return events; }
+        let detail = match &input {
+            EngineInput::Stdout(line) => Event::Stdout { bytes: line.len() as u64 },
+            EngineInput::Stderr(line) => Event::Stderr { bytes: line.len() as u64 },
+            EngineInput::Exited(_) => Event::Engine(Stage::Exited),
+            _ => Event::Engine(Stage::TransportFailed),
+        };
+        self.diagnostics.engine_event(id, 0, detail);
+        if worker {
             self.worker_input(id, input, &mut events);
             return events;
         }
         let Some(inst) = self.get_mut(id) else {
             return events; // a retired instance
         };
+        if let (Some(p), EngineInput::Stdout(line) | EngineInput::Stderr(line)) = (&mut inst.progress, &input) {
+            p.lines += 1;
+            p.bytes += line.len() as u64;
+        }
         let (name, phase) = (inst.display_name(), inst.phase);
         match input {
             EngineInput::Stderr(line) => {
@@ -3348,7 +3397,6 @@ impl Engines {
                 }
                 self.finish_raw(id, &mut events);
                 self.summary(id, &line, &mut events);
-                self.trace(&name, "!!", &masked);
                 self.console_record(name, phase, ConsoleKind::Error, masked.into_owned());
             }
             EngineInput::Exited(code) => {
@@ -3358,14 +3406,12 @@ impl Engines {
                 };
                 inst.exited = Some(code);
                 let failure = inst.failure(message.clone());
-                self.trace(&name, "--", &format!("exited: {message}"));
                 events.push(self.fail(id, failure));
             }
             EngineInput::Remote(remote) => {
                 let message = remote.to_string();
                 let mut failure = inst.failure(message.clone());
                 failure.remote = Some(remote);
-                self.trace(&name, "--", &message);
                 events.push(self.fail(id, failure));
             }
             EngineInput::CloudRecovery { message } => {
@@ -3377,7 +3423,6 @@ impl Engines {
                 let message = reason.to_string();
                 let mut failure = inst.failure(message.clone());
                 failure.cloud = Some(reason);
-                self.trace(&name, "--", &message);
                 events.push(self.fail(id, failure));
             }
             EngineInput::Stdout(line) => {
@@ -3402,7 +3447,6 @@ impl Engines {
                 if !is_info {
                     push_tail(&mut inst.output_tail, &masked);
                 }
-                self.trace(&name, "<<", &masked);
                 if !is_info && !line.trim().is_empty() {
                     self.console_record(name, phase, ConsoleKind::Output, masked.into_owned());
                 }
@@ -3732,6 +3776,7 @@ impl Engines {
                 if inst.ready_fence == Some(n) {
                     inst.phase = Phase::Ready;
                     inst.ready_fence = None;
+                    self.stage(id, Stage::Ready);
                     events.push(RuntimeEvent::Ready { instance: id });
                     if self.seated(id) {
                         self.pump_seat(id);
@@ -3962,8 +4007,12 @@ impl Engines {
     }
 
     pub fn analysis_progress_accepted(&mut self, id: InstanceId, total: u64) {
-        if let Some(io) = self.get_mut(id).and_then(|i| i.io.as_mut()) {
-            io.analysis_progress_accepted(total);
+        if let Some(inst) = self.get_mut(id) {
+            if let Some(p) = &mut inst.progress {
+                p.updates += 1;
+                p.visits = total;
+            }
+            if let Some(io) = &mut inst.io { io.analysis_progress_accepted(total); }
         }
     }
 
@@ -4535,8 +4584,7 @@ impl Engines {
                 inst.stream = None;
             }
         }
-        let name = self.display_name(l.instance).unwrap_or_default();
-        self.trace(&name, "--", &format!("lease {} failed: {failure:?}", l.id));
+        self.stage(l.instance, Stage::LeaseFailed);
         events.push(RuntimeEvent::LeaseEnded {
             lease: l.id,
             failure: Some(failure),
@@ -4838,24 +4886,21 @@ impl Engines {
 
     /// Starts a KataGo analysis process for `command` (`AnalysisEngine.startEngine`); relative
     /// paths resolve like an engine's. Its stdout lines arrive as [`RuntimeEvent::WorkerLine`].
-    pub fn start_worker(&mut self, command: &str, name: &str) -> Result<InstanceId, LaunchError> {
-        self.start_worker_on(command, name, None)
+    pub fn start_worker(&mut self, command: &str) -> Result<InstanceId, LaunchError> {
+        self.start_worker_on(command, None)
     }
 
     /// [`Self::start_worker`] on the SSH host `ssh` when given (精析设置's 远程引擎,
     /// `AnalysisEngineSSHController`): the command runs there as written.
-    pub fn start_worker_on(&mut self, command: &str, name: &str, ssh: Option<&SshSettings>) -> Result<InstanceId, LaunchError> {
-        self.start_worker_in_dir(command, command, name, ssh, None)
+    pub fn start_worker_on(&mut self, command: &str, ssh: Option<&SshSettings>) -> Result<InstanceId, LaunchError> {
+        self.start_worker_in_dir(command, ssh, None)
     }
 
     /// [`Self::start_worker_on`] in the explicit working directory `working_dir` (a local
-    /// analysis process); a remote command runs there as written. The trace records `shown`,
-    /// the command as the caller lets it be seen (a secret already replaced).
+    /// analysis process); a remote command runs there as written.
     pub fn start_worker_in_dir(
         &mut self,
         command: &str,
-        shown: &str,
-        name: &str,
         ssh: Option<&SshSettings>,
         working_dir: Option<&std::path::Path>,
     ) -> Result<InstanceId, LaunchError> {
@@ -4873,15 +4918,10 @@ impl Engines {
         };
         let id = self.next_instance;
         self.next_instance += 1;
-        self.trace(name, "--", &format!("start {shown}"));
-        let (io, secrets) = self.launch(id, &spec)?;
-        // Java `AnalysisResourceCoordinator` `process-started` (the sanitizer removes secrets).
-        self.diagnostics.debug(DiagnosticModule::Engine, || {
-            format!("engine event=process-started purpose={name} pid=-1 command={shown}")
-        });
+        self.stage(id, Stage::WorkerStart);
+        let (io, secrets) = self.launch(id, &spec).inspect_err(|_| self.stage(id, Stage::LaunchFailed))?;
         self.workers.push(Worker {
             id,
-            name: name.to_string(),
             io: Some(io),
             tail: VecDeque::new(),
             queued: None,
@@ -4926,15 +4966,7 @@ impl Engines {
     /// Writes `line` to worker `id` and ends it through the ordinary terminate path (quit, the
     /// grace period, then a kill); 跑谱贡献's 强制结束 sends `forcequit` this way.
     pub fn send_line_then_terminate(&mut self, id: InstanceId, line: &str) {
-        let name = self.workers.iter_mut().find(|w| w.id == id).map(|worker| {
-            if let Some(io) = worker.io.as_mut() {
-                let _ = io.send(line);
-            }
-            worker.name.clone()
-        });
-        if let Some(name) = name {
-            self.trace(&name, ">>", line);
-        }
+        self.worker_send(id, line);
         self.terminate(id);
     }
 
@@ -4942,14 +4974,15 @@ impl Engines {
     /// check. JSON requests queue until the existing off-lock LaunchCheck returns.
     pub fn start_whole_game_worker(&mut self, command: &str, configured: &str, saved: Option<&EngineProfile>) -> Result<InstanceId, LaunchError> {
         let measured = saved.and_then(|p| p.thread_policy.as_ref()).zip(self.measured_hardware.as_ref());
-        let Some((policy, hardware)) = measured else { return self.start_worker(command, "WholeGameAnalysis") };
+        let Some((policy, hardware)) = measured else { return self.start_worker(command) };
         let mut spec = gtp::prepare_launch(command, &self.roots).ok_or_else(|| LaunchError::failed("empty command"))?;
         spec.library_dirs = self.library_dirs.clone();
         let id = self.next_instance; self.next_instance += 1;
         self.checks.push(LaunchCheck { instance: id, command: configured.into(), policy: policy.clone(),
             roots: self.roots.clone(), spec, apple: None, measured: Some(hardware.clone()),
             whole_game: saved.map(|p| p.command.clone()) });
-        self.workers.push(Worker { id, name: "WholeGameAnalysis".into(), io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, secrets: Secrets::default(), remote: None, answered: false });
+        self.stage(id, Stage::WorkerStart);
+        self.workers.push(Worker { id, io: None, tail: VecDeque::new(), queued: Some(Vec::new()), report_diagnostics: false, separate_stderr: false, secrets: Secrets::default(), remote: None, answered: false });
         Ok(id)
     }
 
@@ -4960,8 +4993,7 @@ impl Engines {
         };
         let ok = if let Some(queue) = &mut w.queued { queue.push(line.into()); true }
             else { w.io.as_mut().is_some_and(|io| io.send(line).is_ok()) };
-        let name = w.name.clone();
-        self.trace(&name, ">>", line);
+        self.diagnostics.engine_event(id, 0, Event::WorkerInput { bytes: line.len() as u64 });
         ok
     }
 
@@ -4975,7 +5007,6 @@ impl Engines {
 
     fn worker_input(&mut self, id: InstanceId, input: EngineInput, events: &mut Vec<RuntimeEvent>) {
         let w = self.workers.iter_mut().find(|w| w.id == id).unwrap();
-        let name = w.name.clone();
         let during_startup = !w.answered;
         match input {
             EngineInput::Stdout(line) => {
@@ -4987,7 +5018,6 @@ impl Engines {
                 if !w.separate_stderr && !line.trim().is_empty() && !answer {
                     push_tail(&mut w.tail, &masked);
                 }
-                self.trace(&name, "<<", &masked);
                 let line = if answer { line } else { masked.into_owned() };
                 events.push(RuntimeEvent::WorkerLine { instance: id, line });
             }
@@ -4996,7 +5026,6 @@ impl Engines {
                 push_tail(&mut w.tail, &line);
                 let report = w.report_diagnostics;
                 let separate = w.separate_stderr;
-                self.trace(&name, "!!", &line);
                 if separate {
                     events.push(RuntimeEvent::WorkerErrorLine { instance: id, line });
                 } else if report {
@@ -5009,7 +5038,6 @@ impl Engines {
                     None => "terminated".to_string(),
                 };
                 let output = w.tail.iter().cloned().collect();
-                self.trace(&name, "--", &format!("exited: {message}"));
                 self.terminate(id);
                 events.push(RuntimeEvent::WorkerExited {
                     instance: id,
@@ -5022,7 +5050,6 @@ impl Engines {
             EngineInput::Remote(remote) => {
                 let message = remote.to_string();
                 let output = w.tail.iter().cloned().collect();
-                self.trace(&name, "--", &message);
                 self.terminate(id);
                 events.push(RuntimeEvent::WorkerExited {
                     instance: id,
@@ -5040,7 +5067,6 @@ impl Engines {
             EngineInput::CloudStartFailed(reason) => {
                 let message = reason.to_string();
                 let output = w.tail.iter().cloned().collect();
-                self.trace(&name, "--", &message);
                 self.terminate(id);
                 events.push(RuntimeEvent::WorkerExited { instance: id, message, output, remote: None, during_startup });
             }
