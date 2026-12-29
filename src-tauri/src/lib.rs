@@ -978,7 +978,15 @@ async fn run_command(
                 _ => CommandResult::Refused { message_key: "product.textFailed".into() },
             })
         }
-        Command::ExportDiagnostics { selection } => {
+        Command::ExportDiagnostics { selection, images } => {
+            let unavailable = || CommandResult::Refused { message_key: "product.imageUnavailable".into() };
+            // Consume preview rights before opening Save As, even if cancelled.
+            let frames = if let Some((id, indices)) = images {
+                let Ok(Ok(frames)) = tauri::async_runtime::spawn_blocking(move ||
+                    diagnostics::images::take(&id, selection, &indices)).await else { return Ok(unavailable()) };
+                if frames.is_empty() { return Ok(unavailable()); }
+                frames
+            } else { vec![] };
             let dialog = app.dialog().clone();
             let failed = || CommandResult::Refused { message_key: "product.textSave".into() };
             let path = match tauri::async_runtime::spawn_blocking(move || {
@@ -998,8 +1006,11 @@ async fn run_command(
             let package = diagnostics::Package::collect(&shared.workbench.lock().unwrap());
             let version = lizzie_core::version::display_version(&app.package_info().version);
             let destination = path.clone();
-            if !matches!(tauri::async_runtime::spawn_blocking(move || package.write(&destination, selection, &version)).await, Ok(Ok(()))) {
-                return Ok(failed());
+            let attached = !frames.is_empty();
+            match tauri::async_runtime::spawn_blocking(move || package.write(&destination, selection, &version, &frames)).await {
+                Ok(Ok(())) => (),
+                Ok(Err(e)) if attached && e.kind() == std::io::ErrorKind::InvalidData => return Ok(unavailable()),
+                _ => return Ok(failed()),
             }
             shared.log.info(Notice::Exported);
             Ok(CommandResult::Exported {
@@ -2100,6 +2111,28 @@ async fn diagnostic_history(
     tauri::async_runtime::spawn_blocking(move || package.history(selection))
         .await
         .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))
+}
+
+#[tauri::command]
+async fn diagnostic_images(
+    state: tauri::State<'_, State>, window: tauri::WebviewWindow, selection: lizzie_core::api::DiagnosticSelection,
+) -> Result<diagnostics::images::Inventory, ()> {
+    if !cfg!(windows) || window.label() != "main" { return Err(()); }
+    let logs = state.workbench.lock().unwrap().storage().logs_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || diagnostics::images::scan(&logs,selection))
+        .await.map_err(|_| ())?.map_err(|_| ())
+}
+
+#[tauri::command]
+async fn diagnostic_image(
+    state: tauri::State<'_, State>, window: tauri::WebviewWindow, id: String, index: Option<usize>,
+) -> Result<tauri::ipc::Response, ()> {
+    if !cfg!(windows) || window.label() != "main" { return Err(()); }
+    let logs = state.workbench.lock().unwrap().storage().logs_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || match index {
+        Some(index) => diagnostics::images::preview(&logs,&id,index),
+        None => diagnostics::images::take(&id,None,&[]).map(|_| vec![]),
+    }).await.map_err(|_| ())?.map(tauri::ipc::Response::new).map_err(|_| ())
 }
 
 #[tauri::command]
@@ -3430,6 +3463,8 @@ macro_rules! command_handler {
             unsubscribe_workbench,
             logs_directory,
             diagnostic_history,
+            diagnostic_images,
+            diagnostic_image,
             log_writes_failed,
             engine_console,
             rule_set_of,

@@ -1,4 +1,5 @@
-import { run } from "./app";
+import { run, state } from "./app";
+import { imageExport } from "./imageExport";
 import { diagnosticHistory } from "./contract/client";
 import type { DiagnosticHistory, DiagnosticSelection } from "./contract/generated";
 import { ask } from "./dialogs";
@@ -162,6 +163,12 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
   const end = field("end", product("textUntil"));
   const extra = switchRow(body, product("textExtra"), product("textScope"), false).input;
   extra.dataset.key = "diagnostics.details";
+  let ready = false, hasText = false;
+  const images = state.view?.readboard.kind === "Native" ? imageExport(body, selected, local, update) : null;
+  function update() {
+    const review = images?.update(ready);
+    save.disabled = !ready || !!review?.loading || !(hasText || review?.selected);
+  }
   const feedback = groupNote(body, "");
   feedback.classList.add("diag-feedback");
   feedback.dataset.key = "diagnostics.rangeStatus";
@@ -174,10 +181,12 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
     busy(true);
     extra.checked = false;
     show(t("DiagnosticsDialog.exporting"));
-    const result = await run({ type: "ExportDiagnostics", selection }, undefined, key => key === "product.textSave");
+    const result = await run({ type: "ExportDiagnostics", selection, images: images?.consume() ?? null }, undefined,
+      key => key === "product.textSave" || key === "product.imageUnavailable");
     busy(false);
     if (result?.type === "Exported") show(`${t("DiagnosticsDialog.exportSuccess")} ${result.path}`);
-    else if (result?.type === "Unchanged") show("");
+    else if (result?.type === "Unchanged") show(product("imageCancelled"));
+    else if (result?.type === "Refused" && result.message_key === "product.imageUnavailable") show(product("imageUnavailable"), true);
     else show(`${t("DiagnosticsDialog.exportFailure")} ${product("textSave")}`, true);
     await check(false);
     if (document.activeElement === body) (save.disabled ? refresh : save).focus({ preventScroll: true });
@@ -200,7 +209,9 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
       body.tabIndex = -1;
       body.focus({ preventScroll: true });
     }
-    start.disabled = end.disabled = extra.disabled = remove.disabled = refresh.disabled = save.disabled = value;
+    start.disabled = end.disabled = extra.disabled = remove.disabled = refresh.disabled = value;
+    ready = false;
+    update();
   }
   function selected(): DiagnosticSelection | null {
     const start_ms = parse(start.value), end_ms = parse(end.value);
@@ -228,7 +239,9 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
   async function check(reset: boolean) {
     const id = ++generation;
     clearTimeout(timer);
-    save.disabled = true;
+    if (reset) images?.clear();
+    ready = false;
+    update();
     feedback.setAttribute("role", "status");
     const choice = reset ? null : selected();
     if (!reset && !choice) {
@@ -278,7 +291,9 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
       if (h.uncertain_files) messages.push(product("textUncertain", h.uncertain_files));
       if (h.missing_frames || h.missing_connections) messages.push(product("textFrames", h.missing_connections, h.missing_frames));
       feedback.textContent = messages.join(" ");
-      save.disabled = !h.selected;
+      ready = true;
+      hasText = !!h.selected;
+      update();
       if (atBottom) body.scrollTop = body.scrollHeight;
     } catch {
       if (id === generation) feedback.textContent = product("textRead");
@@ -288,8 +303,12 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
   }
   start.oninput = end.oninput = extra.onchange = (event: Event) => {
     generation++;
-    save.disabled = true;
-    if (event.target !== extra) edited = true;
+    if (event.target !== extra) {
+      edited = true;
+      images?.clear();
+    }
+    ready = false;
+    update();
     status.textContent = "";
     feedback.textContent = product("textScan");
     start.removeAttribute("aria-invalid");
@@ -298,5 +317,5 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
     timer = window.setTimeout(() => void check(false), 250);
   };
   void check(true);
-  return { dispose() { generation++; clearTimeout(timer); } };
+  return { dispose() { generation++; clearTimeout(timer); images?.clear(); } };
 }

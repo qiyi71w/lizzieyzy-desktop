@@ -376,7 +376,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   in `events.jsonl` and, when available, linked ReadBoard summaries in `helper.jsonl`.
   **Include protocol details this time** (仅本次附加协议细节) adds events and counts from
   Full Logs for one save attempt. It resets even if you cancel. The ZIP leaves out raw
-  messages, original log files, screenshots, game records and settings files. Follow sequence
+  messages, original log files, game records and settings files. Follow sequence
   numbers within each program’s run. In `manifest.json`, `runOrder` lists the desktop run
   numbers in recorded startup order. Each group in `helperRuns` represents one ReadBoard
   run, also in recorded startup order. Find the pair of desktop run number and connection
@@ -386,6 +386,17 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   the app and platform that exported the ZIP (including the Windows build and update
   level on Windows).
 
+  On Windows, saving screenshots locally does not add them to the ZIP. Choose
+  **Preview screenshots** (预览截图) to review the selected period, including earlier runs.
+  Check for private details such as chat messages. Turn **Include this screenshot**
+  (附加这张截图) on or off for each image. Only checked images go into this export,
+  independently of protocol details. Changing either time clears the image selection.
+  Cancelling or attempting a save resets both options. If a selected screenshot changes
+  or becomes unavailable, the export stops. Preview again and check the save location.
+
+  `screenshots` in the manifest lists each attached PNG, its frame and elapsed time,
+  a source number local to this ZIP and, when known, the desktop run and connection
+  in `host`. A screenshot records what the helper saw, not whether the desktop applied it.
   **Clear previous text logs** (清除以往文字记录) permanently removes daily, crash and full
   logs from earlier runs, including ReadBoard text logs. It keeps this run’s records, images
   and legacy files. Close other instances and ReadBoard first. If some logs were skipped

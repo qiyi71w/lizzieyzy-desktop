@@ -314,7 +314,11 @@ pub enum Command {
     /// Help > 诊断与日志 > "打开日志文件夹".
     OpenLogFolder,
     /// Help > 诊断与日志 > "导出诊断包": the system save chooser, then write the package.
-    ExportDiagnostics { selection: Option<DiagnosticSelection> },
+    ExportDiagnostics {
+        selection: Option<DiagnosticSelection>,
+        // Single-use preview ID and explicitly checked positions. Never file names.
+        images: Option<(String, Vec<u32>)>,
+    },
     ClearDiagnosticHistory,
     /// "开始/停止 分析(空格)", the bottom bar 分析 / 暂停分析 button, Space
     /// (`LizzieFrame.togglePonderMannul`). Not remembered across restarts.

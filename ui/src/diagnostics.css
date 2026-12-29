@@ -39,6 +39,17 @@
   max-width: 100%;
   font-variant-numeric: tabular-nums;
 }
+.diagnostics .diag-preview {
+  width: 100%;
+  height: min(280px, 34vh);
+  margin-top: 6px;
+  object-fit: contain;
+  background: var(--ds-field);
+}
+.diagnostics .engine-actions {
+  flex-wrap: wrap;
+}
+
 .diagnostics .diag-feedback {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;

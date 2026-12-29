@@ -168,7 +168,7 @@ function diagnosticActions(error: string): HTMLElement[] {
     try { await navigator.clipboard.writeText(error); status.textContent = t("EngineFailedMessage.copied"); } catch { status.textContent = t("EngineFailedMessage.copyFailed"); }
   });
   copy.dataset.key = "engine.failure.copyError";
-  const exportPackage = button(t("EngineFailedMessage.exportDiagnostics"), () => void run({ type: "ExportDiagnostics", selection: null }));
+  const exportPackage = button(t("EngineFailedMessage.exportDiagnostics"), () => void run({ type: "ExportDiagnostics", selection: null, images: null }));
   exportPackage.dataset.key = "engine.failure.exportDiagnostics";
   return [copy, exportPackage, status];
 }

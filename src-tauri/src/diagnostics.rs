@@ -1,4 +1,5 @@
 //! The dialog and ZIP use the same closed projection of separately clocked journals.
+pub mod images;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -250,6 +251,7 @@ impl Drift {
 #[derive(Default)]
 struct Projection {
     info: DiagnosticHistory,
+    links: Links,
     // Run IDs in the data files are assigned on first emission. Only the sorted
     // values, never the keys (local clocks), are published in the manifest.
     runs: BTreeMap<u64, usize>,
@@ -341,11 +343,10 @@ impl Package {
 
     fn project(&self, window: Window, mut emit: impl FnMut(usize, Entry) -> io::Result<()>) -> io::Result<Projection> {
         let mut projection = Projection::default();
-        let mut links = Links::default();
         let mut drift = HashMap::<u64, Drift>::new();
         let mut linked = HashMap::new();
         let mut missing = HashSet::new();
-        let Projection { info, runs, helpers, bounds } = &mut projection;
+        let Projection { info, runs, helpers, bounds, links } = &mut projection;
         let all = window.preview || window.details();
         // Board trace can also contain a binding. Never serialize the binding itself.
         let channels = [Channel::Daily, Channel::Crash, Channel::BoardTrace, Channel::EngineTrace, Channel::NetworkTrace];
@@ -419,7 +420,7 @@ impl Package {
 
     /// Drain, read and compress outside the workbench lock. Atomic replacement also keeps
     /// an existing export intact on failure. File names and ZIP dates are constant.
-    pub fn write(&self, path: &Path, selection: Option<DiagnosticSelection>, version: &str) -> io::Result<()> {
+    pub fn write(&self, path: &Path, selection: Option<DiagnosticSelection>, version: &str, images: &[images::Frame]) -> io::Result<()> {
         let _guard = HISTORY.lock().unwrap();
         let flushed = self.recorder.flush();
         let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
@@ -428,26 +429,43 @@ impl Package {
             .compression_method(zip::CompressionMethod::Deflated)
             .last_modified_time(zip::DateTime::default());
         zip.start_file("events.jsonl", options)?;
-        let mut files = vec!["events.jsonl"];
+        let mut files = vec![String::from("events.jsonl")];
         let scan = self.project(Window { selection, preview: false }, |run, entry| {
             match entry {
                 Entry::Host(row) => serde_json::to_writer(&mut zip, &(run, row))?,
                 Entry::Helper(row) => {
                     if files.len() == 1 {
                         zip.start_file("helper.jsonl", options)?;
-                        files.push("helper.jsonl");
+                        files.push("helper.jsonl".into());
                     }
                     serde_json::to_writer(&mut zip, &(run, row))?;
                 }
             }
             zip.write_all(b"\n")
         })?;
-        if selection.is_some() && scan.info.selected == 0 { return Err(io::Error::other("no selected records")); }
+        if selection.is_some() && scan.info.selected == 0 && images.is_empty() { return Err(io::Error::other("no selected records")); }
+        let mut pictures = Vec::new();
+        let mut sources = HashMap::new();
+        for frame in images {
+            let data = frame.png(&self.logs).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "image unavailable"))?;
+            let name = format!("screenshots/{}.png", pictures.len()+1);
+            zip.start_file(&name, options.compression_method(zip::CompressionMethod::Stored))?;
+            zip.write_all(&data)?;
+            // A screenshot can outlive text logging. Number its source locally;
+            // only relate it to text if a unique historical binding survived.
+            let next = sources.len()+1;
+            let source = *sources.entry(frame.peer()).or_insert(next);
+            let host = scan.links.host(frame.peer()).and_then(|(run,connection)|
+                scan.runs.get(&run).map(|id| (*id,connection)));
+            pictures.push(serde_json::json!({"file":name, "source":source, "host":host,
+                "frame":frame.number, "elapsedUs":frame.ticks/10}));
+            files.push(name);
+        }
         let other_history = match std::fs::read_dir(&self.logs) {
             Ok(mut entries) => entries.any(|e| e.map_or(true, |entry| entry.file_name() != "journal-v1")),
             Err(_) => true,
         };
-        let manifest = serde_json::json!({
+        let mut manifest = serde_json::json!({
             "exporter": { "app": version, "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
                 "osVersion": windows_version() }, "files": files,
             "runOrder": scan.runs.values().collect::<Vec<_>>(),
@@ -461,6 +479,7 @@ impl Package {
                 "missingHelperFrames": scan.info.missing_frames,
             },
         });
+        if !pictures.is_empty() { manifest["screenshots"] = serde_json::Value::Array(pictures); }
         zip.start_file("manifest.json", options)?;
         serde_json::to_writer_pretty(&mut zip, &manifest)?;
         zip.finish()?;
@@ -496,7 +515,7 @@ mod tests {
         for (expected, at) in [(1, base), (2, base + 3_600_000), (3, base - 10_000)] {
             let file = temp.path().join("selected.zip");
             assert_eq!(package.history(period(at)).selected, 1);
-            package.write(&file, period(at), "1").unwrap();
+            package.write(&file, period(at), "1", &[]).unwrap();
             let mut archive = zip::ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
             let mut text = String::new();
             archive.by_name("events.jsonl").unwrap().read_to_string(&mut text).unwrap();
@@ -546,7 +565,7 @@ mod tests {
         let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         package.recorder.application(Notice::Startup, false);
         let path = temp.path().join("restart.zip");
-        package.write(&path, None, "1.2.3").unwrap();
+        package.write(&path, None, "1.2.3", &[]).unwrap();
         assert!(package.recorder.finish());
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         let mut events = String::new();
@@ -594,7 +613,7 @@ mod tests {
         drop(file);
         let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         let path = temp.path().join("linked.zip");
-        package.write(&path, None, "1.2.3").unwrap();
+        package.write(&path, None, "1.2.3", &[]).unwrap();
         assert!(package.recorder.finish());
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         let mut member = |name| {
@@ -648,7 +667,7 @@ mod tests {
         let history = package.history(Some(selection));
         assert_eq!((history.selected, history.incomplete), (2, 1));
         assert_eq!(history.details, [[1798537673050, 1798537673052]]);
-        package.write(&path, Some(selection), "1.2.3").unwrap();
+        package.write(&path, Some(selection), "1.2.3", &[]).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let mut archive = zip::ZipArchive::new(io::Cursor::new(&bytes)).unwrap();
         assert_eq!(archive.by_name("events.jsonl").unwrap().size(), 0);
@@ -657,7 +676,7 @@ mod tests {
         let rows: Vec<(u64, helper::Record)> = events.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
         assert_eq!(rows.iter().map(|(run, r)| (*run, r.connection, r.seq)).collect::<Vec<_>>(), [(1, 5, 2), (1, 5, 3)]);
         assert!(!events.contains("PRIVATE_MARKER") && !events.contains(&peer.to_string()));
-        assert!(package.write(&path, Some(DiagnosticSelection { details: false, ..selection }), "1.2.3").is_err());
+        assert!(package.write(&path, Some(DiagnosticSelection { details: false, ..selection }), "1.2.3", &[]).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         assert!(package.recorder.finish());
     }
@@ -680,7 +699,7 @@ mod tests {
         let selection = DiagnosticSelection { start_ms: 1000, end_ms: 1001, details: false };
         std::thread::scope(|s| {
             let clearing = s.spawn(|| package.clear_previous(journal::HelperWriter::Idle));
-            let result = package.write(&path, Some(selection), "1.2.3");
+            let result = package.write(&path, Some(selection), "1.2.3", &[]);
             clearing.join().unwrap().unwrap();
             if result.is_ok() {
                 let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
@@ -725,7 +744,7 @@ mod tests {
         let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         let path = temp.path().join("private-name.zip");
         std::fs::write(&path, "old").unwrap();
-        package.write(&path, None, "1.2.3").unwrap();
+        package.write(&path, None, "1.2.3", &[]).unwrap();
         assert!(package.recorder.finish());
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         assert_eq!(archive.len(), 2);

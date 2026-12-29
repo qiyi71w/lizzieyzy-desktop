@@ -125,6 +125,16 @@ export function logWritesFailed(): Promise<boolean> {
   return invoke<boolean>("log_writes_failed");
 }
 
+export interface ImageInventory { id: string; times: number[]; gaps: boolean }
+
+export function diagnosticImages(selection: DiagnosticSelection): Promise<ImageInventory> {
+  return invoke("diagnostic_images", { selection });
+}
+
+export function diagnosticImage(id: string, index: number | null): Promise<ArrayBuffer> {
+  return invoke("diagnostic_image", { id, index });
+}
+
 export function diagnosticHistory(selection: DiagnosticSelection | null): Promise<DiagnosticHistory> {
   return invoke<DiagnosticHistory>("diagnostic_history", { selection });
 }
