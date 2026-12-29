@@ -322,6 +322,10 @@ available again. Board synchronization and **Web Viewer** stay available.
   board events. For a helper that recorded only Full Logs, select **Include protocol details
   this time** (仅本次附加协议细节) when exporting. Changes to the helper's switches apply
   only to the instance shown when you changed them.
+  A compatible Windows helper negotiates [local screenshots](interface.md) separately
+  on the linked connection. Only an explicit permission can enable saving. The older
+  screenshot switch stays off. A new connection needs a fresh confirmation, and only
+  a matching reply for the current settings can confirm that saving is active.
   **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
   board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
   (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.
