@@ -68,7 +68,7 @@ export function imageExport(body: HTMLElement, period: () => DiagnosticSelection
   const next = button(product("imageNext"), () => void display(at + 1));
   const { label, input } = checkbox(product("imageInclude"), false);
   input.dataset.key = "diagnostics.includeImage";
-  const close = button(product("imageClose"), () => { clear(); start.focus(); changed(); });
+  const close = button(product("imageClose"), () => { clear(); changed(); start.focus(); });
   actions(panel, previous, next, label, close);
   panel.hidden = true;
 
@@ -94,6 +94,7 @@ export function imageExport(body: HTMLElement, period: () => DiagnosticSelection
     if (current && !consume) discard(current.id);
     current = undefined;
     checked.clear();
+    input.checked = false;
     summary.textContent = "";
     panel.hidden = true;
     loading = false;
@@ -115,7 +116,8 @@ export function imageExport(body: HTMLElement, period: () => DiagnosticSelection
       status.textContent = product("imageUnavailable");
     }
     (input.disabled ? close : input).focus({ preventScroll: true });
-    panel.scrollIntoView({ block: "nearest" });
+    // Keep the focused row and the whole preview above the sticky dialog footer.
+    panel.scrollIntoView({ block: "center" });
   }
   async function scan() {
     const s = period();
