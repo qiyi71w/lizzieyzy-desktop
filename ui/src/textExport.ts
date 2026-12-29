@@ -11,6 +11,7 @@ registerProduct({
     textExtra: "仅本次附加协议细节", textScope: "只附加完整日志中的事件和计数，不含报文原文。",
     textDaily: "日常与崩溃记录", textManual: "完整日志", textLoss: "记录丢失", textScan: "正在读取记录…", textRefresh: "刷新时段",
     textSelected: "可导出 {0} 条记录。", textMissing: "该时段没有可导出的记录。请调整时段，记录可能未开启或已过期。",
+    textManualOnly: "该时段没有日常或崩溃记录。如需查找完整日志，请勾选“仅本次附加协议细节”。",
     textGap: "未封口或损坏：{0}；无法读取：{1}；无法确认或关联：{2}。", textRead: "无法读取记录，请检查文件夹权限后刷新。",
     textInvalid: "请按 YYYY-MM-DD HH:mm:ss 输入本地时间，结束时间须晚于开始时间。",
     textRemove: "清除以往文字记录", textConfirm: "删除本次启动前各次运行的日常、崩溃和完整日志，包括助手文字记录。图片和旧版文件会保留。此操作无法撤销。",
@@ -21,6 +22,7 @@ registerProduct({
     textExtra: "僅本次附加通訊協定細節", textScope: "只附加完整記錄中的事件和計數，不含訊息原文。",
     textDaily: "日常與當機記錄", textManual: "完整記錄", textLoss: "遺失記錄", textScan: "正在讀取記錄…", textRefresh: "重新整理時段",
     textSelected: "可匯出 {0} 筆記錄。", textMissing: "此時段沒有可匯出的記錄。請調整時段，記錄可能未開啟或已過期。",
+    textManualOnly: "此時段沒有日常或當機記錄。若要尋找完整記錄，請勾選「僅本次附加通訊協定細節」。",
     textGap: "未結束或損壞：{0}；無法讀取：{1}；無法確認或關聯：{2}。", textRead: "無法讀取記錄，請檢查資料夾權限後重新整理。",
     textInvalid: "請依 YYYY-MM-DD HH:mm:ss 輸入本機時間，結束時間須晚於開始時間。",
     textRemove: "清除以往文字記錄", textConfirm: "刪除本次啟動前各次執行的日常、當機和完整記錄，包括助手文字記錄。圖片和舊版檔案會保留。此操作無法復原。",
@@ -31,6 +33,7 @@ registerProduct({
     textExtra: "Include protocol details this time", textScope: "Adds events and counts from Full Logs, not raw messages.",
     textDaily: "Daily and crash logs", textManual: "Full Logs", textLoss: "Lost records", textScan: "Reading logs…", textRefresh: "Refresh times",
     textSelected: "Records to export: {0}.", textMissing: "No records to export for this period. Try another time. Logging may have been off or the records may have expired.",
+    textManualOnly: "No daily or crash records match. To check Full Logs, select Include protocol details this time.",
     textGap: "Open or damaged files: {0}. Unreadable: {1}. Unverified or unlinked records: {2}.", textRead: "Could not read logs. Check folder permissions and refresh.",
     textInvalid: "Use YYYY-MM-DD HH:mm:ss in local time. The end must be later than the start.",
     textRemove: "Clear previous text logs", textConfirm: "Delete daily, crash and full logs from previous runs, including ReadBoard text logs? Images and legacy files will stay. This cannot be undone.",
@@ -41,6 +44,7 @@ registerProduct({
     textExtra: "今回のみプロトコルの詳細を追加", textScope: "完全ログのイベントと件数のみを追加します。通信内容は含みません。",
     textDaily: "通常ログとクラッシュ記録", textManual: "完全ログ", textLoss: "記録の欠落", textScan: "ログを読み込み中…", textRefresh: "期間を更新",
     textSelected: "書き出せる記録は {0} 件です。", textMissing: "この期間に書き出せる記録はありません。記録がオフか保存期限を過ぎた可能性があります。期間を変えてください。",
+    textManualOnly: "この期間の通常ログとクラッシュ記録はありません。完全ログを探すには、今回の書き出しにプロトコルの詳細を含めてください。",
     textGap: "記録中または破損：{0}、読み取り不可：{1}、確認または関連付けができない記録：{2}。", textRead: "ログを読み取れません。フォルダーの権限を確認し、更新してください。",
     textInvalid: "現地時間を YYYY-MM-DD HH:mm:ss 形式で入力し、終了は開始より後にしてください。",
     textRemove: "過去のテキストログを削除", textConfirm: "今回の起動前の通常ログ、クラッシュ記録、完全ログを ReadBoard のテキストログも含めて削除します。画像と旧版のファイルは残ります。元に戻せません。",
@@ -51,6 +55,7 @@ registerProduct({
     textExtra: "이번에만 프로토콜 세부 정보 포함", textScope: "전체 로그의 이벤트와 횟수만 추가합니다. 메시지 원문은 제외합니다.",
     textDaily: "일상 및 충돌 기록", textManual: "전체 로그", textLoss: "누락된 기록", textScan: "기록 읽는 중…", textRefresh: "기간 새로 고침",
     textSelected: "내보낼 기록: {0}개", textMissing: "이 기간에 내보낼 기록이 없습니다. 기록이 꺼져 있었거나 만료되었을 수 있습니다. 기간을 바꿔 보세요.",
+    textManualOnly: "해당 기간에 일상 로그와 충돌 기록이 없습니다. 전체 로그를 찾으려면 ‘이번에만 프로토콜 세부 정보 포함’을 선택하세요.",
     textGap: "미완료 또는 손상된 파일: {0}, 읽기 실패: {1}, 확인 또는 연결할 수 없는 기록: {2}", textRead: "기록을 읽을 수 없습니다. 폴더 권한을 확인하고 새로 고치세요.",
     textInvalid: "현지 시간을 YYYY-MM-DD HH:mm:ss 형식으로 입력하세요. 종료 시간은 시작 시간보다 늦어야 합니다.",
     textRemove: "이전 텍스트 로그 삭제", textConfirm: "ReadBoard 텍스트 기록을 포함해 이전 실행의 일상, 충돌 및 전체 로그를 삭제할까요? 이미지와 구버전 파일은 유지됩니다. 되돌릴 수 없습니다.",
@@ -61,6 +66,7 @@ registerProduct({
     textExtra: "เพิ่มรายละเอียดโปรโตคอลเฉพาะครั้งนี้", textScope: "เพิ่มเฉพาะเหตุการณ์และจำนวนจากบันทึกแบบเต็ม ไม่รวมข้อความต้นฉบับ",
     textDaily: "บันทึกประจำวันและข้อขัดข้อง", textManual: "บันทึกแบบเต็ม", textLoss: "บันทึกที่สูญหาย", textScan: "กำลังอ่านบันทึก…", textRefresh: "รีเฟรชช่วงเวลา",
     textSelected: "บันทึกที่ส่งออกได้: {0} รายการ", textMissing: "ไม่มีบันทึกที่ส่งออกได้ในช่วงนี้ อาจปิดการบันทึกไว้หรือบันทึกหมดอายุแล้ว ลองเปลี่ยนช่วงเวลา",
+    textManualOnly: "ไม่พบบันทึกประจำวันหรือข้อขัดข้องในช่วงนี้ หากต้องการค้นหาบันทึกแบบเต็ม ให้เลือกรวมรายละเอียดโปรโตคอลเฉพาะครั้งนี้",
     textGap: "ไฟล์ที่ยังไม่ปิดหรือเสียหาย: {0} อ่านไม่ได้: {1} บันทึกที่ตรวจสอบหรือเชื่อมโยงไม่ได้: {2}", textRead: "อ่านบันทึกไม่ได้ ตรวจสอบสิทธิ์ของโฟลเดอร์แล้วรีเฟรช",
     textInvalid: "ป้อนเวลาท้องถิ่นในรูปแบบ YYYY-MM-DD HH:mm:ss เวลาสิ้นสุดต้องอยู่หลังเวลาเริ่ม",
     textRemove: "ล้างบันทึกข้อความเดิม", textConfirm: "ลบบันทึกประจำวัน ข้อขัดข้อง และบันทึกแบบเต็มจากการเปิดแอปครั้งก่อน รวมถึงบันทึกข้อความของ ReadBoard หรือไม่ ภาพและไฟล์รุ่นเก่าจะยังอยู่ ยกเลิกการลบไม่ได้",
@@ -163,7 +169,7 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
       const periods: number[][] = [];
       for (const [a, b] of list.sort(([x], [y]) => x - y)) {
         const last = periods.at(-1);
-        if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+        if (last && Math.floor(a / 1000) <= Math.floor(last[1] / 1000)) last[1] = Math.max(last[1], b);
         else periods.push([a, b]);
       }
       return periods.length ? `${name}: ${periods.map(([a, b]) => {
@@ -200,6 +206,7 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
       pending = diagnosticHistory(choice);
       const h = await pending;
       if (id !== generation) return;
+      const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 2;
       describe(h);
       if (reset) {
         edited = false;
@@ -209,8 +216,12 @@ export function textExport(body: HTMLElement, refreshSize: () => Promise<void>) 
         start.value = local(all.reduce((n, span) => Math.min(n, span[0]), Date.now()));
         end.value = local(all.reduce((n, span) => Math.max(n, span[1]), Date.now()) + 1000);
       }
-      feedback.textContent = h.selected ? product("textSelected", h.selected) : product(h.unreadable ? "textRead" : "textMissing");
+      if (h.selected) feedback.textContent = product("textSelected", h.selected);
+      else if (!choice?.details && h.details.some(([a, b]) => !choice || (b >= choice.start_ms && a < choice.end_ms))) {
+        feedback.textContent = product("textManualOnly");
+      } else feedback.textContent = product(h.unreadable ? "textRead" : "textMissing");
       save.disabled = !h.selected;
+      if (atBottom) body.scrollTop = body.scrollHeight;
     } catch {
       if (id === generation) feedback.textContent = product("textRead");
     } finally {
