@@ -1,6 +1,5 @@
-// UI controller: holds the latest projection from Rust and sends commands. Commands are sent one
-// at a time in the order the user issued them (like Swing's event queue), so a quick Down/Up pair
-// can never be applied in the opposite order.
+// UI controller: holds the latest projection from Rust and sends workbench commands in order,
+// so a quick Down/Up pair can never be applied in the opposite order.
 import { dispatch, lastReplaced, nativeDialog, OTHER_RECORD } from "./contract/client";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
@@ -120,6 +119,9 @@ export function apply(view: WorkbenchView): void {
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+// While text history is busy, capture decisions can pass the disk wait. Keep
+// them together: a delayed Allow must never be dispatched after a later Revoke.
+let historyWait: { capture: Promise<unknown>; last: Promise<unknown> } | undefined;
 
 /** Refusals Java says in a 3 s message rather than a dialog: a desktop move during Web 试下
  *  (LizzieFrame.showTrialBlockedHint) and a delete during an AI 陪练 game
@@ -195,13 +197,15 @@ export function fromTool(view: WorkbenchView, activate: () => void) {
   return queue === before ? undefined : queue.then(() => position.numberView);
 }
 
-/** Sends a command after the previously issued ones, for `record` (the record shown now unless
+/** Sends a command for `record` (the record shown now unless
  *  the caller took it earlier, as a dialog does when it opens). Errors are shown, not thrown. A
  *  refusal is shown too, unless `presented` returns true for its message key: the caller then
  *  shows it. */
 export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<CommandResult | null> {
   const position = toolPosition;
-  const next = queue.then(async () => {
+  const capture = command.type === "ReadBoard" && command.op.type === "Capture";
+  const before = capture && historyWait ? historyWait.capture : queue;
+  const next = before.then(async () => {
     try {
       const result = position && command.type === "Tsumego"
         ? await dispatch(command, record, position)
@@ -293,7 +297,19 @@ export function run(command: Command, record: number | null = shownRecord(), pre
       return null;
     }
   });
-  queue = next;
+  if (capture && historyWait) {
+    historyWait.capture = next;
+    // Later workbench commands still wait for both, including the original export.
+    queue = Promise.all([queue, next]);
+  } else {
+    if (command.type === "ExportDiagnostics" || command.type === "ClearDiagnosticHistory") {
+      historyWait = { capture: historyWait?.capture ?? queue, last: next };
+      void next.finally(() => {
+        if (historyWait?.last === next) historyWait = undefined;
+      });
+    }
+    queue = next;
+  }
   return next;
 }
 
