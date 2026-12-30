@@ -818,10 +818,12 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
       const card = cards.get("engines");
       if (card?.unsaved?.()) {
         if (active !== "engines") show("engines", {});
+        // Saving temporarily makes the whole card inert, including the Add button.
+        const origin = document.activeElement;
         if (!(await card.settle!())) return false;
+        if (origin instanceof HTMLElement && frame.contains(origin)) origin.focus();
       }
-      // The menu item has disappeared, and saving may have disabled the focused field.
-      // Give the import dialog a live focus owner for Escape.
+      // Help may have removed the menu item that opened the dialog.
       if (!frame.contains(document.activeElement)) frame.focus();
       return true;
     },
