@@ -41,7 +41,10 @@ impl Harness {
                 let (id, command) = line.trim().split_once(' ').unwrap();
                 self.sent.push(command.into());
                 if std::mem::take(&mut self.streaming) { self.output(""); }
-                if command.starts_with("kata-search_analyze_cancellable") { self.held.push(id.into()); continue; }
+                // The peer assigns us Black. Only our choices wait for the test; leaving
+                // White's analysis unanswered would simulate an unresponsive engine.
+                if command.starts_with("kata-search_analyze_cancellable W ") { self.reply(id,"D4"); continue; }
+                if command.starts_with("kata-search_analyze_cancellable B ") { self.held.push(id.into()); continue; }
                 if command.starts_with("kata-analyze") { self.output(&format!("={id}")); self.streaming=true; continue; }
                 if reject.is_some_and(|prefix|command.starts_with(prefix)) { self.output(&format!("?{id} rejected")); self.output(""); continue; }
                 let answer = match command {

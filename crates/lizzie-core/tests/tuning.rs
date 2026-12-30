@@ -1,4 +1,7 @@
 //! Java benchmark observations and application lifecycle through consumer interfaces.
+#[path = "support/seal.rs"]
+mod seal;
+
 use lizzie_core::engine::{
     benchmark::{self, Observation, Progress},
     gtp::LaunchSpec,
@@ -658,7 +661,7 @@ fn deferred_handshake(fail_at: Option<usize>) {
     let words: Vec<&str> = lines.iter().filter_map(|l| l.split_whitespace().nth(1)).collect();
     assert_eq!(words, ["name", "version", "list_commands"][..fail_at.unwrap_or(3)]);
     use lizzie_core::diagnostics::journal::{read, Channel, Event, Outcome};
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     let rows = read(&Storage::in_dirs(&dir.path().join("config2"), &dir.path().join("data2")).logs_dir, Channel::Daily).unwrap().next().unwrap().unwrap().records;
     let attempts: Vec<_> = rows.iter().filter_map(|r| match r.event {
         Event::Command { outcome, .. } => Some((r.frame, outcome)),

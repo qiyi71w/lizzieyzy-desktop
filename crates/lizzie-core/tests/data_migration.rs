@@ -2,6 +2,9 @@
 //! file operations that put the two folders on one volume or two, fail, or end the process at
 //! any step.
 
+#[path = "support/seal.rs"]
+mod seal;
+
 #[path = "support/journal.rs"]
 mod journal;
 use lizzie_core::diagnostics::journal::Event as LogEvent;
@@ -778,7 +781,7 @@ fn a_roaming_folder_that_cannot_be_read_is_left_as_it_is_until_the_next_start() 
     wb.report_unfinished_data_move();
     assert!(wb.view(true).data_move_unfinished);
     assert!(!wb.view(true).data_move_unfinished);
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     drop(wb);
     // The failed start has its own local journal. The retry must preserve it alongside
     // the old files from Roaming, including the original log.

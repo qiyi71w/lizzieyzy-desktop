@@ -3,6 +3,9 @@
 //! record switches with late answers, failures and retries, and the 问题手 list built from the
 //! results.
 
+#[path = "support/seal.rs"]
+mod seal;
+
 #[path = "support/journal.rs"]
 mod journal;
 use lizzie_core::diagnostics::journal::Event as LogEvent;
@@ -370,7 +373,7 @@ fn dedicated_worker_correlates_out_of_order_answers_and_distinguishes_silence_fr
     wb.engine_input(worker, EngineInput::Exited(Some(1)));
     assert!(wb.view(false).quick.retrying);
     assert!(!format!("{:?}", journal::daily(&wb)).contains("private-marker"));
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
     let rows = read(&logs, Channel::Daily).unwrap().next().unwrap().unwrap().records;
     let mut worker_rows = rows.iter().filter(|r| r.connection == worker);

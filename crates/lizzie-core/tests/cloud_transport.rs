@@ -19,6 +19,9 @@ use lizzie_core::settings::{AnalysisEngineSettings, NetworkSettings, ProxyMode};
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::{accept, Message, WebSocket};
 
+#[path = "support/seal.rs"]
+mod seal;
+
 #[path = "cloud_transport/workbench.rs"]
 mod workbench;
 
@@ -306,7 +309,7 @@ fn custom_wrong_query_identity_retires_transport_once_without_echoing_server_sec
     assert!(engine.io.as_mut().unwrap().send("2 name").is_err());
     assert!(engine.events.recv_timeout(Duration::from_millis(100)).is_err());
     engine.stop(); peer.join().unwrap();
-    assert!(diagnostics.finish());
+    seal::journal(&diagnostics);
     for channel in [Channel::Daily, Channel::NetworkTrace] {
         let rows: Vec<_> = read(dir.path(), channel).unwrap().flat_map(|part| part.unwrap().records).collect();
         assert!(rows.iter().any(|r| matches!(r.event, Event::Network {

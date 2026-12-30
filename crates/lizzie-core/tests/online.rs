@@ -4,6 +4,9 @@
 //! the platform adapter does: the source owns only the main line, user branches and comments
 //! stay, browsing follows only from the live end, stale replies are dropped.
 
+#[path = "support/seal.rs"]
+mod seal;
+
 use std::time::{Duration, Instant};
 
 use lizzie_core::api::{CommandResult, EditCommand, LiveCategory, LiveStatus, LiveWinrate, OnlineCommand, OnlineJob, PageReport};
@@ -945,7 +948,7 @@ fn yike_diagnostics_report_failures_and_progress_without_room_contents() {
             message: "Authorization: Bearer marker-token\npassword=\"marker-password;".into(),
         }));
     }
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     for channel in [Channel::Daily, Channel::BoardTrace] {
         let events: Vec<_> = read(&wb.storage().logs_dir, channel).unwrap()
             .flat_map(|s| s.unwrap().records).map(|r| r.event).collect();
