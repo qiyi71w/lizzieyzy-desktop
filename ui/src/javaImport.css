@@ -120,6 +120,40 @@
 .java-import-engines :is(th, td):nth-child(1) {
   text-align: center;
 }
+.java-import-file-toggle {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ds-accent-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.java-import-file-toggle:focus-visible {
+  outline: var(--ds-ring);
+}
+.java-import-engines .engine-table td.java-import-files {
+  text-align: start;
+  background: var(--ds-sunken);
+  padding: 6px 12px;
+  user-select: text;
+}
+.java-import-files > div + div {
+  border-top: 1px solid var(--ds-line);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.java-import-files p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.java-import-files p + p {
+  color: var(--ds-text-2);
+}
 .java-import-problem {
   color: var(--ds-danger-text);
 }

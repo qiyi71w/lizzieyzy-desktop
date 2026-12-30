@@ -2445,6 +2445,25 @@ pub enum EngineProblem {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ImportFileKind {
+    Program,
+    Config,
+    Weight,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ImportFileView {
+    pub kind: ImportFileKind,
+    pub source: String,
+    pub destination: Option<String>,
+    pub reuse: bool,
+    pub users: Vec<u32>,
+    pub analysis: bool,
+    pub original_users: Vec<u32>,
+    pub original_analysis: bool,
+}
+
 /// One Java engine entry (`leelaz.engine-settings-list`).
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct ImportEngineView {
@@ -2466,6 +2485,7 @@ pub struct ImportEngineView {
     /// downloaded or imported itself.
     pub incompatible_fields: Vec<String>,
     pub java_files: JavaEngineFiles,
+    pub files: Vec<ImportFileView>,
     /// The program, or a file it names, was in a LizzieYzy Next (Java) macOS app
     /// (`….app/Contents/app/`) and is gone: that app was replaced, moved or deleted.
     pub java_app_missing: bool,

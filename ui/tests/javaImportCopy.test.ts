@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ImportEngineView, ImportFileView } from "../src/contract/generated.ts";
+import { setLanguage } from "../src/i18n/index.ts";
+import { fileLines } from "../src/javaImportCopy.ts";
+
+Object.assign(globalThis, { document: { documentElement: {} } });
+const entries = [{ index: 1, name: "Twin" }, { index: 3, name: "Twin" }] as ImportEngineView[];
+const weight: ImportFileView = {
+  source: "/Java path/net.bin.gz", destination: `/resources/${"long folder/".repeat(30)}net-1.bin.gz`,
+  kind: "Weight", reuse: true, users: [1, 3], analysis: false, original_users: [3], original_analysis: false,
+};
+
+test("a shared destination and the original location have different co-users", () => {
+  setLanguage("EnUs");
+  assert.deepEqual(fileLines(weight, entries, true, false), [
+    "Weight: /Java path/net.bin.gz", `Reuse: ${weight.destination}`, "Also used by: #2 Twin, #4 Twin",
+  ]);
+  assert.deepEqual(fileLines(weight, entries, false, false), [
+    "Weight: /Java path/net.bin.gz", "Keep in place. Do not move or delete this file.", "Also used by: #4 Twin",
+  ]);
+  assert.equal(fileLines({ ...weight, destination: null }, entries, true, true)[1],
+    "Still in use here. Moving or deleting this file may prevent the engine from starting.");
+});
+
+test("each language distinguishes a new copy, reuse and keeping the original, without shortening paths", () => {
+  const labels = new Set<string>();
+  for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
+    setLanguage(language);
+    const config = { ...weight, kind: "Config" as const, reuse: false };
+    const copy = fileLines(config, entries, true, true);
+    const reuse = fileLines(weight, entries, true, true);
+    const reference = fileLines({ ...config, destination: null }, entries, true, true);
+    assert.ok(copy[0].includes(config.source));
+    assert.ok(copy[1].includes(config.destination!));
+    assert.ok(reuse[1].includes(weight.destination!));
+    assert.ok(!reference.join(" ").includes(config.destination!));
+    assert.equal(new Set([copy[1], reuse[1], reference[1]]).size, 3);
+    assert.match(copy[2], /#2 Twin.*#4 Twin/);
+    labels.add(copy[1]);
+  }
+  assert.equal(labels.size, 6);
+});

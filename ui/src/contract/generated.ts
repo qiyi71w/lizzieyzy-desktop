@@ -1251,6 +1251,10 @@ export type EngineProblem = { "type": "ProgramNotFound", path: string, } | { "ty
 
 export type JavaEngineFiles = "Elsewhere" | "InJavaFolders" | "Copied";
 
+export type ImportFileKind = "Program" | "Config" | "Weight";
+
+export type ImportFileView = { kind: ImportFileKind, source: string, destination: string | null, reuse: boolean, users: Array<number>, analysis: boolean, original_users: Array<number>, original_analysis: boolean, };
+
 export type ImportEngineView = { 
 /**
  * Position in the Java engine list.
@@ -1273,7 +1277,7 @@ unmigrated_fields: Array<string>,
  * (`managedProfileType`, `managedProfileCommand`); this client manages only resources it
  * downloaded or imported itself.
  */
-incompatible_fields: Array<string>, java_files: JavaEngineFiles, 
+incompatible_fields: Array<string>, java_files: JavaEngineFiles, files: Array<ImportFileView>, 
 /**
  * The program, or a file it names, was in a LizzieYzy Next (Java) macOS app
  * (`….app/Contents/app/`) and is gone: that app was replaced, moved or deleted.

@@ -455,6 +455,36 @@ fn credentials_are_copied_only_when_confirmed() {
 }
 
 #[test]
+fn a_staged_copy_cannot_authorize_a_different_credential_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    assert!(p.engines[2].files.is_empty(), "SSH paths are never local resources");
+    std::fs::create_dir_all(&product).unwrap();
+    let before = snapshot(&product);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    assert_eq!(wb.apply_java_import(p.id, &[3], false, false, true, None).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(snapshot(&product), before);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    assert_eq!(report.engines[3].status, ImportStatus::NotMigrated);
+    assert!(report.engines[3].files.is_empty());
+    assert!(report.engines[0].files.iter().all(|file| !file.users.contains(&3)));
+    let history = snapshot(&storage(&product).resources_dir.join("java-import/history"));
+    assert_eq!(history.len(), 1);
+    let receipt = std::str::from_utf8(&history[0].1).unwrap();
+    let shown = serde_json::to_string(&report).unwrap();
+    for secret in SECRETS {
+        assert!(!receipt.contains(secret) && !shown.contains(secret));
+    }
+    assert!(!saved_config(&product).engine.engines.iter().any(|e| e.name == "Proxy"));
+}
+
+#[test]
 fn settings_chosen_in_this_product_are_replaced_only_after_confirmation() {
     let tmp = tempfile::tempdir().unwrap();
     let java = java_dir(tmp.path());

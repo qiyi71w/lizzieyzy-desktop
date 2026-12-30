@@ -3524,6 +3524,7 @@ fn engine(
         unmigrated_fields,
         incompatible_fields,
         java_files: JavaEngineFiles::Elsewhere,
+        files: Vec::new(),
         java_app_missing: false,
     };
     // Java recognizes cloud markers before process/SSH path preparation.

@@ -137,26 +137,26 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   **Stop copying** (停止复制) button; stopping or a failed copy leaves the settings and the
   resources folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
   folder) is copied whole, once however many
-  engines use it, to `java-import/engines/<folder name>-<hash>/` in the resources folder. A
-  KataGo config that is unchanged from the one LizzieYzy Next (Java) ships is replaced by this
-  client's `configs/gtp.cfg` or `configs/analysis.cfg` (created when missing: the GTP one from
-  Java's unchanged file, the analysis one from this client's template; an existing one is never
-  written over), and all the copied engines that use Java's unchanged config share that one file;
-  a changed config is copied to `java-import/configs/<engine entry id>/` (an id
-  that is not a plain file name is replaced by a hash of it; two configs of one name become
-  `name.cfg` and `name-2.cfg`). Within one import no two of these folders share a name, even
-  ignoring letter case: an engine whose id differs from an earlier one's only by case (`KataGo`
-  and `katago`) gets the hash-named folder instead, so each keeps its own config on Windows,
-  macOS and case-insensitive drives (exFAT, NTFS) as well; the engine ids stay as in Java's
-  settings. A re-import still replaces a folder of the same name an earlier import left. A weight that several commands name by different paths leading
-  to the same file is copied once, and every command names that copy; a weight inside a program
-  folder that is copied whole comes only with the folder, and the commands name it there. A weight
-  that is one of the engine catalog's uses this client's copy of it (copied in under the
-  catalog's file name when missing); any other weight is added to `weights/` as **Import custom
-  weight** (导入自定义权重) does. Files an earlier import copied are used again. A config that
-  changes in the Java folder after the preview is judged by its new content; a config taken for
-  the shipped one, or a weight taken for one this client has, that is no longer that file when
-  it is copied makes the copy fail, and the import is previewed again. Only one import
+  engines use it, under `java-import/engines/` in the resources folder. For a program directly
+  in a Java root only the program and adjacent libraries come over. Select an engine name in
+  the preview or report to see the original files, where each will be copied or reused and
+  which other entries use it. Files left in place are still needed: moving or deleting them
+  can stop the engine from starting.
+
+  Entries using the same configuration file share one copy. Editing that copy affects all
+  those entries. Separate files stay separate even if they have identical names and contents
+  or both contain factory settings. Multiple configurations keep their order. Standalone
+  configs go under `java-import/configs/`; existing client configs are neither substituted
+  nor overwritten. A weight in a copied program folder stays there without another copy.
+  Standalone weights are reused by content; new catalog weights use the catalog name and
+  other supported weights go into `weights/` as **Import custom weight** (导入自定义权重) does.
+
+  A successful copy keeps source and entry identifiers, relative destinations and content
+  fingerprints under `java-import/history/`, not commands or passwords. Keep these records
+  with the resources. Without a matching record the importer does not assume an earlier
+  program or config is the same source. It reuses unchanged copies and keeps different
+  versions side by side, including when only a program dependency changed. If the source
+  or destination changes after preview, preview again before copying. Only one import
   at a time, of any running copy of this client, puts its files in place; another one meanwhile
   is refused until it is tried again. On a drive without hard links (exFAT or FAT, as on many USB
   sticks, for example under the portable program), the files are copied into place instead of

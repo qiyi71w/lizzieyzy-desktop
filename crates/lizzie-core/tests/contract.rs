@@ -54,7 +54,7 @@ fn generate() -> String {
         HistoryPoint, EngineFailureView, EngineNotice, ConsoleLineKind, ConsoleLineView, RulesPromptView, RulesStatus,
         SessionRulesView,
         WorkbenchView, LogsStatus, JavaImportView, JavaImportCopyView, ImportStatus, ImportReason, ImportTarget, ImportItemView,
-        EngineProblem, JavaEngineFiles, ImportEngineView, ImportPreviewView, ImportReportView, ImportFailure,
+        EngineProblem, JavaEngineFiles, ImportFileKind, ImportFileView, ImportEngineView, ImportPreviewView, ImportReportView, ImportFailure,
         ImportCommentaryCredential,
         lizzie_core::diagnostics::DiagnosticModule, lizzie_core::diagnostics::TraceScope,
         lizzie_core::diagnostics::LoggingSettings,

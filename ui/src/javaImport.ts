@@ -6,7 +6,7 @@
 // The preview's and the report's content (previewParts, reportParts) are also the guide's 导入设置
 // step (onboarding/importStep.ts). The core reads and writes; this dialog only holds the user's
 // choices until "导入".
-import { run, state } from "./app";
+import { registerViewHandler, run, state } from "./app";
 import type {
   EngineProblem,
   ImportEngineView,
@@ -24,7 +24,9 @@ import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
-import { copyChoice, engineFilesReport, IMPORT_COPY_STOPPED, javaAppMissingText, refusedProgramNote, withCopyProgress } from "./javaImportCopy";
+import { fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
+import type { JavaEngineFiles, JavaImportCopyView } from "./contract/generated";
+import { size } from "./setup/setupText";
 import { dispatch } from "./contract/client";
 import { tagged } from "./setup/card";
 import "./setup/setup.css";
@@ -293,10 +295,148 @@ function problemText(p: EngineProblem): string {
   }
 }
 
-/** The engine table under its group title (none inside the guide's folded 引擎明细); with
- *  `choose`, rows with credentials get the "复制凭据" box. */
-function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map<number, HTMLInputElement> | null, titled = true): void {
-  if (!engines.length) return;
+/** Where 引擎包 is: 引擎设置 > 引擎包. */
+function packagesPage(): string {
+  return `${t("Menu.engineSettings")} > ${t("AutoSetup.navPackages")}`;
+}
+
+/** The switch to copy the engine files, with what the copy takes; none when no engine uses files
+ *  in the Java folders. Off by default. The size counts every engine with credentials, whose files
+ *  are copied only with its credentials, so with such an engine among them it is the most it takes. */
+function copyChoice(host: HTMLElement, p: ImportPreviewView): HTMLInputElement | null {
+  if (p.engine_copy_bytes == null) return null;
+  const most = p.engines.some((e) => e.credential && e.status === "Imported" && e.java_files === "InJavaFolders");
+  const sub = p.engine_copy_bytes === 0 ? product("importCopyEnginesCopied")
+    : product(most ? "importCopyEnginesSubMax" : "importCopyEnginesSub", size(p.engine_copy_bytes));
+  const box = switchRow(host, product("importCopyEngines"), sub, false).input;
+  box.dataset.key = "import-copy-engines";
+  return box;
+}
+
+/** The program folder the user gave that is this program's own, under the program folder row. */
+function refusedProgramNote(host: HTMLElement, p: ImportPreviewView): void {
+  if (!p.program_dir_refused) return;
+  const note = document.createElement("p");
+  note.className = "java-import-note";
+  note.dataset.key = "import-program-refused";
+  note.textContent = product("importProgramRefused", p.program_dir_refused);
+  host.append(note);
+}
+
+/** What the problems cell adds after a missing file of LizzieYzy Next (Java)'s replaced app. */
+function javaAppMissingText(): string {
+  return product("importJavaAppMissing", packagesPage());
+}
+
+/** Runs `apply` with the copy's progress at the end of `host`: the amount over a 4px bar, and
+ *  停止复制, until it ends. A stopped copy leaves a status line saying nothing was imported. */
+async function withCopyProgress<T>(host: HTMLElement, apply: () => Promise<T | "stopped">): Promise<T | null> {
+  host.querySelector(".java-import-copy-status")?.remove();
+  const block = document.createElement("div");
+  block.className = "java-import-progress";
+  block.dataset.key = "import-copy-progress";
+  const text = document.createElement("div");
+  text.className = "setup-progress-text";
+  const name = document.createElement("strong");
+  const amount = document.createElement("span");
+  amount.className = "setup-progress-amount";
+  text.append(name, amount);
+  const bar = document.createElement("span");
+  bar.className = "setup-progress-bar";
+  bar.setAttribute("role", "progressbar");
+  const fill = document.createElement("span");
+  bar.append(fill);
+  const line = document.createElement("div");
+  line.append(text, bar);
+  const stop = button(product("importCopyStop"), () => {
+    stop.disabled = true;
+    void dispatch({ type: "CancelJavaImportCopy" }, null);
+  });
+  stop.dataset.key = "import-copy-stop";
+  block.append(line, stop);
+  const draw = (copy: JavaImportCopyView | null) => {
+    const fraction = copy && copy.total ? Math.min(1, copy.bytes / copy.total) : 0;
+    name.textContent = copy?.cancelling ? product("importCopyStopping") : product("importCopying");
+    amount.textContent = copy ? `${size(copy.bytes)} / ${size(copy.total)} · ${Math.floor(fraction * 100)}%` : "";
+    fill.style.width = `${fraction * 100}%`;
+    bar.setAttribute("aria-label", name.textContent);
+    bar.setAttribute("aria-valuenow", String(Math.floor(fraction * 100)));
+    if (copy?.cancelling) {
+      stop.disabled = true;
+      stop.title = product("importCopyStopping");
+    }
+  };
+  draw(state.view?.java_import.copy ?? null);
+  // Above the dialog's footer, which stays last.
+  const foot = host.querySelector(":scope > .ds-footer");
+  host.insertBefore(block, foot);
+  block.scrollIntoView({ block: "nearest" });
+  const end = registerViewHandler((view) => draw(view.java_import.copy));
+  try {
+    const result = await apply();
+    if (result !== "stopped") return result;
+    const status = document.createElement("p");
+    status.className = "java-import-copy-status java-import-note";
+    status.setAttribute("role", "status");
+    status.textContent = product("importCopyStopped");
+    host.insertBefore(status, foot);
+    return null;
+  } finally {
+    end();
+    block.remove();
+  }
+}
+
+/** The report's word on the engines' files: the copied engines are not managed here and can be
+ *  replaced by a package of this program; without the copy, the engines (and the customized
+ *  精析 command) that still use files in the Java folders are named. */
+function engineFilesReport(host: HTMLElement, engines: ImportEngineView[], analysis: JavaEngineFiles): void {
+  const imported = engines.filter((e) => e.status === "Imported");
+  const copied = imported.filter((e) => e.java_files === "Copied");
+  const uses = imported.filter((e) => e.java_files === "InJavaFolders");
+  if (copied.length || analysis === "Copied") {
+    groupTitle(host, product("importCopiedTitle"));
+    const copiedRow = (title: string, reused = false) => {
+      const tag = tagged(document.createElement("span"), "neutral");
+      tag.textContent = product(reused ? "importReusedTag" : "importCopiedTag");
+      row(host, title, product("importCopiedNote", packagesPage()), tag);
+    };
+    for (const e of copied) copiedRow(product("attnEngine", e.name), e.files.every((file) => !file.destination || file.reuse));
+    if (analysis === "Copied") copiedRow(t("Menu.flashAnalyzeSettings"));
+  }
+  if (uses.length || analysis === "InJavaFolders") {
+    groupTitle(host, product("importUsesJavaTitle"));
+    for (const e of uses) row(host, product("attnEngine", e.name), product("importUsesJavaNote"));
+    if (analysis === "InJavaFolders") row(host, t("Menu.flashAnalyzeSettings"), product("importUsesJavaNote"));
+  }
+}
+
+/** Credential controls in the table or the guide determine which proposed co-users are shown. */
+function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials: Map<number, HTMLInputElement> | null, titled = true): (copying: boolean) => void {
+  const expanded = new Map<number, HTMLTableCellElement>();
+  const report = credentials === null;
+  let copying = report;
+  const draw = (e: ImportEngineView, cell: HTMLTableCellElement) => {
+    cell.replaceChildren();
+    if (credentials?.get(e.index)?.checked === false) {
+      cell.append(text("p", product("reasonCredentialNotConfirmed")));
+      return;
+    }
+    const included = credentials ? engines.filter((other) => credentials.get(other.index)?.checked !== false) : engines;
+    for (const file of e.files) {
+      const block = document.createElement("div");
+      for (const line of fileLines(file, included, copying, report)) block.append(text("p", line));
+      cell.append(block);
+    }
+  };
+  const refresh = (enabled: boolean) => {
+    copying = enabled;
+    for (const e of engines) {
+      const cell = expanded.get(e.index);
+      if (cell) draw(e, cell);
+    }
+  };
+  if (!engines.length) return refresh;
   if (titled) groupTitle(host, product("importEngines"));
   const wrap = document.createElement("div");
   wrap.className = "engine-table-wrap java-import-engines";
@@ -310,10 +450,10 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map
     tr.append(text("td", String(e.index + 1) + (e.is_default ? " *" : "")), text("td", e.name), text("td", e.command));
     const status = document.createElement("td");
     status.textContent = product(`status${e.status}`) + (e.reason ? `（${product(`reason${e.reason}`)}）` : "");
-    if (choose && e.credential && e.status === "Imported") {
+    if (credentials && titled && e.credential && e.status === "Imported") {
       const box = checkbox(product("importCopyCredentials"), false);
       box.input.dataset.key = `import-credential-${e.index}`;
-      choose.set(e.index, box.input);
+      credentials.set(e.index, box.input);
       status.append(document.createElement("br"), box.label);
     }
     const problems = [...e.problems.map(problemText)];
@@ -324,9 +464,34 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], choose: Map
     for (const cell of [tr.children[2] as HTMLElement, p]) cell.title = cell.textContent ?? "";
     tr.append(status, p);
     table.append(tr);
+    if (!e.files.length) continue;
+    const detail = document.createElement("tr");
+    detail.hidden = true;
+    const cell = detail.insertCell();
+    cell.colSpan = 5;
+    cell.className = "java-import-files";
+    table.append(detail);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "java-import-file-toggle";
+    toggle.textContent = e.name || `#${e.index + 1}`;
+    toggle.setAttribute("aria-label", product("importFileDetails", toggle.textContent));
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.addEventListener("click", () => {
+      detail.hidden = !detail.hidden;
+      toggle.setAttribute("aria-expanded", String(!detail.hidden));
+      if (detail.hidden) expanded.delete(e.index);
+      else {
+        expanded.set(e.index, cell);
+        draw(e, cell);
+      }
+    });
+    tr.cells[1].replaceChildren(toggle);
   }
   wrap.append(table);
   host.append(wrap);
+  credentials?.forEach((input) => input.addEventListener("change", () => refresh(copying)));
+  return refresh;
 }
 
 /** A preview's content, added to `host`: how much comes over, the engines with their credential
@@ -365,7 +530,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     host.append(text("p", product("importSource", p.config_file)));
     host.append(text("p", product("importWillCount", count(p.items, "Imported")), "java-import-counts"));
   }
-  engineTable(details ?? host, p.engines, guide ? null : credentials, !details);
+  const showDestinations = engineTable(details ?? host, p.engines, credentials, !details);
   // The credentials Java remembered: each comes over only when its switch is on.
   const choices = guide ? host : document.createElement("div");
   if (!guide) {
@@ -374,6 +539,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   }
   // The engines' files in the Java folders come over only when this switch is on.
   const copyEngines = copyChoice(choices, p);
+  copyEngines?.addEventListener("change", () => showDestinations(copyEngines.checked));
   // The remembered AI 解说 API key (Java's secure-credentials).
   const commentaryKey = p.commentary_credential
     ? choice(choices, product("importCopyCommentaryKey", p.commentary_credential.base_url || p.commentary_credential.source), "import-commentary-key")
