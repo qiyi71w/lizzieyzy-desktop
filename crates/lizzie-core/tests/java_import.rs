@@ -351,6 +351,127 @@ fn engine_selection_keeps_group_and_startup_choices_and_uses_source_not_click_or
 }
 
 #[test]
+fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments() {
+    use lizzie_core::api::JavaEngineSkip;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let ssh = "/usr/bin/ssh -p 2200 user@offline.invalid  katago gtp -model weights/model.bin.gz -config /remote/a.cfg";
+    let plink = r#""C:\Program Files\plink.exe" -P 2222 host katago gtp --weights=/remote/network --config=cfg/gtp.cfg"#;
+    let password = "OFFLINE-FIXTURE-ONLY";
+    let wrapped = format!(r#""{}/sshpass" -p "{password} with spaces" ssh offline katago gtp"#, java.display());
+    std::fs::write(java.join("sshpass"), "offline fixture").unwrap();
+    let entries = json!({"leelaz":{"engine-settings-list":[
+        {"name":"SSH", "command":ssh}, {"name":"Plink", "command":plink},
+        {"name":"Password", "command":wrapped}, {"name":"Attached", "command":format!("sshpass -p{password} ssh offline")},
+        {"name":"Local", "command":"engines/fake-katago gtp -model weights/model.bin.gz -config cfg/gtp.cfg"}
+    ]}});
+    std::fs::write(java.join("config.txt"), entries.to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let p = wb.preview_java_engines(read());
+    assert!(!serde_json::to_string(&p).unwrap().contains(password));
+    for (row, expected, host) in [(&p.rows[0], ssh, "user@offline.invalid"), (&p.rows[1], plink, "host")] {
+        assert_eq!(row.command, expected);
+        assert!(row.summary.contains(host));
+        assert!(row.skip.is_none() && row.problems.is_empty());
+        assert!(row.shared_with.is_empty() && !row.depends_on_java);
+    }
+    for i in [2, 3] {
+        assert_eq!(p.rows[i].skip, Some(JavaEngineSkip::Credentials));
+        assert_eq!(wb.apply_java_engines(p.id, &[0, i as u32], read()).unwrap(), Err(IMPORT_STALE));
+    }
+    let report = wb.apply_java_engines(p.id, &[0, 1], read()).unwrap().unwrap();
+    assert_eq!(report[2].skip, Some(JavaEngineSkip::Credentials));
+    assert!(!serde_json::to_string(&report).unwrap().contains(password));
+    assert!(wb.take_logs().iter().all(|line| !line.text.contains(password)));
+    assert!(!std::fs::read_to_string(storage(&product).config_file).unwrap().contains(password));
+    let reopened = workbench(&product, recorder.clone());
+    let engines = &reopened.config().engine.engines;
+    assert_eq!(engines.iter().map(|e| e.command.as_str()).collect::<Vec<_>>(), [ssh, plink]);
+    assert!(engines.iter().all(EngineProfile::is_remote_managed));
+    assert!(recorder.0.lock().unwrap().is_empty());
+    // Full import has its own explicit opt-in, independent of a selection.
+    let full = preview(&mut wb, &java);
+    assert!(full.engines[2].credential && !full.engines[0].credential);
+    assert!(!serde_json::to_string(&full).unwrap().contains(password));
+}
+
+#[test]
+fn engine_selection_resolves_every_model_and_config_in_place_and_rechecks_on_apply() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let extra = java.join("cfg/final overrides.cfg");
+    std::fs::write(&extra, "maxVisits = 5").unwrap();
+    let config = json!({"leelaz":{"engine-settings-list":[
+        {"name":"A", "command":r#"engines/fake-katago  gtp --weights=weights/model.bin.gz --config cfg/gtp.cfg '-config=cfg/final overrides.cfg' -override-config foo=bar"#},
+        {"name":"B", "command":r#"engines/fake-katago gtp -weights weights/model.bin.gz --config="cfg/final overrides.cfg""#},
+        {"name":"C", "command":"engines/fake-katago gtp -model=weights/model.bin.gz -config cfg/gtp.cfg -config=missing.cfg"},
+        {"name":"D", "command":"engines/fake-katago gtp --weights missing.bin.gz"},
+        {"name":"E", "command":"engines/fake-katago gtp --model=missing.bin.gz"},
+        {"name":"F", "command":"engines/fake-katago gtp -weights --config=cfg/gtp.cfg"}
+    ]}});
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let p = wb.preview_java_engines(read());
+    assert!(p.rows[..2].iter().all(|e| e.skip.is_none() && e.depends_on_java && e.summary.contains("model.bin.gz")));
+    for (row, option) in p.rows[2..].iter().zip(["-config", "--weights", "--model", "-weights"]) {
+        assert_eq!(row.skip, Some(lizzie_core::api::JavaEngineSkip::Repair));
+        assert!(matches!(&row.problems[..], [EngineProblem::FileNotFound { option: flag, .. }] if flag == option));
+    }
+    std::fs::remove_file(&extra).unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &[0], read()).unwrap(), Err(IMPORT_STALE));
+    assert!(!storage(&product).config_file.exists());
+    std::fs::write(&extra, "maxVisits = 50").unwrap();
+    let p = wb.preview_java_engines(read());
+    wb.apply_java_engines(p.id, &[0, 1], read()).unwrap().unwrap();
+    let saved = workbench(&product, recorder.clone());
+    let engines = &saved.config().engine.engines;
+    let program = java.join("engines/fake-katago").display().to_string();
+    let model = java.join("weights/model.bin.gz").display().to_string();
+    let config = java.join("cfg/gtp.cfg").display().to_string();
+    assert!(engines[0].command.contains("  gtp "));
+    assert_eq!(split_command(&engines[0].command), [program.as_str(), "gtp", &format!("--weights={model}"),
+        "--config", &config, &format!("-config={}", extra.display()), "-override-config", "foo=bar"]);
+    assert_eq!(split_command(&engines[1].command), [program.as_str(), "gtp", "-weights", &model, &format!("--config={}", extra.display())]);
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn engine_selection_tracks_shared_inline_files_even_with_independent_external_programs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let mut entries = Vec::new();
+    for (i, args) in [
+        "-model=weights/model.bin.gz", "--weights weights/model.bin.gz -config=cfg/gtp.cfg", "--config cfg/gtp.cfg", "gtp",
+    ].iter().enumerate() {
+        let program = tmp.path().join(format!("engine-{i}"));
+        std::fs::write(&program, "offline").unwrap();
+        entries.push(json!({"name":format!("Engine {i}"), "command":format!(r#""{}" {args}"#, program.display())}));
+    }
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":entries}}).to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let p = wb.preview_java_engines(read());
+    assert_eq!(p.rows[0].shared_with, [1]);
+    assert_eq!(p.rows[1].shared_with, [0, 2]);
+    assert_eq!(p.rows[2].shared_with, [1]);
+    assert!(p.rows[3].shared_with.is_empty());
+    assert!(p.rows[..3].iter().all(|r| r.depends_on_java && r.skip.is_none()));
+    assert!(!p.rows[3].depends_on_java);
+    std::fs::remove_file(java.join("weights/model.bin.gz")).unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &[0, 1], read()).unwrap(), Err(IMPORT_STALE));
+    assert!(wb.config().engine.engines.is_empty());
+}
+
+#[test]
 fn engine_selection_respects_a_remote_default_after_blank_entries() {
     use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
     let tmp = tempfile::tempdir().unwrap();

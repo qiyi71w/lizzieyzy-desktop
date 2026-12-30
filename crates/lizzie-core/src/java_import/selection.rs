@@ -1,6 +1,9 @@
 //! Engine-only reads never inspect themes, slots, credential stores or persisted window state.
 use super::*;
 use crate::api::{JavaEngineRow, JavaEngineSkip};
+use crate::engine::command_line::{launch_file_option, replace_values};
+use crate::engine::gtp::prepare_launch_parts;
+use crate::engine::ssh::is_external_ssh;
 use std::collections::HashMap;
 
 #[derive(PartialEq)]
@@ -22,7 +25,8 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
     let mut reader = Reader { source, mapped: Mapped::default(), items: vec![], engines: vec![] };
     let mut handled = Vec::new();
     reader.cloud(leelaz, &mut handled);
-    reader.engines(ui, leelaz, &mut handled);
+    reader.engines(ui, leelaz, &mut handled, None);
+    let launch_roots = source.roots();
     let entries = leelaz.get("engine-settings-list").and_then(Value::as_array);
     let mut batch = EngineBatch {
         source: source.clone(), rows: vec![], profiles: vec![], files: HashMap::new(),
@@ -51,18 +55,25 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         }
         let mut problems = view.problems;
         let mut files = Vec::new();
+        let mut command = view.command;
+        let mut credentials = view.credential || profile.name != sanitize(&profile.name)
+            || profile.command != command || crate::engine::ikatago::parse(&profile.command).is_some()
+            || profile.ssh.as_ref().is_some_and(|ssh| !ssh.use_key || sanitize(&ssh.account()) != ssh.account())
+            || profile.cloud.is_some();
         let summary = if let Some(ssh) = &profile.ssh {
             if ssh.use_key { files.push(PathBuf::from(&ssh.key_path)); }
             sanitize(&ssh.account())
-        } else if profile.cloud.is_some() {
-            view.command.clone()
+        } else if profile.cloud.is_some() || credentials {
+            command.clone()
+        } else if is_external_ssh(&command) {
+            // Only the client runs here. Even relative arguments may name files on its host.
+            remote_summary(&command)
         } else {
-            local_files(&view.command, &mut files, &mut problems)
+            let summary = local_files(&mut profile.command, &launch_roots, &mut files, &mut problems);
+            command = sanitize(&profile.command);
+            credentials = command != profile.command;
+            sanitize(&summary)
         };
-        let credentials = view.credential || profile.name != sanitize(&profile.name)
-            || profile.command != view.command || crate::engine::ikatago::parse(&profile.command).is_some()
-            || profile.ssh.as_ref().is_some_and(|ssh| !ssh.use_key || sanitize(&ssh.account()) != ssh.account())
-            || profile.cloud.is_some();
         let skip = if credentials {
             Some(JavaEngineSkip::Credentials)
         } else if !problems.is_empty() || profile.ssh.as_ref().is_some_and(|s| s.host.trim().is_empty() || s.user.trim().is_empty()) {
@@ -77,7 +88,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             }
         }
         batch.rows.push(JavaEngineRow {
-            index: view.index, name: sanitize(&view.name), command: view.command, summary,
+            index: view.index, name: sanitize(&view.name), command, summary,
             shared_with: vec![], problems, depends_on_java, skip, added_id: None,
         });
         batch.profiles.push(skip.is_none().then_some(profile));
@@ -94,24 +105,90 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
     Ok(batch)
 }
 
-fn local_files(command: &str, files: &mut Vec<PathBuf>, problems: &mut Vec<EngineProblem>) -> String {
-    let tokens = split_command(command);
-    let Some(program) = tokens.first() else { return String::new() };
-    let mut summary = Vec::new();
-    let mut add = |name: &str, show: bool| {
-        let path = Path::new(name);
-        if show { summary.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned()); }
-        if path.is_absolute() { files.push(path.to_path_buf()); }
-    };
-    add(program, true);
-    for (i, flag) in tokens.iter().enumerate() {
-        if flag != "-jar" && !FILE_PATH_OPTIONS.contains(&flag.as_str()) { continue; }
-        let path = tokens.get(i + 1).map(String::as_str).unwrap_or_default();
-        if path.is_empty() || path.starts_with('-') || !Path::new(path).is_file() {
-            let problem = EngineProblem::FileNotFound { option: flag.clone(), path: path.into() };
-            if !problems.contains(&problem) { problems.push(problem); }
+fn remote_summary(command: &str) -> String {
+    let tokens = split_command(command.trim());
+    let client = tokens[0].rsplit(['/', '\\']).next().unwrap_or_default();
+    let mut args = tokens[1..].iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-p" | "-P" | "-l" | "-i" | "-o" | "-F" | "-J" | "-L" | "-R" | "-D" | "-hostkey" => {
+                args.next();
+            }
+            _ if arg.starts_with('-') => continue,
+            _ => return format!("{client} · {arg}"),
         }
-        add(path, flag == "-jar" || flag.ends_with("model"));
+    }
+    client.to_owned()
+}
+
+/// Feed every file to Java's root selection in its separate-argument syntax. Only the
+/// resolved values go back into the original tokens; aliases, order and unrelated text stay.
+fn local_files(
+    command: &mut String, roots: &[PathBuf], files: &mut Vec<PathBuf>, problems: &mut Vec<EngineProblem>,
+) -> String {
+    let mut tokens = split_command(command.trim()).into_iter().enumerate().peekable();
+    let Some((_, program)) = tokens.next().filter(|(_, s)| !s.is_empty()) else {
+        problems.push(EngineProblem::EmptyCommand);
+        return String::new();
+    };
+    let mut parts = vec![program];
+    // (index of the original value token, original option, inline form)
+    let mut options = Vec::new();
+    while let Some((index, arg)) = tokens.next() {
+        let Some((canonical, inline)) = launch_file_option(&arg) else { continue };
+        let (at, flag, path) = if let Some(value) = inline {
+            (index, arg[..arg.len() - value.len() - 1].to_owned(), value.to_owned())
+        } else if let Some((at, value)) = tokens.next_if(|(_, s)| !s.starts_with('-')) {
+            (at, arg, value)
+        } else {
+            problems.push(EngineProblem::FileNotFound { option: arg, path: String::new() });
+            continue;
+        };
+        options.push((at, flag, index == at));
+        parts.push(canonical.to_owned());
+        parts.push(path);
+    }
+    let spec = prepare_launch_parts(parts, roots).expect("non-empty program");
+    let mut summary = Vec::new();
+    let mut replacements = Vec::new();
+    let program = Path::new(&spec.program);
+    summary.push(program.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    let found = if program.is_absolute() {
+        files.push(program.to_path_buf());
+        replacements.push((0, spec.program.clone()));
+        program.is_file()
+    } else {
+        !spec.program.contains(['/', '\\']) && on_path(&spec.program)
+    };
+    if !found {
+        problems.push(EngineProblem::ProgramNotFound { path: sanitize(&spec.program) });
+    }
+    for ((at, flag, inline), pair) in options.into_iter().zip(spec.args.chunks_exact(2)) {
+        let path = spec.resolve(Path::new(&pair[1]));
+        if pair[0] == "-jar" || pair[0].ends_with("model") {
+            summary.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        }
+        if pair[1].is_empty() || !path.is_absolute() || !path.is_file() {
+            problems.push(EngineProblem::FileNotFound { option: flag, path: sanitize(&pair[1]) });
+            continue;
+        }
+        let value = path.to_string_lossy();
+        replacements.push((at, if inline { format!("{flag}={value}") } else { value.into_owned() }));
+        files.push(path);
+    }
+    let mut replacements = replacements.into_iter().peekable();
+    let mut at = 0;
+    if let Some(resolved) = replace_values(command, |old| {
+        let next = replacements.next_if(|(index, _)| *index == at);
+        at += 1;
+        let (_, value) = next.filter(|(_, value)| value != old)?;
+        if value.contains('"') && value.contains('\'') {
+            problems.push(EngineProblem::InvalidValue { field: "command".into() });
+            return None;
+        }
+        Some(value)
+    }) {
+        *command = resolved;
     }
     summary.join(" · ")
 }

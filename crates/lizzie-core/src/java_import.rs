@@ -2207,7 +2207,7 @@ impl Reader<'_> {
         self.matches(ui, &mut handled);
         self.contribution(ui, leelaz, &mut handled);
         self.cloud(leelaz, &mut handled);
-        self.engines(ui, leelaz, &mut handled);
+        self.engines(ui, leelaz, &mut handled, Some(&self.source.roots()));
 
         // `Utils.getEngineData`: the older engine lists are read only without
         // `engine-settings-list` (then they are the engines, see `engines`).
@@ -3103,7 +3103,12 @@ impl Reader<'_> {
     }
 
     /// The engine list and the start-up choice.
-    fn engines(&mut self, ui: &Map<String, Value>, leelaz: &Map<String, Value>, handled: &mut Handled) {
+    // Full import resolves paths here. Selection needs the untouched command to distinguish
+    // external transports before checking and recording its local dependencies together.
+    fn engines(
+        &mut self, ui: &Map<String, Value>, leelaz: &Map<String, Value>, handled: &mut Handled,
+        full_import_roots: Option<&[PathBuf]>,
+    ) {
         let flag = |key: &str| ui.get(key).and_then(as_bool).unwrap_or(false);
         let int = |key: &str| ui.get(key).and_then(as_i64).unwrap_or(-1);
         let entries: Vec<Map<String, Value>> = match leelaz.get("engine-settings-list") {
@@ -3157,10 +3162,9 @@ impl Reader<'_> {
                 .filter(|&i| i < entries.len());
         }
 
-        let roots = self.source.roots();
         let mut mapped: Vec<MappedEngine> = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
-            let (view, profile) = engine(index, entry, default == Some(index), &roots, self.mapped.cloud.as_ref());
+            let (view, profile) = engine(index, entry, default == Some(index), full_import_roots, self.mapped.cloud.as_ref());
             if let Some((mut profile, ssh_password)) = profile {
                 if profile.cloud.is_some() && self.mapped.cloud.is_none() {
                     self.mapped.cloud = Some(crate::cloud::CloudSettings::default());
@@ -3499,7 +3503,7 @@ fn engine(
     index: usize,
     e: &Map<String, Value>,
     is_default: bool,
-    roots: &[PathBuf],
+    full_import_roots: Option<&[PathBuf]>,
     cloud_settings: Option<&crate::cloud::CloudSettings>,
 ) -> (ImportEngineView, Option<(EngineProfile, Option<JavaSecret>)>) {
     let text = |k: &str| e.get(k).map(shown).unwrap_or_default();
@@ -3593,6 +3597,12 @@ fn engine(
         _ => None,
     };
 
+    // In sshpass -p introduces a password, whereas in ssh it specifies a port. Do not
+    // inspect the wrapper's arguments as files or expose any part of the wrapped command.
+    let password_wrapper = split_command(original.trim()).iter().any(|token| {
+        let name = token.rsplit(['/', '\\']).next().unwrap_or_default();
+        name.eq_ignore_ascii_case("sshpass") || name.eq_ignore_ascii_case("sshpass.exe")
+    });
     let command = if let Some(launch) = &cloud_launch {
         cloud::marker(launch).to_owned()
     } else {
@@ -3609,11 +3619,14 @@ fn engine(
                 }
                 original.clone()
             }
-            None => resolve_command(&original, roots, &mut problems),
+            None => match full_import_roots {
+                Some(roots) if !password_wrapper => resolve_command(&original, roots, &mut problems),
+                _ => original.clone(),
+            },
         }
     };
-    view.command = sanitize(&command);
-    view.credential = sanitize(&original) != original || sanitize(&initial) != initial || ssh_password.is_some();
+    view.command = if password_wrapper { crate::sanitize::REDACTED.into() } else { sanitize(&command) };
+    view.credential = password_wrapper || sanitize(&original) != original || sanitize(&initial) != initial || ssh_password.is_some();
     view.credential |= cloud_launch.as_ref().is_some_and(|launch|
         cloud::url_has_credentials(&launch.url) || sanitize(&launch.args) != launch.args);
     // A remote engine's missing file is its key on this computer, never a bundled engine's.

@@ -65,6 +65,20 @@ pub enum ReplaceError {
 const MODEL: [&str; 4] = ["-model", "--model", "-weights", "--weights"];
 const CONFIG: [&str; 2] = ["-config", "--config"];
 
+/// Every file switch a local launch checks, including repeated configs. The option is
+/// returned in its canonical spelling for Java's launch resolver, not for display.
+pub(crate) fn launch_file_option(arg: &str) -> Option<(&'static str, Option<&str>)> {
+    let (option, inline) = arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v)));
+    let canonical = if MODEL.iter().any(|s| s.eq_ignore_ascii_case(option)) {
+        "-model"
+    } else if inline.is_none() && option.eq_ignore_ascii_case("-jar") {
+        "-jar"
+    } else {
+        *super::gtp::FILE_PATH_OPTIONS.iter().find(|s| s.eq_ignore_ascii_case(option))?
+    };
+    Some((canonical, inline))
+}
+
 /// Where a file stands in a command line: the bytes to replace, and whether they are the whole
 /// `-model=…` token (its `=` is inside quotes, so the option is written again before the new value)
 /// or the value alone.

@@ -202,7 +202,11 @@ fn is_java_command(program: &str) -> bool {
 /// order (current directory, then the application location and its ancestors). `None` for an
 /// empty command line.
 pub fn prepare_launch(command: &str, roots: &[PathBuf]) -> Option<LaunchSpec> {
-    let mut parts = split_command(command.trim());
+    prepare_launch_parts(split_command(command.trim()), roots)
+}
+
+/// Resolve an already tokenized command using the same Java working-directory scores.
+pub(crate) fn prepare_launch_parts(mut parts: Vec<String>, roots: &[PathBuf]) -> Option<LaunchSpec> {
     if parts.is_empty() || parts[0].is_empty() {
         return None;
     }

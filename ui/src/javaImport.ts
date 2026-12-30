@@ -109,6 +109,7 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
   body.scrollTop = 0;
   body.append(text("p", product("importIntro")));
   const scope = segmented("java-import-scope", [["full", product("jei_full")], ["engines", product("jei_only")]], engines ? "engines" : "full");
+  scope.inputs[0].dataset.key = "import-full";
   scope.inputs[1].dataset.key = "import-engines-only";
   const scopeRow = row(body, product("jei_scope"), product("jei_replace"), scope.el);
   const path = input(folder || (state.view?.java_import.candidates[0] ?? ""));
@@ -186,7 +187,8 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
   update();
   preview.dataset.key = "import-preview";
   footer(body, { primary: preview, cancel: button(product("cancel"), close) });
-  path.focus();
+  if (folder) path.focus();
+  else scope.inputs.find(radio => radio.checked)!.focus();
 }
 
 function count(items: ImportItemView[], status: ImportStatus): number {
