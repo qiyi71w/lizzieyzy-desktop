@@ -2493,6 +2493,10 @@ pub enum ConfigChange {
     Both,
     Equal,
     Missing,
+    Unavailable,
+    Restored,
+    Reused,
+    Copied,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

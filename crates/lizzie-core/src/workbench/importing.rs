@@ -127,7 +127,7 @@ impl Workbench {
 
     /// The desktop runs this with the Java read on its worker, not under the workbench lock.
     pub(super) fn java_config_inputs(&self, preview: u64, choices: Vec<String>) -> engine_files::ConfigInputs {
-        engine_files::ConfigInputs::new(&self.config, self.resources.store().root(), preview, choices)
+        engine_files::ConfigInputs::new(&self.config, self.resources.store().root(), self.engines.roots(), preview, choices)
     }
 
     pub fn initial_java_configs(&self) -> engine_files::ConfigInputs {
@@ -634,7 +634,8 @@ impl Workbench {
         models.keep();
         self.java_plan = None;
         let mut engines = candidate.engines_after(copy_credentials);
-        let analysis_files = if let Some(copied) = copied {
+        let analysis_files = if let Some(mut copied) = copied {
+            copied.complete_configs(&config);
             let files = copied.describe(&mut engines);
             copied.keep();
             files
@@ -690,6 +691,17 @@ impl Workbench {
         }))
     }
 
+    pub(super) fn log_java_configs<'a>(&mut self, files: impl Iterator<Item = &'a crate::api::ImportFileView>) {
+        let mut logged = std::collections::BTreeSet::new();
+        for history in files.filter_map(|file| file.config.as_ref()) {
+            if !logged.insert(&history.identity) { continue; }
+            for version in &history.versions {
+                let users: Vec<_> = version.users.iter().map(|u| if u.is_empty() { "analysis" } else { u.as_str() }).collect();
+                self.log(false, format!("Java config {:?}: {}; users {}", version.change, version.path, users.join(", ")));
+            }
+        }
+    }
+
     /// Writes an import's report to the log (帮助 > 诊断与日志): the totals, then what happened to
     /// each Java setting, engine and saved game; the report window shows only what needs the
     /// user's attention. The adapter calls it with the report as the user gets it, once the
@@ -729,6 +741,7 @@ impl Workbench {
             if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
             self.log(false, line);
         }
+        self.log_java_configs(engines.iter().flat_map(|engine| &engine.files).chain(&report.analysis_files));
         if report.analysis_java_files != JavaEngineFiles::Elsewhere {
             self.log(false, format!("java import analysis command: files {:?}", report.analysis_java_files));
         }

@@ -149,6 +149,9 @@ pub struct EngineFiles {
     engines: Vec<(usize, Vec<JavaFile>)>,
     roots: Roots,
     settings: Option<(PathBuf, PathBuf, Stamp)>,
+    /// Physical identities of the source's named configs, including unchecked
+    /// rows. A split alias cannot claim a different file's active destination.
+    config_nodes: std::collections::BTreeSet<String>,
 }
 
 impl EngineFiles {
@@ -184,6 +187,7 @@ pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item
     let given: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
     let roots = Roots::new(&given);
     let mut out = Vec::new();
+    let mut config_nodes = std::collections::BTreeSet::new();
     let mut identities = std::collections::HashMap::new();
     let mut ids = std::collections::HashMap::new();
     for (index, command) in commands {
@@ -191,6 +195,9 @@ pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item
         for file in &mut files {
             let next = ids.len();
             file.identity = *ids.entry(file.path.clone()).or_insert_with(|| {
+                if file.inside && file.role == Role::Config {
+                    if let Some(node) = planning::config_node(&file.path) { config_nodes.insert(node); }
+                }
                 same_file::Handle::from_path(&file.path).map(|handle| *identities.entry(handle).or_insert(next)).unwrap_or(next)
             });
         }
@@ -203,7 +210,7 @@ pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item
         let stamp = Stamp::read(&real).ok()?;
         Some((config, real, stamp))
     });
-    EngineFiles { engines: out, roots, settings }
+    EngineFiles { engines: out, roots, settings, config_nodes }
 }
 
 fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
@@ -399,9 +406,10 @@ impl CopyPlan {
             if !staged.owns_staging() { return Err(changed()); }
             item.check_source()?;
             let name = crate::sanitize::sanitize(&item.real.file_name().unwrap_or_default().to_string_lossy());
-            let digest = if item.reuse {
+            let digest = if item.reuse || item.restore_from.is_some() {
                 progress(&name, done, total);
-                if hash_file(&item.target, cancel)? != item.local_digest() {
+                let local = item.restore_from.as_ref().unwrap_or(&item.target);
+                if hash_file(local, cancel)? != item.local_digest() {
                     return Err(changed());
                 }
                 hash_file(&item.real, cancel)?
@@ -579,9 +587,8 @@ impl Staged {
         for (i, stamp) in &self.staged_files {
             if Stamp::read(&self.dir.join(i.to_string()))? != *stamp { return Err(changed()); }
         }
-        let (record, bytes) = self.plan.record()?;
         let mut done = Committed {
-            receipt: record.file_stem().unwrap().to_string_lossy().into_owned(),
+            receipt: String::new(),
             staging: std::mem::take(&mut self.dir),
             made: std::mem::take(&mut self.made),
             undo: Vec::new(),
@@ -599,7 +606,10 @@ impl Staged {
             guard(store.root(), &staged)?;
             guard(store.root(), path)?;
             make_dirs_undone(path.parent().unwrap(), &mut done.undo)?;
-            if path.parent() == Some(store.weights_dir().as_path()) {
+            if let Some(alias) = &item.restore_from {
+                guard(store.root(), alias)?;
+                crate::resources::hard_link(alias, path)?;
+            } else if path.parent() == Some(store.weights_dir().as_path()) {
                 let receipt = store.add_weight(catalog, &staged, path, item.digest.clone())?;
                 done.undo.push(Undo::Remove(receipt));
             } else {
@@ -615,6 +625,8 @@ impl Staged {
             crate::resources::hard_link(&file.target, &link.target)?;
             done.undo.push(Undo::Remove(link.target.clone()));
         }
+        let (record, bytes) = done.plan.record()?;
+        done.receipt = record.file_stem().unwrap().to_string_lossy().into_owned();
         guard(store.root(), &record)?;
         if !record.try_exists()? {
             make_dirs_undone(record.parent().unwrap(), &mut done.undo)?;
@@ -662,6 +674,10 @@ impl Committed {
     /// copied.
     pub fn copied(&self, index: usize) -> bool {
         self.plan.files.uses_java_folders(index)
+    }
+
+    pub(crate) fn complete_configs(&mut self, config: &crate::settings::Config) {
+        self.plan.complete_configs(config);
     }
 
     pub(crate) fn describe_selected(&self, rows: &mut [crate::api::JavaEngineRow]) {

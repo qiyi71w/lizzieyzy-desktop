@@ -235,7 +235,6 @@ impl Workbench {
         let copied = copied.transpose()
             .map_err(|e| ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{}", sanitize(&e.to_string()))))?;
         if let Some(placed) = &copied {
-            placed.describe_selected(&mut rows);
             let mut added = preview.targets.len();
             for row in rows.iter_mut().filter(|r| r.skip.is_none()) {
                 let index = if let Some(target) = chosen[&row.index] { target.position as usize - 1 }
@@ -261,7 +260,12 @@ impl Workbench {
         // be inherited by a different program, nor should releasing it start a task here.
         let untied = !replaced.is_empty() && self.analysis_source_untie(&mut next);
         self.store_settings(&next, None, None)?;
-        if let Some(files) = copied { files.keep(); }
+        if let Some(mut files) = copied {
+            files.complete_configs(&next);
+            files.describe_selected(&mut rows);
+            files.keep();
+            self.log_java_configs(rows.iter().flat_map(|row| &row.files));
+        }
         self.config = next;
         if untied { self.clear_analysis_judgment(); }
         self.refresh_probe_exclusions();

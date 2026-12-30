@@ -4075,6 +4075,7 @@ impl Mapped {
         c.appearance_defaults = serde_json::from_value(theme).expect("validated theme values");
         if let Some((profiles, last)) = self.kept_engines(copy_credentials, config) {
             c.engine.java_origins.clear();
+            c.engine.java_file_receipts.clear();
             c.engine.engines = profiles;
             c.engine.last_engine = last;
             set!(c.engine.startup, self.startup);

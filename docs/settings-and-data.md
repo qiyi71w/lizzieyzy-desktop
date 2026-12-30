@@ -194,7 +194,12 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   If you deleted a local copy, you can restore it from Java. Check the listed entries
   before confirming: they will use the restored file too. To leave them alone, copy
   the Java file separately. If the Java file is also missing, locate it before copying.
-  If the source or destination changes after preview, preview again. Only one import
+  If a program also reads the config under another name, restoring the missing copy
+  reconnects both names. If the other file changed or the link cannot be verified,
+  choose a separate copy instead. If the local file changes during import, check the
+  refreshed choices before retrying. After import, the file details list the entries
+  that now use the copy, including those that regained access to a restored file.
+  Only one import
   at a time, of any running copy of this client, puts its files in place; another one meanwhile
   is refused until it is tried again. On a drive without hard links (exFAT or FAT, as on many USB
   sticks, for example under the portable program), the files are copied into place instead of

@@ -238,7 +238,12 @@ pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, candidate
         let original = &entry.profile;
         let Some(profile) = settings.engines.iter().find(|p| p.id == original.id) else { continue };
         // Credential-bearing commands are not comparison keys, even in hashed form.
-        if entry.credential || uses_password_wrapper(&original.command) || sanitize(&original.command) != original.command { continue; }
+        if entry.credential || uses_password_wrapper(&original.command) || sanitize(&original.command) != original.command {
+            if let Some(id) = receipt.filter(|_| original.command != profile.command) {
+                settings.java_file_receipts.insert(profile.id.clone(), id.to_owned());
+            }
+            continue;
+        }
         let mut origin = JavaEngineOrigin {
             source: source.clone(), entry: entry.source_id.as_deref().map(fingerprint), name: fingerprint(original.name.trim()),
             command: command_key(original, roots).0, renamed: None, rewritten: None, receipt: receipt.map(str::to_owned),
@@ -255,5 +260,6 @@ pub(super) fn record_rewrite(origin: &mut JavaEngineOrigin, profile: &EngineProf
 pub(super) fn record(settings: &mut EngineSettings, profile: &EngineProfile, mut origin: JavaEngineOrigin) {
     let final_name = fingerprint(profile.name.trim());
     if origin.name != final_name { origin.renamed = Some(final_name); }
+    settings.java_file_receipts.remove(&profile.id);
     settings.java_origins.insert(profile.id.clone(), origin);
 }

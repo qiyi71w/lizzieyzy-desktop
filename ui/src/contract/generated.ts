@@ -1256,7 +1256,7 @@ target: ImportTarget | null,
  */
 value: string | null, reason: ImportReason | null, detail: string | null, credential: boolean, };
 
-export type ConfigChange = "Unchanged" | "Source" | "Local" | "Both" | "Equal" | "Missing";
+export type ConfigChange = "Unchanged" | "Source" | "Local" | "Both" | "Equal" | "Missing" | "Unavailable" | "Restored" | "Reused" | "Copied";
 
 export type ConfigVersionView = { path: string, users: Array<string>, change: ConfigChange, choice: string, };
 

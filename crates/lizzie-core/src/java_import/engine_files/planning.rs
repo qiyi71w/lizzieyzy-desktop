@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 mod configs;
 pub use configs::ConfigInputs;
+pub(super) fn config_node(path: &Path) -> Option<String> { configs::physical(path).ok()?.0 }
 
 fn stale() -> io::Error {
     io::Error::other(changed())
@@ -89,6 +90,7 @@ pub(super) struct Item {
     pub(super) digest: String,
     pub(super) target: PathBuf,
     pub(super) reuse: bool,
+    pub(super) restore_from: Option<PathBuf>,
     config: Option<configs::Baseline>,
     history: Option<crate::api::ConfigHistoryView>,
     stamp: Stamp,
@@ -102,7 +104,7 @@ impl Item {
         let digest = sha256_file(&real).map_err(io::Error::other)?;
         Ok(Self {
             source: source.to_path_buf(), real, digest, stamp,
-            target: PathBuf::new(), reuse: false, local: None, config: None, history: None,
+            target: PathBuf::new(), reuse: false, local: None, restore_from: None, config: None, history: None,
         })
     }
 
@@ -162,6 +164,8 @@ struct Entry {
 
 #[derive(Serialize, Deserialize)]
 struct Receipt {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dependencies: Vec<configs::Dependency>,
     origin: String,
     entries: Vec<Entry>,
     versions: Vec<Version>,
@@ -256,7 +260,7 @@ impl EngineFiles {
             }
             let mut account = |item: &'a Item| {
                 if counted.insert(&item.target) {
-                    if item.reuse { row.reused_files += 1; } else { row.copied_bytes += item.stamp.size; }
+                    if item.reuse || item.restore_from.is_some() { row.reused_files += 1; } else { row.copied_bytes += item.stamp.size; }
                 }
             };
             for file in refs.iter().filter(|f| f.inside) {
@@ -331,7 +335,8 @@ impl CopyPlan {
         }
     }
 
-    pub(super) fn record(&self) -> ResourceResult<(PathBuf, Vec<u8>)> {
+    pub(super) fn record(&mut self) -> ResourceResult<(PathBuf, Vec<u8>)> {
+        let dependencies = self.dependencies()?;
         let mut entries = Vec::new();
         for (index, id) in &self.entries {
             let Some((_, refs)) = self.files.engines.iter().find(|(i, _)| i == index) else { continue };
@@ -345,7 +350,7 @@ impl CopyPlan {
             entries.push(Entry { index: u32::try_from(*index).ok(), profile: key(id.as_bytes()), files });
         }
         let origin = identity(&self.files.roots.real[0]);
-        let bytes = serde_json::to_vec(&Receipt { origin, entries, versions: self.versions.clone() })?;
+        let bytes = serde_json::to_vec(&Receipt { dependencies, origin, entries, versions: self.versions.clone() })?;
         Ok((self.root.join(IMPORT_DIR).join("history").join(format!("{}.json", key(&bytes))), bytes))
     }
 
@@ -421,6 +426,8 @@ fn version_dir(plan: &mut CopyPlan, previous: &[Version], source: &Path, baselin
             if v.source != source || v.baseline != baseline || guard(&plan.root, &dir).is_err() || !matches(&dir) { continue; }
             true
         } else {
+            // A missing managed folder is not vacant while a launch still names it.
+            if plan.decisions.inputs.reserved(&dir) { continue; }
             match fs::symlink_metadata(&dir) {
                 Ok(_) => continue,
                 Err(e) if e.kind() == ErrorKind::NotFound => {}
@@ -714,7 +721,7 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
     for item in &mut plan.items {
         guard(&plan.root, &item.target)?;
         if item.reuse { item.local = Some(Stamp::read(&item.target)?); }
-        else { plan.bytes = plan.bytes.checked_add(item.stamp.size).ok_or_else(stale)?; }
+        else if item.restore_from.is_none() { plan.bytes = plan.bytes.checked_add(item.stamp.size).ok_or_else(stale)?; }
     }
     Ok(plan)
 }

@@ -296,7 +296,7 @@ export function engineSelection(
   const refresh = async () => {
     const request = ++revision;
     const indices = selected().map(c => c.index);
-    const focus = configs.section.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : null;
+    const focus = configs.focused();
     if (request > 1 && !checking) notice = "";
     plan = null;
     checking = indices.length > 0;
@@ -309,7 +309,7 @@ export function engineSelection(
     else { primary(product("jei_apply", selected().length), false); retry.hidden = false; prompt.textContent = product("importStale"); return; }
     if (configs.update(plan.rows.flatMap(e => e.files), copy.input.checked)) { await refresh(); return; }
     render();
-    if (focus && document.activeElement === document.body) configs.section.querySelector<HTMLInputElement>(`[data-key="${focus}"]`)?.focus();
+    if (document.activeElement === document.body) focus()?.focus();
   };
   const reload = async (message: string) => {
     const request = ++revision;

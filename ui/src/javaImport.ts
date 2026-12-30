@@ -688,8 +688,10 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   });
   const selected = () => [...credentials].filter(([, box]) => box.checked).map(([index]) => index);
   let planning = false;
-  async function replan(box?: HTMLInputElement) {
-    const focus = configs.section.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : null;
+  let revision = 0;
+  async function replan(box?: HTMLInputElement, retry = false) {
+    const request = ++revision;
+    const focus = configs.focused();
     if (replace && configs.impacts().length) replace.checked = false;
     configs.section.inert = true;
     planning = true;
@@ -697,6 +699,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     credentials.forEach((input) => { input.disabled = true; });
     copyEngines.input.disabled = true;
     const result = await run({ type: "PlanJavaImportFiles", preview: p.id, copy_credentials: selected(), configs: configs.tokens() });
+    if (request !== revision || !host.isConnected || !host.contains(configs.section)) return;
     if (result?.type === "JavaImportFiles") {
       p.engines.forEach((e, i) => { e.files = result.files[i]; });
       analysisFiles = result.analysis_files;
@@ -714,7 +717,8 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     copyEngines.input.disabled = false;
     redraw();
     changed();
-    const control = box ?? (focus ? configs.section.querySelector<HTMLInputElement>(`[data-key="${focus}"]`) : null);
+    const control = box ?? focus() ?? (retry && configs.blocked()
+      ? configs.section.querySelector<HTMLInputElement>('fieldset:not(:has(:checked)) input') : null);
     control?.focus();
     control?.scrollIntoView({ block: "nearest" });
   }
@@ -809,7 +813,16 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
         if (r?.type === "Refused" && r.message_key === IMPORT_COPY_STOPPED) return "stopped" as const;
         return r?.type === "JavaImported" ? r.report : null;
       };
-      if (copying) return withCopyProgress(host, send);
+      if (copying) {
+        const request = revision;
+        const report = await withCopyProgress(host, send);
+        // A failed copy leaves the preview alive. Re-resolve its files once,
+        // without replacing the form, authorizations or unrelated choices.
+        if (!report && request === revision && host.isConnected && host.contains(configs.section)) {
+          await replan(undefined, true);
+        }
+        return report;
+      }
       const report = await send();
       return report === "stopped" ? null : report;
     },

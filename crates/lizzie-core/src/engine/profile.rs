@@ -273,6 +273,9 @@ pub struct EngineSettings {
     /// Local id to the Java entry it came from, independent of catalog order and editor drafts.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub java_origins: std::collections::BTreeMap<String, JavaEngineOrigin>,
+    /// File-only evidence when the entry has credentials and no comparison key is safe.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub java_file_receipts: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub java_analysis_receipt: Option<String>,
     /// The order of the list's groups ([`Self::group`]).

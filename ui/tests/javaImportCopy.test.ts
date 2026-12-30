@@ -17,7 +17,7 @@ test("history labels distinguish both sides, missing and converged versions in e
   for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
     setLanguage(language);
     const labels = new Set<string>();
-    for (const change of ["Source", "Local", "Both", "Unchanged", "Equal", "Missing"] as const) {
+    for (const change of ["Source", "Local", "Both", "Unchanged", "Equal", "Missing", "Unavailable", "Restored", "Reused", "Copied"] as const) {
       const config = { identity: "v", selected: null, source_choice: "java", versions: [
         { change, path: "/previous copy/engine.cfg", users: ["#1 Alpha", "#3 Beta"], choice: "old" },
       ] };
@@ -29,9 +29,9 @@ test("history labels distinguish both sides, missing and converged versions in e
       labels.add(lines.at(-2)!);
       names.add(lines.at(-2)!);
     }
-    assert.equal(labels.size, 6);
+    assert.equal(labels.size, 10);
   }
-  assert.equal(names.size, 36);
+  assert.equal(names.size, 60);
 });
 test("an analysis-only reimport distinguishes reused files from a mixed copy", () => {
   setLanguage("ZhCn");

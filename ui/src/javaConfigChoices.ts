@@ -16,6 +16,10 @@ export function configChoices(host: HTMLElement, refresh: () => void, draft = ne
   const impacts = () => [...groups.values()].flatMap(g => g.versions.filter(v =>
     v.change === "Missing" && g.selected === v.choice).map(v => product("jeiConfigImpact", configUsers(v)) + "\n" + v.path));
   const blocked = () => [...groups.values()].some(g => !g.selected);
+  const focused = () => {
+    const token = section.contains(document.activeElement) ? (document.activeElement as HTMLInputElement).value : null;
+    return () => token ? [...section.querySelectorAll("input")].find(input => input.value === token) : undefined;
+  };
   const update = (files: ImportFileView[], copying: boolean) => {
     const previous = new Set(groups.keys());
     groups = new Map();
@@ -28,12 +32,21 @@ export function configChoices(host: HTMLElement, refresh: () => void, draft = ne
       if (g.versions.length === 1 && ["Equal", "Unchanged"].includes(g.versions[0].change)) continue;
       const field = document.createElement("fieldset");
       const legend = document.createElement("legend");
+      const group = `import-config-${groups.size}`;
+      legend.id = `${group}-title`;
       legend.textContent = product("jeiConfigBatch", file.source);
+      field.setAttribute("role", "radiogroup");
+      field.setAttribute("aria-labelledby", legend.id);
       field.append(legend);
-      const option = (n: number, token: string, text: string) => {
+      const option = (n: number, token: string, text: string, description?: string) => {
         const radio = document.createElement("input");
         radio.type = "radio";
-        radio.name = `import-config-${groups.size}`;
+        radio.name = group;
+        radio.value = token;
+        if (description) {
+          radio.setAttribute("aria-label", text + " · " + g.versions[n - 1].path);
+          radio.setAttribute("aria-describedby", description);
+        }
         radio.dataset.key = `${radio.name}-${n}`;
         radio.checked = token === g.selected;
         radio.onchange = () => { draft.set(g.identity, n); refresh(); };
@@ -43,12 +56,15 @@ export function configChoices(host: HTMLElement, refresh: () => void, draft = ne
       };
       g.versions.forEach((v, i) => {
         const state = document.createElement("span");
+        state.id = group + "-state-" + i;
         state.textContent = configChange(v);
         const path = document.createElement("span");
         path.className = "java-selection-command";
         path.textContent = v.path;
         field.append(state, path);
-        option(i + 1, v.choice, product(v.change === "Missing" ? "jeiConfigRestore" : "jeiConfigShare"));
+        if (v.change !== "Unavailable") {
+          option(i + 1, v.choice, product(v.change === "Missing" ? "jeiConfigRestore" : "jeiConfigShare"), state.id);
+        }
       });
       option(0, g.source_choice, product("jeiConfigSeparate"));
       if (!g.selected) legend.setAttribute("role", "status");
@@ -59,5 +75,5 @@ export function configChoices(host: HTMLElement, refresh: () => void, draft = ne
     for (const id of draft.keys()) if (!groups.has(id)) draft.delete(id);
     return [...draft.keys()].some(id => !previous.has(id));
   };
-  return { section, tokens, update, impacts, blocked, draft };
+  return { section, tokens, update, impacts, blocked, draft, focused };
 }
