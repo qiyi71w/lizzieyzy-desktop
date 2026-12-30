@@ -839,7 +839,7 @@ impl Workbench {
                 let exe = split_command(&p.command).into_iter().next()?;
                 Some((exe, self.engines.identity(id).map(|(_, v, _)| v).unwrap_or_default()))
             });
-        let view = self.resources_view();
+        let view = self.resource_snapshot();
         let current_weight = view.current_setup.weight.filter(|path| !view.gomoku_weights.contains(path));
         *excluded.lock().unwrap() = view.gomoku_weights.into_iter().map(PathBuf::from).collect();
         Ok(ResourceJob {
@@ -1399,16 +1399,16 @@ impl Workbench {
     /// Saved profiles' weights, and those of the current setup and the engine status, whose model
     /// header has not been read yet (read off-lock by the shell).
     pub fn unread_weight_headers(&self) -> Vec<String> {
-        let view = self.resources_view();
+        let setup = self.setup_profile().and_then(|(p, _)| self.profile_files(p).weight);
         let mut unread: Vec<String> = self
             .tuning_view()
             .profiles
             .into_iter()
             .map(|p| p.model)
-            .chain(self.used_weights().into_iter().map(|u| u.path))
-            .chain(view.current_setup.weight)
-            .chain(view.engine_status.and_then(|s| s.weight))
+            .chain(setup)
+            .chain(self.engine_status().and_then(|s| s.weight))
             .filter(|m| !m.is_empty() && self.weight_model_name(m).is_none())
+            .chain(self.profile_weights().filter_map(|(_, path, name)| (name.is_none() && !path.is_empty()).then_some(path)))
             .collect();
         unread.sort_unstable();
         unread.dedup();
@@ -1534,9 +1534,15 @@ impl Workbench {
         })
     }
     pub fn resource_snapshot(&self) -> ResourcesView {
-        self.resources_view()
+        self.resource_projection().0
     }
-    pub(super) fn resources_view(&self) -> ResourcesView {
+    pub(super) fn inspect_resources(&self) -> (ResourcesView, Vec<OfficialWeightView>) {
+        let (view, mut used) = self.resource_projection();
+        let official = self.official_weights_view(&view, &mut used, None);
+        (view, official)
+    }
+    /// Keep the profile weights observed for the cards with the view until the table is decided.
+    fn resource_projection(&self) -> (ResourcesView, WeightUsage) {
         let mut v = self.resources.view.clone();
         // Installation and repair refresh acceleration independently of machine detection.
         if let Some(recommendation) = &mut v.recommendation {
@@ -1577,15 +1583,23 @@ impl Workbench {
             };
         }
         v.engine_status = self.engine_status();
-        let used = self.used_weights();
-        for u in &used {
-            v.weight_users.entry(u.path.clone()).or_default().push(u.profile_id.clone());
+        let mut used = WeightUsage::default();
+        for (p, path, model_name) in self.profile_weights() {
+            let users = v.weight_users.entry(path.clone()).or_default();
+            let exists = if users.is_empty() { Path::new(&path).is_file() } else { used.file_exists(Path::new(&path)) };
+            users.push(p.id.clone());
+            used.profiles.push(UsedWeight {
+                gomoku: crate::engine::tuning::is_gomoku_profile(p),
+                profile_id: p.id.clone(),
+                exists,
+                path,
+                model_name,
+            });
         }
-        v.model_presence = v
-            .models
-            .iter()
-            .map(|m| (m.id.clone(), presence(&v, &used, m.model_name(), Some(&m.sha256))))
-            .collect();
+        for m in &v.models {
+            let presence = presence(&v.inventory.weights, &mut used, m.model_name(), Some(&m.sha256), None);
+            v.model_presence.insert(m.id.clone(), presence);
+        }
         v.setup_targets = self
             .config
             .engine
@@ -1602,9 +1616,9 @@ impl Workbench {
                 })
             })
             .collect();
-        self.project_weight_choices(&mut v, &used);
+        self.project_weight_choices(&mut v, &used.profiles);
         v.verifications = self.resources.verified.clone();
-        v
+        (v, used)
     }
     /// A local Go setup is a suggestion for package operations, never a write target.
     fn setup_profile(&self) -> Option<(&EngineProfile, bool)> {
@@ -1658,27 +1672,13 @@ impl Workbench {
     pub fn gomoku_weight(&self, weight: &Path) -> bool {
         WeightFiles::new(self.gomoku_paths()).contains(weight)
     }
-    /// Each local engine profile's weight, in list order: the file it opens, that file's header
-    /// when read, and whether it is there. A remote engine's files (SSH, 远程算力, an `ssh` or
-    /// `plink` command) are on its host.
-    fn used_weights(&self) -> Vec<UsedWeight> {
-        self.config
-            .engine
-            .engines
-            .iter()
-            .filter(|p| !p.is_remote_managed())
-            .filter_map(|p| {
-                let files = self.profile_files(p);
-                let path = files.weight?;
-                Some(UsedWeight {
-                    gomoku: crate::engine::tuning::is_gomoku_profile(p),
-                    profile_id: p.id.clone(),
-                    exists: Path::new(&path).is_file(),
-                    path,
-                    model_name: files.model_name,
-                })
-            })
-            .collect()
+    /// Local profiles in list order, with the file each opens and its header when known.
+    /// A remote engine's files (SSH, 远程算力, an `ssh` or `plink` command) are on its host.
+    fn profile_weights(&self) -> impl Iterator<Item = (&EngineProfile, String, Option<String>)> {
+        self.config.engine.engines.iter().filter(|p| !p.is_remote_managed()).filter_map(|p| {
+            let files = self.profile_files(p);
+            Some((p, files.weight?, files.model_name))
+        })
     }
     /// The files `p`'s command names, as Java `inspectSavedEngine` reads them: aliases count, the
     /// first config and the last model win; the weight is the file the engine opens.
@@ -1757,17 +1757,21 @@ impl Workbench {
             config: files.config,
         })
     }
-    /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
+    /// The official table for this projection: the loaded list without the
     /// recommendation cards' weights, each with its presence. katagotraining's strongest and latest
     /// networks stay even when a card offers them, so the table always shows its two markers.
-    pub(super) fn official_weights_view(&self, view: &ResourcesView) -> Vec<OfficialWeightView> {
+    fn official_weights_view(
+        &self,
+        view: &ResourcesView,
+        used: &mut WeightUsage,
+        mut row_files: Option<&mut RowFiles>,
+    ) -> Vec<OfficialWeightView> {
         let cards: Vec<&r::Model> = view
             .recommendation
             .iter()
             .flat_map(|rec| &rec.models)
             .filter_map(|card| self.resources.catalog.models.get(&card.id))
             .collect();
-        let used = self.used_weights();
         self.resources
             .online
             .iter()
@@ -1781,7 +1785,7 @@ impl Workbench {
             })
             .map(|w| OfficialWeightView {
                 weight: w.clone(),
-                presence: presence(view, &used, &w.name, w.sha256.as_deref()),
+                presence: presence(&view.inventory.weights, used, &w.name, w.sha256.as_deref(), row_files.as_deref_mut()),
             })
             .collect()
     }
@@ -1815,24 +1819,48 @@ impl Workbench {
             return (None, None);
         }
         self.resources.sent = Some(self.resources.revision);
-        let v = self.resources_view();
+        let (v, mut used) = self.resource_projection();
         self.resources.view.last_outcome = None;
         // Task progress changes the resources view several times a second; the table (about a
         // thousand rows) goes again only when the list or what decides its presence changed.
-        let key = OfficialKey {
-            list: self.resources.online_revision,
+        let list = self.resources.online_revision;
+        if !full && self.resources.official_sent.as_ref().is_some_and(|sent| sent.matches(list, &v, &mut used)) {
+            return (Some(v), None);
+        }
+        let mut row_files = RowFiles::default();
+        let official = self.official_weights_view(&v, &mut used, Some(&mut row_files));
+        self.resources.official_sent = Some(OfficialKey {
+            list,
             weights: v.inventory.weights.clone(),
-            used: self.used_weights(),
+            profiles: used.profiles,
             cards: v.recommendation.iter().flat_map(|rec| rec.models.iter().map(|m| m.id.clone())).collect(),
-        };
-        let official = (full || self.resources.official_sent.as_ref() != Some(&key)).then(|| self.official_weights_view(&v));
-        self.resources.official_sent = Some(key);
-        (Some(v), official)
+            row_files,
+        });
+        (Some(v), Some(official))
+    }
+}
+/// Cards, the incremental check and table rows share one observation per inventory copy.
+#[derive(Default)]
+struct WeightUsage {
+    profiles: Vec<UsedWeight>,
+    files: BTreeMap<usize, bool>,
+}
+impl WeightUsage {
+    fn file_exists(&self, path: &Path) -> bool {
+        // Path equality ignores a trailing separator, but opening a regular file does not.
+        self.profiles.iter().find(|u| path.as_os_str() == u.path.as_str()).map_or_else(|| path.is_file(), |u| u.exists)
+    }
+    fn available(&mut self, index: usize, path: &Path) -> bool {
+        if let Some(&exists) = self.files.get(&index) {
+            return exists;
+        }
+        let exists = self.file_exists(path);
+        self.files.insert(index, exists);
+        exists
     }
 }
 /// A local engine profile's weight: the file it opens, that file's model header when read, and
 /// whether the file is there.
-#[derive(Clone, PartialEq)]
 struct UsedWeight {
     gomoku: bool,
     profile_id: String,
@@ -1840,34 +1868,75 @@ struct UsedWeight {
     model_name: Option<String>,
     exists: bool,
 }
+impl UsedWeight {
+    fn reference(&self) -> (&str, &str, Option<&str>) {
+        (&self.profile_id, &self.path, self.model_name.as_deref())
+    }
+}
+/// Each row depends on the copies it skipped and the first one it found. A card can stop
+/// at a different copy. Profiles after a hit still count as users, but not as fallbacks.
+#[derive(Default)]
+struct RowFiles {
+    inventory: BTreeMap<usize, bool>,
+    fallbacks: std::collections::BTreeSet<usize>,
+}
 /// Where the weight `name` (digest `sha256` when the listing has one) is, by model identity, and
 /// the profiles of `used` whose weight it is: a matching file in the weights folder that is still
 /// there, else a profile's weight that is there, wherever it is. A profile naming a file that is
 /// gone still uses the weight, but its path is no file of it.
-fn presence(view: &ResourcesView, used: &[UsedWeight], name: &str, sha256: Option<&str>) -> WeightPresence {
-    let weights = &view.inventory.weights;
+fn presence(
+    weights: &[r::InstalledWeight],
+    used: &mut WeightUsage,
+    name: &str,
+    sha256: Option<&str>,
+    mut row_files: Option<&mut RowFiles>,
+) -> WeightPresence {
     let digest = |path: &str| weights.iter().find(|w| w.path == Path::new(path)).and_then(|w| w.sha256.as_deref());
-    let users: Vec<&UsedWeight> = used
+    let mut path = weights
         .iter()
-        .filter(|u| r::is_same_weight(name, sha256, Path::new(&u.path), u.model_name.as_deref(), digest(&u.path)))
-        .collect();
-    let path = weights
-        .iter()
-        .find(|w| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()) && w.path.is_file())
-        .map(|w| w.path.to_string_lossy().into_owned())
-        .or_else(|| users.iter().find(|u| u.exists).map(|u| u.path.clone()));
-    WeightPresence {
-        path,
-        used_by: users.into_iter().map(|u| u.profile_id.clone()).collect(),
+        .enumerate()
+        .filter(|(_, w)| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()))
+        .find(|(i, w)| {
+            let exists = used.available(*i, &w.path);
+            if let Some(files) = &mut row_files {
+                files.inventory.insert(*i, exists);
+            }
+            exists
+        })
+        .map(|(_, w)| w.path.to_string_lossy().into_owned());
+    let mut used_by = Vec::new();
+    for (i, u) in used.profiles.iter().enumerate() {
+        if r::is_same_weight(name, sha256, Path::new(&u.path), u.model_name.as_deref(), digest(&u.path)) {
+            used_by.push(u.profile_id.clone());
+            if path.is_none() {
+                if let Some(files) = &mut row_files {
+                    files.fallbacks.insert(i);
+                }
+                if u.exists {
+                    path = Some(u.path.clone());
+                }
+            }
+        }
     }
+    WeightPresence { path, used_by }
 }
 /// What the official table last sent was made from: the list load and the presence inputs.
-#[derive(PartialEq)]
 struct OfficialKey {
     list: u64,
     weights: Vec<r::InstalledWeight>,
-    used: Vec<UsedWeight>,
+    profiles: Vec<UsedWeight>,
     cards: Vec<String>,
+    row_files: RowFiles,
+}
+impl OfficialKey {
+    fn matches(&self, list: u64, view: &ResourcesView, used: &mut WeightUsage) -> bool {
+        self.list == list
+            && self.weights == view.inventory.weights
+            && self.profiles.iter().map(UsedWeight::reference).eq(used.profiles.iter().map(UsedWeight::reference))
+            && self.cards.iter().eq(view.recommendation.iter().flat_map(|rec| rec.models.iter().map(|m| &m.id)))
+            && self.row_files.fallbacks.iter().all(|&i| self.profiles[i].exists == used.profiles[i].exists)
+            && self.row_files.inventory.iter().all(|(&i, &exists)| used.available(i, &self.weights[i].path) == exists)
+    }
 }
 /// Reads user-selected paths outside the workbench lock before pure profile planning. `version`
 /// is the chosen executable's (None when it has not been checked; planning then refuses a setup

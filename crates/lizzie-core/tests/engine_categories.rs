@@ -91,7 +91,11 @@ fn out(wb: &mut Workbench, id: InstanceId, line: &str) {
 /// Answers every outstanding command of `id` as KataGo or KataGomo (by its program); an analysis
 /// request gets its header only.
 fn serve(wb: &mut Workbench, world: &World, id: InstanceId) {
-    loop {
+    serve_until(wb, world, id, |_| false);
+}
+
+fn serve_until(wb: &mut Workbench, world: &World, id: InstanceId, done: impl Fn(&Workbench) -> bool) {
+    while !done(wb) {
         let (program, pending) = world.take(id);
         if pending.is_empty() {
             return;
@@ -505,6 +509,40 @@ fn mismatch_skips_a_default_zhizi_model_for_another_rule() {
     serve(&mut wb, &world, world.engine(KATAGOMO));
     assert!(wb.view(false).engine.mismatch.is_none());
     assert_eq!(wb.config().engine.default_index(), Some(1));
+}
+
+#[test]
+fn a_go_engine_without_rules_conflicts_with_a_gomoku_record_as_soon_as_identified() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let leela = EngineProfile { command: format!("{LEELA} gtp"), ..katago() };
+    wb.save_engine_settings(vec![leela], EngineStartup::Empty).unwrap();
+    open(&mut wb, RENJU_GAME);
+    assert!(wb.switch_engine(0).unwrap());
+    let id = world.engine(LEELA);
+    let starting = wb.view(false).engine;
+    assert!(!starting.foreground.unwrap().ready);
+    assert_eq!(starting.mismatch, None);
+
+    // Leela's list_commands identifies it as Go before the initial position is synced.
+    serve_until(&mut wb, &world, id, |wb| wb.config().engine.engines[0].category.is_some());
+    let identified = wb.view(false).engine;
+    assert!(!identified.foreground.unwrap().ready);
+    let conflict = identified.mismatch.unwrap();
+    assert_eq!((conflict.record, conflict.engine, conflict.weight.as_deref()), (EngineCategory::Gomoku, EngineCategory::Go, None));
+
+    serve(&mut wb, &world, id);
+    let ready = wb.view(false).engine;
+    assert!(ready.foreground.unwrap().ready);
+    assert_eq!(ready.mismatch, Some(conflict));
+    assert_eq!(wb.toggle_analysis().unwrap_err().message, "product.categoryMismatchPaused");
+    assert!(!world.log(id).iter().any(|c| c.starts_with("lz-analyze")));
+
+    open(&mut wb, "(;SZ[19];B[pd];W[dp])");
+    serve(&mut wb, &world, id);
+    assert_eq!(wb.view(false).engine.mismatch, None);
+    assert!(world.log(id).iter().any(|c| c.starts_with("lz-analyze")));
 }
 
 #[test]

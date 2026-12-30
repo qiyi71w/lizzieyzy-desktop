@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use lizzie_core::api::{BatchMode, BatchMove, FlashTarget, OpenSource, RegionCommand};
+use lizzie_core::api::{BatchMode, BatchMove, FlashTarget, LeaseAvailabilityView, OpenSource, RegionCommand};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
@@ -1182,6 +1182,49 @@ fn a_one_shot_region_of_the_open_record_does_not_reach_the_batch_searches() {
     let searches: Vec<&String> = batch.iter().filter(|c| c.starts_with("kata-analyze")).collect();
     assert!(!searches.is_empty());
     assert!(searches.iter().all(|c| !c.contains("allow")), "{searches:?}");
+}
+
+#[test]
+fn a_borrowed_flash_batch_stops_at_the_first_mismatch_and_returns_the_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, world, fg) = setup(dir.path(), true);
+    let go = write(dir.path(), "go.sgf", GAME_B);
+    let renju = write(dir.path(), "renju.sgf", "(;GM[4]RU[Gomoku Renju]SZ[15];B[ba];W[aa];B[ab])");
+    let later = write(dir.path(), "later.sgf", GAME_A);
+    wb.open_batch(BatchMode::Flash, vec![go, renju, later], OpenSource::Chooser).unwrap();
+    assert_eq!(deliver_reads(&mut wb), 1);
+    assert_eq!(wb.start_batch_flash(-1, -1, 2, false).unwrap(), Ok(true));
+    let first = serve(&mut wb, &world, fg, 5);
+    assert!(first.iter().any(|c| c.starts_with("kata-analyze") && c.contains("maxmoves")));
+
+    // The Go copy is still being written when the next record arrives on the same lease.
+    assert_eq!(deliver_reads(&mut wb), 1);
+    let sent = serve(&mut wb, &world, fg, 5);
+    assert!(!sent.iter().any(|c| c.starts_with("kata-analyze") && c.contains("maxmoves")), "{sent:?}");
+    let copies = write_saves(&mut wb, None);
+    assert_eq!(copies.len(), 1);
+    assert!(copies[0].file_name().unwrap().to_string_lossy().starts_with("go_"));
+    assert!(std::fs::read_to_string(&copies[0]).unwrap().contains("LZ["));
+    let v = wb.view(false);
+    assert!(v.batch.running.is_none());
+    assert_eq!(v.batch.notice.unwrap().message_key, "product.categoryMismatchPaused");
+    assert_eq!(v.batch.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["renju.sgf", "later.sgf"]);
+    assert_eq!(v.engine.lease, LeaseAvailabilityView::Available);
+    assert!(v.engine.analysing);
+    assert_eq!(wb.document().record.game_type(), GameType::Go);
+}
+
+#[test]
+fn an_incompatible_first_record_is_not_copied_even_with_no_moves_to_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut wb, world, fg) = setup(dir.path(), true);
+    let path = write(dir.path(), "renju.sgf", "(;GM[4]RU[Gomoku Renju]SZ[15];B[hh])");
+    wb.open_batch(BatchMode::Flash, vec![path], OpenSource::Chooser).unwrap();
+    deliver_reads(&mut wb);
+    assert_eq!(wb.start_batch_flash(2, -1, 2, false).unwrap(), Ok(true));
+    assert_eq!(wb.view(false).batch.notice.unwrap().message_key, "product.categoryMismatchPaused");
+    assert!(wb.take_background_saves().is_empty());
+    assert!(!world.take(fg).iter().any(|line| line.ends_with(" stop")));
 }
 
 #[test]

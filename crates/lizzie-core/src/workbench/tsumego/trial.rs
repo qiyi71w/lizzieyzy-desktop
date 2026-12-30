@@ -152,7 +152,7 @@ impl Workbench {
         if self.engines.phase(fg) != Some(Phase::Ready) {
             return Some(A::Starting);
         }
-        if self.category_mismatch(Some(fg)) || !self.engines.can_analyse(fg) {
+        if self.has_analysis_mismatch(Some(fg)) || !self.engines.can_analyse(fg) {
             return Some(A::Unsuitable);
         }
         if !self.rules_permit_analysis() {
