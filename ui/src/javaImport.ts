@@ -158,12 +158,14 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
     } else if (r?.type === "JavaImportPreview") showPreview(dialog, r.preview, config_dir);
     else if (r?.type === "JavaEnginesPreview") {
       const back = () => showSource(dialog, config_dir, program_dir, true);
-      engineSelection(body, r.preview, config_dir, program_dir, back, close, problemText, async (selected) => {
+      engineSelection(body, r.preview, config_dir, program_dir, back, close, problemText, async (selected, confirmed) => {
         body.inert = true;
-        const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected }, undefined,
-          key => key === "product.importStale");
+        const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected, confirmed }, undefined,
+          key => key === "product.importStale" || key === "product.jei_busy");
         body.inert = false;
-        if (result?.type === "Refused" && result.message_key === "product.importStale") {
+        if (result?.type === "Refused" && result.message_key === "product.jei_busy") {
+          await message(product("importTitle"), product("jei_busy"), "warning");
+        } else if (result?.type === "Refused" && result.message_key === "product.importStale") {
           await message(product("importTitle"), product("importStale"), "warning");
         } else if (result?.type === "JavaEnginesAppended") {
           engineResults(body, result.rows, close, problemText, async id => {

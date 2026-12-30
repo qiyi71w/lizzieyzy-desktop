@@ -9,6 +9,8 @@ use std::collections::HashMap;
 #[derive(PartialEq)]
 pub struct EngineBatch {
     pub(crate) source: JavaSource,
+    pub(crate) directory: PathBuf,
+    pub(crate) entry_ids: Vec<Option<String>>,
     pub(crate) rows: Vec<JavaEngineRow>,
     pub(crate) profiles: Vec<Option<EngineProfile>>,
     // Bind the preview to the actual files, including links whose spelling did not change.
@@ -28,8 +30,17 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
     reader.engines(ui, leelaz, &mut handled, None);
     let launch_roots = source.roots();
     let entries = leelaz.get("engine-settings-list").and_then(Value::as_array);
+    fn source_id(e: &Value) -> Option<&str> {
+        e.get("id").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+    }
+    let mut counts = HashMap::<&str, usize>::new();
+    for id in entries.into_iter().flatten().filter_map(source_id) {
+        *counts.entry(id).or_default() += 1;
+    }
     let mut batch = EngineBatch {
         source: source.clone(), rows: vec![], profiles: vec![], files: HashMap::new(),
+        directory: source.config_dir.canonicalize().unwrap_or_else(|_| source.config_dir.clone()),
+        entry_ids: Vec::new(),
     };
     let mut remember = |file: &Path| {
         if !batch.files.contains_key(file) {
@@ -50,6 +61,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         profile.preload = false;
         profile.is_default = false;
         let original = entries.and_then(|list| list.get(entry.java_index));
+        batch.entry_ids.push(original.and_then(source_id).filter(|id| counts.get(id) == Some(&1)).map(str::to_owned));
         if let Some(category) = original.and_then(|v| v.get("category")) {
             profile.category = serde_json::from_value(category.clone()).ok();
         }
@@ -89,7 +101,9 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         }
         batch.rows.push(JavaEngineRow {
             index: view.index, name: sanitize(&view.name), command, summary,
-            shared_with: vec![], problems, depends_on_java, skip, added_id: None,
+            shared_with: vec![], problems, depends_on_java, skip, added_id: None, replaced_id: None,
+            append_name: sanitize(&view.name), category: profile.engine_category(), conflicts: vec![],
+            board: [profile.width, profile.height], komi: profile.komi,
         });
         batch.profiles.push(skip.is_none().then_some(profile));
     }

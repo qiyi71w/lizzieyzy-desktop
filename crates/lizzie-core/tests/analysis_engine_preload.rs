@@ -187,6 +187,42 @@ fn open(wb: &mut Workbench, text: &str) {
 }
 
 #[test]
+fn a_dedicated_analysis_worker_reserves_its_source_even_without_a_foreground_engine() {
+    use lizzie_core::api::JavaEngineChoice;
+    use lizzie_core::java_import::{read_engines, JavaSource};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    let mut p = profile("warm", None);
+    p.id = "tied".into();
+    p.command = format!("/opt/katago gtp -config {}", dir.path().join("gtp.cfg").display());
+    wb.save_engine_settings(vec![p], EngineStartup::Empty).unwrap();
+    let command = wb.generate_analysis_command(Some("tied")).unwrap().command;
+    let a = AnalysisEngineSettings { command, command_source: Some("tied".into()), preload: true, ..Default::default() };
+    wb.save_analysis_engine_settings(a, "", true).unwrap().unwrap();
+    std::fs::write(dir.path().join("new"), "fixture").unwrap();
+    std::fs::write(dir.path().join("config.txt"), r#"{"leelaz":{"engine-settings-list":[{"name":"warm","command":"./new"}]}}"#).unwrap();
+    let read = || read_engines(&JavaSource::new(dir.path(), None)).unwrap();
+    let idle = wb.preview_java_engines(read());
+    assert!(!idle.rows[0].conflicts[0].occupied);
+    wb.preload_analysis_engine();
+    let worker = world.latest("/opt/katago");
+    assert!(wb.inspect().engine.foreground.is_none());
+    let choice = [JavaEngineChoice { index: 0, replace_id: Some("tied".into()) }];
+    assert_eq!(wb.apply_java_engines(idle.id, &choice, true, read()).unwrap(), Err("product.jei_busy"));
+    let occupied = wb.preview_java_engines(read());
+    assert!(occupied.rows[0].conflicts[0].occupied);
+    assert!(!world.terminated(worker));
+    assert_eq!(world.others(ENGINE), [worker]);
+    wb.end_engines();
+    let next = wb.preview_java_engines(read());
+    assert!(!next.rows[0].conflicts[0].occupied);
+    wb.apply_java_engines(next.id, &choice, true, read()).unwrap().unwrap();
+    assert_eq!(world.others(ENGINE), [worker]);
+    assert_eq!(wb.config().analysis_engine.command_source, None);
+}
+
+#[test]
 fn without_a_foreground_engine_the_preload_starts_the_configured_analysis_process() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();

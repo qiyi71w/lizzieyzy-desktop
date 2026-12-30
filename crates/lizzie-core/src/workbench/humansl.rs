@@ -98,6 +98,7 @@ enum ExitContinuation {
 struct Session {
     id: u64,
     worker: Option<InstanceId>,
+    source_id: String,
     command: String,
     phase: HumanSlPhase,
     stage: HumanSlStartupStage,
@@ -402,9 +403,9 @@ impl Workbench {
             Some(at) => Ok(&self.config.engine.engines[at]),
             None => self.analysis_source(None).map_err(|_| NO_ENGINE),
         };
-        let command = match profile.and_then(|profile| {
+        let (command, source_id) = match profile.and_then(|profile| {
             let base = self.human_sl_base(entry, profile)?;
-            self.human_sl_command(&base, &model, profile)
+            Ok((self.human_sl_command(&base, &model, profile)?, profile.id.clone()))
         }) {
             Ok(c) => c,
             Err(reason) => {
@@ -494,6 +495,7 @@ impl Workbench {
         self.human_sl.session = Some(Session {
             id,
             worker: Some(worker),
+            source_id,
             command,
             phase: HumanSlPhase::Preparing,
             stage: HumanSlStartupStage::Starting,
@@ -996,6 +998,11 @@ impl Workbench {
 
     /// A hint can be asked for: 边下边提醒, the game on, the player to move and no reply held
     /// (`canHint`).
+    pub(super) fn coach_uses_entry(&self, id: &str) -> bool {
+        self.human_sl.session.as_ref().is_some_and(|s| s.source_id == id)
+            || self.human_sl.held.as_ref().is_some_and(|held| held.engine.as_deref() == Some(id))
+    }
+
     fn human_sl_can_hint(&self) -> bool {
         self.human_sl_game_on()
             && self.human_sl.session.as_ref().is_some_and(|s| {

@@ -70,6 +70,8 @@ pub(super) struct QuickFlow {
     start_at: Option<Instant>,
     /// A preloaded analysis process and its command (`analysis-engine-preload`).
     warm: Option<(InstanceId, String)>,
+    /// A dedicated worker can outlive its source's foreground seat.
+    worker_source: Option<(InstanceId, String)>,
     /// 启动Lizzie时预加载引擎 waiting for its conditions.
     warmup: Option<preload::Warmup>,
     /// Lightweight model files checked against the catalog digest, by path
@@ -383,7 +385,22 @@ impl Workbench {
     /// Starts the analysis engine process for `command`, on the SSH host when 远程引擎 is on.
     fn start_analysis_worker(&mut self, command: &str) -> Result<InstanceId, LaunchError> {
         let ssh = self.analysis_ssh().cloned();
-        self.engines.start_worker_on(command, "AnalysisEngine", ssh.as_ref())
+        let worker = self.engines.start_worker_on(command, "AnalysisEngine", ssh.as_ref())?;
+        self.quick.worker_source = self.analysis_entry_id().map(|id| (worker, id.to_owned()));
+        Ok(worker)
+    }
+
+    fn analysis_entry_id(&self) -> Option<&str> {
+        let a = &self.config.analysis_engine;
+        if a.command_customized { a.command_source.as_deref() }
+        else { self.analysis_source(None).ok().map(|p| p.id.as_str()) }
+    }
+
+    pub(super) fn analysis_uses_entry(&self, id: &str) -> bool {
+        self.quick.worker_source.as_ref().is_some_and(|(worker, source)| {
+            source == id && self.engines.worker_alive(*worker)
+        }) || ((self.quick.warmup.is_some() || self.quick_busy() || self.whole_game_active()
+            || self.flash_active() || self.batch_flash_engaged()) && self.analysis_entry_id() == Some(id))
     }
 
     /// `QuickAnalysisPrimaryReuse`: the one rule for whether an analysis borrows the foreground

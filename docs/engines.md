@@ -5,9 +5,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## Engine list and engine options
 
-To [add selected engines from LizzieYzy Next (Java)](settings-and-data.md#importing-lizzieyzy-next-java-settings),
-choose **Engines only** (仅导入引擎) in the Help menu's import window. New entries have preload off.
-Adding them does not switch engines or change your startup choice.
+To [import selected engines from LizzieYzy Next (Java)](settings-and-data.md#importing-lizzieyzy-next-java-settings),
+choose **Engines only** (仅导入引擎). You can add separate entries or replace idle ones.
+Both have preload off. Importing does not switch engines or change your startup choice.
 
 - Engines: the engine list (the **Engine list** (引擎列表) page of the **Engine settings** (引擎设置)
   window, opened by `Alt+X`, the engine menu's **Engine settings** and function search,

@@ -1286,7 +1286,7 @@ async fn run_command(
                 Err(failure) => Ok(CommandResult::JavaImportFailed { failure }),
             }
         }
-        Command::AppendJavaEngines { preview, selected } => {
+        Command::AppendJavaEngines { preview, selected, confirmed } => {
             let Some(source) = shared.workbench.lock().unwrap().java_engine_source(preview).cloned() else {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             };
@@ -1294,7 +1294,7 @@ async fn run_command(
                 Ok(batch) => batch,
                 Err(failure) => return Ok(CommandResult::JavaImportFailed { failure }),
             };
-            let result = shared.workbench.lock().unwrap().apply_java_engines(preview, &selected, batch)?;
+            let result = shared.workbench.lock().unwrap().apply_java_engines(preview, &selected, confirmed, batch)?;
             match result {
                 Ok(rows) => {
                     publish(&app, &shared);

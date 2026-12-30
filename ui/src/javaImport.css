@@ -210,9 +210,23 @@
 .java-selection-name .icon { width: 14px; height: 14px; flex: none; }
 .java-selection-name[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .java-selection-row .ds-row-sub { padding-left: 22px; }
-.java-selection-command {
-  margin: 0;
+.java-comparison:not([hidden]), .java-replacement-impact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   flex: 1 1 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.java-comparison label { display: flex; gap: 8px; align-items: baseline; }
+.java-comparison-name, .java-replacement-impact > span + span {
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-line);
+}
+.java-comparison-name { font-weight: 600; }
+.java-comparison-note { color: var(--ds-text-2); }
+.java-selection-command {
+  white-space: pre-wrap;
   padding: 6px 8px;
   border-radius: var(--ds-radius);
   background: var(--ds-sunken);
