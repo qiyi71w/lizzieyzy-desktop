@@ -320,6 +320,8 @@ pub struct JavaEngineOrigin {
     pub name: String,
     pub command: String,
     pub renamed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewritten: Option<String>,
 }
 
 impl EngineSettings {

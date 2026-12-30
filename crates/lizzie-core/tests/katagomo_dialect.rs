@@ -1989,12 +1989,12 @@ fn replacing_the_source_clears_a_category_hold_only_after_save_without_starting_
     let backup = file.with_extension("orig");
     std::fs::rename(&file, &backup).unwrap();
     std::fs::create_dir(&file).unwrap();
-    assert!(wb.apply_java_engines(p.id, &choice, true, read()).is_err());
+    assert!(wb.apply_java_engines(p.id, &choice, true, None, read()).is_err());
     assert_eq!(wb.config().analysis_engine.command_source.as_deref(), Some("go"));
     assert_eq!(wb.view(false).quick.unfit, held);
     std::fs::remove_dir(&file).unwrap();
     std::fs::rename(backup, file).unwrap();
-    wb.apply_java_engines(p.id, &choice, true, read()).unwrap().unwrap();
+    wb.apply_java_engines(p.id, &choice, true, None, read()).unwrap().unwrap();
     assert_eq!(wb.config().analysis_engine.command_source, None);
     assert_eq!(wb.config().analysis_engine.command, command);
     assert_eq!(wb.view(false).quick.unfit, None);

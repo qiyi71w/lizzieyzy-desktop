@@ -44,9 +44,9 @@ pub const IMPORT_COPY_STOPPED: &str = "product.importCopyStopped";
 
 /// The copy of the Java engine files running for an import: its stop and its progress.
 pub(super) struct EngineCopy {
-    preview: u64,
-    cancel: Arc<AtomicBool>,
-    view: JavaImportCopyView,
+    pub(super) preview: u64,
+    pub(super) cancel: Arc<AtomicBool>,
+    pub(super) view: JavaImportCopyView,
 }
 
 /// Keep the candidate and the off-thread plan inseparable across the adapter boundary.
@@ -74,8 +74,14 @@ impl EngineCopyJob {
     /// Copies into the staging folder, calling `progress(done, total)` as bytes are written; give
     /// the result to [`Workbench::finish_java_engine_copy`].
     pub fn run(self, progress: impl FnMut(u64, u64)) -> ResourceResult<Staged> {
-        let cancel = self.cancel;
-        self.plan.stage(&cancel, progress)
+        let mut progress = progress;
+        self.run_named(|_, done, total| progress(done, total))
+    }
+
+    pub fn run_named(self, progress: impl FnMut(&str, u64, u64)) -> ResourceResult<Staged> {
+        let mut staged = self.plan.stage_named(&self.cancel, progress)?;
+        staged.job = Some(self.cancel);
+        Ok(staged)
     }
 }
 impl Workbench {
@@ -124,7 +130,7 @@ impl Workbench {
         PreparedJavaImport { candidate, plan }
     }
 
-    fn plan_files(files: &engine_files::EngineFiles, entries: &[(usize, String)], store: &crate::resources::ResourceStore) -> std::io::Result<CopyPlan> {
+    pub(super) fn plan_files(files: &engine_files::EngineFiles, entries: &[(usize, String)], store: &crate::resources::ResourceStore) -> std::io::Result<CopyPlan> {
         let catalog = crate::resources::Catalog::embedded().map_err(std::io::Error::other)?;
         engine_files::plan(files, entries, store, &catalog)
     }
@@ -160,7 +166,7 @@ impl Workbench {
     /// of `copy_credentials` keep: the job to run off the workbench, or `None` when the preview is
     /// not current or none of those engines uses files in the Java folders.
     pub fn java_engine_copy(&mut self, preview: u64, copy_credentials: &[u32]) -> Result<Option<EngineCopyJob>, ApiError> {
-        let Some((id, candidate)) = self.java_preview.as_ref().filter(|(id, _)| *id == preview) else { return Ok(None) };
+        let Some((_, candidate)) = self.java_preview.as_ref().filter(|(id, _)| *id == preview) else { return Ok(None) };
         if self.java_copy.is_some() || self.java_engine_files.is_some() {
             return Err(ApiError::new(ErrorKind::Unavailable, "another engine copy is in progress"));
         }
@@ -177,26 +183,41 @@ impl Workbench {
         if plan.is_empty() {
             return Ok(None);
         }
+        Ok(Some(self.start_java_copy(preview, None, plan)))
+    }
+
+    pub(super) fn start_java_copy(&mut self, preview: u64, selection: Option<u64>, plan: CopyPlan) -> EngineCopyJob {
         let cancel = Arc::new(AtomicBool::new(false));
         self.java_copy = Some(EngineCopy {
             preview,
             cancel: cancel.clone(),
-            view: JavaImportCopyView { bytes: 0, total: plan.bytes, cancelling: false },
+            view: JavaImportCopyView { plan: selection, object: String::new(), bytes: 0, total: plan.bytes, cancelling: false },
         });
-        Ok(Some(EngineCopyJob { preview: *id, plan, cancel }))
+        EngineCopyJob { preview, plan, cancel }
     }
 
     /// Progress of the running copy; whether the view changed.
-    pub fn java_engine_copy_progress(&mut self, bytes: u64) -> bool {
-        let Some(copy) = self.java_copy.as_mut() else { return false };
-        let changed = copy.view.bytes != bytes;
+    pub fn java_engine_copy_progress(&mut self, preview: u64, plan: Option<u64>, object: &str, bytes: u64) -> bool {
+        let Some(copy) = self.java_copy.as_mut().filter(|c| c.preview == preview && c.view.plan == plan && !c.view.cancelling) else { return false };
+        let changed = copy.view.bytes != bytes || copy.view.object != object;
+        if copy.view.object != object { object.clone_into(&mut copy.view.object); }
         copy.view.bytes = bytes;
         changed
     }
 
     /// Stops the running copy; whether one was running.
     pub fn cancel_java_engine_copy(&mut self) -> bool {
-        let Some(copy) = self.java_copy.as_mut() else { return false };
+        self.cancel_copy(None)
+    }
+
+    pub fn cancel_selected_engine_copy(&mut self, plan: u64) -> bool {
+        if self.cancel_copy(Some(plan)) { return true; }
+        // A close/stop can reach the adapter before the queued submission starts.
+        self.java_engines.as_mut().is_some_and(|preview| preview.cancel_pending(plan))
+    }
+
+    fn cancel_copy(&mut self, plan: Option<u64>) -> bool {
+        let Some(copy) = self.java_copy.as_mut().filter(|c| c.view.plan == plan) else { return false };
         copy.cancel.store(true, Ordering::Release);
         copy.view.cancelling = true;
         true
@@ -207,14 +228,21 @@ impl Workbench {
     /// even once it had copied everything, `Err` when it failed; either way nothing was kept and
     /// the preview can be applied again.
     pub fn finish_java_engine_copy(&mut self, preview: u64, staged: ResourceResult<Staged>) -> Result<bool, ApiError> {
-        if self.java_copy.as_ref().is_none_or(|copy| copy.preview != preview) {
+        if self.java_preview.as_ref().is_none_or(|(id, _)| *id != preview) { return Ok(false); }
+        self.finish_copy(preview, None, staged)
+    }
+
+    pub fn finish_selected_engine_copy(&mut self, plan: u64, staged: ResourceResult<Staged>) -> Result<bool, ApiError> {
+        self.finish_copy(self.next_preview, Some(plan), staged)
+    }
+
+    fn finish_copy(&mut self, preview: u64, plan: Option<u64>, staged: ResourceResult<Staged>) -> Result<bool, ApiError> {
+        let Some(copy) = self.java_copy.as_ref().filter(|c| c.preview == preview && c.view.plan == plan) else { return Ok(false) };
+        if self.java_engine_files.is_some() || staged.as_ref().is_ok_and(|s| s.job.as_ref().is_none_or(|job| !Arc::ptr_eq(job, &copy.cancel))) {
             return Ok(false);
         }
         let running = self.java_copy.take().expect("checked copy");
         let stopped = running.cancel.load(Ordering::Acquire);
-        if self.java_preview.as_ref().is_none_or(|(id, _)| *id != preview) {
-            return Ok(false);
-        }
         match staged {
             // A stop that came after the copy's last check: the staged files are dropped too.
             Ok(_) if stopped => Ok(false),
@@ -225,8 +253,13 @@ impl Workbench {
             }
             Err(ResourceError::Cancelled) => Ok(false),
             Err(e) => {
-                self.log(true, format!("java import: copying the engine files failed: {e}"));
-                Err(ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))
+                let detail = sanitize(&e.to_string());
+                self.log(true, format!("java import: copying the engine files failed: {detail}"));
+                if plan.is_some() {
+                    self.settings_before_write(false)?;
+                    return Err(ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{detail}")));
+                }
+                Err(ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {detail}")))
             }
         }
     }
@@ -239,13 +272,22 @@ impl Workbench {
         }
     }
 
+    /// Called only after the user has agreed to exit. Invalidate a queued submission as
+    /// well as a running copy, including a completed stage awaiting its source re-read.
+    pub fn stop_java_import_for_exit(&mut self) {
+        self.stop_previous_java_copy();
+        self.java_engines = None;
+        self.java_preview = None;
+        self.java_plan = None;
+        self.java_request += 1;
+    }
+
+    /// A legacy layout migration writes both files. Defer it as a unit when closing
+    /// during a cancelled import, rather than modifying settings on an aborted batch.
+    pub fn layout_upgrade_pending(&self) -> bool { self.layouts_unsaved.get() }
     pub(super) fn stop_previous_java_copy(&mut self) {
-        // Running jobs stop cooperatively. Discard staged files immediately.
-        if self.java_engine_files.take().is_some() {
-            self.java_copy = None;
-        } else {
-            self.cancel_java_engine_copy();
-        }
+        if let Some(copy) = self.java_copy.take() { copy.cancel.store(true, Ordering::Release); }
+        self.java_engine_files = None;
     }
 
     /// Keeps a read Java configuration as the preview the user is looking at (replacing any
@@ -256,6 +298,7 @@ impl Workbench {
     }
 
     pub fn preview_prepared_java_import(&mut self, prepared: PreparedJavaImport) -> ImportPreviewView {
+        self.java_request += 1;
         let PreparedJavaImport { mut candidate, plan } = prepared;
         candidate.mapped.settle_theme_folders(&self.storage);
         self.java_engines = None;
@@ -538,7 +581,12 @@ impl Workbench {
             graph: candidate.mapped.display.iter().any(|v| matches!(v.field, "winrateLine" | "scoreLeadLine")),
             perspective: imported(ImportTarget::WinrateAlwaysBlack),
         });
-        if let Err(e) = self.save_settings_files(&config, persist_write.as_ref()) {
+        let saved = if copied.is_some() {
+            self.write_settings_locked(&config, persist_write.as_ref())
+        } else {
+            self.save_settings_files(&config, persist_write.as_ref())
+        };
+        if let Err(e) = saved {
             // Nothing changed; the same preview can be tried again. The store gets back what it
             // held, so the entries in force start as before.
             moved.undo(self.engines.ikatago_passwords());

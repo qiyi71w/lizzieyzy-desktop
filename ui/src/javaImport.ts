@@ -23,7 +23,7 @@ import type {
 import { formPanel, message } from "./dialogs";
 import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmented, switchRow } from "./engine/controls";
-import { engineSelection, engineResults, type ImportNavigation } from "./javaEngineSelection";
+import { engineSelection, engineResults, type ImportAction, type ImportNavigation } from "./javaEngineSelection";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
 import { copyTag, fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
@@ -40,7 +40,7 @@ interface EditorActions {
   settings(): void;
   resources(): void;
 }
-type ImportForm = { body: HTMLElement; editor: EditorActions; enginesOnly: boolean } & ImportNavigation;
+type ImportForm = { body: HTMLElement; editor: EditorActions; signal: AbortSignal; enginesOnly: boolean } & ImportNavigation;
 type ImportDialog = ImportForm & { close(): Promise<void> };
 
 /** Help can choose a scope; Add in the engine catalog only appends. */
@@ -52,10 +52,12 @@ export async function openJavaImport(editor: EditorActions & { settleEngineDraft
   try {
     if (!(await editor.settleEngineDraft())) return;
     const dialog = formPanel(product(enginesOnly ? "jei_menu" : "importTitle"), body, async () => !body.inert);
-    showSource({ body, close: dialog.close, editor, enginesOnly });
+    const closing = new AbortController();
+    showSource({ body, close: dialog.close, editor, enginesOnly, signal: closing.signal });
     await dialog.closed;
+    closing.abort();
     // Closing the dialog while the engine files are copied stops the copy: nothing is imported.
-    if (state.view?.java_import.copy) void dispatch({ type: "CancelJavaImportCopy" }, null);
+    if (state.view?.java_import.copy?.plan === null) void dispatch({ type: "CancelJavaImportCopy" }, null);
   } finally {
     opened = false;
   }
@@ -104,8 +106,8 @@ function choice(host: HTMLElement, label: string, key: string, sub = ""): HTMLIn
   return box;
 }
 
-export function guideEngineImport(body: HTMLElement, editor: EditorActions, guide: (action: import("./javaEngineSelection").ImportAction | null) => void): void {
-  showSource({ body, editor, guide, enginesOnly: true });
+export function guideEngineImport(body: HTMLElement, editor: EditorActions, signal: AbortSignal, guide: (action: ImportAction | null) => void): void {
+  showSource({ body, editor, guide, signal, enginesOnly: true });
 }
 
 /** Step 1: the Java settings folder. */
@@ -157,7 +159,8 @@ function showSource(dialog: ImportForm, folder = "", program: string | null = nu
     const only = !scope || scope.value() === "engines";
     const program_dir = only ? programPath.value.trim() || null : program;
     if (preview) preview.disabled = true;
-    const r = await run({ type: only ? "PreviewJavaEngines" : "PreviewJavaImport", config_dir, program_dir });
+    const r = await run(only ? { type: "PreviewJavaEngines", config_dir, program_dir, previous: null }
+      : { type: "PreviewJavaImport", config_dir, program_dir });
     if (!path.isConnected || request !== revision) return;
     update();
     if (r?.type === "JavaImportFailed") {
@@ -166,15 +169,13 @@ function showSource(dialog: ImportForm, folder = "", program: string | null = nu
     } else if (r?.type === "JavaImportPreview" && "close" in dialog) showPreview(dialog, r.preview, config_dir);
     else if (r?.type === "JavaEnginesPreview") {
       const back = () => showSource(dialog, config_dir, program_dir, true);
-      engineSelection(body, r.preview, config_dir, program_dir, back, dialog, problemText, async (selected, confirmed) => {
-        body.inert = true;
-        const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected, confirmed }, undefined,
-          key => key === "product.importStale" || key === "product.jei_busy");
+      engineSelection(body, r.preview, config_dir, program_dir, back, dialog, problemText, dialog.signal, async (id, selected, confirmed, copy_plan) => {
+        const result = await run({ type: "AppendJavaEngines", preview: id, selected, confirmed, copy_plan }, undefined,
+          key => key === "product.importStale" || key === "product.jei_busy" || key === "product.jei_reopen" || key === IMPORT_COPY_STOPPED);
+        if (!body.isConnected) return result;
         body.inert = false;
         if (result?.type === "Refused" && result.message_key === "product.jei_busy") {
           await message(product("importTitle"), product("jei_busy"), "warning");
-        } else if (result?.type === "Refused" && result.message_key === "product.importStale") {
-          await message(product("importTitle"), product("importStale"), "warning");
         } else if (result?.type === "JavaEnginesAppended") {
           engineResults(body, result.rows, dialog, problemText, async id => {
             const index = state.view?.settings.engine.engines.findIndex(entry => entry.id === id) ?? -1;
@@ -186,6 +187,7 @@ function showSource(dialog: ImportForm, folder = "", program: string | null = nu
             editor.settings();
           }, editor.resources, () => run({ type: "OpenLogFolder" }));
         } else if (result?.type === "JavaImportFailed") await message(product("importTitle"), failureText(result.failure), "warning");
+        return result;
       });
     }
   };

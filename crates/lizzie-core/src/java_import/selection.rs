@@ -13,6 +13,7 @@ pub struct EngineBatch {
     pub(crate) entry_ids: Vec<Option<String>>,
     pub(crate) rows: Vec<JavaEngineRow>,
     pub(crate) profiles: Vec<Option<EngineProfile>>,
+    pub(crate) engine_files: engine_files::EngineFiles,
     // Bind the preview to the actual files, including links whose spelling did not change.
     files: HashMap<PathBuf, (u64, Option<std::time::SystemTime>)>,
 }
@@ -41,6 +42,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         source: source.clone(), rows: vec![], profiles: vec![], files: HashMap::new(),
         directory: source.config_dir.canonicalize().unwrap_or_else(|_| source.config_dir.clone()),
         entry_ids: Vec::new(),
+        engine_files: Default::default(),
     };
     let mut remember = |file: &Path| {
         if !batch.files.contains_key(file) {
@@ -104,6 +106,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             shared_with: vec![], problems, depends_on_java, skip, added_id: None, replaced_id: None,
             append_name: sanitize(&view.name), category: profile.engine_category(), conflicts: vec![],
             board: [profile.width, profile.height], komi: profile.komi,
+            previous_index: None, files: vec![], copied_bytes: 0, reused_files: 0,
         });
         batch.profiles.push(skip.is_none().then_some(profile));
     }
@@ -116,6 +119,10 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         row.shared_with.sort_unstable();
         row.shared_with.dedup();
     }
+    batch.engine_files = engine_files::survey_local(source, batch.profiles.iter().enumerate().filter_map(|(i, profile)| {
+        let p = profile.as_ref()?;
+        p.ssh.is_none().then_some((i, p.command.as_str()))
+    }));
     Ok(batch)
 }
 

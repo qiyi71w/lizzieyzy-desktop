@@ -424,6 +424,8 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::PreviewJavaImport { .. }
         | C::PreviewJavaEngines { .. }
         | C::AppendJavaEngines { .. }
+        | C::PlanJavaEngines { .. }
+        | C::CancelJavaEngineCopy { .. }
         | C::PlanJavaImportFiles { .. }
         | C::ApplyJavaImport { .. }
         | C::CancelJavaImportCopy

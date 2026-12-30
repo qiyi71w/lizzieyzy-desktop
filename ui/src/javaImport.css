@@ -244,6 +244,8 @@
   font-variant-numeric: tabular-nums;
 }
 .java-selection-empty { display: block; margin: 10px 0; }
+.java-selection-empty:empty, .java-selection .java-import-error:empty { display: none; }
+.java-selection-prompt { min-width: 0; overflow-wrap: anywhere; }
 .java-selection-row .ds-row-text { min-width: min(12em, 45%); }
 .java-selection-name {
   align-self: flex-start;
@@ -290,9 +292,15 @@
 .java-comparison-name { font-weight: 600; }
 .java-comparison-note { color: var(--ds-text-2); }
 .java-selection-command {
+  user-select: text;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
   padding: 6px 8px;
   border-radius: var(--ds-radius);
   background: var(--ds-sunken);
-  font: var(--ds-size-s)/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+}
+.java-selection-command > code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
 }

@@ -236,7 +236,7 @@ fn engine_selection_appends_only_the_checked_profiles_and_keeps_the_session() {
     assert_eq!(preview.rows.len(), 4);
     assert!(preview.rows[0].skip.is_none());
     assert!(preview.rows[1..].iter().all(|row| row.skip.is_some()));
-    let report = wb.apply_java_engines(preview.id, &additions(&[0]), false, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    let report = wb.apply_java_engines(preview.id, &additions(&[0]), false, None, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
     for text in [serde_json::to_string(&preview).unwrap(), serde_json::to_string(&report).unwrap()] {
         assert!(SECRETS.iter().all(|s| !text.contains(s)));
     }
@@ -292,7 +292,7 @@ fn a_changed_java_entry_is_not_preselected_after_renaming_both_ends() {
     config("Local", "one");
     let mut wb = workbench(&product, Recorder::default());
     let first = wb.preview_java_engines(read());
-    wb.apply_java_engines(first.id, &additions(&[0]), false, read()).unwrap().unwrap();
+    wb.apply_java_engines(first.id, &additions(&[0]), false, None, read()).unwrap().unwrap();
     let mut entries = wb.config().engine.engines.clone();
     entries[0].name = "My own".into();
     wb.save_engine_settings(entries, EngineStartup::Empty).unwrap();
@@ -317,17 +317,17 @@ fn engine_selection_rechecks_inputs_and_keeps_a_failed_batch_retryable_once() {
     let old = wb.preview_java_engines(read());
     let p = wb.preview_java_engines(read());
     for (id, indices) in [(old.id, &[0][..]), (p.id, &[]), (p.id, &[0, 0]), (p.id, &[0, 1]), (p.id, &[8])] {
-        assert_eq!(wb.apply_java_engines(id, &additions(indices), false, read()).unwrap(), Err(IMPORT_STALE));
+        assert_eq!(wb.apply_java_engines(id, &additions(indices), false, None, read()).unwrap(), Err(IMPORT_STALE));
     }
     std::fs::write(java.join("weights/model.bin.gz"), "different").unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap(), Err(IMPORT_STALE));
     let p = wb.preview_java_engines(read());
-    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &additions(&[0]), false, read()));
+    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()));
     assert!(failed.is_err_and(|e| e.message.starts_with(SETTINGS_SAVE_FAILED)));
     assert_eq!(snapshot(&product), disk);
     assert_eq!(wb.config(), &session);
-    wb.apply_java_engines(p.id, &additions(&[0]), false, read()).unwrap().unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, read()).unwrap(), Err(IMPORT_STALE));
+    wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap().unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap(), Err(IMPORT_STALE));
     assert_eq!(saved_config(&product).engine.engines.len(), 1);
     let conflict = wb.preview_java_engines(read());
     assert_eq!(conflict.rows[0].skip, Some(lizzie_core::api::JavaEngineSkip::Conflict));
@@ -362,7 +362,7 @@ fn compare_and_keep_both_uses_unique_names_and_recognizes_each_copy_after_reopen
     assert_eq!(p.rows[3].conflicts[0].differences, [Diff::Board, Diff::Komi]);
     assert_eq!(p.rows[3].conflicts[0].target_id, None);
     assert!(p.rows[4].conflicts[0].differences.is_empty());
-    let report = wb.apply_java_engines(p.id, &additions(&[3, 2, 1, 0]), false, read()).unwrap().unwrap();
+    let report = wb.apply_java_engines(p.id, &additions(&[3, 2, 1, 0]), false, None, read()).unwrap().unwrap();
     assert_eq!(report[4].skip, Some(JavaEngineSkip::Conflict));
     let mut wb = workbench(&product, Recorder::default());
     let list = &wb.config().engine.engines;
@@ -396,7 +396,7 @@ fn replacing_is_confirmed_unique_atomic_and_bound_to_the_previewed_entries() {
     ]}});
     std::fs::write(java.join("config.txt"), config(1).to_string()).unwrap();
     let p = wb.preview_java_engines(read());
-    wb.apply_java_engines(p.id, &additions(&[0, 1]), false, read()).unwrap().unwrap();
+    wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap().unwrap();
     let mut settings = wb.config().clone();
     let a = settings.engine.engines[0].id.clone();
     let b = settings.engine.engines[1].id.clone();
@@ -412,20 +412,20 @@ fn replacing_is_confirmed_unique_atomic_and_bound_to_the_previewed_entries() {
     let choices = [replace(0, &a), replace(1, &b), JavaEngineChoice { index: 2, replace_id: None }];
     let before = snapshot(&product);
     let session = wb.config().clone();
-    assert_eq!(wb.apply_java_engines(p.id, &choices, false, read()).unwrap(), Err(IMPORT_NEEDS_REPLACE));
-    assert_eq!(wb.apply_java_engines(p.id, &[replace(0, &a), replace(2, &a)], true, read()).unwrap(), Err(IMPORT_STALE));
-    assert_eq!(wb.apply_java_engines(p.id, &[replace(0, &b)], true, read()).unwrap(), Err(IMPORT_STALE));
-    let result = without_settings_file(&product, || wb.apply_java_engines(p.id, &choices, true, read()));
+    assert_eq!(wb.apply_java_engines(p.id, &choices, false, None, read()).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert_eq!(wb.apply_java_engines(p.id, &[replace(0, &a), replace(2, &a)], true, None, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &[replace(0, &b)], true, None, read()).unwrap(), Err(IMPORT_STALE));
+    let result = without_settings_file(&product, || wb.apply_java_engines(p.id, &choices, true, None, read()));
     assert!(result.is_err_and(|e| e.message.starts_with(SETTINGS_SAVE_FAILED)));
     assert_eq!(snapshot(&product), before);
     assert_eq!(*wb.config(), session);
     assert_eq!(workbench(&product, recorder.clone()).config().engine, session.engine);
-    let report = wb.apply_java_engines(p.id, &choices, true, read()).unwrap().unwrap();
+    let report = wb.apply_java_engines(p.id, &choices, true, None, read()).unwrap().unwrap();
     assert_eq!(report[0].replaced_id.as_ref(), Some(&a));
     assert_eq!(report[1].replaced_id.as_ref(), Some(&b));
     assert_eq!(report[1].category, EngineCategory::Gomoku);
     assert!(report[2].added_id.is_some() && report[2].replaced_id.is_none());
-    assert_eq!(wb.apply_java_engines(p.id, &choices, true, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &choices, true, None, read()).unwrap(), Err(IMPORT_STALE));
     let mut wb = workbench(&product, recorder.clone());
     let settings = &wb.config().engine;
     let list = &settings.engines;
@@ -442,12 +442,12 @@ fn replacing_is_confirmed_unique_atomic_and_bound_to_the_previewed_entries() {
     let p = wb.preview_java_engines(read());
     edited[0].command = "changed".into();
     wb.save_engine_settings(edited.clone(), EngineStartup::Last).unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &choices, true, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &choices, true, None, read()).unwrap(), Err(IMPORT_STALE));
     let p = wb.preview_java_engines(read());
     edited.remove(0);
     wb.save_engine_settings(edited, EngineStartup::Last).unwrap();
     let after_delete = snapshot(&product);
-    assert_eq!(wb.apply_java_engines(p.id, &choices, true, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &choices, true, None, read()).unwrap(), Err(IMPORT_STALE));
     assert_eq!(snapshot(&product), after_delete);
     assert!(!wb.config().engine.java_origins.contains_key(&a));
     assert!(recorder.0.lock().unwrap().is_empty());
@@ -480,7 +480,7 @@ fn engine_selection_keeps_group_and_startup_choices_and_uses_source_not_click_or
     let before = wb.config().engine.clone();
     let p = wb.preview_java_engines(read());
     assert_eq!(p.rows[0].shared_with, [1, 2, 3, 4]);
-    let rows = wb.apply_java_engines(p.id, &additions(&[2, 1, 0]), false, read()).unwrap().unwrap();
+    let rows = wb.apply_java_engines(p.id, &additions(&[2, 1, 0]), false, None, read()).unwrap().unwrap();
     use lizzie_core::api::JavaEngineSkip;
     assert_eq!(rows[3].skip, Some(JavaEngineSkip::Unselected));
     assert_eq!(rows[4].skip, Some(JavaEngineSkip::Conflict));
@@ -561,7 +561,7 @@ fn replacement_distinguishes_local_namesakes_without_exposing_wrapped_commands()
     assert_eq!(targets.len(), 2);
     assert!(targets.iter().all(|t| t.differences.contains(&JavaEngineDifference::Command) && t.replacement_name == "Same (2)"));
     let choice = JavaEngineChoice { index: 0, replace_id: Some("other".into()) };
-    let report = wb.apply_java_engines(p.id, &[choice], true, read()).unwrap().unwrap();
+    let report = wb.apply_java_engines(p.id, &[choice], true, None, read()).unwrap().unwrap();
     assert!(!serde_json::to_string(&report).unwrap().contains("OFFLINE-FIXTURE"));
     let saved = saved_config(&product).engine.engines;
     assert_eq!(saved[0].name, "Same");
@@ -601,9 +601,9 @@ fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments
     }
     for i in [2, 3] {
         assert_eq!(p.rows[i].skip, Some(JavaEngineSkip::Credentials));
-        assert_eq!(wb.apply_java_engines(p.id, &additions(&[0, i as u32]), false, read()).unwrap(), Err(IMPORT_STALE));
+        assert_eq!(wb.apply_java_engines(p.id, &additions(&[0, i as u32]), false, None, read()).unwrap(), Err(IMPORT_STALE));
     }
-    let report = wb.apply_java_engines(p.id, &additions(&[0, 1]), false, read()).unwrap().unwrap();
+    let report = wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap().unwrap();
     assert_eq!(report[2].skip, Some(JavaEngineSkip::Credentials));
     assert!(!serde_json::to_string(&report).unwrap().contains(password));
     assert!(wb.take_logs().iter().all(|line| !line.text.contains(password)));
@@ -646,11 +646,11 @@ fn engine_selection_resolves_every_model_and_config_in_place_and_rechecks_on_app
         assert!(matches!(&row.problems[..], [EngineProblem::FileNotFound { option: flag, .. }] if flag == option));
     }
     std::fs::remove_file(&extra).unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap(), Err(IMPORT_STALE));
     assert!(!storage(&product).config_file.exists());
     std::fs::write(&extra, "maxVisits = 50").unwrap();
     let p = wb.preview_java_engines(read());
-    wb.apply_java_engines(p.id, &additions(&[0, 1]), false, read()).unwrap().unwrap();
+    wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap().unwrap();
     let saved = workbench(&product, recorder.clone());
     let engines = &saved.config().engine.engines;
     let program = java.join("engines/fake-katago").display().to_string();
@@ -687,7 +687,7 @@ fn engine_selection_tracks_shared_inline_files_even_with_independent_external_pr
     assert!(p.rows[..3].iter().all(|r| r.depends_on_java && r.skip.is_none()));
     assert!(!p.rows[3].depends_on_java);
     std::fs::remove_file(java.join("weights/model.bin.gz")).unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0, 1]), false, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap(), Err(IMPORT_STALE));
     assert!(wb.config().engine.engines.is_empty());
 }
 
@@ -705,7 +705,7 @@ fn engine_selection_respects_a_remote_default_after_blank_entries() {
     };
     wb.save_engine_settings(vec![EngineProfile::default(), remote], EngineStartup::Default).unwrap();
     let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
-    wb.apply_java_engines(p.id, &additions(&[0]), false, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    wb.apply_java_engines(p.id, &additions(&[0]), false, None, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
     let saved = saved_config(&product).engine;
     assert_eq!(saved.default_index(), Some(1));
     assert_eq!(saved.engines[1].id, "cloud");
@@ -2120,10 +2120,10 @@ fn the_guide_resumes_after_an_engine_append_only_when_the_batch_was_saved() {
     let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: choice };
     wb.set_onboarding(at_import).unwrap();
     let p = wb.preview_java_engines(read());
-    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &additions(&[0]), false, read()));
+    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()));
     assert!(failed.is_err());
     assert_eq!(wb.config().onboarding, at_import);
-    let rows = wb.apply_java_engines(p.id, &additions(&[0]), false, read()).unwrap().unwrap();
+    let rows = wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap().unwrap();
     drop(wb);
     let mut wb = workbench(&product, recorder.clone());
     wb.start_engines_outside_guide();

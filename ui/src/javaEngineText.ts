@@ -1,5 +1,20 @@
 import { product, registerProduct } from "./i18n/index.ts";
-import type { JavaEngineChoice, JavaEngineRow } from "./contract/generated.ts";
+import type { JavaEngineChoice, JavaEngineRow, JavaImportCopyView } from "./contract/generated.ts";
+
+import { formatBytes } from "./bytes.ts";
+
+export function engineCopyProgress(plan: number, copy: JavaImportCopyView | null): string | null {
+  if (!copy || copy.plan !== plan) return null;
+  const amount = `${formatBytes(copy.bytes)} / ${formatBytes(copy.total)}`;
+  const percent = copy.total ? ` · ${Math.floor(100 * copy.bytes / copy.total)}%` : "";
+  return `${copy.object || product("importCopying")} · ${amount}${percent}`;
+}
+
+export function engineCopyTotals(rows: JavaEngineRow[]): string {
+  const bytes = rows.reduce((sum, r) => sum + r.copied_bytes, 0);
+  const reused = rows.reduce((sum, r) => sum + r.reused_files, 0);
+  return product("jei_totals", formatBytes(bytes), reused);
+}
 
 registerProduct({
   ZhCn: {
@@ -38,6 +53,13 @@ registerProduct({
     jei_unset: "未设置",
     jei_key: "密钥",
     jei_password: "密码",
+    jei_reopen: "其他窗口已更改设置。本窗口已停止保存设置，请重新打开应用。",
+    jei_space: "预计新增 {0}",
+    jei_totals: "新增 {0}，复用 {1} 个文件",
+    jei_depends: "仍依赖 Java 版目录：{0}",
+    jei_stop: "停止导入",
+    jei_checking: "正在核对文件…",
+    jei_refresh: "来源或设置已更改。请核对更新后的条目再导入。",
     jei_scope: "导入范围",
     jei_full: "完整导入",
     jei_menu: "从 Java 版导入引擎…",
@@ -62,7 +84,7 @@ registerProduct({
     jei_result: "已新增 {0}，已替换 {1}，已跳过 {2}",
     jei_choose: "请勾选要导入的引擎。",
     jei_apply: "导入（{0}）",
-    jei_references: "文件仍在原位置。移动或删除这些文件会导致引擎无法启动。",
+    jei_references: "请保留仍在原位置使用的文件。移动或删除后，引擎可能无法启动。",
     jei_dependency: "依赖 Java 版目录",
     jei_start: "启动引擎",
     jei_resources: "打开资源目录",
@@ -104,6 +126,13 @@ registerProduct({
     jei_unset: "未設定",
     jei_key: "金鑰",
     jei_password: "密碼",
+    jei_reopen: "其他視窗已變更設定。本視窗已停止儲存設定，請重新開啟應用程式。",
+    jei_space: "預計新增 {0}",
+    jei_totals: "新增 {0}，重用 {1} 個檔案",
+    jei_depends: "仍依賴 Java 版資料夾：{0}",
+    jei_stop: "停止匯入",
+    jei_checking: "正在核對檔案…",
+    jei_refresh: "來源或設定已變更。請核對更新後的項目再匯入。",
     jei_scope: "匯入範圍",
     jei_full: "完整匯入",
     jei_menu: "從 Java 版匯入引擎…",
@@ -128,7 +157,7 @@ registerProduct({
     jei_result: "已新增 {0}，已取代 {1}，已略過 {2}",
     jei_choose: "請勾選要匯入的引擎。",
     jei_apply: "匯入（{0}）",
-    jei_references: "檔案仍在原位置。移動或刪除這些檔案會導致引擎無法啟動。",
+    jei_references: "請保留仍在原位置使用的檔案。移動或刪除後，引擎可能無法啟動。",
     jei_dependency: "依賴 Java 版目錄",
     jei_start: "啟動引擎",
     jei_resources: "開啟資源目錄",
@@ -170,6 +199,13 @@ registerProduct({
     jei_unset: "Not set",
     jei_key: "Key",
     jei_password: "Password",
+    jei_reopen: "Settings changed in another window. This window has stopped saving settings. Reopen the app.",
+    jei_space: "Extra space: {0}",
+    jei_totals: "Added: {0} · Files reused: {1}",
+    jei_depends: "Still using Java folders: {0}",
+    jei_stop: "Stop import",
+    jei_checking: "Checking files…",
+    jei_refresh: "The source or settings changed. Check the updated entries before importing.",
     jei_scope: "Import scope",
     jei_full: "Full import",
     jei_menu: "Import engines from Java…",
@@ -194,7 +230,7 @@ registerProduct({
     jei_result: "Added: {0} · Replaced: {1} · Skipped: {2}",
     jei_choose: "Select engines to import.",
     jei_apply: "Import ({0})",
-    jei_references: "Files stay in place. Moving or deleting them can prevent engines from starting.",
+    jei_references: "Keep files still used in place. Moving or deleting them can prevent engines from starting.",
     jei_dependency: "Uses Java folders",
     jei_start: "Start engine",
     jei_resources: "Open resource folder",
@@ -236,6 +272,13 @@ registerProduct({
     jei_unset: "未設定",
     jei_key: "鍵",
     jei_password: "パスワード",
+    jei_reopen: "別のウィンドウで設定が変更されました。このウィンドウでは設定を保存できません。アプリを開き直してください。",
+    jei_space: "必要な空き容量：{0}",
+    jei_totals: "追加：{0}、再利用：{1} ファイル",
+    jei_depends: "Java 版フォルダーを引き続き使用：{0}",
+    jei_stop: "インポートを停止",
+    jei_checking: "ファイルを確認中…",
+    jei_refresh: "取り込み元または設定が変わりました。更新された項目を確認してからインポートしてください。",
     jei_scope: "インポート範囲",
     jei_full: "すべて",
     jei_menu: "Java 版からエンジンをインポート…",
@@ -260,7 +303,7 @@ registerProduct({
     jei_result: "追加済み {0} 件、置換済み {1} 件、スキップ済み {2} 件",
     jei_choose: "インポートするエンジンを選んでください。",
     jei_apply: "インポート（{0}）",
-    jei_references: "ファイルは元の場所に残ります。移動または削除するとエンジンが起動できなくなる場合があります。",
+    jei_references: "元の場所で使用するファイルは残してください。移動または削除するとエンジンが起動できなくなる場合があります。",
     jei_dependency: "Java 版フォルダーを使用",
     jei_start: "エンジンを起動",
     jei_resources: "リソースフォルダーを開く",
@@ -302,6 +345,13 @@ registerProduct({
     jei_unset: "설정 안 함",
     jei_key: "키",
     jei_password: "비밀번호",
+    jei_reopen: "다른 창에서 설정을 변경했습니다. 이 창에서는 설정을 저장하지 않습니다. 앱을 다시 여세요.",
+    jei_space: "추가 공간: {0}",
+    jei_totals: "추가: {0} · 재사용 파일: {1}개",
+    jei_depends: "Java 버전 폴더 계속 사용: {0}",
+    jei_stop: "가져오기 중지",
+    jei_checking: "파일 확인 중…",
+    jei_refresh: "원본 또는 설정이 바뀌었습니다. 업데이트된 항목을 확인한 후 가져오세요.",
     jei_scope: "가져올 항목",
     jei_full: "전체 가져오기",
     jei_menu: "Java 버전에서 엔진 가져오기…",
@@ -326,7 +376,7 @@ registerProduct({
     jei_result: "추가됨 {0}개 · 교체됨 {1}개 · 건너뜀 {2}개",
     jei_choose: "가져올 엔진을 선택하세요.",
     jei_apply: "가져오기({0})",
-    jei_references: "파일은 원래 위치에 남습니다. 이동하거나 삭제하면 엔진이 시작되지 않을 수 있습니다.",
+    jei_references: "원래 위치에서 사용하는 파일을 보관하세요. 이동하거나 삭제하면 엔진이 시작되지 않을 수 있습니다.",
     jei_dependency: "Java 버전 폴더 사용",
     jei_start: "엔진 시작",
     jei_resources: "리소스 폴더 열기",
@@ -368,6 +418,13 @@ registerProduct({
     jei_unset: "ไม่ได้ตั้งค่า",
     jei_key: "คีย์",
     jei_password: "รหัสผ่าน",
+    jei_reopen: "มีการแก้ไขการตั้งค่าในหน้าต่างอื่น หน้าต่างนี้หยุดบันทึกการตั้งค่าแล้ว โปรดเปิดแอปใหม่",
+    jei_space: "พื้นที่เพิ่ม: {0}",
+    jei_totals: "เพิ่ม {0} · ใช้ไฟล์เดิม {1} ไฟล์",
+    jei_depends: "ยังใช้โฟลเดอร์ Java: {0}",
+    jei_stop: "หยุดนำเข้า",
+    jei_checking: "กำลังตรวจสอบไฟล์…",
+    jei_refresh: "แหล่งที่มาหรือการตั้งค่าเปลี่ยนไป โปรดตรวจสอบรายการที่อัปเดตก่อนนำเข้า",
     jei_scope: "ขอบเขตการนำเข้า",
     jei_full: "นำเข้าทั้งหมด",
     jei_menu: "นำเข้าเอนจินจากเวอร์ชัน Java…",
@@ -392,7 +449,7 @@ registerProduct({
     jei_result: "เพิ่มแล้ว {0} · แทนที่แล้ว {1} · ข้ามแล้ว {2}",
     jei_choose: "เลือกเอนจินที่จะนำเข้า",
     jei_apply: "นำเข้า ({0})",
-    jei_references: "ไฟล์ยังอยู่ที่เดิม หากย้ายหรือลบไฟล์อาจทำให้เอนจินเริ่มทำงานไม่ได้",
+    jei_references: "เก็บไฟล์ที่ยังใช้ในตำแหน่งเดิมไว้ หากย้ายหรือลบไฟล์เหล่านี้ เอนจินอาจเริ่มทำงานไม่ได้",
     jei_dependency: "ใช้โฟลเดอร์เวอร์ชัน Java",
     jei_start: "เริ่มเอนจิน",
     jei_resources: "เปิดโฟลเดอร์ทรัพยากร",

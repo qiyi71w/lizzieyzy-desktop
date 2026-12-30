@@ -243,6 +243,8 @@ fn addresses_record(command: &Command) -> bool {
         | C::PreviewJavaImport { .. }
         | C::PreviewJavaEngines { .. }
         | C::AppendJavaEngines { .. }
+        | C::PlanJavaEngines { .. }
+        | C::CancelJavaEngineCopy { .. }
         | C::PlanJavaImportFiles { .. }
         | C::ApplyJavaImport { .. }
         | C::CancelJavaImportCopy

@@ -50,6 +50,7 @@ enum Role {
     Program { whole: bool },
     Weight,
     Config,
+    Certificate,
 }
 
 impl Role {
@@ -58,6 +59,7 @@ impl Role {
             Self::Program { .. } => ImportFileKind::Program,
             Self::Weight => ImportFileKind::Weight,
             Self::Config => ImportFileKind::Config,
+            Self::Certificate => ImportFileKind::Certificate,
         }
     }
 }
@@ -149,6 +151,16 @@ pub struct EngineFiles {
 }
 
 impl EngineFiles {
+    // Survey-local identity numbers depend on which other rows were present. Match the
+    // resolved launch targets themselves, including a link whose spelling did not change.
+    pub(crate) fn same_targets(&self, index: usize, old: &Self, previous: usize) -> bool {
+        fn targets(files: &EngineFiles, index: usize) -> impl Iterator<Item = (&Path, &[PathBuf])> {
+            files.engines.iter().find(|(i, _)| *i == index).into_iter()
+                .flat_map(|(_, refs)| refs).map(|f| (f.path.as_path(), f.names.as_slice()))
+        }
+        targets(self, index).eq(targets(old, previous))
+    }
+
     /// Whether the engine of Java index `index` (or [`ANALYSIS_COMMAND`]) uses files in the Java
     /// folders.
     pub fn uses_java_folders(&self, index: usize) -> bool {
@@ -159,13 +171,17 @@ impl EngineFiles {
 /// The files each local engine of `engines`, and the local 精析 command `analysis` (given when it
 /// is customized and runs here), name locally. Keep external references for the report only.
 pub(super) fn survey(source: &JavaSource, engines: &[MappedEngine], analysis: Option<&str>) -> EngineFiles {
-    let given: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
-    let roots = Roots::new(&given);
     let commands = engines
         .iter()
         .filter(|m| m.profile.ssh.is_none() && m.profile.cloud.is_none())
         .map(|m| (m.java_index, m.profile.command.as_str()))
         .chain(analysis.map(|c| (ANALYSIS_COMMAND, c)));
+    survey_local(source, commands)
+}
+
+pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item = (usize, &'a str)>) -> EngineFiles {
+    let given: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
+    let roots = Roots::new(&given);
     let mut out = Vec::new();
     let mut identities = std::collections::HashMap::new();
     let mut ids = std::collections::HashMap::new();
@@ -203,7 +219,7 @@ fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
         let name = Path::new(name);
         let program = match option {
             None | Some("jar") => true,
-            Some(o) if o == "config" || WEIGHT_OPTIONS.contains(&o) => false,
+            Some(o) if matches!(o, "config" | "cacerts") || WEIGHT_OPTIONS.contains(&o) => false,
             Some(_) => continue,
         };
         if !name.is_absolute() {
@@ -214,7 +230,7 @@ fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
         if !path.is_file() {
             continue;
         }
-        if let Some(file) = files.iter_mut().find(|f| f.path == path) {
+        if let Some(file) = files.iter_mut().find(|f| f.path == path && (f.role == Role::Certificate) == (option == Some("cacerts"))) {
             if !file.names.iter().any(|n| n == name) {
                 file.names.push(name.to_path_buf());
             }
@@ -222,6 +238,8 @@ fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
         }
         let role = if program {
             Role::Program { whole: !roots.real.iter().any(|r| path.parent() == Some(r.as_path())) }
+        } else if option == Some("cacerts") {
+            Role::Certificate
         } else if option == Some("config") {
             Role::Config
         } else {
@@ -289,6 +307,7 @@ fn changed() -> ResourceError {
 /// The copies made in the staging folder; dropping it removes them.
 #[derive(Debug)]
 pub struct Staged {
+    pub(crate) job: Option<std::sync::Arc<AtomicBool>>,
     plan: CopyPlan,
     dir: PathBuf,
     owner: same_file::Handle,
@@ -356,6 +375,10 @@ fn hash_file(path: &Path, cancel: &AtomicBool) -> ResourceResult<String> {
 impl CopyPlan {
     /// Copy to a private staging directory and verify even the sources of reused files.
     pub fn stage(self, cancel: &AtomicBool, mut progress: impl FnMut(u64, u64)) -> ResourceResult<Staged> {
+        self.stage_named(cancel, |_, done, total| progress(done, total))
+    }
+
+    pub(crate) fn stage_named(self, cancel: &AtomicBool, mut progress: impl FnMut(&str, u64, u64)) -> ResourceResult<Staged> {
         crate::resources::check_cancel(cancel)?;
         self.validate()?;
         let (dir, made) = new_staging(&self.root.join(IMPORT_DIR))?;
@@ -368,13 +391,15 @@ impl CopyPlan {
                 return Err(e.into());
             }
         };
-        let mut staged = Staged { plan: self, dir, made, owner, staged_files: Vec::new() };
+        let mut staged = Staged { plan: self, dir, made, owner, staged_files: Vec::new(), job: None };
         planning::require_space(&staged.dir, total)?;
         let mut done = 0;
         for (i, item) in staged.plan.items.iter().enumerate() {
             if !staged.owns_staging() { return Err(changed()); }
             item.check_source()?;
+            let name = crate::sanitize::sanitize(&item.real.file_name().unwrap_or_default().to_string_lossy());
             let digest = if item.reuse {
+                progress(&name, done, total);
                 if hash_file(&item.target, cancel)? != item.digest {
                     return Err(changed());
                 }
@@ -384,7 +409,7 @@ impl CopyPlan {
                 let path = staged.dir.join(i.to_string());
                 copy(&item.real, &path, cancel, &mut |n| {
                     done += n;
-                    progress(done, total);
+                    progress(&name, done, total);
                 }, &mut hasher)?;
                 staged.staged_files.push((i, Stamp::read(&path)?));
                 format!("{:x}", hasher.finalize())
@@ -428,12 +453,24 @@ fn copy(source: &Path, target: &Path, cancel: &AtomicBool, tick: &mut impl FnMut
 /// removes the file before letting go, so a lock taken on a file that is no longer there is no
 /// lock: such a taker refuses as when the lock is held.
 #[derive(Debug)]
-struct ImportLock {
+pub(crate) struct ImportLock {
     path: PathBuf,
-    _file: fs::File,
+    file: Option<fs::File>,
+    made: Vec<PathBuf>,
 }
 
 impl ImportLock {
+    /// Even a list-only append competes with placement. It has no staging object to
+    /// create the lock directory or take back empty parents after a failed write.
+    pub(crate) fn for_settings(store: &ResourceStore) -> ResourceResult<Self> {
+        let dir = store.root().join(IMPORT_DIR);
+        guard(store.root(), &dir)?;
+        let made = make_dirs(&dir)?;
+        let mut lock = Self::take(&dir).inspect_err(|_| remove_empty(&made))?;
+        lock.made = made;
+        Ok(lock)
+    }
+
     fn take(dir: &Path) -> ResourceResult<Self> {
         let busy = || ResourceError::Invalid("another import is putting engine files in place; try again".into());
         let path = dir.join(LOCK_FILE);
@@ -447,16 +484,18 @@ impl ImportLock {
         if file.metadata()?.len() != 0 || !same_file(&file, &path) {
             return Err(busy());
         }
-        Ok(Self { path, _file: file })
+        Ok(Self { path, file: Some(file), made: Vec::new() })
     }
 }
 
 impl Drop for ImportLock {
     fn drop(&mut self) {
-        // Removed while still held; the lock goes with the file handle.
-        if same_file(&self._file, &self.path) {
-            let _ = fs::remove_file(&self.path);
+        // Unlink while held, then close the handle before removing empty parents:
+        // Windows finishes deleting the file when the last handle is closed.
+        if let Some(file) = self.file.take() {
+            if same_file(&file, &self.path) { let _ = fs::remove_file(&self.path); }
         }
+        remove_empty(&self.made);
     }
 }
 
@@ -511,6 +550,12 @@ impl Staged {
     /// The bytes staged.
     pub fn bytes(&self) -> u64 {
         self.plan.bytes
+    }
+
+    pub(crate) fn bind_entries(&mut self, entries: Vec<(usize, String)>) -> bool {
+        if !self.plan.entries.iter().map(|e| e.0).eq(entries.iter().map(|e| e.0)) { return false; }
+        self.plan.entries = entries;
+        true
     }
 
     pub(crate) fn matches(&self, engines: &[(usize, String)]) -> bool {
@@ -612,6 +657,9 @@ impl Committed {
         self.plan.files.uses_java_folders(index)
     }
 
+    pub(crate) fn describe_selected(&self, rows: &mut [crate::api::JavaEngineRow]) {
+        self.plan.files.describe_selected(rows, Some(&self.plan));
+    }
     pub(crate) fn describe(&self, engines: &mut [ImportEngineView]) -> Vec<ImportFileView> {
         self.plan.files.describe(engines, Some(&self.plan))
     }

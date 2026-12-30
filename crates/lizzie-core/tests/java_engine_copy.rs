@@ -145,6 +145,510 @@ fn product_files(product: &Path) -> (Vec<PathBuf>, Vec<(PathBuf, Vec<u8>)>) {
 }
 
 #[test]
+fn selected_copy_binds_the_exact_selection_and_reports_only_its_resources() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let product = tmp.path().join("product");
+    let launcher = Recorder::default();
+    let mut wb = workbench(&product, launcher.clone());
+    let before = product_files(&product);
+    let id = wb.preview_java_engines(read()).id;
+    let (plan, rows, bytes) = selected_plan(&mut wb, id, &[2, 3]);
+    assert_eq!(rows[2].files[2].users, [3]);
+    assert_eq!(rows[3].files[0].destination, None);
+    assert_eq!(bytes, Some(b"#!/bin/sh\necho katago\nlibraryreadmea weight of my ownnumSearchThreads = 3\n".len() as u64));
+    assert!(wb.selected_engine_copy(id, plan, &[0, 2, 3]).is_none());
+    assert_eq!(before, product_files(&product));
+    let job = wb.selected_engine_copy(id, plan, &[2, 3]).unwrap();
+    assert!(wb.selected_engine_copy(id, plan, &[2, 3]).is_none());
+    let mut progress = vec![];
+    let staged = job.run_named(|name, done, total| progress.push((name.to_owned(), done, total)));
+    assert!(progress.iter().any(|(name, _, _)| name == "net.bin.gz"));
+    assert_eq!(progress.last().unwrap().1, bytes.unwrap());
+    assert!(wb.finish_selected_engine_copy(plan, staged).unwrap());
+    let report = wb.apply_java_engines(id, &additions(&[2, 3]), false, Some(plan), read()).unwrap().unwrap();
+    assert!(report[0].files.is_empty() && report[1].files.is_empty());
+    assert_eq!(report[2].files, rows[2].files);
+    assert_eq!(report.iter().map(|r| r.copied_bytes).sum::<u64>(), bytes.unwrap());
+    assert!(!report[2].depends_on_java && !report[3].depends_on_java);
+    let root = storage(&product).resources_dir;
+    assert!(holding(&root, JAVA_GTP).is_empty());
+    let history = std::fs::read_dir(root.join("java-import/history")).unwrap().next().unwrap().unwrap();
+    let receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(history.path()).unwrap()).unwrap();
+    assert_eq!(receipt["entries"].as_array().unwrap().iter().map(|e| e["index"].as_u64().unwrap()).collect::<Vec<_>>(), [2, 3]);
+    assert!(saved_commands(&product).iter().all(|c| c.contains("{resources}")));
+    std::fs::rename(java, tmp.path().join("away")).unwrap();
+    let commands = read_back_commands(&product);
+    assert_eq!(commands, [report[2].command.clone(), report[3].command.clone()]);
+    assert!(commands.iter().all(|c| missing_files(c).is_empty()));
+    assert!(launcher.0.lock().unwrap().is_empty());
+}
+
+fn additions(indices: &[u32]) -> Vec<lizzie_core::api::JavaEngineChoice> {
+    indices.iter().map(|&index| lizzie_core::api::JavaEngineChoice { index, replace_id: None }).collect()
+}
+
+fn selected_plan(wb: &mut Workbench, id: u64, selected: &[u32]) -> (u64, Vec<lizzie_core::api::JavaEngineRow>, Option<u64>) {
+    let prepare = wb.java_engine_selection(id, selected).unwrap();
+    match wb.finish_java_engine_selection(prepare()) {
+        lizzie_core::api::CommandResult::JavaEnginesPlan { plan, rows, bytes, error: None } => (plan, rows, bytes),
+        other => panic!("unexpected plan: {other:?}"),
+    }
+}
+
+#[test]
+fn copied_replacement_recognizes_only_the_original_source_and_saved_command() {
+    use lizzie_core::api::{JavaEngineChoice, JavaEngineDifference};
+    use lizzie_core::engine::profile::EngineStartup;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let mut wb = workbench(&product, Recorder::default());
+    let first = wb.preview_java_engines(read());
+    let initial = wb.apply_java_engines(first.id, &additions(&[2]), false, None, read()).unwrap().unwrap();
+    let target = initial[2].added_id.clone().unwrap();
+    let id = wb.preview_java_engines(read()).id;
+    let choices = [JavaEngineChoice { index: 2, replace_id: Some(target.clone()) },
+        JavaEngineChoice { index: 3, replace_id: None }];
+    let (plan, _, _) = selected_plan(&mut wb, id, &[2, 3]);
+    let job = wb.selected_engine_copy(id, plan, &[2, 3]).unwrap();
+    assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+    let report = wb.apply_java_engines(id, &choices, true, Some(plan), read()).unwrap().unwrap();
+    assert_eq!(report[2].replaced_id.as_ref(), Some(&target));
+    assert_ne!(report[2].command, initial[2].command);
+    assert_eq!(read_back_commands(&product), [report[2].command.clone(), report[3].command.clone()]);
+    let mut wb = workbench(&product, Recorder::default());
+    let conflicts = |wb: &mut Workbench| {
+        let preview = wb.preview_java_engines(read());
+        let prior = preview.rows[2].conflicts.iter().find(|c| c.target_id.as_ref() == Some(&target)).unwrap();
+        prior.differences.contains(&JavaEngineDifference::Command)
+    };
+    assert!(!conflicts(&mut wb));
+    let path = java.join("config.txt");
+    let original = std::fs::read_to_string(&path).unwrap();
+    write(&path, original.replace("configs/mine.cfg", "configs/mine.cfg -new").as_bytes());
+    assert!(conflicts(&mut wb));
+    write(&path, original.as_bytes());
+    let mut profiles = wb.config().engine.engines.clone();
+    profiles[0].command.push_str(" -edited");
+    wb.save_engine_settings(profiles, EngineStartup::Default).unwrap();
+    assert!(conflicts(&mut wb));
+}
+
+#[test]
+fn selecting_one_engine_never_plans_an_unselected_program_or_custom_analysis() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"A", "id":"../outside", "command":KATA_MINE},
+        {"name":"B", "command":"other/katago gtp -model other/model.bin.gz"},
+        {"name":"Auth", "command":"other/katago --token PRIVATE"}
+    ]), json!({"analysis-engine-command-customized":true, "analysis-engine-command":"analysis/tool gtp"}));
+    for (file, bytes) in [("other/model.bin.gz", "a weight of my own"), ("other/katago", "other"),
+                          ("other/unique", "declined"), ("analysis/tool", "analysis")] { write(&java.join(file), bytes.as_bytes()); }
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let id = wb.preview_java_engines(read()).id;
+    for invalid in [&[0, 2][..], &[0, 0], &[0, u32::MAX]] { assert!(wb.java_engine_selection(id, invalid).is_none()); }
+    let late = wb.java_engine_selection(id, &[0, 1]).unwrap();
+    let (plan, _, _) = selected_plan(&mut wb, id, &[0]);
+    assert!(matches!(wb.finish_java_engine_selection(late()), lizzie_core::api::CommandResult::Refused { .. }));
+    let before = product_files(&product);
+    let job = wb.selected_engine_copy(id, plan, &[0]).unwrap();
+    let staged = job.run_named(|name, _, _| assert!(!["model.bin.gz", "unique", "tool"].contains(&name)));
+    assert!(wb.finish_selected_engine_copy(plan, staged).unwrap());
+    assert!(wb.apply_java_engines(id, &additions(&[0, 1]), false, Some(plan), read()).unwrap().is_err());
+    assert_eq!(before, product_files(&product));
+    let new = selected_plan(&mut wb, id, &[0]).0;
+    assert!(wb.selected_engine_copy(id, plan, &[0]).is_none());
+    let job = wb.selected_engine_copy(id, new, &[0]).unwrap();
+    assert!(wb.finish_selected_engine_copy(new, job.run(|_, _| {})).unwrap());
+    wb.apply_java_engines(id, &additions(&[0]), false, Some(new), read()).unwrap().unwrap();
+    let resources = storage(&product).resources_dir;
+    assert!(holding(&resources, b"declined").is_empty() && holding(&resources, b"analysis").is_empty());
+    assert!(resources.join("weights/net.bin.gz").is_file());
+    assert_eq!(read_back_commands(&product).len(), 1);
+    assert!(!snapshot(&product).iter().any(|(_, b)| String::from_utf8_lossy(b).contains("PRIVATE")));
+}
+
+#[test]
+fn a_late_copy_or_stop_cannot_update_the_next_preview_or_retry() {
+    use lizzie_core::workbench::IMPORT_COPY_STOPPED;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let before = product_files(&product);
+    let old = wb.preview_java_engines(read());
+    let a = selected_plan(&mut wb, old.id, &[0]).0;
+    let late = wb.selected_engine_copy(old.id, a, &[0]).unwrap().run(|_, _| {});
+    let old_request = wb.begin_java_preview();
+    let new_request = wb.begin_java_preview();
+    assert!(!wb.java_preview_current(old_request) && wb.java_preview_current(new_request));
+    let id = wb.preview_java_engines(read()).id;
+    let b = selected_plan(&mut wb, id, &[2]).0;
+    let job = wb.selected_engine_copy(id, b, &[2]).unwrap();
+    assert!(!wb.finish_selected_engine_copy(a, late).unwrap());
+    assert!(!wb.java_engine_copy_progress(old.id, Some(a), "old", 999));
+    assert!(!wb.cancel_selected_engine_copy(a) && !wb.cancel_java_engine_copy());
+    let staged = job.run_named(|object, done, _| {
+        assert!(wb.java_engine_copy_progress(id, Some(b), object, done));
+        let state = wb.view(false).java_import.copy.unwrap();
+        assert_eq!((state.plan, state.bytes, state.object.as_str()), (Some(b), done, object));
+        assert!(!state.cancelling);
+        assert!(wb.cancel_selected_engine_copy(b));
+    });
+    assert!(!wb.finish_selected_engine_copy(b, staged).unwrap());
+    assert_eq!(before, product_files(&product));
+    let c = selected_plan(&mut wb, id, &[2]).0;
+    let job = wb.selected_engine_copy(id, c, &[2]).unwrap();
+    assert!(!wb.cancel_selected_engine_copy(b));
+    assert!(!wb.java_engine_copy_progress(id, Some(b), "old", 999));
+    assert!(wb.finish_selected_engine_copy(c, job.run(|_, _| {})).unwrap());
+    assert!(wb.cancel_selected_engine_copy(c));
+    assert_eq!(wb.apply_java_engines(id, &additions(&[2]), false, Some(c), read()).unwrap(), Err(IMPORT_COPY_STOPPED));
+    assert_eq!(before, product_files(&product));
+    let d = selected_plan(&mut wb, id, &[2]).0;
+    let job = wb.selected_engine_copy(id, d, &[2]).unwrap();
+    assert!(wb.finish_selected_engine_copy(d, job.run(|_, _| {})).unwrap());
+    wb.apply_java_engines(id, &additions(&[2]), false, Some(d), read()).unwrap().unwrap();
+    assert!(wb.apply_java_engines(id, &additions(&[2]), false, Some(d), read()).unwrap().is_err());
+    assert_eq!(read_back_commands(&product).len(), 1);
+}
+
+#[test]
+fn selected_copy_failures_restore_settings_files_and_history_and_retry_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let root = storage(&product).resources_dir;
+    let id = wb.preview_java_engines(read()).id;
+    let plan = selected_plan(&mut wb, id, &[0]).0;
+    let job = wb.selected_engine_copy(id, plan, &[0]).unwrap();
+    assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+    wb.apply_java_engines(id, &additions(&[0]), false, Some(plan), read()).unwrap().unwrap();
+    let before = product_files(&product);
+    let session = wb.config().clone();
+    let model = java.join("weights/net.bin.gz");
+    write(&model, b"another model");
+    for fault in ["missing", "target", "stale", "save", "retry"] {
+        // A folder at config.json makes saving impossible on all platforms.
+        let config = storage(&product).config_file;
+        let aside = product.join("config-aside");
+        if fault == "save" {
+            std::fs::rename(&config, &aside).unwrap();
+            std::fs::create_dir(&config).unwrap();
+        }
+        let id = wb.preview_java_engines(read()).id;
+        let (plan, rows, _) = selected_plan(&mut wb, id, &[2, 3]);
+        let job = wb.selected_engine_copy(id, plan, &[2, 3]).unwrap();
+        if fault == "missing" { std::fs::remove_file(&model).unwrap(); }
+        let result = wb.finish_selected_engine_copy(plan, job.run(|_, _| {}));
+        if fault == "missing" {
+            assert!(result.is_err());
+            write(&model, b"another model");
+        } else {
+            assert!(result.unwrap());
+            let target = PathBuf::from(rows[2].files[1].destination.as_ref().unwrap());
+            if fault == "target" { write(&target, b"occupied"); }
+            if fault == "stale" { write(&model, b"changed model"); }
+            let outcome = wb.apply_java_engines(id, &additions(&[2, 3]), false, Some(plan), read());
+            match fault {
+                "retry" => {
+                    let report = outcome.unwrap().unwrap();
+                    assert_eq!(report[2].reused_files, 3);
+                    assert_eq!(report[2].copied_bytes, b"another modelnumSearchThreads = 3\n".len() as u64);
+                    break;
+                }
+                "target" => {
+                    assert!(outcome.is_err());
+                    assert_eq!(std::fs::read(&target).unwrap(), b"occupied");
+                    std::fs::remove_file(&target).unwrap();
+                }
+                "stale" => { assert!(outcome.unwrap().is_err()); write(&model, b"another model"); }
+                "save" => {
+                    assert!(outcome.unwrap_err().message.starts_with(SETTINGS_SAVE_FAILED));
+                    std::fs::remove_dir(&config).unwrap();
+                    std::fs::rename(&aside, config).unwrap();
+                }
+                _ => unreachable!(),
+            }
+        }
+        assert_eq!(*wb.config(), session, "session after {fault}");
+        assert_eq!(product_files(&product), before, "disk after {fault}");
+        let reopened = Workbench::new(storage(&product), Some("en-US"), Box::new(Recorder::default()), vec![]);
+        assert_eq!(reopened.config().engine, session.engine, "reopened after {fault}");
+        assert_eq!(ResourceStore::new(&root).inventory().unwrap().weights.len(), 1);
+    }
+    assert_eq!(read_back_commands(&product).len(), 3);
+    assert_eq!(std::fs::read_dir(root.join("java-import/history")).unwrap().count(), 2);
+    assert_eq!(ResourceStore::new(&root).inventory().unwrap().weights.len(), 2);
+}
+
+#[test]
+fn an_original_or_all_external_append_must_own_the_placement_lock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let id = wb.preview_java_engines(read()).id;
+    let parent = storage(&product).resources_dir.join("java-import");
+    std::fs::create_dir_all(&parent).unwrap();
+    let file = std::fs::File::create(parent.join(".lock")).unwrap();
+    file.try_lock().unwrap();
+    let before = product_files(&product);
+    for index in [3, 4] {
+        assert!(wb.apply_java_engines(id, &additions(&[index]), false, None, read()).is_err());
+        assert_eq!(product_files(&product), before);
+        assert!(read_back_commands(&product).is_empty());
+    }
+    drop(file);
+    std::fs::remove_file(parent.join(".lock")).unwrap();
+    std::fs::remove_dir(&parent).unwrap();
+    wb.apply_java_engines(id, &additions(&[3, 4]), false, None, read()).unwrap().unwrap();
+    assert_eq!(read_back_commands(&product).len(), 2);
+    assert!(!parent.exists());
+}
+
+#[test]
+fn a_late_winner_survives_a_busy_stopped_or_stale_jobs_later_save_and_layout_upgrade() {
+    for reason in ["busy", "stop", "stale", "unrelated"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_fixture(tmp.path());
+        let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+        let product = tmp.path().join("product");
+        write(&storage(&product).config_file, br#"{"engine":{"engines":[]}}"#);
+        let open = || Workbench::new(storage(&product), Some("en-US"), Box::new(Recorder::default()), vec![]);
+        let mut winner = open();
+        let mut loser = open();
+        let start = |wb: &mut Workbench, index| {
+            let id = wb.preview_java_engines(read()).id;
+            let token = selected_plan(wb, id, &[index]).0;
+            let job = wb.selected_engine_copy(id, token, &[index]).unwrap();
+            assert!(wb.finish_selected_engine_copy(token, job.run(|_, _| {})).unwrap());
+            (id, token)
+        };
+        let (id, token) = start(&mut loser, 3);
+        let apply = |wb: &mut Workbench| wb.apply_java_engines(id, &additions(&[3]), false, Some(token), read());
+        if reason == "busy" {
+            let file = std::fs::File::create(storage(&product).resources_dir.join("java-import/.lock")).unwrap();
+            file.try_lock().unwrap();
+            assert!(apply(&mut loser).is_err());
+        }
+        if reason == "unrelated" {
+            winner.set_replace_file_hint(!winner.config().record.show_replace_file_hint).unwrap();
+        } else {
+            let (other, plan) = start(&mut winner, 0);
+            winner.apply_java_engines(other, &additions(&[0]), false, Some(plan), read()).unwrap().unwrap();
+        }
+        let saved = std::fs::read(storage(&product).config_file).unwrap();
+        match reason {
+            "stop" => { assert!(loser.cancel_selected_engine_copy(token)); }
+            "stale" => write(&java.join("configs/mine.cfg"), b"a different source"),
+            _ => {}
+        }
+        if reason != "busy" { assert!(apply(&mut loser).unwrap().is_err()); }
+        let before = product_files(&product);
+        assert_eq!(loser.set_replace_file_hint(!loser.config().record.show_replace_file_hint).unwrap_err().message, "product.jei_reopen");
+        assert_eq!(loser.persist_ui(None, None, None).unwrap_err().message, "product.jei_reopen");
+        assert_eq!(std::fs::read(storage(&product).config_file).unwrap(), saved);
+        assert_eq!(product_files(&product), before);
+        let reopened = open();
+        assert_eq!(reopened.config().engine, winner.config().engine);
+        assert_eq!(reopened.config().record.show_replace_file_hint, winner.config().record.show_replace_file_hint);
+        assert_eq!(reopened.config().engine.engines.len(), usize::from(reason != "unrelated"));
+        if reason == "unrelated" { assert!(snapshot(&storage(&product).resources_dir).is_empty()); }
+    }
+}
+
+#[test]
+fn certificates_named_by_the_launch_command_stay_in_java_without_extending_the_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let cert = java.join("certs/ca.pem");
+    write(&cert, b"CA");
+    let cfg = java.join("config.txt");
+    let text = std::fs::read_to_string(&cfg).unwrap().replace("gtp -model", "gtp -cacerts certs/ca.pem -model")
+        .replace("analysis -model", "analysis --cacerts=certs/ca.pem -model");
+    write(&cfg, text.as_bytes());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let preview = wb.preview_java_engines(read());
+    let (plan, rows, _) = selected_plan(&mut wb, preview.id, &[0, 1]);
+    let job = wb.selected_engine_copy(preview.id, plan, &[0, 1]).unwrap();
+    assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+    let report = wb.apply_java_engines(preview.id, &additions(&[0, 1]), false, Some(plan), read()).unwrap().unwrap();
+    for stage in [&preview.rows, &rows, &report] {
+        for row in &stage[..2] {
+            assert!(row.depends_on_java);
+            let file = row.files.iter().find(|f| f.kind == lizzie_core::api::ImportFileKind::Certificate).unwrap();
+            assert_eq!(file.source, s(&cert));
+            assert!(file.destination.is_none());
+        }
+    }
+    for command in read_back_commands(&product) { assert!(command.contains(&s(&cert))); }
+    let logs = wb.take_logs();
+    assert!(logs.iter().any(|line| line.text.contains("ca.pem -> original")));
+    assert!(logs.iter().any(|line| line.text.contains("requires Java folders") && line.text.contains("may prevent startup")));
+    assert!(!snapshot(&storage(&product).resources_dir).iter().any(|(_, bytes)| bytes == b"CA"));
+}
+
+#[test]
+fn external_hard_link_and_copied_config_share_only_before_the_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let original = java.join("configs/mine.cfg");
+    let external = tmp.path().join("outside/alias.cfg");
+    std::fs::hard_link(&original, &external).unwrap();
+    let cfg = java.join("config.txt");
+    let text = std::fs::read_to_string(&cfg).unwrap().replace(&s(&original), &s(&external));
+    write(&cfg, text.as_bytes());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let id = wb.preview_java_engines(read()).id;
+    let (plan, rows, _) = selected_plan(&mut wb, id, &[2, 3]);
+    let job = wb.selected_engine_copy(id, plan, &[2, 3]).unwrap();
+    assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+    let report = wb.apply_java_engines(id, &additions(&[2, 3]), false, Some(plan), read()).unwrap().unwrap();
+    for stage in [&rows, &report] {
+        for (index, other) in [(2, 3), (3, 2)] {
+            let file = &stage[index].files[2];
+            assert_eq!(file.original_users, [other]);
+            assert!(file.users.is_empty());
+        }
+    }
+    let copy = PathBuf::from(report[2].files[2].destination.as_ref().unwrap());
+    let reopened = read_back_commands(&product);
+    assert!(reopened[0].contains(&s(&copy)) && reopened[1].contains(&s(&external)));
+    write(&copy, b"changed here");
+    assert_eq!(std::fs::read(&external).unwrap(), b"numSearchThreads = 3\n");
+    write(&original, b"changed in Java");
+    assert_eq!(std::fs::read(&copy).unwrap(), b"changed here");
+    assert_eq!(std::fs::read(&external).unwrap(), b"changed in Java");
+}
+
+
+#[test]
+fn copying_from_two_previews_does_not_overwrite_the_winner() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let product = tmp.path().join("product");
+    let mut a = workbench(&product, Recorder::default());
+    let mut b = workbench(&product, Recorder::default());
+    let staged = |wb: &mut Workbench, index| {
+        let id = wb.preview_java_engines(read()).id;
+        let token = selected_plan(wb, id, &[index]).0;
+        let job = wb.selected_engine_copy(id, token, &[index]).unwrap();
+        assert!(wb.finish_selected_engine_copy(token, job.run(|_, _| {})).unwrap());
+        (id, token)
+    };
+    let (first, ta) = staged(&mut a, 0);
+    let (second, tb) = staged(&mut b, 3);
+    let mut later = workbench(&product, Recorder::default());
+    let id = later.preview_java_engines(read()).id;
+    let token = selected_plan(&mut later, id, &[0]).0;
+    let job = later.selected_engine_copy(id, token, &[0]).unwrap();
+    a.apply_java_engines(first, &additions(&[0]), false, Some(ta), read()).unwrap().unwrap();
+    let winner = product_files(&product).1.into_iter().filter(|(p, _)| !p.components().any(|c| c.as_os_str().to_string_lossy().starts_with(".staging-"))).collect::<Vec<_>>();
+    // The winner took the later job's target before it even got to staging.
+    assert_eq!(later.finish_selected_engine_copy(token, job.run(|_, _| {})).unwrap_err().message, "product.jei_reopen");
+    assert_eq!(later.set_replace_file_hint(!later.config().record.show_replace_file_hint).unwrap_err().message, "product.jei_reopen");
+    assert_eq!(b.apply_java_engines(second, &additions(&[3]), false, Some(tb), read()).unwrap(), Err("product.jei_reopen"));
+    // Refresh in the losing window cannot silently overwrite the other session, with
+    // or without resource placement. Only a reopened session knows the winner's list.
+    let (refreshed, tc) = staged(&mut b, 3);
+    assert_eq!(b.apply_java_engines(refreshed, &additions(&[3]), false, Some(tc), read()).unwrap_err().message, "product.jei_reopen");
+    assert_eq!(b.apply_java_engines(refreshed, &additions(&[3]), false, None, read()).unwrap_err().message, "product.jei_reopen");
+    let hint = b.config().record.show_replace_file_hint;
+    assert_eq!(b.set_replace_file_hint(!hint).unwrap_err().message, "product.jei_reopen");
+    assert_eq!(b.config().record.show_replace_file_hint, hint);
+    assert!(b.config().engine.engines.is_empty());
+    assert_eq!(product_files(&product).1, winner);
+    let mut reopened = workbench(&product, Recorder::default());
+    assert_eq!(reopened.config().engine, a.config().engine);
+    let (retry, plan) = staged(&mut reopened, 3);
+    let hint = !reopened.config().record.show_replace_file_hint;
+    reopened.set_replace_file_hint(hint).unwrap();
+    reopened.apply_java_engines(retry, &additions(&[3]), false, Some(plan), read()).unwrap().unwrap();
+    assert_eq!(workbench(&product, Recorder::default()).config().record.show_replace_file_hint, hint);
+    assert_eq!(read_back_commands(&product).len(), 2);
+    assert_eq!(ResourceStore::new(storage(&product).resources_dir).inventory().unwrap().weights.len(), 1);
+}
+
+#[test]
+fn refreshing_matches_unchanged_profiles_across_insertions_without_selecting_changed_entries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let id = wb.preview_java_engines(read()).id;
+    let token = selected_plan(&mut wb, id, &[0, 2]).0;
+    let job = wb.selected_engine_copy(id, token, &[0, 2]).unwrap();
+    let cfg = java.join("config.txt");
+    let mut text: serde_json::Value = serde_json::from_slice(&std::fs::read(&cfg).unwrap()).unwrap();
+    let entries = text["leelaz"]["engine-settings-list"].as_array_mut().unwrap();
+    entries[2]["command"] = json!("engines/katago/linux-x64/katago gtp -new");
+    entries.insert(0, json!({"name":"new", "command":"engines/katago/linux-x64/katago gtp -different"}));
+    write(&cfg, text.to_string().as_bytes());
+    assert!(wb.finish_selected_engine_copy(token, job.run(|_, _| {})).is_err());
+    let fresh = wb.refresh_java_engines(read(), Some(id));
+    assert_eq!(fresh.rows.iter().map(|r| r.previous_index).collect::<Vec<_>>(), [None, Some(0), Some(1), None, Some(3), Some(4)]);
+    assert!(wb.selected_engine_copy(id, token, &[0, 2]).is_none());
+    assert!(wb.config().engine.engines.is_empty());
+    assert!(snapshot(&storage(&product).resources_dir).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn redirecting_a_selected_alias_between_preview_and_planning_or_staging_cannot_copy_the_new_target() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let before = product_files(&product);
+    let name = java.join("configs/mine.cfg");
+    let swap = |to: &str| {
+        std::fs::remove_file(&name).unwrap();
+        std::os::unix::fs::symlink(to, &name).unwrap();
+    };
+    write(&java.join("configs/one"), b"chosen");
+    write(&java.join("configs/two"), b"unselected");
+    swap("one");
+    let id = wb.preview_java_engines(read()).id;
+    let prepare = wb.java_engine_selection(id, &[3]).unwrap();
+    swap("two");
+    assert!(matches!(wb.finish_java_engine_selection(prepare()), lizzie_core::api::CommandResult::JavaEnginesPlan { error: Some(_), .. }));
+    swap("one");
+    let token = selected_plan(&mut wb, id, &[3]).0;
+    swap("two");
+    let job = wb.selected_engine_copy(id, token, &[3]).unwrap();
+    assert!(wb.finish_selected_engine_copy(token, job.run(|_, _| panic!("copied a changed selection"))).is_err());
+    assert_eq!(before, product_files(&product));
+    assert_eq!(std::fs::read(name).unwrap(), b"unselected");
+    let fresh = wb.refresh_java_engines(read(), Some(id));
+    assert_eq!(fresh.rows.iter().map(|r| r.previous_index).collect::<Vec<_>>(), [Some(0), Some(1), None, None, Some(4)]);
+    let token = selected_plan(&mut wb, fresh.id, &[0]).0;
+    assert!(wb.selected_engine_copy(fresh.id, token, &[0, 3]).is_none());
+    let job = wb.selected_engine_copy(fresh.id, token, &[0]).unwrap();
+    assert!(wb.finish_selected_engine_copy(token, job.run(|_, _| {})).unwrap());
+    wb.apply_java_engines(fresh.id, &additions(&[0]), false, Some(token), read()).unwrap().unwrap();
+    assert_eq!(read_back_commands(&product).len(), 1);
+    assert!(!snapshot(&storage(&product).resources_dir).iter().any(|(_, bytes)| bytes == b"unselected"));
+}
+
+#[test]
 fn copying_brings_the_engine_files_here_and_the_commands_keep_working_without_the_java_folder() {
     use JavaEngineFiles::*;
     let tmp = tempfile::tempdir().unwrap();

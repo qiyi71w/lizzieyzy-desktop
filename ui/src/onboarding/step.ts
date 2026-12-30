@@ -27,7 +27,7 @@ export interface GuideContext {
 export interface Step {
   element: HTMLElement;
   /** The main button's text and whether it can be pressed now. */
-  primary(): { label: string; enabled: boolean; status?: HTMLElement[] };
+  primary(): { label: string; enabled: boolean; status?: HTMLElement[]; stop?: () => void };
   /** The main button: saves the page; resolves whether the guide goes on to the next page. */
   commit(): Promise<boolean>;
   /** Runs for every published view while the page is built. */

@@ -279,7 +279,7 @@ fn java_import_cannot_replace_a_participant_while_a_game_is_in_progress() {
     assert_eq!(m.phase(), Some(MatchPhase::Playing));
     let before = m.world.running();
     let choice = [JavaEngineChoice { index: 0, replace_id: Some("two".into()) }];
-    assert_eq!(m.wb.apply_java_engines(p.id, &choice, true, read()).unwrap(), Err("product.jei_busy"));
+    assert_eq!(m.wb.apply_java_engines(p.id, &choice, true, None, read()).unwrap(), Err("product.jei_busy"));
     assert!(m.wb.preview_java_engines(read()).rows[0].conflicts[0].occupied);
     m.finish_turn("D4");
     assert_eq!(m.phase(), Some(MatchPhase::Playing));

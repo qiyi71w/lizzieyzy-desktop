@@ -558,16 +558,20 @@ pub enum Command {
         config_dir: String,
         program_dir: Option<String>,
     },
-    /// Preview entries only. Does not discover account credentials or plan file copies.
+    /// Refreshes can match unchanged entries against a previous preview of this source.
     PreviewJavaEngines {
         config_dir: String,
         program_dir: Option<String>,
+        previous: Option<u64>,
     },
+    PlanJavaEngines { preview: u64, selected: Vec<u32> },
+    CancelJavaEngineCopy { plan: u64 },
     /// Commit the checked entries of this preview. Replacements require explicit confirmation.
     AppendJavaEngines {
         preview: u64,
         selected: Vec<JavaEngineChoice>,
         confirmed: bool,
+        copy_plan: Option<u64>,
     },
     /// Java import: commit preview `preview`. `copy_credentials` lists the Java engine indexes whose
     /// credentials the user agreed to copy (other engines with credentials are left out);
@@ -1264,6 +1268,7 @@ pub enum CommandResult {
     /// What an import would do; nothing has changed yet.
     JavaImportPreview { preview: ImportPreviewView },
     JavaEnginesPreview { preview: JavaEnginesPreview },
+    JavaEnginesPlan { plan: u64, rows: Vec<JavaEngineRow>, bytes: Option<u64>, error: Option<String> },
     JavaEnginesAppended { rows: Vec<JavaEngineRow> },
     /// The Java configuration could not be read; nothing has changed.
     JavaImportFailed { failure: ImportFailure },
@@ -2132,6 +2137,8 @@ pub struct JavaImportView {
 /// The copy of the Java engine files in progress: `bytes` of `total` written.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaImportCopyView {
+    pub plan: Option<u64>,
+    pub object: String,
     pub bytes: u64,
     pub total: u64,
     /// [`Command::CancelJavaImportCopy`] was sent: the copy stops and nothing is imported.
@@ -2473,6 +2480,7 @@ pub enum ImportFileKind {
     Program,
     Config,
     Weight,
+    Certificate,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -2557,6 +2565,10 @@ pub struct JavaEngineConflict {
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaEngineRow {
+    pub previous_index: Option<u32>,
+    pub files: Vec<ImportFileView>,
+    pub copied_bytes: u64,
+    pub reused_files: u32,
     pub index: u32,
     pub name: String,
     pub command: String,

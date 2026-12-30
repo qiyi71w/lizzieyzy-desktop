@@ -182,8 +182,8 @@ fn java_replacement_rechecks_starting_preloaded_and_analysing_processes_without_
     let launched = world.launched();
     assert_eq!(launched.len(), 2);
     let blocked = Err("product.jei_busy");
-    assert_eq!(wb.apply_java_engines(idle.id, &[replace(0, "kata")], true, read()).unwrap(), blocked);
-    assert_eq!(wb.apply_java_engines(idle.id, &[replace(1, "warm")], true, read()).unwrap(), blocked);
+    assert_eq!(wb.apply_java_engines(idle.id, &[replace(0, "kata")], true, None, read()).unwrap(), blocked);
+    assert_eq!(wb.apply_java_engines(idle.id, &[replace(1, "warm")], true, None, read()).unwrap(), blocked);
     let id = launched[0].0;
     serve(&mut wb, &world, id);
     serve(&mut wb, &world, launched[1].0);
@@ -195,9 +195,9 @@ fn java_replacement_rechecks_starting_preloaded_and_analysing_processes_without_
     assert!(before.analysing);
     let running = wb.preview_java_engines(read());
     assert!(running.rows[..2].iter().all(|r| r.conflicts[0].occupied));
-    assert_eq!(wb.apply_java_engines(running.id, &[replace(0, "kata")], true, read()).unwrap(), blocked);
+    assert_eq!(wb.apply_java_engines(running.id, &[replace(0, "kata")], true, None, read()).unwrap(), blocked);
     let add = [0, 2].map(|index| JavaEngineChoice { index, replace_id: None });
-    wb.apply_java_engines(running.id, &add, false, read()).unwrap().unwrap();
+    wb.apply_java_engines(running.id, &add, false, None, read()).unwrap().unwrap();
     let after = wb.inspect().engine;
     assert!(after.analysing);
     assert_eq!(before.foreground, after.foreground);

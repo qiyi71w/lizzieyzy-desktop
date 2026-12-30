@@ -123,11 +123,13 @@ impl Candidate<'_> {
     fn compare(&self, profile: &EngineProfile, origin: &JavaEngineOrigin, previous: Option<&JavaEngineOrigin>,
         append_name: &str, directory: Option<&Path>) -> Option<JavaEngineConflict> {
         let target = self.profile;
-        let same_command = self.command == origin.command;
         let same_name = !profile.name.trim().is_empty() && target.name.trim() == profile.name.trim();
         let prior = previous.filter(|old| old.source == origin.source && match (&old.entry, &origin.entry) {
             (Some(a), Some(b)) => a == b,
             _ => old.command == origin.command && old.name == origin.name,
+        });
+        let same_command = self.command == origin.command || prior.is_some_and(|old| {
+            old.command == origin.command && old.rewritten.as_ref() == Some(&self.command)
         });
         if !same_name && !same_command && prior.is_none() { return None; }
         let renamed = prior.is_some_and(|old| old.name == origin.name
@@ -202,7 +204,7 @@ pub(super) fn plan(batch: &EngineBatch, settings: &EngineSettings, roots: &[Path
         let (command, directory) = command_key(profile, roots);
         let origin = JavaEngineOrigin {
             source: source.clone(), entry: batch.entry_ids[row.index as usize].as_ref().map(fingerprint),
-            name: fingerprint(name), command, renamed: None,
+            name: fingerprint(name), command, renamed: None, rewritten: None,
         };
         let mut suffix = 2;
         while !name.is_empty() && ((suffix > 2 && original_names.contains(row.append_name.as_str()))
@@ -226,6 +228,11 @@ pub(super) fn plan(batch: &EngineBatch, settings: &EngineSettings, roots: &[Path
         origins.insert(row.index, origin);
     }
     Plan { rows, origins }
+}
+
+pub(super) fn record_rewrite(origin: &mut JavaEngineOrigin, profile: &EngineProfile, roots: &[PathBuf]) {
+    let (command, _) = command_key(profile, roots);
+    if command != origin.command { origin.rewritten = Some(command); }
 }
 
 pub(super) fn record(settings: &mut EngineSettings, profile: &EngineProfile, mut origin: JavaEngineOrigin) {

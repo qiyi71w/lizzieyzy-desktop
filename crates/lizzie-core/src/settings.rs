@@ -2750,6 +2750,8 @@ impl Storage {
 
 /// The settings file as start-up found it ([`load_config`]).
 pub struct LoadedConfig {
+    /// The exact file we read, before startup normalizes paths, groups or legacy layouts.
+    pub(crate) bytes: Option<Vec<u8>>,
     pub config: Config,
     pub file: SettingsFile,
     /// What became of a file that could not be used, for the log.
@@ -2784,6 +2786,7 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
         config: Config::default(),
         notice: Some(format!("the settings file is left unchanged and settings are not saved: {cause}")),
         file: SettingsFile::LeftAsItIs(cause),
+        bytes: None,
         legacy: None,
     };
     let bytes = match std::fs::read(path) {
@@ -2791,7 +2794,7 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
         Err(e) if e.kind() == NotFound => {
             return match path.symlink_metadata() {
                 Err(e) if e.kind() == NotFound => {
-                    LoadedConfig { config: Config::default(), file: SettingsFile::Missing, notice: None, legacy: None }
+                    LoadedConfig { config: Config::default(), file: SettingsFile::Missing, notice: None, legacy: None, bytes: None }
                 }
                 _ => left("it is a link to a file that was not there when the program started".into()),
             };
@@ -2801,17 +2804,17 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
     if let Ok(mut config) = serde_json::from_slice::<Config>(&bytes) {
         config.convert_resource_paths(resources_dir, PathForm::Actual);
         let legacy = serde_json::from_slice(&bytes).ok().and_then(|raw| crate::layout::LegacyConfig::read(&raw));
-        return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy };
+        return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy, bytes: Some(bytes) };
     }
     match keep_unusable(path, &bytes) {
         Ok(backup) => {
             let config = Config::default();
             // The content is safe in the backup. A failed rebuild loses nothing: the next save
             // writes the file.
-            let _ = save_json(path, &config);
+            let bytes = write_json(path, &config).ok();
             let name = backup.file_name().unwrap_or_default().to_string_lossy();
             let notice = format!("the settings file did not hold settings; it was kept as {name} and the defaults are in use");
-            LoadedConfig { config, file: SettingsFile::Usable, notice: Some(notice), legacy: None }
+            LoadedConfig { config, file: SettingsFile::Usable, notice: Some(notice), legacy: None, bytes }
         }
         Err(e) => left(format!(
             "it did not hold settings and could not be kept as a backup when the program started ({})",
@@ -2869,15 +2872,25 @@ pub fn load_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
 
 /// Writes through a staged file and rename so a crash never leaves a partial file.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
-    write_atomic(path, &serde_json::to_vec_pretty(value)?)
+    write_json(path, value).map(drop)
+}
+
+fn write_json(path: &Path, value: &impl Serialize) -> std::io::Result<Vec<u8>> {
+    let bytes = serde_json::to_vec_pretty(value)?;
+    write_atomic(path, &bytes)?;
+    Ok(bytes)
 }
 
 /// Writes the settings file ([`save_json`]) with paths into the resources directory
 /// `resources_dir` in their stored form ([`resource_paths`]); `config` itself keeps actual paths.
 pub fn save_config(path: &Path, config: &Config, resources_dir: &Path) -> std::io::Result<()> {
+    write_config(path, config, resources_dir).map(drop)
+}
+
+pub(crate) fn write_config(path: &Path, config: &Config, resources_dir: &Path) -> std::io::Result<Vec<u8>> {
     let mut stored = config.clone();
     stored.convert_resource_paths(resources_dir, PathForm::Stored);
-    save_json(path, &stored)
+    write_json(path, &stored)
 }
 
 /// Rewrites the settings file at `path` so that its paths into the resources directory
@@ -2971,11 +2984,17 @@ pub fn put_back(path: &Path, previous: Option<&[u8]>, failure: std::io::Error) -
 /// that cannot be read (and so could not be put back) is not replaced at all.
 pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>) -> std::io::Result<()> {
     let previous = read_previous(&storage.config_file)?;
-    save_config(&storage.config_file, config, &storage.resources_dir)?;
+    write_both(storage, config, persisted, previous.as_deref()).map(drop)
+}
+
+/// Return the bytes already serialized for the successful write. Never re-read after
+/// publishing: that could adopt a different window's later settings as our own.
+pub(crate) fn write_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>, previous: Option<&[u8]>) -> std::io::Result<Vec<u8>> {
+    let bytes = write_config(&storage.config_file, config, &storage.resources_dir)?;
     if let Some(p) = persisted {
         if let Err(e) = save_json(&storage.persist_file, p) {
-            return Err(put_back(&storage.config_file, previous.as_deref(), e));
+            return Err(put_back(&storage.config_file, previous, e));
         }
     }
-    Ok(())
+    Ok(bytes)
 }

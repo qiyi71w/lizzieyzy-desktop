@@ -10,8 +10,9 @@ choose **Engines only** (仅导入引擎). You can add separate entries or repla
 Both have preload off. Importing does not switch engines or change your startup choice.
 
 - When [importing Java settings](settings-and-data.md#importing-lizzieyzy-next-java-settings),
-  **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) is off by
-  default. Select an engine name in the preview or report to check file locations and shared
+  **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) defaults to on for
+  **Engines only** and off for **Full import** (完整导入). The space estimate counts shared files
+  once. Select an engine name in the preview or report to check file locations and shared
   references. Editing a shared config affects every entry using it. Separate source configs
   remain independent, even with identical contents. Changes to a program or its dependencies
   get a separate copy rather than replacing an older version. Copied KataGo programs remain

@@ -234,7 +234,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     // Written only when it changed: drawn on every view, setting the same text would replace the
     // button's text node, and WebKit drops a click whose press landed on a node gone by its release.
     if (primary.textContent !== main.label) primary.textContent = main.label;
-    primary.disabled = busy || !main.enabled;
+    primary.disabled = (busy && !main.stop) || !main.enabled;
     place(end, [...(back.hidden ? [] : [back]), primary]);
     regainFocus();
   }
@@ -276,7 +276,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
 
   /** The main button: the page saves, then the next page shows (完成 ends the guide). */
   async function forward() {
-    if (busy) return;
+    if (busy) { page(current).primary().stop?.(); return; }
     const pressed = document.activeElement;
     busy = true;
     drawFoot();

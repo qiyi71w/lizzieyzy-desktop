@@ -150,7 +150,7 @@ fn import_reserves_the_whole_game_launch_source_not_an_unused_command_or_later_f
             assert!(serve(&mut wb, &world, a, 0).iter().any(|c| c.contains("maxmoves")));
             let p = wb.preview_java_engines(read());
             assert!(!p.rows[0].conflicts[0].occupied);
-            wb.apply_java_engines(p.id, &choice, true, read()).unwrap().unwrap();
+            wb.apply_java_engines(p.id, &choice, true, None, read()).unwrap().unwrap();
             assert!(!world.ended(a));
             continue;
         }
@@ -160,16 +160,16 @@ fn import_reserves_the_whole_game_launch_source_not_an_unused_command_or_later_f
         serve(&mut wb, &world, b, 0);
         wb.shutdown_engines(EngineScope::Others);
         assert!(world.ended(a) && !world.ended(worker));
-        assert_eq!(wb.apply_java_engines(idle.id, &choice, true, read()).unwrap(), Err("product.jei_busy"));
+        assert_eq!(wb.apply_java_engines(idle.id, &choice, true, None, read()).unwrap(), Err("product.jei_busy"));
         let p = wb.preview_java_engines(read());
         assert!(p.rows[0].conflicts[0].occupied);
         let add = [JavaEngineChoice { index: 1, replace_id: None }];
-        wb.apply_java_engines(p.id, &add, false, read()).unwrap().unwrap();
+        wb.apply_java_engines(p.id, &add, false, None, read()).unwrap().unwrap();
         assert!(!world.ended(worker));
         assert!(wb.stop_whole_game_analysis());
         let p = wb.preview_java_engines(read());
         assert!(!p.rows[0].conflicts[0].occupied);
-        wb.apply_java_engines(p.id, &choice, true, read()).unwrap().unwrap();
+        wb.apply_java_engines(p.id, &choice, true, None, read()).unwrap().unwrap();
         assert!(world.ended(worker) && !world.ended(b));
     }
 }

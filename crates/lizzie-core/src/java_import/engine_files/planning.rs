@@ -182,7 +182,7 @@ fn history(root: &Path) -> io::Result<Vec<Version>> {
 pub struct CopyPlan {
     pub(super) root: PathBuf,
     pub(super) files: EngineFiles,
-    pub(super) entries: Vec<(usize, String)>,
+    pub(crate) entries: Vec<(usize, String)>,
     pub(super) items: Vec<Item>,
     pub(super) new_dirs: Vec<PathBuf>,
     pub(super) links: Vec<DependencyLink>,
@@ -193,9 +193,16 @@ pub struct CopyPlan {
 }
 
 impl EngineFiles {
-    fn check_settings(&self) -> io::Result<()> {
+    fn validate_sources(&self) -> io::Result<()> {
         let (name, real, stamp) = self.settings.as_ref().ok_or_else(stale)?;
         if fs::canonicalize(name)? != *real || Stamp::read(real)? != *stamp { return Err(stale()); }
+        for (_, refs) in &self.engines {
+            for file in refs.iter().filter(|f| f.inside) {
+                for name in &file.names {
+                    if fs::canonicalize(name)? != file.path { return Err(stale()); }
+                }
+            }
+        }
         Ok(())
     }
     pub(super) fn named(&self, index: usize, name: &Path) -> Option<&JavaFile> {
@@ -205,10 +212,51 @@ impl EngineFiles {
     pub(crate) fn describe(&self, engines: &mut [ImportEngineView], plan: Option<&CopyPlan>) -> Vec<ImportFileView> {
         let active: BTreeSet<_> = engines.iter().filter(|e| e.status == crate::api::ImportStatus::Imported)
             .map(|e| e.index as usize).chain([ANALYSIS_COMMAND]).collect();
-        let target = |f: &JavaFile| plan.filter(|_| f.inside).and_then(|p| p.destination(&f.path));
         let mut analysis = Vec::new();
-        for (index, output) in engines.iter_mut().map(|e| (e.index as usize, &mut e.files))
-            .chain([(ANALYSIS_COMMAND, &mut analysis)]) {
+        self.describe_files(engines.iter_mut().map(|e| (e.index as usize, &mut e.files))
+            .chain([(ANALYSIS_COMMAND, &mut analysis)]), &active, plan);
+        analysis
+    }
+
+    pub(crate) fn describe_selected<'a>(&self, rows: &mut [crate::api::JavaEngineRow], plan: Option<&'a CopyPlan>) {
+        let active = rows.iter().filter(|r| r.skip.is_none()).map(|r| r.index as usize).collect();
+        self.describe_files(rows.iter_mut().map(|r| (r.index as usize, &mut r.files)), &active, plan);
+        // Account for each physical file once, on the first selected row that needs it.
+        // A program owns its implicit dependencies, including nested program folders.
+        let mut counted = BTreeSet::new();
+        for row in rows.iter_mut().filter(|r| r.skip.is_none()) {
+            let Some(plan) = plan else { continue };
+            let Some((_, refs)) = self.engines.iter().find(|(i, _)| *i == row.index as usize) else { continue };
+            if refs.iter().any(|f| f.inside) {
+                row.depends_on_java = refs.iter().any(|f| {
+                    if f.inside { return plan.destination(&f.path).is_none(); }
+                    f.names.iter().any(|n| self.roots.named.iter().any(|root| n.starts_with(root)))
+                });
+            }
+            let mut account = |item: &'a Item| {
+                if counted.insert(&item.target) {
+                    if item.reuse { row.reused_files += 1; } else { row.copied_bytes += item.stamp.size; }
+                }
+            };
+            for file in refs.iter().filter(|f| f.inside) {
+                if let Some(item) = plan.destination(&file.path) { account(item); }
+                if matches!(file.role, Role::Program { .. }) {
+                    let folder = plan.folders.iter().find(|d| file.path.parent() == Some(d.source.as_path())
+                        || (d.only.is_none() && file.path.starts_with(&d.source)));
+                    if let Some(folder) = folder {
+                        for item in &plan.items {
+                            if item.target.starts_with(&folder.target) { account(item); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn describe_files<'a>(&self, outputs: impl Iterator<Item = (usize, &'a mut Vec<ImportFileView>)>,
+                          active: &BTreeSet<usize>, plan: Option<&CopyPlan>) {
+        let target = |f: &JavaFile| plan.filter(|_| f.inside).and_then(|p| p.destination(&f.path));
+        for (index, output) in outputs {
             output.clear();
             if !active.contains(&index) { continue; }
             let Some((_, files)) = self.engines.iter().find(|(i, _)| *i == index) else { continue };
@@ -226,7 +274,7 @@ impl EngineFiles {
                     let original = refs.iter().any(|f| f.identity == file.identity);
                     let shared = match item {
                         Some(it) => refs.iter().any(|f| target(f).is_some_and(|t| t.target == it.target)),
-                        None => original,
+                        None => refs.iter().any(|f| f.identity == file.identity && target(f).is_none()),
                     };
                     if *other == ANALYSIS_COMMAND {
                         view.analysis = shared;
@@ -239,7 +287,6 @@ impl EngineFiles {
                 output.push(view);
             }
         }
-        analysis
     }
 }
 
@@ -281,14 +328,7 @@ impl CopyPlan {
                 return Err(changed());
             }
         }
-        self.files.check_settings()?;
-        for (_, files) in &self.files.engines {
-            for f in files.iter().filter(|f| f.inside) {
-                for name in &f.names {
-                    if fs::canonicalize(name)? != f.path { return Err(changed()); }
-                }
-            }
-        }
+        self.files.validate_sources()?;
         for (path, (_, stamp)) in &self.aliases {
             if Stamp::read(path)? != *stamp { return Err(changed()); }
         }
@@ -440,7 +480,7 @@ impl SharedFiles {
                 Ok(index)
             }
             Role::Weight => Ok(*self.weights.entry(item.digest.clone()).or_insert(index)),
-            Role::Program { .. } => Ok(index),
+            Role::Program { .. } | Role::Certificate => Ok(index),
         }
     }
 }
@@ -450,12 +490,14 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
     plan.files.engines.retain(|(i, _)| engines.iter().any(|(index, _)| index == i));
     let mut chosen = BTreeMap::new();
     for (_, refs) in &plan.files.engines {
-        for file in refs.iter().filter(|f| f.inside) {
+        // A certificate can follow a program directory we copy anyway. Never copy a
+        // separate certificate or its directory just because the command names it.
+        for file in refs.iter().filter(|f| f.inside && f.role != Role::Certificate) {
             chosen.insert(file.path.clone(), file.role);
         }
     }
     if chosen.is_empty() { return Ok(plan); }
-    files.check_settings()?;
+    plan.files.validate_sources()?;
     let previous = history(&plan.root)?;
     let mut sources: BTreeMap<PathBuf, Option<Vec<PathBuf>>> = BTreeMap::new();
     for (path, role) in &chosen {

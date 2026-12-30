@@ -74,6 +74,7 @@ export function messageText(message: string, other: (message: string) => string 
     // Settings-file writes (with the cause as detail).
     "product.settingsSaveFailed": product("settingsSaveFailed"),
     "product.settingsFileKept": product("settingsFileKept"),
+    "product.jei_reopen": product("jei_reopen"),
     "product.windowStateSaveFailed": product("windowStateSaveFailed"),
     "product.windowStateResetFailed": product("windowStateResetFailed"),
     // 落子声 / 读秒声: a file chosen in 综合设置 that could not be kept when it was saved (the path as detail).
@@ -100,6 +101,7 @@ export function messageText(message: string, other: (message: string) => string 
   };
   const cut = message.indexOf("\n");
   const key = cut < 0 ? message : message.slice(0, cut);
+  if (key === "product.importCopyError") return product("importCopyError", message.slice(cut + 1));
   // The GTP configuration of an iKataGo command without its saved password: the explanation an
   // engine start refused for it gives, with the user name (the detail) in its sentence.
   if (key === "product.ikatagoPasswordMissing" || key === "product.ikatagoUserNameMissing") {

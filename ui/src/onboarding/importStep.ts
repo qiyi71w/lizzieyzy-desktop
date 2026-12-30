@@ -62,6 +62,7 @@ function enginesStep(ctx: GuideContext): Step {
   const body = el("div", "java-import ob-import");
   element.append(body);
   let action: ImportAction | null = null;
+  const closing = new AbortController();
   let started = false;
   return {
     element,
@@ -71,12 +72,13 @@ function enginesStep(ctx: GuideContext): Step {
       guideEngineImport(body, {
         settings: () => ctx.openEngineSettings("engines"),
         resources: () => resourceCommand({ type: "OpenResourceFolder" }),
-      }, next => {
+      }, closing.signal, next => {
         action = next;
         if (!next) ctx.markImported();
         ctx.refresh();
       });
     },
+    dispose: () => closing.abort(),
     primary: () => action ?? { label: product("obNext"), enabled: started },
     async commit() {
       if (!action) return true;
