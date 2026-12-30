@@ -4,11 +4,11 @@
 import { run, state } from "../app";
 import type { DisplaySettings, HistoryPoint, ImportTarget, TreeNodeView } from "../contract/generated";
 import { stepper } from "../design/stepper";
-import { groupTitle, row, segmented, switchRow } from "../engine/controls";
+import { groupTitle, row, segmented, switchRow, type Segmented } from "../engine/controls";
 import { graphLineColors, paintGraph } from "../analysis/graph";
 import { product, t } from "../i18n";
 import { javaDouble, parseJavaDouble } from "../workbench/paint";
-import { el, fieldReason, focusRefused, importedTag, pageHead, type GuideContext, type Step } from "./step";
+import { el, fieldReason, focusRefused, importedTag, pageHead, trackImportedChoice, type GuideContext, type Step } from "./step";
 
 /** Where the graph is changed later, as the menus name it. */
 export function graphPath(): string {
@@ -72,14 +72,17 @@ export function graphStep(ctx: GuideContext): Step {
   const lineChoice = d.winrateLine && d.scoreLeadLine ? "both" : d.scoreLeadLine ? "score" : "winrate";
   const lines = segmented("guide-graph-lines", [["winrate", t("Menu.showWinRateOrScoreLeadLine.winrate")], ["score", t("Menu.showWinRateOrScoreLeadLine.scoreLead")], ["both", t("Menu.showWinRateOrScoreLeadLine.both")]], lineChoice);
   for (const input of lines.inputs) input.dataset.key = `guide.graph.lines.${input.value}`;
-  /** A row's control with the 已导入 tag before it when the import took over `target`. */
-  const tagged = (control: HTMLElement, target: ImportTarget) => {
-    if (!ctx.importedTo(target)) return control;
+  const badges: (() => void)[] = [];
+  const tagged = (control: Segmented<string>, target: ImportTarget) => {
+    if (!ctx.importedTo(target)) return control.el;
+    const original = control.value();
     const both = el("span", "ob-tags");
-    both.append(importedTag(), control);
+    const badge = importedTag();
+    both.append(badge, control.el);
+    badges.push(trackImportedChoice(control.el, badge, () => control.value() === original && ctx.importedTo(target)));
     return both;
   };
-  row(element, t("Menu.showWinRateOrScoreLeadLine"), "", tagged(lines.el, "WinrateGraph"));
+  row(element, t("Menu.showWinRateOrScoreLeadLine"), "", tagged(lines, "WinrateGraph"));
   const fill = switchRow(element, t("Menu.showWinrateGraphFill"), product("obFillSub"), d.winrateGraphFill);
   fill.input.dataset.key = "guide.graph.fill";
   const blunder = switchRow(element, t("Menu.showBlunderBar"), product("obBlunderSub"), d.blunderBar);
@@ -97,7 +100,7 @@ export function graphStep(ctx: GuideContext): Step {
   groupTitle(element, product("obPerspective"));
   const perspective = segmented("guide-graph-perspective", [["black", t("FirstUseSettings.rdoAlwaysBlack")], ["alternate", t("FirstUseSettings.rdoAlternately")]], d.winrateAlwaysBlack ? "black" : "alternate");
   for (const input of perspective.inputs) input.dataset.key = `guide.graph.perspective.${input.value}`;
-  row(element, t("FirstUseSettings.lblWinratePerspective"), product("obPerspectiveSub"), tagged(perspective.el, "WinrateAlwaysBlack"));
+  row(element, t("FirstUseSettings.lblWinratePerspective"), product("obPerspectiveSub"), tagged(perspective, "WinrateAlwaysBlack"));
 
   /** The page's choices over the display settings `base`; null while 初始目数差 reads as no number. */
   const draft = (base: DisplaySettings): DisplaySettings | null => {
@@ -138,7 +141,10 @@ export function graphStep(ctx: GuideContext): Step {
   element.addEventListener("change", paint);
   return {
     element,
-    shown: () => requestAnimationFrame(paint),
+    shown() {
+      for (const sync of badges) sync();
+      requestAnimationFrame(paint);
+    },
     primary: () => ({ label: product("obNext"), enabled: true }),
     async commit() {
       const base = state.view?.settings.display;

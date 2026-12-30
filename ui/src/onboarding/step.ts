@@ -65,6 +65,19 @@ export function importedTag(): HTMLSpanElement {
   return el("span", "setup-tag ob-imported", product("obImported"));
 }
 
+/** A cached page can have both an unsaved choice and an updated saved one. Hide
+ *  the badge while the draft differs; after a save the core owns its provenance. */
+export function trackImportedChoice(group: HTMLElement, badge: HTMLElement, current: () => boolean): () => void {
+  const host = badge.parentElement!;
+  const next = badge.nextSibling;
+  const update = () => {
+    if (!current()) badge.remove();
+    else if (!badge.parentNode) host.insertBefore(badge, next);
+  };
+  group.addEventListener("change", update);
+  return update;
+}
+
 let reasons = 0;
 
 /** A field refused on the main button (DESIGN.md Dialogs, 校验不通过): the returned function marks

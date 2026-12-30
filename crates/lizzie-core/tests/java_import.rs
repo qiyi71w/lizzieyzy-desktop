@@ -1979,6 +1979,92 @@ fn an_import_with_the_guide_finished_starts_the_startup_engine() {
     assert_eq!(launched[0].program, java.join("engines/fake-katago").to_string_lossy());
 }
 
+fn guide_with_java_ui(product: &Path, ui: serde_json::Value) -> Workbench {
+    let java = product.join("java");
+    std::fs::create_dir(&java).unwrap();
+    std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+    let mut wb = workbench(product, Recorder::default());
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) }).unwrap();
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    wb
+}
+
+#[test]
+fn guide_curve_badges_require_a_curve_setting_and_follow_its_saved_choice() {
+    for (ui, imported) in [
+        (json!({ "show-winrate-graph-fill": true }), false),
+        (json!({ "show-mouse-over-winrate-graph": false, "show-win-rate-line": [] }), false),
+        (json!({ "show-win-rate-line": true }), true),
+        (json!({ "show-score-lead-line": false }), true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut wb = guide_with_java_ui(tmp.path(), ui.clone());
+        assert_eq!(wb.view(false).java_import.guide.unwrap().graph, imported, "{ui}");
+        drop(wb);
+        assert_eq!(workbench(tmp.path(), Recorder::default()).view(false).java_import.guide.unwrap().graph, imported, "{ui}");
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = guide_with_java_ui(tmp.path(), json!({ "show-win-rate-line": true, "win-rate-always-black": true }));
+    let mut display = wb.config().display.clone();
+    display.winrate_graph_fill = !display.winrate_graph_fill;
+    wb.set_display_settings(display.clone()).unwrap();
+    assert!(wb.view(false).java_import.guide.unwrap().graph);
+    display.winrate_line = false;
+    wb.set_display_settings(display.clone()).unwrap();
+    let markers = wb.view(false).java_import.guide.unwrap();
+    assert!(!markers.graph && markers.perspective);
+    display.winrate_always_black = false;
+    wb.set_display_settings(display).unwrap();
+    drop(wb);
+    let saved = workbench(tmp.path(), Recorder::default()).view(false).java_import.guide.unwrap();
+    assert!(!saved.graph && !saved.perspective);
+}
+
+#[test]
+fn guide_rules_badge_survives_an_unchanged_choice_but_not_a_saved_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = guide_with_java_ui(tmp.path(), json!({
+        "auto-load-kata-rules": true, "kata-rules": "japanese", "rule-preset": "JAPANESE"
+    }));
+    // Saving the same preset may normalize a Java preset name to JSON.
+    wb.save_startup_rules(Some("JAPANESE")).unwrap();
+    drop(wb);
+    let mut wb = workbench(tmp.path(), Recorder::default());
+    assert!(wb.view(false).java_import.guide.unwrap().rules);
+    assert!(without_settings_file(tmp.path(), || wb.save_startup_rules(Some("CHINESE_2027"))).is_err());
+    assert!(wb.view(false).java_import.guide.unwrap().rules);
+    wb.save_startup_rules(Some("CHINESE_2027")).unwrap();
+    assert!(!wb.view(false).java_import.guide.unwrap().rules);
+    drop(wb);
+    let mut wb = workbench(tmp.path(), Recorder::default());
+    assert_eq!(wb.config().engine.rule_set.as_deref(), Some("CHINESE_2027"));
+    assert!(!wb.view(false).java_import.guide.unwrap().rules);
+}
+
+#[test]
+fn guide_rule_choices_distinguish_missing_settings_from_an_explicit_off_switch() {
+    for (ui, badge, configured) in [
+        (json!({ "play-sound": false }), false, false),
+        (json!({ "auto-load-kata-rules": false }), true, true),
+        (json!({ "auto-load-kata-rules": false, "kata-rules": "" }), true, true),
+        (json!({ "kata-rules": "japanese" }), false, true),
+        (json!({ "auto-load-kata-rules": true, "kata-rules": "japanese" }), true, true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut wb = guide_with_java_ui(tmp.path(), ui.clone());
+        let markers = wb.view(false).java_import.guide.unwrap();
+        assert_eq!((markers.rules, markers.rules_configured), (badge, configured), "{ui}");
+        let was_off = !wb.config().engine.auto_load_kata_rules;
+        wb.save_startup_rules(None).unwrap();
+        drop(wb);
+        let mut wb = workbench(tmp.path(), Recorder::default());
+        let markers = wb.view(false).java_import.guide.unwrap();
+        assert!(markers.rules_configured, "{ui}");
+        assert_eq!(markers.rules, was_off && badge, "{ui}");
+    }
+}
+
 /// The guide's 规则 keeps imported startup rules from its language's choice only when the import
 /// brought them: either key counts, whatever its value (off and empty included).
 #[test]

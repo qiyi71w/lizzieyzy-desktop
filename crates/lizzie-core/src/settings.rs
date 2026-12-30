@@ -114,6 +114,10 @@ fn onboarding_source<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<On
 pub struct GuideImport {
     pub engine_ids: Vec<String>,
     pub rules: bool,
+    /// An explicit startup choice, even after the user changes it to 不指定. Never
+    /// replace it with the language's initial suggestion when the guide resumes.
+    #[serde(default)]
+    pub rules_configured: bool,
     pub graph: bool,
     pub perspective: bool,
 }
@@ -2516,6 +2520,15 @@ impl Config {
             self.guide_import = Some(markers(self));
             self.onboarding = Onboarding::InProgress { step: OnboardingStep::Engine, import: Some(source) };
         }
+    }
+
+    /// Keep provenance for unchanged controls when a page saves the whole display draft.
+    pub(crate) fn set_display(&mut self, display: DisplaySettings) {
+        if let Some(guide) = &mut self.guide_import {
+            guide.graph &= self.display.winrate_line == display.winrate_line && self.display.score_lead_line == display.score_lead_line;
+            guide.perspective &= self.display.winrate_always_black == display.winrate_always_black;
+        }
+        self.display = display;
     }
 
     /// `Config.saveRecentFilePaths`: an existing entry moves to the newest position.

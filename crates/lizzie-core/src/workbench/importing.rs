@@ -440,8 +440,10 @@ impl Workbench {
             } else {
                 Vec::new()
             },
-            rules,
-            graph: imported(ImportTarget::WinrateGraph),
+            // A stored rule string alone does not select 不指定 when auto-load was already off.
+            rules: rules && (candidate.mapped.auto_load_kata_rules.is_some() || config.engine.auto_load_kata_rules),
+            rules_configured: rules,
+            graph: candidate.mapped.display.iter().any(|v| matches!(v.field, "winrateLine" | "scoreLeadLine")),
             perspective: imported(ImportTarget::WinrateAlwaysBlack),
         });
         if let Err(e) = self.save_settings_files(&config, persist_write.as_ref()) {

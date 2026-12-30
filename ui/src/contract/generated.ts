@@ -1222,7 +1222,12 @@ rules_imported: boolean | null,
  */
 copy: JavaImportCopyView | null, };
 
-export type GuideImport = { engine_ids: Array<string>, rules: boolean, graph: boolean, perspective: boolean, };
+export type GuideImport = { engine_ids: Array<string>, rules: boolean, 
+/**
+ * An explicit startup choice, even after the user changes it to 不指定. Never
+ * replace it with the language's initial suggestion when the guide resumes.
+ */
+rules_configured: boolean, graph: boolean, perspective: boolean, };
 
 export type JavaImportCopyView = { bytes: number, total: number, 
 /**
