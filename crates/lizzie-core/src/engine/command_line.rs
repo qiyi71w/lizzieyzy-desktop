@@ -253,8 +253,11 @@ fn rewritten_in_place(raw: &str, old: &str, new: &str) -> Option<String> {
         return None;
     }
     let new: Vec<char> = new.chars().collect();
-    let same_start = chars.iter().zip(&new).take_while(|((_, a, _), b)| a == *b).count();
-    let room = chars.len().min(new.len()) - same_start;
+    // Leave an anchor in the old value for pure insertions (e.g. making a quoted
+    // relative path absolute). Its position and quote delimit the replacement.
+    let max_same = chars.len().saturating_sub(1);
+    let same_start = chars.iter().zip(&new).take(max_same).take_while(|((_, a, _), b)| a == *b).count();
+    let room = max_same.min(new.len()) - same_start;
     let same_end = chars.iter().rev().zip(new.iter().rev()).take(room).take_while(|((_, a, _), b)| a == *b).count();
     let changed = &chars[same_start..chars.len() - same_end];
     let inserted: String = new[same_start..new.len() - same_end].iter().collect();

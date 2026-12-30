@@ -30,6 +30,22 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   changing its replacement target or opening a new preview clears its permission. If the system
   credential store cannot save the change, retry without copying passwords. The report tells
   you which passwords to enter or check in **Engine settings** (引擎设置).
+  After repairing local paths, check the password selections again. A selection carries over
+  only if the entry, account, affected engines and stored password are unchanged.
+
+  If files moved, expand an entry to choose its program, weights or individual configs.
+  The preview lists other entries using the same file. Choosing a replacement updates them
+  too, even unchecked entries, unless you select **Only this entry** (仅此条目). To resolve
+  relative paths again, change the Java program folder. For a moved directory, choose
+  **Repair paths in bulk** (批量修复路径), enter the old and new full folder paths, then
+  choose **Update preview** (更新预览). The subfolder structure stays the same. Repeat for
+  other folders. These changes affect only local paths in this preview, not remote commands,
+  existing entries or the Java files. Check the file destinations and select the entries to import.
+
+  Entries with missing files start unchecked. To keep one for later, check it yourself and
+  confirm the missing files before import. The report lists entries that still need repair.
+  Fix their commands in the engine list before starting them. If a file disappears during
+  copying, the whole batch fails instead. Restore the file or update the path and retry.
 
   **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) is on by default
   for this choice. Only the selected entries bring over files, including dependencies from

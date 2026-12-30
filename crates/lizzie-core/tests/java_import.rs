@@ -621,6 +621,32 @@ fn connection_only_import_keeps_ssh_and_ikatago_parameters_and_skips_ambiguous_c
     assert_eq!(snapshot(&java), before);
 }
 #[test]
+fn local_client_repair_preserves_only_the_password_placeholder_and_options() {
+    use lizzie_core::api::JavaEngineRepair;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let client = java.join("engines/ikatago");
+    std::fs::write(&client, "client").unwrap();
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Client", "command":"old/ikatago --username Alice --password \"OMIT-CLIENT\" --platform local"}
+    ]}}).to_string()).unwrap();
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let preview = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(preview.rows[0].references[0].missing);
+    let updated = repair(&mut wb, preview.id, JavaEngineRepair::File {
+        index: 0, reference: 0, path: client.display().to_string(), only: true,
+    });
+    assert!(updated.rows[0].credentials[0].available);
+    assert!(updated.renewed.is_empty());
+    assert!(!serde_json::to_string(&updated).unwrap().contains("OMIT-CLIENT"));
+    let current = java_import::read_engines(wb.java_engine_source(updated.id).unwrap()).unwrap();
+    wb.apply_java_engines(updated.id, &additions(&[0]), false, None, current).unwrap().unwrap();
+    let command = &wb.config().engine.engines[0].command;
+    assert!(command.contains(client.to_str().unwrap()));
+    assert!(command.ends_with("--username Alice --password \"{saved-password}\" --platform local"));
+}
+
+#[test]
 fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments() {
     use lizzie_core::api::JavaEngineSkip;
     let tmp = tempfile::tempdir().unwrap();
@@ -711,6 +737,213 @@ fn engine_selection_resolves_every_model_and_config_in_place_and_rechecks_on_app
         "--config", &config, &format!("-config={}", extra.display()), "-override-config", "foo=bar"]);
     assert_eq!(split_command(&engines[1].command), [program.as_str(), "gtp", "-weights", &model, &format!("--config={}", extra.display())]);
     assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+fn repair(wb: &mut Workbench, id: u64, edit: lizzie_core::api::JavaEngineRepair) -> lizzie_core::api::JavaEnginesPreview {
+    let prepared = wb.java_engine_repair(id, edit, vec![]).unwrap()().unwrap();
+    match wb.finish_java_engine_repair(prepared) {
+        lizzie_core::api::CommandResult::JavaEnginesPreview { preview } => preview,
+        other => panic!("repair failed: {other:?}"),
+    }
+}
+
+#[test]
+fn repairs_preserve_argument_order_alias_scope_and_the_source_after_reopening() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::*};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let program = tmp.path().join("Java app");
+    std::fs::create_dir_all(program.join("bin")).unwrap();
+    std::fs::write(program.join("bin/tool"), "tool").unwrap();
+    let old = tmp.path().join("old root");
+    let conf = java.join("cfg/gtp.cfg");
+    let alias = java.join("cfg/alias.cfg");
+    std::fs::hard_link(&conf, &alias).unwrap();
+    let first = java.join("cfg/my first.cfg");
+    let second = java.join("cfg/my second.cfg");
+    std::fs::write(&first, "first").unwrap();
+    std::fs::write(&second, "second").unwrap();
+    let cmd = format!(r#"bin/tool  gtp --weights="{0}/net.bin.gz" -config '{1}' '--config={2}' -config "{0}/more.cfg" -note "{0}/more.cfg""#, old.display(), conf.display(), alias.display());
+    let remote = format!(r#"ssh user@host tool -config "{}/more.cfg""#, old.display());
+    let rows = json!([
+        {"id":"one", "name":"A", "command":cmd},
+        {"id":"two", "name":"B", "command":format!("bin/tool -config '{}'", conf.display())},
+        {"name":"Remote", "command":remote},
+        {"name":"Remote client", "command":cmd, "useJavaSSH":true, "userName":"x", "host":"host"},
+        {"name":"Credentials", "command":format!("{cmd} --token PRIVATE-VALUE")},
+    ]);
+    let config = java.join("config.txt");
+    std::fs::write(&config, json!({"leelaz":{"engine-settings-list": rows}}).to_string()).unwrap();
+    let before = snapshot(&java);
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(p.rows[0].can_keep_missing && p.rows[1].can_keep_missing);
+    assert!(p.rows[2..].iter().all(|row| row.references.is_empty() && !row.can_keep_missing));
+    assert!(!serde_json::to_string(&p).unwrap().contains("PRIVATE-VALUE"));
+    let p = repair(&mut wb, p.id, Program { path: program.display().to_string() });
+    assert_eq!(p.rows[0].references[2].users, [1]);
+    assert!(p.rows[1].skip.is_none());
+    let file = |path: &Path, only| File { index: 0, reference: 2, path: path.display().to_string(), only };
+    let p = repair(&mut wb, p.id, file(&first, false));
+    assert_eq!(p.rows[0].command.matches(first.to_str().unwrap()).count(), 2);
+    assert!(p.rows[1].command.contains(first.to_str().unwrap()));
+    let p = repair(&mut wb, p.id, file(&second, true));
+    assert_eq!(p.rows[0].command.matches(second.to_str().unwrap()).count(), 2);
+    assert!(p.rows[1].command.contains(first.to_str().unwrap()));
+    assert!(p.rows[0].references[2].users.is_empty());
+    for (reference, path) in [(1, java.join("weights/model.bin.gz")), (4, conf.clone())] {
+        let prepared = wb.java_engine_repair(p.id, File { index: 2, reference, path: path.display().to_string(), only: false }, vec![]).unwrap()().unwrap();
+        assert!(matches!(wb.finish_java_engine_repair(prepared), CommandResult::Unchanged));
+    }
+    let old_id = p.id;
+    let p = repair(&mut wb, p.id, File { index: 0, reference: 1, path: java.join("weights/model.bin.gz").display().to_string(), only: true });
+    assert!(wb.java_engine_repair(old_id, file(&first, true), vec![]).is_none());
+    assert_eq!(p.rows[2].command, remote);
+    let read = || java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    let (one, two) = (read(), read());
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, None, one).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert!(wb.config().engine.engines.is_empty());
+    let applied = wb.apply_java_engines(p.id, &additions(&[0]), true, None, two).unwrap().unwrap();
+    assert!(applied[0].can_keep_missing && applied[0].skip.is_none() && applied[1].added_id.is_none());
+    assert_eq!(snapshot(&java), before);
+    let reopened = workbench(&product, recorder.clone());
+    assert_eq!(reopened.config().engine.engines.len(), 1);
+    assert_eq!(reopened.config().engine.engines[0].command, format!(
+        r#""{}/bin/tool"  gtp --weights="{}/weights/model.bin.gz" -config '{}' '--config={}' -config "{}/more.cfg" -note "{}/more.cfg""#,
+        program.display(), java.display(), second.display(), second.display(), old.display(), old.display()));
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn changing_one_program_keeps_the_shared_config_until_the_program_folder_changes() {
+    use lizzie_core::api::JavaEngineRepair::{File, Program};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let app = tmp.path().join("App");
+    let other = tmp.path().join("New App");
+    for dir in [&app, &other] {
+        for file in ["bin/a", "bin/b", "cfg/gtp.cfg"] {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "app").unwrap();
+        }
+    }
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"A", "command":"bin/a -config cfg/gtp.cfg"},
+        {"name":"B", "command":"bin/b --config=cfg/gtp.cfg"}
+    ]}}).to_string()).unwrap();
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, Some(&app))).unwrap());
+    let chosen = java.join("engines/fake-katago").display().to_string();
+    let changed = repair(&mut wb, p.id, File { index: 0, reference: 0, path: chosen.clone(), only: true });
+    let moved = repair(&mut wb, changed.id, Program { path: other.display().to_string() });
+    for (p, dir) in [(&changed, &app), (&moved, &other)] {
+        assert_eq!(p.rows[0].references[0].path, chosen);
+        assert_eq!(p.rows[1].references[0].path, dir.join("bin/b").display().to_string());
+        assert_eq!(p.rows[0].references[1].path, dir.join("cfg/gtp.cfg").display().to_string());
+        assert_eq!(p.rows[0].references[1].users, [1]);
+        assert_eq!(p.rows[1].references[1].users, [0]);
+    }
+}
+
+#[test]
+fn invalid_roots_are_distinct_from_a_moved_folder_with_no_matching_references() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::Root};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    let mut attempt = |old: &Path, new: &Path| {
+        let edit = Root { old: old.display().to_string(), new: new.display().to_string() };
+        let prepared = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+        wb.finish_java_engine_repair(prepared)
+    };
+    let file = java.join("cfg/gtp.cfg");
+    let moved = java.join("moved");
+    assert_eq!(attempt(&file, &java), CommandResult::JavaEngineInvalidRoots { old: true, new: false });
+    assert_eq!(attempt(&moved, &file), CommandResult::JavaEngineInvalidRoots { old: false, new: true });
+    assert_eq!(attempt(Path::new("relative"), &moved), CommandResult::JavaEngineInvalidRoots { old: true, new: true });
+    assert_eq!(attempt(&moved, &java), CommandResult::Unchanged);
+}
+
+#[test]
+fn repair_refresh_matches_original_entries_and_rejects_late_answers() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let entry = |id: &str| json!({"id":id, "name":"Same", "command":"engines/fake-katago -config missing.cfg"});
+    let write = |rows| std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":rows}}).to_string()).unwrap();
+    write(json!([entry("A"),entry("B")]));
+    let source = JavaSource::new(&java, None);
+    let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    let file = JavaEngineRepair::File { index: 1, reference: 1, path: java.join("cfg/gtp.cfg").display().to_string(), only: true };
+    let p = repair(&mut wb, p.id, file.clone());
+    let late = wb.java_engine_repair(p.id, file.clone(), vec![]).unwrap()().unwrap();
+    write(json!([entry("C"),entry("A"),entry("B")]));
+    let fresh = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    let updated = wb.refresh_java_engines(fresh, Some(p.id));
+    assert!(matches!(wb.finish_java_engine_repair(late), CommandResult::Refused { .. }));
+    assert!(updated.rows[..2].iter().all(|e| e.can_keep_missing));
+    assert_eq!(updated.rows[0].previous_index, None);
+    assert_eq!(updated.rows[1].previous_index, Some(0));
+    assert_eq!(updated.rows[2].previous_index, Some(1));
+    assert!(updated.rows[2].command.contains("gtp.cfg"));
+    write(json!([entry("C"),entry("A"),{"id":"B","name":"Same","command":"engines/fake-katago -config other.cfg"}]));
+    let stale = wb.java_engine_repair(updated.id, file, vec![]).unwrap()().unwrap();
+    assert!(matches!(wb.finish_java_engine_repair(stale), CommandResult::Refused { .. }));
+    let fresh = java_import::read_engines(wb.java_engine_source(updated.id).unwrap()).unwrap();
+    let updated = wb.refresh_java_engines(fresh, Some(updated.id));
+    assert!(updated.rows[2].command.contains("other.cfg") && updated.rows[2].previous_index.is_none());
+}
+
+#[test]
+fn a_single_repair_cannot_migrate_when_an_identical_entry_disappears_or_appears() {
+    use lizzie_core::api::JavaEngineRepair;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let entry = json!({"name":"Twin", "command":"engines/fake-katago -config missing.cfg"});
+    let write = |n| std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":vec![entry.clone();n]}}).to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    for n in [1, 3] {
+        write(2);
+        let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+        let p = repair(&mut wb, p.id, JavaEngineRepair::File {
+            index: 1, reference: 1, path: java.join("cfg/gtp.cfg").display().to_string(), only: true,
+        });
+        assert!(p.rows[0].can_keep_missing && p.rows[1].command.contains("gtp.cfg"));
+        write(n);
+        let fresh = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+        let updated = wb.refresh_java_engines(fresh, Some(p.id));
+        assert!(updated.rows.iter().all(|r| r.previous_index.is_none() && r.can_keep_missing && r.command.contains("missing.cfg")));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn moving_a_tree_does_not_follow_a_later_link_to_a_different_target() {
+    use lizzie_core::api::JavaEngineRepair;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let old = java.join("old");
+    let new = java.join("new");
+    std::fs::create_dir_all(new.join("sub")).unwrap();
+    std::fs::write(new.join("sub/gtp.cfg"), "ok").unwrap();
+    let command = format!(r#"engines/fake-katago -config "{}/sub/gtp.cfg""#, old.display());
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[{"name":"A","command":command}]}}).to_string()).unwrap();
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    let p = repair(&mut wb, p.id, JavaEngineRepair::Root { old: old.display().to_string(), new: new.display().to_string() });
+    assert!(!p.rows[0].can_keep_missing && p.rows[0].command.contains("new/sub/gtp.cfg"));
+    std::fs::rename(new.join("sub"), new.join("aside")).unwrap();
+    std::os::unix::fs::symlink(java.join("cfg"), new.join("sub")).unwrap();
+    let fresh = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    let updated = wb.refresh_java_engines(fresh, Some(p.id));
+    assert!(updated.rows[0].previous_index.is_none() && updated.rows[0].can_keep_missing);
+    assert!(updated.rows[0].command.contains("old/sub/gtp.cfg"));
 }
 
 #[test]
@@ -2124,6 +2357,15 @@ fn engines_from_an_old_java_profile_are_read_like_java() {
         "{:?}",
         c.items
     );
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    let program = java.join("new program");
+    std::fs::write(&program, b"offline").unwrap();
+    let p = repair(&mut wb, p.id, lizzie_core::api::JavaEngineRepair::File {
+        index: 1, reference: 0, path: program.display().to_string(), only: true,
+    });
+    assert_eq!(p.rows[0].command, "first gtp");
+    assert_eq!(p.rows[1].command, format!(r#""{}" gtp"#, program.display()));
 }
 
 #[test]

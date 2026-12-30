@@ -81,6 +81,59 @@ fn check(wb: &mut Workbench, id: u64, index: u32, kind: Kind, expected: bool) ->
 }
 
 #[test]
+fn repairing_local_files_renews_only_unchanged_remote_approvals() {
+    use lizzie_core::api::JavaEngineRepair;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let java = root.join("java");
+    let vault = root.join("vault");
+    fs::create_dir(&java).unwrap();
+    fs::create_dir(&vault).unwrap();
+    let ssh = Store::test_file(&vault, "ssh-password", SSH);
+    let ika = Store::test_file(&vault, "ikatago-password", &case_kept_account(USER));
+    fs::write(&ika, "original").unwrap();
+    fs::write(java.join("tool"), "local program").unwrap();
+    fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Remote", "command":"ikatago --username Alice --password \"offline value\"", "useJavaSSH":true,
+         "userName":"go", "ip":"offline.invalid", "password":ENCODED},
+        {"name":"Local", "command":"missing gtp"}
+    ]}}).to_string()).unwrap();
+    let mut wb = open(root);
+    wb.set_java_password_store(Arc::new(accounts(&vault)));
+    let id = wb.preview_java_engines(read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+    let first = check(&mut wb, id, 0, Kind::Ikatago, true);
+    let changed = check(&mut wb, id, 0, Kind::Ssh, false);
+    let plan = wb.java_engine_selection(id, &[0]).unwrap()();
+    let CommandResult::JavaEnginesPlan { plan, .. } = wb.finish_java_engine_selection(plan) else { panic!() };
+    let edit = |index| JavaEngineRepair::File { index, reference: 0, path: java.join("tool").display().to_string(), only: true };
+    let unchanged = wb.java_engine_repair(id, edit(0), vec![]).unwrap()().unwrap();
+    assert_eq!(wb.finish_java_engine_repair(unchanged), CommandResult::Unchanged);
+    assert!(wb.begin_selected_engine_import(id, plan, &[choice(0)]).is_none());
+    fs::write(&ssh, "independent").unwrap();
+    let prepared = wb.java_engine_repair(id, edit(1), vec![]).unwrap()().unwrap();
+    let CommandResult::JavaEnginesPreview { preview } = wb.finish_java_engine_repair(prepared) else { panic!() };
+    assert!(preview.rows[1].problems.is_empty());
+    let &[(old, token)] = preview.renewed.as_slice() else { panic!() };
+    assert_eq!(old, first.token);
+    assert_ne!(old, token);
+    let source = wb.java_engine_source(preview.id).unwrap().clone();
+    let mut submit = |indices: &[u32], grant| {
+        let choices = indices.iter().copied().map(choice).collect::<Vec<_>>();
+        wb.apply_java_engines_with_credentials(preview.id, &choices, true, None, read_engines(&source).unwrap(), &[grant]).unwrap()
+    };
+    assert_eq!(submit(&[0], first), Err(IMPORT_STALE));
+    assert_eq!(submit(&[0], changed), Err(IMPORT_STALE));
+    assert_eq!(submit(&[1], JavaCredentialConsent { token, shared: true }), Err(IMPORT_STALE));
+    assert_eq!(submit(&[0], JavaCredentialConsent { token, shared: false }), Err("product.jei_sharedRequired"));
+    assert_eq!(fs::read_to_string(&ika).unwrap(), "original");
+    let report = submit(&[0, 1], JavaCredentialConsent { token, shared: true }).unwrap();
+    assert!(report[1].command.contains("tool"));
+    assert_eq!(fs::read_to_string(ika).unwrap(), "offline value");
+    assert_eq!(fs::read_to_string(ssh).unwrap(), "independent");
+    assert!(!serde_json::to_string(&report).unwrap().contains("offline value"));
+}
+
+#[test]
 fn stop_store_failure_settings_failure_and_retry_restore_both_layers_and_resources() {
     for existing in [Kind::Ssh, Kind::Ikatago] {
         let temp = tempfile::tempdir().unwrap();

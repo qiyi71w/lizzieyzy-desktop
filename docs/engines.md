@@ -18,6 +18,9 @@ is not copied to the system store. After a restart, the saved password applies a
 if there is none, enter the password again. You can stop before the settings are saved,
 even after file copying finishes or when importing connection details without files.
 
+In the preview you can repair shared paths together or choose a file for one entry only.
+If you confirm an import with missing files, edit that entry’s launch command before starting it.
+
 - When [importing Java settings](settings-and-data.md#importing-lizzieyzy-next-java-settings),
   **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) defaults to on for
   **Engines only** and off for **Full import** (完整导入). The space estimate counts shared files

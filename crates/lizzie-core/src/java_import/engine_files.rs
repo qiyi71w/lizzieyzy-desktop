@@ -151,6 +151,10 @@ pub struct EngineFiles {
 }
 
 impl EngineFiles {
+    pub(crate) fn same_settings(&self, next: &Self) -> bool {
+        self.settings.is_some() && self.settings == next.settings
+    }
+
     // Survey-local identity numbers depend on which other rows were present. Match the
     // resolved launch targets themselves, including a link whose spelling did not change.
     pub(crate) fn same_targets(&self, index: usize, old: &Self, previous: usize) -> bool {
@@ -665,24 +669,30 @@ impl Committed {
     }
 
     /// The command of the engine of Java index `index` (or the 精析 command, [`ANALYSIS_COMMAND`])
-    /// using the copies, if it changes. A value the survey did not take for a file of the command
-    /// is matched by where it really is.
+    /// using the copies. Equal text in unrelated arguments is not a reference.
     pub fn rewrite(&self, index: usize, command: &str) -> Option<String> {
         if !self.copied(index) {
             return None;
         }
-        let mut program = String::new();
+        let mut program = None;
+        let mut operand = false;
         crate::engine::command_line::replace_values(command, |value| {
-            if program.is_empty() { program.push_str(value); }
-            let inline = launch_file_option(&program, value).and_then(|(_, inline)| inline);
-            let named = Path::new(inline.unwrap_or(value));
-            let path = match self.plan.files.named(index, named) {
-                Some(file) if file.inside => file.path.clone(),
-                Some(_) => return None,
-                None if named.is_absolute() => fs::canonicalize(named).ok()?,
-                None => return None,
+            let inline = if let Some(program) = program.as_deref() {
+                if std::mem::take(&mut operand) && !value.starts_with('-') {
+                    None
+                } else {
+                    let (option, inline) = launch_file_option(program, value)?;
+                    if option.trim_start_matches('-') == "cacerts" { return None; }
+                    operand = inline.is_none();
+                    Some(inline?)
+                }
+            } else {
+                program = Some(value.to_owned());
+                None
             };
-            let target = self.plan.destination(&path)?.target.to_string_lossy();
+            let file = self.plan.files.named(index, Path::new(inline.unwrap_or(value)))?;
+            if !file.inside { return None; }
+            let target = self.plan.destination(&file.path)?.target.to_string_lossy();
             Some(match inline {
                 Some(old) => format!("{}{target}", &value[..value.len() - old.len()]),
                 None => target.into_owned(),

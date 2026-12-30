@@ -564,6 +564,8 @@ pub enum Command {
         program_dir: Option<String>,
         previous: Option<u64>,
     },
+    ChooseJavaFile { title: String },
+    RepairJavaEngines { preview: u64, repair: JavaEngineRepair },
     PlanJavaEngines { preview: u64, selected: Vec<u32> },
     CancelJavaEngineCopy { plan: u64 },
     CheckJavaCredential { preview: u64, choice: JavaEngineChoice, kind: JavaCredentialKind },
@@ -1272,6 +1274,7 @@ pub enum CommandResult {
     /// What an import would do; nothing has changed yet.
     JavaImportPreview { preview: ImportPreviewView },
     JavaEnginesPreview { preview: JavaEnginesPreview },
+    JavaEngineInvalidRoots { old: bool, new: bool },
     JavaEnginesPlan { plan: u64, rows: Vec<JavaEngineRow>, bytes: Option<u64>, error: Option<String> },
     JavaEnginesAppended { rows: Vec<JavaEngineRow> },
     JavaCredentialChecked { token: u64, overwrite: bool },
@@ -2592,9 +2595,28 @@ pub struct JavaCredentialConsent {
     pub shared: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "type")]
+pub enum JavaEngineRepair {
+    File { index: u32, reference: u32, path: String, only: bool },
+    Root { old: String, new: String },
+    Program { path: String },
+}
+
+/// One local command operand. Unlike the copy plan this also covers missing and unchecked files.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaEngineReference {
+    pub kind: ImportFileKind,
+    pub path: String,
+    pub missing: bool,
+    pub users: Vec<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaEngineRow {
     pub credentials: Vec<JavaCredentialView>,
+    pub references: Vec<JavaEngineReference>,
+    pub can_keep_missing: bool,
     pub previous_index: Option<u32>,
     pub files: Vec<ImportFileView>,
     pub copied_bytes: u64,
@@ -2620,6 +2642,8 @@ pub struct JavaEngineRow {
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaEnginesPreview {
     pub id: u64,
+    // Old and fresh receipt numbers for unchanged approvals after a local repair.
+    pub renewed: Vec<(u64, u64)>,
     pub rows: Vec<JavaEngineRow>,
     pub program_dir_refused: Option<String>,
 }

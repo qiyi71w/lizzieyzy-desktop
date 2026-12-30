@@ -199,6 +199,63 @@ fn selected_plan(wb: &mut Workbench, id: u64, selected: &[u32]) -> (u64, Vec<liz
 }
 
 #[test]
+fn replacing_a_weight_preserves_the_original_root_and_only_rewrites_file_arguments() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::{File, Root}};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("Java settings");
+    let app = tmp.path().join("Java app");
+    for (dir, bytes) in [(&java, "wrong"), (&app, "app")] {
+        write(&dir.join("bin/tool"), bytes.as_bytes());
+        write(&dir.join("cfg/main.cfg"), bytes.as_bytes());
+    }
+    let config = app.join("cfg/main.cfg");
+    let alias = app.join("cfg/also.cfg");
+    std::fs::hard_link(&config, &alias).unwrap();
+    write(&app.join("models/net.bin.gz"), b"original");
+    let chosen = java.join("new models/net.bin.gz");
+    write(&chosen, b"replacement");
+    let note = format!("-note '{}' --tag=\"{}\"", s(&config), s(&alias));
+    let command = format!(r#"bin/tool  gtp --weights="models/net.bin.gz" -config 'cfg/main.cfg' --config="{}" {note}"#, s(&alias));
+    write(&java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[{"name":"A","command":command}]}}).to_string().as_bytes());
+    let source = JavaSource::new(&java, Some(&app));
+    for (mode, edit) in [
+        ("single", Some(File { index: 0, reference: 1, path: s(&chosen), only: true })),
+        ("tree", Some(Root { old: s(&app.join("models")), new: s(&java.join("new models")) })),
+        ("full", None),
+    ] {
+        let product = tmp.path().join(mode);
+        let mut wb = workbench(&product, Recorder::default());
+        if let Some(edit) = edit {
+            let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+            let prepared = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+            let CommandResult::JavaEnginesPreview { preview } = wb.finish_java_engine_repair(prepared) else { panic!() };
+            let refs = &preview.rows[0].references;
+            assert_eq!(refs[0].path, s(&app.join("bin/tool")));
+            assert_eq!(refs[1].path, s(&chosen));
+            assert_eq!(refs[2].path, s(&config));
+            let plan = selected_plan(&mut wb, preview.id, &[0]).0;
+            let job = wb.selected_engine_copy(preview.id, plan, &[0]).unwrap();
+            assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+            let current = java_import::read_engines(wb.java_engine_source(preview.id).unwrap()).unwrap();
+            wb.apply_java_engines(preview.id, &additions(&[0]), false, Some(plan), current).unwrap().unwrap();
+        } else {
+            let p = wb.preview_java_import(java_import::read(&source).unwrap());
+            import_with_copy(&mut wb, p.id);
+        }
+        let saved = &read_back_commands(&product)[0];
+        let parts = split_command(saved);
+        let model = parts[2].strip_prefix("--weights=").unwrap();
+        assert!(saved.ends_with(&note) && saved.contains("  gtp --weights=\"") && saved.contains(" -config '"), "{saved}");
+        assert_eq!(parts[5], format!("--config={}", parts[4]));
+        for value in [&parts[0], &parts[4]] {
+            assert!(Path::new(value).starts_with(storage(&product).resources_dir));
+            assert_eq!(std::fs::read(value).unwrap(), b"app");
+        }
+        assert_eq!(std::fs::read_to_string(model).unwrap(), if mode == "full" { "original" } else { "replacement" });
+    }
+}
+
+#[test]
 fn copied_replacement_recognizes_only_the_original_source_and_saved_command() {
     use lizzie_core::api::{JavaEngineChoice, JavaEngineDifference};
     use lizzie_core::engine::profile::EngineStartup;
@@ -389,6 +446,89 @@ fn selected_copy_failures_restore_settings_files_and_history_and_retry_once() {
     assert_eq!(read_back_commands(&product).len(), 3);
     assert_eq!(std::fs::read_dir(root.join("java-import/history")).unwrap().count(), 2);
     assert_eq!(ResourceStore::new(&root).inventory().unwrap().weights.len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn relocated_roots_respect_components_links_and_replacement_retries() {
+    use lizzie_core::api::{CommandResult, JavaEngineChoice, JavaEngineRepair};
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let product = tmp.path().join("product");
+    let java = tmp.path().join("java");
+    let old = tmp.path().join("old");
+    let weights = tmp.path().join("models");
+    let other = tmp.path().join("outside");
+    write(&other.join("private.cfg"), b"outside");
+    std::fs::create_dir(&old).unwrap();
+    symlink(&other, old.join("link")).unwrap();
+    let program = java.join("new files");
+    write(&program.join("bin/tool"), b"program");
+    write(&program.join("bin/lib.so"), b"lib");
+    write(&program.join("main.cfg"), b"main");
+    write(&program.join("unselected.cfg"), b"not selected");
+    symlink(&other, program.join("redirect")).unwrap();
+    let model = java.join("weights/m.bin.gz");
+    write(&model, b"net");
+    let local = format!("{0}/bin/tool -config {0}/main.cfg --model={1}/m.bin.gz", old.display(), weights.display());
+    let outside = format!("{0}-twin/tool -config {0}/link/private.cfg -config {0}/redirect/private.cfg -config {0}/../outside/private.cfg", old.display());
+    let remote = format!("ssh test@host {local}");
+    let config = java.join("config.txt");
+    let source = JavaSource::new(&java, None);
+    let launcher = Recorder::default();
+    let mut wb = workbench(&product, launcher.clone());
+    write(&config, json!({"leelaz":{"engine-settings-list":[{"name":"A","command":"weights/m.bin.gz"}]}}).to_string().as_bytes());
+    let first = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    let first = wb.apply_java_engines(first.id, &additions(&[0]), false, None, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    let old_id = first[0].added_id.clone();
+    write(&config, json!({"leelaz":{"engine-settings-list":[
+        {"name":"A","id":"../../escape","command":local},
+        {"name":"Others","command":outside}, {"name":"Remote","command":remote},
+        {"name":"B","command":format!("{0}/bin/tool -config {0}/unselected.cfg",old.display())}
+    ]}}).to_string().as_bytes());
+    let before = product_files(&product);
+    let original = wb.config().engine.clone();
+    let mut p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    for (from, to) in [(&old, &program), (&weights, &java.join("weights"))] {
+        let edit = JavaEngineRepair::Root { old: from.display().to_string(), new: to.display().to_string() };
+        let pending = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+        let CommandResult::JavaEnginesPreview { preview } = wb.finish_java_engine_repair(pending) else { panic!() };
+        p = preview;
+    }
+    assert_eq!(p.rows[1].command, outside);
+    assert_eq!(p.rows[2].command, remote);
+    assert!(p.rows[3].command.contains("new files/unselected.cfg"));
+    assert_eq!(p.rows[0].conflicts[0].target_id, old_id);
+    assert!(!p.rows[0].can_keep_missing);
+    let choice = [JavaEngineChoice { index: 0, replace_id: old_id.clone() }];
+    let (plan, rows, bytes) = selected_plan(&mut wb, p.id, &[0]);
+    assert_eq!(bytes, Some(17));
+    assert!(rows[0].files.iter().all(|f| Path::new(f.destination.as_ref().unwrap()).starts_with(storage(&product).resources_dir)));
+    let job = wb.selected_engine_copy(p.id, plan, &[0]).unwrap();
+    let moved = java.join("aside");
+    std::fs::rename(&model, &moved).unwrap();
+    assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).is_err());
+    assert_eq!(before, product_files(&product));
+    assert_eq!(workbench(&product, launcher.clone()).config().engine, original);
+    std::fs::rename(moved, &model).unwrap();
+    let fresh = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    p = wb.refresh_java_engines(fresh, Some(p.id));
+    assert_eq!(p.rows[0].previous_index, Some(0));
+    assert!(p.rows[0].command.contains("new files/bin/tool"));
+    assert_eq!(p.rows[0].conflicts[0].target_id, old_id);
+    let plan = selected_plan(&mut wb, p.id, &[0]).0;
+    let job = wb.selected_engine_copy(p.id, plan, &[0]).unwrap();
+    assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+    let current = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    let result = wb.apply_java_engines(p.id, &choice, true, Some(plan), current).unwrap().unwrap();
+    assert_eq!(result[0].replaced_id, old_id);
+    assert_eq!(result[0].copied_bytes, 17);
+    assert_eq!(read_back_commands(&product), [result[0].command.clone()]);
+    let root = storage(&product).resources_dir;
+    assert!(holding(&root, b"outside").is_empty() && holding(&root, b"not selected").is_empty());
+    assert!(!tmp.path().join("escape").exists());
+    assert_eq!(std::fs::read(other.join("private.cfg")).unwrap(), b"outside");
+    assert!(launcher.0.lock().unwrap().is_empty());
 }
 
 #[test]

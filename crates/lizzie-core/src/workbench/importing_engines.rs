@@ -4,20 +4,20 @@ pub(super) mod consent;
 use crate::api::JavaCredentialConsent;
 
 use super::{EngineCopyJob, Workbench, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
-use crate::api::{ApiError, CommandResult, ErrorKind, JavaEngineChoice, JavaEngineRow, JavaEngineSkip, JavaEnginesPreview};
+use crate::api::{ApiError, CommandResult, ErrorKind, ImportFailure, JavaEngineChoice, JavaEngineRepair, JavaEngineRow, JavaEngineSkip, JavaEnginesPreview};
 use crate::engine::dialect::{CategoryChoice, CategorySource};
 use crate::java_import::engine_files::{CopyPlan, ImportLock};
 use crate::sanitize::sanitize;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use crate::engine::profile::{new_profile_id, EngineProfile, EngineSettings};
-use crate::java_import::{EngineBatch, JavaSource};
+use crate::java_import::{read_engines, EngineBatch, JavaSource, RepairFailure};
 use crate::settings::{GuideImport, OnboardingSource};
 use std::collections::{HashMap, HashSet};
 
 const OCCUPIED: &str = "product.jei_busy";
 
 pub(super) struct Preview {
-    batch: EngineBatch,
+    batch: std::sync::Arc<EngineBatch>,
     targets: Vec<EngineProfile>,
     plan: conflicts::Plan,
     copy: Option<(u64, CopyPlan)>,
@@ -42,6 +42,12 @@ impl Preview {
         self.active.as_ref().filter(|(id, _)| *id == plan).map(|(_, stop)| stop.clone())
     }
 }
+pub struct PreparedRepair {
+    preview: u64,
+    request: u64,
+    after: Result<EngineBatch, RepairFailure>,
+}
+
 pub struct PreparedSelection {
     preview: u64,
     revision: u64,
@@ -52,7 +58,7 @@ pub struct PreparedSelection {
 fn selection(rows: &[JavaEngineRow], selected: &[u32]) -> Option<HashSet<u32>> {
     let chosen: HashSet<_> = selected.iter().copied().collect();
     (chosen.len() == selected.len() && chosen.iter().all(|&i| {
-        rows.get(i as usize).is_some_and(|row| row.index == i && matches!(row.skip, None | Some(JavaEngineSkip::Conflict)))
+        rows.get(i as usize).is_some_and(|row| row.index == i && (row.can_keep_missing || matches!(row.skip, None | Some(JavaEngineSkip::Conflict))))
     })).then_some(chosen)
 }
 
@@ -79,14 +85,70 @@ impl Workbench {
     pub fn java_preview_current(&self, request: u64) -> bool { self.java_request == request }
 
     pub fn refresh_java_engines(&mut self, batch: EngineBatch, previous: Option<u64>) -> JavaEnginesPreview {
+        self.set_engine_preview(batch, previous, false)
+    }
+
+    /// Parse and inspect paths on the import worker. Both the old preview and the new
+    /// reading must still describe the same source before carrying over any choices.
+    pub fn java_engine_repair(&mut self, preview: u64, repair: JavaEngineRepair, own: Vec<std::path::PathBuf>)
+        -> Option<impl FnOnce() -> Result<PreparedRepair, ImportFailure> + use<>> {
+        if self.java_copy.is_some() { return None; }
+        let current = self.java_engines.as_mut().filter(|p| self.next_preview == preview && !p.invalidated && p.active.is_none())?;
+        let batch = current.batch.clone();
+        current.copy = None;
+        current.pending = None;
+        self.next_engine_plan += 1;
+        self.java_request += 1;
+        let request = self.java_request;
+        Some(move || {
+            let after = if read_engines(&batch.source)? != *batch {
+                Err(RepairFailure::Stale)
+            } else {
+                match batch.repaired_source(repair, &own) {
+                    Ok(source) => {
+                        let after = read_engines(&source)?;
+                        (batch.engine_files.same_settings(&after.engine_files) && batch.directory == after.directory && after.source == source)
+                            .then_some(after).ok_or(RepairFailure::Stale)
+                    }
+                    Err(reason) => Err(reason),
+                }
+            };
+            Ok(PreparedRepair { preview, request, after })
+        })
+    }
+
+    pub fn finish_java_engine_repair(&mut self, prepared: PreparedRepair) -> CommandResult {
+        let PreparedRepair { preview, request, after } = prepared;
+        let stale = || CommandResult::Refused { message_key: IMPORT_STALE.into() };
+        if !self.java_preview_current(request) || preview != self.next_preview || self.java_copy.is_some()
+            || !self.java_engines.as_ref().is_some_and(|p| !p.invalidated && p.active.is_none() && p.targets == self.config.engine.engines) {
+            return stale();
+        }
+        match after {
+            Ok(batch) => CommandResult::JavaEnginesPreview { preview: self.set_engine_preview(batch, Some(preview), true) },
+            Err(RepairFailure::InvalidRoots { old, new }) => CommandResult::JavaEngineInvalidRoots { old, new },
+            Err(RepairFailure::Unchanged) => CommandResult::Unchanged,
+            Err(RepairFailure::Stale) => stale(),
+        }
+    }
+
+    fn set_engine_preview(&mut self, batch: EngineBatch, previous: Option<u64>, repaired: bool) -> JavaEnginesPreview {
         self.java_request += 1;
         let mut plan = conflicts::plan(&batch, &self.config.engine, self.engines.roots(), |id| self.import_target_busy(id));
         let rows = &mut plan.rows;
-        if let Some(old) = self.java_engines.as_ref().filter(|p| previous == Some(self.next_preview) && batch.source == p.batch.source) {
+        if repaired {
+            // A checked row stays checked after an intentional path change. The source
+            // entries and target catalog were just checked; conflicts are freshly computed.
+            for row in rows.iter_mut() { row.previous_index = Some(row.index); }
+        } else if let Some(old) = self.java_engines.as_ref().filter(|p| previous == Some(self.next_preview)
+            && batch.directory == p.batch.directory && batch.source.config_dir == p.batch.source.config_dir
+            && batch.source.program_dir == p.batch.source.program_dir) {
             for (row, profile) in rows.iter_mut().zip(&batch.profiles) {
                 let Some(profile) = profile else { continue };
                 // Match the original profile, not the display name, position or a redacted command.
-                let mut matches = old.batch.profiles.iter().enumerate().filter(|(_, p)| p.as_ref() == Some(profile));
+                let mut matches = old.batch.profiles.iter().enumerate().filter(|(i, p)| p.as_ref() == Some(profile)
+                    && old.batch.entry_ids[*i] == batch.entry_ids[row.index as usize]
+                    && batch.same_local_origin(row.index as usize, &old.batch, *i));
                 let first = matches.next();
                 if matches.next().is_none() {
                     row.previous_index = first.filter(|(i, _)| batch.engine_files.same_targets(
@@ -101,13 +163,26 @@ impl Workbench {
         self.java_plan = None;
         self.stop_previous_java_copy();
         self.next_preview += 1;
+        let mut approvals = HashMap::new();
+        let mut renewed = Vec::new();
+        if repaired {
+            if let (Some(old), Some(store)) = (&mut self.java_engines, &self.java_password_store) {
+                for (token, approval) in old.approvals.drain() {
+                    if approval.still_valid(&old.batch, &old.plan.rows, &batch, &plan.rows, store.as_ref()) {
+                        self.next_java_approval += 1;
+                        approvals.insert(self.next_java_approval, approval);
+                        renewed.push((token, self.next_java_approval));
+                    }
+                }
+            }
+        }
         let preview = JavaEnginesPreview {
-            id: self.next_preview,
+            id: self.next_preview, renewed,
             rows: plan.rows.clone(),
             program_dir_refused: batch.source.refused_program_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
         };
-        self.java_engines = Some(Preview { batch, plan, copy: None, pending: None, active: None, targets: self.config.engine.engines.clone(),
-            approvals: HashMap::new(), invalidated: false });
+        self.java_engines = Some(Preview { batch: batch.into(), plan, copy: None, pending: None, active: None, targets: self.config.engine.engines.clone(),
+            approvals, invalidated: false });
         preview
     }
 
@@ -210,7 +285,7 @@ impl Workbench {
         let stopped = || preview.active.as_ref().is_some_and(|(_, flag)| flag.load(Ordering::Acquire))
             || copy.as_ref().is_some_and(|c| c.cancel.load(Ordering::Acquire));
         if stopped() { return Ok(Err(IMPORT_COPY_STOPPED)); }
-        if current != preview.batch || selected.is_empty() {
+        if current != *preview.batch || selected.is_empty() {
             return Ok(Err(IMPORT_STALE));
         }
         let mut chosen = HashMap::new();
@@ -233,7 +308,8 @@ impl Workbench {
             if chosen.insert(choice.index, target).is_some() { return Ok(Err(IMPORT_STALE)); }
         }
         if self.config.engine.engines != preview.targets { return Ok(Err(IMPORT_STALE)); }
-        if !replaced.is_empty() && !confirmed { return Ok(Err(IMPORT_NEEDS_REPLACE)); }
+        let missing = chosen.keys().any(|&i| preview.plan.rows[i as usize].can_keep_missing);
+        if (!replaced.is_empty() || missing) && !confirmed { return Ok(Err(IMPORT_NEEDS_REPLACE)); }
         let writes = match preview.authorized(&self.config, selected, grants) {
             Ok(writes) => writes,
             Err(key) => return Ok(Err(key)),
@@ -343,7 +419,8 @@ impl Workbench {
                 None => {
                     let action = if row.replaced_id.is_some() { "replaced" } else { "added" };
                     let note = if row.depends_on_java { "; requires Java folders; moving or deleting the originals may prevent startup" } else { "" };
-                    format!("{action}{note}")
+                    let repair = if row.can_keep_missing { "; missing files, repair before starting" } else { "" };
+                    format!("{action}{note}{repair}")
                 }
             };
             self.log(false, format!("Java engine {} {:?}: {result}; {} bytes, {} reused", row.index + 1, row.name, row.copied_bytes, row.reused_files));

@@ -1,9 +1,10 @@
 // Preview and report share ordered, expandable rows. Checking and choosing an action are independent.
-import type { CommandResult, EngineProblem, JavaEngineChoice, JavaEngineConflict, JavaEngineRow, JavaEnginesPreview } from "./contract/generated";
+import type { CommandResult, EngineProblem, JavaEngineChoice, JavaEngineConflict, JavaEngineReference, JavaEngineRow, JavaEnginesPreview } from "./contract/generated";
 import type { JavaCredentialConsent } from "./contract/generated";
-import { credentialChoice } from "./javaCredential";
+import { credentialChoice, type RenewedConsent } from "./javaCredential";
 import { credentialName } from "./javaEngineText";
 import { ask } from "./dialogs";
+import { fileRepairs, programFolder, rootRepair, type Repair } from "./javaEngineRepair";
 import { categoryName } from "./engine/category";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
 import { registerViewHandler, run } from "./app";
@@ -121,7 +122,7 @@ function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: Java
 }
 
 function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, explain: Explain, check?: HTMLInputElement, start?: HTMLButtonElement,
-  changed?: () => void, initial?: JavaEngineConflict, preview?: number) {
+  changed?: () => void, initial?: JavaEngineConflict, preview?: number, repair?: { edit: Repair; single: Set<JavaEngineReference> }) {
   const line = document.createElement("div");
   line.className = "ds-row java-selection-row";
   const name = e.name || e.summary || product("importEngines");
@@ -136,6 +137,10 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   details.append(files);
   const title = button(name, () => {
     details.hidden = !details.hidden;
+    if (repair && !details.hidden) {
+      fileRepairs(details, e, rows, repair.edit, repair.single);
+      repair = undefined;
+    }
     title.setAttribute("aria-expanded", String(!details.hidden));
     passwordHint.hidden = !details.hidden;
   });
@@ -190,12 +195,13 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
     if (chosen && (copying ? projected : e).depends_on_java) notes.push(product("jei_dependency"));
     if (e.skip === "Conflict" && e.conflicts.some(c => !c.differences.length)) notes.push(product("jei_same"));
     else if (e.skip) notes.push(product(`jei_${e.skip}`));
+    if (e.can_keep_missing) notes.push(product("jei_pending"));
     if (!check && chosen) notes.push(engineCopyTotals([e]));
     note.textContent = notes.filter(Boolean).join(" · ");
     const files = chosen ? projected.files.flatMap(f => fileLines(f, rows, copying, !check)) : [];
     const text = [...e.problems.map(explain), ...files].filter(Boolean).join("\n");
     explanation.data = text && e.command ? `\n${text}` : text;
-    tagged(action, chosen ? "ready" : "neutral");
+    tagged(action, chosen && !e.can_keep_missing ? "ready" : "neutral");
     if (check) {
       action.textContent = product(!chosen ? "jei_skip" : target ? "jei_replacing" : "jei_add");
       if (e.conflicts.length) {
@@ -213,25 +219,28 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
 
 export function engineSelection(
   body: HTMLElement, preview: JavaEnginesPreview, folder: string, program: string | null,
-  back: () => void, nav: ImportNavigation, explain: Explain, signal: AbortSignal,
+  back: (program: string | null) => void, nav: ImportNavigation, explain: Explain, signal: AbortSignal,
   apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, plan: number, copyFiles: boolean, credentials: JavaCredentialConsent[]) => Promise<CommandResult | null>,
-  draft?: { selected: Set<number>; targets: Map<number, string>; copy: boolean; expanded: Set<number>; scroll: number; notice: string },
+  draft?: { selected: Set<number>; targets: Map<number, string>; single: Set<JavaEngineReference>; copy: boolean; expanded: Set<number>; scroll: number; notice: string; focus?: string;
+    approvals: Map<string, RenewedConsent> },
 ): void {
   const pane = content(body);
   let leaving = false;
   const leave = () => {
-    if (active === null) { clearGrants(); back(); return; }
+    if (active === null) { clearGrants(); back(program); return; }
     leaving = true;
     stop();
   };
   const change = button(product("jei_change"), leave);
   change.dataset.key = "import-change";
   row(pane, product("importFolder"), folder, change);
-  if (program) row(pane, product("importProgramFolder"), preview.program_dir_refused ? product("importProgramRefused", program) : program);
   const rows = preview.rows;
+  const local = rows.some(e => e.references.length);
+  const repair: Repair = (edit, focus) => { if (pane.isConnected && !pane.inert && !signal.aborted && active === null) void reload("", { edit, focus }); };
+  const programRow = local || program ? programFolder(pane, program, preview.program_dir_refused, repair) : null;
   const checks = rows.map(e => {
     const check = input("", "checkbox");
-    check.disabled = !!e.skip && e.skip !== "Conflict";
+    check.disabled = !!e.skip && e.skip !== "Conflict" && !e.can_keep_missing;
     check.checked = !check.disabled && (draft ? (e.previous_index !== null && draft.selected.has(e.previous_index)) : !e.skip);
     return check;
   });
@@ -253,11 +262,13 @@ export function engineSelection(
   tools.append(span(product("importEngines")), all, none);
   if (rows.length) pane.append(tools);
   else pane.append(span(product("jei_empty"), "java-selection-empty"));
+  const move = local ? rootRepair(tools, repair) : null;
+  const single = draft?.single ?? new Set<JavaEngineReference>();
   const entries = rows.map((e, i) => {
     const previous = e.previous_index === null ? undefined : draft?.targets.get(e.previous_index);
     const target = previous ? e.conflicts.find(c => c.target_id === previous && !c.occupied) : undefined;
-    if (previous && !target) checks[i].checked = false;
-    const update = entry(pane, rows, e, explain, checks[i], undefined, () => render(), target, preview.id);
+    if (previous && !target && !draft?.focus) checks[i].checked = false;
+    const update = entry(pane, rows, e, explain, checks[i], undefined, () => render(), target, preview.id, { edit: repair, single });
     checks[i].onchange = () => void refresh();
     if (draft && e.previous_index !== null && draft.expanded.has(e.previous_index)) {
       pane.querySelector<HTMLButtonElement>(`[data-key="import-name-${e.index}"]`)!.click();
@@ -265,6 +276,10 @@ export function engineSelection(
     return update;
   });
   const credentials = entries.flatMap(entry => entry.grants);
+  if (draft?.approvals.size) for (const grant of credentials) {
+    const saved = draft.approvals.get(grant.key);
+    if (saved) grant.restore(saved);
+  }
   const clearGrants = () => {
     signal.removeEventListener("abort", clearGrants);
     credentials.forEach(g => g.reset());
@@ -303,34 +318,49 @@ export function engineSelection(
     const retained = shown.some((e, i) => checks[i].checked && ((copying ? e : rows[i]).depends_on_java
       || e.files.some(f => !copying || !f.destination)));
     note.textContent = !checking && retained && (copying || copy.row.hidden) ? product("jei_references") : "";
-    prompt.textContent = duplicate ? product("jei_duplicateTarget") : !n && eligible ? product("jei_choose") : checking ? product("jei_checking")
-      : notice || (copying ? product("jei_space", formatBytes(bytes)) : "");
+    prompt.textContent = duplicate ? product("jei_duplicateTarget") : checking ? product("jei_checking")
+      : notice || (!n && eligible ? product("jei_choose") : copying ? product("jei_space", formatBytes(bytes)) : "");
     const incomplete = credentials.some(g => g.incomplete());
     if (incomplete) prompt.textContent = product(credentials.some(g => g.pending()) ? "jei_checkPassword" : "jei_sharedRequired");
     primary(product("jei_apply", n), !!n && !duplicate && !checking && !incomplete && !!plan && (!plan.error || !copy.input.checked));
   };
-  const refresh = async () => {
+  const current = (request: number) => request === revision && body.contains(pane) && pane.isConnected && !signal.aborted;
+  const refresh = async (ready?: () => void) => {
     const request = ++revision;
     const indices = selected().map(c => c.index);
     if (request > 1 && !checking) notice = "";
     plan = null;
     checking = indices.length > 0;
     render();
-    if (!checking) return;
+    if (!checking) { ready?.(); return; }
     const result = await run({ type: "PlanJavaEngines", preview: preview.id, selected: indices });
-    if (request !== revision || !body.contains(pane) || signal.aborted) return;
+    if (!current(request)) return;
     checking = false;
     if (result?.type === "JavaEnginesPlan") plan = result;
     else { primary(product("jei_apply", selected().length), false); retry.hidden = false; prompt.textContent = product("importStale"); return; }
     render();
+    ready?.();
   };
-  const reload = async (message: string) => {
+  const reload = async (message: string, change?: { edit: Parameters<Repair>[0]; focus: string }) => {
     const request = ++revision;
     pane.inert = true;
     primary(product("jei_apply", selected().length), false);
-    const result = await run({ type: "PreviewJavaEngines", config_dir: folder, program_dir: program, previous: preview.id });
-    if (request !== revision || !body.contains(pane) || signal.aborted) return;
+    const result = change
+      ? await run({ type: "RepairJavaEngines", preview: preview.id, repair: change.edit }, undefined, key => key === "product.importStale")
+      : await run({ type: "PreviewJavaEngines", config_dir: folder, program_dir: program, previous: preview.id });
+    if (!current(request)) return;
     pane.inert = false;
+    if (result?.type === "JavaEngineInvalidRoots") {
+      move?.invalid(result.old, result.new);
+      return refresh();
+    }
+    if (change && result?.type === "Unchanged") {
+      return refresh(() => {
+        notice = product("jei_noChange");
+        render();
+        pane.querySelector<HTMLElement>(`[data-key="${change.edit.type === "Root" ? "import-move-old" : change.focus}"]`)?.focus();
+      });
+    }
     if (result?.type !== "JavaEnginesPreview") {
       prompt.textContent = product("importStale");
       retry.hidden = false;
@@ -338,13 +368,29 @@ export function engineSelection(
       return;
     }
     const expanded = new Set(rows.filter(e => pane.querySelector(`[data-key="import-name-${e.index}"][aria-expanded=true]`)).map(e => e.index));
+    const receipts = new Map(result.preview.renewed);
+    const approvals = new Map(credentials.flatMap(grant => {
+      const renewed = grant.renew(receipts);
+      return renewed ? [[renewed.key, renewed] as const] : [];
+    }));
     clearGrants();
-    engineSelection(body, result.preview, folder, program, back, nav, explain, signal, apply,
-      { selected: new Set(selected().map(c => c.index)),
+    const next = change?.edit.type === "Program" ? change.edit.path : program;
+    // Carry scope only along the core's source mapping and an unchanged operand.
+    const retained = new Set<JavaEngineReference>();
+    if (single.size) for (const e of result.preview.rows) {
+      if (e.previous_index === null) continue;
+      const previous = rows[e.previous_index].references;
+      e.references.forEach((file, i) => {
+        const old = previous[i];
+        if (file.users.length && old && single.has(old) && old.kind === file.kind && old.path === file.path) retained.add(file);
+      });
+    }
+    engineSelection(body, result.preview, folder, next, back, nav, explain, signal, apply,
+      { approvals, selected: new Set(selected().map(c => c.index)),
         targets: new Map(entries.flatMap((entry, i) => {
           const id = entry.target()?.target_id;
           return id ? [[rows[i].index, id] as const] : [];
-        })), copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message });
+        })), single: retained, copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, focus: change?.focus });
   };
   copy.input.onchange = () => { notice = ""; render(); };
   let stopping = false;
@@ -373,10 +419,16 @@ export function engineSelection(
         product("jei_swap", target.replacement_name || e.summary), categoryEffect(e, target),
       ].filter(Boolean).join(" · ")));
     }
+    if (risks.childElementCount) risks.prepend(span(product("jei_impact")));
+    const missing = choices.map(c => rows[c.index]).filter(e => e.can_keep_missing);
+    for (const e of missing) {
+      risks.append(span(product("jei_batch", e.index + 1, e.name || e.summary)), span(product("jei_pending")), ...e.problems.map(p => span(explain(p))));
+    }
     const confirm = risks.childElementCount > 0;
     if (confirm) {
-      risks.prepend(span(product("jei_impact")));
-      if (!await ask(product("jei_confirm"), risks, product("jei_replacing"), product("importBack"), true)) {
+      const title = product(missing.length ? "jei_confirmMissing" : "jei_confirm");
+      const action = missing.length ? product("jei_apply", choices.length) : product("jei_replacing");
+      if (!await ask(title, risks, action, product("importBack"), true)) {
         submit?.focus();
         return;
       }
@@ -386,6 +438,8 @@ export function engineSelection(
     const copyFiles = copy.input.checked && plan.bytes !== null;
     active = token;
     const held = [tools, copy.row, retry, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")];
+    if (programRow) held.push(programRow);
+    if (move) held.push(move.panel);
     held.forEach(el => { el.inert = true; });
     prompt.textContent = product(copyFiles ? "importCopying" : "jei_saving");
     primary(product("jei_stop"), true, stop);
@@ -400,12 +454,12 @@ export function engineSelection(
     end();
     signal.removeEventListener("abort", stop);
     body.inert = false;
-    if (!pane.isConnected) { clearGrants(); return; }
+    if (!current(request)) { clearGrants(); return; }
     active = null;
     stopping = false;
     if (submit) submit.dataset.key = "import-apply";
     held.forEach(el => { el.inert = false; });
-    if (leaving) { clearGrants(); back(); return; }
+    if (leaving) { clearGrants(); back(program); return; }
     if (result?.type === "Refused" && result.message_key === "product.jei_reopen") {
       held.forEach(el => { el.inert = true; });
       primary(product("jei_apply", choices.length), false);
@@ -414,9 +468,11 @@ export function engineSelection(
       return;
     }
     if (result?.type === "Refused" && result.message_key === IMPORT_COPY_STOPPED) {
-      await refresh();
-      notice = product("importCopyStopped");
-      render();
+      return refresh(() => {
+        notice = product("importCopyStopped");
+        render();
+        if (submit?.isConnected && !submit.disabled) submit.focus();
+      });
     } else {
       await reload(result?.type === "Refused" ? product("jei_refresh") : "");
     }
@@ -435,7 +491,8 @@ export function engineSelection(
   }
   change.focus();
   if (draft) pane.scrollTop = draft.scroll;
-  void refresh().then(() => {
+  if (draft?.focus) pane.querySelector<HTMLElement>(`[data-key="${draft.focus}"]`)?.focus();
+  void refresh(() => {
     if (draft && submit?.isConnected && !submit.disabled && document.activeElement === change) submit.focus();
   });
 }
@@ -447,13 +504,15 @@ export function engineResults(body: HTMLElement, rows: JavaEngineRow[], nav: Imp
   const added = rows.filter(e => e.added_id || e.replaced_id);
   const dependencies = added.filter(e => e.depends_on_java).map(e => e.name || e.index + 1);
   pane.append(span(engineCopyTotals(added), "java-selection-empty"));
+  const pending = added.filter(e => e.can_keep_missing);
+  if (pending.length) pane.append(span(product("jei_toRepair", pending.map(e => e.name || e.index + 1).join(", ")), "java-selection-empty"));
   if (dependencies.length) pane.append(span(product("jei_depends", dependencies.join(", ")), "java-selection-empty"));
   if (dependencies.length || added.some(e => e.files.some(f => !f.destination))) {
     pane.append(span(product("jei_references"), "java-selection-empty"));
   }
   for (const e of rows) {
     const id = e.added_id ?? e.replaced_id;
-    const start = id ? button(product("jei_start"), () => launch(id)) : undefined;
+    const start = id && !e.can_keep_missing ? button(product("jei_start"), () => launch(id)) : undefined;
     if (start) {
       start.dataset.key = `import-start-${e.index}`;
       start.setAttribute("aria-label", `${start.textContent} · ${e.name || e.index + 1}`);

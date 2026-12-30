@@ -43,6 +43,25 @@ pub(super) struct Approval {
     before: PasswordSnapshot,
 }
 
+impl Approval {
+    // Repair preserves source order. Only carry a receipt across an edit to another entry.
+    pub(super) fn still_valid(&self, old: &EngineBatch, before: &[JavaEngineRow], batch: &EngineBatch,
+        rows: &[JavaEngineRow], store: &dyn JavaPasswordStore) -> bool {
+        let index = self.choice.index;
+        let i = index as usize;
+        let Some(row) = rows.get(i) else { return false };
+        if batch.profiles[i].is_none() || batch.profiles[i] != old.profiles[i]
+            || !batch.same_credentials(index, old, index) || !batch.same_local_origin(i, old, i)
+            || row.credentials != before[i].credentials { return false; }
+        if let Some(id) = &self.choice.replace_id {
+            if !row.conflicts.iter().any(|c| !c.occupied && c.target_id.as_ref() == Some(id)) { return false; }
+        }
+        row.credentials.iter().find(|c| c.kind == self.kind && c.available).is_some_and(|view| {
+            store.snapshot(self.kind, &view.account).is_ok_and(|current| current == self.before)
+        })
+    }
+}
+
 fn ssh_uses(ssh: &SshSettings, account: &str) -> bool {
     !ssh.use_key && ssh.account() == account
 }

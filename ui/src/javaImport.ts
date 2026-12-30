@@ -168,7 +168,7 @@ function showSource(dialog: ImportForm, folder = "", program: string | null = nu
       path.focus();
     } else if (r?.type === "JavaImportPreview" && "close" in dialog) showPreview(dialog, r.preview, config_dir);
     else if (r?.type === "JavaEnginesPreview") {
-      const back = () => showSource(dialog, config_dir, program_dir, true);
+      const back = (current: string | null) => showSource(dialog, config_dir, current, true);
       engineSelection(body, r.preview, config_dir, program_dir, back, dialog, problemText, dialog.signal, async (id, selected, confirmed, plan, copy_files, credentials) => {
         const result = await run({ type: "AppendJavaEngines", preview: id, selected, confirmed, plan, copy_files, credentials }, undefined,
           key => key === "product.importStale" || key === "product.jei_busy" || key === "product.jei_reopen" || key === IMPORT_COPY_STOPPED);

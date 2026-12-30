@@ -4,6 +4,8 @@ import { input } from "./engine/controls";
 import { product } from "./i18n";
 import { credentialImpact, credentialName } from "./javaEngineText";
 
+export type RenewedConsent = { key: string; token: number; shared: boolean; overwrite: boolean; target: string | null };
+
 /** Independent of row selection, resource copying and replacement confirmation. */
 export function credentialChoice(details: HTMLElement, preview: number, row: JavaEngineRow, view: JavaCredentialView,
   rows: JavaEngineRow[], choice: () => JavaEngineChoice | null, changed: () => void) {
@@ -71,6 +73,20 @@ export function credentialChoice(details: HTMLElement, preview: number, row: Jav
   consent.box.onchange = changed;
   return {
     update, reset,
+    key,
+    renew: (receipts: Map<number, number>): RenewedConsent | undefined => {
+      if (token === null || !copy.box.checked) return;
+      const next = receipts.get(token);
+      if (next !== undefined) return { key, token: next, shared: consent.box.checked, overwrite, target };
+    },
+    restore: (draft: RenewedConsent) => {
+      if (draft.key !== key || choice()?.replace_id !== draft.target) return;
+      token = draft.token;
+      overwrite = draft.overwrite;
+      target = draft.target;
+      copy.box.checked = true;
+      consent.box.checked = draft.shared;
+    },
     summary: () => product(copy.box.checked ? "jei_copyPassword" : "jei_passwordOption", name),
     pending: () => copy.box.checked && token === null,
     incomplete: () => copy.box.checked && (token === null || (!consent.line.hidden && !consent.box.checked)),

@@ -246,6 +246,8 @@ fn addresses_record(command: &Command) -> bool {
         | C::PlanJavaEngines { .. }
         | C::CheckJavaCredential { .. }
         | C::RevokeJavaCredential { .. }
+        | C::ChooseJavaFile { .. }
+        | C::RepairJavaEngines { .. }
         | C::CancelJavaEngineCopy { .. }
         | C::PlanJavaImportFiles { .. }
         | C::ApplyJavaImport { .. }

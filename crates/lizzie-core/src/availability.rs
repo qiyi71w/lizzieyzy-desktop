@@ -427,6 +427,8 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::PlanJavaEngines { .. }
         | C::CheckJavaCredential { .. }
         | C::RevokeJavaCredential { .. }
+        | C::ChooseJavaFile { .. }
+        | C::RepairJavaEngines { .. }
         | C::CancelJavaEngineCopy { .. }
         | C::PlanJavaImportFiles { .. }
         | C::ApplyJavaImport { .. }

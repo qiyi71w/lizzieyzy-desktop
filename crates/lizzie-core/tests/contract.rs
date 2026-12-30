@@ -58,6 +58,7 @@ fn generate() -> String {
         ImportCommentaryCredential,
         JavaEnginesPreview, JavaEngineRow, JavaEngineSkip, JavaEngineChoice, JavaEngineConflict, JavaEngineDifference,
         JavaCredentialKind, JavaCredentialResult, JavaCredentialView, JavaCredentialConsent,
+        JavaEngineReference, JavaEngineRepair,
         lizzie_core::diagnostics::DiagnosticModule, lizzie_core::diagnostics::TraceScope,
         lizzie_core::diagnostics::LoggingSettings,
         lizzie_core::quick_links::QuickLinkProgram, lizzie_core::quick_links::QuickLinkSettings,
