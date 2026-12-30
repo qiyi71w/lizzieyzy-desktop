@@ -138,7 +138,7 @@ fn a_new_session_prunes_old_and_excess_parts_only_in_its_own_channel() {
 fn a_new_run_reads_valid_rows_before_a_damaged_tail_and_respects_the_saved_switches() {
     use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
     use lizzie_core::diagnostics::Diagnostics;
-    use std::io::Write;
+    use std::io::{Seek, SeekFrom, Write};
     let root = tempfile::tempdir().unwrap();
     let logs = root.path();
     let old = logs.join("engine-trace.log");
@@ -148,8 +148,8 @@ fn a_new_run_reads_valid_rows_before_a_damaged_tail_and_respects_the_saved_switc
     assert!(first.finish());
     let file = std::fs::read_dir(logs.join("journal-v1")).unwrap().map(|e| e.unwrap().path())
         .find(|p| p.extension().is_some_and(|ext| ext == "jsonl")).unwrap();
-    let mut f = std::fs::OpenOptions::new().append(true).open(file).unwrap();
-    f.set_len(f.metadata().unwrap().len() - 5).unwrap();
+    let mut f = std::fs::OpenOptions::new().write(true).open(file).unwrap();
+    f.seek(SeekFrom::End(-5)).unwrap();
     f.write_all(b"{\"event\":\"private-tail").unwrap();
     drop(f);
     let next = Diagnostics::new(logs.into());
