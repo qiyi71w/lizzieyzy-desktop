@@ -120,20 +120,21 @@
 .java-import-engines :is(th, td):nth-child(1) {
   text-align: center;
 }
-.java-import-file-toggle {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--ds-accent-text);
-  font: inherit;
-  text-align: start;
-  text-decoration: underline;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: pointer;
+/* The full command is in the expanded row. Let the dialog scroll the details and keep
+   its footer visible rather than nesting a second small scrolling viewport. */
+.java-import-command {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
-.java-import-file-toggle:focus-visible {
-  outline: var(--ds-ring);
+.java-import-engines.expanded {
+  max-height: none;
+}
+.java-import-file-toggle {
+  text-align: start;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 28px 56px;
 }
 .java-import-engines .engine-table td.java-import-files {
   text-align: start;

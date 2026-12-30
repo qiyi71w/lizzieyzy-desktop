@@ -768,6 +768,9 @@ fn a_failed_import_never_removes_files_another_import_uses() {
     std::fs::create_dir_all(product.join("data/strength-models/m")).unwrap();
     let resources = storage(&product).resources_dir;
 
+    let mut wb_b = workbench(&product, Recorder::default());
+    let before = product_files(&product);
+    let original_commands = read_back_commands(&product);
     let (tx, rx) = std::sync::mpsc::channel();
     let (product_a, java_a2) = (product.clone(), java_a.clone());
     let a = std::thread::spawn(move || {
@@ -786,13 +789,10 @@ fn a_failed_import_never_removes_files_another_import_uses() {
     // B uses A's program folder and weight (A's work directory is B's program folder).
     let java_b = java_with(tmp.path(), "Java B", json!([{ "name": "B", "isDefault": true, "command": format!("\"{}\" gtp -model \"{}\"",
         s(&java_a.join("engines/katago/linux-x64/katago")), s(&java_a.join("weights/net.bin.gz"))) }]), json!({}));
-    let mut wb_b = workbench(&product, Recorder::default());
     let p = wb_b.preview_java_import(java_import::read(&JavaSource::new(&java_b, Some(&java_a))).unwrap());
-    let config_before = std::fs::read(storage(&product).config_file).ok();
+    let in_flight = product_files(&product);
     let b_first = copy_and_apply(&mut wb_b, p.id);
-    if b_first.is_err() {
-        assert_eq!(std::fs::read(storage(&product).config_file).ok(), config_before, "B refused with its settings unchanged");
-    }
+    let after_attempt = product_files(&product);
 
     // A fails at its settings write.
     let st = storage(&product);
@@ -822,11 +822,14 @@ fn a_failed_import_never_removes_files_another_import_uses() {
     }
     assert!(a_result.as_ref().is_err_and(|e| e.starts_with(SETTINGS_SAVE_FAILED)), "{a_result:?}");
 
-    // B, applied while A held its files (or again now), uses files that are there.
-    if b_first.is_err() {
-        let p = wb_b.preview_java_import(java_import::read(&JavaSource::new(&java_b, Some(&java_a))).unwrap());
-        copy_and_apply(&mut wb_b, p.id).unwrap().unwrap();
-    }
+    assert!(b_first.is_err(), "B must wait until A releases the import lock");
+    assert_eq!(after_attempt, in_flight);
+    assert_eq!(product_files(&product), before);
+    assert_eq!(read_back_commands(&product), original_commands);
+    let p = wb_b.preview_java_import(java_import::read(&JavaSource::new(&java_b, Some(&java_a))).unwrap());
+    copy_and_apply(&mut wb_b, p.id).unwrap().unwrap();
+    assert_eq!(ResourceStore::new(&resources).inventory().unwrap().weights.len(), 1);
+    assert_eq!(snapshot(&resources.join("java-import/history")).len(), 1);
     let command = read_back_commands(&product)[0].clone();
     assert!(split_command(&command)[0].starts_with(&s(&resources)), "{command}");
     assert!(missing_files(&command).is_empty(), "{command}");
@@ -1121,6 +1124,40 @@ fn same_file_hard_links_share_but_copies_do_not() {
     std::fs::write(&paths[1], b"local").unwrap();
     assert_eq!(std::fs::read(&paths[0]).unwrap(), b"local");
     assert_eq!(std::fs::read(&paths[2]).unwrap(), std::fs::read(original).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn embedded_config_aliases_and_equal_models_have_one_destination_each() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"A", "command": KATA_MINE},
+        {"name":"B", "command":"engines/katago/linux-x64/katago gtp -config engines/katago/linux-x64/one.cfg -model engines/katago/linux-x64/one.bin.gz"},
+        {"name":"C", "command":"engines/katago/linux-x64/katago gtp -config engines/katago/linux-x64/two.cfg -model engines/katago/linux-x64/two.bin.gz"}
+    ]), json!({}));
+    let folder = java.join("engines/katago/linux-x64");
+    for name in ["one", "two"] {
+        std::fs::hard_link(java.join("configs/mine.cfg"), folder.join(format!("{name}.cfg"))).unwrap();
+        std::fs::copy(java.join("weights/net.bin.gz"), folder.join(format!("{name}.bin.gz"))).unwrap();
+    }
+    let product = tmp.path().join("product");
+    let resources = storage(&product).resources_dir;
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    assert_eq!(holding(&resources, b"numSearchThreads = 3\n").len(), 1);
+    assert_eq!(holding(&resources, b"a weight of my own").len(), 1);
+    let commands = read_back_commands(&product);
+    assert_eq!(commands.len(), 3);
+    for command in &commands {
+        assert!(missing_files(command).is_empty(), "{command}");
+        for option in ["-config", "-model"] {
+            let paths = option_values(command, option);
+            assert_eq!(paths.len(), 1);
+            assert_eq!(paths, option_values(&commands[0], option));
+        }
+    }
+    assert_eq!(preview(&mut wb, &java).engine_copy_bytes, Some(0));
 }
 
 #[test]

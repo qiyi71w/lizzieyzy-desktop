@@ -409,6 +409,31 @@ fn weight_target(plan: &CopyPlan, item: &Item, store: &ResourceStore, catalog: &
     unreachable!()
 }
 
+/// Pick the first embedded file in preference to a standalone copy. Deduplicate only
+/// explicit command references, not unrelated files such as loader-visible library aliases.
+#[derive(Default)]
+struct SharedFiles {
+    configs: Vec<(same_file::Handle, usize)>,
+    weights: BTreeMap<String, usize>,
+}
+
+impl SharedFiles {
+    fn representative(&mut self, role: Role, item: &Item, index: usize) -> io::Result<usize> {
+        match role {
+            Role::Config => {
+                let handle = same_file::Handle::from_path(&item.real)?;
+                if let Some((_, first)) = self.configs.iter().find(|(other, _)| *other == handle) {
+                    return Ok(*first);
+                }
+                self.configs.push((handle, index));
+                Ok(index)
+            }
+            Role::Weight => Ok(*self.weights.entry(item.digest.clone()).or_insert(index)),
+            Role::Program { .. } => Ok(index),
+        }
+    }
+}
+
 pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog) -> io::Result<CopyPlan> {
     let mut plan = CopyPlan { root: store.root().to_path_buf(), entries: engines.to_vec(), files: files.clone(), ..Default::default() };
     plan.files.engines.retain(|(i, _)| engines.iter().any(|(index, _)| index == i));
@@ -429,7 +454,7 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
             if let Some(programs) = programs { programs.push(path.clone()); }
         }
     }
-    let mut weights = BTreeMap::new();
+    let mut shared = SharedFiles::default();
     for (source, only) in sources {
         if plan.folders.iter().any(|f| f.only.is_none() && source.starts_with(&f.source)) { continue; }
         let listing = folder_files(&source, only.as_deref(), &files.roots)?;
@@ -446,6 +471,14 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
                 continue;
             }
             let item = Item::read(&path, &files.roots)?;
+            if let Some(&role) = chosen.get(&path) {
+                let index = plan.items.len() + items.len();
+                let first = shared.representative(role, &item, index)?;
+                if first != index {
+                    plan.aliases.insert(path, (first, item.stamp));
+                    continue;
+                }
+            }
             tree.update(identity(rel));
             tree.update(&item.digest);
             published.push(rel.clone());
@@ -460,36 +493,20 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
             item.target = target.join(rel);
             item.reuse = reuse;
             item.folder = Some(target.clone());
-            if chosen.get(&item.real) == Some(&Role::Weight) {
-                weights.entry(item.digest.clone()).or_insert(plan.items.len());
-            }
             plan.items.push(item);
         }
         plan.folders.push(Folder { source, only, listing, published, target });
     }
-    let mut configs: Vec<(same_file::Handle, usize)> = Vec::new();
     for (path, role) in chosen {
-        let embedded = plan.items.iter().position(|it| it.source == path);
-        if matches!(role, Role::Program { .. }) {
-            if embedded.is_none() { return Err(stale()); }
+        if plan.destination(&path).is_some() { continue; }
+        if matches!(role, Role::Program { .. }) { return Err(stale()); }
+        let mut item = Item::read(&path, &files.roots)?;
+        let first = shared.representative(role, &item, plan.items.len())?;
+        if first != plan.items.len() {
+            plan.aliases.insert(path, (first, item.stamp));
             continue;
         }
-        if role == Role::Config {
-            let handle = same_file::Handle::from_path(&path)?;
-            if let Some((_, index)) = configs.iter().find(|(other, _)| *other == handle) {
-                plan.aliases.insert(path.clone(), (*index, Stamp::read(&path)?));
-                continue;
-            }
-            configs.push((handle, embedded.unwrap_or(plan.items.len())));
-        }
-        if embedded.is_some() { continue; }
-        let mut item = Item::read(&path, &files.roots)?;
         let (target, reuse) = if role == Role::Weight {
-            if let Some(&index) = weights.get(&item.digest) {
-                plan.aliases.insert(path, (index, item.stamp));
-                continue;
-            }
-            weights.insert(item.digest.clone(), plan.items.len());
             weight_target(&plan, &item, store, catalog)?
         } else {
             let name = path.file_name().unwrap();

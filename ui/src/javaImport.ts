@@ -420,14 +420,17 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials
     cell.replaceChildren();
     if (credentials?.get(e.index)?.checked === false) {
       cell.append(text("p", product("reasonCredentialNotConfirmed")));
-      return;
+    } else {
+      const included = credentials ? engines.filter((other) => credentials.get(other.index)?.checked !== false) : engines;
+      for (const file of e.files) {
+        const block = document.createElement("div");
+        for (const line of fileLines(file, included, copying, report)) block.append(text("p", line));
+        cell.append(block);
+      }
     }
-    const included = credentials ? engines.filter((other) => credentials.get(other.index)?.checked !== false) : engines;
-    for (const file of e.files) {
-      const block = document.createElement("div");
-      for (const line of fileLines(file, included, copying, report)) block.append(text("p", line));
-      cell.append(block);
-    }
+    const command = document.createElement("div");
+    command.append(text("p", product("importEngineCommand")), text("p", e.command));
+    cell.append(command);
   };
   const refresh = (enabled: boolean) => {
     copying = enabled;
@@ -465,6 +468,7 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials
     tr.append(status, p);
     table.append(tr);
     if (!e.files.length) continue;
+    tr.cells[2].replaceChildren(text("span", e.command, "java-import-command"));
     const detail = document.createElement("tr");
     detail.hidden = true;
     const cell = detail.insertCell();
@@ -473,18 +477,22 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials
     table.append(detail);
     const toggle = document.createElement("button");
     toggle.type = "button";
-    toggle.className = "java-import-file-toggle";
+    toggle.className = "ds-link java-import-file-toggle";
     toggle.textContent = e.name || `#${e.index + 1}`;
     toggle.setAttribute("aria-label", product("importFileDetails", toggle.textContent));
     toggle.setAttribute("aria-expanded", "false");
     toggle.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
       toggle.setAttribute("aria-expanded", String(!detail.hidden));
-      if (detail.hidden) expanded.delete(e.index);
-      else {
+      if (detail.hidden) {
+        expanded.delete(e.index);
+        cell.replaceChildren();
+      } else {
         expanded.set(e.index, cell);
         draw(e, cell);
       }
+      wrap.classList.toggle("expanded", expanded.size > 0);
+      toggle.scrollIntoView({ block: "nearest" });
     });
     tr.cells[1].replaceChildren(toggle);
   }

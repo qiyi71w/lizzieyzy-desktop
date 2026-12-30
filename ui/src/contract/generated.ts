@@ -1277,12 +1277,12 @@ unmigrated_fields: Array<string>,
  * (`managedProfileType`, `managedProfileCommand`); this client manages only resources it
  * downloaded or imported itself.
  */
-incompatible_fields: Array<string>, java_files: JavaEngineFiles, files: Array<ImportFileView>, 
+incompatible_fields: Array<string>, java_files: JavaEngineFiles, 
 /**
  * The program, or a file it names, was in a LizzieYzy Next (Java) macOS app
  * (`….app/Contents/app/`) and is gone: that app was replaced, moved or deleted.
  */
-java_app_missing: boolean, };
+java_app_missing: boolean, files: Array<ImportFileView>, };
 
 export type ImportPreviewView = { 
 /**
