@@ -36,6 +36,15 @@
   align-items: center;
   gap: 8px;
 }
+.java-import-found > button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--ds-control-h-l);
+  padding-block: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
 .java-import-section {
   font-size: var(--ds-size-l);
   font-weight: 600;

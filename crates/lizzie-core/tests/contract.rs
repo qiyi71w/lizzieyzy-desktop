@@ -24,7 +24,7 @@ use lizzie_core::record::{
 use lizzie_core::display::{BoardOverlayView, MoveNumberLabel, MoveRank, NextMoveInfo, NextMoveVerdict, RankMark};
 use lizzie_core::settings::{
     AnalysisEngineSettings, CoordinateStyle, DisplaySettings, EditSettings, EstimateStyle, FlashRange,
-    FramePlacement, KataEstimateState, Language, MoveRankMode, Onboarding, OnboardingStep, ProblemListSettings, ProblemSide, ProblemSort,
+    FramePlacement, KataEstimateState, Language, MoveRankMode, Onboarding, OnboardingSource, OnboardingStep, ProblemListSettings, ProblemSide, ProblemSort,
     PvVisitsMode, RecoverySettings, SubBoardMode, WindowPlacement,
     AutoAnalysisSettings, HawkeyeBranch, HawkeyePeriod, HawkeyePlacement, HawkeyeSettings,
 };
@@ -41,7 +41,7 @@ fn generate() -> String {
     // u64 values are serialised as JSON numbers.
     let cfg = Config::default().with_large_int("number");
     let mut decls = decls![&cfg;
-        Stone, Point, BoardSize, MarkKind, Mark, GameInfo, GameType, GomokuRule, ForbiddenKind, ForbiddenPoint, DrawReason, RuleResult, RecordFormat, Language, Onboarding, OnboardingStep, WindowPlacement,
+        Stone, Point, BoardSize, MarkKind, Mark, GameInfo, GameType, GomokuRule, ForbiddenKind, ForbiddenPoint, DrawReason, RuleResult, RecordFormat, Language, Onboarding, OnboardingSource, OnboardingStep, WindowPlacement,
         Navigation, OpenSource, EngineProfile, EngineKomi, EngineCategory, CategorySource, CategoryChoice, EngineStartup, AnalysisSettings, EngineScope, AnalysisScope,
         Command, CommandResult, CommandReply, RecordReplaced, ErrorKind, ApiError,
         DocumentView, TreeNodeKind, TreeNodeView, TreeView, LastAction, PositionView,
@@ -53,7 +53,7 @@ fn generate() -> String {
         PortableNotCopiedView, PortableNotCopiedWhy,
         HistoryPoint, EngineFailureView, EngineNotice, ConsoleLineKind, ConsoleLineView, RulesPromptView, RulesStatus,
         SessionRulesView,
-        WorkbenchView, LogsStatus, JavaImportView, JavaImportCopyView, ImportStatus, ImportReason, ImportTarget, ImportItemView,
+        WorkbenchView, LogsStatus, JavaImportView, lizzie_core::settings::GuideImport, JavaImportCopyView, ImportStatus, ImportReason, ImportTarget, ImportItemView,
         EngineProblem, JavaEngineFiles, ImportFileKind, ImportFileView, ImportEngineView, ImportPreviewView, ImportReportView, ImportFailure,
         ImportCommentaryCredential,
         JavaEnginesPreview, JavaEngineRow, JavaEngineSkip,

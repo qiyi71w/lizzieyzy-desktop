@@ -4,6 +4,7 @@ use super::{Workbench, IMPORT_STALE};
 use crate::api::{ApiError, JavaEngineRow, JavaEngineSkip, JavaEnginesPreview};
 use crate::engine::profile::{new_profile_id, EngineProfile, EngineSettings};
 use crate::java_import::{EngineBatch, JavaSource};
+use crate::settings::{GuideImport, OnboardingSource};
 use std::collections::HashSet;
 
 pub(super) struct Preview {
@@ -58,6 +59,10 @@ impl Workbench {
             engines.push(profile);
         }
         EngineSettings::group(engines, next.engine.category_order);
+        next.imported_in_guide(OnboardingSource::Engines, |_| GuideImport {
+            engine_ids: rows.iter().filter_map(|row| row.added_id.clone()).collect(),
+            ..GuideImport::default()
+        });
         // Unlike a catalog edit, this cannot change a running entry or an analysis tie. Commit
         // only config.json, without migrating unrelated credentials or evaluating engine startup.
         self.write_config(&next)?;

@@ -33,7 +33,7 @@ use crate::java_import::{slots, Candidate, CONFIG_FILE};
 use crate::recovery::SlotWrite;
 use crate::resources::{ResourceError, ResourceResult};
 use crate::sanitize::sanitize;
-use crate::settings::PvVisitsMode;
+use crate::settings::{GuideImport, OnboardingSource, PvVisitsMode};
 
 /// Refusal: the preview was replaced or already applied.
 pub const IMPORT_STALE: &str = "product.importStale";
@@ -95,6 +95,7 @@ impl Workbench {
     pub(super) fn java_import_view(&self) -> JavaImportView {
         JavaImportView {
             candidates: self.java_candidates.clone(),
+            guide: self.config.guide_import.clone(),
             rules_imported: self.java_rules_imported,
             copy: self.java_copy.as_ref().map(|c| c.view.clone()),
         }
@@ -522,6 +523,21 @@ impl Workbench {
         let moved = crate::engine::ikatago::migrate(&mut config, self.engines.ikatago_passwords());
         // An engine imported again as another engine is no longer the analysis command's entry.
         let untied = self.analysis_source_untie(&mut config);
+        let items = candidate.items_after(copy_credentials, copy_contribution, copy_quick_links);
+        let imported = |target| items.iter().any(|i| i.status == ImportStatus::Imported && i.target == Some(target));
+        let rules = imported(ImportTarget::KataRules) || imported(ImportTarget::AutoLoadKataRules);
+        config.imported_in_guide(OnboardingSource::Full, |config| GuideImport {
+            engine_ids: if candidate.mapped.engines.is_some() {
+                config.engine.engines.iter().map(|e| e.id.clone()).collect()
+            } else {
+                Vec::new()
+            },
+            // A stored rule string alone does not select 不指定 when auto-load was already off.
+            rules: rules && (candidate.mapped.auto_load_kata_rules.is_some() || config.engine.auto_load_kata_rules),
+            rules_configured: rules,
+            graph: candidate.mapped.display.iter().any(|v| matches!(v.field, "winrateLine" | "scoreLeadLine")),
+            perspective: imported(ImportTarget::WinrateAlwaysBlack),
+        });
         if let Err(e) = self.save_settings_files(&config, persist_write.as_ref()) {
             // Nothing changed; the same preview can be tried again. The store gets back what it
             // held, so the entries in force start as before.
@@ -581,12 +597,7 @@ impl Workbench {
                 e.command = command.clone();
             }
         }
-        let items = candidate.items_after(copy_credentials, copy_contribution, copy_quick_links);
-        // The first-use guide's 规则 keeps imported startup rules from its language's choice.
-        self.java_rules_imported = Some(items.iter().any(|i| {
-            i.status == ImportStatus::Imported
-                && matches!(i.target, Some(ImportTarget::KataRules | ImportTarget::AutoLoadKataRules))
-        }));
+        self.java_rules_imported = Some(rules);
         let recovery = slots::after(&candidate.slots, recovery.is_some());
         Ok(Ok(ImportReportView {
             config_file: candidate.config_file.to_string_lossy().into_owned(),

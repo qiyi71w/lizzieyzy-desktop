@@ -2171,6 +2171,7 @@ impl Workbench {
             return Ok(CommandResult::Refused { message_key: "Fox.conflict".into() });
         }
         let before = (self.config.engine.clone(), self.config.matches.komi);
+        let first_choice = self.config.guide_import.as_ref().is_some_and(|guide| !guide.rules_configured);
         match rule_set {
             Some(id) => {
                 let set = RuleSet::by_id(id).ok_or_else(|| ApiError::new(ErrorKind::InvalidArgument, format!("not a rule set: {id}")))?;
@@ -2178,7 +2179,7 @@ impl Workbench {
             }
             None => self.commit_startup_rules("", None, false)?,
         }
-        let changed = before != (self.config.engine.clone(), self.config.matches.komi);
+        let changed = first_choice || before != (self.config.engine.clone(), self.config.matches.komi);
         Ok(if changed { CommandResult::Done } else { CommandResult::Unchanged })
     }
 
@@ -2189,6 +2190,17 @@ impl Workbench {
     fn commit_startup_rules(&mut self, rules: &str, rule_set: Option<&'static RuleSet>, auto_load: bool) -> Result<(), ApiError> {
         let startup = rules.to_string();
         self.commit_config(|c| {
+            if let Some(guide) = &mut c.guide_import {
+                guide.rules_configured = true;
+                // A preset can be written as either a name or JSON. Compare the actual
+                // choice, keeping an imported off switch independent of dormant rules.
+                if guide.rules {
+                    guide.rules = c.engine.auto_load_kata_rules == auto_load && (!auto_load || match rule_set {
+                        Some(set) => RuleSet::chosen(&c.engine).is_some_and(|old| old.id == set.id),
+                        None => c.engine.kata_rules == rules,
+                    });
+                }
+            }
             c.engine.auto_load_kata_rules = auto_load;
             if !auto_load {
                 return;

@@ -33,6 +33,9 @@ Adding them does not switch engines or change your startup choice.
   config, with the command **Confirm engine setup** (确认引擎配置) writes for them and the name
   `KataGo (<model>)`; it is not saved until **Save changes** (保存修改). **Blank engine** (空白引擎)
   adds an empty entry at the top of the Go group and saves it at once.
+  **Import engines from Java** (从 Java 版导入引擎) opens the engines-only import. If you have
+  unsaved edits, save them, discard them or cancel to keep editing. This also applies when you
+  open the import from the Help menu.
   **New from downloaded files** is unavailable while a package, a weight or the config is missing;
   its tooltip names what is missing and the page to get it.
   The entries are grouped by engine category under the titles **Go** (围棋), **Gomoku** (五子棋)

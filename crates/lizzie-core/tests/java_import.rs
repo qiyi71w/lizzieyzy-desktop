@@ -18,7 +18,7 @@ use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::settings::{
     BigWinrateSettings, BigWinrateStyle, Config, DisplaySettings, EstimateStyle, FramePlacement, HawkeyeBranch,
-    HawkeyePeriod, Language, MatchIdentity, MatchSettings, MoveRankMode, Onboarding, OnboardingStep, Persisted, ProblemSide,
+    HawkeyePeriod, Language, MatchIdentity, MatchSettings, MoveRankMode, Onboarding, OnboardingSource, OnboardingStep, Persisted, ProblemSide,
     ProblemSort, ProxyMode, Storage, SubBoardMode, WindowPlacement,
 };
 use lizzie_core::workbench::{Workbench, IMPORT_NEEDS_REPLACE, IMPORT_STALE, SETTINGS_SAVE_FAILED};
@@ -1865,11 +1865,11 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     wb.set_java_import_locations(vec![tmp.path().join("missing"), java.clone(), java.clone()]);
     assert_eq!(
         wb.view(false).java_import,
-        JavaImportView { candidates: vec![java.to_string_lossy().into_owned()], rules_imported: None, copy: None }
+        JavaImportView { candidates: vec![java.to_string_lossy().into_owned()], guide: None, rules_imported: None, copy: None }
     );
     assert_eq!(wb.view(false).settings.onboarding, Onboarding::InProgress { step: OnboardingStep::Welcome, import: None });
     // 开始's 下一步 with 从 LizzieYzy Next 导入 writes the settings file with the guide's progress.
-    let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) };
+    let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) };
     assert!(wb.set_onboarding(at_import).unwrap());
     // The settings written so far are the guide's own: the import replaces none of the user's.
     let p = preview(&mut wb, &java);
@@ -1877,13 +1877,49 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     assert!(!report.items.is_empty());
     assert!(!wb.config().record.read_komi, "the Java settings came over");
-    assert_eq!(wb.config().onboarding, at_import, "the import replaces the settings but keeps the guide's progress");
+    let after_import = Onboarding::InProgress { step: OnboardingStep::Engine, import: Some(OnboardingSource::Full) };
+    assert_eq!(wb.config().onboarding, after_import, "the successful import advances the guide with the settings");
     drop(wb);
     let mut wb = workbench(&product, Recorder::default());
-    assert_eq!(wb.view(false).settings.onboarding, at_import, "the next start goes on from the recorded step");
+    assert_eq!(wb.view(false).settings.onboarding, after_import, "the next start skips the committed import");
     // 开始使用, 跳过 or the close box end it: the next start opens no guide.
     assert!(wb.set_onboarding(Onboarding::Completed).unwrap());
     assert_eq!(workbench(&product, Recorder::default()).view(false).settings.onboarding, Onboarding::Completed);
+}
+
+#[test]
+fn the_guide_resumes_after_an_engine_append_only_when_the_batch_was_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = JavaSource::new(&java_dir(tmp.path()), None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    wb.save_engine_settings(vec![EngineProfile::default()], EngineStartup::Default).unwrap();
+    let choice = Some(OnboardingSource::Engines);
+    let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: choice };
+    wb.set_onboarding(at_import).unwrap();
+    let p = wb.preview_java_engines(read());
+    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &[0], read()));
+    assert!(failed.is_err());
+    assert_eq!(wb.config().onboarding, at_import);
+    let rows = wb.apply_java_engines(p.id, &[0], read()).unwrap().unwrap();
+    drop(wb);
+    let mut wb = workbench(&product, recorder.clone());
+    wb.start_engines_outside_guide();
+    let view = wb.view(false);
+    assert_eq!(view.settings.onboarding, Onboarding::InProgress { step: OnboardingStep::Engine, import: choice });
+    assert_eq!(view.settings.engine.default_index, Some(1));
+    assert_eq!(view.settings.engine.engines.len(), 2);
+    let markers = view.java_import.guide.unwrap();
+    assert_eq!(markers.engine_ids, [rows[0].added_id.clone().unwrap()]);
+    assert!(!markers.rules && !markers.graph && !markers.perspective);
+    assert!(view.settings.read_komi);
+    assert!(recorder.0.lock().unwrap().is_empty());
+    assert!(wb.set_onboarding(Onboarding::Completed).unwrap());
+    assert!(!wb.set_onboarding(Onboarding::Completed).unwrap());
+    assert_eq!(recorder.0.lock().unwrap().len(), 1);
+    assert!(workbench(&product, recorder).view(false).java_import.guide.is_none());
 }
 
 /// A first-use import finds this product's workbench state still at its defaults: nothing the user
@@ -1905,7 +1941,7 @@ fn a_first_use_import_replaces_no_workbench_state_still_at_its_defaults() {
     std::fs::write(java.join("persist"), persist.to_string()).unwrap();
     let product = tmp.path().join("product");
     let mut wb = workbench(&product, Recorder::default());
-    assert!(wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) }).unwrap());
+    assert!(wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) }).unwrap());
     let p = preview(&mut wb, &java);
     for target in [ImportTarget::PanelSizes, ImportTarget::AutoPlay, ImportTarget::WorkbenchPanels, ImportTarget::EngineMatch] {
         assert!(p.items.iter().any(|i| i.status == ImportStatus::Imported && i.target == Some(target)), "{target:?} comes over");
@@ -1926,19 +1962,19 @@ fn the_guides_import_starts_no_engine_and_its_end_starts_the_startup_engine_once
     let product = tmp.path().join("product");
     let recorder = Recorder::default();
     let mut wb = workbench(&product, recorder.clone());
-    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) }).unwrap();
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) }).unwrap();
     let p = preview(&mut wb, &java);
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     assert!(!wb.config().engine.engines.is_empty(), "the engines came over");
     assert!(recorder.0.lock().unwrap().is_empty(), "the guide's import starts no engine");
-    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Rules, import: Some(true) }).unwrap();
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Rules, import: Some(OnboardingSource::Full) }).unwrap();
     drop(wb);
 
     // Started again midway: still none.
     let mut wb = workbench(&product, recorder.clone());
     wb.start_engines_outside_guide();
     assert!(recorder.0.lock().unwrap().is_empty(), "a start with the guide in progress starts no engine");
-    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Done, import: Some(true) }).unwrap();
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Done, import: Some(OnboardingSource::Full) }).unwrap();
     assert!(recorder.0.lock().unwrap().is_empty(), "moving on in the guide starts none");
 
     // 开始使用: the startup engine (Java's last engine) starts, once.
@@ -1971,6 +2007,92 @@ fn an_import_with_the_guide_finished_starts_the_startup_engine() {
     let launched = recorder.0.lock().unwrap().clone();
     assert_eq!(launched.len(), 1, "{launched:?}");
     assert_eq!(launched[0].program, java.join("engines/fake-katago").to_string_lossy());
+}
+
+fn guide_with_java_ui(product: &Path, ui: serde_json::Value) -> Workbench {
+    let java = product.join("java");
+    std::fs::create_dir(&java).unwrap();
+    std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+    let mut wb = workbench(product, Recorder::default());
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) }).unwrap();
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    wb
+}
+
+#[test]
+fn guide_curve_badges_require_a_curve_setting_and_follow_its_saved_choice() {
+    for (ui, imported) in [
+        (json!({ "show-winrate-graph-fill": true }), false),
+        (json!({ "show-mouse-over-winrate-graph": false, "show-win-rate-line": [] }), false),
+        (json!({ "show-win-rate-line": true }), true),
+        (json!({ "show-score-lead-line": false }), true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut wb = guide_with_java_ui(tmp.path(), ui.clone());
+        assert_eq!(wb.view(false).java_import.guide.unwrap().graph, imported, "{ui}");
+        drop(wb);
+        assert_eq!(workbench(tmp.path(), Recorder::default()).view(false).java_import.guide.unwrap().graph, imported, "{ui}");
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = guide_with_java_ui(tmp.path(), json!({ "show-win-rate-line": true, "win-rate-always-black": true }));
+    let mut display = wb.config().display.clone();
+    display.winrate_graph_fill = !display.winrate_graph_fill;
+    wb.set_display_settings(display.clone()).unwrap();
+    assert!(wb.view(false).java_import.guide.unwrap().graph);
+    display.winrate_line = false;
+    wb.set_display_settings(display.clone()).unwrap();
+    let markers = wb.view(false).java_import.guide.unwrap();
+    assert!(!markers.graph && markers.perspective);
+    display.winrate_always_black = false;
+    wb.set_display_settings(display).unwrap();
+    drop(wb);
+    let saved = workbench(tmp.path(), Recorder::default()).view(false).java_import.guide.unwrap();
+    assert!(!saved.graph && !saved.perspective);
+}
+
+#[test]
+fn guide_rules_badge_survives_an_unchanged_choice_but_not_a_saved_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = guide_with_java_ui(tmp.path(), json!({
+        "auto-load-kata-rules": true, "kata-rules": "japanese", "rule-preset": "JAPANESE"
+    }));
+    // Saving the same preset may normalize a Java preset name to JSON.
+    wb.save_startup_rules(Some("JAPANESE")).unwrap();
+    drop(wb);
+    let mut wb = workbench(tmp.path(), Recorder::default());
+    assert!(wb.view(false).java_import.guide.unwrap().rules);
+    assert!(without_settings_file(tmp.path(), || wb.save_startup_rules(Some("CHINESE_2027"))).is_err());
+    assert!(wb.view(false).java_import.guide.unwrap().rules);
+    wb.save_startup_rules(Some("CHINESE_2027")).unwrap();
+    assert!(!wb.view(false).java_import.guide.unwrap().rules);
+    drop(wb);
+    let mut wb = workbench(tmp.path(), Recorder::default());
+    assert_eq!(wb.config().engine.rule_set.as_deref(), Some("CHINESE_2027"));
+    assert!(!wb.view(false).java_import.guide.unwrap().rules);
+}
+
+#[test]
+fn guide_rule_choices_distinguish_missing_settings_from_an_explicit_off_switch() {
+    for (ui, badge, configured) in [
+        (json!({ "play-sound": false }), false, false),
+        (json!({ "auto-load-kata-rules": false }), true, true),
+        (json!({ "auto-load-kata-rules": false, "kata-rules": "" }), true, true),
+        (json!({ "kata-rules": "japanese" }), false, true),
+        (json!({ "auto-load-kata-rules": true, "kata-rules": "japanese" }), true, true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut wb = guide_with_java_ui(tmp.path(), ui.clone());
+        let markers = wb.view(false).java_import.guide.unwrap();
+        assert_eq!((markers.rules, markers.rules_configured), (badge, configured), "{ui}");
+        let was_off = !wb.config().engine.auto_load_kata_rules;
+        wb.save_startup_rules(None).unwrap();
+        drop(wb);
+        let mut wb = workbench(tmp.path(), Recorder::default());
+        let markers = wb.view(false).java_import.guide.unwrap();
+        assert!(markers.rules_configured, "{ui}");
+        assert_eq!(markers.rules, was_off && badge, "{ui}");
+    }
 }
 
 /// The guide's 规则 keeps imported startup rules from its language's choice only when the import

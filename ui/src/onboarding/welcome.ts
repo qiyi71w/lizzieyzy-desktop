@@ -49,27 +49,28 @@ export function welcomeStep(ctx: GuideContext): Step {
   pageHead(element, product("obWelcomeTitle"), product("obWelcomeLead", reopenPath()));
   languageRow(element, ctx);
   const folder = state.view?.java_import.candidates[0];
-  groupTitle(element, product("obSource"));
+  groupTitle(element, product("obSourceImport"));
   const found = el("span");
   if (folder) {
     const [before, after] = product("obSourceFound", "\u0000").split("\u0000");
     found.append(before, el("span", "ob-path", folder), after);
   } else found.textContent = product("obSourceNone");
-  const [importing, fresh] = choiceList(element, product("obSource"), "source", [
-    { key: "import", title: product("obSourceImport"), sub: "" },
+  const [full, engines, fresh] = choiceList(element, product("obSource"), "source", [
+    { key: "import", title: product("jei_full"), sub: "" },
+    { key: "engines", title: product("jei_only"), sub: product("jei_keep") },
     { key: "fresh", title: product("obSourceFresh"), sub: product("obSourceFreshSub") },
   ]);
-  importing.sub.replaceChildren(found);
-  (ctx.importChoice() ?? !!folder ? importing : fresh).radio.checked = true;
-  // The step list follows the choice at once (导入设置 shows only for an import).
-  for (const choice of [importing, fresh]) choice.radio.addEventListener("change", () => ctx.setImportChoice(importing.radio.checked));
-  ctx.setImportChoice(importing.radio.checked);
+  full.sub.replaceChildren(found);
+  const choices = { Full: full, Engines: engines, Fresh: fresh };
+  const initial = ctx.importChoice() ?? (folder ? "Full" : "Fresh");
+  choices[initial].radio.checked = true;
+  for (const source of ["Full", "Engines", "Fresh"] as const) {
+    choices[source].radio.onchange = () => ctx.setImportChoice(source);
+  }
+  ctx.setImportChoice(initial);
   return {
     element,
     primary: () => ({ label: product("obNext"), enabled: true }),
-    async commit() {
-      ctx.setImportChoice(importing.radio.checked);
-      return true;
-    },
+    commit: async () => true,
   };
 }

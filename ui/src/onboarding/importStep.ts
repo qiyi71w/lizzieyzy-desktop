@@ -8,7 +8,9 @@ import { run, state } from "../app";
 import type { ImportPreviewView, ImportTarget } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";
 import { product } from "../i18n";
-import { failureText, previewParts, reportParts, targetLabel, type PreviewParts } from "../javaImport";
+import { failureText, guideEngineImport, previewParts, reportParts, targetLabel, type PreviewParts } from "../javaImport";
+import type { ImportAction } from "../javaEngineSelection";
+import { resourceCommand } from "../setup/dialog";
 import { tagged } from "../setup/card";
 import { el, pageHead, type GuideContext, type Step } from "./step";
 import "../javaImport.css";
@@ -53,7 +55,40 @@ function summary(host: HTMLElement, p: ImportPreviewView): void {
   }
 }
 
+/** Reuse the Help form, with the guide's fixed footer and its own settings layer. */
+function enginesStep(ctx: GuideContext): Step {
+  const element = el("section", "ob-page");
+  pageHead(element, product("jei_only"));
+  const body = el("div", "java-import ob-import");
+  element.append(body);
+  let action: ImportAction | null = null;
+  let started = false;
+  return {
+    element,
+    shown() {
+      if (started) return;
+      started = true;
+      guideEngineImport(body, {
+        settings: () => ctx.openEngineSettings("engines"),
+        resources: () => resourceCommand({ type: "OpenResourceFolder" }),
+      }, next => {
+        action = next;
+        if (!next) ctx.markImported();
+        ctx.refresh();
+      });
+    },
+    primary: () => action ?? { label: product("obNext"), enabled: started },
+    async commit() {
+      if (!action) return true;
+      await action.perform();
+      if (!action) element.scrollIntoView({ block: "start" });
+      return false;
+    },
+  };
+}
+
 export function importStep(ctx: GuideContext): Step {
+  if (ctx.importChoice() === "Engines") return enginesStep(ctx);
   const element = el("section", "ob-page");
   const lead = pageHead(element, product("obImportTitle"), product("obImportLead"));
   groupTitle(element, product("obImportFolder"));
@@ -118,7 +153,7 @@ export function importStep(ctx: GuideContext): Step {
       lead.hidden = true;
       body.replaceChildren();
       reportParts(body, report);
-      ctx.markImported(report);
+      ctx.markImported();
       return false;
     },
   };

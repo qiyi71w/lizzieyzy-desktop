@@ -13,7 +13,7 @@ import { chooseSave, confirm, formPanel, message, options } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { activateFirst, bindMenuRows, menuKey } from "../chrome/menuKeys";
 import type { SetupCard, SetupContext } from "../setup/card";
-import { goWeights, openEngineSettings, refreshEngineSettings, resourceView, setupBusy } from "../setup/dialog";
+import { goWeights, importJavaSettings, openEngineSettings, refreshEngineSettings, resourceView, setupBusy } from "../setup/dialog";
 import { backendLabel, packageTitle } from "../setup/packages";
 import { resourceText } from "../setup/setupText";
 import { modelName } from "../setup/weightText";
@@ -264,7 +264,7 @@ export function engineListCard(): SetupCard {
   const startupRow = row(element, product("engineStartup"), product("engineStartupSub", product("engineListSave")), startupChoice.el);
   startupRow.classList.add("engine-list-startup");
 
-  // ---- the catalog beside the selected entry: 新增 ▾ (从已下载资源新建, 空白引擎), 复制, 删除 over
+  // ---- the catalog beside the selected entry: 新增 ▾, 复制, 删除 over
   // the entries. 新增's menu is a dropdown under it (DESIGN.md Menus) whose first item, the default
   // one, is active as it opens; an item that cannot be used says why in its tooltip.
   const add = button(t("MoreEngines.add"), () => { if (addMenu.hidden) openAddMenu(); else closeAddMenu(true); });
@@ -286,7 +286,8 @@ export function engineListCard(): SetupCard {
   };
   const addFromFiles = menuItem("engine.add.resources", product("engineAddFromResources"), () => void addFromResources());
   const addBlank = menuItem("engine.add.blank", product("engineAddBlank"), () => void addEngine());
-  addMenu.append(addFromFiles, addBlank);
+  const fromJava = menuItem("engine.add.java", product("jei_menu"), () => void importJavaSettings(true));
+  addMenu.append(addFromFiles, addBlank, fromJava);
   bindMenuRows(addMenu);
   const addWrap = document.createElement("span");
   addWrap.className = "engine-add";

@@ -8,6 +8,15 @@ import { tagged } from "./setup/card";
 
 type Explain = (problem: EngineProblem) => string;
 
+/** The guide supplies its own Back, primary action and Skip controls. */
+export interface ImportAction {
+  label: string;
+  enabled: boolean;
+  status?: HTMLElement[];
+  perform(): Promise<void>;
+}
+export type ImportNavigation = { close(): Promise<void> } | { guide(action: ImportAction | null): void };
+
 function span(text: string, className = ""): HTMLSpanElement {
   const el = document.createElement("span");
   el.className = className;
@@ -67,7 +76,7 @@ function entry(pane: HTMLElement, e: JavaEngineRow, explain: Explain, check?: HT
 
 export function engineSelection(
   body: HTMLElement, preview: JavaEnginesPreview, folder: string, program: string | null,
-  back: () => void, close: () => Promise<void>, explain: Explain, apply: (selected: number[]) => Promise<void>,
+  back: () => void, nav: ImportNavigation, explain: Explain, apply: (selected: number[]) => Promise<void>,
 ): void {
   const pane = content(body);
   const change = button(product("jei_change"), back);
@@ -84,12 +93,12 @@ export function engineSelection(
   const selected = () => rows.filter((_, i) => checks[i].checked).map(e => e.index);
   const count = span("", "java-import-counts");
   count.setAttribute("role", "status");
-  const submit = primaryButton("", async () => {
-    if (body.inert || submit.disabled) return;
+  const perform = async () => {
+    if (body.inert || submit?.disabled) return;
     await apply(selected());
-    if (submit.isConnected) submit.focus();
-  });
-  submit.dataset.key = "import-apply";
+    if (submit?.isConnected) submit.focus();
+  };
+  const submit = "close" in nav ? primaryButton("", perform) : null;
   const eligible = checks.some(c => !c.disabled);
   const select = (all: boolean) => {
     checks.forEach(c => { c.checked = all && !c.disabled; });
@@ -116,17 +125,23 @@ export function engineSelection(
     const n = checks.filter(c => c.checked).length;
     count.textContent = engineImportCounts(rows, n);
     prompt.textContent = !n && eligible ? product("jei_choose") : "";
-    submit.disabled = !n;
-    submit.textContent = product("jei_apply", n);
+    const label = product("jei_apply", n);
+    if (submit) {
+      submit.disabled = !n;
+      submit.textContent = label;
+    } else if ("guide" in nav) nav.guide({ label, enabled: !!n, status: [count, prompt], perform });
   };
   refresh();
-  const previous = button(product("importBack"), back);
-  previous.dataset.key = "import-back";
-  footer(body, { start: [previous, count, prompt], primary: submit, cancel: button(product("cancel"), close) });
+  if (submit && "close" in nav) {
+    submit.dataset.key = "import-apply";
+    const previous = button(product("importBack"), back);
+    previous.dataset.key = "import-back";
+    footer(body, { start: [previous, count, prompt], primary: submit, cancel: button(product("cancel"), nav.close) });
+  }
   change.focus();
 }
 
-export function engineResults(body: HTMLElement, rows: JavaEngineRow[], close: () => Promise<void>, explain: Explain,
+export function engineResults(body: HTMLElement, rows: JavaEngineRow[], nav: ImportNavigation, explain: Explain,
   launch: (id: string) => void, settings: () => void, resources: () => void, logs: () => void): void {
   const pane = content(body);
   groupTitle(pane, product("importDone"), engineImportCounts(rows));
@@ -140,10 +155,18 @@ export function engineResults(body: HTMLElement, rows: JavaEngineRow[], close: (
     }
     entry(pane, e, explain, undefined, start);
   }
-  const done = button(product("close"), close);
-  done.dataset.key = "import-close";
   const actions = [button(t("Menu.engineSettings"), settings), button(product("jei_resources"), resources), button(product("jei_reportLog"), logs)];
   actions.forEach((b, i) => { b.dataset.key = ["import-settings", "import-resources", "import-log"][i]; });
-  footer(body, { start: actions, cancel: done });
-  done.focus();
+  if ("guide" in nav) {
+    const tools = document.createElement("div");
+    tools.className = "engine-actions java-selection-tools";
+    tools.append(...actions);
+    pane.prepend(tools);
+    nav.guide(null);
+  } else {
+    const done = button(product("close"), nav.close);
+    done.dataset.key = "import-close";
+    footer(body, { start: actions, cancel: done });
+    done.focus();
+  }
 }

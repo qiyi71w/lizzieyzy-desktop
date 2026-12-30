@@ -1297,7 +1297,7 @@ impl Workbench {
     pub fn set_display_settings(&mut self, settings: DisplaySettings) -> Result<bool, ApiError> {
         let Some(settings) = self.next_display(settings)? else { return Ok(false) };
         let estimate = self.config.display.kata_estimate;
-        self.commit_config(|c| c.display = settings)?;
+        self.commit_config(|c| c.set_display(settings))?;
         self.display_settings_changed(estimate);
         Ok(true)
     }
@@ -1350,7 +1350,12 @@ impl Workbench {
             return Ok(false);
         }
         let ends = matches!(self.config.onboarding, settings::Onboarding::InProgress { .. }) && onboarding == settings::Onboarding::Completed;
-        self.commit_config(|c| c.onboarding = onboarding)?;
+        self.commit_config(|c| {
+            c.onboarding = onboarding;
+            if ends {
+                c.guide_import = None;
+            }
+        })?;
         if ends && self.engines.running_profiles().next().is_none() {
             self.start_engines();
         }
@@ -1381,7 +1386,7 @@ impl Workbench {
         let (display_changed, analysis_changed) = (display.is_some(), analysis.is_some());
         self.commit_config(|c| {
             if let Some(display) = display {
-                c.display = display;
+                c.set_display(display);
             }
             if let Some(analysis) = analysis {
                 c.engine.analysis = analysis;

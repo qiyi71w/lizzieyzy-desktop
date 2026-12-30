@@ -5,6 +5,7 @@ registerProduct({
   ZhCn: {
     jei_scope: "导入范围",
     jei_full: "完整导入",
+    jei_menu: "从 Java 版导入引擎…",
     jei_only: "仅导入引擎",
     jei_keep: "只追加勾选的条目，保留当前设置。不会启动或切换引擎。",
     jei_replace: "替换所列设置，重新加载引擎。",
@@ -35,6 +36,7 @@ registerProduct({
   ZhTw: {
     jei_scope: "匯入範圍",
     jei_full: "完整匯入",
+    jei_menu: "從 Java 版匯入引擎…",
     jei_only: "僅匯入引擎",
     jei_keep: "只新增勾選的項目，保留目前設定。不會啟動或切換引擎。",
     jei_replace: "取代所列設定，重新載入引擎。",
@@ -65,6 +67,7 @@ registerProduct({
   EnUs: {
     jei_scope: "Import scope",
     jei_full: "Full import",
+    jei_menu: "Import engines from Java…",
     jei_only: "Engines only",
     jei_keep: "Add selected entries without changing other settings or starting or switching engines.",
     jei_replace: "Replace the listed settings and reload engines.",
@@ -95,6 +98,7 @@ registerProduct({
   JaJp: {
     jei_scope: "インポート範囲",
     jei_full: "すべて",
+    jei_menu: "Java 版からエンジンをインポート…",
     jei_only: "エンジンのみ",
     jei_keep: "選択した項目だけを追加します。他の設定は変更せず、エンジンの起動や切り替えもしません。",
     jei_replace: "表示された設定を置き換え、エンジンを再読み込みします。",
@@ -125,6 +129,7 @@ registerProduct({
   KoKr: {
     jei_scope: "가져올 항목",
     jei_full: "전체 가져오기",
+    jei_menu: "Java 버전에서 엔진 가져오기…",
     jei_only: "엔진만",
     jei_keep: "선택한 항목만 추가합니다. 다른 설정을 유지하고 엔진을 시작하거나 전환하지 않습니다.",
     jei_replace: "표시된 설정을 덮어쓰고 엔진을 다시 불러옵니다.",
@@ -155,6 +160,7 @@ registerProduct({
   ThTh: {
     jei_scope: "ขอบเขตการนำเข้า",
     jei_full: "นำเข้าทั้งหมด",
+    jei_menu: "นำเข้าเอนจินจากเวอร์ชัน Java…",
     jei_only: "เฉพาะเอนจิน",
     jei_keep: "เพิ่มเฉพาะรายการที่เลือก คงการตั้งค่าอื่นไว้ โดยไม่เริ่มหรือเปลี่ยนเอนจิน",
     jei_replace: "แทนที่การตั้งค่าที่ระบุและโหลดเอนจินใหม่",
