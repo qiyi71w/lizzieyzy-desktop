@@ -244,7 +244,9 @@ analysis habits. Only values brought over by the import are marked as imported.
 
 **Help** > **Import settings from LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置)
 offers both imports later. [Engines only](settings-and-data.md#importing-lizzieyzy-next-java-settings)
-adds selected engines without switching or starting one. You can start one from the report.
+adds selected engines without switching or starting one. Repair moved paths in the preview.
+You can start an engine from the report or, if you kept an entry with missing files, fix its
+command in the engine list first.
 Finishing, skipping or confirming that you want to close the first-use guide applies your startup
 choice unless an engine is already running. A full import outside the guide reloads engines
 immediately. The full import preview

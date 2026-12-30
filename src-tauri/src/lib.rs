@@ -1297,11 +1297,18 @@ async fn run_command(
             })
         }
         Command::PreviewJavaEngines { config_dir, program_dir, previous } => {
-            let request = shared.workbench.lock().unwrap().begin_java_preview();
-            let source = JavaSource::new(
-                std::path::Path::new(&config_dir),
-                program_dir.as_deref().map(std::path::Path::new),
-            ).without_own_program(&own_program_dirs(&app));
+            let (request, source) = {
+                let mut wb = shared.workbench.lock().unwrap();
+                let source = match previous {
+                    Some(id) => {
+                        let Some(source) = wb.java_engine_source(id) else { return Ok(stale_import()) };
+                        source.clone()
+                    }
+                    None => JavaSource::new(std::path::Path::new(&config_dir), program_dir.as_deref().map(std::path::Path::new))
+                        .without_own_program(&own_program_dirs(&app)),
+                };
+                (wb.begin_java_preview(), source)
+            };
             match read_java_engines(source).await? {
                 Ok(batch) => {
                     let mut wb = shared.workbench.lock().unwrap();
@@ -1311,6 +1318,17 @@ async fn run_command(
                 }
                 Err(failure) => Ok(CommandResult::JavaImportFailed { failure }),
             }
+        }
+        Command::RepairJavaEngines { preview, repair } => {
+            let Some(prepare) = shared.workbench.lock().unwrap().java_engine_repair(preview, repair, own_program_dirs(&app)) else {
+                return Ok(stale_import());
+            };
+            let prepared = tauri::async_runtime::spawn_blocking(prepare).await
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))?;
+            Ok(match prepared {
+                Ok(repair) => shared.workbench.lock().unwrap().finish_java_engine_repair(repair),
+                Err(failure) => CommandResult::JavaImportFailed { failure },
+            })
         }
         Command::PlanJavaEngines { preview, selected } => {
             let Some(plan) = shared.workbench.lock().unwrap().java_engine_selection(preview, &selected) else {
@@ -1651,7 +1669,7 @@ async fn run_command(
             tauri::async_runtime::spawn_blocking(move || commentary::dispatch(&app, &shared, op))
                 .await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Teacher.error.generic"))?
         }
-        Command::SshCredential { op: SshCredentialCommand::ChooseKeyFile { title } } => {
+        Command::ChooseJavaFile { title } | Command::SshCredential { op: SshCredentialCommand::ChooseKeyFile { title } } => {
             let dialog = app.dialog().clone();
             let picked = tauri::async_runtime::spawn_blocking(move || dialog.file().set_title(title).blocking_pick_file())
                 .await

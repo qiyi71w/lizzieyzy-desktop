@@ -8,6 +8,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 To [import selected engines from LizzieYzy Next (Java)](settings-and-data.md#importing-lizzieyzy-next-java-settings),
 choose **Engines only** (仅导入引擎). You can add separate entries or replace idle ones.
 Both have preload off. Importing does not switch engines or change your startup choice.
+In the preview you can repair shared paths together or choose a file for one entry only.
+If you confirm an import with missing files, edit that entry’s launch command before starting it.
 
 - When [importing Java settings](settings-and-data.md#importing-lizzieyzy-next-java-settings),
   **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) defaults to on for

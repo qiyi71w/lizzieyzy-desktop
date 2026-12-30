@@ -60,6 +60,8 @@ pub struct JavaSource {
     pub program_dir: Option<PathBuf>,
     /// The program folder given, left out as this product's own ([`JavaSource::without_own_program`]).
     pub refused_program_dir: Option<PathBuf>,
+    // Only the current engines-only preview replays these edits. Never serialized.
+    repairs: selection::Repairs,
 }
 
 impl JavaSource {
@@ -74,6 +76,7 @@ impl JavaSource {
             config_dir,
             program_dir: program_dir.map(Path::to_path_buf),
             refused_program_dir: None,
+            repairs: Default::default(),
         }
     }
 

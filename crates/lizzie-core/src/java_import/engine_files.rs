@@ -151,6 +151,10 @@ pub struct EngineFiles {
 }
 
 impl EngineFiles {
+    pub(crate) fn same_settings(&self, next: &Self) -> bool {
+        self.settings.is_some() && self.settings == next.settings
+    }
+
     // Survey-local identity numbers depend on which other rows were present. Match the
     // resolved launch targets themselves, including a link whose spelling did not change.
     pub(crate) fn same_targets(&self, index: usize, old: &Self, previous: usize) -> bool {

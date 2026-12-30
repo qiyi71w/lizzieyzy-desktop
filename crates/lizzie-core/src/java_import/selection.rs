@@ -1,10 +1,14 @@
 //! Engine-only reads never inspect themes, slots, credential stores or persisted window state.
 use super::*;
-use crate::api::{JavaEngineRow, JavaEngineSkip};
+use crate::api::{ImportFileKind, JavaEngineReference, JavaEngineRow, JavaEngineSkip};
 use crate::engine::command_line::{launch_file_option, replace_values};
 use crate::engine::gtp::prepare_launch_parts;
 use crate::engine::ssh::is_external_ssh;
 use std::collections::HashMap;
+
+mod repair;
+pub(super) use repair::Repairs;
+use repair::{LocalCommand, Operand};
 
 #[derive(PartialEq)]
 pub struct EngineBatch {
@@ -14,6 +18,7 @@ pub struct EngineBatch {
     pub(crate) rows: Vec<JavaEngineRow>,
     pub(crate) profiles: Vec<Option<EngineProfile>>,
     pub(crate) engine_files: engine_files::EngineFiles,
+    local: Vec<Option<LocalCommand>>,
     // Bind the preview to the actual files, including links whose spelling did not change.
     files: HashMap<PathBuf, (u64, Option<std::time::SystemTime>)>,
 }
@@ -43,6 +48,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         directory: source.config_dir.canonicalize().unwrap_or_else(|_| source.config_dir.clone()),
         entry_ids: Vec::new(),
         engine_files: Default::default(),
+        local: vec![],
     };
     let mut remember = |file: &Path| {
         if !batch.files.contains_key(file) {
@@ -54,8 +60,11 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
     remember(&config_file);
     let roots: Vec<_> = std::iter::once(&source.config_dir).chain(source.program_dir.iter())
         .filter_map(|dir| dir.canonicalize().ok()).collect();
-    let mut uses = HashMap::<PathBuf, Vec<u32>>::new();
-    for (entry, view) in reader.mapped.engines.into_iter().flatten().zip(reader.engines) {
+    let mut users = repair::Users::default();
+    let engines = reader.mapped.engines.unwrap_or_default();
+    let mut edits = source.repairs.matching(&batch.directory, entries, &engines);
+    batch.source.repairs = Repairs::default();
+    for (entry, view) in engines.into_iter().zip(reader.engines) {
         let mut profile = entry.profile;
         // An empty or duplicate Java id may have been filled in by the full-import reader.
         // Neither that generated id nor Java's startup choices belong to an append.
@@ -74,6 +83,8 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             || profile.command != command || crate::engine::ikatago::parse(&profile.command).is_some()
             || profile.ssh.as_ref().is_some_and(|ssh| !ssh.use_key || sanitize(&ssh.account()) != ssh.account())
             || profile.cloud.is_some();
+        let mut local = None;
+        let mut references = Vec::new();
         let summary = if let Some(ssh) = &profile.ssh {
             if ssh.use_key { files.push(PathBuf::from(&ssh.key_path)); }
             sanitize(&ssh.account())
@@ -83,9 +94,25 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             // Only the client runs here. Even relative arguments may name files on its host.
             remote_summary(&command)
         } else {
-            let summary = local_files(&mut profile.command, &launch_roots, Some(&mut files), &mut problems);
+            let mut draft = LocalCommand::new(&profile, original);
+            if let Some(edit) = edits.remove(&view.index) {
+                edit.apply(&mut profile.command);
+                batch.source.repairs.insert(&batch.directory, view.index, edit);
+            }
+            let summary = local_files(&mut profile.command, &launch_roots, Some((&mut files, &mut draft.operands)), &mut problems);
             command = sanitize(&profile.command);
-            credentials = command != profile.command;
+            credentials = command != profile.command || uses_password_wrapper(&profile.command)
+                || is_external_ssh(&profile.command) || crate::engine::ikatago::parse(&profile.command).is_some();
+            if !credentials {
+                for operand in &mut draft.operands {
+                    operand.group = users.register(view.index, &operand.path);
+                    references.push(JavaEngineReference {
+                        kind: operand.kind, path: sanitize(&operand.path.to_string_lossy()),
+                        missing: operand.missing, users: vec![],
+                    });
+                }
+                local = Some(draft);
+            }
             sanitize(&summary)
         };
         let skip = if credentials {
@@ -93,29 +120,34 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         } else if !problems.is_empty() || profile.ssh.as_ref().is_some_and(|s| s.host.trim().is_empty() || s.user.trim().is_empty()) {
             Some(JavaEngineSkip::Repair)
         } else { None };
+        let can_keep_missing = local.is_some() && !problems.is_empty() && problems.iter().all(|p| match p {
+            EngineProblem::FileNotFound { path, .. } | EngineProblem::ProgramNotFound { path } => !path.is_empty(),
+            _ => false,
+        });
         let mut depends_on_java = false;
         for file in files {
             if let Ok(real) = file.canonicalize() {
                 depends_on_java |= roots.iter().any(|root| real.starts_with(root) || file.starts_with(root));
                 remember(&real);
-                uses.entry(real).or_default().push(view.index);
             }
         }
         batch.rows.push(JavaEngineRow {
+            references, can_keep_missing,
             index: view.index, name: sanitize(&view.name), command, summary,
             shared_with: vec![], problems, depends_on_java, skip, added_id: None, replaced_id: None,
             append_name: sanitize(&view.name), category: profile.engine_category(), conflicts: vec![],
             board: [profile.width, profile.height], komi: profile.komi,
             previous_index: None, files: vec![], copied_bytes: 0, reused_files: 0,
         });
-        batch.profiles.push(skip.is_none().then_some(profile));
+        batch.local.push(local);
+        batch.profiles.push((skip.is_none() || can_keep_missing).then_some(profile));
     }
-    for indices in uses.values() {
-        for &index in indices {
-            batch.rows[index as usize].shared_with.extend(indices.iter().copied().filter(|&i| i != index));
+    for (row, local) in batch.rows.iter_mut().zip(&batch.local) {
+        let Some(local) = local else { continue };
+        for (reference, operand) in row.references.iter_mut().zip(&local.operands) {
+            reference.users.extend(users.others(operand.group, row.index));
+            row.shared_with.extend(&reference.users);
         }
-    }
-    for row in &mut batch.rows {
         row.shared_with.sort_unstable();
         row.shared_with.dedup();
     }
@@ -145,7 +177,7 @@ fn remote_summary(command: &str) -> String {
 /// Feed every file to Java's root selection in its separate-argument syntax. Only the
 /// resolved values go back into the original tokens; aliases, order and unrelated text stay.
 pub(super) fn local_files(
-    command: &mut String, roots: &[PathBuf], mut files: Option<&mut Vec<PathBuf>>, problems: &mut Vec<EngineProblem>,
+    command: &mut String, roots: &[PathBuf], mut files: Option<(&mut Vec<PathBuf>, &mut Vec<Operand>)>, problems: &mut Vec<EngineProblem>,
 ) -> String {
     let mut tokens = split_command(command.trim()).into_iter().enumerate().peekable();
     let Some((_, program)) = tokens.next().filter(|(_, s)| !s.is_empty()) else {
@@ -177,7 +209,7 @@ pub(super) fn local_files(
         summary.push(program.file_name().unwrap_or_default().to_string_lossy().into_owned());
     }
     let found = if program.is_absolute() {
-        if let Some(files) = &mut files { files.push(program.to_path_buf()); }
+        if let Some((files, _)) = &mut files { files.push(program.to_path_buf()); }
         replacements.push((0, spec.program.clone()));
         program.is_file()
     } else {
@@ -186,18 +218,36 @@ pub(super) fn local_files(
     if !found {
         problems.push(EngineProblem::ProgramNotFound { path: sanitize(&spec.program) });
     }
+    if let Some((_, operands)) = &mut files {
+        let path = if !found && program.is_relative() && spec.program.contains(['/', '\\']) {
+            roots[0].join(program)
+        } else { program.to_path_buf() };
+        operands.push(Operand::new(0, ImportFileKind::Program, path, !found, false));
+    }
     for ((at, flag, inline), pair) in options.into_iter().zip(spec.args.chunks_exact(2)) {
         let path = spec.resolve(Path::new(&pair[1]));
         if files.is_some() && (pair[0] == "-jar" || pair[0].ends_with("model")) {
             summary.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
         }
-        if pair[1].is_empty() || !path.is_absolute() || !path.is_file() {
-            problems.push(EngineProblem::FileNotFound { option: flag, path: sanitize(&pair[1]) });
-            continue;
+        let missing = pair[1].is_empty() || !path.is_absolute() || !path.is_file();
+        if let Some((_, operands)) = &mut files {
+            let kind = match pair[0].trim_start_matches('-') {
+                "jar" => ImportFileKind::Program,
+                "config" => ImportFileKind::Config,
+                "cacerts" => ImportFileKind::Certificate,
+                _ => ImportFileKind::Weight,
+            };
+            let resolved = if path.is_relative() { roots[0].join(&path) } else { path.clone() };
+            if !pair[1].is_empty() { operands.push(Operand::new(at, kind, resolved, missing, inline)); }
+        }
+        if missing {
+            problems.push(EngineProblem::FileNotFound { option: flag.clone(), path: sanitize(&pair[1]) });
+            // An absolute edit remains an explicit missing reference, even after a program copy.
+            if files.is_none() || !path.is_absolute() || pair[1].is_empty() { continue; }
         }
         let value = path.to_string_lossy();
         replacements.push((at, if inline { format!("{flag}={value}") } else { value.into_owned() }));
-        if let Some(files) = &mut files { files.push(path); }
+        if let Some((files, _)) = &mut files { files.push(path); }
     }
     let mut replacements = replacements.into_iter().peekable();
     let mut at = 0;

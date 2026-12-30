@@ -238,6 +238,20 @@
 .java-selection-tools { margin: 16px 0 8px; }
 .java-selection-tools > span { margin-right: auto; font-weight: 600; }
 .java-selection-row { gap: 6px 10px; }
+.java-root-repair:not([hidden]), .java-file-repair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ds-line);
+}
+.java-root-repair label { display: grid; gap: 4px; }
+.java-root-repair input { min-width: 0; width: 100%; }
+.java-root-repair > span, .java-file-repair > span { font-size: var(--ds-size-s); user-select: text; }
+.java-file-repair > label { grid-column: 1 / -1; }
+.java-file-repair > .java-comparison-note { grid-column: 1 / -1; }
+.java-file-repair > button { justify-self: end; }
 .java-selection-index, .java-selection-prompt, .java-selection-empty {
   font-size: var(--ds-size-s);
   color: var(--ds-text-2);
