@@ -209,7 +209,7 @@ fn a_dedicated_analysis_worker_reserves_its_source_even_without_a_foreground_eng
     let worker = world.latest("/opt/katago");
     assert!(wb.inspect().engine.foreground.is_none());
     let choice = [JavaEngineChoice { index: 0, replace_id: Some("tied".into()) }];
-    assert_eq!(wb.apply_java_engines(idle.id, &choice, true, read()).unwrap(), Err("product.jei_busy"));
+    assert_eq!(wb.apply_java_engines(idle.id, &choice, true, None, read()).unwrap(), Err("product.jei_busy"));
     let occupied = wb.preview_java_engines(read());
     assert!(occupied.rows[0].conflicts[0].occupied);
     assert!(!world.terminated(worker));
@@ -217,7 +217,7 @@ fn a_dedicated_analysis_worker_reserves_its_source_even_without_a_foreground_eng
     wb.end_engines();
     let next = wb.preview_java_engines(read());
     assert!(!next.rows[0].conflicts[0].occupied);
-    wb.apply_java_engines(next.id, &choice, true, read()).unwrap().unwrap();
+    wb.apply_java_engines(next.id, &choice, true, None, read()).unwrap().unwrap();
     assert_eq!(world.others(ENGINE), [worker]);
     assert_eq!(wb.config().analysis_engine.command_source, None);
 }
