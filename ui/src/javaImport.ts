@@ -22,7 +22,6 @@ import type {
 import { formPanel, message } from "./dialogs";
 import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmented, switchRow } from "./engine/controls";
-import { openEngineSettings, resourceCommand, settleEngineDraft } from "./setup/dialog";
 import { engineSelection, engineResults } from "./javaEngineSelection";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
@@ -41,6 +40,9 @@ export async function openJavaImport(): Promise<void> {
   const body = document.createElement("div");
   body.className = "java-import";
   try {
+    // The guide imports the shared preview too. Do not initialize the settings pages during
+    // module registration; some of those pages register their own navigation targets.
+    const { settleEngineDraft } = await import("./setup/dialog");
     if (!(await settleEngineDraft())) return;
     const dialog = formPanel(product("importTitle"), body, async () => !body.inert);
     showSource(body, dialog.close);
@@ -154,6 +156,7 @@ function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", 
         const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected });
         body.inert = false;
         if (result?.type === "JavaEnginesAppended") {
+          const { openEngineSettings, resourceCommand } = await import("./setup/dialog");
           engineResults(body, result.rows, close, problemText, async id => {
             const index = state.view?.settings.engine.engines.findIndex(entry => entry.id === id) ?? -1;
             if (index < 0) return message(product("importTitle"), product("chosenEngineGone"), "warning");
