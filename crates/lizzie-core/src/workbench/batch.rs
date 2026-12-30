@@ -882,8 +882,16 @@ impl Workbench {
                 end_move: p.end_move,
             }
         };
+        let run = self.batch.run.as_ref().unwrap();
+        let borrow = run.borrow;
         let (nodes, rec, komi, rules) = {
-            let d = self.batch_doc().expect("a read batch record");
+            let d = run.doc.as_ref().expect("a read batch record");
+            // Check each record before either reusing the lease or saving an empty request.
+            if borrow {
+                if let Some(key) = self.foreground_mismatch_key(&d.record) {
+                    return self.batch_flash_failed(key);
+                }
+            }
             let nodes = flash_nodes_of(
                 &d.record,
                 &d.store,
@@ -901,7 +909,7 @@ impl Workbench {
         if nodes.is_empty() {
             return self.batch_flash_record_done();
         }
-        if self.batch.run.as_ref().unwrap().borrow {
+        if borrow {
             match self.batch.run.as_mut().unwrap().engine.as_mut() {
                 Some(FlashEngine::Lease { queue, ready, .. }) => {
                     *queue = nodes.into();
