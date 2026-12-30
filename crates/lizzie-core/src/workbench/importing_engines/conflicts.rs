@@ -35,7 +35,7 @@ fn command_key(profile: &EngineProfile, roots: &[PathBuf]) -> (String, Option<Pa
     normalize(&mut launch.program);
     let mut args = launch.args.iter_mut();
     while let Some(arg) = args.next() {
-        let Some((_, inline)) = launch_file_option(arg) else { continue };
+        let Some((_, inline)) = launch_file_option(&launch.program, arg) else { continue };
         if let Some(value) = inline {
             let start = arg.len() - value.len();
             let mut path = value.to_owned();
