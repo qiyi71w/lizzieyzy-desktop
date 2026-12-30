@@ -108,6 +108,9 @@
 .java-import-engines .engine-table th:is(:nth-child(4), :nth-child(5)) {
   width: auto;
 }
+.java-import-engines td:nth-child(4) {
+  overflow-wrap: normal;
+}
 .java-import-engines th:nth-child(1) {
   width: calc(var(--ds-size) * 3.5);
 }
@@ -137,7 +140,7 @@
 }
 .java-import-file-toggle,
 .java-import input {
-  scroll-margin-block: 28px max(56px, 4em);
+  scroll-margin-block: 28px max(80px, 6em);
 }
 .java-import-engines .engine-table td.java-import-files {
   text-align: start;
