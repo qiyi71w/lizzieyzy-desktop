@@ -26,7 +26,8 @@ use crate::resources::{Catalog, ResourceError, ResourceResult, ResourceStore};
 use crate::api::{ImportEngineView, ImportFileKind, ImportFileView};
 
 mod planning;
-pub use planning::{plan, CopyPlan};
+pub use planning::{plan, ConfigInputs, CopyPlan};
+pub(crate) use planning::plan_with_configs;
 use planning::{guard, Stamp};
 /// The folder of the resources directory holding what Java imports copy.
 const IMPORT_DIR: &str = "java-import";
@@ -400,7 +401,7 @@ impl CopyPlan {
             let name = crate::sanitize::sanitize(&item.real.file_name().unwrap_or_default().to_string_lossy());
             let digest = if item.reuse {
                 progress(&name, done, total);
-                if hash_file(&item.target, cancel)? != item.digest {
+                if hash_file(&item.target, cancel)? != item.local_digest() {
                     return Err(changed());
                 }
                 hash_file(&item.real, cancel)?
@@ -532,6 +533,7 @@ fn make_dirs_undone(dir: &Path, undo: &mut Vec<Undo>) -> std::io::Result<()> {
 /// Dropping before [`Self::keep`] removes just this import's additions, under the lock.
 #[derive(Debug)]
 pub struct Committed {
+    pub(crate) receipt: String,
     staging: PathBuf,
     /// The folders above the staging folder its staging created, outermost first.
     made: Vec<PathBuf>,
@@ -542,6 +544,10 @@ pub struct Committed {
 }
 
 impl Staged {
+    pub(crate) fn restores(&self) -> bool { self.plan.restores() }
+
+    pub(crate) fn current_configs(&self, config: &crate::settings::Config) -> bool { self.plan.current_configs(config) }
+
     fn owns_staging(&self) -> bool {
         guard(&self.plan.root, &self.dir).is_ok()
             && same_file::Handle::from_path(&self.dir).is_ok_and(|current| current == self.owner)
@@ -573,7 +579,9 @@ impl Staged {
         for (i, stamp) in &self.staged_files {
             if Stamp::read(&self.dir.join(i.to_string()))? != *stamp { return Err(changed()); }
         }
+        let (record, bytes) = self.plan.record()?;
         let mut done = Committed {
+            receipt: record.file_stem().unwrap().to_string_lossy().into_owned(),
             staging: std::mem::take(&mut self.dir),
             made: std::mem::take(&mut self.made),
             undo: Vec::new(),
@@ -607,7 +615,6 @@ impl Staged {
             crate::resources::hard_link(&file.target, &link.target)?;
             done.undo.push(Undo::Remove(link.target.clone()));
         }
-        let (record, bytes) = done.plan.record()?;
         guard(store.root(), &record)?;
         if !record.try_exists()? {
             make_dirs_undone(record.parent().unwrap(), &mut done.undo)?;

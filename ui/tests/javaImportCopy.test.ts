@@ -7,10 +7,32 @@ import { copyTag, fileLines } from "../src/javaImportCopy.ts";
 Object.assign(globalThis, { document: { documentElement: {} } });
 const entries = [{ index: 1, name: "Twin" }, { index: 3, name: "Twin" }] as ImportEngineView[];
 const weight: ImportFileView = {
+  config: null,
   source: "/Java path/net.bin.gz", destination: `/resources/${"long folder/".repeat(30)}net-1.bin.gz`,
   kind: "Weight", reuse: true, users: [1, 3], analysis: false, original_users: [3], original_analysis: false,
 };
 
+test("history labels distinguish both sides, missing and converged versions in each language", () => {
+  const names = new Set<string>();
+  for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
+    setLanguage(language);
+    const labels = new Set<string>();
+    for (const change of ["Source", "Local", "Both", "Unchanged", "Equal", "Missing"] as const) {
+      const config = { identity: "v", selected: null, source_choice: "java", versions: [
+        { change, path: "/previous copy/engine.cfg", users: ["#1 Alpha", "#3 Beta"], choice: "old" },
+      ] };
+      const file = { ...weight, kind: "Config" as const, config };
+      const lines = fileLines(file, [], true, false);
+      assert.equal(lines.at(-1), "/previous copy/engine.cfg");
+      assert.match(lines.at(-2)!, /#1 Alpha.*#3 Beta/);
+      assert.doesNotMatch(fileLines(file, [], false, false).join(" "), /Alpha|previous copy/);
+      labels.add(lines.at(-2)!);
+      names.add(lines.at(-2)!);
+    }
+    assert.equal(labels.size, 6);
+  }
+  assert.equal(names.size, 36);
+});
 test("an analysis-only reimport distinguishes reused files from a mixed copy", () => {
   setLanguage("ZhCn");
   const original = { ...weight, destination: null, reuse: false };

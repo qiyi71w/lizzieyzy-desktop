@@ -181,14 +181,26 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   A successful copy keeps source and entry identifiers, relative destinations and content
   fingerprints under `java-import/history/`, not commands or passwords. Keep these records
   with the resources. Without a matching record the importer does not assume an earlier
-  program or config is the same source. It reuses unchanged copies and keeps different
-  versions side by side, including when only a program dependency changed. If the source
-  or destination changes after preview, preview again before copying. Only one import
+  program or config is the same source. If a program or one of its dependencies changes,
+  the new version goes in a separate folder.
+
+  Both import modes recognize a shared config after you reopen the client. Check the
+  file details to see which entries use each local copy. If neither side changed, the
+  new entry shares that copy. If only the Java file changed, the preview selects a
+  separate copy of the new version. If you edited the local copy, choose whether to
+  share it or copy the Java file separately. You must choose when the two edits differ.
+  Choosing a version for a new entry does not rewrite other entries or overwrite files.
+
+  If you deleted a local copy, you can restore it from Java. Check the listed entries
+  before confirming: they will use the restored file too. To leave them alone, copy
+  the Java file separately. If the Java file is also missing, locate it before copying.
+  If the source or destination changes after preview, preview again. Only one import
   at a time, of any running copy of this client, puts its files in place; another one meanwhile
   is refused until it is tried again. On a drive without hard links (exFAT or FAT, as on many USB
   sticks, for example under the portable program), the files are copied into place instead of
-  linked, and the import completes; a file already at the destination is never written over. The
-  commands then
+  linked. If a program also needs the same config under a second name beside the program,
+  choose a drive with hard links: the import stops rather than creating two independent
+  files. A file already at the destination is never written over. The commands then
   name the copies, saved relative to the resources folder. Copied engines are not engine
   packages: the report notes they are not managed here and can be replaced with this client's
   package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, a local engine

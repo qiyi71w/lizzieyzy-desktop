@@ -1,6 +1,7 @@
 // Preview and report share ordered, expandable rows. Checking and choosing an action are independent.
 import type { CommandResult, EngineProblem, JavaEngineChoice, JavaEngineConflict, JavaEngineRow, JavaEnginesPreview } from "./contract/generated";
 import { ask } from "./dialogs";
+import { configChoices } from "./javaConfigChoices";
 import { categoryName } from "./engine/category";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
 import { registerViewHandler, run } from "./app";
@@ -165,6 +166,15 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
     const users = new Set(projected.files.flatMap(f => copying ? f.users : f.original_users));
     const shared = projected.files.length ? [...users] : e.shared_with;
     if (shared.length) notes.push(product("jei_shared", shared.map(i => i + 1).join(", ")));
+    if (chosen && copying) {
+      for (const f of projected.files) {
+        if (!f.config) continue;
+        const selected = f.config.versions.find(v => v.choice === f.config!.selected);
+        if (selected) notes.push(product(`jeiConfig${selected.change}`));
+        else if (!f.config.selected) notes.push(product("jeiConfigChoose"));
+        else notes.push(product("jeiConfigSeparate"));
+      }
+    }
     if (chosen && (copying ? projected : e).depends_on_java) notes.push(product("jei_dependency"));
     if (e.skip === "Conflict" && e.conflicts.some(c => !c.differences.length)) notes.push(product("jei_same"));
     else if (e.skip) notes.push(product(`jei_${e.skip}`));
@@ -193,7 +203,7 @@ export function engineSelection(
   body: HTMLElement, preview: JavaEnginesPreview, folder: string, program: string | null,
   back: () => void, nav: ImportNavigation, explain: Explain, signal: AbortSignal,
   apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, copyPlan: number | null) => Promise<CommandResult | null>,
-  draft?: { selected: Set<number>; targets: Map<number, string>; copy: boolean; expanded: Set<number>; scroll: number; notice: string },
+  draft?: { selected: Set<number>; targets: Map<number, string>; copy: boolean; expanded: Set<number>; scroll: number; notice: string; configs: Map<string, number> },
 ): void {
   const pane = content(body);
   let leaving = false;
@@ -242,6 +252,7 @@ export function engineSelection(
     }
     return update;
   });
+  const configs = configChoices(pane, () => void refresh(), draft?.configs);
   const copy = switchRow(pane, product("importCopyEngines"), product("importCopying"), draft?.copy ?? true);
   copy.input.dataset.key = "import-copy-engines";
   const note = span("", "java-selection-empty");
@@ -264,6 +275,9 @@ export function engineSelection(
     const n = choices.length;
     const bytes = plan?.bytes ?? null;
     const copying = copy.input.checked && bytes !== null;
+    configs.section.hidden = !copy.input.checked || !n || (!checking && !copying);
+    configs.section.inert = checking;
+    const undecided = copying && configs.blocked();
     const shown = plan?.rows ?? rows;
     entries.forEach((entry, i) => entry.update(shown[i], copying));
     count.textContent = engineImportCounts(rows, choices);
@@ -276,23 +290,26 @@ export function engineSelection(
       || e.files.some(f => !copying || !f.destination)));
     note.textContent = !checking && retained && (copying || copy.row.hidden) ? product("jei_references") : "";
     prompt.textContent = duplicate ? product("jei_duplicateTarget") : !n && eligible ? product("jei_choose") : checking ? product("jei_checking")
-      : notice || (copying ? product("jei_space", formatBytes(bytes)) : "");
-    primary(product("jei_apply", n), !!n && !duplicate && !checking && !!plan && (!plan.error || !copy.input.checked));
+      : undecided ? product("jeiConfigChoose") : notice || (copying ? product("jei_space", formatBytes(bytes)) : "");
+    primary(product("jei_apply", n), !!n && !duplicate && !undecided && !checking && !!plan && (!plan.error || !copy.input.checked));
   };
   const refresh = async () => {
     const request = ++revision;
     const indices = selected().map(c => c.index);
+    const focus = configs.section.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : null;
     if (request > 1 && !checking) notice = "";
     plan = null;
     checking = indices.length > 0;
     render();
-    if (!checking) return;
-    const result = await run({ type: "PlanJavaEngines", preview: preview.id, selected: indices });
+    if (!checking) { configs.update([], false); return; }
+    const result = await run({ type: "PlanJavaEngines", preview: preview.id, selected: indices, configs: configs.tokens() });
     if (request !== revision || !body.contains(pane) || signal.aborted) return;
     checking = false;
     if (result?.type === "JavaEnginesPlan") plan = result;
     else { primary(product("jei_apply", selected().length), false); retry.hidden = false; prompt.textContent = product("importStale"); return; }
+    if (configs.update(plan.rows.flatMap(e => e.files), copy.input.checked)) { await refresh(); return; }
     render();
+    if (focus && document.activeElement === document.body) configs.section.querySelector<HTMLInputElement>(`[data-key="${focus}"]`)?.focus();
   };
   const reload = async (message: string) => {
     const request = ++revision;
@@ -313,7 +330,7 @@ export function engineSelection(
         targets: new Map(entries.flatMap((entry, i) => {
           const id = entry.target()?.target_id;
           return id ? [[rows[i].index, id] as const] : [];
-        })), copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message });
+        })), copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, configs: configs.draft });
   };
   copy.input.onchange = () => { notice = ""; render(); };
   let stopping = false;
@@ -328,7 +345,7 @@ export function engineSelection(
   const perform = async () => {
     if (body.inert || submit?.disabled || signal.aborted) return;
     if (active !== null) { stop(); return; }
-    if (!plan || checking) return;
+    if (!plan || checking || (copy.input.checked && configs.blocked())) return;
     const request = revision;
     const choices = selected();
     const risks = document.createElement("div");
@@ -342,10 +359,13 @@ export function engineSelection(
         product("jei_swap", target.replacement_name || e.summary), categoryEffect(e, target),
       ].filter(Boolean).join(" · ")));
     }
+    if (risks.childElementCount) risks.prepend(span(product("jei_impact")));
+    const impacts = copy.input.checked ? configs.impacts() : [];
+    for (const impact of impacts) risks.append(span(impact));
     const confirm = risks.childElementCount > 0;
     if (confirm) {
-      risks.prepend(span(product("jei_impact")));
-      if (!await ask(product("jei_confirm"), risks, product("jei_replacing"), product("importBack"), true)) {
+      if (!await ask(product(impacts.length ? "jeiConfigConfirm" : "jei_confirm"), risks,
+        product(impacts.length ? "importDo" : "jei_replacing"), product("importBack"), true)) {
         submit?.focus();
         return;
       }
@@ -353,7 +373,7 @@ export function engineSelection(
     if (request !== revision || !pane.isConnected || signal.aborted) return;
     const token = copy.input.checked && plan.bytes !== null ? plan.plan : null;
     active = token;
-    const held = [tools, copy.row, retry, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")];
+    const held = [tools, copy.row, retry, configs.section, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")];
     held.forEach(el => { el.inert = true; });
     body.inert = token === null;
     if (token !== null) {

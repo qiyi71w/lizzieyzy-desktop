@@ -273,7 +273,29 @@
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
-.java-comparison label { display: flex; gap: 8px; align-items: baseline; }
+.java-comparison label, .java-config-choices label { display: flex; gap: 8px; align-items: baseline; }
+.java-config-choices fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 14px 0;
+  padding: 6px 14px;
+  border: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.java-config-choices legend {
+  padding: 0;
+  max-width: 100%;
+  font-weight: 600;
+  user-select: text;
+}
+.java-config-choices label { padding-block: 3px; }
+.java-config-choices label input { flex: none; }
+.java-config-choices [role="status"] { color: var(--ds-warning-text); }
+.java-config-impact { white-space: pre-wrap; overflow-wrap: anywhere; }
+.java-import-replaces[hidden] { display: none; }
 .java-comparison-values {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

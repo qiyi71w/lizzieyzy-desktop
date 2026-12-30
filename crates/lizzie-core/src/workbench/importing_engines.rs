@@ -1,5 +1,5 @@
 //! Engine-only import merges with the live settings, without restarting any process.
-mod conflicts;
+pub(super) mod conflicts;
 
 use super::{EngineCopyJob, Workbench, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 use crate::api::{ApiError, CommandResult, ErrorKind, JavaEngineChoice, JavaEngineRow, JavaEngineSkip, JavaEnginesPreview};
@@ -99,7 +99,7 @@ impl Workbench {
             || self.analysis_uses_entry(id) || self.benchmarking_entry(id) || self.coach_uses_entry(id)
     }
 
-    pub fn java_engine_selection(&mut self, id: u64, selected: &[u32]) -> Option<impl FnOnce() -> PreparedSelection + use<>> {
+    pub fn java_engine_selection(&mut self, id: u64, selected: &[u32], configs: Vec<String>) -> Option<impl FnOnce() -> PreparedSelection + use<>> {
         let preview = self.java_engines.as_mut().filter(|_| id == self.next_preview && self.java_copy.is_none())?;
         let rows = &preview.plan.rows;
         let selected = selection(rows, selected)?;
@@ -109,7 +109,8 @@ impl Workbench {
         preview.copy = None;
         let files = preview.batch.engine_files.clone();
         let store = self.resource_store();
-        Some(move || PreparedSelection { preview: id, revision, selected, plan: Self::plan_files(&files, &entries, &store) })
+        let inputs = self.java_config_inputs(id, configs);
+        Some(move || PreparedSelection { preview: id, revision, selected, plan: Self::plan_files(&files, &entries, &store, inputs) })
     }
 
     pub fn finish_java_engine_selection(&mut self, prepared: PreparedSelection) -> CommandResult {
@@ -134,7 +135,7 @@ impl Workbench {
         let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && self.java_copy.is_none()
             && p.targets == self.config.engine.engines)?;
         let (token, files) = preview.copy.as_ref()?;
-        if revision != *token || !files.entries.iter().map(|e| e.0 as u32).eq(selected.iter().copied()) { return None; }
+        if revision != *token || !files.resolved() || !files.entries.iter().map(|e| e.0 as u32).eq(selected.iter().copied()) { return None; }
         let (_, plan) = preview.copy.take()?;
         self.guard_java_saves = true;
         Some(self.start_java_copy(id, Some(revision), plan))
@@ -180,7 +181,10 @@ impl Workbench {
             if chosen.insert(choice.index, target).is_some() { return Ok(Err(IMPORT_STALE)); }
         }
         if self.config.engine.engines != preview.targets { return Ok(Err(IMPORT_STALE)); }
-        if !replaced.is_empty() && !confirmed { return Ok(Err(IMPORT_NEEDS_REPLACE)); }
+        if staged.as_ref().is_some_and(|s| !s.current_configs(&self.config)) { return Ok(Err(IMPORT_STALE)); }
+        if (!replaced.is_empty() || staged.as_ref().is_some_and(|s| s.restores())) && !confirmed {
+            return Ok(Err(IMPORT_NEEDS_REPLACE));
+        }
         let mut rows = preview.plan.rows.clone();
         let mut next = self.config.clone();
         for (row, profile) in rows.iter_mut().zip(current.profiles) {
@@ -242,6 +246,7 @@ impl Workbench {
                     profile.command = command;
                     let origin = next.engine.java_origins.get_mut(&profile.id).expect("selected engine origin");
                     conflicts::record_rewrite(origin, profile, self.engines.roots());
+                    origin.receipt = Some(placed.receipt.clone());
                 }
             }
         } else {

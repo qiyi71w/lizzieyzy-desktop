@@ -1312,8 +1312,8 @@ async fn run_command(
                 Err(failure) => Ok(CommandResult::JavaImportFailed { failure }),
             }
         }
-        Command::PlanJavaEngines { preview, selected } => {
-            let Some(plan) = shared.workbench.lock().unwrap().java_engine_selection(preview, &selected) else {
+        Command::PlanJavaEngines { preview, selected, configs } => {
+            let Some(plan) = shared.workbench.lock().unwrap().java_engine_selection(preview, &selected, configs) else {
                 return Ok(stale_import());
             };
             let prepared = tauri::async_runtime::spawn_blocking(plan).await
@@ -1365,15 +1365,15 @@ async fn run_command(
             .without_own_program(&own_program_dirs(&app));
             // Reading stays off the workbench lock and the UI thread.
             let read_app = app.clone();
-            let (request, store) = {
+            let (request, store, inputs) = {
                 let mut wb = shared.workbench.lock().unwrap();
-                (wb.begin_java_preview(), wb.resource_store())
+                (wb.begin_java_preview(), wb.resource_store(), wb.initial_java_configs())
             };
             let read = tauri::async_runtime::spawn_blocking(move || {
                 let mut candidate = java_import::read(&source)?;
                 commentary::discover_java_credential(&read_app, &mut candidate);
                 cloud_import::discover_java_credentials(&read_app, &mut candidate);
-                Ok::<_, lizzie_core::api::ImportFailure>(Workbench::prepare_java_import(candidate, &store))
+                Ok::<_, lizzie_core::api::ImportFailure>(Workbench::prepare_java_import(candidate, &store, inputs))
             }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))?;
             match read {
                 Ok(candidate) => {
@@ -1388,8 +1388,8 @@ async fn run_command(
                 }
             }
         }
-        Command::PlanJavaImportFiles { preview, copy_credentials } => {
-            let Some(plan) = shared.workbench.lock().unwrap().java_file_selection(preview, copy_credentials) else {
+        Command::PlanJavaImportFiles { preview, copy_credentials, configs } => {
+            let Some(plan) = shared.workbench.lock().unwrap().java_file_selection(preview, copy_credentials, configs) else {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             };
             let plan = tauri::async_runtime::spawn_blocking(plan).await
@@ -1408,6 +1408,7 @@ async fn run_command(
             replace,
             recovery,
             copy_engines,
+            file_revision,
         } => {
             if shared.close_after_java.load(Ordering::Acquire) || shared.importing_java.swap(true, Ordering::AcqRel) {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
@@ -1415,7 +1416,11 @@ async fn run_command(
             let _submission = JavaSubmission { app: &app, shared: &shared, preview };
             // The engine files are copied first, off the workbench, with progress and a stop;
             // nothing is imported when the copy stops or fails.
-            let job = if copy_engines { shared.workbench.lock().unwrap().java_engine_copy(preview, &copy_credentials)? } else { None };
+            let job = if copy_engines {
+                let mut wb = shared.workbench.lock().unwrap();
+                if !wb.java_files_current(preview, file_revision, &copy_credentials) { return Ok(stale_import()); }
+                wb.java_engine_copy(preview, &copy_credentials)?
+            } else { None };
             if let Some(job) = job {
                 if !copy_java_files(&app, &shared, job, None).await? {
                     return Ok(CommandResult::Refused { message_key: IMPORT_COPY_STOPPED.into() });

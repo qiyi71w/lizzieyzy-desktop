@@ -14,7 +14,10 @@ Both have preload off. Importing does not switch engines or change your startup 
   **Engines only** and off for **Full import** (完整导入). The space estimate counts shared files
   once. Select an engine name in the preview or report to check file locations and shared
   references. Editing a shared config affects every entry using it. Separate source configs
-  remain independent, even with identical contents. Changes to a program or its dependencies
+  remain independent, even with identical contents. On a later import, check which entries
+  use each version. Share your edited local copy to keep those entries in sync, or copy
+  the Java version separately. Restoring a deleted copy also brings it back for every
+  entry that still points to it. Changes to a program or its dependencies
   get a separate copy rather than replacing an older version. Copied KataGo programs remain
   external engines. Keep any files the report shows as still used in their original locations.
 

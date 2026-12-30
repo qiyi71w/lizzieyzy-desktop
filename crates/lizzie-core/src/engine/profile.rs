@@ -273,6 +273,8 @@ pub struct EngineSettings {
     /// Local id to the Java entry it came from, independent of catalog order and editor drafts.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub java_origins: std::collections::BTreeMap<String, JavaEngineOrigin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_analysis_receipt: Option<String>,
     /// The order of the list's groups ([`Self::group`]).
     pub category_order: CategoryOrder,
     pub startup: EngineStartup,
@@ -322,6 +324,9 @@ pub struct JavaEngineOrigin {
     pub renamed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rewritten: Option<String>,
+    /// The immutable file record of this entry's current import, not a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<String>,
 }
 
 impl EngineSettings {
