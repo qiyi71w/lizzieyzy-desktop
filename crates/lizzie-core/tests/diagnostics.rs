@@ -1,5 +1,5 @@
 //! 诊断与日志 through the workbench commands the dialog sends (`SetLogging`, `SetFullTrace`).
-use lizzie_core::diagnostics::{DiagnosticModule, LoggingSettings, TraceScope};
+use lizzie_core::diagnostics::{DiagnosticModule, Diagnostics, LoggingSettings, TraceScope};
 use lizzie_core::diagnostics::journal::{read, Channel, Event, Operation, ResultCode, SyncStep};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
@@ -21,6 +21,12 @@ fn workbench(root: &std::path::Path) -> Workbench {
     Workbench::new(storage(root), Some("zh-CN"), Box::new(NoEngine), Vec::new())
 }
 
+// These tests inspect sealed files, not the shutdown latency of a busy machine.
+fn seal(diagnostics: &Diagnostics) {
+    diagnostics.close();
+    assert!(diagnostics.flush());
+}
+
 fn events(root: &std::path::Path, channel: Channel) -> Vec<Event> {
     read(&storage(root).logs_dir, channel).unwrap().flat_map(|s| s.unwrap().records).map(|r| r.event).collect()
 }
@@ -36,7 +42,7 @@ fn switches_take_effect_at_once_and_survive_a_restart() {
     wb.diagnostics().engine_event(1, 1, Event::Waiting);
     assert!(wb.set_logging(LoggingSettings { diagnostics_enabled: false, ..only_gtp.clone() }).unwrap());
     wb.diagnostics().engine_event(1, 2, Event::Waiting);
-    assert!(wb.diagnostics().finish());
+    seal(wb.diagnostics());
     let daily = events(dir.path(), Channel::Daily);
     assert!(matches!(&daily[..], [
         Event::Settings { enabled: true, .. },
@@ -71,7 +77,7 @@ fn choosing_scopes_records_nothing_until_a_session_starts_and_a_restart_does_not
     assert!(!storage(dir.path()).logs_dir.join("network-trace.log").exists());
     assert!(wb.set_full_trace(false, None).unwrap());
     wb.diagnostics().socket_frame(true);
-    assert!(wb.diagnostics().finish());
+    seal(wb.diagnostics());
     assert_eq!(events(dir.path(), Channel::NetworkTrace), [Event::SocketFrame { sent: false }]);
     assert_eq!(events(dir.path(), Channel::BoardTrace), [Event::Sync(SyncStep::Confirmed)]);
 
@@ -102,7 +108,7 @@ fn network_failures_are_written_even_with_diagnostics_off() {
     wb.set_logging(LoggingSettings { diagnostics_enabled: false, ..LoggingSettings::default() }).unwrap();
     wb.diagnostics().network(Operation::Authentication, ResultCode::Ok, 5);
     wb.diagnostics().network(Operation::Authentication, ResultCode::Denied, 7);
-    assert!(wb.diagnostics().finish());
+    seal(wb.diagnostics());
     let daily = events(dir.path(), Channel::Daily);
     assert!(matches!(&daily[..], [
         Event::Settings { enabled: true, .. }, Event::Settings { enabled: false, .. },
@@ -129,7 +135,7 @@ fn a_new_session_prunes_old_and_excess_parts_only_in_its_own_channel() {
     let daily = part("daily", 1, 3, 60 << 20);
     wb.set_full_trace(true, Some(vec![TraceScope::NetworkWebSocket])).unwrap();
     wb.diagnostics().socket_frame(true);
-    assert!(wb.diagnostics().finish());
+    seal(wb.diagnostics());
     assert!(!expired.exists() && !excess.exists());
     assert!(recent.exists() && other.exists() && daily.exists());
 }
@@ -137,7 +143,6 @@ fn a_new_session_prunes_old_and_excess_parts_only_in_its_own_channel() {
 #[test]
 fn a_new_run_reads_valid_rows_before_a_damaged_tail_and_respects_the_saved_switches() {
     use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
-    use lizzie_core::diagnostics::Diagnostics;
     use std::io::{Seek, SeekFrom, Write};
     let root = tempfile::tempdir().unwrap();
     let logs = root.path();
@@ -145,7 +150,7 @@ fn a_new_run_reads_valid_rows_before_a_damaged_tail_and_respects_the_saved_switc
     std::fs::write(&old, "legacy-private").unwrap();
     let first = Diagnostics::new(logs.into());
     first.engine_event(1, 0, Event::Engine(Stage::Start));
-    assert!(first.finish());
+    seal(&first);
     let file = std::fs::read_dir(logs.join("journal-v1")).unwrap().map(|e| e.unwrap().path())
         .find(|p| p.extension().is_some_and(|ext| ext == "jsonl")).unwrap();
     let mut f = std::fs::OpenOptions::new().write(true).open(file).unwrap();
@@ -159,7 +164,7 @@ fn a_new_run_reads_valid_rows_before_a_damaged_tail_and_respects_the_saved_switc
     next.engine_event(2, 0, Event::Stderr { bytes: 30 });
     next.stop_full_trace();
     next.engine_event(2, 0, Event::Stderr { bytes: 42 });
-    assert!(next.finish());
+    seal(&next);
     let daily = read(logs, Channel::Daily).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
     assert_eq!(daily.len(), 1);
     assert!(daily[0].incomplete);
