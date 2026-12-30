@@ -1,14 +1,14 @@
 //! Comparison uses the original launch arguments, never their display redaction. Only the
 //! local catalog id can be a replacement target. A Java id is a hint within one source.
 use crate::api::{JavaEngineConflict, JavaEngineDifference as Diff, JavaEngineRow, JavaEngineSkip};
-use crate::engine::gtp::{prepare_launch_parts, split_command};
 use crate::engine::command_line::launch_file_option;
-use std::path::{Path, PathBuf};
+use crate::engine::gtp::{prepare_launch_parts, split_command};
 use crate::engine::profile::{EngineProfile, EngineSettings, JavaEngineOrigin};
-use crate::java_import::EngineBatch;
-use crate::sanitize::sanitize;
+use crate::java_import::{uses_password_wrapper, EngineBatch};
+use crate::sanitize::{sanitize, REDACTED};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 fn fingerprint(value: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(value))
@@ -87,7 +87,8 @@ impl Candidate<'_> {
         if profile.managed != target.managed { differences.push(Diff::Managed); }
         Some(JavaEngineConflict {
             target_id: self.local.then(|| target.id.clone()), position: self.position,
-            name: sanitize(&target.name), command: sanitize(&target.command), category: target.engine_category(),
+            name: sanitize(&target.name), category: target.engine_category(),
+            command: if uses_password_wrapper(&target.command) { REDACTED.into() } else { sanitize(&target.command) },
             board: [target.width, target.height], komi: target.komi,
             previous_import: prior.is_some(), occupied: false, differences,
             replacement_name: if same_name || renamed { sanitize(&target.name) } else { append_name.to_owned() },
@@ -100,7 +101,12 @@ pub(super) fn plan(batch: &EngineBatch, settings: &EngineSettings, roots: &[Path
     let mut origins = HashMap::new();
     let source = fingerprint(batch.directory.as_os_str().as_encoded_bytes());
     // Reserve names in source order. Unchecking one row never silently changes another's name.
-    let mut names: HashSet<String> = settings.engines.iter().map(|p| p.name.trim().to_owned()).collect();
+    let mut names = HashSet::new();
+    let mut namesakes = HashSet::new();
+    for local in &settings.engines {
+        let name = local.name.trim();
+        if !names.insert(name.to_owned()) { namesakes.insert(name); }
+    }
     let original_names: HashSet<_> = batch.profiles.iter().flatten().map(|p| p.name.trim()).collect();
     let mut candidates: Vec<_> = settings.engines.iter().enumerate().map(|(i, profile)| Candidate {
         profile, position: i as u32 + 1, command: command_key(profile, roots), local: true,
@@ -123,6 +129,9 @@ pub(super) fn plan(batch: &EngineBatch, settings: &EngineSettings, roots: &[Path
             let previous = if other.local { settings.java_origins.get(id) } else { None };
             if let Some(mut conflict) = other.compare(profile, &origin, previous, &row.append_name) {
                 conflict.occupied = other.local && busy(id);
+                if other.local && namesakes.contains(other.profile.name.trim()) {
+                    conflict.replacement_name.clone_from(&row.append_name);
+                }
                 row.conflicts.push(conflict);
             }
         }

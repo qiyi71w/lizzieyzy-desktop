@@ -3597,12 +3597,7 @@ fn engine(
         _ => None,
     };
 
-    // In sshpass -p introduces a password, whereas in ssh it specifies a port. Do not
-    // inspect the wrapper's arguments as files or expose any part of the wrapped command.
-    let password_wrapper = split_command(original.trim()).iter().any(|token| {
-        let name = token.rsplit(['/', '\\']).next().unwrap_or_default();
-        name.eq_ignore_ascii_case("sshpass") || name.eq_ignore_ascii_case("sshpass.exe")
-    });
+    let password_wrapper = uses_password_wrapper(&original);
     let command = if let Some(launch) = &cloud_launch {
         cloud::marker(launch).to_owned()
     } else {
@@ -3653,6 +3648,15 @@ fn engine(
         ..EngineProfile::default()
     };
     (view, Some((profile, ssh_password)))
+}
+
+/// In sshpass -p introduces a password, whereas in ssh it specifies a port. Do not
+/// inspect the wrapper's arguments as files or expose any part of the wrapped command.
+pub(crate) fn uses_password_wrapper(command: &str) -> bool {
+    split_command(command.trim()).iter().any(|token| {
+        let name = token.rsplit(['/', '\\']).next().unwrap_or_default();
+        name.eq_ignore_ascii_case("sshpass") || name.eq_ignore_ascii_case("sshpass.exe")
+    })
 }
 
 /// Whether `path` is in a macOS app's `Contents/app/`, where LizzieYzy Next (Java) keeps its

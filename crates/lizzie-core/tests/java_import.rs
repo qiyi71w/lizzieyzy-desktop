@@ -500,6 +500,39 @@ fn engine_selection_keeps_group_and_startup_choices_and_uses_source_not_click_or
 }
 
 #[test]
+fn replacement_distinguishes_local_namesakes_without_exposing_wrapped_commands() {
+    use lizzie_core::api::{JavaEngineChoice, JavaEngineDifference};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let existing = json!({"engine":{"engines":[
+        {"name":"Same", "id":"first", "command":"sshpass -p OFFLINE-FIXTURE-A ssh one"},
+        {"name":"Same", "id":"other", "command":"sshpass -p OFFLINE-FIXTURE-B ssh two"}
+    ]}});
+    std::fs::create_dir_all(product.join("config")).unwrap();
+    std::fs::write(storage(&product).config_file, existing.to_string()).unwrap();
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Same", "command":"engines/fake-katago gtp"}
+    ]}}).to_string()).unwrap();
+    let mut wb = workbench(&product, Recorder::default());
+    let p = wb.preview_java_engines(read());
+    assert!(!serde_json::to_string(&p).unwrap().contains("OFFLINE-FIXTURE"));
+    let targets = &p.rows[0].conflicts;
+    assert_eq!(targets.len(), 2);
+    assert!(targets.iter().all(|t| t.differences.contains(&JavaEngineDifference::Command) && t.replacement_name == "Same (2)"));
+    let choice = JavaEngineChoice { index: 0, replace_id: Some("other".into()) };
+    let report = wb.apply_java_engines(p.id, &[choice], true, read()).unwrap().unwrap();
+    assert!(!serde_json::to_string(&report).unwrap().contains("OFFLINE-FIXTURE"));
+    let saved = saved_config(&product).engine.engines;
+    assert_eq!(saved[0].name, "Same");
+    assert!(saved[0].command.contains("OFFLINE-FIXTURE-A"));
+    assert_eq!(saved[1].name, "Same (2)");
+    assert_eq!(report[0].name, saved[1].name);
+}
+
+#[test]
 fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments() {
     use lizzie_core::api::JavaEngineSkip;
     let tmp = tempfile::tempdir().unwrap();
