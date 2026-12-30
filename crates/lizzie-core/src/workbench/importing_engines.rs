@@ -206,7 +206,7 @@ impl Workbench {
         for row in &rows {
             let result = match row.skip {
                 Some(reason) => format!("skipped: {reason:?}"),
-                None if row.depends_on_java => "added; requires Java folders".into(),
+                None if row.depends_on_java => "added; requires Java folders; moving or deleting the originals may prevent startup".into(),
                 None => "added".into(),
             };
             self.log(false, format!("Java engine {} {:?}: {result}; {} bytes, {} reused", row.index + 1, row.name, row.copied_bytes, row.reused_files));

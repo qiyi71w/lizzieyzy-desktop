@@ -451,6 +451,9 @@ fn certificates_named_by_the_launch_command_stay_in_java_without_extending_the_c
         }
     }
     for command in read_back_commands(&product) { assert!(command.contains(&s(&cert))); }
+    let logs = wb.take_logs();
+    assert!(logs.iter().any(|line| line.text.contains("ca.pem -> original")));
+    assert!(logs.iter().any(|line| line.text.contains("requires Java folders") && line.text.contains("may prevent startup")));
     assert!(!snapshot(&storage(&product).resources_dir).iter().any(|(_, bytes)| bytes == b"CA"));
 }
 

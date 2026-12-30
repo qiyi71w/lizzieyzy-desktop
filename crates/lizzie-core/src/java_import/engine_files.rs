@@ -455,7 +455,7 @@ fn copy(source: &Path, target: &Path, cancel: &AtomicBool, tick: &mut impl FnMut
 #[derive(Debug)]
 pub(crate) struct ImportLock {
     path: PathBuf,
-    _file: fs::File,
+    file: Option<fs::File>,
     made: Vec<PathBuf>,
 }
 
@@ -484,15 +484,16 @@ impl ImportLock {
         if file.metadata()?.len() != 0 || !same_file(&file, &path) {
             return Err(busy());
         }
-        Ok(Self { path, _file: file, made: Vec::new() })
+        Ok(Self { path, file: Some(file), made: Vec::new() })
     }
 }
 
 impl Drop for ImportLock {
     fn drop(&mut self) {
-        // Removed while still held; the lock goes with the file handle.
-        if same_file(&self._file, &self.path) {
-            let _ = fs::remove_file(&self.path);
+        // Unlink while held, then close the handle before removing empty parents:
+        // Windows finishes deleting the file when the last handle is closed.
+        if let Some(file) = self.file.take() {
+            if same_file(&file, &self.path) { let _ = fs::remove_file(&self.path); }
         }
         remove_empty(&self.made);
     }
