@@ -270,6 +270,9 @@ used from the Java folders. In the guide, expand the engine details and select a
 to check where its files will be used and which engines share a config. Keep files still used
 in their original locations (see
 [Importing LizzieYzy Next (Java) settings](settings-and-data.md#importing-lizzieyzy-next-java-settings)).
+If you copy more engines later, both import modes recognize unchanged shared configs.
+If you edited a local copy, choose whether the new engines should use it or a separate
+copy of the Java file.
 
 Passwords and keys (analysis SSH, cloud engine, AI explanation, **Contribute** (跑谱贡献) account
 and command) are copied only when you tick them; they go to the system credential store, never

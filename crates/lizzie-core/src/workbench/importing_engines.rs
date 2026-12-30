@@ -1,5 +1,5 @@
 //! Engine-only import merges with the live settings, without restarting any process.
-mod conflicts;
+pub(super) mod conflicts;
 pub(super) mod consent;
 use crate::api::JavaCredentialConsent;
 
@@ -196,7 +196,7 @@ impl Workbench {
             || self.analysis_uses_entry(id) || self.benchmarking_entry(id) || self.coach_uses_entry(id)
     }
 
-    pub fn java_engine_selection(&mut self, id: u64, selected: &[u32]) -> Option<impl FnOnce() -> PreparedSelection + use<>> {
+    pub fn java_engine_selection(&mut self, id: u64, selected: &[u32], configs: Vec<String>) -> Option<impl FnOnce() -> PreparedSelection + use<>> {
         let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && self.java_copy.is_none() && p.active.is_none())?;
         let rows = &preview.plan.rows;
         let selected = selection(rows, selected)?;
@@ -207,7 +207,8 @@ impl Workbench {
         preview.pending = None;
         let files = preview.batch.engine_files.clone();
         let store = self.resource_store();
-        Some(move || PreparedSelection { preview: id, revision, selected, plan: Self::plan_files(&files, &entries, &store) })
+        let inputs = self.java_config_inputs(id, configs);
+        Some(move || PreparedSelection { preview: id, revision, selected, plan: Self::plan_files(&files, &entries, &store, inputs) })
     }
 
     pub fn finish_java_engine_selection(&mut self, prepared: PreparedSelection) -> CommandResult {
@@ -251,7 +252,7 @@ impl Workbench {
         let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && self.java_copy.is_none()
             && p.targets == self.config.engine.engines)?;
         let (token, files) = preview.copy.as_ref()?;
-        if revision != *token || !files.entries.iter().map(|e| e.0 as u32).eq(selected.iter().copied()) { return None; }
+        if revision != *token || !files.resolved() || !files.entries.iter().map(|e| e.0 as u32).eq(selected.iter().copied()) { return None; }
         let (_, plan) = preview.copy.take()?;
         preview.pending = None;
         self.guard_java_saves = true;
@@ -308,8 +309,11 @@ impl Workbench {
             if chosen.insert(choice.index, target).is_some() { return Ok(Err(IMPORT_STALE)); }
         }
         if self.config.engine.engines != preview.targets { return Ok(Err(IMPORT_STALE)); }
+        if staged.as_ref().is_some_and(|s| !s.current_configs(&self.config)) { return Ok(Err(IMPORT_STALE)); }
         let missing = chosen.keys().any(|&i| preview.plan.rows[i as usize].can_keep_missing);
-        if (!replaced.is_empty() || missing) && !confirmed { return Ok(Err(IMPORT_NEEDS_REPLACE)); }
+        if (!replaced.is_empty() || missing || staged.as_ref().is_some_and(|s| s.restores())) && !confirmed {
+            return Ok(Err(IMPORT_NEEDS_REPLACE));
+        }
         let writes = match preview.authorized(&self.config, selected, grants) {
             Ok(writes) => writes,
             Err(key) => return Ok(Err(key)),
@@ -364,7 +368,6 @@ impl Workbench {
         let copied = copied.transpose()
             .map_err(|e| ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{}", sanitize(&e.to_string()))))?;
         if let Some(placed) = &copied {
-            placed.describe_selected(&mut rows);
             let mut added = preview.targets.len();
             for row in rows.iter_mut().filter(|r| r.skip.is_none()) {
                 let index = if let Some(target) = chosen[&row.index] { target.position as usize - 1 }
@@ -375,6 +378,7 @@ impl Workbench {
                     profile.command = command;
                     let origin = next.engine.java_origins.get_mut(&profile.id).expect("selected engine origin");
                     conflicts::record_rewrite(origin, profile, self.engines.roots());
+                    origin.receipt = Some(placed.receipt.clone());
                 }
             }
         } else {
@@ -403,7 +407,12 @@ impl Workbench {
             return Err(error);
         }
         preview.report(&mut rows, grants, store);
-        if let Some(files) = copied { files.keep(); }
+        if let Some(mut files) = copied {
+            files.complete_configs(&next);
+            files.describe_selected(&mut rows);
+            files.keep();
+            self.log_java_configs(rows.iter().flat_map(|row| &row.files));
+        }
         self.config = next;
         if untied { self.clear_analysis_judgment(); }
         self.refresh_probe_exclusions();

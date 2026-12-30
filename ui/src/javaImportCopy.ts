@@ -1,5 +1,5 @@
 // Localized text for the Java import preview and the actual outcome after applying it.
-import type { ImportEngineView, ImportFileView } from "./contract/generated";
+import type { ConfigVersionView, ImportEngineView, ImportFileView } from "./contract/generated";
 import { product, registerProduct, t } from "./i18n/index.ts";
 
 /** The refusal of an import whose copy of the engine files was stopped (core IMPORT_COPY_STOPPED). */
@@ -7,6 +7,24 @@ export const IMPORT_COPY_STOPPED = "product.importCopyStopped";
 
 registerProduct({
   ZhCn: {
+    jeiConfigUnchanged: "双方均未改动",
+    jeiConfigSource: "只有 Java 版改过",
+    jeiConfigLocal: "只有本地副本改过",
+    jeiConfigBoth: "双方都改过，内容不同",
+    jeiConfigEqual: "双方内容已一致",
+    jeiConfigMissing: "本地副本已删除",
+    jeiConfigUnavailable: "程序目录中的共用文件无法安全恢复。请另存 Java 版配置。",
+    jeiConfigRestored: "已恢复到原位置",
+    jeiConfigReused: "已沿用本地副本",
+    jeiConfigCopied: "已另存 Java 版配置",
+    jeiConfigUsers: "已有引用：{0}",
+    jeiConfigChoose: "请选择要使用的配置。",
+    jeiConfigSeparate: "另存 Java 版配置，原副本不变",
+    jeiConfigShare: "共用本地副本，之后的编辑对所有引用者生效",
+    jeiConfigRestore: "从 Java 版恢复到原位置",
+    jeiConfigImpact: "恢复后，以下条目将使用 Java 版配置：{0}",
+    jeiConfigConfirm: "确认导入并恢复配置？",
+    jeiConfigBatch: "选择本批共用的配置：{0}",
     importCopyError: "无法复制引擎文件：{0}。请检查文件后重新预览，或保留原引用。",
     importCopyEngines: "把引擎文件复制到 LizzieYzy Next",
     importCopyEnginesSub: "从 Java 版文件夹复制程序、依赖、权重和配置，共 {0}。不复制时请保留原文件。",
@@ -38,6 +56,24 @@ registerProduct({
     importJavaAppMissing: "此引擎用到的文件原在 LizzieYzy Next（Java 版）的应用里，现在找不到了：该应用可能已被替换、移动或删除。请在{0}里下载 LizzieYzy Next 的引擎包。",
   },
   ZhTw: {
+    jeiConfigUnchanged: "雙方均未修改",
+    jeiConfigSource: "只有 Java 版修改過",
+    jeiConfigLocal: "只有本機副本修改過",
+    jeiConfigBoth: "雙方都修改過，內容不同",
+    jeiConfigEqual: "雙方內容已相同",
+    jeiConfigMissing: "本機副本已刪除",
+    jeiConfigUnavailable: "程式資料夾中的共用檔案無法安全還原。請另存 Java 版設定。",
+    jeiConfigRestored: "已還原到原位置",
+    jeiConfigReused: "已沿用本機副本",
+    jeiConfigCopied: "已另存 Java 版設定",
+    jeiConfigUsers: "現有使用者：{0}",
+    jeiConfigChoose: "請選擇要使用的設定。",
+    jeiConfigSeparate: "另存 Java 版設定，原副本不變",
+    jeiConfigShare: "共用本機副本，日後編輯會影響所有使用者",
+    jeiConfigRestore: "從 Java 版還原到原位置",
+    jeiConfigImpact: "還原後，以下項目將使用 Java 版設定：{0}",
+    jeiConfigConfirm: "確認匯入並還原設定？",
+    jeiConfigBatch: "選擇本批共用的設定：{0}",
     importCopyError: "無法複製引擎檔案：{0}。請檢查檔案後重新預覽，或保留原路徑。",
     importCopyEngines: "把引擎檔案複製到 LizzieYzy Next",
     importCopyEnginesSub: "從 Java 版資料夾複製程式、相依檔案、權重與設定，共 {0}。不複製時請保留原檔。",
@@ -69,6 +105,24 @@ registerProduct({
     importJavaAppMissing: "此引擎用到的檔案原在 LizzieYzy Next（Java 版）的應用程式裡，現在找不到了：該應用程式可能已被取代、移動或刪除。請在{0}裡下載 LizzieYzy Next 的引擎套件。",
   },
   EnUs: {
+    jeiConfigUnchanged: "Neither copy changed",
+    jeiConfigSource: "Only the Java file changed",
+    jeiConfigLocal: "Only the local copy changed",
+    jeiConfigBoth: "Both changed and now differ",
+    jeiConfigEqual: "Both copies now match",
+    jeiConfigMissing: "Local copy deleted",
+    jeiConfigUnavailable: "The shared file in the program folder cannot be restored safely. Save a separate copy from Java.",
+    jeiConfigRestored: "Restored at the original location",
+    jeiConfigReused: "Reused the local copy",
+    jeiConfigCopied: "Saved a separate copy from Java",
+    jeiConfigUsers: "Current entries: {0}",
+    jeiConfigChoose: "Choose which configuration to use.",
+    jeiConfigSeparate: "Save a separate copy from Java. Keep existing files.",
+    jeiConfigShare: "Share the local copy. Future edits affect all its users.",
+    jeiConfigRestore: "Restore from Java at the original location",
+    jeiConfigImpact: "Restoring this file makes these entries use the Java configuration: {0}",
+    jeiConfigConfirm: "Import and restore configurations?",
+    jeiConfigBatch: "Choose a configuration for this batch: {0}",
     importCopyError: "Cannot copy engine files: {0}. Check the files and preview again, or keep using the originals.",
     importCopyEngines: "Copy the engine files into LizzieYzy Next",
     importCopyEnginesSub: "Copy programs, dependencies, weights and configs from the Java folders ({0}). Keep the original files if you leave this off.",
@@ -100,6 +154,24 @@ registerProduct({
     importJavaAppMissing: "This engine used files inside the LizzieYzy Next (Java) app that are no longer there; the app may have been replaced, moved or deleted. Download a LizzieYzy Next engine package in {0}.",
   },
   JaJp: {
+    jeiConfigUnchanged: "両方とも変更なし",
+    jeiConfigSource: "Java 版のみ変更あり",
+    jeiConfigLocal: "ローカルのコピーのみ変更あり",
+    jeiConfigBoth: "両方に変更があり、内容が異なります",
+    jeiConfigEqual: "現在は両方の内容が同じです",
+    jeiConfigMissing: "ローカルのコピーが削除されています",
+    jeiConfigUnavailable: "プログラムフォルダーの共有ファイルを安全に復元できません。Java 版の設定を別に保存してください。",
+    jeiConfigRestored: "元の場所に復元しました",
+    jeiConfigReused: "ローカルのコピーを使用しました",
+    jeiConfigCopied: "Java 版の設定を別に保存しました",
+    jeiConfigUsers: "現在使用中の項目：{0}",
+    jeiConfigChoose: "使用する設定を選んでください。",
+    jeiConfigSeparate: "Java 版の設定を別に保存し、既存のファイルは残す",
+    jeiConfigShare: "ローカルのコピーを共有する。今後の編集は共有する全項目に反映されます",
+    jeiConfigRestore: "Java 版から元の場所に復元する",
+    jeiConfigImpact: "復元すると次の項目で Java 版の設定が使われます：{0}",
+    jeiConfigConfirm: "設定を復元してインポートしますか？",
+    jeiConfigBatch: "今回共有する設定を選択：{0}",
     importCopyError: "エンジンファイルをコピーできません：{0}。ファイルを確認して再度プレビューするか、元のファイルを使用してください。",
     importCopyEngines: "エンジンファイルを LizzieYzy Next にコピー",
     importCopyEnginesSub: "Java 版のフォルダーからプログラム、依存ファイル、ウェイト、設定をコピーします（{0}）。オフの場合は元のファイルを残してください。",
@@ -131,6 +203,24 @@ registerProduct({
     importJavaAppMissing: "このエンジンが使っていたファイルは LizzieYzy Next（Java 版）のアプリ内にありましたが、見つかりません。アプリが置き換えられたか、移動または削除された可能性があります。{0} で LizzieYzy Next のエンジンパッケージをダウンロードしてください。",
   },
   KoKr: {
+    jeiConfigUnchanged: "양쪽 모두 변경 없음",
+    jeiConfigSource: "Java 파일만 변경됨",
+    jeiConfigLocal: "로컬 사본만 변경됨",
+    jeiConfigBoth: "양쪽이 모두 변경되어 내용이 다름",
+    jeiConfigEqual: "현재 양쪽의 내용이 같음",
+    jeiConfigMissing: "로컬 사본 삭제됨",
+    jeiConfigUnavailable: "프로그램 폴더의 공유 파일을 안전하게 복원할 수 없습니다. Java 설정을 별도로 저장하세요.",
+    jeiConfigRestored: "원래 위치에 복원했습니다",
+    jeiConfigReused: "로컬 사본을 사용했습니다",
+    jeiConfigCopied: "Java 설정을 별도로 저장했습니다",
+    jeiConfigUsers: "현재 사용 중인 항목: {0}",
+    jeiConfigChoose: "사용할 설정을 선택하세요.",
+    jeiConfigSeparate: "기존 파일을 유지하고 Java 설정을 별도로 저장",
+    jeiConfigShare: "로컬 사본 공유. 이후 편집은 공유하는 모든 항목에 적용됩니다.",
+    jeiConfigRestore: "Java 파일을 원래 위치에 복원",
+    jeiConfigImpact: "복원하면 다음 항목에 Java 설정이 적용됩니다: {0}",
+    jeiConfigConfirm: "설정을 복원하고 가져올까요?",
+    jeiConfigBatch: "이번에 공유할 설정 선택: {0}",
     importCopyError: "엔진 파일을 복사할 수 없습니다: {0}. 파일을 확인한 후 다시 미리 보거나 원본 파일을 사용하세요.",
     importCopyEngines: "엔진 파일을 LizzieYzy Next로 복사",
     importCopyEnginesSub: "Java 버전 폴더에서 프로그램, 종속 파일, 가중치와 설정을 복사합니다({0}). 끄면 원본 파일을 보관하세요.",
@@ -162,6 +252,24 @@ registerProduct({
     importJavaAppMissing: "이 엔진이 쓰던 파일은 LizzieYzy Next(Java 판) 앱 안에 있었는데 지금은 찾을 수 없습니다. 앱이 교체되었거나 옮겨졌거나 삭제되었을 수 있습니다. {0}에서 LizzieYzy Next 엔진 패키지를 내려받으세요.",
   },
   ThTh: {
+    jeiConfigUnchanged: "ทั้งสองไฟล์ไม่มีการเปลี่ยนแปลง",
+    jeiConfigSource: "เปลี่ยนเฉพาะไฟล์ Java",
+    jeiConfigLocal: "เปลี่ยนเฉพาะสำเนาในเครื่อง",
+    jeiConfigBoth: "ทั้งสองไฟล์เปลี่ยนและเนื้อหาแตกต่างกัน",
+    jeiConfigEqual: "ขณะนี้เนื้อหาทั้งสองไฟล์ตรงกัน",
+    jeiConfigMissing: "สำเนาในเครื่องถูกลบแล้ว",
+    jeiConfigUnavailable: "ไม่สามารถกู้คืนไฟล์ที่ใช้ร่วมกันในโฟลเดอร์โปรแกรมได้อย่างปลอดภัย โปรดบันทึกสำเนาใหม่จาก Java",
+    jeiConfigRestored: "กู้คืนที่ตำแหน่งเดิมแล้ว",
+    jeiConfigReused: "ใช้สำเนาในเครื่องแล้ว",
+    jeiConfigCopied: "บันทึกสำเนาใหม่จาก Java แล้ว",
+    jeiConfigUsers: "รายการที่ใช้อยู่: {0}",
+    jeiConfigChoose: "เลือกการตั้งค่าที่จะใช้",
+    jeiConfigSeparate: "บันทึกสำเนาใหม่จาก Java โดยเก็บไฟล์เดิมไว้",
+    jeiConfigShare: "ใช้สำเนาในเครื่องร่วมกัน การแก้ไขภายหลังจะมีผลกับทุกรายการที่ใช้ไฟล์นี้",
+    jeiConfigRestore: "กู้คืนจาก Java ไปยังตำแหน่งเดิม",
+    jeiConfigImpact: "เมื่อกู้คืน รายการต่อไปนี้จะใช้การตั้งค่าจาก Java: {0}",
+    jeiConfigConfirm: "นำเข้าและกู้คืนการตั้งค่าหรือไม่",
+    jeiConfigBatch: "เลือกการตั้งค่าที่จะใช้ร่วมกันในการนำเข้าครั้งนี้: {0}",
     importCopyError: "คัดลอกไฟล์เอนจินไม่ได้: {0} ตรวจสอบไฟล์แล้วดูตัวอย่างอีกครั้ง หรือใช้ไฟล์เดิมต่อไป",
     importCopyEngines: "คัดลอกไฟล์เอนจินมาไว้ใน LizzieYzy Next",
     importCopyEnginesSub: "คัดลอกโปรแกรม ไฟล์ที่จำเป็น โมเดล และการตั้งค่าจากโฟลเดอร์ Java ({0}) หากปิดไว้ โปรดเก็บต้นฉบับไว้",
@@ -194,6 +302,14 @@ registerProduct({
   },
 });
 
+export function configUsers(version: ConfigVersionView): string {
+  return version.users.map(name => name || t("Menu.flashAnalyzeSettings")).join(", ");
+}
+
+export function configChange(version: ConfigVersionView): string {
+  return product(`jeiConfig${version.change}`) + " · " + product("jeiConfigUsers", configUsers(version));
+}
+
 export function copyTag(files: ImportFileView[]): string {
   return product(files.every((file) => !file.destination || file.reuse) ? "importReusedTag" : "importCopiedTag");
 }
@@ -207,5 +323,11 @@ export function fileLines(file: ImportFileView, engines: Pick<ImportEngineView, 
   const names = engines.filter((e) => users.includes(e.index)).map((e) => `#${e.index + 1} ${e.name}`);
   if (copying ? file.analysis : file.original_analysis) names.push(t("Menu.flashAnalyzeSettings"));
   if (names.length) lines.push(product("importFileShared", names.join(", ")));
+  if (copying && file.config) {
+    for (const version of file.config.versions) {
+      lines.push(configChange(version));
+      if (version.path !== destination) lines.push(version.path);
+    }
+  }
   return lines;
 }

@@ -103,7 +103,7 @@ fn repairing_local_files_renews_only_unchanged_remote_approvals() {
     let id = wb.preview_java_engines(read_engines(&JavaSource::new(&java, None)).unwrap()).id;
     let first = check(&mut wb, id, 0, Kind::Ikatago, true);
     let changed = check(&mut wb, id, 0, Kind::Ssh, false);
-    let plan = wb.java_engine_selection(id, &[0]).unwrap()();
+    let plan = wb.java_engine_selection(id, &[0], vec![]).unwrap()();
     let CommandResult::JavaEnginesPlan { plan, .. } = wb.finish_java_engine_selection(plan) else { panic!() };
     let edit = |index| JavaEngineRepair::File { index, reference: 0, path: java.join("tool").display().to_string(), only: true };
     let unchanged = wb.java_engine_repair(id, edit(0), vec![]).unwrap()().unwrap();
@@ -131,6 +131,106 @@ fn repairing_local_files_renews_only_unchanged_remote_approvals() {
     assert_eq!(fs::read_to_string(ika).unwrap(), "offline value");
     assert_eq!(fs::read_to_string(ssh).unwrap(), "independent");
     assert!(!serde_json::to_string(&report).unwrap().contains("offline value"));
+}
+
+#[test]
+fn repaired_entry_restores_shared_history_and_credentials_as_one_batch() {
+    use lizzie_core::api::{ConfigChange, ConfigHistoryView, JavaEngineRepair, JavaEngineRow};
+    use lizzie_core::workbench::IMPORT_NEEDS_REPLACE;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let java = root.join("java");
+    let vault = root.join("vault");
+    fs::create_dir_all(java.join("app")).unwrap();
+    fs::create_dir(&vault).unwrap();
+    fs::write(java.join("app/tool"), "offline tool").unwrap();
+    fs::write(java.join("shared.cfg"), "source").unwrap();
+    fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Remote", "command":"ikatago --username Alice --password \"offline value\"", "useJavaSSH":true,
+         "userName":"go", "ip":"offline.invalid", "password":ENCODED},
+        {"name":"Alpha", "command":"app/tool gtp -config shared.cfg"},
+        {"name":"Gamma", "command":format!("gone/tool gtp -config \"{}\"", java.join("shared.cfg").display())}
+    ]}}).to_string()).unwrap();
+    fn plan(wb: &mut Workbench, id: u64, indices: &[u32], configs: Vec<String>) -> (u64, Vec<JavaEngineRow>) {
+        let prepared = wb.java_engine_selection(id, indices, configs).unwrap()();
+        let CommandResult::JavaEnginesPlan { plan, rows, error: None, .. } = wb.finish_java_engine_selection(prepared) else { panic!() };
+        (plan, rows)
+    }
+    let history = |row: &JavaEngineRow| -> ConfigHistoryView { row.files.iter().find_map(|f| f.config.clone()).unwrap() };
+    let original = JavaSource::new(&java, None);
+    let mut wb = open(root);
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    let id = wb.preview_java_engines(read_engines(&original).unwrap()).id;
+    let (token, _) = plan(&mut wb, id, &[1], vec![]);
+    let job = wb.selected_engine_copy(id, token, &[1]).unwrap();
+    assert!(wb.finish_selected_engine_copy(token, job.run(|_, _| {})).unwrap());
+    let first = wb.apply_java_engines(id, &[choice(1)], false, Some(token), read_engines(&original).unwrap()).unwrap().unwrap();
+    let local = PathBuf::from(first[1].files.iter().find(|f| f.source.ends_with("shared.cfg")).unwrap().destination.as_ref().unwrap());
+    drop(wb);
+    fs::remove_file(&local).unwrap();
+    let ika = Store::test_file(&vault, "ikatago-password", &case_kept_account(USER));
+    fs::write(&ika, "original").unwrap();
+
+    let port = Arc::new(Observed { accounts: accounts(&vault), root: root.into(), fail: AtomicBool::new(true), stop: Mutex::default() });
+    let mut wb = open(root);
+    wb.set_java_password_store(port.clone());
+    let id = wb.preview_java_engines(read_engines(&original).unwrap()).id;
+    let old_grants = [check(&mut wb, id, 0, Kind::Ssh, false), check(&mut wb, id, 0, Kind::Ikatago, true)];
+    let (_, rows) = plan(&mut wb, id, &[0, 2], vec![]);
+    let old = history(&rows[2]);
+    let before = files(root);
+    let config = wb.config().clone();
+    let edit = JavaEngineRepair::File { index: 2, reference: 0, path: java.join("app/tool").display().to_string(), only: true };
+    let prepared = wb.java_engine_repair(id, edit, vec![]).unwrap()().unwrap();
+    let CommandResult::JavaEnginesPreview { preview } = wb.finish_java_engine_repair(prepared) else { panic!() };
+    let id = preview.id;
+    let grants = old_grants.each_ref().map(|old| JavaCredentialConsent {
+        token: preview.renewed.iter().find(|(from, _)| *from == old.token).unwrap().1, shared: true,
+    });
+    // The same physical files keep the decision's identity, but not its authority.
+    let (token, rows) = plan(&mut wb, id, &[0, 2], vec![old.versions[0].choice.clone()]);
+    let current = history(&rows[2]);
+    assert_eq!(current.identity, old.identity);
+    assert_eq!(current.versions[0].change, ConfigChange::Missing);
+    assert_eq!(current.selected, None);
+    assert!(wb.selected_engine_copy(id, token, &[0, 2]).is_none());
+    assert_eq!(files(root), before, "an unsaved repair has no side effects");
+
+    let restore = current.versions[0].choice.clone();
+    let source = wb.java_engine_source(id).unwrap().clone();
+    let choices = [choice(0), choice(2)];
+    let mut submit = |confirmed, grants: &[JavaCredentialConsent]| {
+        let (token, _) = plan(&mut wb, id, &[0, 2], vec![restore.clone()]);
+        wb.begin_selected_engine_import(id, token, &choices).unwrap();
+        let job = wb.selected_engine_copy(id, token, &[0, 2]).unwrap();
+        assert!(wb.finish_selected_engine_copy(token, job.run(|_, _| {})).unwrap());
+        let result = wb.apply_java_engines_with_credentials(id, &choices, confirmed, Some(token), read_engines(&source).unwrap(), grants);
+        wb.discard_java_engine_copy(id);
+        if !matches!(result, Ok(Ok(_))) {
+            assert_eq!(wb.config(), &config);
+            assert_eq!(files(root), before);
+        }
+        result
+    };
+    assert_eq!(submit(false, &grants).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert_eq!(submit(true, &old_grants).unwrap(), Err(IMPORT_STALE));
+    assert!(submit(true, &grants).unwrap_err().message.starts_with(SETTINGS_SAVE_FAILED));
+    port.fail.store(false, Ordering::SeqCst);
+    let report = submit(true, &grants).unwrap().unwrap();
+    let restored = &history(&report[2]).versions[0];
+    assert_eq!(restored.change, ConfigChange::Restored);
+    assert_eq!(restored.users, ["#1 Alpha", "#3 Gamma"]);
+    assert!(report[0].credentials.iter().all(|c| c.result == Some(JavaCredentialResult::Copied)));
+    assert_eq!(fs::read_to_string(&local).unwrap(), "source");
+    assert_eq!(fs::read_to_string(&ika).unwrap(), "offline value");
+    let reopened = open(root);
+    assert_eq!(reopened.config().engine.engines.iter().filter(|p| p.command.contains(local.to_str().unwrap())).count(), 2);
+    for dir in ["config", "data"] {
+        for (path, bytes) in files(&root.join(dir)) {
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("offline value") && !text.contains("p@ss w0rd") && !text.contains(ENCODED), "{path:?}");
+        }
+    }
 }
 
 #[test]
@@ -167,7 +267,7 @@ fn stop_store_failure_settings_failure_and_retry_restore_both_layers_and_resourc
         let config = wb.config().clone();
         let mut previous = 0;
         for step in ["stop", "prewritten", "references", "read", "changed", "save", "retry"] {
-            let plan = wb.java_engine_selection(id, &[0, 1]).unwrap()();
+            let plan = wb.java_engine_selection(id, &[0, 1], vec![]).unwrap()();
             let CommandResult::JavaEnginesPlan { plan, bytes: Some(_), .. } = wb.finish_java_engine_selection(plan) else { panic!("no copy plan") };
             let stop = wb.begin_selected_engine_import(id, plan, &[choice(0), choice(1)]).unwrap();
             assert!(!wb.cancel_selected_engine_copy(previous));
@@ -391,7 +491,7 @@ fn a_session_password_is_never_promoted_or_reported_as_durable() {
             if disk == Some("invalid") { assert!(wb.check_java_credential(id, choice(0), kind).is_err()); }
             else { check(&mut wb, id, 0, kind, session || disk.is_some()); }
         }
-        let prepared = wb.java_engine_selection(id, &[0]).unwrap()();
+        let prepared = wb.java_engine_selection(id, &[0], vec![]).unwrap()();
         let CommandResult::JavaEnginesPlan { plan, bytes: None, .. } = wb.finish_java_engine_selection(prepared) else { panic!() };
         wb.begin_selected_engine_import(id, plan, &[choice(0)]).unwrap();
         let report = wb.apply_java_engines(id, &[choice(0)], false, None, read()).unwrap().unwrap();

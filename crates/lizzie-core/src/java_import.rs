@@ -496,6 +496,7 @@ pub struct LeelaOptionImport {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MappedEngine {
+    pub(crate) source_id: Option<String>,
     pub java_index: usize,
     pub profile: EngineProfile,
     /// The command or initial commands hold credentials, or its SSH password is set: imported
@@ -3172,6 +3173,9 @@ impl Reader<'_> {
         }
 
         let mut mapped: Vec<MappedEngine> = Vec::new();
+        let source_id = |e: &Map<String, Value>| e.get("id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_owned);
+        let mut counts = std::collections::HashMap::new();
+        for id in entries.iter().filter_map(source_id) { *counts.entry(id).or_insert(0) += 1; }
         for (index, entry) in entries.iter().enumerate() {
             let (view, profile) = engine(index, entry, default == Some(index), full_import_roots, self.mapped.cloud.as_ref());
             if let Some((mut profile, ssh_password)) = profile {
@@ -3183,6 +3187,7 @@ impl Reader<'_> {
                     profile.id = new_profile_id(&existing);
                 }
                 mapped.push(MappedEngine {
+                    source_id: source_id(entry).filter(|id| counts.get(id) == Some(&1)),
                     java_index: index,
                     credential: view.credential,
                     profile,
@@ -4079,6 +4084,7 @@ impl Mapped {
         c.appearance_defaults = serde_json::from_value(theme).expect("validated theme values");
         if let Some((profiles, last)) = self.kept_engines(copy_credentials, config) {
             c.engine.java_origins.clear();
+            c.engine.java_file_receipts.clear();
             c.engine.engines = profiles;
             c.engine.last_engine = last;
             set!(c.engine.startup, self.startup);

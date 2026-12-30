@@ -566,7 +566,7 @@ pub enum Command {
     },
     ChooseJavaFile { title: String },
     RepairJavaEngines { preview: u64, repair: JavaEngineRepair },
-    PlanJavaEngines { preview: u64, selected: Vec<u32> },
+    PlanJavaEngines { preview: u64, selected: Vec<u32>, configs: Vec<String> },
     CancelJavaEngineCopy { plan: u64 },
     CheckJavaCredential { preview: u64, choice: JavaEngineChoice, kind: JavaCredentialKind },
     RevokeJavaCredential { preview: u64, token: u64 },
@@ -611,6 +611,7 @@ pub enum Command {
         /// `engine_copy_bytes`), with progress in [`JavaImportView::copy`].
         #[serde(default)]
         copy_engines: bool,
+        file_revision: Option<u64>,
     },
     /// Java import: stop the copy of the engine files ([`JavaImportView::copy`]); the import then
     /// changes nothing and its preview stays usable. Answers `Unchanged`.
@@ -829,7 +830,7 @@ pub enum Command {
         settings: crate::settings::BottomButtonSettings,
     },
     /// Recalculate the same preview's file destinations for the credential choices.
-    PlanJavaImportFiles { preview: u64, copy_credentials: Vec<u32> },
+    PlanJavaImportFiles { preview: u64, copy_credentials: Vec<u32>, configs: Vec<String> },
 }
 
 /// 人机对弈's two modes (`isPlayingAgainstLeelaz` / `isAnaPlayingAgainstLeelaz`).
@@ -1329,6 +1330,7 @@ pub enum CommandResult {
     MatchRulesDetails { text: String },
     /// Per-row files in preview order, followed by the separate local analysis command.
     JavaImportFiles {
+        revision: u64,
         files: Vec<Vec<ImportFileView>>,
         analysis_files: Vec<ImportFileView>,
         bytes: Option<u64>,
@@ -2492,7 +2494,39 @@ pub enum ImportFileKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub enum ConfigChange {
+    Unchanged,
+    Source,
+    Local,
+    Both,
+    Equal,
+    Missing,
+    Unavailable,
+    Restored,
+    Reused,
+    Copied,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ConfigVersionView {
+    pub path: String,
+    pub users: Vec<String>,
+    pub change: ConfigChange,
+    pub choice: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ConfigHistoryView {
+    pub identity: String,
+    /// A new Java copy, or one of the current local versions. None requires a decision.
+    pub source_choice: String,
+    pub selected: Option<String>,
+    pub versions: Vec<ConfigVersionView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct ImportFileView {
+    pub config: Option<ConfigHistoryView>,
     pub kind: ImportFileKind,
     pub source: String,
     pub destination: Option<String>,

@@ -424,6 +424,7 @@ pub struct Workbench {
     java_password_store: Option<Arc<dyn JavaPasswordStore>>,
     next_java_approval: u64,
     java_plan: Option<std::io::Result<crate::java_import::engine_files::CopyPlan>>,
+    java_file_revision: Option<u64>,
     /// The Java engine files copied for that preview, put in place when it is applied.
     java_engine_files: Option<(u64, crate::java_import::engine_files::Staged)>,
     /// The copy of the Java engine files running for an import.
@@ -676,6 +677,7 @@ impl Workbench {
             java_password_store: None,
             next_java_approval: 0,
             java_plan: None,
+            java_file_revision: None,
             java_engine_files: None,
             java_copy: None,
             java_rules_imported: None,

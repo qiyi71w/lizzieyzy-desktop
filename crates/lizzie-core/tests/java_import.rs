@@ -280,6 +280,31 @@ fn engine_selection_appends_only_the_checked_profiles_and_keeps_the_session() {
 }
 
 #[test]
+fn full_import_also_keeps_the_java_origin_for_later_engine_only_comparison() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let source = JavaSource::new(&java, None);
+    let write = |name: &str, arg: &str| std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"id":"stable", "name":name, "command":format!("engines/fake-katago {arg}")},
+        {"id":"not-imported", "name":"private", "command":"engines/fake-katago --token EXAMPLE-ONLY"}
+    ]}}).to_string()).unwrap();
+    write("Alpha", "one");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = wb.preview_java_import(java_import::read(&source).unwrap());
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    drop(wb);
+    write("Beta", "two");
+    let mut wb = workbench(&product, Recorder::default());
+    assert_eq!(wb.config().engine.java_origins.len(), 1);
+    let view = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    let old = &view.rows[0].conflicts[0];
+    assert!(old.previous_import);
+    assert_eq!(old.name, "Alpha");
+    assert!(old.differences.contains(&lizzie_core::api::JavaEngineDifference::Command));
+    assert!(!serde_json::to_string(&view).unwrap().contains("EXAMPLE-ONLY"));
+}
+#[test]
 fn a_changed_java_entry_is_not_preselected_after_renaming_both_ends() {
     let tmp = tempfile::tempdir().unwrap();
     let java = java_dir(tmp.path());

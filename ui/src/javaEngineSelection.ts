@@ -5,6 +5,7 @@ import { credentialChoice, type RenewedConsent } from "./javaCredential";
 import { credentialName } from "./javaEngineText";
 import { ask } from "./dialogs";
 import { fileRepairs, programFolder, rootRepair, type Repair } from "./javaEngineRepair";
+import { configChoices } from "./javaConfigChoices";
 import { categoryName } from "./engine/category";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
 import { registerViewHandler, run } from "./app";
@@ -192,6 +193,15 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
     const users = new Set(projected.files.flatMap(f => copying ? f.users : f.original_users));
     const shared = projected.files.length ? [...users] : e.shared_with;
     if (shared.length) notes.push(product("jei_shared", shared.map(i => i + 1).join(", ")));
+    if (chosen && copying) {
+      for (const f of projected.files) {
+        if (!f.config) continue;
+        const selected = f.config.versions.find(v => v.choice === f.config!.selected);
+        if (selected) notes.push(product(`jeiConfig${selected.change}`));
+        else if (!f.config.selected) notes.push(product("jeiConfigChoose"));
+        else notes.push(product("jeiConfigSeparate"));
+      }
+    }
     if (chosen && (copying ? projected : e).depends_on_java) notes.push(product("jei_dependency"));
     if (e.skip === "Conflict" && e.conflicts.some(c => !c.differences.length)) notes.push(product("jei_same"));
     else if (e.skip) notes.push(product(`jei_${e.skip}`));
@@ -222,7 +232,7 @@ export function engineSelection(
   back: (program: string | null) => void, nav: ImportNavigation, explain: Explain, signal: AbortSignal,
   apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, plan: number, copyFiles: boolean, credentials: JavaCredentialConsent[]) => Promise<CommandResult | null>,
   draft?: { selected: Set<number>; targets: Map<number, string>; single: Set<JavaEngineReference>; copy: boolean; expanded: Set<number>; scroll: number; notice: string; focus?: string;
-    approvals: Map<string, RenewedConsent> },
+    approvals: Map<string, RenewedConsent>; configs: Map<string, number> },
 ): void {
   const pane = content(body);
   let leaving = false;
@@ -285,6 +295,7 @@ export function engineSelection(
     credentials.forEach(g => g.reset());
   };
   if (credentials.length) signal.addEventListener("abort", clearGrants, { once: true });
+  const configs = configChoices(pane, () => void refresh(), draft?.configs);
   const copy = switchRow(pane, product("importCopyEngines"), product("importCopying"), draft?.copy ?? true);
   copy.input.dataset.key = "import-copy-engines";
   const note = span("", "java-selection-empty");
@@ -307,6 +318,9 @@ export function engineSelection(
     const n = choices.length;
     const bytes = plan?.bytes ?? null;
     const copying = copy.input.checked && bytes !== null;
+    configs.section.hidden = !copy.input.checked || !n || (!checking && !copying);
+    configs.section.inert = checking;
+    const undecided = copying && configs.blocked();
     const shown = plan?.rows ?? rows;
     entries.forEach((entry, i) => entry.update(shown[i], copying));
     count.textContent = engineImportCounts(rows, choices);
@@ -319,27 +333,38 @@ export function engineSelection(
       || e.files.some(f => !copying || !f.destination)));
     note.textContent = !checking && retained && (copying || copy.row.hidden) ? product("jei_references") : "";
     prompt.textContent = duplicate ? product("jei_duplicateTarget") : checking ? product("jei_checking")
+      : undecided ? product("jeiConfigChoose")
       : notice || (!n && eligible ? product("jei_choose") : copying ? product("jei_space", formatBytes(bytes)) : "");
     const incomplete = credentials.some(g => g.incomplete());
     if (incomplete) prompt.textContent = product(credentials.some(g => g.pending()) ? "jei_checkPassword" : "jei_sharedRequired");
-    primary(product("jei_apply", n), !!n && !duplicate && !checking && !incomplete && !!plan && (!plan.error || !copy.input.checked));
+    primary(product("jei_apply", n), !!n && !duplicate && !undecided && !checking && !incomplete && !!plan && (!plan.error || !copy.input.checked));
   };
   const current = (request: number) => request === revision && body.contains(pane) && pane.isConnected && !signal.aborted;
   const refresh = async (ready?: () => void) => {
     const request = ++revision;
     const indices = selected().map(c => c.index);
+    const focus = configs.focused();
     if (request > 1 && !checking) notice = "";
     plan = null;
     checking = indices.length > 0;
     render();
-    if (!checking) { ready?.(); return; }
-    const result = await run({ type: "PlanJavaEngines", preview: preview.id, selected: indices });
+    if (!checking) { configs.update([], false); ready?.(); return; }
+    const result = await run({ type: "PlanJavaEngines", preview: preview.id, selected: indices, configs: configs.tokens() });
     if (!current(request)) return;
-    checking = false;
     if (result?.type === "JavaEnginesPlan") plan = result;
-    else { primary(product("jei_apply", selected().length), false); retry.hidden = false; prompt.textContent = product("importStale"); return; }
+    else {
+      checking = false;
+      primary(product("jei_apply", selected().length), false);
+      retry.hidden = false;
+      prompt.textContent = product("importStale");
+      return;
+    }
+    // Replaying retained choices is still the same check: keep its notice and continuation.
+    if (configs.update(plan.rows.flatMap(e => e.files), copy.input.checked)) return refresh(ready);
+    checking = false;
     render();
     ready?.();
+    if (document.activeElement === document.body) focus()?.focus();
   };
   const reload = async (message: string, change?: { edit: Parameters<Repair>[0]; focus: string }) => {
     const request = ++revision;
@@ -390,7 +415,7 @@ export function engineSelection(
         targets: new Map(entries.flatMap((entry, i) => {
           const id = entry.target()?.target_id;
           return id ? [[rows[i].index, id] as const] : [];
-        })), single: retained, copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, focus: change?.focus });
+        })), single: retained, copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, focus: change?.focus, configs: configs.draft });
   };
   copy.input.onchange = () => { notice = ""; render(); };
   let stopping = false;
@@ -405,7 +430,7 @@ export function engineSelection(
   const perform = async () => {
     if (body.inert || submit?.disabled || signal.aborted) return;
     if (active !== null) { stop(); return; }
-    if (!plan || checking) return;
+    if (!plan || checking || (copy.input.checked && configs.blocked())) return;
     const request = revision;
     const choices = selected();
     const risks = document.createElement("div");
@@ -424,10 +449,12 @@ export function engineSelection(
     for (const e of missing) {
       risks.append(span(product("jei_batch", e.index + 1, e.name || e.summary)), span(product("jei_pending")), ...e.problems.map(p => span(explain(p))));
     }
+    const impacts = copy.input.checked ? configs.impacts() : [];
+    for (const impact of impacts) risks.append(span(impact));
     const confirm = risks.childElementCount > 0;
     if (confirm) {
-      const title = product(missing.length ? "jei_confirmMissing" : "jei_confirm");
-      const action = missing.length ? product("jei_apply", choices.length) : product("jei_replacing");
+      const title = product(missing.length ? "jei_confirmMissing" : impacts.length ? "jeiConfigConfirm" : "jei_confirm");
+      const action = missing.length ? product("jei_apply", choices.length) : product(impacts.length ? "importDo" : "jei_replacing");
       if (!await ask(title, risks, action, product("importBack"), true)) {
         submit?.focus();
         return;
@@ -437,7 +464,7 @@ export function engineSelection(
     const token = plan.plan;
     const copyFiles = copy.input.checked && plan.bytes !== null;
     active = token;
-    const held = [tools, copy.row, retry, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")];
+    const held = [tools, copy.row, retry, configs.section, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")];
     if (programRow) held.push(programRow);
     if (move) held.push(move.panel);
     held.forEach(el => { el.inert = true; });

@@ -21,6 +21,7 @@ import type {
   ImportTarget,
 } from "./contract/generated";
 import { formPanel, message } from "./dialogs";
+import { configChoices } from "./javaConfigChoices";
 import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmented, switchRow } from "./engine/controls";
 import { engineSelection, engineResults, type ImportAction, type ImportNavigation } from "./javaEngineSelection";
@@ -458,7 +459,8 @@ async function withCopyProgress<T>(host: HTMLElement, apply: () => Promise<T | "
   // Above the dialog's footer, which stays last.
   const foot = host.querySelector(":scope > .ds-footer");
   host.insertBefore(block, foot);
-  block.scrollIntoView({ block: "nearest" });
+  // The sticky footer can cover the last visible line in a compact preview.
+  block.scrollIntoView({ block: "center" });
   const end = registerViewHandler((view) => draw(view.java_import.copy));
   try {
     const result = await apply();
@@ -664,39 +666,64 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   // The engines' files in the Java folders come over only when this switch is on.
   const showAnalysis = analysisDetails(details ?? choices, p.analysis_files, p.engines, false);
   const copyEngines = copyChoice(choices, p);
+  let fileRevision: number | null = null;
+  const configs = configChoices(choices, () => void replan());
   let analysisFiles = p.analysis_files;
+  const configFiles = () => p.engines.flatMap(e => e.files).concat(analysisFiles);
+  configs.update(configFiles(), false);
+  const impact = text("p", "");
+  const restoring = () => copyEngines.enabled() && configs.impacts().length > 0;
   const redraw = () => {
     showDestinations(copyEngines.enabled());
     showAnalysis?.(analysisFiles, copyEngines.enabled());
+    configs.section.hidden = !copyEngines.enabled();
+    impact.textContent = restoring() ? configs.impacts().join("\n") : "";
+    impact.hidden = !impact.textContent;
+    if (confirmation) confirmation.hidden = !p.replaces.length && !restoring();
   };
   copyEngines.input.addEventListener("change", () => {
+    if (replace && configs.impacts().length) replace.checked = false;
     redraw();
     changed();
     copyEngines.input.scrollIntoView({ block: "nearest" });
   });
   const selected = () => [...credentials].filter(([, box]) => box.checked).map(([index]) => index);
   let planning = false;
-  credentials.forEach((box) => box.addEventListener("change", async () => {
+  let revision = 0;
+  async function replan(box?: HTMLInputElement, retry = false) {
+    const request = ++revision;
+    const focus = configs.focused();
+    if (replace && configs.impacts().length) replace.checked = false;
+    configs.section.inert = true;
     planning = true;
     changed();
     credentials.forEach((input) => { input.disabled = true; });
     copyEngines.input.disabled = true;
-    const result = await run({ type: "PlanJavaImportFiles", preview: p.id, copy_credentials: selected() });
+    const result = await run({ type: "PlanJavaImportFiles", preview: p.id, copy_credentials: selected(), configs: configs.tokens() });
+    if (request !== revision || !host.isConnected || !host.contains(configs.section)) return;
     if (result?.type === "JavaImportFiles") {
       p.engines.forEach((e, i) => { e.files = result.files[i]; });
       analysisFiles = result.analysis_files;
       copyEngines.update(result.bytes, result.error);
+      fileRevision = result.revision;
+      configs.update(configFiles(), copyEngines.enabled());
+      if (replace && restoring()) replace.checked = false;
     } else {
-      box.checked = !box.checked;
+      if (box) box.checked = !box.checked;
+      copyEngines.update(null, product("importStale"));
     }
+    configs.section.inert = false;
     planning = false;
     credentials.forEach((input) => { input.disabled = false; });
     copyEngines.input.disabled = false;
     redraw();
     changed();
-    box.focus();
-    box.scrollIntoView({ block: "nearest" });
-  }));
+    const control = box ?? focus() ?? (retry && configs.blocked()
+      ? configs.section.querySelector<HTMLInputElement>('fieldset:not(:has(:checked)) input') : null);
+    control?.focus();
+    control?.scrollIntoView({ block: "nearest" });
+  }
+  credentials.forEach(box => box.addEventListener("change", () => void replan(box)));
   // The remembered AI 解说 API key (Java's secure-credentials).
   const commentaryKey = p.commentary_credential
     ? choice(choices, product("importCopyCommentaryKey", p.commentary_credential.base_url || p.commentary_credential.source), "import-commentary-key")
@@ -725,15 +752,23 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     refusedProgramNote(host, p);
   }
   let replace: HTMLInputElement | null = null;
-  if (p.replaces.length) {
+  let confirmation: HTMLElement | null = null;
+  if (p.replaces.length || p.engine_copy_bytes !== null || credentialEngines.length) {
     // The replaced themes are named: each is a whole folder of this product's own.
     const label = (target: ImportTarget) => target === "Themes" ? `${targetLabel(target)}（${p.replaced_themes.join("、")}）` : targetLabel(target);
     const replaces = product("importReplaces", p.replaces.map(label).join("、"));
-    if (guide) replace = switchRow(host, product("importReplaceConfirm"), replaces, false).input;
-    else {
+    impact.className = "java-config-impact";
+    if (guide) {
+      host.append(impact);
+      const control = switchRow(host, product("importReplaceConfirm"), p.replaces.length ? replaces : "", false);
+      confirmation = control.row;
+      replace = control.input;
+    } else {
       const box = document.createElement("div");
       box.className = "java-import-replaces";
-      box.append(text("p", replaces));
+      confirmation = box;
+      if (p.replaces.length) box.append(text("p", replaces));
+      box.append(impact);
       const confirm = checkbox(product("importReplaceConfirm"), false);
       replace = confirm.input;
       box.append(confirm.label);
@@ -742,6 +777,9 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     replace.dataset.key = "import-replace";
     replace.addEventListener("change", changed);
   }
+  redraw();
+  const ready = () => !planning && !copyEngines.blocked() && (!copyEngines.enabled() || !configs.blocked())
+    && (!replace || confirmation?.hidden || replace.checked);
   // The Java slots come over only when chosen explicitly.
   const recovery = recoverable ? choice(host, product("javaImportRecovery"), "import-recovery", gamesLine(p.recovery)) : null;
   if (details) {
@@ -752,9 +790,9 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   } else attention(host, p.items, p.engines, p.recovery, false);
   logNote(host, false);
   return {
-    ready: () => !planning && !copyEngines.blocked() && (!replace || replace.checked),
+    ready,
     apply: async () => {
-      if (planning || copyEngines.blocked()) return null;
+      if (!ready()) return null;
       const copy = selected();
       const copying = copyEngines.enabled();
       const send = async () => {
@@ -771,11 +809,21 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
           replace: replace?.checked ?? false,
           recovery: recovery?.checked ? { auto_slot_name: t("LizzieFrame.saveAndLoad.exitRecord") } : null,
           copy_engines: copying,
+          file_revision: fileRevision,
         }, undefined, (key) => key === IMPORT_COPY_STOPPED);
         if (r?.type === "Refused" && r.message_key === IMPORT_COPY_STOPPED) return "stopped" as const;
         return r?.type === "JavaImported" ? r.report : null;
       };
-      if (copying) return withCopyProgress(host, send);
+      if (copying) {
+        const request = revision;
+        const report = await withCopyProgress(host, send);
+        // A failed copy leaves the preview alive. Re-resolve its files once,
+        // without replacing the form, authorizations or unrelated choices.
+        if (!report && request === revision && host.isConnected && host.contains(configs.section)) {
+          await replan(undefined, true);
+        }
+        return report;
+      }
       const report = await send();
       return report === "stopped" ? null : report;
     },
