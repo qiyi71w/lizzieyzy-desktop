@@ -498,7 +498,10 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials
   }
   wrap.append(table);
   host.append(wrap);
-  credentials?.forEach((input) => input.addEventListener("change", () => refresh(copying)));
+  credentials?.forEach((input) => input.addEventListener("change", () => {
+    refresh(copying);
+    input.scrollIntoView({ block: "nearest" });
+  }));
   return refresh;
 }
 
@@ -547,7 +550,11 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   }
   // The engines' files in the Java folders come over only when this switch is on.
   const copyEngines = copyChoice(choices, p);
-  copyEngines?.addEventListener("change", () => showDestinations(copyEngines.checked));
+  copyEngines?.addEventListener("change", () => {
+    showDestinations(copyEngines.checked);
+    // The destinations just added to an open row can push the switch below the footer.
+    copyEngines.scrollIntoView({ block: "nearest" });
+  });
   // The remembered AI 解说 API key (Java's secure-credentials).
   const commentaryKey = p.commentary_credential
     ? choice(choices, product("importCopyCommentaryKey", p.commentary_credential.base_url || p.commentary_credential.source), "import-commentary-key")
