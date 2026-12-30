@@ -95,11 +95,9 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             remote_summary(&command)
         } else {
             let mut draft = LocalCommand { original: identities[entry.java_index], operands: Vec::new() };
-            if let Some(edit) = source.repairs.matching(&batch.directory, &draft.original) {
-                edit.apply(&mut profile.command);
-                batch.source.repairs.insert(&batch.directory, draft.original, edit);
-            }
-            let summary = local_files(&mut profile.command, &launch_roots, Some((&mut files, &mut draft.operands)), &mut problems);
+            let edit = source.repairs.matching(&batch.directory, &draft.original);
+            let summary = local_files(&mut profile.command, &launch_roots, edit.as_ref(), Some((&mut files, &mut draft.operands)), &mut problems);
+            if let Some(edit) = edit { batch.source.repairs.insert(&batch.directory, draft.original, edit); }
             command = sanitize(&profile.command);
             credentials = command != profile.command || uses_password_wrapper(&profile.command)
                 || is_external_ssh(&profile.command) || crate::engine::ikatago::parse(&profile.command).is_some();
@@ -177,7 +175,8 @@ fn remote_summary(command: &str) -> String {
 /// Feed every file to Java's root selection in its separate-argument syntax. Only the
 /// resolved values go back into the original tokens; aliases, order and unrelated text stay.
 pub(super) fn local_files(
-    command: &mut String, roots: &[PathBuf], mut files: Option<(&mut Vec<PathBuf>, &mut Vec<Operand>)>, problems: &mut Vec<EngineProblem>,
+    command: &mut String, roots: &[PathBuf], edit: Option<&repair::Edit>,
+    mut files: Option<(&mut Vec<PathBuf>, &mut Vec<Operand>)>, problems: &mut Vec<EngineProblem>,
 ) -> String {
     let mut tokens = split_command(command.trim()).into_iter().enumerate().peekable();
     let Some((_, program)) = tokens.next().filter(|(_, s)| !s.is_empty()) else {
@@ -201,35 +200,39 @@ pub(super) fn local_files(
         parts.push(canonical.to_owned());
         parts.push(path);
     }
+    // Score the original Java command against the current folders. Replacing an operand
+    // before scoring could change the winning root for all the untouched files.
     let spec = prepare_launch_parts(parts, roots).expect("non-empty program");
     let mut summary = Vec::new();
     let mut replacements = Vec::new();
-    let program = Path::new(&spec.program);
+    let name = edit.and_then(|e| e.path(0)).unwrap_or(&spec.program);
+    let program = Path::new(name);
     if files.is_some() {
         summary.push(program.file_name().unwrap_or_default().to_string_lossy().into_owned());
     }
     let found = if program.is_absolute() {
         if let Some((files, _)) = &mut files { files.push(program.to_path_buf()); }
-        replacements.push((0, spec.program.clone()));
+        replacements.push((0, name.to_owned()));
         program.is_file()
     } else {
-        !spec.program.contains(['/', '\\']) && on_path(&spec.program)
+        !name.contains(['/', '\\']) && on_path(name)
     };
     if !found {
-        problems.push(EngineProblem::ProgramNotFound { path: sanitize(&spec.program) });
+        problems.push(EngineProblem::ProgramNotFound { path: sanitize(name) });
     }
     if let Some((_, operands)) = &mut files {
-        let path = if !found && program.is_relative() && spec.program.contains(['/', '\\']) {
+        let path = if !found && program.is_relative() && name.contains(['/', '\\']) {
             roots[0].join(program)
         } else { program.to_path_buf() };
-        operands.push(Operand::new(0, ImportFileKind::Program, path, !found, false));
+        operands.push(Operand::new(0, ImportFileKind::Program, path, !found));
     }
     for ((at, flag, inline), pair) in options.into_iter().zip(spec.args.chunks_exact(2)) {
-        let path = spec.resolve(Path::new(&pair[1]));
+        let name = edit.and_then(|e| e.path(at)).unwrap_or(&pair[1]);
+        let path = spec.resolve(Path::new(name));
         if files.is_some() && (pair[0] == "-jar" || pair[0].ends_with("model")) {
             summary.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
         }
-        let missing = pair[1].is_empty() || !path.is_absolute() || !path.is_file();
+        let missing = name.is_empty() || !path.is_absolute() || !path.is_file();
         if let Some((_, operands)) = &mut files {
             let kind = match pair[0].trim_start_matches('-') {
                 "jar" => ImportFileKind::Program,
@@ -238,12 +241,12 @@ pub(super) fn local_files(
                 _ => ImportFileKind::Weight,
             };
             let resolved = if path.is_relative() { roots[0].join(&path) } else { path.clone() };
-            if !pair[1].is_empty() { operands.push(Operand::new(at, kind, resolved, missing, inline)); }
+            if !name.is_empty() { operands.push(Operand::new(at, kind, resolved, missing)); }
         }
         if missing {
-            problems.push(EngineProblem::FileNotFound { option: flag.clone(), path: sanitize(&pair[1]) });
+            problems.push(EngineProblem::FileNotFound { option: flag.clone(), path: sanitize(name) });
             // An absolute edit remains an explicit missing reference, even after a program copy.
-            if files.is_none() || !path.is_absolute() || pair[1].is_empty() { continue; }
+            if files.is_none() || !path.is_absolute() || name.is_empty() { continue; }
         }
         let value = path.to_string_lossy();
         replacements.push((at, if inline { format!("{flag}={value}") } else { value.into_owned() }));

@@ -1270,6 +1270,7 @@ pub enum CommandResult {
     /// What an import would do; nothing has changed yet.
     JavaImportPreview { preview: ImportPreviewView },
     JavaEnginesPreview { preview: JavaEnginesPreview },
+    JavaEngineInvalidRoots { old: bool, new: bool },
     JavaEnginesPlan { plan: u64, rows: Vec<JavaEngineRow>, bytes: Option<u64>, error: Option<String> },
     JavaEnginesAppended { rows: Vec<JavaEngineRow> },
     /// The Java configuration could not be read; nothing has changed.

@@ -21,6 +21,12 @@ pub mod slots;
 pub mod engine_files;
 mod selection;
 pub use selection::{read_engines, EngineBatch};
+
+pub(crate) enum RepairFailure {
+    InvalidRoots { old: bool, new: bool },
+    Unchanged,
+    Stale,
+}
 mod appearance;
 mod themes;
 mod matches;
@@ -3674,7 +3680,7 @@ fn in_java_app(path: &Path) -> bool {
 fn resolve_command(command: &str, roots: &[PathBuf], problems: &mut Vec<EngineProblem>) -> String {
     let mut resolved = command.to_owned();
     if !crate::engine::ssh::is_external_ssh(command) {
-        selection::local_files(&mut resolved, roots, None, problems);
+        selection::local_files(&mut resolved, roots, None, None, problems);
     }
     resolved
 }

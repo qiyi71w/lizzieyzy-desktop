@@ -8,7 +8,6 @@ use std::path::Component;
 #[derive(PartialEq)]
 pub(in crate::java_import) struct Operand {
     token: usize,
-    inline: bool,
     pub(super) kind: ImportFileKind,
     pub(super) path: PathBuf,
     pub(super) missing: bool,
@@ -16,8 +15,8 @@ pub(in crate::java_import) struct Operand {
 }
 
 impl Operand {
-    pub(super) fn new(token: usize, kind: ImportFileKind, path: PathBuf, missing: bool, inline: bool) -> Self {
-        Self { token, inline, kind, path, missing, group: 0 }
+    pub(super) fn new(token: usize, kind: ImportFileKind, path: PathBuf, missing: bool) -> Self {
+        Self { token, kind, path, missing, group: 0 }
     }
 }
 
@@ -108,25 +107,18 @@ pub(super) struct LocalCommand {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Replacement {
-    inline: bool,
     path: String,
     target: PathBuf,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Edit {
+pub(in crate::java_import) struct Edit {
     paths: HashMap<usize, Replacement>,
 }
 
 impl Edit {
-    pub(super) fn apply(&self, command: &mut String) {
-        let mut token = 0;
-        if let Some(edited) = replace_values(command, |value| {
-            let replacement = self.paths.get(&token);
-            token += 1;
-            let Replacement { inline, path, .. } = replacement?;
-            Some(if *inline { format!("{}={path}", value.split_once('=')?.0) } else { path.clone() })
-        }) { *command = edited; }
+    pub(super) fn path(&self, token: usize) -> Option<&str> {
+        self.paths.get(&token).map(|r| r.path.as_str())
     }
 }
 
@@ -157,31 +149,33 @@ impl EngineBatch {
         original(&self.local[index]) == original(&old.local[previous])
     }
 
-    pub(crate) fn repaired_source(&self, repair: JavaEngineRepair, own: &[PathBuf]) -> Option<JavaSource> {
+    pub(crate) fn repaired_source(&self, repair: JavaEngineRepair, own: &[PathBuf]) -> Result<JavaSource, RepairFailure> {
+        use RepairFailure::{InvalidRoots, Unchanged};
         let mut source = self.source.clone();
         let mut changed = false;
         let mut replace = |command: &LocalCommand, operand: &Operand, path: &Path, target: PathBuf| {
-            let value = path.to_str()?;
-            if value.contains('"') && value.contains('\'') || sanitize(value) != value { return None; }
+            let value = path.to_str().ok_or(Unchanged)?;
+            if value.contains('"') && value.contains('\'') || sanitize(value) != value { return Err(Unchanged); }
             if source.repairs.entries.is_empty() { source.repairs.directory.clone_from(&self.directory); }
             let edit = source.repairs.entries.entry(command.original).or_default();
-            edit.paths.insert(operand.token, Replacement { inline: operand.inline, path: value.to_owned(), target });
+            edit.paths.insert(operand.token, Replacement { path: value.to_owned(), target });
             changed = true;
-            Some(())
+            Ok(())
         };
         match repair {
             JavaEngineRepair::Program { path } => {
                 let path = PathBuf::from(path);
-                if !path.is_absolute() || !path.is_dir() { return None; }
+                if !path.is_absolute() || !path.is_dir() { return Err(Unchanged); }
                 source.program_dir = Some(path);
                 source.refused_program_dir = None;
-                return Some(source.without_own_program(own));
+                return Ok(source.without_own_program(own));
             }
             JavaEngineRepair::File { index, reference, path, only } => {
-                let group = self.local.get(index as usize)?.as_ref()?.operands.get(reference as usize)?.group;
+                let group = self.local.get(index as usize).and_then(Option::as_ref)
+                    .and_then(|c| c.operands.get(reference as usize)).ok_or(Unchanged)?.group;
                 let path = Path::new(&path);
-                if !path.is_absolute() || !path.is_file() { return None; }
-                let target = path.canonicalize().ok()?;
+                if !path.is_absolute() || !path.is_file() { return Err(Unchanged); }
+                let target = path.canonicalize().map_err(|_| Unchanged)?;
                 for (i, command) in self.local.iter().enumerate() {
                     if only && i != index as usize { continue; }
                     let Some(command) = command else { continue };
@@ -191,23 +185,26 @@ impl EngineBatch {
                 }
             }
             JavaEngineRepair::Root { old, new } => {
-                let old = location(Path::new(&old))?;
+                // The old folder may already have been moved. The destination must exist.
+                let old = location(Path::new(&old)).filter(|p| !p.exists() || p.is_dir());
                 let new = Path::new(&new);
-                if !new.is_absolute() || !new.is_dir() { return None; }
-                let real_new = new.canonicalize().ok()?;
+                let real_new = location(new).filter(|p| p.is_dir());
+                let (Some(old), Some(real_new)) = (&old, &real_new) else {
+                    return Err(InvalidRoots { old: old.is_none(), new: real_new.is_none() });
+                };
                 for command in self.local.iter().flatten() {
                     for operand in &command.operands {
                         let Some(real) = location(&operand.path) else { continue };
-                        let Ok(relative) = real.strip_prefix(&old) else { continue };
+                        let Ok(relative) = real.strip_prefix(old) else { continue };
                         if relative.as_os_str().is_empty() { continue; }
                         let path = new.join(relative);
-                        if let Some(target) = location(&path).filter(|p| p.starts_with(&real_new)) {
+                        if let Some(target) = location(&path).filter(|p| p.starts_with(real_new)) {
                             replace(command, operand, &path, target)?;
                         }
                     }
                 }
             }
         }
-        changed.then_some(source)
+        changed.then_some(source).ok_or(Unchanged)
     }
 }

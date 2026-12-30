@@ -1,7 +1,7 @@
 // Draft actions only. Rust decides which local operands refer to the same file and
 // re-resolves the command, conflicts and copy plan before we display the next preview.
 import { run } from "./app";
-import type { JavaEngineRepair, JavaEngineRow } from "./contract/generated";
+import type { JavaEngineReference, JavaEngineRepair, JavaEngineRow } from "./contract/generated";
 import { button, checkbox, input, row } from "./engine/controls";
 import { product } from "./i18n";
 
@@ -31,30 +31,48 @@ export function rootRepair(tools: HTMLElement, repair: Repair) {
     panel.hidden = !panel.hidden;
     toggle.setAttribute("aria-expanded", String(!panel.hidden));
     if (panel.hidden) toggle.focus();
-    else old.focus();
+    else old.path.focus();
   });
   toggle.dataset.key = "import-move";
   toggle.setAttribute("aria-expanded", "false");
   tools.append(toggle);
   tools.after(panel);
-  const move = button(product("jei_recheck"), () => repair({ type: "Root", old: old.value.trim(), new: next.value.trim() }, "import-move"));
+  const move = button(product("jei_recheck"), () => repair({ type: "Root", old: old.path.value, new: next.path.value }, "import-move"));
   move.dataset.key = "import-move-apply";
-  const update = () => { move.disabled = !old.value.trim() || !next.value.trim(); };
+  const update = () => { move.disabled = !old.path.value || !next.path.value; };
   function field(key: "old" | "new") {
     const path = input("");
     const label = document.createElement("label");
     label.textContent = product(`jei_${key}`);
     path.dataset.key = `import-move-${key}`;
-    path.oninput = update;
-    label.append(path);
+    const error = document.createElement("span");
+    error.className = "java-root-error";
+    error.id = `${path.dataset.key}-error`;
+    error.setAttribute("role", "alert");
+    error.hidden = true;
+    const invalid = (bad: boolean) => {
+      if (bad) {
+        path.setAttribute("aria-invalid", "true");
+        path.setAttribute("aria-describedby", error.id);
+        error.textContent = product(key === "old" ? "jei_badOld" : "jei_badNew");
+      } else {
+        path.removeAttribute("aria-invalid");
+        path.removeAttribute("aria-describedby");
+        error.textContent = "";
+      }
+      error.hidden = !bad;
+    };
+    const changed = () => { invalid(false); update(); };
+    path.oninput = changed;
+    label.append(path, error);
     const browse = button(product("browse"), async () => {
       const picked = await folder(browse);
-      if (picked) { path.value = picked; update(); }
+      if (picked) { path.value = picked; changed(); }
     });
     browse.dataset.key = `${path.dataset.key}-browse`;
     browse.setAttribute("aria-label", `${browse.textContent} · ${label.textContent}`);
     panel.append(label, browse);
-    return path;
+    return { path, invalid };
   }
   const old = field("old");
   const next = field("new");
@@ -72,17 +90,21 @@ export function rootRepair(tools: HTMLElement, repair: Repair) {
     if (event.key === "Escape") toggle.click(); else move.click();
   };
   update();
-  return panel;
+  return { panel, invalid(badOld: boolean, badNew: boolean) {
+    old.invalid(badOld);
+    next.invalid(badNew);
+    (badOld ? old : next).path.focus();
+  } };
 }
 
-export function fileRepairs(details: HTMLElement, e: JavaEngineRow, rows: JavaEngineRow[], repair: Repair) {
+export function fileRepairs(details: HTMLElement, e: JavaEngineRow, rows: JavaEngineRow[], repair: Repair, single: Set<JavaEngineReference>) {
   e.references.forEach((file, reference) => {
     const line = document.createElement("div");
     line.className = "java-file-repair";
     const name = document.createElement("span");
     const fileText = product(`importFile${file.kind}`, file.path);
     name.textContent = file.missing ? product("jei_missing", fileText) : fileText;
-    const only = checkbox(product("jei_this"), false);
+    const only = checkbox(product("jei_this"), single.has(file));
     const key = `import-repair-${e.index}-${reference}`;
     const browse = button(product("browse"), async () => {
       const result = await run({ type: "ChooseJavaFile", title: fileText });
@@ -99,6 +121,7 @@ export function fileRepairs(details: HTMLElement, e: JavaEngineRow, rows: JavaEn
       const names = file.users.map(i => `${i + 1}. ${rows[i].name || rows[i].summary}`);
       others.textContent = product("jei_together", names.join(", "));
       only.input.dataset.key = key + "-only";
+      only.input.onchange = () => { if (only.input.checked) single.add(file); else single.delete(file); };
       only.input.setAttribute("aria-label", `${only.label.textContent} · ${fileText}`);
       line.append(others, only.label);
     }

@@ -199,6 +199,63 @@ fn selected_plan(wb: &mut Workbench, id: u64, selected: &[u32]) -> (u64, Vec<liz
 }
 
 #[test]
+fn replacing_a_weight_preserves_the_original_root_and_only_rewrites_file_arguments() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::{File, Root}};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = tmp.path().join("Java settings");
+    let app = tmp.path().join("Java app");
+    for (dir, bytes) in [(&java, "wrong"), (&app, "app")] {
+        write(&dir.join("bin/tool"), bytes.as_bytes());
+        write(&dir.join("cfg/main.cfg"), bytes.as_bytes());
+    }
+    let config = app.join("cfg/main.cfg");
+    let alias = app.join("cfg/also.cfg");
+    std::fs::hard_link(&config, &alias).unwrap();
+    write(&app.join("models/net.bin.gz"), b"original");
+    let chosen = java.join("new models/net.bin.gz");
+    write(&chosen, b"replacement");
+    let note = format!("-note '{}' --tag=\"{}\"", s(&config), s(&alias));
+    let command = format!(r#"bin/tool  gtp --weights="models/net.bin.gz" -config 'cfg/main.cfg' --config="{}" {note}"#, s(&alias));
+    write(&java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[{"name":"A","command":command}]}}).to_string().as_bytes());
+    let source = JavaSource::new(&java, Some(&app));
+    for (mode, edit) in [
+        ("single", Some(File { index: 0, reference: 1, path: s(&chosen), only: true })),
+        ("tree", Some(Root { old: s(&app.join("models")), new: s(&java.join("new models")) })),
+        ("full", None),
+    ] {
+        let product = tmp.path().join(mode);
+        let mut wb = workbench(&product, Recorder::default());
+        if let Some(edit) = edit {
+            let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+            let prepared = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+            let CommandResult::JavaEnginesPreview { preview } = wb.finish_java_engine_repair(prepared) else { panic!() };
+            let refs = &preview.rows[0].references;
+            assert_eq!(refs[0].path, s(&app.join("bin/tool")));
+            assert_eq!(refs[1].path, s(&chosen));
+            assert_eq!(refs[2].path, s(&config));
+            let plan = selected_plan(&mut wb, preview.id, &[0]).0;
+            let job = wb.selected_engine_copy(preview.id, plan, &[0]).unwrap();
+            assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+            let current = java_import::read_engines(wb.java_engine_source(preview.id).unwrap()).unwrap();
+            wb.apply_java_engines(preview.id, &additions(&[0]), false, Some(plan), current).unwrap().unwrap();
+        } else {
+            let p = wb.preview_java_import(java_import::read(&source).unwrap());
+            import_with_copy(&mut wb, p.id);
+        }
+        let saved = &read_back_commands(&product)[0];
+        let parts = split_command(saved);
+        let model = parts[2].strip_prefix("--weights=").unwrap();
+        assert!(saved.ends_with(&note) && saved.contains("  gtp --weights=\"") && saved.contains(" -config '"), "{saved}");
+        assert_eq!(parts[5], format!("--config={}", parts[4]));
+        for value in [&parts[0], &parts[4]] {
+            assert!(Path::new(value).starts_with(storage(&product).resources_dir));
+            assert_eq!(std::fs::read(value).unwrap(), b"app");
+        }
+        assert_eq!(std::fs::read_to_string(model).unwrap(), if mode == "full" { "original" } else { "replacement" });
+    }
+}
+
+#[test]
 fn copied_replacement_recognizes_only_the_original_source_and_saved_command() {
     use lizzie_core::api::{JavaEngineChoice, JavaEngineDifference};
     use lizzie_core::engine::profile::EngineStartup;

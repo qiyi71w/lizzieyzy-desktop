@@ -248,6 +248,7 @@
 }
 .java-root-repair label { display: grid; gap: 4px; }
 .java-root-repair input { min-width: 0; width: 100%; }
+.java-root-error { color: var(--ds-danger-text); font-size: var(--ds-size-s); }
 .java-root-repair > span, .java-file-repair > span { font-size: var(--ds-size-s); user-select: text; }
 .java-file-repair > label { grid-column: 1 / -1; }
 .java-file-repair > .java-comparison-note { grid-column: 1 / -1; }

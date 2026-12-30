@@ -8,7 +8,7 @@ use crate::java_import::engine_files::{CopyPlan, ImportLock};
 use crate::sanitize::sanitize;
 use std::sync::atomic::Ordering;
 use crate::engine::profile::{new_profile_id, EngineProfile, EngineSettings};
-use crate::java_import::{read_engines, EngineBatch, JavaSource};
+use crate::java_import::{read_engines, EngineBatch, JavaSource, RepairFailure};
 use crate::settings::{GuideImport, OnboardingSource};
 use std::collections::{HashMap, HashSet};
 
@@ -29,7 +29,7 @@ impl Preview {
 pub struct PreparedRepair {
     preview: u64,
     request: u64,
-    after: Result<Option<EngineBatch>, &'static str>,
+    after: Result<EngineBatch, RepairFailure>,
 }
 
 pub struct PreparedSelection {
@@ -77,13 +77,17 @@ impl Workbench {
         let request = self.begin_java_preview();
         Some(move || {
             let after = if read_engines(&batch.source)? != *batch {
-                Err(IMPORT_STALE)
-            } else if let Some(source) = batch.repaired_source(repair, &own) {
-                let after = read_engines(&source)?;
-                if batch.engine_files.same_settings(&after.engine_files) && batch.directory == after.directory && after.source == source {
-                    Ok(Some(after))
-                } else { Err(IMPORT_STALE) }
-            } else { Ok(None) };
+                Err(RepairFailure::Stale)
+            } else {
+                match batch.repaired_source(repair, &own) {
+                    Ok(source) => {
+                        let after = read_engines(&source)?;
+                        (batch.engine_files.same_settings(&after.engine_files) && batch.directory == after.directory && after.source == source)
+                            .then_some(after).ok_or(RepairFailure::Stale)
+                    }
+                    Err(reason) => Err(reason),
+                }
+            };
             Ok(PreparedRepair { preview, request, after })
         })
     }
@@ -96,9 +100,10 @@ impl Workbench {
             return stale();
         }
         match after {
-            Ok(Some(batch)) => CommandResult::JavaEnginesPreview { preview: self.set_engine_preview(batch, Some(preview), true) },
-            Ok(None) => CommandResult::Unchanged,
-            Err(_) => stale(),
+            Ok(batch) => CommandResult::JavaEnginesPreview { preview: self.set_engine_preview(batch, Some(preview), true) },
+            Err(RepairFailure::InvalidRoots { old, new }) => CommandResult::JavaEngineInvalidRoots { old, new },
+            Err(RepairFailure::Unchanged) => CommandResult::Unchanged,
+            Err(RepairFailure::Stale) => stale(),
         }
     }
 
