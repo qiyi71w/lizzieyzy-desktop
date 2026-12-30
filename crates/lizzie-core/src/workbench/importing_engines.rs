@@ -80,7 +80,7 @@ impl Workbench {
                 Err(IMPORT_STALE)
             } else if let Some(source) = batch.repaired_source(repair, &own) {
                 let after = read_engines(&source)?;
-                if batch.engine_files.same_settings(&after.engine_files) && batch.directory == after.directory {
+                if batch.engine_files.same_settings(&after.engine_files) && batch.directory == after.directory && after.source == source {
                     Ok(Some(after))
                 } else { Err(IMPORT_STALE) }
             } else { Ok(None) };

@@ -1299,13 +1299,18 @@ async fn run_command(
         Command::PreviewJavaEngines { config_dir, program_dir, previous } => {
             let (request, source) = {
                 let mut wb = shared.workbench.lock().unwrap();
+                let requested = JavaSource::new(std::path::Path::new(&config_dir), program_dir.as_deref().map(std::path::Path::new))
+                    .without_own_program(&own_program_dirs(&app));
                 let source = match previous {
                     Some(id) => {
                         let Some(source) = wb.java_engine_source(id) else { return Ok(stale_import()) };
+                        if source.config_dir != requested.config_dir || source.program_dir != requested.program_dir
+                            || source.refused_program_dir != requested.refused_program_dir {
+                            return Ok(stale_import());
+                        }
                         source.clone()
                     }
-                    None => JavaSource::new(std::path::Path::new(&config_dir), program_dir.as_deref().map(std::path::Path::new))
-                        .without_own_program(&own_program_dirs(&app)),
+                    None => requested,
                 };
                 (wb.begin_java_preview(), source)
             };

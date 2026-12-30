@@ -62,7 +62,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         .filter_map(|dir| dir.canonicalize().ok()).collect();
     let mut users = repair::Users::default();
     let engines = reader.mapped.engines.unwrap_or_default();
-    let mut edits = source.repairs.matching(&batch.directory, entries, &engines);
+    let identities = repair::identities(&engines, entries);
     batch.source.repairs = Repairs::default();
     for (entry, view) in engines.into_iter().zip(reader.engines) {
         let mut profile = entry.profile;
@@ -94,10 +94,10 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             // Only the client runs here. Even relative arguments may name files on its host.
             remote_summary(&command)
         } else {
-            let mut draft = LocalCommand::new(&profile, original);
-            if let Some(edit) = edits.remove(&view.index) {
+            let mut draft = LocalCommand { original: identities[entry.java_index], operands: Vec::new() };
+            if let Some(edit) = source.repairs.matching(&batch.directory, &draft.original) {
                 edit.apply(&mut profile.command);
-                batch.source.repairs.insert(&batch.directory, view.index, edit);
+                batch.source.repairs.insert(&batch.directory, draft.original, edit);
             }
             let summary = local_files(&mut profile.command, &launch_roots, Some((&mut files, &mut draft.operands)), &mut problems);
             command = sanitize(&profile.command);

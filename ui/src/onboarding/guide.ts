@@ -278,6 +278,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   async function forward() {
     if (busy) { page(current).primary().stop?.(); return; }
     const pressed = document.activeElement;
+    const action = page(current).primary();
     busy = true;
     drawFoot();
     drawNav();
@@ -288,7 +289,15 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       busy = false;
     }
     if (!open) return;
-    if (!next) { drawNav(); drawFoot(); regainFocus(pressed, true); return; }
+    if (!next) {
+      drawNav();
+      drawFoot();
+      // A nested confirmation closed while the main button was disabled. Return to
+      // its opener only if the form still offers the very same action, not a new page.
+      if (pressed === primary && page(current).primary() === action) primary.focus();
+      else regainFocus(pressed, true);
+      return;
+    }
     if (current === "Done") {
       if (!reopen) await save({ state: "Completed" });
       end_();
