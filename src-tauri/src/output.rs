@@ -338,6 +338,7 @@ fn cancel_exit(shared: &Shared) {
     use std::sync::atomic::Ordering;
     shared.restart_after_exit.store(false, Ordering::SeqCst);
     shared.close_after_saves.store(false, Ordering::SeqCst);
+    shared.java_imports.stay();
 }
 
 #[tauri::command]

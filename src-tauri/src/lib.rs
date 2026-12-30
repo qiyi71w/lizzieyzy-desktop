@@ -20,6 +20,7 @@ mod window_frame;
 mod window_frame_snap;
 mod ikatago;
 mod java_passwords;
+mod java_submission;
 mod independent;
 mod interfaces;
 mod kifu_web;
@@ -118,9 +119,7 @@ impl Drop for JavaSubmission<'_> {
         let closing = {
             let mut wb = self.shared.workbench.lock().unwrap();
             wb.discard_java_engine_copy(self.preview);
-            self.shared.java_stop.lock().unwrap().take();
-            self.shared.importing_java.store(false, Ordering::Release);
-            self.shared.close_after_java.load(Ordering::Acquire)
+            self.shared.java_imports.finish()
         };
         if closing {
             if let Some(window) = self.app.get_webview_window("main") { let _ = window.close(); }
@@ -129,9 +128,7 @@ impl Drop for JavaSubmission<'_> {
 }
 
 pub struct Shared {
-    importing_java: AtomicBool,
-    java_stop: Mutex<Option<(u64, Arc<AtomicBool>)>>,
-    close_after_java: AtomicBool,
+    java_imports: java_submission::Imports,
     pub workbench: Mutex<Workbench>,
     pub log: Arc<logging::Log>,
     /// Engine-caused view change, console lines, and a timer the refresher must re-read.
@@ -778,8 +775,7 @@ async fn dispatch_at(
     // A selected-engine stop is plan-scoped, not record-scoped. Signal it before
     // the workbench gate: the credential store may be waiting for the OS there.
     if let Command::CancelJavaEngineCopy { plan } = &command {
-        if let Some((_, stop)) = shared.java_stop.lock().unwrap().as_ref().filter(|(id, _)| id == plan) {
-            stop.store(true, Ordering::Release);
+        if shared.java_imports.stop(*plan) {
             return Ok(CommandReply { result: CommandResult::Unchanged, replaced: None, other_record: false });
         }
     }
@@ -1368,14 +1364,14 @@ async fn run_command(
             Ok(CommandResult::Unchanged)
         }
         Command::AppendJavaEngines { preview, selected, confirmed, plan, copy_files, credentials } => {
-            if shared.close_after_java.load(Ordering::Acquire) || shared.importing_java.swap(true, Ordering::AcqRel) {
+            if !shared.java_imports.begin() {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             }
             let _submission = JavaSubmission { app: &app, shared: &shared, preview };
             let source = {
                 let mut wb = shared.workbench.lock().unwrap();
                 let Some(stop) = wb.begin_selected_engine_import(preview, plan, &selected) else { return Ok(stale_import()) };
-                *shared.java_stop.lock().unwrap() = Some((plan, stop));
+                shared.java_imports.select(plan, stop);
                 wb.java_engine_source(preview).expect("reserved preview").clone()
             };
             let copy_plan = copy_files.then_some(plan);
@@ -1393,9 +1389,11 @@ async fn run_command(
                 Err(failure) => return Ok(CommandResult::JavaImportFailed { failure }),
             };
             let worker = shared.clone();
-            let result = tauri::async_runtime::spawn_blocking(move || worker.workbench.lock().unwrap()
-                .apply_java_engines_with_credentials(preview, &selected, confirmed, copy_plan, batch, &credentials))
-                .await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))??;
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                worker.java_imports.publish(&worker.workbench, |wb| {
+                    wb.apply_java_engines_with_credentials(preview, &selected, confirmed, copy_plan, batch, &credentials)
+                }).unwrap_or(Ok(Err(IMPORT_COPY_STOPPED)))
+            }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))??;
             match result {
                 Ok(rows) => {
                     publish(&app, &shared);
@@ -1459,7 +1457,7 @@ async fn run_command(
             recovery,
             copy_engines,
         } => {
-            if shared.close_after_java.load(Ordering::Acquire) || shared.importing_java.swap(true, Ordering::AcqRel) {
+            if !shared.java_imports.begin() {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             }
             let _submission = JavaSubmission { app: &app, shared: &shared, preview };
@@ -2403,13 +2401,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     if app.get_webview_window("main").is_none() {
         return true;
     }
-    // Do not wait for a keyring prompt on the window thread. Submission drop
-    // re-enters this function after rollback, including the usual save barriers.
-    if let Some((_, stop)) = shared.java_stop.lock().unwrap().as_ref() {
-        shared.close_after_java.store(true, Ordering::Release);
-        stop.store(true, Ordering::Release);
-        return false;
-    }
+    if !shared.java_imports.begin_exit() { return false; }
     let mut wb = shared.workbench.lock().unwrap();
     if wb.has_pending_saves() {
         shared.close_after_saves.store(true, Ordering::SeqCst);
@@ -2421,14 +2413,16 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     }
     // Do not block the window thread: progress and the automatic-save decision use it.
     // Submission drop requests the close again only after its worker and stage are gone.
-    if shared.importing_java.load(Ordering::Acquire) {
-        shared.close_after_java.store(true, Ordering::Release);
-        wb.stop_java_import_for_exit();
-        return false;
-    }
-    if shared.close_after_java.swap(false, Ordering::AcqRel) && wb.layout_upgrade_pending() {
-        wb.shutdown_strength();
-        return true;
+    match shared.java_imports.approved_exit() {
+        java_submission::ExitStep::WaitForImport => {
+            wb.stop_java_import_for_exit();
+            return false;
+        }
+        java_submission::ExitStep::ImportDrained if wb.layout_upgrade_pending() => {
+            wb.shutdown_strength();
+            return true;
+        }
+        _ => {}
     }
     if let Some(frame) = app.get_webview_window(SUGGESTIONS_WINDOW) {
         shared.tables.lock().unwrap().capture_frame(&frame);
@@ -3236,9 +3230,7 @@ fn start(
     let placement = workbench.persisted().window;
     let tables = TableLayout::new(workbench.persisted());
     let shared: State = Arc::new(Shared {
-        importing_java: AtomicBool::new(false),
-        java_stop: Mutex::new(None),
-        close_after_java: AtomicBool::new(false),
+        java_imports: java_submission::Imports::default(),
         workbench: Mutex::new(workbench),
         log,
         refresh: Mutex::new((false, false, false)),
