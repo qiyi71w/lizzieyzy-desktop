@@ -1,6 +1,6 @@
 // The seam between the guide (guide.ts) and its pages, and the parts the pages share: the page's
 // head and choices that are a sentence each.
-import type { ImportReportView, ImportTarget, OnboardingStep, WorkbenchView } from "../contract/generated";
+import type { ImportTarget, OnboardingSource, OnboardingStep, WorkbenchView } from "../contract/generated";
 import { product } from "../i18n";
 import type { EngineSettingsPage } from "../setup/dialog";
 
@@ -8,17 +8,13 @@ import type { EngineSettingsPage } from "../setup/dialog";
 export interface GuideContext {
   /** Opened again from 设置 > 初始化设置 (no 开始, no 导入设置, nothing ticked, no progress kept). */
   reopen: boolean;
-  /** The choice of 开始's 设置从哪里来: import from LizzieYzy Next; null before it is made. */
-  importChoice(): boolean | null;
-  setImportChoice(importing: boolean): void;
-  /** The LizzieYzy Next settings were imported in this guide (or before the restart it went on
-   *  from): the pages after 导入设置 show and mark the imported values. */
-  imported(): boolean;
-  /** Whether this guide's import took over a setting of `target`, as its report says; false when
-   *  the report is not known (the import was before a restart the guide went on from). */
+  importChoice(): OnboardingSource | null;
+  setImportChoice(source: OnboardingSource): void;
+  /** Whether the full import brought startup rules; unknown for old resumed guides. */
+  importedRules(): boolean | null;
   importedTo(target: ImportTarget): boolean;
-  /** 导入设置 imported (`report`): the pages after it are built again from the imported settings. */
-  markImported(report: ImportReportView): void;
+  /** The pages after 导入设置 are built again from the imported settings. */
+  markImported(): void;
   /** The page's main button changed its text or whether it can be pressed. */
   refresh(): void;
   /** Opens 引擎设置 at `page` above the guide; resolves once it is closed again. */
@@ -31,7 +27,7 @@ export interface GuideContext {
 export interface Step {
   element: HTMLElement;
   /** The main button's text and whether it can be pressed now. */
-  primary(): { label: string; enabled: boolean };
+  primary(): { label: string; enabled: boolean; status?: HTMLElement[] };
   /** The main button: saves the page; resolves whether the guide goes on to the next page. */
   commit(): Promise<boolean>;
   /** Runs for every published view while the page is built. */

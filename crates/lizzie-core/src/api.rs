@@ -2108,6 +2108,7 @@ pub struct WorkbenchView {
 /// Java import availability.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaImportView {
+    pub guide: Option<crate::settings::GuideImport>,
     /// Java configuration folders found in Java's conventional per-user / shared locations.
     pub candidates: Vec<String>,
     /// Whether the Java import applied in this run brought KataGo's startup rules (`kata-rules`

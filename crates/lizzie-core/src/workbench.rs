@@ -1348,7 +1348,12 @@ impl Workbench {
             return Ok(false);
         }
         let ends = matches!(self.config.onboarding, settings::Onboarding::InProgress { .. }) && onboarding == settings::Onboarding::Completed;
-        self.commit_config(|c| c.onboarding = onboarding)?;
+        self.commit_config(|c| {
+            c.onboarding = onboarding;
+            if ends {
+                c.guide_import = None;
+            }
+        })?;
         if ends && self.engines.running_profiles().next().is_none() {
             self.start_engines();
         }

@@ -22,7 +22,7 @@ import type {
 import { formPanel, message } from "./dialogs";
 import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmented, switchRow } from "./engine/controls";
-import { engineSelection, engineResults } from "./javaEngineSelection";
+import { engineSelection, engineResults, type ImportNavigation } from "./javaEngineSelection";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
 import { copyChoice, engineFilesReport, IMPORT_COPY_STOPPED, javaAppMissingText, refusedProgramNote, withCopyProgress } from "./javaImportCopy";
@@ -33,24 +33,23 @@ import "./javaImport.css";
 
 let opened = false;
 
-// The guide shares this module. Only the Help command needs the non-modal settings editor.
 interface EditorActions {
-  settleEngineDraft(): Promise<boolean>;
   settings(): void;
   resources(): void;
 }
-type ImportDialog = { body: HTMLElement; close(): Promise<void>; editor: EditorActions };
+type ImportForm = { body: HTMLElement; editor: EditorActions; enginesOnly: boolean } & ImportNavigation;
+type ImportDialog = ImportForm & { close(): Promise<void> };
 
-/** Help > 从 LizzieYzy Next 导入设置. */
-export async function openJavaImport(editor: EditorActions): Promise<void> {
+/** Help can choose a scope; Add in the engine catalog only appends. */
+export async function openJavaImport(editor: EditorActions & { settleEngineDraft(): Promise<boolean> }, enginesOnly: boolean): Promise<void> {
   if (opened || !state.view) return;
   opened = true;
   const body = document.createElement("div");
   body.className = "java-import";
   try {
     if (!(await editor.settleEngineDraft())) return;
-    const dialog = formPanel(product("importTitle"), body, async () => !body.inert);
-    showSource({ body, close: dialog.close, editor });
+    const dialog = formPanel(product(enginesOnly ? "jei_menu" : "importTitle"), body, async () => !body.inert);
+    showSource({ body, close: dialog.close, editor, enginesOnly });
     await dialog.closed;
     // Closing the dialog while the engine files are copied stops the copy: nothing is imported.
     if (state.view?.java_import.copy) void dispatch({ type: "CancelJavaImportCopy" }, null);
@@ -102,16 +101,22 @@ function choice(host: HTMLElement, label: string, key: string, sub = ""): HTMLIn
   return box;
 }
 
+export function guideEngineImport(body: HTMLElement, editor: EditorActions, guide: (action: import("./javaEngineSelection").ImportAction | null) => void): void {
+  showSource({ body, editor, guide, enginesOnly: true });
+}
+
 /** Step 1: the Java settings folder. */
-function showSource(dialog: ImportDialog, folder = "", program: string | null = null, engines = false): void {
-  const { body, close, editor } = dialog;
+function showSource(dialog: ImportForm, folder = "", program: string | null = null, engines = dialog.enginesOnly): void {
+  const { body, editor } = dialog;
   body.replaceChildren();
   body.scrollTop = 0;
   body.append(text("p", product("importIntro")));
-  const scope = segmented("java-import-scope", [["full", product("jei_full")], ["engines", product("jei_only")]], engines ? "engines" : "full");
-  scope.inputs[0].dataset.key = "import-full";
-  scope.inputs[1].dataset.key = "import-engines-only";
-  const scopeRow = row(body, product("jei_scope"), product("jei_replace"), scope.el);
+  const scope = dialog.enginesOnly ? null : segmented("java-import-scope", [["full", product("jei_full")], ["engines", product("jei_only")]], engines ? "engines" : "full");
+  const scopeRow = scope && row(body, product("jei_scope"), product("jei_replace"), scope.el);
+  if (scope) {
+    scope.inputs[0].dataset.key = "import-full";
+    scope.inputs[1].dataset.key = "import-engines-only";
+  }
   const path = input(folder || (state.view?.java_import.candidates[0] ?? ""));
   path.className = "java-import-path";
   path.dataset.key = "import-folder";
@@ -142,23 +147,23 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
   error.setAttribute("role", "alert");
   body.append(error);
   let revision = 0;
-  const preview = primaryButton(product("importPreview"), async () => {
-    if (preview.disabled) return;
+  const perform = async () => {
+    if (!path.value.trim() || preview?.disabled) return;
     const request = ++revision;
     const config_dir = path.value.trim();
-    const only = scope.value() === "engines";
+    const only = !scope || scope.value() === "engines";
     const program_dir = only ? programPath.value.trim() || null : program;
-    preview.disabled = true;
+    if (preview) preview.disabled = true;
     const r = await run({ type: only ? "PreviewJavaEngines" : "PreviewJavaImport", config_dir, program_dir });
-    if (!preview.isConnected || request !== revision) return;
+    if (!path.isConnected || request !== revision) return;
     update();
     if (r?.type === "JavaImportFailed") {
       error.textContent = failureText(r.failure);
       path.focus();
-    } else if (r?.type === "JavaImportPreview") showPreview(dialog, r.preview, config_dir);
+    } else if (r?.type === "JavaImportPreview" && "close" in dialog) showPreview(dialog, r.preview, config_dir);
     else if (r?.type === "JavaEnginesPreview") {
       const back = () => showSource(dialog, config_dir, program_dir, true);
-      engineSelection(body, r.preview, config_dir, program_dir, back, close, problemText, async (selected) => {
+      engineSelection(body, r.preview, config_dir, program_dir, back, dialog, problemText, async (selected) => {
         body.inert = true;
         const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected }, undefined,
           key => key === "product.importStale");
@@ -166,29 +171,40 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
         if (result?.type === "Refused" && result.message_key === "product.importStale") {
           await message(product("importTitle"), product("importStale"), "warning");
         } else if (result?.type === "JavaEnginesAppended") {
-          engineResults(body, result.rows, close, problemText, async id => {
+          engineResults(body, result.rows, dialog, problemText, async id => {
             const index = state.view?.settings.engine.engines.findIndex(entry => entry.id === id) ?? -1;
             if (index < 0) return message(product("importTitle"), product("chosenEngineGone"), "warning");
-            await close();
+            if ("close" in dialog) await dialog.close();
             await run({ type: "SwitchEngine", index });
-          }, async () => { await close(); editor.settings(); }, editor.resources, () => run({ type: "OpenLogFolder" }));
+          }, async () => {
+            if ("close" in dialog) await dialog.close();
+            editor.settings();
+          }, editor.resources, () => run({ type: "OpenLogFolder" }));
         } else if (result?.type === "JavaImportFailed") await message(product("importTitle"), failureText(result.failure), "warning");
       });
     }
-  });
+  };
+  const label = product("importPreview");
+  const preview = "close" in dialog ? primaryButton(label, perform) : null;
   const update = () => {
     revision++;
     error.textContent = "";
-    preview.disabled = !path.value.trim();
-    programRow.hidden = scope.value() !== "engines";
-    scopeRow.querySelector(".ds-row-sub")!.textContent = product(programRow.hidden ? "jei_replace" : "jei_keep");
+    const enabled = !!path.value.trim();
+    if (preview) preview.disabled = !enabled;
+    else if ("guide" in dialog) dialog.guide({ label, enabled, perform });
+    programRow.hidden = !!scope && scope.value() !== "engines";
+    if (scopeRow) scopeRow.querySelector(".ds-row-sub")!.textContent = product(programRow.hidden ? "jei_replace" : "jei_keep");
   };
-  path.oninput = programPath.oninput = scope.el.onchange = update;
+  path.oninput = programPath.oninput = update;
+  if (scope) scope.el.onchange = update;
   update();
-  preview.dataset.key = "import-preview";
-  footer(body, { primary: preview, cancel: button(product("cancel"), close) });
+  if (preview && "close" in dialog) {
+    preview.dataset.key = "import-preview";
+    footer(body, { primary: preview, cancel: button(product("cancel"), dialog.close) });
+  }
   if (folder) path.focus();
-  else scope.inputs.find(radio => radio.checked)!.focus();
+  else if (scope) scope.inputs.find(radio => radio.checked)!.focus();
+  else browse.focus();
 }
 
 function count(items: ImportItemView[], status: ImportStatus): number {

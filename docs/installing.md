@@ -234,13 +234,20 @@ install folder, package and data folders, and do not touch the normal program's 
 ## Moving over from LizzieYzy Next (Java)
 
 On first start the app opens its setup guide (**Settings** (设置) > **Initialization settings**
-(初始化设置) opens it again later). Its first page asks where the settings come from: choosing
-LizzieYzy Next (Java) imports them from its settings folder in the next step; **Help** > **Import
-settings from LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置) runs
-the same import later. The guide then sets up an engine (it can download the recommended engine
-and weight in the background), the rules, the look, the win-rate graph and analysis habits. No
-engine starts by itself while the guide is in progress (imported engines included); finishing,
-skipping or closing it starts the startup engine, and the Help import starts it at once. The preview
+(初始化设置) opens it again later at the engine step). The first page offers **Full import**
+(完整导入), **Engines only** (仅导入引擎) and **Start fresh** (全新开始). If the guide finds a
+Java settings folder it selects full import; otherwise it selects a fresh start. You can still
+choose either import and browse for the folder. A fresh start goes straight to engine setup.
+Restarting keeps your choice. Once the import succeeds, restarting resumes at engine setup or
+where you left off afterwards. The guide also covers rules, appearance, the win-rate graph and
+analysis habits. Only values brought over by the import are marked as imported.
+
+**Help** > **Import settings from LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置)
+offers both imports later. [Engines only](settings-and-data.md#importing-lizzieyzy-next-java-settings)
+adds selected engines without switching or starting one. You can start one from the report.
+Finishing, skipping or confirming that you want to close the first-use guide applies your startup
+choice unless an engine is already running. A full import outside the guide reloads engines
+immediately. The full import preview
 shows what needs attention (engines or files it cannot bring, values it cannot use, credentials,
 settings whose feature is not available here yet) and which current settings it would replace. When
 the import is confirmed, what happened to every Java setting is written to the log (**Help >

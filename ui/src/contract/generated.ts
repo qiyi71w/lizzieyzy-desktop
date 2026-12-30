@@ -35,7 +35,9 @@ export type RecordFormat = "Sgf" | "Gib";
 
 export type Language = "System" | "ZhCn" | "EnUs" | "KoKr" | "JaJp" | "ZhTw" | "ThTh";
 
-export type Onboarding = { "state": "Completed" } | { "state": "InProgress", step: OnboardingStep, import: boolean | null, };
+export type Onboarding = { "state": "Completed" } | { "state": "InProgress", step: OnboardingStep, import: OnboardingSource | null, };
+
+export type OnboardingSource = "Full" | "Engines" | "Fresh";
 
 export type OnboardingStep = "Welcome" | "Import" | "Engine" | "Rules" | "Interface" | "Board" | "Graph" | "Analysis" | "Done";
 
@@ -1204,7 +1206,7 @@ readboard: ReadBoardView, };
 
 export type LogsStatus = { directory: string, app_log_bytes: number | null, crash_log_bytes: number | null, };
 
-export type JavaImportView = { 
+export type JavaImportView = { guide: GuideImport | null, 
 /**
  * Java configuration folders found in Java's conventional per-user / shared locations.
  */
@@ -1219,6 +1221,8 @@ rules_imported: boolean | null,
  * `copy_engines`); null when none is running.
  */
 copy: JavaImportCopyView | null, };
+
+export type GuideImport = { engine_ids: Array<string>, rules: boolean, graph: boolean, perspective: boolean, };
 
 export type JavaImportCopyView = { bytes: number, total: number, 
 /**

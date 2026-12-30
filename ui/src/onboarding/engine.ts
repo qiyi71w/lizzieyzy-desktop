@@ -53,7 +53,7 @@ function engineList(host: HTMLElement, ctx: GuideContext, view: WorkbenchView, c
   const engines = view.settings.engine.engines;
   const line = (k: number) => {
     const tags = el("span", "ob-tags");
-    if (ctx.importedTo("Engines")) tags.append(importedTag());
+    if (view.java_import.guide?.engine_ids.includes(engines[k].id)) tags.append(importedTag());
     tags.append(engineStatus(view, k));
     row(host, engines[k].name, view.engine.engines[k]?.command ?? "", tags).classList.add("ob-engine");
   };
@@ -127,8 +127,9 @@ export function engineStep(ctx: GuideContext): Step {
     const r = resourceView();
     const offer = recommendedDownload();
     const chain = downloadState();
-    const shape = JSON.stringify([engines.map((e) => e.name), view.settings.engine.default_index, view.engine.engines.map((e) => [e.command, e.state]), view.engine.foreground?.index, view.engine.foreground?.ready, view.engine.down?.index,
-      "reason" in offer ? offer.reason : [offer.asset.id, offer.model.id, offer.size], chain?.phase, chain?.reason, r?.chosenEngine, r?.verification?.status, r?.verificationExecutable, pending?.task, importedPackage?.executable, setupBusy(), ctx.imported(), chosen]);
+    const imported = view.java_import.guide?.engine_ids ?? [];
+    const shape = JSON.stringify([engines.map((e) => [e.id, e.name]), view.settings.engine.default_index, view.engine.engines.map((e) => [e.command, e.state]), view.engine.foreground?.index, view.engine.foreground?.ready, view.engine.down?.index,
+      "reason" in offer ? offer.reason : [offer.asset.id, offer.model.id, offer.size], chain?.phase, chain?.reason, r?.chosenEngine, r?.verification?.status, r?.verificationExecutable, pending?.task, importedPackage?.executable, setupBusy(), imported, chosen]);
     if (shape === drawn) return;
     drawn = shape;
     // The page is drawn again: the control that had the focus takes it back.
@@ -139,7 +140,8 @@ export function engineStep(ctx: GuideContext): Step {
     // in 引擎设置 are listed).
     listing = engines.length > 0 && (!chain || chain.phase === "done" || chain.phase === "failed") && !pending && !importedPackage && chosen === null;
     if (listing) {
-      pageHead(element, product("obEngineTitle"), product(ctx.imported() ? "obEngineImported" : "obEngineCount", engines.length));
+      const allImported = engines.every(e => imported.includes(e.id));
+      pageHead(element, product("obEngineTitle"), product(allImported ? "obEngineImported" : "obEngineCount", engines.length));
       engineList(element, ctx, view, settingsClosed);
     } else {
       choicesPage();

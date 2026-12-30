@@ -4,7 +4,7 @@
 
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
-use lizzie_core::settings::{Onboarding, OnboardingStep, Storage};
+use lizzie_core::settings::{Onboarding, OnboardingSource, OnboardingStep, Storage};
 use lizzie_core::workbench::Workbench;
 
 struct NoEngines;
@@ -33,11 +33,29 @@ fn a_first_use_starts_the_guide_and_its_step_is_kept_across_starts() {
     drop(wb);
     let mut wb = start(dir.path());
     assert_eq!(wb.view(false).settings.onboarding, Onboarding::InProgress { step: OnboardingStep::Welcome, import: None });
-    let at_rules = Onboarding::InProgress { step: OnboardingStep::Rules, import: Some(false) };
+    let at_rules = Onboarding::InProgress { step: OnboardingStep::Rules, import: Some(OnboardingSource::Fresh) };
     assert!(wb.set_onboarding(at_rules).unwrap());
     assert!(!wb.set_onboarding(at_rules).unwrap(), "the same progress changes nothing");
     drop(wb);
     assert_eq!(start(dir.path()).view(false).settings.onboarding, at_rules);
+}
+
+#[test]
+fn previous_boolean_choices_resume_the_same_path_and_a_changed_choice_survives_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = storage(dir.path()).config_file;
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    for (choice, step, source) in [(false, "Engine", "Fresh"), (true, "Import", "Full")] {
+        let progress = serde_json::json!({"state":"InProgress", "step":step, "import":choice});
+        std::fs::write(&file, serde_json::json!({"onboarding":progress}).to_string()).unwrap();
+        let mut wb = start(dir.path());
+        let resumed = serde_json::to_value(wb.view(false).settings.onboarding).unwrap();
+        assert_eq!(resumed["step"], step);
+        assert_eq!(resumed["import"], source);
+    }
+    let engines = serde_json::json!({"state":"InProgress", "step":"Import", "import":"Engines"});
+    start(dir.path()).set_onboarding(serde_json::from_value(engines.clone()).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(start(dir.path()).view(false).settings.onboarding).unwrap(), engines);
 }
 
 #[test]

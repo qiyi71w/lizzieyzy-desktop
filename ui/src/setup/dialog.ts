@@ -21,6 +21,7 @@ import { outcomeText } from "./outcome";
 import "./setup.css";
 import { remoteComputeCard } from "../cloud/center";
 import { engineListCard } from "../engine/catalog";
+import { openJavaImport } from "../javaImport";
 
 let resources: ResourcesView | null = null;
 let officialWeights: OfficialWeightView[] | null = null;
@@ -28,9 +29,13 @@ let tuning: TuningView | null = null;
 let refreshWindow: (() => void) | null = null;
 let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): boolean; settleEngines(): Promise<boolean> } | null = null;
 
-/** Help can change the catalog while the non-modal editor still owns a draft. */
-export async function settleEngineDraft(): Promise<boolean> {
-  return windowInstance ? windowInstance.settleEngines() : true;
+/** Both Help and Add can change the catalog while the editor still owns a draft. */
+export function importJavaSettings(enginesOnly: boolean): Promise<void> {
+  return openJavaImport({
+    settleEngineDraft: async () => windowInstance ? windowInstance.settleEngines() : true,
+    settings: () => openEngineSettings("engines"),
+    resources: () => resourceCommand({ type: "OpenResourceFolder" }),
+  }, enginesOnly);
 }
 let footerStatus = "";
 const seenOutcomes = new Set<string>();

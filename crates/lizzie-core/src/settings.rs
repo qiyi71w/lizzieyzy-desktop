@@ -87,6 +87,37 @@ pub enum OnboardingStep {
     Done,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum OnboardingSource {
+    Full,
+    Engines,
+    Fresh,
+}
+
+// Earlier versions saved a boolean: importing meant replacing the settings.
+fn onboarding_source<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<OnboardingSource>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Choice {
+        Source(OnboardingSource),
+        Legacy(bool),
+    }
+    Ok(Option::<Choice>::deserialize(d)?.map(|choice| match choice {
+        Choice::Source(source) => source,
+        Choice::Legacy(true) => OnboardingSource::Full,
+        Choice::Legacy(false) => OnboardingSource::Fresh,
+    }))
+}
+
+/// Only the markers displayed on later guide pages. Cleared when the guide ends.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+pub struct GuideImport {
+    pub engine_ids: Vec<String>,
+    pub rules: bool,
+    pub graph: bool,
+    pub perspective: bool,
+}
+
 /// The first-use guide's progress. Settings written by a version without the guide hold none and
 /// read as [`Onboarding::Completed`]; a first use (no settings file) starts it at
 /// [`OnboardingStep::Welcome`]. Importing the LizzieYzy Next settings keeps it.
@@ -96,9 +127,12 @@ pub enum Onboarding {
     /// Finished, skipped or closed: the guide does not open at start.
     #[default]
     Completed,
-    /// The guide opens at `step` at start. `import` is the choice of 开始's 设置从哪里来 (import
-    /// from LizzieYzy Next, or start afresh), none before it was made.
-    InProgress { step: OnboardingStep, import: Option<bool> },
+    /// Resume at `step` with the source chosen on 开始, if already known.
+    InProgress {
+        step: OnboardingStep,
+        #[serde(default, deserialize_with = "onboarding_source")]
+        import: Option<OnboardingSource>,
+    },
 }
 
 impl Onboarding {
@@ -2207,6 +2241,8 @@ pub struct Config {
     /// The first-use guide's progress.
     #[serde(deserialize_with = "lenient")]
     pub onboarding: Onboarding,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub guide_import: Option<GuideImport>,
     /// The step the reopened guide (设置 > 初始化设置) opens at on the next start, once: set by
     /// its language change before the restart, cleared when the guide opens. The guide's
     /// progress (`onboarding`) stays as it is.
@@ -2473,6 +2509,15 @@ impl Default for WebBoardSettings {
 }
 
 impl Config {
+    /// Commit the guide checkpoint in the same write as the import. The report is still
+    /// available in the open guide, but restarting goes straight to the engine list.
+    pub(crate) fn imported_in_guide(&mut self, source: OnboardingSource, markers: impl FnOnce(&Self) -> GuideImport) {
+        if let Onboarding::InProgress { step: OnboardingStep::Import, .. } = self.onboarding {
+            self.guide_import = Some(markers(self));
+            self.onboarding = Onboarding::InProgress { step: OnboardingStep::Engine, import: Some(source) };
+        }
+    }
+
     /// `Config.saveRecentFilePaths`: an existing entry moves to the newest position.
     pub fn remember_recent(&mut self, path: &str) {
         self.recent_files.retain(|p| p != path);

@@ -225,6 +225,10 @@
   width: auto;
   margin-top: 12px;
 }
+.ob-import > .java-selection {
+  padding: 0;
+  overflow: visible;
+}
 
 /* The previews, with the workbench's own tokens of the shown theme: the board on its shadow, the
    graph on a card drawn like the workbench cards (half-pixel edge, soft downward shadow). */
