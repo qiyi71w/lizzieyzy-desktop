@@ -15,8 +15,21 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   then check it to add a separate entry under the name shown. To replace an idle entry instead,
   select the target in that row and check the row. Review all replacements together before
   confirming. Each keeps its position, category and default or last-used status. To replace an
-  engine in use, first end the task and preview again. Entries needing credentials or repairs
-  are skipped. The report lists the results and lets you start an imported engine.
+  engine in use, first end the task and preview again. The report lists the results and lets
+  you start an imported engine.
+
+  SSH and iKataGo entries normally bring only their connection details. To copy a password,
+  expand a checked entry and tick **Copy password for** (复制密码) beside the account. For an
+  iKataGo client running over SSH, choose each password separately. Selecting all engines
+  copies no passwords by itself. An entry that needs a cloud account or whose credentials
+  cannot be safely separated is skipped.
+
+  Review the listed entries before approving a shared password change. All entries with the
+  same SSH user, host and port or the same iKataGo user name use that account's password.
+  Choose just one password if the source has different ones for an account. Unchecking an entry,
+  changing its replacement target or opening a new preview clears its permission. If the system
+  credential store cannot save the change, retry without copying passwords. The report tells
+  you which passwords to enter or check in **Engine settings** (引擎设置).
 
   **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) is on by default
   for this choice. Only the selected entries bring over files, including dependencies from

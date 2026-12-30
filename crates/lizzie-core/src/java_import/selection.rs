@@ -1,6 +1,6 @@
 //! Engine-only reads never inspect themes, slots, credential stores or persisted window state.
 use super::*;
-use crate::api::{JavaEngineRow, JavaEngineSkip};
+use crate::api::{JavaCredentialKind, JavaCredentialView, JavaEngineRow, JavaEngineSkip};
 use crate::engine::command_line::{launch_file_option, replace_values};
 use crate::engine::gtp::prepare_launch_parts;
 use crate::engine::ssh::is_external_ssh;
@@ -13,9 +13,22 @@ pub struct EngineBatch {
     pub(crate) entry_ids: Vec<Option<String>>,
     pub(crate) rows: Vec<JavaEngineRow>,
     pub(crate) profiles: Vec<Option<EngineProfile>>,
+    // Never serialize this side of the projection. Equality includes even a password-only change.
+    pub(crate) passwords: HashMap<(u32, JavaCredentialKind), String>,
     pub(crate) engine_files: engine_files::EngineFiles,
     // Bind the preview to the actual files, including links whose spelling did not change.
     files: HashMap<PathBuf, (u64, Option<std::time::SystemTime>)>,
+}
+
+impl EngineBatch {
+    /// Matching launch parameters alone cannot distinguish a change of password.
+    pub(crate) fn same_credentials(&self, index: u32, old: &Self, previous: u32) -> bool {
+        let credentials = &self.rows[index as usize].credentials;
+        credentials.is_empty() || (self.directory == old.directory
+            && self.entry_ids[index as usize] == old.entry_ids[previous as usize]
+            && credentials == &old.rows[previous as usize].credentials
+            && credentials.iter().all(|c| self.passwords.get(&(index, c.kind)) == old.passwords.get(&(previous, c.kind))))
+    }
 }
 
 /// Read again before applying. Only a non-secret row projection crosses the desktop interface.
@@ -42,6 +55,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         source: source.clone(), rows: vec![], profiles: vec![], files: HashMap::new(),
         directory: source.config_dir.canonicalize().unwrap_or_else(|_| source.config_dir.clone()),
         entry_ids: Vec::new(),
+        passwords: HashMap::new(),
         engine_files: Default::default(),
     };
     let mut remember = |file: &Path| {
@@ -69,26 +83,58 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         }
         let mut problems = view.problems;
         let mut files = Vec::new();
-        let mut command = view.command;
-        let mut credentials = view.credential || profile.name != sanitize(&profile.name)
-            || profile.command != command || crate::engine::ikatago::parse(&profile.command).is_some()
-            || profile.ssh.as_ref().is_some_and(|ssh| !ssh.use_key || sanitize(&ssh.account()) != ssh.account())
-            || profile.cloud.is_some();
-        let summary = if let Some(ssh) = &profile.ssh {
+        let mut credentials = Vec::new();
+        let mut offer = |kind, account: String, password: Option<String>| {
+            let available = password.as_ref().is_some_and(|p| !p.is_empty());
+            if let Some(value) = password.filter(|_| available) {
+                batch.passwords.insert((view.index, kind), value);
+            }
+            credentials.push(JavaCredentialView {
+                kind, account, available, local: vec![], batch: vec![], analysis: false, contribution: false, result: None,
+            });
+        };
+        let mut unsafe_command = profile.cloud.is_some() || profile.name != sanitize(&profile.name)
+            || sensitive(&profile.initial_command) || uses_password_wrapper(&profile.command);
+        if let Some(ssh) = &mut profile.ssh {
+            if !ssh.use_key { ssh.key_path.clear(); }
+            unsafe_command |= sensitive(&ssh.account()) || sensitive(&ssh.key_path) || sensitive(&ssh.port)
+                || ssh.host.contains('@') || ssh.account().contains(char::is_control);
+            if !unsafe_command && !ssh.use_key {
+                offer(JavaCredentialKind::Ssh, ssh.account(), entry.ssh_password.and_then(|p| p.decrypt()));
+            }
+        }
+        if let Some(ika) = crate::engine::ikatago::parse(&profile.command) {
+            if !unsafe_command && ika.separable() {
+                offer(JavaCredentialKind::Ikatago, ika.user_name().unwrap().to_owned(),
+                    (!ika.is_saved()).then(|| ika.typed_password().to_owned()));
+                profile.command = ika.saved();
+            } else { unsafe_command = true; }
+        } else { unsafe_command |= sensitive(&profile.command); }
+        // Open-ended tuning objects can contain fields the engine settings UI never edits.
+        if let Some(gtp) = &mut profile.gtp_configuration {
+            unsafe_command |= sensitive(&gtp.protocol);
+            gtp.profile.retain(|key, value| !private(key, value));
+        }
+        if let Some(policy) = &profile.thread_policy {
+            unsafe_command |= private("", &serde_json::json!(policy));
+        }
+        let mut command = if unsafe_command { crate::sanitize::REDACTED.into() } else { sanitize(&profile.command) };
+        let summary = if unsafe_command {
+            credentials.clear();
+            command.clone()
+        } else if let Some(ssh) = &profile.ssh {
             if ssh.use_key { files.push(PathBuf::from(&ssh.key_path)); }
             sanitize(&ssh.account())
-        } else if profile.cloud.is_some() || credentials {
-            command.clone()
         } else if is_external_ssh(&command) {
             // Only the client runs here. Even relative arguments may name files on its host.
             remote_summary(&command)
         } else {
             let summary = local_files(&mut profile.command, &launch_roots, Some(&mut files), &mut problems);
             command = sanitize(&profile.command);
-            credentials = command != profile.command;
+            unsafe_command = command != profile.command && !credentials.iter().any(|c| c.kind == JavaCredentialKind::Ikatago);
             sanitize(&summary)
         };
-        let skip = if credentials {
+        let skip = if unsafe_command {
             Some(JavaEngineSkip::Credentials)
         } else if !problems.is_empty() || profile.ssh.as_ref().is_some_and(|s| s.host.trim().is_empty() || s.user.trim().is_empty()) {
             Some(JavaEngineSkip::Repair)
@@ -102,6 +148,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             }
         }
         batch.rows.push(JavaEngineRow {
+            credentials,
             index: view.index, name: sanitize(&view.name), command, summary,
             shared_with: vec![], problems, depends_on_java, skip, added_id: None, replaced_id: None,
             append_name: sanitize(&view.name), category: profile.engine_category(), conflicts: vec![],
@@ -126,6 +173,19 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
     Ok(batch)
 }
 
+fn sensitive(value: &str) -> bool {
+    uses_password_wrapper(value) || sanitize(value) != value
+        || split_command(value).iter().any(|arg| arg == "--password" || arg.eq_ignore_ascii_case("-pw"))
+}
+
+fn private(key: &str, value: &Value) -> bool {
+    crate::sanitize::private_field(key) || sensitive(key) || match value {
+        Value::Object(object) => object.iter().any(|(key, v)| private(key, v)),
+        Value::Array(array) => array.iter().any(|v| private("", v)),
+        Value::String(s) => sensitive(s),
+        _ => false,
+    }
+}
 fn remote_summary(command: &str) -> String {
     let tokens = split_command(command.trim());
     let client = tokens[0].rsplit(['/', '\\']).next().unwrap_or_default();

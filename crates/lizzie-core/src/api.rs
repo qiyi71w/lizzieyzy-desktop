@@ -566,10 +566,13 @@ pub enum Command {
     },
     PlanJavaEngines { preview: u64, selected: Vec<u32> },
     CancelJavaEngineCopy { plan: u64 },
+    CheckJavaCredential { preview: u64, choice: JavaEngineChoice, kind: JavaCredentialKind },
+    RevokeJavaCredential { preview: u64, token: u64 },
     /// Commit the checked entries of this preview. Replacements require explicit confirmation.
     AppendJavaEngines {
         preview: u64,
         selected: Vec<JavaEngineChoice>,
+        credentials: Vec<JavaCredentialConsent>,
         confirmed: bool,
         copy_plan: Option<u64>,
     },
@@ -1270,6 +1273,7 @@ pub enum CommandResult {
     JavaEnginesPreview { preview: JavaEnginesPreview },
     JavaEnginesPlan { plan: u64, rows: Vec<JavaEngineRow>, bytes: Option<u64>, error: Option<String> },
     JavaEnginesAppended { rows: Vec<JavaEngineRow> },
+    JavaCredentialChecked { token: u64, overwrite: bool },
     /// The Java configuration could not be read; nothing has changed.
     JavaImportFailed { failure: ImportFailure },
     /// The import was written and applied.
@@ -2563,8 +2567,33 @@ pub struct JavaEngineConflict {
     pub replacement_name: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+pub enum JavaCredentialKind { Ssh, Ikatago }
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+pub enum JavaCredentialResult { Copied, Shared, Existing, Missing, Unavailable }
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaCredentialView {
+    pub kind: JavaCredentialKind,
+    pub account: String,
+    pub available: bool,
+    pub local: Vec<(u32, String)>,
+    pub batch: Vec<u32>,
+    pub analysis: bool,
+    pub contribution: bool,
+    pub result: Option<JavaCredentialResult>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct JavaCredentialConsent {
+    pub token: u64,
+    pub shared: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaEngineRow {
+    pub credentials: Vec<JavaCredentialView>,
     pub previous_index: Option<u32>,
     pub files: Vec<ImportFileView>,
     pub copied_bytes: u64,

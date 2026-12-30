@@ -1,5 +1,7 @@
 //! Engine-only import merges with the live settings, without restarting any process.
 mod conflicts;
+pub(super) mod consent;
+use crate::api::JavaCredentialConsent;
 
 use super::{EngineCopyJob, Workbench, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 use crate::api::{ApiError, CommandResult, ErrorKind, JavaEngineChoice, JavaEngineRow, JavaEngineSkip, JavaEnginesPreview};
@@ -19,6 +21,8 @@ pub(super) struct Preview {
     targets: Vec<EngineProfile>,
     plan: conflicts::Plan,
     copy: Option<(u64, CopyPlan)>,
+    approvals: HashMap<u64, consent::Approval>,
+    invalidated: bool,
 }
 
 impl Preview {
@@ -51,7 +55,11 @@ impl Workbench {
     pub fn begin_java_preview(&mut self) -> u64 {
         self.stop_previous_java_copy();
         self.next_engine_plan += 1;
-        if let Some(preview) = &mut self.java_engines { preview.copy = None; }
+        if let Some(preview) = &mut self.java_engines {
+            preview.copy = None;
+            preview.invalidated = true;
+            preview.approvals.clear();
+        }
         self.java_request += 1;
         self.java_request
     }
@@ -71,11 +79,12 @@ impl Workbench {
                 if matches.next().is_none() {
                     row.previous_index = first.filter(|(i, _)| batch.engine_files.same_targets(
                         row.index as usize, &old.batch.engine_files, *i,
-                    )).map(|(i, _)| i as u32);
+                    ) && batch.same_credentials(row.index, &old.batch, *i as u32)).map(|(i, _)| i as u32);
                 }
             }
         }
         batch.engine_files.describe_selected(rows, None);
+        consent::describe(&self.config, &batch, rows);
         self.java_preview = None;
         self.java_plan = None;
         self.stop_previous_java_copy();
@@ -85,13 +94,14 @@ impl Workbench {
             rows: plan.rows.clone(),
             program_dir_refused: batch.source.refused_program_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
         };
-        self.java_engines = Some(Preview { batch, plan, copy: None, targets: self.config.engine.engines.clone() });
+        self.java_engines = Some(Preview { batch, plan, copy: None, targets: self.config.engine.engines.clone(),
+            approvals: HashMap::new(), invalidated: false });
         preview
     }
 
     /// The adapter re-reads this source off the workbench lock, never a path submitted with a selection.
     pub fn java_engine_source(&self, id: u64) -> Option<&JavaSource> {
-        self.java_engines.as_ref().filter(|_| self.next_preview == id).map(|p| &p.batch.source)
+        self.java_engines.as_ref().filter(|p| self.next_preview == id && !p.invalidated).map(|p| &p.batch.source)
     }
 
     fn import_target_busy(&self, id: &str) -> bool {
@@ -149,7 +159,14 @@ impl Workbench {
     pub fn apply_java_engines(
         &mut self, id: u64, selected: &[JavaEngineChoice], confirmed: bool, copy_plan: Option<u64>, current: EngineBatch,
     ) -> Result<Result<Vec<JavaEngineRow>, &'static str>, ApiError> {
-        let Some(preview) = &self.java_engines else { return Ok(Err(IMPORT_STALE)) };
+        self.apply_java_engines_with_credentials(id, selected, confirmed, copy_plan, current, &[])
+    }
+
+    pub fn apply_java_engines_with_credentials(
+        &mut self, id: u64, selected: &[JavaEngineChoice], confirmed: bool, copy_plan: Option<u64>, current: EngineBatch,
+        grants: &[JavaCredentialConsent],
+    ) -> Result<Result<Vec<JavaEngineRow>, &'static str>, ApiError> {
+        let Some(preview) = self.java_engines.as_ref().filter(|p| !p.invalidated) else { return Ok(Err(IMPORT_STALE)) };
         if id != self.next_preview || self.java_copy.as_ref().and_then(|c| c.view.plan) != copy_plan
             || self.java_engine_files.is_some() != copy_plan.is_some() {
             return Ok(Err(IMPORT_STALE));
@@ -181,6 +198,10 @@ impl Workbench {
         }
         if self.config.engine.engines != preview.targets { return Ok(Err(IMPORT_STALE)); }
         if !replaced.is_empty() && !confirmed { return Ok(Err(IMPORT_NEEDS_REPLACE)); }
+        let writes = match preview.authorized(&self.config, selected, grants) {
+            Ok(writes) => writes,
+            Err(key) => return Ok(Err(key)),
+        };
         let mut rows = preview.plan.rows.clone();
         let mut next = self.config.clone();
         for (row, profile) in rows.iter_mut().zip(current.profiles) {
@@ -255,7 +276,11 @@ impl Workbench {
         // Preserve the customized analysis command itself. An obsolete category tie cannot
         // be inherited by a different program, nor should releasing it start a task here.
         let untied = !replaced.is_empty() && self.analysis_source_untie(&mut next);
-        self.store_settings(&next, None, None)?;
+        let store = self.java_password_store.as_deref();
+        let mut save = || self.store_settings(&next, None, None);
+        if writes.is_empty() { save()?; }
+        else { store.ok_or_else(|| ApiError::new(ErrorKind::Unavailable, consent::UNAVAILABLE))?.commit(&writes, &mut save)?; }
+        preview.report(&mut rows, grants, store);
         if let Some(files) = copied { files.keep(); }
         self.config = next;
         if untied { self.clear_analysis_judgment(); }
@@ -276,6 +301,11 @@ impl Workbench {
                 }
             };
             self.log(false, format!("Java engine {} {:?}: {result}; {} bytes, {} reused", row.index + 1, row.name, row.copied_bytes, row.reused_files));
+            for credential in &row.credentials {
+                if let Some(outcome) = credential.result {
+                    self.log(false, format!("Java engine {}: {:?} password: {outcome:?}", row.index + 1, credential.kind));
+                }
+            }
             for file in &row.files {
                 self.log(false, format!("Java engine {}: {:?} {} -> {}", row.index + 1, file.kind, file.source, file.destination.as_deref().unwrap_or("original")));
             }

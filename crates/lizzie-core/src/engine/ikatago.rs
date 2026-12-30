@@ -145,6 +145,19 @@ impl IkatagoCommand<'_> {
         self.passwords().all(|t| t.value == PLACEHOLDER)
     }
 
+    /// Ensure removing this one flag leaves no other sensitive argument. In particular,
+    /// an overlapping --username/--password pair must never make a password the account.
+    pub(crate) fn separable(&self) -> bool {
+        let Some(user) = self.user_name() else { return false };
+        if user.trim().is_empty() || user.trim() != user || user.starts_with('-') || user.contains(char::is_control)
+            || self.values().filter(|&v| v == USER_NAME).count() != 1 { return false; }
+        let mut rest = self.line.to_string();
+        let Some(pair) = self.tokens.windows(2).find(|w| w[0].value == PASSWORD) else { return false };
+        rest.replace_range(pair[0].span.start..pair[1].span.end, "");
+        let tokens = gtp::command_tokens(&rest);
+        last_value(tokens.iter().map(|t| t.value.as_str()), USER_NAME) == Some(user)
+            && crate::sanitize::sanitize(&rest) == rest
+    }
     /// The command with its `--password` value written as `"{saved-password}"`, the rest as it
     /// was (without the spaces and line breaks around it, as [`parse`] reads it).
     pub fn saved(&self) -> String {

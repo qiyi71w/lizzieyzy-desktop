@@ -8,6 +8,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 To [import selected engines from LizzieYzy Next (Java)](settings-and-data.md#importing-lizzieyzy-next-java-settings),
 choose **Engines only** (仅导入引擎). You can add separate entries or replace idle ones.
 Both have preload off. Importing does not switch engines or change your startup choice.
+Expand a checked SSH or iKataGo entry to copy its password. The default keeps any password
+already saved here. Check the report for accounts that still need a password. An iKataGo
+command uses `{saved-password}` even when you leave its password in Java.
 
 - When [importing Java settings](settings-and-data.md#importing-lizzieyzy-next-java-settings),
   **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) defaults to on for
@@ -569,7 +572,7 @@ Both have preload off. Importing does not switch engines or change your startup 
     quoted for a POSIX shell. On a Windows host whose SSH default shell is `cmd`, a password with
     `\` or `"` in it may reach the client changed, and the login fails.
   - A password written into an iKataGo command (by an earlier version of this client, by hand, or
-    by a LizzieYzy Next (Java) import with **Copy credentials** (复制凭据), see
+    by a full LizzieYzy Next (Java) import with **Copy credentials** (复制凭据), see
     [Importing LizzieYzy Next (Java) settings](settings-and-data.md#importing-lizzieyzy-next-java-settings))
     moves into the credential store by itself: when the program starts, whenever it saves its
     settings, and as a Java import saves them. The store takes the password first; only then does
@@ -577,7 +580,7 @@ Both have preload off. Importing does not switch engines or change your startup 
     remembers exactly that command is rewritten with it, so nothing has to be entered again. A
     command without `--username` is left as it is. Several entries with one user name keep the
     password of the last one in the list, which also replaces a password saved before.
-  - Where no credential store is available (for example Linux without Secret Service), or the
+  - For typed passwords and full imports, where no credential store is available or the
     store does not take a password, the command keeps it as written and the engine starts as
     before; the password then stays in `config.json`. When the settings cannot be written after
     the store took the password, a settings save or a Java import puts the store back as it was,

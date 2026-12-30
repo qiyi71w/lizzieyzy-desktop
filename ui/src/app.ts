@@ -214,6 +214,8 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "LizzieFrame.setParamsWarning": t("LizzieFrame.setParamsWarning"),
           "product.consoleBoardCommand": product("consoleBoardCommand"),
           "product.importStale": product("importStale"),
+          "product.jei_sharedRequired": product("jei_sharedRequired"),
+          "product.jei_different": product("jei_different"),
           "product.importNeedsReplace": product("importNeedsReplace"),
           "product.quickLinkFailed": product("quickLinkFailed"),
           "LizzieFrame.setupEditRequiresRootOnly": t("LizzieFrame.setupEditRequiresRootOnly"),

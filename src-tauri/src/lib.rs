@@ -19,6 +19,7 @@ mod window_frame;
 #[cfg(windows)]
 mod window_frame_snap;
 mod ikatago;
+mod java_passwords;
 mod independent;
 mod interfaces;
 mod kifu_web;
@@ -1324,7 +1325,17 @@ async fn run_command(
             if shared.workbench.lock().unwrap().cancel_selected_engine_copy(plan) { publish(&app, &shared); }
             Ok(CommandResult::Unchanged)
         }
-        Command::AppendJavaEngines { preview, selected, confirmed, copy_plan } => {
+        Command::CheckJavaCredential { preview, choice, kind } => {
+            let worker = shared.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || worker.workbench.lock().unwrap().check_java_credential(preview, choice, kind))
+                .await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "product.jei_store"))?;
+            Ok(result.unwrap_or_else(|e| CommandResult::Refused { message_key: e.message }))
+        }
+        Command::RevokeJavaCredential { preview, token } => {
+            shared.workbench.lock().unwrap().revoke_java_credential(preview, token);
+            Ok(CommandResult::Unchanged)
+        }
+        Command::AppendJavaEngines { preview, selected, confirmed, copy_plan, credentials } => {
             if shared.close_after_java.load(Ordering::Acquire) || shared.importing_java.swap(true, Ordering::AcqRel) {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             }
@@ -1345,7 +1356,10 @@ async fn run_command(
                 Ok(batch) => batch,
                 Err(failure) => return Ok(CommandResult::JavaImportFailed { failure }),
             };
-            let result = shared.workbench.lock().unwrap().apply_java_engines(preview, &selected, confirmed, copy_plan, batch)?;
+            let worker = shared.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || worker.workbench.lock().unwrap()
+                .apply_java_engines_with_credentials(preview, &selected, confirmed, copy_plan, batch, &credentials))
+                .await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))??;
             match result {
                 Ok(rows) => {
                     publish(&app, &shared);
@@ -3136,6 +3150,7 @@ fn start(
     // A Windows engine run from WSL names its files as Windows does.
     #[cfg(not(windows))]
     workbench.set_windows_path_converter(Box::new(lizzie_core::engine::analysis_command::wslpath));
+    workbench.set_java_password_store(Arc::new(java_passwords::Accounts::new(ssh_adapter, ikatago_adapter.clone())));
     workbench.set_ikatago_passwords(ikatago_adapter);
     if let Ok(reply) = cloud_adapter.dispatch(&workbench.config().cloud, &workbench.config().network,
         lizzie_core::cloud::CloudCommand::State) {

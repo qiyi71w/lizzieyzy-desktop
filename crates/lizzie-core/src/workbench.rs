@@ -74,6 +74,7 @@ pub use tencent_kifu::TencentKifuJob;
 pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMITED};
 pub use importing::{EngineCopyJob, PreparedJavaFiles, PreparedJavaImport, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 pub use importing_engines::PreparedSelection;
+pub use importing_engines::consent::{JavaPasswordStore, PasswordSnapshot, PasswordWrite};
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
 pub use resources::{
@@ -420,6 +421,8 @@ pub struct Workbench {
     /// The Java import the user is looking at, by preview id.
     java_preview: Option<(u64, crate::java_import::Candidate)>,
     java_engines: Option<importing_engines::Preview>,
+    java_password_store: Option<Arc<dyn JavaPasswordStore>>,
+    next_java_approval: u64,
     java_plan: Option<std::io::Result<crate::java_import::engine_files::CopyPlan>>,
     /// The Java engine files copied for that preview, put in place when it is applied.
     java_engine_files: Option<(u64, crate::java_import::engine_files::Staged)>,
@@ -670,6 +673,8 @@ impl Workbench {
             java_candidates: Vec::new(),
             java_preview: None,
             java_engines: None,
+            java_password_store: None,
+            next_java_approval: 0,
             java_plan: None,
             java_engine_files: None,
             java_copy: None,

@@ -26,6 +26,10 @@ pub struct Adapter {
 }
 
 impl Adapter {
+    pub(crate) fn import_accounts(&self) -> crate::java_passwords::Layer<'_> {
+        crate::java_passwords::Layer::lock(KIND, &self.store, &self.staged, &self.session)
+    }
+
     /// The adapter checking host keys against `known_hosts`.
     pub fn new(store: Store, known_hosts: KnownHosts) -> Arc<Adapter> {
         Arc::new(Adapter {

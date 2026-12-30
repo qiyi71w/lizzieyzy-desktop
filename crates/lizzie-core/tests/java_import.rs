@@ -235,7 +235,9 @@ fn engine_selection_appends_only_the_checked_profiles_and_keeps_the_session() {
     let preview = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
     assert_eq!(preview.rows.len(), 4);
     assert!(preview.rows[0].skip.is_none());
-    assert!(preview.rows[1..].iter().all(|row| row.skip.is_some()));
+    assert!(preview.rows[1].skip.is_some() && preview.rows[3].skip.is_some());
+    assert!(preview.rows[2].skip.is_none());
+    assert!(!preview.rows[2].credentials[0].available);
     let report = wb.apply_java_engines(preview.id, &additions(&[0]), false, None, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
     for text in [serde_json::to_string(&preview).unwrap(), serde_json::to_string(&report).unwrap()] {
         assert!(SECRETS.iter().all(|s| !text.contains(s)));
@@ -570,6 +572,54 @@ fn replacement_distinguishes_local_namesakes_without_exposing_wrapped_commands()
     assert_eq!(report[0].name, saved[1].name);
 }
 
+#[test]
+fn connection_only_import_keeps_ssh_and_ikatago_parameters_and_skips_ambiguous_commands() {
+    use lizzie_core::api::{JavaCredentialKind, JavaCredentialResult, JavaEngineSkip};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    std::fs::write(java.join("engines/ikatago"), "client").unwrap();
+    let settings = json!({"leelaz":{"engine-settings-list":[
+        {"name":"Remote", "id":"../outside", "command":"katago gtp", "useJavaSSH":true, "ip":"offline.invalid",
+         "userName":"go", "port":"2200", "password":JAVA_ENCRYPTED, "keyGenPath":"OMIT-UNUSED"},
+        {"name":"Client", "command":"engines/ikatago --username Alice --password \"OMIT-ONE, two; three\" --platform local"},
+        {"name":"Ambiguous", "command":"ikatago --username Alice --password OMIT-ONE --password OMIT-TWO"},
+        {"name":"Unsafe", "command":"ikt --token OMIT-TOKEN"},
+        {"name":"Wrapped", "command":"sshpass -p OMIT-SSH ssh other"},
+        {"name":"Initial", "command":"katago gtp", "useJavaSSH":true, "ip":"offline.invalid", "userName":"go",
+         "initialCommand":"set token=OMIT-INIT", "password":JAVA_ENCRYPTED},
+        {"name":"Nested", "command":"engines/fake-katago", "gtpConfigurationProtocol":"gtp",
+         "gtpConfigurationProfile":{"maxVisits":12,"private":{"token":"OMIT-GTP"}}},
+        {"name":"Empty", "command":"gtp", "useJavaSSH":true, "userName":"go", "ip":"other.invalid"}
+    ]}});
+    std::fs::write(java.join("config.txt"), settings.to_string()).unwrap();
+    let before = snapshot(&java);
+    let mut wb = workbench(&product, Recorder::default());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let preview = wb.preview_java_engines(read());
+    assert!(preview.rows[2..6].iter().all(|r| r.skip == Some(JavaEngineSkip::Credentials)));
+    for (i, kind) in [(0, JavaCredentialKind::Ssh), (1, JavaCredentialKind::Ikatago)] {
+        assert!(preview.rows[i].credentials[0].available);
+        assert_eq!(wb.check_java_credential(preview.id, additions(&[i as u32]).remove(0), kind).unwrap_err().message, "product.jei_store");
+    }
+    assert!(!preview.rows[7].credentials[0].available);
+    let report = wb.apply_java_engines(preview.id, &additions(&[0, 1, 6, 7]), false, None, read()).unwrap().unwrap();
+    assert_eq!(report[0].credentials[0].result, Some(JavaCredentialResult::Unavailable));
+    let disk = std::fs::read_to_string(storage(&product).config_file).unwrap();
+    let logs = wb.take_logs().into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
+    assert!(logs.contains("Ssh password: Unavailable"));
+    let mut reopened = workbench(&product, Recorder::default());
+    let profiles = &reopened.config().engine.engines;
+    assert_eq!(profiles[0].ssh.as_ref().unwrap().account(), "go@offline.invalid:2200");
+    assert_eq!(profiles[0].command, "katago gtp");
+    assert!(profiles[1].command.ends_with("--username Alice --password \"{saved-password}\" --platform local"));
+    assert_eq!(profiles[2].gtp_configuration.as_ref().unwrap().profile["maxVisits"], 12);
+    for text in [serde_json::to_string(&preview).unwrap(), serde_json::to_string(&report).unwrap(), logs, disk,
+        serde_json::to_string(&reopened.view(false)).unwrap()] {
+        assert!(!text.contains("OMIT-") && !text.contains("p@ss") && !text.contains(JAVA_ENCRYPTED.trim()) && !text.contains("../outside"));
+    }
+    assert_eq!(snapshot(&java), before);
+}
 #[test]
 fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments() {
     use lizzie_core::api::JavaEngineSkip;

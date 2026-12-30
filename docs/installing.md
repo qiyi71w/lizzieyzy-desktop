@@ -245,6 +245,8 @@ analysis habits. Only values brought over by the import are marked as imported.
 **Help** > **Import settings from LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置)
 offers both imports later. [Engines only](settings-and-data.md#importing-lizzieyzy-next-java-settings)
 adds selected engines without switching or starting one. You can start one from the report.
+Expand each selected entry to copy its SSH or iKataGo password. Review any shared accounts
+before confirming. You can leave the passwords in Java and enter them later in Engine settings.
 Finishing, skipping or confirming that you want to close the first-use guide applies your startup
 choice unless an engine is already running. A full import outside the guide reloads engines
 immediately. The full import preview
@@ -275,7 +277,7 @@ their box ticked; on Windows the preview already looks them up and offers only t
 [the lookup order](settings-and-data.md#importing-lizzieyzy-next-java-settings)). For the AI
 explanation key the preview only checks that Java kept one; the key
 is read and copied when you confirm with its box ticked. Without a credential store they are
-kept until you quit. An imported iKataGo command's password goes to the credential store as the
+kept until you quit. In a full import, an iKataGo command's password goes to the credential store as the
 import saves the settings, and the command keeps only `{saved-password}`; without a credential
 store, or when the store does not take it, the command keeps the password as Java wrote it (see
 [iKataGo](engines.md#ikatago)).

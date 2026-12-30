@@ -273,7 +273,7 @@
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
-.java-comparison label { display: flex; gap: 8px; align-items: baseline; }
+.java-comparison label:not([hidden]) { display: flex; gap: 8px; align-items: baseline; }
 .java-comparison-values {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -80,6 +80,9 @@ export function messageText(message: string, other: (message: string) => string 
     // 落子声 / 读秒声: a file chosen in 综合设置 that could not be kept when it was saved (the path as detail).
     "product.stoneSoundSaveFailed": product("stoneSoundSaveFailed"),
     "product.byoyomiSoundSaveFailed": product("byoyomiSoundSaveFailed"),
+    "product.jei_store": product("jei_store"),
+    "product.jei_restore": product("jei_restore"),
+    "product.importStale": product("importStale"),
     // Engine and board commands while Fox direct connection, a whole-game analysis, Web 试下,
     // a ReadBoard GMA lease or 跑谱贡献 holds the engine.
     "Fox.conflict": t("Fox.conflict"),

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setLanguage } from "../src/i18n/index.ts";
-import { engineCopyProgress, engineImportCounts } from "../src/javaEngineText.ts";
+import { credentialImpact, credentialName, engineCopyProgress, engineImportCounts } from "../src/javaEngineText.ts";
+import type { JavaCredentialView, JavaEngineRow } from "../src/contract/generated.ts";
 
 Object.assign(globalThis, { document: { documentElement: {} } });
 
@@ -14,6 +15,16 @@ test("only progress for this import shows the object, byte amounts and a known p
 });
 
 for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
+  test(language + " identifies local and incoming users of a password separately", () => {
+    setLanguage(language);
+    const view: JavaCredentialView = { kind: "Ikatago", account: "Alice", available: true, result: null,
+      local: [[4, "Existing"]], batch: [1], analysis: false, contribution: false };
+    assert.equal(credentialName(view), "iKataGo · Alice");
+    const impact = credentialImpact(view, [{ name: "Unrelated" }, { name: "Incoming" }] as JavaEngineRow[]);
+    assert.match(impact, /4.*Existing.*2.*Incoming/);
+    assert.doesNotMatch(impact, /Unrelated|jei_/);
+    assert.equal(credentialImpact({ ...view, local: [], batch: [] }, []), "");
+  });
   test(language + " preview counts follow the draft; results count only saved identities", () => {
     setLanguage(language);
     const rows = [{ added_id: null, replaced_id: "old" }, { added_id: "new", replaced_id: null }, { added_id: null, replaced_id: null }];

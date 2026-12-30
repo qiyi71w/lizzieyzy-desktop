@@ -1,5 +1,8 @@
 // Preview and report share ordered, expandable rows. Checking and choosing an action are independent.
 import type { CommandResult, EngineProblem, JavaEngineChoice, JavaEngineConflict, JavaEngineRow, JavaEnginesPreview } from "./contract/generated";
+import type { JavaCredentialConsent } from "./contract/generated";
+import { credentialChoice } from "./javaCredential";
+import { credentialName } from "./javaEngineText";
 import { ask } from "./dialogs";
 import { categoryName } from "./engine/category";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
@@ -118,7 +121,7 @@ function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: Java
 }
 
 function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, explain: Explain, check?: HTMLInputElement, start?: HTMLButtonElement,
-  changed?: () => void, initial?: JavaEngineConflict) {
+  changed?: () => void, initial?: JavaEngineConflict, preview?: number) {
   const line = document.createElement("div");
   line.className = "ds-row java-selection-row";
   const name = e.name || e.summary || product("importEngines");
@@ -148,13 +151,21 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   const decision = span("", "ds-row-sub");
   if (e.conflicts.length) {
     main.append(decision);
-    compare(details, e, check ? c => { target = c; changed?.(); } : undefined, initial);
+    const comparison = document.createElement("div");
+    comparison.className = "java-comparison";
+    details.append(comparison);
+    compare(comparison, e, check ? c => { target = c; changed?.(); } : undefined, initial);
   }
   if (check) {
     check.setAttribute("aria-label", name);
     check.dataset.key = `import-check-${e.index}`;
     line.append(check);
   }
+  const grants = e.credentials.flatMap(view => {
+    if (!view.available || preview === undefined || check?.disabled || !changed) return [];
+    return [credentialChoice(details, preview, e, view, rows,
+      () => check?.checked ? { index: e.index, replace_id: target?.target_id ?? null } : null, changed)];
+  });
   line.append(span(String(e.index + 1), "java-selection-index"), main, action);
   if (start) line.append(start);
   line.append(details);
@@ -162,6 +173,11 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   const update = (projected = e, copying = true) => {
     const chosen = check ? check.checked : !!(e.added_id || e.replaced_id);
     const notes = [e.summary];
+    grants.forEach(g => g.update());
+    for (const view of e.credentials) {
+      if (view.result) notes.push(product(`jei_${view.result}`, credentialName(view)));
+      else if (check && !check.disabled) notes.push(product(view.available ? "jei_passwordOption" : "jei_noSource", credentialName(view)));
+    }
     const users = new Set(projected.files.flatMap(f => copying ? f.users : f.original_users));
     const shared = projected.files.length ? [...users] : e.shared_with;
     if (shared.length) notes.push(product("jei_shared", shared.map(i => i + 1).join(", ")));
@@ -186,19 +202,19 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
     }
   };
   update();
-  return { update, target: () => target };
+  return { update, target: () => target, grants };
 }
 
 export function engineSelection(
   body: HTMLElement, preview: JavaEnginesPreview, folder: string, program: string | null,
   back: () => void, nav: ImportNavigation, explain: Explain, signal: AbortSignal,
-  apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, copyPlan: number | null) => Promise<CommandResult | null>,
+  apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, copyPlan: number | null, credentials: JavaCredentialConsent[]) => Promise<CommandResult | null>,
   draft?: { selected: Set<number>; targets: Map<number, string>; copy: boolean; expanded: Set<number>; scroll: number; notice: string },
 ): void {
   const pane = content(body);
   let leaving = false;
   const leave = () => {
-    if (active === null) { back(); return; }
+    if (active === null) { clearGrants(); back(); return; }
     leaving = true;
     stop();
   };
@@ -235,13 +251,19 @@ export function engineSelection(
     const previous = e.previous_index === null ? undefined : draft?.targets.get(e.previous_index);
     const target = previous ? e.conflicts.find(c => c.target_id === previous && !c.occupied) : undefined;
     if (previous && !target) checks[i].checked = false;
-    const update = entry(pane, rows, e, explain, checks[i], undefined, () => render(), target);
+    const update = entry(pane, rows, e, explain, checks[i], undefined, () => render(), target, preview.id);
     checks[i].onchange = () => void refresh();
     if (draft && e.previous_index !== null && draft.expanded.has(e.previous_index)) {
       pane.querySelector<HTMLButtonElement>(`[data-key="import-name-${e.index}"]`)!.click();
     }
     return update;
   });
+  const credentials = entries.flatMap(entry => entry.grants);
+  const clearGrants = () => {
+    signal.removeEventListener("abort", clearGrants);
+    credentials.forEach(g => g.reset());
+  };
+  if (credentials.length) signal.addEventListener("abort", clearGrants, { once: true });
   const copy = switchRow(pane, product("importCopyEngines"), product("importCopying"), draft?.copy ?? true);
   copy.input.dataset.key = "import-copy-engines";
   const note = span("", "java-selection-empty");
@@ -277,7 +299,9 @@ export function engineSelection(
     note.textContent = !checking && retained && (copying || copy.row.hidden) ? product("jei_references") : "";
     prompt.textContent = duplicate ? product("jei_duplicateTarget") : !n && eligible ? product("jei_choose") : checking ? product("jei_checking")
       : notice || (copying ? product("jei_space", formatBytes(bytes)) : "");
-    primary(product("jei_apply", n), !!n && !duplicate && !checking && !!plan && (!plan.error || !copy.input.checked));
+    const incomplete = credentials.some(g => g.incomplete());
+    if (incomplete) prompt.textContent = product(credentials.some(g => g.pending()) ? "jei_checkPassword" : "jei_sharedRequired");
+    primary(product("jei_apply", n), !!n && !duplicate && !checking && !incomplete && !!plan && (!plan.error || !copy.input.checked));
   };
   const refresh = async () => {
     const request = ++revision;
@@ -308,6 +332,7 @@ export function engineSelection(
       return;
     }
     const expanded = new Set(rows.filter(e => pane.querySelector(`[data-key="import-name-${e.index}"][aria-expanded=true]`)).map(e => e.index));
+    clearGrants();
     engineSelection(body, result.preview, folder, program, back, nav, explain, signal, apply,
       { selected: new Set(selected().map(c => c.index)),
         targets: new Map(entries.flatMap((entry, i) => {
@@ -367,16 +392,16 @@ export function engineSelection(
       const text = engineCopyProgress(token, view.java_import.copy);
       if (text) prompt.textContent = text;
     });
-    const result = await apply(preview.id, choices, confirm, token);
+    const result = await apply(preview.id, choices, confirm, token, credentials.flatMap(g => g.grants()));
     end();
     signal.removeEventListener("abort", stop);
     body.inert = false;
-    if (!pane.isConnected) return;
+    if (!pane.isConnected) { clearGrants(); return; }
     active = null;
     stopping = false;
     if (submit) submit.dataset.key = "import-apply";
     held.forEach(el => { el.inert = false; });
-    if (leaving) { back(); return; }
+    if (leaving) { clearGrants(); back(); return; }
     if (result?.type === "Refused" && result.message_key === "product.jei_reopen") {
       held.forEach(el => { el.inert = true; });
       primary(product("jei_apply", choices.length), false);
