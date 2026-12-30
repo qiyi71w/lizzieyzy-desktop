@@ -241,6 +241,8 @@ fn addresses_record(command: &Command) -> bool {
         | C::AnswerRulesPrompt { .. }
         | C::ChooseJavaFolder { .. }
         | C::PreviewJavaImport { .. }
+        | C::PreviewJavaEngines { .. }
+        | C::AppendJavaEngines { .. }
         | C::ApplyJavaImport { .. }
         | C::CancelJavaImportCopy
         | C::Resource { .. }

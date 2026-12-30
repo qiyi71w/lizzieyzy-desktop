@@ -422,6 +422,8 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::AnswerRulesPrompt { .. }
         | C::ChooseJavaFolder { .. }
         | C::PreviewJavaImport { .. }
+        | C::PreviewJavaEngines { .. }
+        | C::AppendJavaEngines { .. }
         | C::ApplyJavaImport { .. }
         | C::CancelJavaImportCopy
         | C::Resource { .. }

@@ -209,6 +209,168 @@ fn saved_config(dir: &Path) -> Config {
 }
 
 #[test]
+fn engine_selection_appends_only_the_checked_profiles_and_keeps_the_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let source = JavaSource::new(&java, None);
+    let before = snapshot(&java);
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    wb.save_engine_settings(vec![EngineProfile::default()], EngineStartup::Default).unwrap();
+    wb.set_komi(2.5).unwrap();
+    wb.set_analyze_sides(false, true);
+    let mut expected = saved_config(&product);
+    let data = product.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("untouched"), "other resources").unwrap();
+    let data_before = snapshot(&data);
+    let persisted = wb.persisted().clone();
+    let prior = wb.view(false);
+    let preview = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    assert_eq!(preview.rows.len(), 4);
+    assert!(preview.rows[0].skip.is_none());
+    assert!(preview.rows[1..].iter().all(|row| row.skip.is_some()));
+    let report = wb.apply_java_engines(preview.id, &[0], java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    for text in [serde_json::to_string(&preview).unwrap(), serde_json::to_string(&report).unwrap()] {
+        assert!(SECRETS.iter().all(|s| !text.contains(s)));
+    }
+    assert!(report[0].depends_on_java);
+    let after = wb.view(false);
+    assert_eq!(prior.document, after.document);
+    assert_eq!(prior.position, after.position);
+    assert_eq!(prior.engine.foreground, after.engine.foreground);
+    assert_eq!(prior.engine.paused, after.engine.paused);
+    assert_eq!(prior.engine.analysing, after.engine.analysing);
+    assert_eq!(prior.engine.analyze_black, after.engine.analyze_black);
+    assert_eq!(prior.engine.analyze_white, after.engine.analyze_white);
+    assert_eq!(wb.persisted(), &persisted);
+    assert_eq!(snapshot(&data), data_before);
+    let logs = wb.take_logs().into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
+    assert!(logs.contains("1 added, 3 skipped") && logs.contains("requires Java folders"));
+    assert!(logs.contains("Repair") && logs.contains("Credentials"));
+    assert!(SECRETS.iter().all(|s| !logs.contains(s)));
+    assert!(recorder.0.lock().unwrap().is_empty());
+    let reopened = workbench(&product, recorder.clone());
+    let engine = &reopened.config().engine;
+    assert_eq!(engine.default_index(), Some(1));
+    let local = &engine.engines[1];
+    assert_eq!(Some(&local.id), report[0].added_id.as_ref());
+    assert_ne!(local.id, "java-0");
+    assert_eq!(local.name, "Local");
+    assert_eq!(local.initial_command, "time_settings 0 1 0");
+    assert_eq!(local.komi, EngineKomi::Fixed(6.5));
+    let policy = local.thread_policy.as_ref().unwrap();
+    assert_eq!((policy.source_revision, policy.threads, policy.backend.as_str()), (3, 12, "CUDA"));
+    assert_eq!(local.gtp_configuration.as_ref().unwrap().profile["maxVisits"], 800);
+    assert!(policy.environment.is_some());
+    assert_eq!(split_command(&local.command)[0], java.join("engines/fake-katago").to_str().unwrap());
+    expected.engine.engines.push(local.clone());
+    assert_eq!(saved_config(&product), expected);
+    assert_eq!(snapshot(&java), before);
+}
+
+#[test]
+fn engine_selection_rechecks_inputs_and_keeps_a_failed_batch_retryable_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    let disk = snapshot(&product);
+    let session = wb.config().clone();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let old = wb.preview_java_engines(read());
+    let p = wb.preview_java_engines(read());
+    for (id, indices) in [(old.id, &[0][..]), (p.id, &[]), (p.id, &[0, 0]), (p.id, &[0, 1]), (p.id, &[8])] {
+        assert_eq!(wb.apply_java_engines(id, indices, read()).unwrap(), Err(IMPORT_STALE));
+    }
+    std::fs::write(java.join("weights/model.bin.gz"), "different").unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &[0], read()).unwrap(), Err(IMPORT_STALE));
+    let p = wb.preview_java_engines(read());
+    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &[0], read()));
+    assert!(failed.is_err_and(|e| e.message.starts_with(SETTINGS_SAVE_FAILED)));
+    assert_eq!(snapshot(&product), disk);
+    assert_eq!(wb.config(), &session);
+    wb.apply_java_engines(p.id, &[0], read()).unwrap().unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &[0], read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(saved_config(&product).engine.engines.len(), 1);
+    let conflict = wb.preview_java_engines(read());
+    assert_eq!(conflict.rows[0].skip, Some(lizzie_core::api::JavaEngineSkip::Conflict));
+    assert_eq!(wb.apply_java_engines(conflict.id, &[0], read()).unwrap(), Err(IMPORT_STALE));
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn engine_selection_keeps_group_and_startup_choices_and_uses_source_not_click_order() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let gomoku = CategoryChoice { category: EngineCategory::Gomoku, source: CategorySource::User };
+    let existing = json!({"engine": {"startup":"Last", "lastEngine":"go", "categoryOrder":["Gomoku","Go","Caro"],
+        "engines":[{"name":"Gomoku", "id":"gm", "command":"first", "isDefault":true, "preload":true, "category":gomoku},
+                   {"name":"Go", "id":"go", "command":"second"}]}});
+    std::fs::create_dir_all(product.join("config")).unwrap();
+    std::fs::write(storage(&product).config_file, existing.to_string()).unwrap();
+    let config = json!({"leelaz":{"engine-settings-list":[
+        {"name":"A","id":"gm", "command":"engines/fake-katago a", "preload":true, "komi":7.5},
+        {"name":"B", "command":"engines/fake-katago b", "width":15, "height":15, "category":gomoku},
+        {"name":"C", "command":"engines/fake-katago c", "isDefault":true},
+        {"name":"D", "command":"engines/fake-katago d"},
+        {"name":"A", "command":"engines/fake-katago other"}
+    ]}});
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let before = wb.config().engine.clone();
+    let p = wb.preview_java_engines(read());
+    assert_eq!(p.rows[0].shared_with, [1, 2, 3, 4]);
+    let rows = wb.apply_java_engines(p.id, &[2, 1, 0], read()).unwrap().unwrap();
+    use lizzie_core::api::JavaEngineSkip;
+    assert_eq!(rows[3].skip, Some(JavaEngineSkip::Unselected));
+    assert_eq!(rows[4].skip, Some(JavaEngineSkip::Conflict));
+    let reopened = workbench(&product, recorder.clone());
+    let settings = &reopened.config().engine;
+    let engines = &settings.engines;
+    assert_eq!(engines.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Gomoku", "B", "Go", "A", "C"]);
+    assert_eq!((engines[1].width, engines[1].height, engines[1].category), (15, 15, Some(gomoku)));
+    assert_eq!(engines[3].komi, EngineKomi::FollowRules);
+    assert_ne!(engines[3].id, "gm");
+    assert!(!engines[3].preload);
+    assert_eq!((&engines[0], &engines[2]), (&before.engines[0], &before.engines[1]));
+    assert_eq!(settings.category_order, before.category_order);
+    assert_eq!((settings.startup, settings.last_engine.as_deref()), (EngineStartup::Last, Some("go")));
+    assert_eq!((settings.default_index(), settings.startup_index()), (Some(0), Some(2)));
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn engine_selection_respects_a_remote_default_after_blank_entries() {
+    use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
+    let tmp = tempfile::tempdir().unwrap();
+    let source = JavaSource::new(&java_dir(tmp.path()), None);
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let remote = EngineProfile {
+        id: "cloud".into(), cloud: Some(CloudLaunch {
+            provider: CloudProvider::Custom, identifier: "profile".into(), args: String::new(), url: "https://example.invalid".into(),
+        }), ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![EngineProfile::default(), remote], EngineStartup::Default).unwrap();
+    let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    wb.apply_java_engines(p.id, &[0], java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    let saved = saved_config(&product).engine;
+    assert_eq!(saved.default_index(), Some(1));
+    assert_eq!(saved.engines[1].id, "cloud");
+    assert_eq!(saved.last_engine, None);
+}
+#[test]
 fn imports_basic_settings_and_reports_every_other_java_setting() {
     let tmp = tempfile::tempdir().unwrap();
     let java = java_dir(tmp.path());

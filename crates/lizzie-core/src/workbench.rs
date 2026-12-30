@@ -31,6 +31,7 @@ mod fox;
 mod fox_kifu;
 mod hawkeye;
 mod importing;
+mod importing_engines;
 mod information;
 mod humansl;
 mod humansl_model;
@@ -414,6 +415,7 @@ pub struct Workbench {
     java_candidates: Vec<String>,
     /// The Java import the user is looking at, by preview id.
     java_preview: Option<(u64, crate::java_import::Candidate)>,
+    java_engines: Option<importing_engines::Preview>,
     /// The Java engine files copied for that preview, put in place when it is applied.
     java_engine_files: Option<(u64, crate::java_import::engine_files::Staged)>,
     /// The copy of the Java engine files running for an import.
@@ -656,6 +658,7 @@ impl Workbench {
             settings_file_fault,
             java_candidates: Vec::new(),
             java_preview: None,
+            java_engines: None,
             java_engine_files: None,
             java_copy: None,
             java_rules_imported: None,

@@ -21,7 +21,9 @@ import type {
 } from "./contract/generated";
 import { formPanel, message } from "./dialogs";
 import { product, t } from "./i18n";
-import { button, checkbox, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
+import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmented, switchRow } from "./engine/controls";
+import { openEngineSettings, resourceCommand, settleEngineDraft } from "./setup/dialog";
+import { engineSelection, engineResults } from "./javaEngineSelection";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
 import { copyChoice, engineFilesReport, IMPORT_COPY_STOPPED, javaAppMissingText, refusedProgramNote, withCopyProgress } from "./javaImportCopy";
@@ -38,14 +40,15 @@ export async function openJavaImport(): Promise<void> {
   opened = true;
   const body = document.createElement("div");
   body.className = "java-import";
-  const dialog = formPanel(product("importTitle"), body);
   try {
+    if (!(await settleEngineDraft())) return;
+    const dialog = formPanel(product("importTitle"), body, async () => !body.inert);
     showSource(body, dialog.close);
     await dialog.closed;
-  } finally {
-    opened = false;
     // Closing the dialog while the engine files are copied stops the copy: nothing is imported.
     if (state.view?.java_import.copy) void dispatch({ type: "CancelJavaImportCopy" }, null);
+  } finally {
+    opened = false;
   }
 }
 
@@ -93,22 +96,34 @@ function choice(host: HTMLElement, label: string, key: string, sub = ""): HTMLIn
 }
 
 /** Step 1: the Java settings folder. */
-function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", program: string | null = null): void {
+function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", program: string | null = null, engines = false): void {
   body.replaceChildren();
+  body.scrollTop = 0;
   body.append(text("p", product("importIntro")));
+  const scope = segmented("java-import-scope", [["full", product("jei_full")], ["engines", product("jei_only")]], engines ? "engines" : "full");
+  scope.inputs[1].dataset.key = "import-engines-only";
+  const scopeRow = row(body, product("jei_scope"), product("jei_replace"), scope.el);
   const path = input(folder || (state.view?.java_import.candidates[0] ?? ""));
   path.className = "java-import-path";
   path.dataset.key = "import-folder";
-  wideRow(body, product("importFolder"), "", path, button(product("browse"), async () => {
+  const browse = button(product("browse"), async () => {
     const r = await run({ type: "ChooseJavaFolder", program: false });
-    if (r?.type === "FolderChosen") path.value = r.path;
+    if (r?.type === "FolderChosen") { path.value = r.path; update(); }
+  });
+  browse.dataset.key = "import-browse";
+  wideRow(body, product("importFolder"), "", path, browse);
+  const programPath = input(program ?? "");
+  programPath.dataset.key = "import-program";
+  const programRow = wideRow(body, product("importProgramFolder"), product("jei_optional"), programPath, button(product("browse"), async () => {
+    const r = await run({ type: "ChooseJavaFolder", program: true });
+    if (r?.type === "FolderChosen") { programPath.value = r.path; update(); }
   }));
   const candidates = state.view?.java_import.candidates ?? [];
   if (candidates.length) {
     const found = document.createElement("div");
     found.className = "java-import-found";
     candidates.forEach((c, k) => {
-      const b = button(c, () => { path.value = c; });
+      const b = button(c, () => { path.value = c; update(); });
       b.dataset.key = `import-candidate-${k}`;
       found.append(b);
     });
@@ -117,13 +132,48 @@ function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", 
   const error = text("p", "", "java-import-error");
   error.setAttribute("role", "alert");
   body.append(error);
+  let revision = 0;
   const preview = primaryButton(product("importPreview"), async () => {
-    error.textContent = "";
-    if (!path.value.trim()) return;
-    const r = await run({ type: "PreviewJavaImport", config_dir: path.value.trim(), program_dir: program });
-    if (r?.type === "JavaImportFailed") error.textContent = failureText(r.failure);
-    else if (r?.type === "JavaImportPreview") showPreview(body, r.preview, close, path.value.trim());
+    if (preview.disabled) return;
+    const request = ++revision;
+    const config_dir = path.value.trim();
+    const only = scope.value() === "engines";
+    const program_dir = only ? programPath.value.trim() || null : program;
+    preview.disabled = true;
+    const r = await run({ type: only ? "PreviewJavaEngines" : "PreviewJavaImport", config_dir, program_dir });
+    if (!preview.isConnected || request !== revision) return;
+    update();
+    if (r?.type === "JavaImportFailed") {
+      error.textContent = failureText(r.failure);
+      path.focus();
+    } else if (r?.type === "JavaImportPreview") showPreview(body, r.preview, close, config_dir);
+    else if (r?.type === "JavaEnginesPreview") {
+      const back = () => showSource(body, close, config_dir, program_dir, true);
+      engineSelection(body, r.preview, config_dir, program_dir, back, close, problemText, async (selected) => {
+        body.inert = true;
+        const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected });
+        body.inert = false;
+        if (result?.type === "JavaEnginesAppended") {
+          engineResults(body, result.rows, close, problemText, async id => {
+            const index = state.view?.settings.engine.engines.findIndex(entry => entry.id === id) ?? -1;
+            if (index < 0) return message(product("importTitle"), product("chosenEngineGone"), "warning");
+            await close();
+            await run({ type: "SwitchEngine", index });
+          }, async () => { await close(); await openEngineSettings("engines"); },
+          () => resourceCommand({ type: "OpenResourceFolder" }), () => run({ type: "OpenLogFolder" }));
+        } else if (result?.type === "JavaImportFailed") await message(product("importTitle"), failureText(result.failure), "warning");
+      });
+    }
   });
+  const update = () => {
+    revision++;
+    error.textContent = "";
+    preview.disabled = !path.value.trim();
+    programRow.hidden = scope.value() !== "engines";
+    scopeRow.querySelector(".ds-row-sub")!.textContent = product(programRow.hidden ? "jei_replace" : "jei_keep");
+  };
+  path.oninput = programPath.oninput = scope.el.onchange = update;
+  update();
   preview.dataset.key = "import-preview";
   footer(body, { primary: preview, cancel: button(product("cancel"), close) });
   path.focus();

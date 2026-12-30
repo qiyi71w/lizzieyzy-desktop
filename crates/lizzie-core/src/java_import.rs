@@ -19,6 +19,8 @@
 
 pub mod slots;
 pub mod engine_files;
+mod selection;
+pub use selection::{read_engines, EngineBatch};
 mod appearance;
 mod themes;
 mod matches;
@@ -681,15 +683,12 @@ impl Candidate {
     }
 }
 
-/// Reads the Java configuration. Only `config.txt` is required; an unreadable `persist` is
-/// reported and its settings are left out.
-pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
-    let config_file = source.config_dir.join(CONFIG_FILE);
+fn read_config(config_file: &Path) -> Result<Map<String, Value>, ImportFailure> {
     let shown_path = config_file.to_string_lossy().into_owned();
     if !config_file.is_file() {
         return Err(ImportFailure::NoConfig { path: shown_path });
     }
-    let config = match read_json(&config_file) {
+    let config = match read_json(config_file) {
         Ok(Value::Object(m)) => m,
         Ok(_) => {
             return Err(ImportFailure::Invalid {
@@ -710,6 +709,14 @@ pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
             })
         }
     };
+    Ok(config)
+}
+
+/// Reads the Java configuration. Only `config.txt` is required; an unreadable `persist` is
+/// reported and its settings are left out.
+pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
+    let config_file = source.config_dir.join(CONFIG_FILE);
+    let config = read_config(&config_file)?;
     let mut r = Reader {
         source,
         mapped: Mapped::default(),

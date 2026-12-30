@@ -174,6 +174,7 @@ impl Workbench {
     /// earlier one) and describes what importing it would do. Nothing is written.
     pub fn preview_java_import(&mut self, mut candidate: Candidate) -> ImportPreviewView {
         candidate.mapped.settle_theme_folders(&self.storage);
+        self.java_engines = None;
         // Copies made for an earlier preview are not this one's.
         self.java_engine_files = None;
         self.next_preview += 1;

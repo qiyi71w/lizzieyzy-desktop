@@ -558,6 +558,16 @@ pub enum Command {
         config_dir: String,
         program_dir: Option<String>,
     },
+    /// Preview entries only. Does not discover account credentials or plan file copies.
+    PreviewJavaEngines {
+        config_dir: String,
+        program_dir: Option<String>,
+    },
+    /// Append by Java index, scoped to this preview. Never starts or stops an engine.
+    AppendJavaEngines {
+        preview: u64,
+        selected: Vec<u32>,
+    },
     /// Java import: commit preview `preview`. `copy_credentials` lists the Java engine indexes whose
     /// credentials the user agreed to copy (other engines with credentials are left out);
     /// `replace` confirms replacing the settings listed in the preview's `replaces`; `recovery`
@@ -1250,6 +1260,8 @@ pub enum CommandResult {
     QuickLinkProgramChosen { program: crate::quick_links::QuickLinkProgram },
     /// What an import would do; nothing has changed yet.
     JavaImportPreview { preview: ImportPreviewView },
+    JavaEnginesPreview { preview: JavaEnginesPreview },
+    JavaEnginesAppended { rows: Vec<JavaEngineRow> },
     /// The Java configuration could not be read; nothing has changed.
     JavaImportFailed { failure: ImportFailure },
     /// The import was written and applied.
@@ -2469,6 +2481,35 @@ pub struct ImportEngineView {
     /// The program, or a file it names, was in a LizzieYzy Next (Java) macOS app
     /// (`….app/Contents/app/`) and is gone: that app was replaced, moved or deleted.
     pub java_app_missing: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+pub enum JavaEngineSkip {
+    Credentials,
+    Repair,
+    Conflict,
+    Unselected,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaEngineRow {
+    pub index: u32,
+    pub name: String,
+    pub command: String,
+    pub summary: String,
+    pub shared_with: Vec<u32>,
+    pub problems: Vec<EngineProblem>,
+    pub depends_on_java: bool,
+    pub skip: Option<JavaEngineSkip>,
+    /// The new local identity, only on a successful append.
+    pub added_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaEnginesPreview {
+    pub id: u64,
+    pub rows: Vec<JavaEngineRow>,
+    pub program_dir_refused: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

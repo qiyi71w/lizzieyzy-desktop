@@ -1273,6 +1273,36 @@ async fn run_command(
                 None => CommandResult::Unchanged,
             })
         }
+        Command::PreviewJavaEngines { config_dir, program_dir } => {
+            let source = JavaSource::new(
+                std::path::Path::new(&config_dir),
+                program_dir.as_deref().map(std::path::Path::new),
+            ).without_own_program(&own_program_dirs(&app));
+            match read_java_engines(source).await? {
+                Ok(batch) => {
+                    let preview = shared.workbench.lock().unwrap().preview_java_engines(batch);
+                    Ok(CommandResult::JavaEnginesPreview { preview })
+                }
+                Err(failure) => Ok(CommandResult::JavaImportFailed { failure }),
+            }
+        }
+        Command::AppendJavaEngines { preview, selected } => {
+            let Some(source) = shared.workbench.lock().unwrap().java_engine_source(preview).cloned() else {
+                return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
+            };
+            let batch = match read_java_engines(source).await? {
+                Ok(batch) => batch,
+                Err(failure) => return Ok(CommandResult::JavaImportFailed { failure }),
+            };
+            let result = shared.workbench.lock().unwrap().apply_java_engines(preview, &selected, batch)?;
+            match result {
+                Ok(rows) => {
+                    publish(&app, &shared);
+                    Ok(CommandResult::JavaEnginesAppended { rows })
+                }
+                Err(key) => Ok(CommandResult::Refused { message_key: key.into() }),
+            }
+        }
         Command::PreviewJavaImport {
             config_dir,
             program_dir,
@@ -1915,6 +1945,11 @@ async fn export_table(app: &AppHandle, rows: Vec<Vec<String>>) -> Result<Command
 fn changed_refused(app: &AppHandle, shared: &State, message_key: String) -> CommandResult {
     changed(app, shared, true);
     CommandResult::Refused { message_key }
+}
+
+async fn read_java_engines(source: JavaSource) -> Result<Result<java_import::EngineBatch, lizzie_core::api::ImportFailure>, ApiError> {
+    tauri::async_runtime::spawn_blocking(move || java_import::read_engines(&source)).await
+        .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))
 }
 
 /// Java's conventional work directories on this system (`WorkDirectoryResolver`; `user.home` is

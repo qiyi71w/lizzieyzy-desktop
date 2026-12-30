@@ -26,7 +26,12 @@ let resources: ResourcesView | null = null;
 let officialWeights: OfficialWeightView[] | null = null;
 let tuning: TuningView | null = null;
 let refreshWindow: (() => void) | null = null;
-let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): boolean } | null = null;
+let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): boolean; settleEngines(): Promise<boolean> } | null = null;
+
+/** Help can change the catalog while the non-modal editor still owns a draft. */
+export async function settleEngineDraft(): Promise<boolean> {
+  return windowInstance ? windowInstance.settleEngines() : true;
+}
 let footerStatus = "";
 const seenOutcomes = new Set<string>();
 
@@ -803,6 +808,13 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   frame.addEventListener("pointerdown", (event) => event.stopPropagation());
   refreshWindow = update;
   windowInstance = {
+    async settleEngines() {
+      if (closing) return false;
+      const card = cards.get("engines");
+      if (!card?.unsaved?.()) return true;
+      if (active !== "engines") show("engines", {});
+      return card.settle!();
+    },
     focus(key, nextContext) {
       frame.focus();
       if (!setupBusy() || FREE_PAGES[key]) show(key, nextContext);

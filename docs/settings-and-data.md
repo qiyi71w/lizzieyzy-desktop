@@ -4,7 +4,14 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
 
 ## Importing LizzieYzy Next (Java) settings
 
-- Importing LizzieYzy Next (Java) settings: the guide's **Import settings** (导入设置) step at the first
+- To add engines without replacing settings, choose **Help** (帮助) > **Import settings from
+  LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置) > **Engines only** (仅导入引擎).
+  Browse to the folder with `config.txt`. If the engines use paths relative to the Java program,
+  also choose its program folder. In the preview, click a name to check the command and paths;
+  use the checkboxes to choose what to add. Entries that need credentials, repairs or a decision
+  about a matching name or command are skipped. The report lists the reasons and lets you start
+  an added engine. Files stay where they are: keep the Java folders used by these engines.
+- For **Full import** (完整导入), use the guide's **Import settings** (导入设置) step at the first
   start (no settings of this client yet) and **Help** (帮助) > **Import settings from LizzieYzy Next (Java)**
   (从 LizzieYzy Next（Java 版）导入设置). Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared

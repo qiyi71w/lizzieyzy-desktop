@@ -161,3 +161,60 @@
   color: var(--ds-text-2);
   font-size: var(--ds-size-s);
 }
+
+/* Keep the buttons outside the scroller so a focused entry can never hide behind them. */
+.java-import:has(> .java-selection) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.java-selection {
+  min-height: 0;
+  padding: 12px 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.java-selection + .ds-footer {
+  flex: none;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.java-selection + .ds-footer .ds-footer-start { flex-basis: 18em; }
+.java-selection + .ds-footer .ds-footer-end { max-width: 100%; }
+.java-selection-tools { margin: 16px 0 8px; }
+.java-selection-tools > span { margin-right: auto; font-weight: 600; }
+.java-selection-row { gap: 6px 10px; }
+.java-selection-index, .java-selection-prompt, .java-selection-empty {
+  font-size: var(--ds-size-s);
+  color: var(--ds-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.java-selection-empty { display: block; margin: 10px 0; }
+.java-selection-row .ds-row-text { min-width: min(12em, 45%); }
+.java-selection-name {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  max-width: 100%;
+  height: auto;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.java-selection-name .icon { width: 14px; height: 14px; flex: none; }
+.java-selection-name[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.java-selection-row .ds-row-sub { padding-left: 22px; }
+.java-selection-command {
+  margin: 0;
+  flex: 1 1 100%;
+  padding: 6px 8px;
+  border-radius: var(--ds-radius);
+  background: var(--ds-sunken);
+  font: var(--ds-size-s)/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
