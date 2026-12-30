@@ -294,8 +294,7 @@ fn selected_copy_failures_restore_settings_files_and_history_and_retry_once() {
     let model = java.join("weights/net.bin.gz");
     write(&model, b"another model");
     for fault in ["missing", "target", "stale", "save", "retry"] {
-        // Keep the target unwritable from preview through publication. A path that changes
-        // only after preview would exercise stale settings rather than a failed save.
+        // A folder at config.json makes saving impossible on all platforms.
         let config = storage(&product).config_file;
         let aside = product.join("config-aside");
         if fault == "save" {
@@ -367,18 +366,24 @@ fn copying_from_two_previews_does_not_overwrite_the_winner() {
     let (second, tb) = staged(&mut b, 3);
     a.apply_java_engines(first, &[0], Some(ta), read()).unwrap().unwrap();
     let winner = product_files(&product).1.into_iter().filter(|(p, _)| !p.components().any(|c| c.as_os_str().to_string_lossy().starts_with(".staging-"))).collect::<Vec<_>>();
-    assert!(b.apply_java_engines(second, &[3], Some(tb), read()).unwrap().is_err());
+    assert_eq!(b.apply_java_engines(second, &[3], Some(tb), read()).unwrap(), Err("product.jei_reopen"));
     // Refresh in the losing window cannot silently overwrite the other session, with
     // or without resource placement. Only a reopened session knows the winner's list.
     let (refreshed, tc) = staged(&mut b, 3);
-    assert!(b.apply_java_engines(refreshed, &[3], Some(tc), read()).unwrap().is_err());
-    assert!(b.apply_java_engines(refreshed, &[3], None, read()).unwrap().is_err());
+    assert_eq!(b.apply_java_engines(refreshed, &[3], Some(tc), read()).unwrap_err().message, "product.jei_reopen");
+    assert_eq!(b.apply_java_engines(refreshed, &[3], None, read()).unwrap_err().message, "product.jei_reopen");
+    let hint = b.config().record.show_replace_file_hint;
+    assert_eq!(b.set_replace_file_hint(!hint).unwrap_err().message, "product.jei_reopen");
+    assert_eq!(b.config().record.show_replace_file_hint, hint);
     assert!(b.config().engine.engines.is_empty());
     assert_eq!(product_files(&product).1, winner);
     let mut reopened = workbench(&product, Recorder::default());
     assert_eq!(reopened.config().engine, a.config().engine);
     let (retry, plan) = staged(&mut reopened, 3);
+    let hint = !reopened.config().record.show_replace_file_hint;
+    reopened.set_replace_file_hint(hint).unwrap();
     reopened.apply_java_engines(retry, &[3], Some(plan), read()).unwrap().unwrap();
+    assert_eq!(workbench(&product, Recorder::default()).config().record.show_replace_file_hint, hint);
     assert_eq!(read_back_commands(&product).len(), 2);
     assert_eq!(ResourceStore::new(storage(&product).resources_dir).inventory().unwrap().weights.len(), 1);
 }

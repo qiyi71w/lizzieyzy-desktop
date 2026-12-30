@@ -409,9 +409,8 @@ pub struct Workbench {
     logs: Vec<LogLine>,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
-    /// Why the settings file is not written in this run ([`settings::SettingsFile::LeftAsItIs`]);
-    /// `None` when it may be.
-    settings_file_fault: Option<String>,
+    /// Do not replace settings this session could not load or that another importer replaced.
+    settings_file_fault: Option<ApiError>,
     /// Java configuration folders found in Java's conventional locations.
     java_candidates: Vec<String>,
     /// The Java import the user is looking at, by preview id.
@@ -512,7 +511,9 @@ impl Workbench {
         let first_use = matches!(loaded.file, settings::SettingsFile::Missing);
         let settings_file_fault = match loaded.file {
             settings::SettingsFile::Missing | settings::SettingsFile::Usable => None,
-            settings::SettingsFile::LeftAsItIs(cause) => Some(cause),
+            settings::SettingsFile::LeftAsItIs(cause) => Some(settings_error(
+                SETTINGS_FILE_KEPT, format_args!("{}: {cause}", storage.config_file.display()),
+            )),
         };
         let mut config = loaded.config;
         let resources = resources::ResourceFlow::new(&storage, &config.network);
@@ -767,13 +768,9 @@ impl Workbench {
         Ok(())
     }
 
-    /// Refuses to write over a settings file that was there at start-up but could not be loaded
-    /// (nor kept as a backup): it holds the user's settings, which the next start can still read.
+    /// Covers exit-time layout migration and deferred saves as well as explicit changes.
     fn settings_file_writable(&self) -> Result<(), ApiError> {
-        let Some(cause) = &self.settings_file_fault else {
-            return Ok(());
-        };
-        Err(settings_error(SETTINGS_FILE_KEPT, format_args!("{}: {cause}", self.storage.config_file.display())))
+        self.settings_file_fault.as_ref().map_or(Ok(()), |e| Err(e.clone()))
     }
 
     /// A user settings change: applied only once it is on disk, so the projection never shows a

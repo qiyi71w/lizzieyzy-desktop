@@ -13,7 +13,6 @@ use std::collections::HashSet;
 pub(super) struct Preview {
     batch: EngineBatch,
     targets: Vec<EngineProfile>,
-    disk: Option<(u64, std::time::SystemTime)>,
     copy: Option<(u64, CopyPlan)>,
 }
 
@@ -36,10 +35,7 @@ fn selection(rows: &[JavaEngineRow], selected: &[u32]) -> Option<HashSet<u32>> {
     })).then_some(chosen)
 }
 
-fn settings_stamp(path: &std::path::Path) -> Option<(u64, std::time::SystemTime)> {
-    let metadata = path.metadata().ok()?;
-    Some((metadata.len(), metadata.modified().ok()?))
-}
+const OTHER_CATALOG: &str = "product.jei_reopen";
 
 impl Workbench {
     pub fn preview_java_engines(&mut self, batch: EngineBatch) -> JavaEnginesPreview {
@@ -79,8 +75,7 @@ impl Workbench {
             rows,
             program_dir_refused: batch.source.refused_program_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
         };
-        let disk = settings_stamp(&self.storage.config_file);
-        self.java_engines = Some(Preview { batch, targets: self.config.engine.engines.clone(), disk, copy: None });
+        self.java_engines = Some(Preview { batch, targets: self.config.engine.engines.clone(), copy: None });
         preview
     }
 
@@ -131,11 +126,28 @@ impl Workbench {
     // A fresh preview in a stale window is still based on that window's old engine list.
     // Check the actual list, without startup's recovery writes or a second source of defaults.
     fn saved_engines_match(&self, expected: &[EngineProfile]) -> Result<bool, ApiError> {
+        self.settings_file_writable()?;
         let Some(bytes) = settings::read_previous(&self.storage.config_file)
-            .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))? else { return Ok(expected.is_empty()) };
+            .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))? else {
+            return if expected.is_empty() { Ok(true) } else {
+                Err(settings_error(SETTINGS_SAVE_FAILED, std::io::ErrorKind::NotFound))
+            };
+        };
         let mut saved: Config = serde_json::from_slice(&bytes).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
         saved.convert_resource_paths(&self.storage.resources_dir, PathForm::Actual);
         EngineSettings::group(&mut saved.engine.engines, saved.engine.category_order);
+        // A running engine may have just reported its category. That change is saved later,
+        // and can change board size and group order, not the identity of the entry.
+        if self.config_unsaved.get() {
+            for entry in &mut saved.engine.engines {
+                if !entry.takes_reported_category() { continue; }
+                if let Some(choice) = expected.iter().find(|e| e.id == entry.id).and_then(|e| e.category)
+                    .filter(|c| c.source.is_reported()) {
+                    entry.set_category(choice);
+                }
+            }
+            EngineSettings::group(&mut saved.engine.engines, saved.engine.category_order);
+        }
         Ok(saved.engine.engines == expected)
     }
 
@@ -169,8 +181,19 @@ impl Workbench {
         let copied = if let Some(mut files) = staged {
             let entries = rows.iter().filter_map(|r| Some((r.index as usize, r.added_id.clone()?))).collect();
             if !files.bind_entries(entries) { return Ok(Err(IMPORT_STALE)); }
-            let placed = files.commit(self.resources.store(), self.resources.catalog())
-                .map_err(|e| ApiError::new(ErrorKind::Io, format!("putting the copied engine files in place failed: {e}")))?;
+            Some(files.commit(self.resources.store(), self.resources.catalog()))
+        } else {
+            None
+        };
+        // A competing import may also have taken a planned destination. Compare the saved list
+        // even on placement failure. The successful placement keeps its lock until settings commit.
+        if !self.saved_engines_match(&preview.targets)? {
+            self.settings_file_fault = Some(ApiError::new(ErrorKind::Io, OTHER_CATALOG));
+            return Ok(Err(OTHER_CATALOG));
+        }
+        let copied = copied.transpose()
+            .map_err(|e| ApiError::new(ErrorKind::Io, format!("putting the copied engine files in place failed: {e}")))?;
+        if let Some(placed) = &copied {
             placed.describe_selected(&mut rows);
             for (row, profile) in rows.iter_mut().filter(|r| r.added_id.is_some()).zip(&mut engines[preview.targets.len()..]) {
                 if let Some(command) = placed.rewrite(row.index as usize, &profile.command) {
@@ -178,15 +201,9 @@ impl Workbench {
                     profile.command = command;
                 }
             }
-            Some(placed)
         } else {
             current.engine_files.describe_selected(&mut rows, None);
-            None
-        };
-        // Check under the publication lock when copying. An opposing save must not be
-        // adopted as our baseline simply because the dialog refreshed after a refusal.
-        if !self.saved_engines_match(&preview.targets)? { return Ok(Err("product.jei_reopen")); }
-        if settings_stamp(&self.storage.config_file) != preview.disk { return Ok(Err(IMPORT_STALE)); }
+        }
         EngineSettings::group(engines, next.engine.category_order);
         // Unlike a catalog edit, this cannot change a running entry or an analysis tie. Commit
         // only config.json, without migrating unrelated credentials or evaluating engine startup.
