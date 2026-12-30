@@ -161,6 +161,52 @@ fn set_auto_check(wb: &mut Workbench, on: bool) {
 }
 
 #[test]
+fn java_replacement_rechecks_starting_preloaded_and_analysing_processes_without_switching() {
+    use lizzie_core::api::JavaEngineChoice;
+    use lizzie_core::java_import::{read_engines, JavaSource};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut warm = profile("warm", "/opt/second");
+    warm.preload = true;
+    let mut wb = workbench(dir.path(), &world, vec![profile("kata", "/opt/katago"), warm]);
+    std::fs::write(dir.path().join("config.txt"), r#"{"leelaz":{"engine-settings-list":[
+        {"name":"kata","command":"./new gtp"}, {"name":"warm","command":"./new other"},
+        {"name":"free","command":"./new free"}
+    ]}}"#).unwrap();
+    std::fs::write(dir.path().join("new"), "fixture").unwrap();
+    let read = || read_engines(&JavaSource::new(dir.path(), None)).unwrap();
+    let replace = |index, id: &str| JavaEngineChoice { index, replace_id: Some(id.to_owned()) };
+    let idle = wb.preview_java_engines(read());
+    assert!(idle.rows[..2].iter().all(|r| !r.conflicts[0].occupied));
+    wb.start_engines();
+    let launched = world.launched();
+    assert_eq!(launched.len(), 2);
+    let blocked = Err("product.jei_busy");
+    assert_eq!(wb.apply_java_engines(idle.id, &[replace(0, "kata")], true, read()).unwrap(), blocked);
+    assert_eq!(wb.apply_java_engines(idle.id, &[replace(1, "warm")], true, read()).unwrap(), blocked);
+    let id = launched[0].0;
+    serve(&mut wb, &world, id);
+    serve(&mut wb, &world, launched[1].0);
+    open(&mut wb, RECORD);
+    wb.navigate(Navigation::Last);
+    serve(&mut wb, &world, id);
+    info(&mut wb, id, 50);
+    let before = wb.inspect().engine;
+    assert!(before.analysing);
+    let running = wb.preview_java_engines(read());
+    assert!(running.rows[..2].iter().all(|r| r.conflicts[0].occupied));
+    assert_eq!(wb.apply_java_engines(running.id, &[replace(0, "kata")], true, read()).unwrap(), blocked);
+    let add = [0, 2].map(|index| JavaEngineChoice { index, replace_id: None });
+    wb.apply_java_engines(running.id, &add, false, read()).unwrap().unwrap();
+    let after = wb.inspect().engine;
+    assert!(after.analysing);
+    assert_eq!(before.foreground, after.foreground);
+    assert_eq!(world.launched(), launched);
+    assert_eq!(wb.config().engine.engines[2].name, "kata (2)");
+    assert_eq!(wb.config().engine.engines[3].name, "free");
+}
+
+#[test]
 fn a_foreground_engine_that_dies_starts_again_and_resumes_the_current_position() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();

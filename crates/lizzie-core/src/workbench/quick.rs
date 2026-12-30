@@ -70,6 +70,8 @@ pub(super) struct QuickFlow {
     start_at: Option<Instant>,
     /// A preloaded analysis process and its command (`analysis-engine-preload`).
     warm: Option<(InstanceId, String)>,
+    /// A dedicated worker can outlive its source's foreground seat.
+    worker_source: Option<(InstanceId, String)>,
     /// 启动Lizzie时预加载引擎 waiting for its conditions.
     warmup: Option<preload::Warmup>,
     /// Lightweight model files checked against the catalog digest, by path
@@ -381,9 +383,28 @@ impl Workbench {
     }
 
     /// Starts the analysis engine process for `command`, on the SSH host when 远程引擎 is on.
-    fn start_analysis_worker(&mut self, command: &str) -> Result<InstanceId, LaunchError> {
+    fn start_analysis_worker(&mut self, command: &str, light: bool) -> Result<InstanceId, LaunchError> {
         let ssh = self.analysis_ssh().cloned();
-        self.engines.start_worker_on(command, "AnalysisEngine", ssh.as_ref())
+        let worker = self.engines.start_worker_on(command, "AnalysisEngine", ssh.as_ref())?;
+        let source = if light {
+            self.engines.foreground().and_then(|f| self.engines.profile_of(f)).map(|p| p.id.as_str())
+        } else { self.analysis_entry_id() };
+        self.quick.worker_source = source.map(|id| (worker, id.to_owned()));
+        Ok(worker)
+    }
+
+    pub(super) fn analysis_entry_id(&self) -> Option<&str> {
+        let a = &self.config.analysis_engine;
+        if a.command_customized { a.command_source.as_deref() }
+        else { self.analysis_source(None).ok().map(|p| p.id.as_str()) }
+    }
+
+    pub(super) fn analysis_uses_entry(&self, id: &str) -> bool {
+        // Leases use a normal engine instance. Only a dedicated process reserves
+        // another entry, and it keeps its launch source across foreground changes.
+        self.whole_game_uses_entry(id) || self.quick.worker_source.as_ref().is_some_and(|(worker, source)| {
+            source == id && self.engines.worker_alive(*worker)
+        })
     }
 
     /// `QuickAnalysisPrimaryReuse`: the one rule for whether an analysis borrows the foreground
@@ -478,11 +499,6 @@ impl Workbench {
         self.windows_paths = convert;
     }
 
-    /// The analysis process command for this launch, tuned for the request.
-    fn quick_command(&self) -> String {
-        self.tuned_analysis_command(&self.analysis_command_base(true))
-    }
-
     /// The analysis engine command before tuning ([`Self::analysis_command_origin`]).
     pub(super) fn analysis_command_base(&self, light: bool) -> String {
         self.analysis_command_origin(light).0
@@ -497,7 +513,8 @@ impl Workbench {
     /// identified yet is not known. The lightweight model is a file of
     /// this machine: with 精析设置's 远程引擎 the configured remote command runs instead (Java
     /// sent the local paths to the SSH host).
-    pub(super) fn analysis_command_origin(&self, light: bool) -> (String, Option<(&EngineProfile, EngineCategory)>) {
+    /// The final flag records whether this launch actually uses the lightweight model.
+    fn analysis_command_origin(&self, light: bool) -> (String, Option<(&EngineProfile, EngineCategory)>, bool) {
         let a = &self.config.analysis_engine;
         fn entry(p: &EngineProfile) -> Option<(&EngineProfile, EngineCategory)> {
             p.category.map(|c| (p, c.category))
@@ -529,18 +546,18 @@ impl Workbench {
             let entry = foreground
                 .and_then(|f| self.engines.profile_of(f))
                 .zip(foreground.and_then(|f| self.known_category(f)));
-            return (command, entry);
+            return (command, entry, true);
         }
         if a.command_customized {
             let source = a
                 .command_source
                 .as_deref()
                 .and_then(|id| self.config.engine.engines.iter().find(|p| p.id == id));
-            return (a.command.clone(), source.and_then(entry));
+            return (a.command.clone(), source.and_then(entry), false);
         }
         match self.generate_analysis_command(None) {
-            Ok(made) => (made.command, self.analysis_source(None).ok().and_then(entry)),
-            Err(_) => (a.command.clone(), None),
+            Ok(made) => (made.command, self.analysis_source(None).ok().and_then(entry), false),
+            Err(_) => (a.command.clone(), None, false),
         }
     }
 
@@ -599,7 +616,7 @@ impl Workbench {
     /// ([`Self::analysis_refusal_noted`]). Not asked while the foreground engine is borrowed
     /// instead ([`Self::analysis_borrow`]).
     fn analysis_unfit(&self, light: bool) -> Option<AnalysisUnfit> {
-        let (command, entry) = self.analysis_command_origin(light);
+        let (command, entry, _) = self.analysis_command_origin(light);
         if let Some(entry) = entry {
             return self.entry_mismatch(entry, &self.doc.record);
         }
@@ -814,6 +831,10 @@ impl Workbench {
     /// An analysis process running `command`: the idle one when it matches (`isAnalysisEngineReusable`)
     /// and runs where 远程引擎 says, else a new one (an idle one with another command ends).
     pub(super) fn take_analysis_process(&mut self, command: &str) -> Result<InstanceId, LaunchError> {
+        self.take_analysis_process_for(command, false)
+    }
+
+    fn take_analysis_process_for(&mut self, command: &str, light: bool) -> Result<InstanceId, LaunchError> {
         match self.quick.warm.take() {
             Some((id, warm))
                 if warm == command
@@ -824,9 +845,9 @@ impl Workbench {
             }
             Some((id, _)) => {
                 self.engines.terminate(id);
-                self.start_analysis_worker(command)
+                self.start_analysis_worker(command, light)
             }
-            None => self.start_analysis_worker(command),
+            None => self.start_analysis_worker(command, light),
         }
     }
 
@@ -980,8 +1001,9 @@ impl Workbench {
     }
 
     fn quick_start_process(&mut self, missing: Vec<NodeId>, now: Instant) {
-        let command = self.quick_command();
-        let instance = match self.take_analysis_process(&command) {
+        let (base, _, light) = self.analysis_command_origin(true);
+        let command = self.tuned_analysis_command(&base);
+        let instance = match self.take_analysis_process_for(&command, light) {
             Ok(id) => id,
             Err(message) => {
                 self.log(true, format!("quick analysis engine failed to start: {message}"));
@@ -1425,7 +1447,7 @@ impl Workbench {
             return;
         }
         let command = self.tuned_analysis_command(&self.analysis_command_base(false));
-        match self.start_analysis_worker(&command) {
+        match self.start_analysis_worker(&command, false) {
             Ok(id) => self.quick.warm = Some((id, command)),
             Err(message) => self.log(true, format!("analysis engine preload failed: {message}")),
         }
@@ -1597,8 +1619,13 @@ impl Workbench {
     /// the entry's 引擎类别 decided for the open record is forgotten at once, and a record held
     /// for it is tried again ([`Self::quick_start_untied`]).
     pub(super) fn analysis_source_untied(&mut self) {
+        self.quick.untied |= self.clear_analysis_judgment();
+    }
+
+    /// Engine-only import invalidates the old decision without scheduling a retry.
+    pub(super) fn clear_analysis_judgment(&mut self) -> bool {
         self.quick.refused = None;
-        self.quick.untied |= self.quick.held.take().is_some();
+        self.quick.held.take().is_some()
     }
 
     /// Tries the record again that [`Self::analysis_source_untied`] released. Whoever replaced

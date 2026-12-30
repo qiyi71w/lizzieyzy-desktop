@@ -270,6 +270,9 @@ fn stored_rule_set<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Stri
 #[serde(default, rename_all = "camelCase")]
 pub struct EngineSettings {
     pub engines: Vec<EngineProfile>,
+    /// Local id to the Java entry it came from, independent of catalog order and editor drafts.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub java_origins: std::collections::BTreeMap<String, JavaEngineOrigin>,
     /// The order of the list's groups ([`Self::group`]).
     pub category_order: CategoryOrder,
     pub startup: EngineStartup,
@@ -305,6 +308,18 @@ pub struct EngineSettings {
     pub startup_benchmark_dismissed_signature: String,
     /// `ui.katago-startup-benchmark-dismissed-version`.
     pub startup_benchmark_dismissed_version: u32,
+}
+
+/// Fingerprints, never raw Java identifiers, account data or commands. A missing or duplicate
+/// Java id provides no stable key. The names record an automatic rename across later edits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaEngineOrigin {
+    pub source: String,
+    pub entry: Option<String>,
+    pub name: String,
+    pub command: String,
+    pub renamed: Option<String>,
 }
 
 impl EngineSettings {

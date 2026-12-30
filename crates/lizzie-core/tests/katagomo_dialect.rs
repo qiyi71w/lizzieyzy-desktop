@@ -1966,6 +1966,42 @@ fn the_analysis_commands_entry_stays_its_entry_while_that_makes_the_same_command
     assert_eq!(source(&wb), None);
 }
 
+#[test]
+fn replacing_the_source_clears_a_category_hold_only_after_save_without_starting_analysis() {
+    use lizzie_core::api::{AnalysisUnfit, EngineScope, JavaEngineChoice};
+    use lizzie_core::java_import::{read_engines, JavaSource};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::new(GOM2026_RULES);
+    let (mut wb, _, command) = two_categories(dir.path(), &world);
+    choose_analysis_engine(&mut wb, &command, "go");
+    wb.shutdown_engines(EngineScope::All);
+    wb.set_auto_quick_analyze(true).unwrap();
+    open(&mut wb, RENJU);
+    wb.engine_tick(std::time::Instant::now() + std::time::Duration::from_secs(120));
+    let held = wb.view(false).quick.unfit;
+    assert!(matches!(held, Some(AnalysisUnfit::Category { .. })));
+    std::fs::write(dir.path().join("new"), "fixture").unwrap();
+    std::fs::write(dir.path().join("config.txt"), r#"{"leelaz":{"engine-settings-list":[{"name":"KataGo","command":"./new"}]}}"#).unwrap();
+    let read = || read_engines(&JavaSource::new(dir.path(), None)).unwrap();
+    let p = wb.preview_java_engines(read());
+    let choice = [JavaEngineChoice { index: 0, replace_id: Some("go".into()) }];
+    let file = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).config_file;
+    let backup = file.with_extension("orig");
+    std::fs::rename(&file, &backup).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(wb.apply_java_engines(p.id, &choice, true, read()).is_err());
+    assert_eq!(wb.config().analysis_engine.command_source.as_deref(), Some("go"));
+    assert_eq!(wb.view(false).quick.unfit, held);
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(backup, file).unwrap();
+    wb.apply_java_engines(p.id, &choice, true, read()).unwrap().unwrap();
+    assert_eq!(wb.config().analysis_engine.command_source, None);
+    assert_eq!(wb.config().analysis_engine.command, command);
+    assert_eq!(wb.view(false).quick.unfit, None);
+    wb.engine_tick(std::time::Instant::now() + std::time::Duration::from_secs(120));
+    assert!(world.workers().is_empty() && wb.view(false).engine.foreground.is_none());
+}
+
 /// A2 (case 1): Java re-import brings an analysis engine command (clearing `command_source`) while
 /// no foreground engine runs — the earlier automatic quick analysis 棋类不符 hold must release and
 /// re-evaluate.

@@ -192,7 +192,8 @@ fn appending_java_entries_keeps_the_analysing_process_and_detected_category() {
     std::fs::write(java.join("local"), "offline").unwrap();
     let source = JavaSource::new(&java, None);
     let preview = wb.preview_java_engines(read_engines(&source).unwrap());
-    wb.apply_java_engines(preview.id, &[0], read_engines(&source).unwrap()).unwrap().unwrap();
+    let choice = lizzie_core::api::JavaEngineChoice { index: 0, replace_id: None };
+    wb.apply_java_engines(preview.id, &[choice], false, read_engines(&source).unwrap()).unwrap().unwrap();
     let after = wb.inspect();
     assert!(after.engine.analysing);
     assert_eq!(after.engine.foreground, before.engine.foreground);

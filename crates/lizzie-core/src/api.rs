@@ -563,10 +563,11 @@ pub enum Command {
         config_dir: String,
         program_dir: Option<String>,
     },
-    /// Append by Java index, scoped to this preview. Never starts or stops an engine.
+    /// Commit the checked entries of this preview. Replacements require explicit confirmation.
     AppendJavaEngines {
         preview: u64,
-        selected: Vec<u32>,
+        selected: Vec<JavaEngineChoice>,
+        confirmed: bool,
     },
     /// Java import: commit preview `preview`. `copy_credentials` lists the Java engine indexes whose
     /// credentials the user agreed to copy (other engines with credentials are left out);
@@ -2521,6 +2522,39 @@ pub enum JavaEngineSkip {
     Unselected,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct JavaEngineChoice {
+    pub index: u32,
+    /// None keeps both, with the name shown in the preview.
+    pub replace_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+pub enum JavaEngineDifference {
+    Name, Command, Initial, Board, Komi, Category, Threads, Gtp, Connection, Preload, Managed,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaEngineConflict {
+    /// Earlier entries in this batch have no local identity and cannot be replaced.
+    pub target_id: Option<String>,
+    pub position: u32,
+    pub name: String,
+    pub command: String,
+    pub category: crate::engine::dialect::EngineCategory,
+    pub board: [u16; 2],
+    pub komi: crate::engine::profile::EngineKomi,
+    pub differences: Vec<JavaEngineDifference>,
+    /// Source fields before the report adopts the saved name and retained category.
+    pub source_name: String,
+    pub source_category: crate::engine::dialect::EngineCategory,
+    /// Changed setting, source value and previous value. Never raw profile objects.
+    pub values: Vec<(JavaEngineDifference, String, String)>,
+    pub previous_import: bool,
+    pub occupied: bool,
+    pub replacement_name: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaEngineRow {
     pub index: u32,
@@ -2531,8 +2565,14 @@ pub struct JavaEngineRow {
     pub problems: Vec<EngineProblem>,
     pub depends_on_java: bool,
     pub skip: Option<JavaEngineSkip>,
-    /// The new local identity, only on a successful append.
+    pub category: crate::engine::dialect::EngineCategory,
+    pub board: [u16; 2],
+    pub komi: crate::engine::profile::EngineKomi,
+    pub append_name: String,
+    pub conflicts: Vec<JavaEngineConflict>,
+    /// Only a successful import sets one of these two identities.
     pub added_id: Option<String>,
+    pub replaced_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

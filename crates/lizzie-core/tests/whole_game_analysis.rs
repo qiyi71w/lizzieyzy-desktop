@@ -109,6 +109,72 @@ fn borrow(wb: &mut Workbench) {
 fn foreground_searches(commands: &[String]) -> bool { commands.iter().any(|s| s.starts_with("kata-analyze") && !s.contains("maxmoves")) }
 
 #[test]
+fn import_reserves_the_whole_game_launch_source_not_an_unused_command_or_later_foreground() {
+    use lizzie_core::api::{EngineScope, JavaEngineChoice};
+    use lizzie_core::java_import::{read_engines, JavaSource};
+    for borrowed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let world = World::default();
+        let storage = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data"));
+        let mut wb = Workbench::new(storage, None, Box::new(Launch(world.clone())), vec![]);
+        wb.set_auto_quick_analyze(false).unwrap();
+        let profile = |id: &str| EngineProfile {
+            id: id.into(), name: id.into(),
+            command: format!("/opt/katago-{id} gtp -config {}", dir.path().join("gtp.cfg").display()),
+            ..Default::default()
+        };
+        wb.save_engine_settings(vec![profile("A"), profile("B")], EngineStartup::Default).unwrap();
+        let id = if borrowed { "B" } else { "A" };
+        if borrowed {
+            let mut settings = wb.config().analysis_engine.clone();
+            settings.command = wb.generate_analysis_command(Some(id)).unwrap().command;
+            settings.command_source = Some(id.into());
+            wb.save_analysis_engine_settings(settings, "", true).unwrap().unwrap();
+            borrow(&mut wb);
+        }
+        std::fs::write(dir.path().join("new"), "fixture").unwrap();
+        std::fs::write(dir.path().join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+            {"name":id,"command":"./new"}, {"name":"Another","command":"./new different"}
+        ]}}).to_string()).unwrap();
+        let read = || read_engines(&JavaSource::new(dir.path(), None)).unwrap();
+        let idle = wb.preview_java_engines(read());
+        assert!(!idle.rows[0].conflicts[0].occupied);
+        wb.start_engines();
+        let a = world.0.lock().unwrap().last().unwrap().id;
+        serve(&mut wb, &world, a, 0);
+        open(&mut wb, RECORD);
+        serve(&mut wb, &world, a, 0);
+        start(&mut wb);
+        let choice = [JavaEngineChoice { index: 0, replace_id: Some(id.into()) }];
+        if borrowed {
+            assert!(serve(&mut wb, &world, a, 0).iter().any(|c| c.contains("maxmoves")));
+            let p = wb.preview_java_engines(read());
+            assert!(!p.rows[0].conflicts[0].occupied);
+            wb.apply_java_engines(p.id, &choice, true, read()).unwrap().unwrap();
+            assert!(!world.ended(a));
+            continue;
+        }
+        let worker = world.worker();
+        assert!(wb.switch_engine(1).unwrap());
+        let b = world.0.lock().unwrap().last().unwrap().id;
+        serve(&mut wb, &world, b, 0);
+        wb.shutdown_engines(EngineScope::Others);
+        assert!(world.ended(a) && !world.ended(worker));
+        assert_eq!(wb.apply_java_engines(idle.id, &choice, true, read()).unwrap(), Err("product.jei_busy"));
+        let p = wb.preview_java_engines(read());
+        assert!(p.rows[0].conflicts[0].occupied);
+        let add = [JavaEngineChoice { index: 1, replace_id: None }];
+        wb.apply_java_engines(p.id, &add, false, read()).unwrap().unwrap();
+        assert!(!world.ended(worker));
+        assert!(wb.stop_whole_game_analysis());
+        let p = wb.preview_java_engines(read());
+        assert!(!p.rows[0].conflicts[0].occupied);
+        wb.apply_java_engines(p.id, &choice, true, read()).unwrap().unwrap();
+        assert!(world.ended(worker) && !world.ended(b));
+    }
+}
+
+#[test]
 fn baseline_then_deep_use_exact_visits_progress_and_clean_result_storage() {
     let dir = tempfile::tempdir().unwrap(); let world = World::default(); let mut wb = make(dir.path(), &world);
     open(&mut wb, RECORD); let revision = wb.document().revision; start(&mut wb);

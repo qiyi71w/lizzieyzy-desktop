@@ -56,7 +56,7 @@ fn generate() -> String {
         WorkbenchView, LogsStatus, JavaImportView, lizzie_core::settings::GuideImport, JavaImportCopyView, ImportStatus, ImportReason, ImportTarget, ImportItemView,
         EngineProblem, JavaEngineFiles, ImportFileKind, ImportFileView, ImportEngineView, ImportPreviewView, ImportReportView, ImportFailure,
         ImportCommentaryCredential,
-        JavaEnginesPreview, JavaEngineRow, JavaEngineSkip,
+        JavaEnginesPreview, JavaEngineRow, JavaEngineSkip, JavaEngineChoice, JavaEngineConflict, JavaEngineDifference,
         lizzie_core::diagnostics::DiagnosticModule, lizzie_core::diagnostics::TraceScope,
         lizzie_core::diagnostics::LoggingSettings,
         lizzie_core::quick_links::QuickLinkProgram, lizzie_core::quick_links::QuickLinkSettings,
