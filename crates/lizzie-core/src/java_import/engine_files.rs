@@ -159,13 +159,17 @@ impl EngineFiles {
 /// The files each local engine of `engines`, and the local 精析 command `analysis` (given when it
 /// is customized and runs here), name locally. Keep external references for the report only.
 pub(super) fn survey(source: &JavaSource, engines: &[MappedEngine], analysis: Option<&str>) -> EngineFiles {
-    let given: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
-    let roots = Roots::new(&given);
     let commands = engines
         .iter()
         .filter(|m| m.profile.ssh.is_none() && m.profile.cloud.is_none())
         .map(|m| (m.java_index, m.profile.command.as_str()))
         .chain(analysis.map(|c| (ANALYSIS_COMMAND, c)));
+    survey_local(source, commands)
+}
+
+pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item = (usize, &'a str)>) -> EngineFiles {
+    let given: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
+    let roots = Roots::new(&given);
     let mut out = Vec::new();
     let mut identities = std::collections::HashMap::new();
     let mut ids = std::collections::HashMap::new();
@@ -289,6 +293,7 @@ fn changed() -> ResourceError {
 /// The copies made in the staging folder; dropping it removes them.
 #[derive(Debug)]
 pub struct Staged {
+    pub(crate) job: Option<std::sync::Arc<AtomicBool>>,
     plan: CopyPlan,
     dir: PathBuf,
     owner: same_file::Handle,
@@ -356,6 +361,10 @@ fn hash_file(path: &Path, cancel: &AtomicBool) -> ResourceResult<String> {
 impl CopyPlan {
     /// Copy to a private staging directory and verify even the sources of reused files.
     pub fn stage(self, cancel: &AtomicBool, mut progress: impl FnMut(u64, u64)) -> ResourceResult<Staged> {
+        self.stage_named(cancel, |_, done, total| progress(done, total))
+    }
+
+    pub(crate) fn stage_named(self, cancel: &AtomicBool, mut progress: impl FnMut(&str, u64, u64)) -> ResourceResult<Staged> {
         crate::resources::check_cancel(cancel)?;
         self.validate()?;
         let (dir, made) = new_staging(&self.root.join(IMPORT_DIR))?;
@@ -368,13 +377,15 @@ impl CopyPlan {
                 return Err(e.into());
             }
         };
-        let mut staged = Staged { plan: self, dir, made, owner, staged_files: Vec::new() };
+        let mut staged = Staged { plan: self, dir, made, owner, staged_files: Vec::new(), job: None };
         planning::require_space(&staged.dir, total)?;
         let mut done = 0;
         for (i, item) in staged.plan.items.iter().enumerate() {
             if !staged.owns_staging() { return Err(changed()); }
             item.check_source()?;
+            let name = crate::sanitize::sanitize(&item.real.file_name().unwrap_or_default().to_string_lossy());
             let digest = if item.reuse {
+                progress(&name, done, total);
                 if hash_file(&item.target, cancel)? != item.digest {
                     return Err(changed());
                 }
@@ -384,7 +395,7 @@ impl CopyPlan {
                 let path = staged.dir.join(i.to_string());
                 copy(&item.real, &path, cancel, &mut |n| {
                     done += n;
-                    progress(done, total);
+                    progress(&name, done, total);
                 }, &mut hasher)?;
                 staged.staged_files.push((i, Stamp::read(&path)?));
                 format!("{:x}", hasher.finalize())
@@ -513,6 +524,12 @@ impl Staged {
         self.plan.bytes
     }
 
+    pub(crate) fn bind_entries(&mut self, entries: Vec<(usize, String)>) -> bool {
+        if !self.plan.entries.iter().map(|e| e.0).eq(entries.iter().map(|e| e.0)) { return false; }
+        self.plan.entries = entries;
+        true
+    }
+
     pub(crate) fn matches(&self, engines: &[(usize, String)]) -> bool {
         self.plan.entries == engines
     }
@@ -612,6 +629,9 @@ impl Committed {
         self.plan.files.uses_java_folders(index)
     }
 
+    pub(crate) fn describe_selected(&self, rows: &mut [crate::api::JavaEngineRow]) {
+        self.plan.files.describe_selected(rows, Some(&self.plan));
+    }
     pub(crate) fn describe(&self, engines: &mut [ImportEngineView]) -> Vec<ImportFileView> {
         self.plan.files.describe(engines, Some(&self.plan))
     }

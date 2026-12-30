@@ -192,7 +192,7 @@ export function copyTag(files: ImportFileView[]): string {
   return product(files.every((file) => !file.destination || file.reuse) ? "importReusedTag" : "importCopiedTag");
 }
 
-export function fileLines(file: ImportFileView, engines: ImportEngineView[], copying: boolean, report: boolean): string[] {
+export function fileLines(file: ImportFileView, engines: Pick<ImportEngineView, "index" | "name">[], copying: boolean, report: boolean): string[] {
   const destination = copying ? file.destination : null;
   const action = destination ? (file.reuse ? "Reuse" : "Copy") : "Keep";
   const lines = [product("importFile" + file.kind, file.source),

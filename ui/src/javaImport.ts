@@ -42,7 +42,7 @@ interface EditorActions {
   settings(): void;
   resources(): void;
 }
-type ImportDialog = { body: HTMLElement; close(): Promise<void>; editor: EditorActions };
+type ImportDialog = { body: HTMLElement; close(): Promise<void>; editor: EditorActions; signal: AbortSignal };
 
 /** Help > 从 LizzieYzy Next 导入设置. */
 export async function openJavaImport(editor: EditorActions): Promise<void> {
@@ -53,10 +53,12 @@ export async function openJavaImport(editor: EditorActions): Promise<void> {
   try {
     if (!(await editor.settleEngineDraft())) return;
     const dialog = formPanel(product("importTitle"), body, async () => !body.inert);
-    showSource({ body, close: dialog.close, editor });
+    const closing = new AbortController();
+    showSource({ body, close: dialog.close, editor, signal: closing.signal });
     await dialog.closed;
+    closing.abort();
     // Closing the dialog while the engine files are copied stops the copy: nothing is imported.
-    if (state.view?.java_import.copy) void dispatch({ type: "CancelJavaImportCopy" }, null);
+    if (state.view?.java_import.copy?.plan === null) void dispatch({ type: "CancelJavaImportCopy" }, null);
   } finally {
     opened = false;
   }
@@ -152,7 +154,8 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
     const only = scope.value() === "engines";
     const program_dir = only ? programPath.value.trim() || null : program;
     preview.disabled = true;
-    const r = await run({ type: only ? "PreviewJavaEngines" : "PreviewJavaImport", config_dir, program_dir });
+    const r = await run(only ? { type: "PreviewJavaEngines", config_dir, program_dir, previous: null }
+      : { type: "PreviewJavaImport", config_dir, program_dir });
     if (!preview.isConnected || request !== revision) return;
     update();
     if (r?.type === "JavaImportFailed") {
@@ -161,14 +164,12 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
     } else if (r?.type === "JavaImportPreview") showPreview(dialog, r.preview, config_dir);
     else if (r?.type === "JavaEnginesPreview") {
       const back = () => showSource(dialog, config_dir, program_dir, true);
-      engineSelection(body, r.preview, config_dir, program_dir, back, close, problemText, async (selected) => {
-        body.inert = true;
-        const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected }, undefined,
-          key => key === "product.importStale");
+      engineSelection(body, r.preview, config_dir, program_dir, back, close, problemText, dialog.signal, async (id, selected, copy_plan) => {
+        const result = await run({ type: "AppendJavaEngines", preview: id, selected, copy_plan }, undefined,
+          key => key === "product.importStale" || key === IMPORT_COPY_STOPPED);
+        if (!body.isConnected) return result;
         body.inert = false;
-        if (result?.type === "Refused" && result.message_key === "product.importStale") {
-          await message(product("importTitle"), product("importStale"), "warning");
-        } else if (result?.type === "JavaEnginesAppended") {
+        if (result?.type === "JavaEnginesAppended") {
           engineResults(body, result.rows, close, problemText, async id => {
             const index = state.view?.settings.engine.engines.findIndex(entry => entry.id === id) ?? -1;
             if (index < 0) return message(product("importTitle"), product("chosenEngineGone"), "warning");
@@ -176,6 +177,7 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
             await run({ type: "SwitchEngine", index });
           }, async () => { await close(); editor.settings(); }, editor.resources, () => run({ type: "OpenLogFolder" }));
         } else if (result?.type === "JavaImportFailed") await message(product("importTitle"), failureText(result.failure), "warning");
+        return result;
       });
     }
   });

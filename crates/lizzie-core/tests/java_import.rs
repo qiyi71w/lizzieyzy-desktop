@@ -232,7 +232,7 @@ fn engine_selection_appends_only_the_checked_profiles_and_keeps_the_session() {
     assert_eq!(preview.rows.len(), 4);
     assert!(preview.rows[0].skip.is_none());
     assert!(preview.rows[1..].iter().all(|row| row.skip.is_some()));
-    let report = wb.apply_java_engines(preview.id, &[0], java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    let report = wb.apply_java_engines(preview.id, &[0], None, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
     for text in [serde_json::to_string(&preview).unwrap(), serde_json::to_string(&report).unwrap()] {
         assert!(SECRETS.iter().all(|s| !text.contains(s)));
     }
@@ -286,21 +286,21 @@ fn engine_selection_rechecks_inputs_and_keeps_a_failed_batch_retryable_once() {
     let old = wb.preview_java_engines(read());
     let p = wb.preview_java_engines(read());
     for (id, indices) in [(old.id, &[0][..]), (p.id, &[]), (p.id, &[0, 0]), (p.id, &[0, 1]), (p.id, &[8])] {
-        assert_eq!(wb.apply_java_engines(id, indices, read()).unwrap(), Err(IMPORT_STALE));
+        assert_eq!(wb.apply_java_engines(id, indices, None, read()).unwrap(), Err(IMPORT_STALE));
     }
     std::fs::write(java.join("weights/model.bin.gz"), "different").unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &[0], read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &[0], None, read()).unwrap(), Err(IMPORT_STALE));
     let p = wb.preview_java_engines(read());
-    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &[0], read()));
+    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &[0], None, read()));
     assert!(failed.is_err_and(|e| e.message.starts_with(SETTINGS_SAVE_FAILED)));
     assert_eq!(snapshot(&product), disk);
     assert_eq!(wb.config(), &session);
-    wb.apply_java_engines(p.id, &[0], read()).unwrap().unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &[0], read()).unwrap(), Err(IMPORT_STALE));
+    wb.apply_java_engines(p.id, &[0], None, read()).unwrap().unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &[0], None, read()).unwrap(), Err(IMPORT_STALE));
     assert_eq!(saved_config(&product).engine.engines.len(), 1);
     let conflict = wb.preview_java_engines(read());
     assert_eq!(conflict.rows[0].skip, Some(lizzie_core::api::JavaEngineSkip::Conflict));
-    assert_eq!(wb.apply_java_engines(conflict.id, &[0], read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(conflict.id, &[0], None, read()).unwrap(), Err(IMPORT_STALE));
     assert!(recorder.0.lock().unwrap().is_empty());
 }
 
@@ -331,7 +331,7 @@ fn engine_selection_keeps_group_and_startup_choices_and_uses_source_not_click_or
     let before = wb.config().engine.clone();
     let p = wb.preview_java_engines(read());
     assert_eq!(p.rows[0].shared_with, [1, 2, 3, 4]);
-    let rows = wb.apply_java_engines(p.id, &[2, 1, 0], read()).unwrap().unwrap();
+    let rows = wb.apply_java_engines(p.id, &[2, 1, 0], None, read()).unwrap().unwrap();
     use lizzie_core::api::JavaEngineSkip;
     assert_eq!(rows[3].skip, Some(JavaEngineSkip::Unselected));
     assert_eq!(rows[4].skip, Some(JavaEngineSkip::Conflict));
@@ -381,9 +381,9 @@ fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments
     }
     for i in [2, 3] {
         assert_eq!(p.rows[i].skip, Some(JavaEngineSkip::Credentials));
-        assert_eq!(wb.apply_java_engines(p.id, &[0, i as u32], read()).unwrap(), Err(IMPORT_STALE));
+        assert_eq!(wb.apply_java_engines(p.id, &[0, i as u32], None, read()).unwrap(), Err(IMPORT_STALE));
     }
-    let report = wb.apply_java_engines(p.id, &[0, 1], read()).unwrap().unwrap();
+    let report = wb.apply_java_engines(p.id, &[0, 1], None, read()).unwrap().unwrap();
     assert_eq!(report[2].skip, Some(JavaEngineSkip::Credentials));
     assert!(!serde_json::to_string(&report).unwrap().contains(password));
     assert!(wb.take_logs().iter().all(|line| !line.text.contains(password)));
@@ -426,11 +426,11 @@ fn engine_selection_resolves_every_model_and_config_in_place_and_rechecks_on_app
         assert!(matches!(&row.problems[..], [EngineProblem::FileNotFound { option: flag, .. }] if flag == option));
     }
     std::fs::remove_file(&extra).unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &[0], read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &[0], None, read()).unwrap(), Err(IMPORT_STALE));
     assert!(!storage(&product).config_file.exists());
     std::fs::write(&extra, "maxVisits = 50").unwrap();
     let p = wb.preview_java_engines(read());
-    wb.apply_java_engines(p.id, &[0, 1], read()).unwrap().unwrap();
+    wb.apply_java_engines(p.id, &[0, 1], None, read()).unwrap().unwrap();
     let saved = workbench(&product, recorder.clone());
     let engines = &saved.config().engine.engines;
     let program = java.join("engines/fake-katago").display().to_string();
@@ -467,7 +467,7 @@ fn engine_selection_tracks_shared_inline_files_even_with_independent_external_pr
     assert!(p.rows[..3].iter().all(|r| r.depends_on_java && r.skip.is_none()));
     assert!(!p.rows[3].depends_on_java);
     std::fs::remove_file(java.join("weights/model.bin.gz")).unwrap();
-    assert_eq!(wb.apply_java_engines(p.id, &[0, 1], read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &[0, 1], None, read()).unwrap(), Err(IMPORT_STALE));
     assert!(wb.config().engine.engines.is_empty());
 }
 
@@ -485,7 +485,7 @@ fn engine_selection_respects_a_remote_default_after_blank_entries() {
     };
     wb.save_engine_settings(vec![EngineProfile::default(), remote], EngineStartup::Default).unwrap();
     let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
-    wb.apply_java_engines(p.id, &[0], java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    wb.apply_java_engines(p.id, &[0], None, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
     let saved = saved_config(&product).engine;
     assert_eq!(saved.default_index(), Some(1));
     assert_eq!(saved.engines[1].id, "cloud");

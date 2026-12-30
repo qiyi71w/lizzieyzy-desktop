@@ -73,6 +73,7 @@ pub use fox_kifu::FoxKifuJob;
 pub use tencent_kifu::TencentKifuJob;
 pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMITED};
 pub use importing::{EngineCopyJob, PreparedJavaFiles, PreparedJavaImport, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
+pub use importing_engines::PreparedSelection;
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
 pub use resources::{
@@ -422,6 +423,8 @@ pub struct Workbench {
     /// The copy of the Java engine files running for an import.
     java_copy: Option<importing::EngineCopy>,
     next_preview: u64,
+    java_request: u64,
+    next_engine_plan: u64,
     /// Whether the Java import applied in this run brought KataGo's startup rules.
     java_rules_imported: Option<bool>,
     /// Engine resources: detection, recommendation, acquisition tasks and setup plans.
@@ -665,6 +668,8 @@ impl Workbench {
             java_copy: None,
             java_rules_imported: None,
             next_preview: 0,
+            java_request: 0,
+            next_engine_plan: 0,
             resources,
             tuning: tuning::TuningFlow::default(),
             editing: editing::Editing::default(),

@@ -10,7 +10,19 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   also choose its program folder. In the preview, click a name to check the command and paths;
   use the checkboxes to choose what to add. Entries that need credentials, repairs or a decision
   about a matching name or command are skipped. The report lists the reasons and lets you start
-  an added engine. Files stay where they are: keep the Java folders used by these engines.
+  an added engine.
+
+  **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) is on by default
+  for this choice. Only the selected entries bring over files, including dependencies from
+  their program folders. The estimate changes with your selection. Turn copying off to use
+  the originals. Files outside the Java folders stay in place either way. Keep any files still
+  used in place: moving or deleting them can prevent an engine from starting. The report
+  identifies engines that still use the Java folders and shows added space and files reused,
+  counting shared files once under their first selected entry.
+
+  During copying, choose **Stop import** (停止导入) to return to your selection. Stopping,
+  closing during copying or a failed save leaves the batch unapplied. If the source changes,
+  check the refreshed preview before retrying. Unchanged entries keep their selection.
 - For **Full import** (完整导入), use the guide's **Import settings** (导入设置) step at the first
   start (no settings of this client yet) and **Help** (帮助) > **Import settings from LizzieYzy Next (Java)**
   (从 LizzieYzy Next（Java 版）导入设置). Choose the Java settings folder (the one with
@@ -132,8 +144,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   it) is not used as the Java program folder, and the preview says so.
   When engines, or a customized local command of **Deep analysis settings**, use files
   inside the Java folder or the given Java program folder, the preview
-  offers **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next), off by
-  default, with the total size; when an engine that needs **Copy credentials** (复制凭据) is among
+  offers **Copy the engine files into LizzieYzy Next**, off by default for a full import,
+  with the total size; when an engine that needs **Copy credentials** (复制凭据) is among
   them, the size is the most the copy takes, since that engine's files are copied only with its
   credentials; when every file is already here, it says no extra space is needed. Whether a file
   is inside those folders is decided by where it really is, with links and `..` resolved: a file
