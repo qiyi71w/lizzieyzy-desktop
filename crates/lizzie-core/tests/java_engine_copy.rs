@@ -1086,7 +1086,8 @@ fn linked_settings_accept_either_entry_and_reject_retargeting() {
     std::fs::rename(resources.join("java-import"), resources.join("moved")).unwrap();
     symlink("moved", resources.join("java-import")).unwrap();
     let guarded = preview(&mut wb, &config);
-    assert!(guarded.engine_copy_bytes.is_none() && guarded.engine_copy_error.is_some());
+    assert!(guarded.engine_copy_bytes.is_none());
+    assert!(guarded.engine_copy_error.as_deref().is_some_and(|reason| reason.contains("link")));
 }
 
 #[test]

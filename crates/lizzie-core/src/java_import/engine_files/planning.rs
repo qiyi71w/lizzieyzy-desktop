@@ -40,7 +40,7 @@ pub(super) fn guard(root: &Path, path: &Path) -> io::Result<()> {
     for step in std::iter::once(None).chain(relative.components().map(Some)) {
         if let Some(step) = step { component.push(step); }
         match fs::symlink_metadata(&component) {
-            Ok(meta) if linked(&meta) => return Err(stale()),
+            Ok(meta) if linked(&meta) => return Err(io::Error::other("the resource destination contains a symbolic link or junction")),
             Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::NotFound => break,
             Err(e) => return Err(e),
