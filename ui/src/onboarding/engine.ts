@@ -51,9 +51,12 @@ function engineStatus(view: WorkbenchView, index: number): HTMLElement {
  *  shown as the core masks them (`EngineEntryView.command`), never with their credentials. */
 function engineList(host: HTMLElement, ctx: GuideContext, view: WorkbenchView, closed: () => void): void {
   const engines = view.settings.engine.engines;
+  const imported = view.java_import.guide && new Set(view.java_import.guide.engine_ids);
+  const allImported = imported && engines.every(e => imported.has(e.id));
+  pageHead(host, product("obEngineTitle"), product(allImported ? "obEngineImported" : "obEngineCount", engines.length));
   const line = (k: number) => {
     const tags = el("span", "ob-tags");
-    if (view.java_import.guide?.engine_ids.includes(engines[k].id)) tags.append(importedTag());
+    if (imported?.has(engines[k].id)) tags.append(importedTag());
     tags.append(engineStatus(view, k));
     row(host, engines[k].name, view.engine.engines[k]?.command ?? "", tags).classList.add("ob-engine");
   };
@@ -140,8 +143,6 @@ export function engineStep(ctx: GuideContext): Step {
     // in 引擎设置 are listed).
     listing = engines.length > 0 && (!chain || chain.phase === "done" || chain.phase === "failed") && !pending && !importedPackage && chosen === null;
     if (listing) {
-      const allImported = engines.every(e => imported.includes(e.id));
-      pageHead(element, product("obEngineTitle"), product(allImported ? "obEngineImported" : "obEngineCount", engines.length));
       engineList(element, ctx, view, settingsClosed);
     } else {
       choicesPage();
