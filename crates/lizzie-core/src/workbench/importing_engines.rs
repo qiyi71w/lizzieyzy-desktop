@@ -103,9 +103,10 @@ impl Workbench {
         EngineSettings::group(&mut next.engine.engines, next.engine.category_order);
         // Preserve the customized analysis command itself. An obsolete category tie cannot
         // be inherited by a different program, nor should releasing it start a task here.
-        if !replaced.is_empty() { self.analysis_source_untie(&mut next); }
+        let untied = !replaced.is_empty() && self.analysis_source_untie(&mut next);
         self.write_config(&next)?;
         self.config = next;
+        if untied { self.clear_analysis_judgment(); }
         self.refresh_probe_exclusions();
         self.java_engines = None;
         self.log(false, format!("Java engines: {} added, {} replaced, {} skipped",

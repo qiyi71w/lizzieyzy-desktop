@@ -2515,6 +2515,11 @@ pub struct JavaEngineConflict {
     pub board: [u16; 2],
     pub komi: crate::engine::profile::EngineKomi,
     pub differences: Vec<JavaEngineDifference>,
+    /// Source fields before the report adopts the saved name and retained category.
+    pub source_name: String,
+    pub source_category: crate::engine::dialect::EngineCategory,
+    /// Changed setting, source value and previous value. Never raw profile objects.
+    pub values: Vec<(JavaEngineDifference, String, String)>,
     pub previous_import: bool,
     pub occupied: bool,
     pub replacement_name: String,

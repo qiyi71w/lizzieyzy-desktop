@@ -1364,7 +1364,15 @@ export type JavaEngineConflict = {
 /**
  * Earlier entries in this batch have no local identity and cannot be replaced.
  */
-target_id: string | null, position: number, name: string, command: string, category: EngineCategory, board: [number, number], komi: EngineKomi, differences: Array<JavaEngineDifference>, previous_import: boolean, occupied: boolean, replacement_name: string, };
+target_id: string | null, position: number, name: string, command: string, category: EngineCategory, board: [number, number], komi: EngineKomi, differences: Array<JavaEngineDifference>, 
+/**
+ * Source fields before the report adopts the saved name and retained category.
+ */
+source_name: string, source_category: EngineCategory, 
+/**
+ * Changed setting, source value and previous value. Never raw profile objects.
+ */
+values: Array<[JavaEngineDifference, string, string]>, previous_import: boolean, occupied: boolean, replacement_name: string, };
 
 export type JavaEngineDifference = "Name" | "Command" | "Initial" | "Board" | "Komi" | "Category" | "Threads" | "Gtp" | "Connection" | "Preload" | "Managed";
 

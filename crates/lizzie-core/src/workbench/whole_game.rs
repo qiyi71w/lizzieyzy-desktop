@@ -37,6 +37,8 @@ struct Session {
     visits: u32,
     ownership: bool,
     borrowed: bool,
+    /// Dedicated process origin, independent of subsequent foreground changes.
+    source: Option<String>,
     holds: bool,
     engine: Option<Engine>,
     attempts: u8,
@@ -68,6 +70,9 @@ impl Workbench {
     /// Java isWholeGameAnalysisStartingOrRunning: preparing, baseline/deep, pausing AND paused.
     pub(super) fn whole_game_active(&self) -> bool {
         self.whole_game.session.as_ref().is_some_and(|s| s.state.active())
+    }
+    pub(super) fn whole_game_uses_entry(&self, id: &str) -> bool {
+        self.whole_game.session.as_ref().is_some_and(|s| s.state.active() && s.source.as_deref() == Some(id))
     }
     /// A handback (pausing or completing) holds only the engine it returns; a successor
     /// foreground analyses at once.
@@ -181,7 +186,7 @@ impl Workbench {
             komi: self.komi, rules: self.quick_rules_signature(), rules_rev: self.rules_revision,
             state: State::Preparing, deep: false, visits,
             ownership: self.estimate_state().shown && !borrow, borrowed: borrow,
-            holds: !borrow && !self.paused, engine: None, attempts: 0,
+            source: None, holds: !borrow && !self.paused, engine: None, attempts: 0,
             stage_started: now, stage_total: 0, answered: 0, guard_at: now + Duration::from_millis(500),
             baseline_completed: 0, deep_completed: 0, detail: "WholeGameAnalysis.preparing".into(), save_failed, completing: false,
             pass_clean: true,
@@ -207,6 +212,7 @@ impl Workbench {
                 Err(_) => None,
             }
         } else {
+            s.source = self.analysis_entry_id().map(str::to_owned);
             let base = self.analysis_command_base(false);
             let command = self.whole_game_command(&base);
             // Java requires a unique accepted saved-engine scene for this exact configured command.

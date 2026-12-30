@@ -500,6 +500,44 @@ fn engine_selection_keeps_group_and_startup_choices_and_uses_source_not_click_or
 }
 
 #[test]
+fn engine_comparison_uses_the_launch_directory_and_displays_safe_changed_values() {
+    use lizzie_core::api::JavaEngineDifference as Diff;
+    let dir = tempfile::tempdir().unwrap();
+    let java = dir.path();
+    let cfg = java.join("conf");
+    let bin = java.join("install/bin");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join("katago");
+    let ini = cfg.join("gtp.cfg");
+    std::fs::write(&exe, "test").unwrap();
+    std::fs::write(&ini, "cfg").unwrap();
+    let mut wb = Workbench::new(storage(java), None, Box::new(Recorder::default()), vec![cfg]);
+    let profile = EngineProfile {
+        name: "A".into(), command: format!("{} gtp -config gtp.cfg", exe.display()),
+        initial_command: "time_settings 10 1 2".into(), ..Default::default()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Empty).unwrap();
+    let cmd = format!("{} gtp -config {}", exe.display(), ini.display());
+    let settings = json!({"leelaz":{"engine-settings-list":[
+        {"name":"A", "command":cmd, "initialCommand":"time_settings 20 3 4",
+         "threadPolicy":{"source":"BENCHMARK","katago-benchmark-threads":8},
+         "gtpConfigurationProtocol":"gtp", "gtpConfigurationProfile":{"maxVisits":900,"token":{"text":"OFFLINE-ONLY"}}},
+        {"name":"Alias", "command":cmd.replace("/bin/", "/bin/./")}
+    ]}});
+    std::fs::write(java.join("config.txt"), settings.to_string()).unwrap();
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(java, None)).unwrap());
+    let c = &p.rows[0].conflicts[0];
+    assert!(c.differences.contains(&Diff::Command));
+    assert!(c.values.contains(&(Diff::Initial, "time_settings 20 3 4".into(), "time_settings 10 1 2".into())));
+    assert!(c.values.iter().any(|(f, s, _)| *f == Diff::Threads && s.contains("threads=8")));
+    assert!(c.values.iter().any(|(f, s, _)| *f == Diff::Gtp && s.contains("maxVisits=900")));
+    assert!(!serde_json::to_string(&p).unwrap().contains("OFFLINE-ONLY"));
+    let alias = p.rows[1].conflicts.iter().find(|c| c.target_id.is_none()).unwrap();
+    assert!(!alias.differences.contains(&Diff::Command));
+}
+
+#[test]
 fn replacement_distinguishes_local_namesakes_without_exposing_wrapped_commands() {
     use lizzie_core::api::{JavaEngineChoice, JavaEngineDifference};
     let tmp = tempfile::tempdir().unwrap();

@@ -33,9 +33,30 @@ function categoryEffect(e: JavaEngineRow, c: JavaEngineConflict): string {
   return e.category === c.category ? "" : product("jei_retain", categoryName(e.category), categoryName(c.category));
 }
 
-function settingsLabel(e: JavaEngineRow | JavaEngineConflict): string {
+function settingsLabel(e: JavaEngineRow | JavaEngineConflict, category = e.category): string {
   const komi = e.komi === "followRules" ? product("engineKomiFollow") : e.komi.fixed;
-  return `${categoryName(e.category)} · ${e.board.join("×")} · ${product("jei_Komi")}: ${komi}`;
+  return `${categoryName(category)} · ${e.board.join("×")} · ${product("jei_Komi")}: ${komi}`;
+}
+
+function comparisonValues(c: JavaEngineConflict): HTMLElement {
+  const table = document.createElement("div");
+  table.className = "java-comparison-values";
+  table.append(span(product("jei_source")), span(product("jei_compared")));
+  for (const [field, source, target] of c.values) {
+    const value = (text: string) => {
+      if (!text) return product("jei_unset");
+      if (field === "Preload") return product(text === "true" ? "jei_on" : "jei_off");
+      if (field === "Category") return product(text === "true" ? "jei_automatic" : "jei_manual");
+      if (field === "Connection" && text.startsWith("SSH ")) {
+        const [host, auth] = text.split("\n");
+        return `${host} · ${product(auth === "key" ? "jei_key" : "jei_password")}`;
+      }
+      return text;
+    };
+    table.append(span(product(field === "Command" ? "jei_cwd" : `jei_${field}`), "java-comparison-field"),
+      span(value(source)), span(value(target)));
+  }
+  return table;
 }
 
 function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: JavaEngineConflict) => void) {
@@ -44,13 +65,22 @@ function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: Java
     const control = input("", "radio");
     control.name = `import-action-${e.index}`;
     control.checked = !c;
+    if (c) control.setAttribute("aria-label", `${targetLabel(c)} · ${text}`);
     control.disabled = !!c?.occupied;
     control.dataset.key = c ? `import-replace-${e.index}-${c.position}` : `import-keep-${e.index}`;
     control.onchange = () => choose?.(c);
     label.append(control, span(text));
     details.append(label);
   };
-  details.append(span(settingsLabel(e)));
+  const source = e.conflicts[0];
+  const label = product("jei_batch", e.index + 1, source.source_name || e.name || e.summary);
+  if (choose) {
+    details.setAttribute("role", "radiogroup");
+    details.setAttribute("aria-label", label);
+  } else {
+    details.append(span(label, "java-comparison-name"));
+  }
+  details.append(span(settingsLabel(e, source.source_category)));
   if (choose) radio(product("jei_both", e.append_name || e.summary));
   for (const c of e.conflicts) {
     const differences = c.differences.map(field => product(`jei_${field}`));
@@ -58,6 +88,7 @@ function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: Java
       span([c.previous_import ? product("jei_previous") : "", differences.length ? product("jei_diff", differences.join(", ")) : product("jei_same")].filter(Boolean).join(" · ")));
     if (c.command !== e.command) details.append(span(c.command, "java-selection-command"));
     if (c.differences.some(d => d === "Board" || d === "Komi" || d === "Category")) details.append(span(settingsLabel(c)));
+    if (c.values?.length) details.append(comparisonValues(c));
     if (choose && c.target_id !== null) {
       radio(product("jei_swap", c.replacement_name || e.summary), c);
       if (c.occupied) details.append(span(product("jei_busy"), "java-comparison-note"));

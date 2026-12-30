@@ -219,6 +219,17 @@
   line-height: 1.45;
 }
 .java-comparison label { display: flex; gap: 8px; align-items: baseline; }
+.java-comparison-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  padding: 8px;
+  border-radius: var(--ds-radius);
+  background: var(--ds-sunken);
+  white-space: pre-wrap;
+}
+.java-comparison-values > span:nth-child(-n+2) { font-weight: 600; }
+.java-comparison-field { grid-column: 1 / -1; color: var(--ds-text-2); }
 .java-comparison-name, .java-replacement-impact > span + span {
   padding-top: 8px;
   border-top: 1px solid var(--ds-line);
