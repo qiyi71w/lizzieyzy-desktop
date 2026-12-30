@@ -11,6 +11,12 @@ Both have preload off. Importing does not switch engines or change your startup 
 Expand a checked SSH or iKataGo entry to copy its password. The default keeps any password
 already saved here. Check the report for accounts that still need a password. An iKataGo
 command uses `{saved-password}` even when you leave its password in Java.
+If you approve a shared password change, existing commands for that account also use
+`{saved-password}`. Linked engine match settings follow the change. Remote commands
+whose password depends on shell expansion or escaping are skipped. A session password
+is not copied to the system store. After a restart, the saved password applies again;
+if there is none, enter the password again. You can stop before the settings are saved,
+even after file copying finishes or when importing connection details without files.
 
 - When [importing Java settings](settings-and-data.md#importing-lizzieyzy-next-java-settings),
   **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) defaults to on for

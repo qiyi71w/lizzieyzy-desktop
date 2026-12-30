@@ -214,7 +214,7 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
 export function engineSelection(
   body: HTMLElement, preview: JavaEnginesPreview, folder: string, program: string | null,
   back: () => void, nav: ImportNavigation, explain: Explain, signal: AbortSignal,
-  apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, copyPlan: number | null, credentials: JavaCredentialConsent[]) => Promise<CommandResult | null>,
+  apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, plan: number, copyFiles: boolean, credentials: JavaCredentialConsent[]) => Promise<CommandResult | null>,
   draft?: { selected: Set<number>; targets: Map<number, string>; copy: boolean; expanded: Set<number>; scroll: number; notice: string },
 ): void {
   const pane = content(body);
@@ -382,23 +382,21 @@ export function engineSelection(
       }
     }
     if (request !== revision || !pane.isConnected || signal.aborted) return;
-    const token = copy.input.checked && plan.bytes !== null ? plan.plan : null;
+    const token = plan.plan;
+    const copyFiles = copy.input.checked && plan.bytes !== null;
     active = token;
     const held = [tools, copy.row, retry, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")];
     held.forEach(el => { el.inert = true; });
-    body.inert = token === null;
-    if (token !== null) {
-      prompt.textContent = product("importCopying");
-      primary(product("jei_stop"), true, stop);
-      if (submit) submit.dataset.key = "import-copy-stop";
-      signal.addEventListener("abort", stop, { once: true });
-    }
+    prompt.textContent = product(copyFiles ? "importCopying" : "jei_saving");
+    primary(product("jei_stop"), true, stop);
+    if (submit) submit.dataset.key = "import-copy-stop";
+    signal.addEventListener("abort", stop, { once: true });
     const end = registerViewHandler(view => {
-      if (token === null) return;
+      if (!copyFiles) return;
       const text = engineCopyProgress(token, view.java_import.copy);
       if (text) prompt.textContent = text;
     });
-    const result = await apply(preview.id, choices, confirm, token, credentials.flatMap(g => g.grants()));
+    const result = await apply(preview.id, choices, confirm, token, copyFiles, credentials.flatMap(g => g.grants()));
     end();
     signal.removeEventListener("abort", stop);
     body.inert = false;

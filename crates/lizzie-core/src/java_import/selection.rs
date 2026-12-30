@@ -104,7 +104,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             }
         }
         if let Some(ika) = crate::engine::ikatago::parse(&profile.command) {
-            if !unsafe_command && ika.separable() {
+            if !unsafe_command && ika.separable(profile.ssh.is_some()) {
                 offer(JavaCredentialKind::Ikatago, ika.user_name().unwrap().to_owned(),
                     (!ika.is_saved()).then(|| ika.typed_password().to_owned()));
                 profile.command = ika.saved();

@@ -41,6 +41,7 @@ struct Observed {
     accounts: Accounts,
     root: PathBuf,
     fail: AtomicBool,
+    stop: Mutex<Option<Arc<AtomicBool>>>,
 }
 impl JavaPasswordStore for Observed {
     fn snapshot(&self, kind: Kind, user: &str) -> Result<PasswordSnapshot, ApiError> { self.accounts.snapshot(kind, user) }
@@ -51,6 +52,10 @@ impl JavaPasswordStore for Observed {
             assert_eq!(state(&persisted, Kind::Ikatago, USER).0.as_deref(), Some("offline value"));
             let config = self.root.join("config/config.json");
             assert!(!fs::read_to_string(&config).unwrap().contains("offline.invalid"));
+            if let Some(stop) = self.stop.lock().unwrap().take() {
+                stop.store(true, Ordering::Release);
+                return save();
+            }
             if !self.fail.load(Ordering::SeqCst) { return save(); }
             let original = self.root.join("original");
             fs::rename(&config, &original).unwrap();
@@ -91,7 +96,7 @@ fn stop_store_failure_settings_failure_and_retry_restore_both_layers_and_resourc
         ]}}).to_string()).unwrap();
         let read = || read_engines(&JavaSource::new(&java, None)).unwrap();
         let vault = root.join("vault");
-        let port = Arc::new(Observed { accounts: accounts(&vault), root: root.into(), fail: AtomicBool::new(true) });
+        let port = Arc::new(Observed { accounts: accounts(&vault), root: root.into(), fail: AtomicBool::new(true), stop: Mutex::default() });
         let a = &port.accounts;
         let mut wb = open(root);
         wb.set_onboarding(Onboarding::Completed).unwrap();
@@ -107,18 +112,28 @@ fn stop_store_failure_settings_failure_and_retry_restore_both_layers_and_resourc
         let grants = [check(&mut wb, id, 0, Kind::Ssh, existing == Kind::Ssh), check(&mut wb, id, 0, Kind::Ikatago, existing == Kind::Ikatago)];
         let before = files(root);
         let config = wb.config().clone();
-        for step in ["stop", "read", "changed", "save", "retry"] {
+        let mut previous = 0;
+        for step in ["stop", "prewritten", "references", "read", "changed", "save", "retry"] {
             let plan = wb.java_engine_selection(id, &[0, 1]).unwrap()();
             let CommandResult::JavaEnginesPlan { plan, bytes: Some(_), .. } = wb.finish_java_engine_selection(plan) else { panic!("no copy plan") };
-            let job = wb.selected_engine_copy(id, plan, &[0, 1]).unwrap();
-            assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+            let stop = wb.begin_selected_engine_import(id, plan, &[choice(0), choice(1)]).unwrap();
+            assert!(!wb.cancel_selected_engine_copy(previous));
+            previous = plan;
+            let copying = step != "references";
+            if copying {
+                let job = wb.selected_engine_copy(id, plan, &[0, 1]).unwrap();
+                assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+            }
+            if matches!(step, "prewritten" | "references") { *port.stop.lock().unwrap() = Some(stop); }
             if step == "stop" { assert!(wb.cancel_selected_engine_copy(plan)); }
             if step == "read" { fs::write(&ika, [0xff]).unwrap(); }
             if step == "changed" { fs::write(&ika, "independent change").unwrap(); }
             if step == "retry" { port.fail.store(false, Ordering::SeqCst); }
-            let result = wb.apply_java_engines_with_credentials(id, &[choice(0), choice(1)], false, Some(plan), read(), &grants);
+            let result = wb.apply_java_engines_with_credentials(id, &[choice(0), choice(1)], false, copying.then_some(plan), read(), &grants);
+            wb.discard_java_engine_copy(id);
+            assert!(wb.begin_selected_engine_import(id, plan, &[choice(0), choice(1)]).is_none());
             match step {
-                "stop" => assert_eq!(result.unwrap(), Err(IMPORT_COPY_STOPPED)),
+                "stop" | "prewritten" | "references" => assert_eq!(result.unwrap(), Err(IMPORT_COPY_STOPPED)),
                 "save" => assert!(result.unwrap_err().message.starts_with(SETTINGS_SAVE_FAILED)),
                 "read" | "changed" => {
                     let message = result.unwrap_err().message;
@@ -222,6 +237,154 @@ fn grants_are_bound_to_source_row_target_and_password_and_require_shared_consent
     assert_eq!(state(&a, Kind::Ssh, SSH), (None, None));
     assert_eq!(fs::read_to_string(&path).unwrap(), "second");
     assert_eq!(open(root).config().engine.engines.len(), 4);
+}
+
+#[test]
+fn a_shared_update_retires_typed_commands_and_their_match_links_only_for_the_approved_account() {
+    use lizzie_core::{engine::{ikatago::PasswordPort, profile::EngineProfile}, settings::{self, Config}};
+    for replace in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let vault = root.join("vault");
+        fs::create_dir(&vault).unwrap();
+        let path = Store::test_file(&vault, "ikatago-password", &case_kept_account(USER));
+        fs::write(&path, [0xff]).unwrap(); // Startup migration cannot read this account yet.
+        let storage = Storage::in_dirs(&root.join("config"), &root.join("data"));
+        let mut config = Config::default();
+        let typed = "ikatago --username Alice --password old-local";
+        let marker = r#"ikatago --username Alice --password "{saved-password}""#;
+        let other = r#"ikatago --username alice --password "{saved-password}""#;
+        for (id, line) in [("Current", typed), ("Saved", marker), ("Other", other)] {
+            config.engine.engines.push(EngineProfile { id: id.into(), name: id.into(), command: line.into(), ..Default::default() });
+        }
+        config.matches.first.commands = typed.into();
+        config.matches.second.commands = other.into();
+        settings::save_config(&storage.config_file, &config, &storage.resources_dir).unwrap();
+        let mut wb = open(root);
+        let a = Arc::new(accounts(&vault));
+        wb.set_ikatago_passwords(a.ika.clone());
+        assert_eq!(wb.config().engine.engines[0].command, typed);
+        fs::write(&path, "previous").unwrap();
+        a.layer(Kind::Ikatago).session.insert(USER.into(), "temporary".into());
+        wb.set_java_password_store(a.clone());
+        let java = root.join("java");
+        fs::create_dir(&java).unwrap();
+        fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+            {"name":"Current", "command":"ikatago --username Alice --password new-shared --platform offline", "useJavaSSH":true,
+             "userName":"go", "ip":"offline.invalid"}
+        ]}}).to_string()).unwrap();
+        let read = || read_engines(&JavaSource::new(&java, None)).unwrap();
+        let preview = wb.preview_java_engines(read());
+        let choice = JavaEngineChoice { index: 0, replace_id: replace.then(|| "Current".into()) };
+        let CommandResult::JavaCredentialChecked { token, overwrite: true } = wb.check_java_credential(preview.id, choice.clone(), Kind::Ikatago).unwrap() else { panic!() };
+        let before = files(root);
+        let submit = |wb: &mut Workbench, shared| wb.apply_java_engines_with_credentials(preview.id, std::slice::from_ref(&choice),
+            replace, None, read(), &[JavaCredentialConsent { token, shared }]).unwrap();
+        assert_eq!(submit(&mut wb, false), Err("product.jei_sharedRequired"));
+        assert_eq!(files(root), before);
+        let report = submit(&mut wb, true).unwrap();
+        assert_eq!(report[0].credentials[1].result, Some(JavaCredentialResult::Copied));
+        let linked = if replace { format!("{marker} --platform offline") } else { marker.to_owned() };
+        assert_eq!(wb.config().matches.first.commands, linked);
+        assert_eq!(wb.config().matches.second.commands, other);
+        assert_eq!(wb.config().engine.engines[0].command, linked);
+        assert_eq!(wb.config().engine.engines[1].command, marker);
+        assert_eq!(wb.config().engine.engines[2].command, other);
+        assert_eq!(a.ika.read(USER).as_deref(), Some("new-shared"));
+        wb.save_engine_settings(wb.config().engine.engines.clone(), lizzie_core::engine::profile::EngineStartup::Empty).unwrap();
+        drop(wb);
+        let reopened = accounts(&vault);
+        let mut wb = open(root);
+        wb.set_ikatago_passwords(reopened.ika.clone());
+        assert_eq!(reopened.ika.read(USER).as_deref(), Some("new-shared"));
+        assert_eq!(wb.config().matches.first.commands, linked);
+        let data = fs::read_to_string(storage.config_file).unwrap();
+        assert!(!data.contains("old-local") && !data.contains("new-shared"));
+    }
+}
+
+#[test]
+fn a_session_password_is_never_promoted_or_reported_as_durable() {
+    use JavaCredentialResult::*;
+    for (disk, session, expected) in [(None, true, SessionOnly), (Some("stored"), true, SessionOverride),
+        (Some("stored"), false, Existing), (None, false, Missing), (Some("invalid"), false, Unavailable),
+        (Some("invalid"), true, SessionUnverified)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let vault = root.join("vault");
+        let a = Arc::new(accounts(&vault));
+        fs::create_dir(&vault).unwrap();
+        let identities = [(Kind::Ssh, SSH), (Kind::Ikatago, USER)];
+        for (kind, account) in identities {
+            let mut layer = a.layer(kind);
+            if session { layer.session.insert(account.into(), "temporary".into()); }
+            if let Some(value) = disk {
+                let path = Store::test_file(&vault, layer.kind, &case_kept_account(account));
+                fs::write(path, if value == "invalid" { &[0xff] } else { value.as_bytes() }).unwrap();
+            }
+        }
+        let before = files(&vault);
+        let java = root.join("java");
+        fs::create_dir(&java).unwrap();
+        fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+            {"name":"Remote", "command":"ikatago --username Alice --password omitted", "useJavaSSH":true,
+             "userName":"go", "ip":"offline.invalid", "password":ENCODED}
+        ]}}).to_string()).unwrap();
+        let mut wb = open(root);
+        wb.set_java_password_store(a.clone());
+        let read = || read_engines(&JavaSource::new(&java, None)).unwrap();
+        let id = wb.preview_java_engines(read()).id;
+        for (kind, _) in identities {
+            if disk == Some("invalid") { assert!(wb.check_java_credential(id, choice(0), kind).is_err()); }
+            else { check(&mut wb, id, 0, kind, session || disk.is_some()); }
+        }
+        let prepared = wb.java_engine_selection(id, &[0]).unwrap()();
+        let CommandResult::JavaEnginesPlan { plan, bytes: None, .. } = wb.finish_java_engine_selection(prepared) else { panic!() };
+        wb.begin_selected_engine_import(id, plan, &[choice(0)]).unwrap();
+        let report = wb.apply_java_engines(id, &[choice(0)], false, None, read()).unwrap().unwrap();
+        assert_eq!(report[0].credentials.iter().map(|c| c.result).collect::<Vec<_>>(), [Some(expected), Some(expected)]);
+        assert_eq!(files(&vault), before);
+        drop(wb);
+        let reopened = accounts(&vault);
+        assert_eq!(open(root).config().engine.engines.len(), 1);
+        for (kind, account) in identities {
+            assert_eq!(a.layer(kind).session.contains_key(account), session);
+            if disk == Some("invalid") { assert!(reopened.snapshot(kind, account).is_err()); }
+            else { assert_eq!(state(&reopened, kind, account), (disk.map(str::to_owned), None)); }
+        }
+    }
+}
+
+#[test]
+fn ambiguous_shell_words_are_not_local_password_arguments() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let java = root.join("java");
+    fs::create_dir(&java).unwrap();
+    fs::create_dir(java.join("engines")).unwrap();
+    fs::write(java.join("engines/ikatago"), "offline").unwrap();
+    let mut entries: Vec<_> = [r#""A\$B""#, r#""$HOME""#, "A\\ B", "`whoami`", "'unclosed", "abc*", r#""two words""#].iter()
+        .enumerate().map(|(i, word)| json!({"name":format!("Remote {i}"),"useJavaSSH":true,"ip":"offline.invalid","userName":"go",
+            "command":format!("ikatago --username Alice --password {word}")})).collect();
+    entries.push(json!({"name":"Local", "command":r#"engines/ikatago --username local --password "A\$B""#}));
+    fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":entries}}).to_string()).unwrap();
+    let vault = root.join("vault");
+    let a = Arc::new(accounts(&vault));
+    let mut wb = open(root);
+    wb.set_java_password_store(a.clone());
+    let read = || read_engines(&JavaSource::new(&java, None)).unwrap();
+    let preview = wb.preview_java_engines(read());
+    for row in &preview.rows[..6] {
+        assert_eq!(row.skip, Some(lizzie_core::api::JavaEngineSkip::Credentials));
+        assert!(row.credentials.is_empty());
+        assert!(wb.check_java_credential(preview.id, choice(row.index), Kind::Ikatago).is_err());
+    }
+    for row in &preview.rows[6..] { assert_eq!(row.skip, None, "{}: {:?}", row.name, row.problems); }
+    let grants = [6, 7].map(|index| check(&mut wb, preview.id, index, Kind::Ikatago, false));
+    wb.apply_java_engines_with_credentials(preview.id, &[choice(6), choice(7)], false, None, read(), &grants).unwrap().unwrap();
+    assert_eq!(state(&a, Kind::Ikatago, USER).0.as_deref(), Some("two words"));
+    assert_eq!(state(&a, Kind::Ikatago, "local").0.as_deref(), Some(r"A\$B"));
+    assert_eq!(open(root).config().engine.engines.len(), 2);
 }
 
 #[test]

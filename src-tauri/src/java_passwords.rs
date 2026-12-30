@@ -56,6 +56,11 @@ impl JavaPasswordStore for Accounts {
         self.layer(kind).snapshot(account)
     }
 
+    fn session_when_unreadable(&self, kind: Kind, account: &str) -> bool {
+        let layer = self.layer(kind);
+        !layer.drafts.contains_key(account) && layer.session.contains_key(account)
+    }
+
     fn commit(&self, writes: &[PasswordWrite<'_>], save: &mut dyn FnMut() -> Result<(), ApiError>) -> Result<(), ApiError> {
         let mut ssh = self.layer(Kind::Ssh);
         let mut ika = self.layer(Kind::Ikatago);

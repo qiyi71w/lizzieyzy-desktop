@@ -187,7 +187,8 @@ impl Workbench {
     }
 
     pub(super) fn start_java_copy(&mut self, preview: u64, selection: Option<u64>, plan: CopyPlan) -> EngineCopyJob {
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = selection.and_then(|plan| self.java_engines.as_ref()?.stop_flag(plan))
+            .unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
         self.java_copy = Some(EngineCopy {
             preview,
             cancel: cancel.clone(),
@@ -266,6 +267,7 @@ impl Workbench {
 
     /// A credential adapter failed before applying the staged copy. Keep the preview usable.
     pub fn discard_java_engine_copy(&mut self, preview: u64) {
+        self.end_selected_engine_import(preview);
         if self.java_engine_files.as_ref().is_some_and(|(id, _)| *id == preview) {
             self.java_engine_files = None;
             self.java_copy = None;

@@ -8,7 +8,7 @@ use crate::api::{ApiError, CommandResult, ErrorKind, JavaEngineChoice, JavaEngin
 use crate::engine::dialect::{CategoryChoice, CategorySource};
 use crate::java_import::engine_files::{CopyPlan, ImportLock};
 use crate::sanitize::sanitize;
-use std::sync::atomic::Ordering;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use crate::engine::profile::{new_profile_id, EngineProfile, EngineSettings};
 use crate::java_import::{EngineBatch, JavaSource};
 use crate::settings::{GuideImport, OnboardingSource};
@@ -21,13 +21,25 @@ pub(super) struct Preview {
     targets: Vec<EngineProfile>,
     plan: conflicts::Plan,
     copy: Option<(u64, CopyPlan)>,
+    pending: Option<(u64, HashSet<u32>)>,
+    active: Option<(u64, Arc<AtomicBool>)>,
     approvals: HashMap<u64, consent::Approval>,
     invalidated: bool,
 }
 
 impl Preview {
     pub(super) fn cancel_pending(&mut self, plan: u64) -> bool {
-        self.copy.take_if(|(revision, _)| *revision == plan).is_some()
+        if let Some((_, stop)) = self.active.as_ref().filter(|(id, _)| *id == plan) {
+            stop.store(true, Ordering::Release);
+            return true;
+        }
+        if self.pending.take_if(|(id, _)| *id == plan).is_none() { return false; }
+        self.copy = None;
+        true
+    }
+
+    pub(super) fn stop_flag(&self, plan: u64) -> Option<Arc<AtomicBool>> {
+        self.active.as_ref().filter(|(id, _)| *id == plan).map(|(_, stop)| stop.clone())
     }
 }
 pub struct PreparedSelection {
@@ -94,7 +106,7 @@ impl Workbench {
             rows: plan.rows.clone(),
             program_dir_refused: batch.source.refused_program_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
         };
-        self.java_engines = Some(Preview { batch, plan, copy: None, targets: self.config.engine.engines.clone(),
+        self.java_engines = Some(Preview { batch, plan, copy: None, pending: None, active: None, targets: self.config.engine.engines.clone(),
             approvals: HashMap::new(), invalidated: false });
         preview
     }
@@ -110,13 +122,14 @@ impl Workbench {
     }
 
     pub fn java_engine_selection(&mut self, id: u64, selected: &[u32]) -> Option<impl FnOnce() -> PreparedSelection + use<>> {
-        let preview = self.java_engines.as_mut().filter(|_| id == self.next_preview && self.java_copy.is_none())?;
+        let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && self.java_copy.is_none() && p.active.is_none())?;
         let rows = &preview.plan.rows;
         let selected = selection(rows, selected)?;
         let entries: Vec<_> = rows.iter().filter(|r| selected.contains(&r.index)).map(|r| (r.index as usize, String::new())).collect();
         self.next_engine_plan += 1;
         let revision = self.next_engine_plan;
         preview.copy = None;
+        preview.pending = None;
         let files = preview.batch.engine_files.clone();
         let store = self.resource_store();
         Some(move || PreparedSelection { preview: id, revision, selected, plan: Self::plan_files(&files, &entries, &store) })
@@ -136,7 +149,26 @@ impl Workbench {
         let bytes = result.as_ref().ok().filter(|p| !p.is_empty()).map(|p| p.bytes);
         let error = result.as_ref().err().map(|e| sanitize(&e.to_string()));
         preview.copy = result.ok().filter(|p| !p.is_empty()).map(|p| (revision, p));
+        preview.pending = Some((revision, selected));
         CommandResult::JavaEnginesPlan { plan: revision, rows, bytes, error }
+    }
+
+    /// Claim this desktop submission once, even when files stay at their original locations.
+    /// The host can request a stop without taking the workbench or credential locks.
+    pub fn begin_selected_engine_import(&mut self, id: u64, plan: u64, selected: &[JavaEngineChoice]) -> Option<Arc<AtomicBool>> {
+        let preview = self.java_engines.as_mut().filter(|p| !p.invalidated && id == self.next_preview && p.active.is_none())?;
+        let (revision, indices) = preview.pending.as_ref()?;
+        if *revision != plan || indices.len() != selected.len() || !selected.iter().all(|c| indices.contains(&c.index)) { return None; }
+        preview.pending = None;
+        let stop = Arc::new(AtomicBool::new(false));
+        preview.active = Some((plan, stop.clone()));
+        Some(stop)
+    }
+
+    pub(super) fn end_selected_engine_import(&mut self, id: u64) {
+        if let Some(p) = self.java_engines.as_mut().filter(|_| id == self.next_preview) {
+            if p.active.take().is_some() { p.copy = None; }
+        }
     }
 
     /// A plan is single use, even on failure: re-planning allocates a fresh cancellation identity.
@@ -146,6 +178,7 @@ impl Workbench {
         let (token, files) = preview.copy.as_ref()?;
         if revision != *token || !files.entries.iter().map(|e| e.0 as u32).eq(selected.iter().copied()) { return None; }
         let (_, plan) = preview.copy.take()?;
+        preview.pending = None;
         self.guard_java_saves = true;
         Some(self.start_java_copy(id, Some(revision), plan))
     }
@@ -173,7 +206,10 @@ impl Workbench {
         }
         self.guard_java_saves = true;
         let staged = self.java_engine_files.take().map(|(_, staged)| staged);
-        if self.java_copy.take().is_some_and(|copy| copy.cancel.load(Ordering::Acquire)) { return Ok(Err(IMPORT_COPY_STOPPED)); }
+        let copy = self.java_copy.take();
+        let stopped = || preview.active.as_ref().is_some_and(|(_, flag)| flag.load(Ordering::Acquire))
+            || copy.as_ref().is_some_and(|c| c.cancel.load(Ordering::Acquire));
+        if stopped() { return Ok(Err(IMPORT_COPY_STOPPED)); }
         if current != preview.batch || selected.is_empty() {
             return Ok(Err(IMPORT_STALE));
         }
@@ -268,6 +304,7 @@ impl Workbench {
         } else {
             current.engine_files.describe_selected(&mut rows, None);
         }
+        if let Err(key) = consent::use_shared_passwords(&self.config, &mut next, &writes) { return Ok(Err(key)); }
         EngineSettings::group(&mut next.engine.engines, next.engine.category_order);
         next.imported_in_guide(OnboardingSource::Engines, |_| GuideImport {
             engine_ids: rows.iter().filter_map(|row| row.added_id.as_ref().or(row.replaced_id.as_ref())).cloned().collect(),
@@ -277,9 +314,18 @@ impl Workbench {
         // be inherited by a different program, nor should releasing it start a task here.
         let untied = !replaced.is_empty() && self.analysis_source_untie(&mut next);
         let store = self.java_password_store.as_deref();
-        let mut save = || self.store_settings(&next, None, None);
-        if writes.is_empty() { save()?; }
-        else { store.ok_or_else(|| ApiError::new(ErrorKind::Unavailable, consent::UNAVAILABLE))?.commit(&writes, &mut save)?; }
+        // This is the publication boundary, after any slow credential pre-writes. An
+        // error here rolls them back before the staged resource guard is dropped.
+        let mut save = || {
+            if stopped() { return Err(ApiError::new(ErrorKind::Unavailable, IMPORT_COPY_STOPPED)); }
+            self.store_settings(&next, None, None)
+        };
+        let result = if writes.is_empty() { save() }
+            else { store.ok_or_else(|| ApiError::new(ErrorKind::Unavailable, consent::UNAVAILABLE))?.commit(&writes, &mut save) };
+        if let Err(error) = result {
+            if error.message == IMPORT_COPY_STOPPED { return Ok(Err(IMPORT_COPY_STOPPED)); }
+            return Err(error);
+        }
         preview.report(&mut rows, grants, store);
         if let Some(files) = copied { files.keep(); }
         self.config = next;
@@ -303,7 +349,13 @@ impl Workbench {
             self.log(false, format!("Java engine {} {:?}: {result}; {} bytes, {} reused", row.index + 1, row.name, row.copied_bytes, row.reused_files));
             for credential in &row.credentials {
                 if let Some(outcome) = credential.result {
-                    self.log(false, format!("Java engine {}: {:?} credential result: {outcome:?}", row.index + 1, credential.kind));
+                    let lifetime = match outcome {
+                        crate::api::JavaCredentialResult::SessionOnly => "; enter it again after restarting",
+                        crate::api::JavaCredentialResult::SessionOverride => "; the saved value will be used after restarting",
+                        crate::api::JavaCredentialResult::SessionUnverified => "; session ends on exit; check storage and re-enter if needed",
+                        _ => "",
+                    };
+                    self.log(false, format!("Java engine {}: {:?} credential result: {outcome:?}{lifetime}", row.index + 1, credential.kind));
                 }
             }
             for file in &row.files {

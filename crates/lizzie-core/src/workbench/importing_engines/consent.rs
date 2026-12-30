@@ -29,6 +29,9 @@ pub struct PasswordWrite<'a> {
 
 pub trait JavaPasswordStore: Send + Sync {
     fn snapshot(&self, kind: Kind, account: &str) -> Result<PasswordSnapshot, ApiError>;
+    /// An adapter with an independent session cache may still know the active
+    /// value's lifetime when persistent storage cannot be inspected.
+    fn session_when_unreadable(&self, _kind: Kind, _account: &str) -> bool { false }
     /// Check every snapshot, stage the batch, then save while the accounts are still reserved.
     /// Restore both layers on any error, including failure of the settings write.
     fn commit(&self, writes: &[PasswordWrite<'_>], save: &mut dyn FnMut() -> Result<(), ApiError>) -> Result<(), ApiError>;
@@ -66,6 +69,39 @@ pub(super) fn describe(config: &Config, batch: &EngineBatch, rows: &mut [JavaEng
     for row in rows {
         for view in &mut row.credentials { impacts(config, batch, row.index, view); }
     }
+}
+
+/// A failed migration can leave an old password in a launch command. A later startup
+/// would migrate that value over the newly authorized one. Change only the draft for
+/// accounts we are about to write, including exact match-side references to old entries.
+pub(super) fn use_shared_passwords(before: &Config, next: &mut Config, writes: &[PasswordWrite<'_>]) -> Result<(), &'static str> {
+    if !writes.iter().any(|w| w.kind == Kind::Ikatago) { return Ok(()); }
+    let saved = |line: &str, remote| {
+        let Some(command) = ikatago::parse(line).filter(|c| !c.is_saved()) else { return Ok(None) };
+        let Some(user) = command.user_name() else { return Ok(None) };
+        let Some(write) = writes.iter().find(|w| w.kind == Kind::Ikatago && w.account == user.trim()) else { return Ok(None) };
+        if !command.separable(remote) { return Err("product.jei_unsafeShared"); }
+        Ok(Some((command.saved(), write.account)))
+    };
+    // Before grouping, replacements still occupy their original positions. A legacy
+    // match without an entry id resolves by command, including the new file paths.
+    for (old, entry) in before.engine.engines.iter().zip(&mut next.engine.engines) {
+        let Some((saved, user)) = saved(&old.command, old.ssh.is_some())? else { continue };
+        let linked = if entry.command == old.command {
+            entry.command = saved;
+            &entry.command
+        } else if ikatago::parse(&entry.command).is_some_and(|c| c.is_saved() && c.user_name() == Some(user)) {
+            &entry.command
+        } else {
+            &saved
+        };
+        for side in [&mut next.matches.first, &mut next.matches.second] {
+            if side.commands == old.command { side.commands.clone_from(linked); }
+        }
+    }
+    let analysis = &mut next.analysis_engine;
+    if let Some((command, _)) = saved(&analysis.command, analysis.use_ssh)? { analysis.command = command; }
+    Ok(())
 }
 
 impl Workbench {
@@ -134,8 +170,13 @@ impl Preview {
                 view.result = Some(if copied(row.index) { Outcome::Copied }
                     else if view.batch.iter().copied().any(copied) { Outcome::Shared }
                     else { match store.and_then(|s| s.snapshot(view.kind, &view.account).ok()) {
-                        Some(password) if password.exists() => Outcome::Existing,
-                        Some(_) => Outcome::Missing,
+                        Some(password) => match (password.session, password.stored) {
+                            (Some(_), None) => Outcome::SessionOnly,
+                            (Some(now), Some(saved)) if now != saved => Outcome::SessionOverride,
+                            (_, Some(_)) => Outcome::Existing,
+                            (None, None) => Outcome::Missing,
+                        },
+                        None if store.is_some_and(|s| s.session_when_unreadable(view.kind, &view.account)) => Outcome::SessionUnverified,
                         None => Outcome::Unavailable,
                     }});
             }

@@ -574,7 +574,8 @@ pub enum Command {
         selected: Vec<JavaEngineChoice>,
         credentials: Vec<JavaCredentialConsent>,
         confirmed: bool,
-        copy_plan: Option<u64>,
+        plan: u64,
+        copy_files: bool,
     },
     /// Java import: commit preview `preview`. `copy_credentials` lists the Java engine indexes whose
     /// credentials the user agreed to copy (other engines with credentials are left out);
@@ -2571,7 +2572,7 @@ pub struct JavaEngineConflict {
 pub enum JavaCredentialKind { Ssh, Ikatago }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
-pub enum JavaCredentialResult { Copied, Shared, Existing, Missing, Unavailable }
+pub enum JavaCredentialResult { Copied, Shared, Existing, SessionOnly, SessionOverride, SessionUnverified, Missing, Unavailable }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaCredentialView {

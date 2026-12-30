@@ -118,6 +118,7 @@ impl Drop for JavaSubmission<'_> {
         let closing = {
             let mut wb = self.shared.workbench.lock().unwrap();
             wb.discard_java_engine_copy(self.preview);
+            self.shared.java_stop.lock().unwrap().take();
             self.shared.importing_java.store(false, Ordering::Release);
             self.shared.close_after_java.load(Ordering::Acquire)
         };
@@ -129,6 +130,7 @@ impl Drop for JavaSubmission<'_> {
 
 pub struct Shared {
     importing_java: AtomicBool,
+    java_stop: Mutex<Option<(u64, Arc<AtomicBool>)>>,
     close_after_java: AtomicBool,
     pub workbench: Mutex<Workbench>,
     pub log: Arc<logging::Log>,
@@ -773,6 +775,14 @@ async fn dispatch_at(
     position: Option<ToolPosition>,
     number_view: &mut Option<u64>,
 ) -> Result<CommandReply, ApiError> {
+    // A selected-engine stop is plan-scoped, not record-scoped. Signal it before
+    // the workbench gate: the credential store may be waiting for the OS there.
+    if let Command::CancelJavaEngineCopy { plan } = &command {
+        if let Some((_, stop)) = shared.java_stop.lock().unwrap().as_ref().filter(|(id, _)| id == plan) {
+            stop.store(true, Ordering::Release);
+            return Ok(CommandReply { result: CommandResult::Unchanged, replaced: None, other_record: false });
+        }
+    }
     // 粘贴 reads the clipboard once, before the gates. Text that does not read as a record opens
     // nothing and, during 死活分析, asks nothing (outside a session a damaged record still opens to
     // report why it could not be read).
@@ -1335,15 +1345,19 @@ async fn run_command(
             shared.workbench.lock().unwrap().revoke_java_credential(preview, token);
             Ok(CommandResult::Unchanged)
         }
-        Command::AppendJavaEngines { preview, selected, confirmed, copy_plan, credentials } => {
+        Command::AppendJavaEngines { preview, selected, confirmed, plan, copy_files, credentials } => {
             if shared.close_after_java.load(Ordering::Acquire) || shared.importing_java.swap(true, Ordering::AcqRel) {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             }
             let _submission = JavaSubmission { app: &app, shared: &shared, preview };
-            let Some(source) = shared.workbench.lock().unwrap().java_engine_source(preview).cloned() else {
-                return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
+            let source = {
+                let mut wb = shared.workbench.lock().unwrap();
+                let Some(stop) = wb.begin_selected_engine_import(preview, plan, &selected) else { return Ok(stale_import()) };
+                *shared.java_stop.lock().unwrap() = Some((plan, stop));
+                wb.java_engine_source(preview).expect("reserved preview").clone()
             };
-            if let Some(plan) = copy_plan {
+            let copy_plan = copy_files.then_some(plan);
+            if copy_files {
                 let indices: Vec<_> = selected.iter().map(|choice| choice.index).collect();
                 let Some(job) = shared.workbench.lock().unwrap().selected_engine_copy(preview, plan, &indices) else {
                     return Ok(stale_import());
@@ -2367,6 +2381,13 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     if app.get_webview_window("main").is_none() {
         return true;
     }
+    // Do not wait for a keyring prompt on the window thread. Submission drop
+    // re-enters this function after rollback, including the usual save barriers.
+    if let Some((_, stop)) = shared.java_stop.lock().unwrap().as_ref() {
+        shared.close_after_java.store(true, Ordering::Release);
+        stop.store(true, Ordering::Release);
+        return false;
+    }
     let mut wb = shared.workbench.lock().unwrap();
     if wb.has_pending_saves() {
         shared.close_after_saves.store(true, Ordering::SeqCst);
@@ -3194,6 +3215,7 @@ fn start(
     let tables = TableLayout::new(workbench.persisted());
     let shared: State = Arc::new(Shared {
         importing_java: AtomicBool::new(false),
+        java_stop: Mutex::new(None),
         close_after_java: AtomicBool::new(false),
         workbench: Mutex::new(workbench),
         log,

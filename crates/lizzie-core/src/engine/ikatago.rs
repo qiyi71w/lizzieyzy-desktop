@@ -147,7 +147,21 @@ impl IkatagoCommand<'_> {
 
     /// Ensure removing this one flag leaves no other sensitive argument. In particular,
     /// an overlapping --username/--password pair must never make a password the account.
-    pub(crate) fn separable(&self) -> bool {
+    pub(crate) fn separable(&self, remote: bool) -> bool {
+        // Java's local tokenizer does not interpret escapes or expansions. For an SSH
+        // launch accept only words whose literal value is identical in the remote shell.
+        if remote && !self.tokens.iter().all(|token| {
+            let raw = &self.line[token.span.clone()];
+            let value = token.value.as_str();
+            if raw == value {
+                value == PLACEHOLDER || !value.contains(['\\', '$', '`', '*', '?', '[', '#', '~', '{', '}', '(', ')'])
+            } else if raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) == Some(value) {
+                !value.contains('\'')
+            } else {
+                raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) == Some(value)
+                    && !value.contains(['\\', '$', '`', '"'])
+            }
+        }) { return false; }
         let Some(user) = self.user_name() else { return false };
         if user.trim().is_empty() || user.trim() != user || user.starts_with('-') || user.contains(char::is_control)
             || self.values().filter(|&v| v == USER_NAME).count() != 1 { return false; }
