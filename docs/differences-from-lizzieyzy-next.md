@@ -125,7 +125,7 @@ Additions that are not part of the newer release's changes:
   example `Could not import custom weight` or `Could not download`; Java titles every such
   failure `Auto setup failed` (Java `KataGoAutoSetupDialog`), which the first-use guide and the
   setup's own preview and confirmation keep. A failure with a reason of its own shows that
-  reason alone, the technical detail going to the log. See
+  reason alone. Diagnostics record a failure category. See
   [engine resources](engines.md#engine-resources-and-performance).
 - **Starting position setup** (起始局面设置) can be entered while the foreground engine (and the
   secondary engine in **Double engine mode** (双引擎模式)) is running: analysis pauses without

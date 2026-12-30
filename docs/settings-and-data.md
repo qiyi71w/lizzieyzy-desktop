@@ -14,11 +14,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   support yet, saved games that cannot be read and, after the import, credentials that were not
   copied. Java window positions, settings Java no longer uses (including keys earlier Java
   versions left in `config.txt`, such as the Zen position estimate's), Java's own bookkeeping and
-  what was not chosen are not listed; what happened to each Java setting, engine and saved game is
-  written to `app.log` (**Help** > **Diagnostics and Logs** (诊断与日志) > **Open log folder**
-  (打开日志文件夹)) once the credentials have been settled, so the log's
-  entries and totals are those of the report. For the remembered cloud token and password
-  the log records the result of each one's import, never its value. Imported: record settings
+  what was not chosen are not listed. After the program has handled the credentials, it records
+  import totals in the daily log, without setting names or values. Imported: record settings
   (load komi, go to last move, replace
   prompt), language, stone sounds on or off, **Board synchronization tool settings** (棋盘同步工具选项),
   **Do not play sounds during sync** (同步时不播放落子声) and the **Do not show again** (不再提示) of the
@@ -103,7 +100,7 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   earlier version imported as "default (LizzieYzy Next)" or "java-soft (LizzieYzy Next)" are
   renamed when the program starts, and the theme choice follows them, so importing again finds
   them instead of adding a second copy. If a theme of the new name already exists, the earlier
-  one keeps its name (the log says so), and an import that brings that Java theme lists the
+  one keeps its name, and an import that brings that Java theme lists the
   existing one as replaced, as for any other theme of the same name. Replacing
   a theme of this client with the same name is listed with the theme names and needs the same
   confirmation as other settings; the folders are written in the same change as the settings,
@@ -230,7 +227,7 @@ The program keeps its files per user in two folders named after the application 
 `hidden-themes.json`), imported opening libraries (`opening-libraries.json`), the copies of your
 stone sounds (`sounds/`), the credential store's files (`secure-credentials/`) and the SSH host
 keys you trusted (`ssh-known-hosts.json`). Everything else is in the local data folder: logs
-(`logs/app.log`, `logs/crash.log`), the resources directory (`resources/`), the **Save and load**
+(`logs/journal-v1/`), the resources directory (`resources/`), the **Save and load**
 (存档与读档) slots (`save/`), the files of automatic analysis, engine games and **Contribute**
 (跑谱贡献) (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`, `contribution/`), the
 board synchronization tool's settings (`readboard_java/`), the **AI Commentary** (AI 解说)
@@ -250,7 +247,7 @@ wait in the system cache folder (`updates/` under `%LOCALAPPDATA%\cn.lizzieyzy.d
 `~/Library/Caches/cn.lizzieyzy.desktop` or `~/.cache/cn.lizzieyzy.desktop`), and the web view
 keeps its own data where the system web view puts it by default (on Windows and Linux, the local
 data folder). A failure before the window opens (for example a missing WebView2 Runtime) is also
-written to `crash.log` and, on Windows, shown in a message box. On Windows, when the Roaming
+recorded by category when possible and, on Windows, shown in a message box. On Windows, when the Roaming
 folder is redirected to a network location that cannot be reached as the program starts, the
 program shows `LizzieYzy Next cannot start: the configuration folder cannot be accessed
 (<location>).` with `Reconnect to the network or restore the location of the AppData folder, and
@@ -323,9 +320,8 @@ copied. Either answer is recorded in `user-data\first-start.json`, and the quest
 again. When the copy left something behind (a link, or an entry the installed program's `0.1.0`
 move kept in the Roaming folder that the copy did not take from there), the main window shows
 `Some items were not copied` once after it opens, listing each with the reason; those entries
-stay where they were, unchanged, and `app.log` lists them too, named within the installed
-program's configuration or local data folder. When everything came over, there is no such
-notice.
+stay where they were, unchanged. Diagnostics omit the names. When everything came over, there
+is no such notice.
 
 Moving over from version `0.1.0` (Windows): version `0.1.0` kept everything in
 `%APPDATA%\cn.lizzieyzy.desktop`. At the first start of a later version, before it writes a log,
@@ -340,28 +336,27 @@ are written to the disk (flushed) and the copies are in place. Where the file sy
 (NTFS on Windows), the copies' folder names are made durable on the disk as well. This makes such a
 move a little slower; a read-only file stays read-only. A
 file that already exists in the local data folder with different content is not replaced: the old
-file stays in the Roaming folder and `app.log` names it. If that file is in `resources/`, the
+file stays in the Roaming folder. If that file is in `resources/`, the
 settings keep pointing at the old file in the Roaming folder. Saved games (`save/`) move only
 together: when the local data folder already has saved games, all of version `0.1.0`'s saved games
 stay in the Roaming folder. Links in the old folder (symbolic links and directory junctions, at
 any depth) move as themselves on the same drive. Across drives a link is neither copied nor
-followed: it stays in the Roaming folder, `app.log` names it with the reason, and settings paths
+followed: it stays in the Roaming folder, and settings paths
 that lead through it keep pointing at the Roaming folder; a `save/` folder holding a link stays
 there as a whole, and when `resources/` itself is a link it stays, with every engine, weight and
 config path still naming it. Entry names are compared as Windows compares them, so a `Themes`
 folder is the configuration folder's `themes` and stays. Across drives, a folder of the old
 folder that holds names the local data folder cannot keep apart (for example two names that
 differ only in case, which a Roaming folder with case sensitivity turned on can hold) stays in
-the Roaming folder as a whole, recorded and named in `app.log` like any entry that stayed; when
+the Roaming folder as a whole; when
 that folder is `resources/`, the engine, weight and config paths keep pointing at it there. What
 a cut-off write of the settings leaves directly in the old folder (a `.lizzie-sgf-<n>-<n>.tmp`
 file) stays where it is, neither
 moved nor deleted. Each step is recorded in `migration-0.1.0.jsonl` in the local data
 folder, so a move that is cut off (the computer turned off, the program ended) continues at the
-next start, and a half-copied file is copied again; when it finishes, `app.log` names every
-entry that stayed in the Roaming folder, those an earlier start kept included. A settings file
-that cannot be read as settings is left as it is by the move and then backed up as described
-below, with one note in `app.log`. When the Roaming folder cannot be read,
+next start, and a half-copied file is copied again. A settings file that cannot be read as
+settings is left as it is by the move and then backed up as described below. When the Roaming
+folder cannot be read,
 nothing is moved: after the program starts it says
 `Data of version 0.1.0 not fully moved`, before the first-use guide of a new installation, which
 opens once that notice is closed; the next start tries again. Once the move has
@@ -425,7 +420,7 @@ placement, is still saved. At the next start a file that was only out of reach i
 usual, and a damaged one is kept as that backup once that is possible. Java differs here: a
 `config.txt` for which `File.canRead()` is false it tries to replace with its defaults, and a
 damaged one it tries to rebuild even when the backup could not be made; when that write fails,
-Java does not start. Both cases are noted in `logs/app.log`. On Linux and macOS the settings
+Java does not start. The daily log records settings errors by category. On Linux and macOS the settings
 files the program creates (`config.json`, `persist.json`, `ssh-known-hosts.json`) and that
 backup are readable and writable by their owner only, as Java's `config.txt` is: a saved custom
 link or command can carry a credential. A file that is already there keeps its permission bits

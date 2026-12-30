@@ -2452,7 +2452,7 @@ async function boot() {
   render();
   // macOS: the menus go to the system menu bar once the first view is in; the start-up menu serves
   // until then.
-  if (os === "mac") void installNativeMenu().catch((e: unknown) => console.error("system menu bar failed", e));
+  if (os === "mac") void installNativeMenu().catch(() => console.error("system menu bar failed"));
   await startFrame(schedule);
   await startHawkeye(schedule);
   await startCommentary();
@@ -2487,7 +2487,7 @@ async function boot() {
 
 // A start-up failure must not leave the hidden window invisible forever.
 boot().catch(async (e) => {
-  console.error("start-up failed", e);
+  console.error("start-up failed");
   await getCurrentWindow().show();
   message("LizzieYzy Next", e instanceof Error ? `${e}\n${e.stack ?? ""}` : errorText(e), "error");
 });

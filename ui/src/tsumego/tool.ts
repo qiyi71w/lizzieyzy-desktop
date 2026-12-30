@@ -206,17 +206,17 @@ async function connect(): Promise<void> {
     }
     // Listen before requesting the full snapshot on this window's private event name.
     await invoke("tsumego_tool_input", { input: { kind: "ready", token: listeningToken } satisfies ToolInput });
-  } catch (error) {
+  } catch {
     listeningToken = null;
-    console.warn("Could not connect the tsumego tool", error);
+    console.warn("Could not connect the tsumego tool");
   } finally {
     connecting = false;
     retry();
   }
 }
 
-function disconnected(error: unknown): void {
-  if (connected) console.warn("Lost the tsumego tool connection", error);
+function disconnected(): void {
+  if (connected) console.warn("Lost the tsumego tool connection");
   connected = false;
   listeningToken = null;
   void connect();

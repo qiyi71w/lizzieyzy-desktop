@@ -63,11 +63,7 @@ fn start(app: AppHandle, session: u64) -> Worker {
             };
             // The searched text and Tencent's reply text stay out of the log.
             if matches!(reply, tencent_kifu::Reply::Failed { .. }) {
-                let kind = match job.request {
-                    tencent_kifu::Request::List { .. } => "list",
-                    tencent_kifu::Request::Record { .. } => "record",
-                };
-                shared.log.warn(&format!("tencent kifu {kind} request failed"));
+                shared.log.warn(lizzie_core::diagnostics::journal::Notice::TencentRequestFailed);
             }
             if flag.load(Ordering::Acquire) {
                 return;

@@ -335,6 +335,17 @@ fn results_belong_to_the_position_they_were_requested_for() {
     );
     // Stored root analysis (80 visits) is shown again without waiting for the engine.
     assert_eq!(wb.view(false).analysis.unwrap().visits, 80);
+    use lizzie_core::diagnostics::journal::{read, Channel, Event};
+    wb.end_engines();
+    assert!(wb.diagnostics().finish());
+    let rows = read(&storage(dir.path()).logs_dir, Channel::Daily).unwrap().next().unwrap().unwrap().records;
+    let (owner, lines, bytes) = rows.iter().find_map(|r| match r.event {
+        Event::Progress { updates: 2, visits: 80, lines, bytes } => Some((r.frame, lines, bytes)),
+        _ => None,
+    }).unwrap();
+    assert!(owner < number(&first[1]));
+    assert_eq!(lines, 4); // header, two info lines, terminator
+    assert_eq!(bytes, (format!("={owner}").len() + info("Q16", 50).len() + info("D4", 80).len()) as u64);
 }
 
 #[test]
@@ -805,24 +816,70 @@ fn console_refuses_board_commands_and_resumes_analysis_after_others() {
     assert!(!console.iter().any(|l| l.text.starts_with("info ")));
 }
 
-/// The full GTP trace records what went down the pipe, numbered and with any comment, whatever the
-/// runtime reads from the command; the console shows the command as typed.
 #[test]
-fn the_gtp_trace_records_the_numbered_line_sent_and_the_console_the_command_typed() {
+fn the_gtp_trace_keeps_the_command_kind_and_number_but_only_the_console_keeps_the_text() {
+    use lizzie_core::diagnostics::journal::{read, Channel, Command, Event, Outcome};
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();
     let (mut wb, id) = started(dir.path(), &world);
     assert!(wb.set_full_trace(true, Some(vec![lizzie_core::diagnostics::TraceScope::EngineGtp])).unwrap());
-    let command = "kata-get-param playoutDoublingAdvantage # c";
+    let command = "kata-get-param playoutDoublingAdvantage # password=private-marker";
     assert_eq!(wb.send_gtp(command).unwrap(), None);
     let sent = world.take(id);
     assert_eq!(sent.len(), 1, "{sent:?}");
-    assert_eq!(sent[0], format!("{} {command}", number(&sent[0])));
+    let n = number(&sent[0]);
+    assert_eq!(sent[0], format!("{n} {command}"));
+    out(&mut wb, id, ""); // end the preceding analysis response
+    let response = format!("?{n} {}", "private-marker".repeat(2000));
+    out(&mut wb, id, &response);
+    out(&mut wb, id, "");
     assert!(wb.set_full_trace(false, None).unwrap());
-    let trace = std::fs::read_to_string(storage(dir.path()).logs_dir.join("engine-trace.log")).unwrap();
-    let outgoing = format!(">> {}", sent[0]);
-    assert!(trace.lines().any(|l| l.ends_with(&outgoing)), "{trace}");
+    out(&mut wb, id, "after the stop");
     assert!(wb.console_since(0).iter().any(|l| l.text == command));
+    assert!(wb.diagnostics().finish());
+    let logs = storage(dir.path()).logs_dir;
+    let mut outcomes = Vec::new();
+    let mut bytes = 0;
+    for segment in read(&logs, Channel::EngineTrace).unwrap() {
+        let segment = segment.unwrap();
+        assert!(!segment.incomplete);
+        for row in segment.records {
+            assert_eq!(row.connection, id);
+            match row.event {
+                Event::Command { kind: Command::GetParam, outcome, .. } if row.frame == n => outcomes.push(outcome),
+                Event::Stdout { bytes: len } => bytes += len,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(outcomes, [Outcome::Sent, Outcome::Rejected]);
+    assert_eq!(bytes, response.len() as u64);
+    for entry in std::fs::read_dir(logs.join("journal-v1")).unwrap() {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!text.contains("private-marker"));
+    }
+}
+
+#[test]
+fn a_quiet_interval_keeps_the_last_accepted_visit_count() {
+    use lizzie_core::diagnostics::journal::{read, Channel, Event};
+    use std::time::{Duration, Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let (mut wb, id) = started(dir.path(), &world);
+    out(&mut wb, id, &info("Q16", 40));
+    let tick = Instant::now() + Duration::from_secs(2);
+    wb.engine_tick(tick);
+    wb.engine_tick(tick + Duration::from_secs(1));
+    assert!(wb.diagnostics().finish());
+    let logs = storage(dir.path()).logs_dir;
+    let rows = read(&logs, Channel::Daily).unwrap().next().unwrap().unwrap().records;
+    let progress: Vec<_> = rows.iter().filter_map(|row| match row.event {
+        Event::Progress { updates, visits, .. } => Some((row.connection, row.frame, updates, visits)),
+        _ => None,
+    }).collect();
+    let frame = progress.last().unwrap().1;
+    assert!(progress.ends_with(&[(id, frame, 1, 40), (id, frame, 0, 40)]));
 }
 
 #[test]
@@ -1634,7 +1691,7 @@ fn variations_carry_the_captures_of_each_move() {
 }
 
 #[test]
-fn engine_output_reaches_logs_and_the_failure_report_without_credentials() {
+fn engine_failures_are_categorized_and_the_report_hides_credentials() {
     let dir = tempfile::tempdir().unwrap();
     let world = World::default();
     let mut wb = workbench(dir.path(), &world);
@@ -1645,8 +1702,12 @@ fn engine_output_reaches_logs_and_the_failure_report_without_credentials() {
     wb.engine_input(a, EngineInput::Stderr("connecting with password=CANARY_SECRET".into()));
     wb.engine_input(a, EngineInput::Exited(Some(1)));
     let v = wb.view(false);
-    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    assert!(!logs.iter().any(|l| l.contains("CANARY_SECRET")), "{logs:?}");
+    assert!(wb.diagnostics().finish());
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
+    let logs = storage(dir.path()).logs_dir;
+    let records = read(&logs, Channel::Daily).unwrap().next().unwrap().unwrap().records;
+    assert!(records.iter().any(|row| row.connection == a && row.event == Event::Engine(Stage::Failed)));
+    assert!(!format!("{records:?}").contains("CANARY_SECRET"));
     assert!(!v
         .engine_failures
         .into_iter()
@@ -1798,8 +1859,17 @@ fn leela011_probes_collects_tables_and_pause_cancels_probes() {
     wb.engine_tick(Instant::now() + Duration::from_secs(10));
     assert!(world.take(id).is_empty());
     assert!(!wb.view(false).engine.analysing);
+    use lizzie_core::diagnostics::journal::{read, Channel, Event};
+    wb.end_engines();
+    assert!(wb.diagnostics().finish());
+    let rows = read(&storage(dir.path()).logs_dir, Channel::Daily).unwrap().next().unwrap().unwrap().records;
+    let cycles: Vec<_> = rows.iter().filter_map(|r| match r.event {
+        Event::Progress { updates: 1, visits: 1234, .. } => Some(r.frame),
+        _ => None,
+    }).collect();
+    assert_eq!(cycles.len(), 2);
+    assert!(cycles[0] < cycles[1] && cycles[1] < number(&probe[0]));
 }
-
 #[test]
 fn leela011_late_stderr_table_never_moves_to_a_new_position() {
     let dir = tempfile::tempdir().unwrap();

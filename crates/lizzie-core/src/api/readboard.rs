@@ -39,9 +39,66 @@ pub enum ReadBoardCommand {
     /// off the screen; the `place` waiting for it is written (Java hides it on the EDT before
     /// writing). A number that is not the current request changes nothing.
     FloatBoardHidden { request: u64 },
-    /// 诊断与日志 > ReadBoard: the helper's diagnostics, capture and trace writers
-    /// (`readboardLoggingSet`; the UI asks before capture, `DiagnosticsDialog.captureConfirmMessage`).
-    SetHelperLogging { diagnostics: bool, capture: bool, trace: bool },
+    /// 诊断与日志 > ReadBoard: the helper's text writers.
+    SetHelperLogging { connection: String, process_session_id: String, diagnostics: bool, trace: bool },
+    Capture { connection: Option<String>, process_session_id: String, generation: u64, session: u64, action: CaptureAction },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub enum CaptureAction {
+    Dismiss,
+    Allow,
+    Revoke,
+    Boost,
+    Normal,
+    Clear,
+    Limits { mib: u32, days: u16 },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub enum CaptureState {
+    #[default]
+    Unavailable,
+    Waiting,
+    Unknown,
+    Off,
+    Normal,
+    All,
+    Limit,
+    Space,
+    Storage,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub struct CaptureRange {
+    pub count: u64,
+    pub first_ms: Option<i64>,
+    pub last_ms: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub struct CaptureStats {
+    pub used: u64,
+    pub first_ms: Option<i64>,
+    pub last_ms: Option<i64>,
+    pub failed: CaptureRange,
+    pub dropped: CaptureRange,
+    pub removed: CaptureRange,
+    pub damaged: CaptureRange,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
+pub struct CaptureView {
+    pub settings: crate::settings::BoardCaptureSettings,
+    pub session: u64,
+    pub saving: bool,
+    pub failed: bool,
+    pub unsaved_denial: bool,
+    pub generation: u64,
+    pub state: CaptureState,
+    pub boosted: bool,
+    pub clearing: bool,
+    pub stats: Option<CaptureStats>,
 }
 
 /// What the client shows of the helper.
@@ -77,6 +134,7 @@ pub struct ReadBoardView {
     pub pondering_notice: Option<u64>,
     /// The helper's log writers (诊断与日志 > ReadBoard), while a helper runs.
     pub logging: Option<HelperLoggingView>,
+    pub capture: Option<CaptureView>,
     /// 棋盘同步工具选项 > `Menu.alwaysKeepBoardStatSync` (Java `ui.always-sync-boardstat`).
     pub always_sync_board_stat: bool,
     /// 棋盘同步工具选项 > `Menu.readBoardGetFocus` (Java `ui.read-board-get-focus`).
@@ -165,17 +223,16 @@ pub enum ReadBoardNotice {
 /// on; a missing answer is unknown, never success.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct HelperLoggingView {
+    pub connection: String,
     pub status: LoggingStatus,
     /// The helper process's log session (`DiagnosticsDialog.helperCapability`), empty while unknown.
     pub process_session_id: String,
     pub persistence: Option<Persistence>,
     pub drop_count: Option<u32>,
     pub desired_diagnostics: bool,
-    pub desired_capture: bool,
+    pub journal_connected: bool,
     pub desired_trace: bool,
     pub diagnostics: Presentation,
     pub capture: Presentation,
     pub trace: Presentation,
-    /// `DiagnosticsDialog.captureSummary`.
-    pub capture_summary: String,
 }

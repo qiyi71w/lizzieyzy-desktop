@@ -514,7 +514,7 @@ export function bootBigWinrate(): void {
     if (menu.offsetWidth > window.innerWidth || menu.offsetHeight > window.innerHeight - top) {
       menu.hidden = wasHidden;
       closeMenu();
-      void popupSystemMenu(x, y).catch((e: unknown) => console.error("large win rates menu failed", e));
+      void popupSystemMenu(x, y).catch(() => console.error("large win rates menu failed"));
       return;
     }
     if (wasHidden) focusBefore = document.activeElement;

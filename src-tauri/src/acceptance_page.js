@@ -10,17 +10,16 @@
   const counts = { uncaught: 0, rejectedInvokes: 0, recent: [] };
   Object.defineProperty(window, "__LIZZIEYZY_PAGE_ERRORS__", { value: counts });
   const note = (kind, text) => {
-    counts.recent.push({ kind, text: String(text).slice(0, 500) });
+    counts.recent.push({ kind, text });
     if (counts.recent.length > 20) counts.recent.shift();
   };
-  const reason = (e) => (e && (e.stack || e.message)) || e;
-  window.addEventListener("error", (e) => {
+  window.addEventListener("error", () => {
     counts.uncaught += 1;
-    note("uncaught exception", e.error ? reason(e.error) : e.message);
+    note("uncaught exception", "script");
   });
-  window.addEventListener("unhandledrejection", (e) => {
+  window.addEventListener("unhandledrejection", () => {
     counts.uncaught += 1;
-    note("unhandled rejection", reason(e.reason));
+    note("unhandled rejection", "promise");
   });
   const dialogChoices = () =>
     [...document.querySelectorAll(".modal-box:not([hidden]) label")]
@@ -63,10 +62,7 @@
     return fetch(input, init).then((response) => {
       if (response.headers.get("Tauri-Response") !== "ok") {
         counts.rejectedInvokes += 1;
-        response.clone().text().then(
-          (text) => note("rejected invoke", `${command}: ${text}`),
-          () => note("rejected invoke", command),
-        );
+        note("rejected invoke", "IPC");
       }
       return response;
     });

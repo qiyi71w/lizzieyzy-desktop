@@ -241,8 +241,8 @@ async function sync(): Promise<void> {
       again = false;
       await update(bar.menu, 1, bar.items, menus());
     } while (again);
-  } catch (e) {
-    console.error("system menu bar update failed", e);
+  } catch {
+    console.error("system menu bar update failed");
   } finally {
     running = false;
   }

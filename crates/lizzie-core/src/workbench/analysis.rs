@@ -517,12 +517,6 @@ impl AnalysisStore {
     }
 }
 
-/// A line for the application log.
-pub struct LogLine {
-    pub warn: bool,
-    pub text: String,
-}
-
 /// KataGo ownership of the side to move, Black-positive and rounded to thousandths (the
 /// painters use it as an alpha of at most 255 levels).
 fn black_ownership(values: Vec<f64>, to_play: Stone) -> Vec<f64> {
@@ -665,12 +659,8 @@ impl Workbench {
         self.engines.console_seq()
     }
 
-    pub fn take_logs(&mut self) -> Vec<LogLine> {
-        std::mem::take(&mut self.logs)
-    }
-
-    pub(super) fn log(&mut self, warn: bool, text: String) {
-        self.logs.push(LogLine { warn, text });
+    pub(super) fn log(&self, warn: bool, kind: crate::diagnostics::journal::Notice) {
+        self.diagnostics.application(kind, warn);
     }
 
     // -------------------------------------------------------------------- the engines' wishes
@@ -1345,10 +1335,6 @@ impl Workbench {
             Some(i) => i,
             None => match self.engines.start(&profile, self.bootstrap(&profile)) {
                 Ok(i) => {
-                    self.log(
-                        false,
-                        format!("engine start [{}] {}", profile.name, sanitize(&profile.command)),
-                    );
                     if !self.tsumego_active() {
                         self.start_komi = Some((i, target_komi));
                     }
@@ -1521,17 +1507,7 @@ impl Workbench {
         let instance = match self.reusable_engine(&profile) {
             Some(i) => i,
             None => match self.engines.start(&profile, self.bootstrap(&profile)) {
-                Ok(i) => {
-                    self.log(
-                        false,
-                        format!(
-                            "secondary engine start [{}] {}",
-                            profile.name,
-                            sanitize(&profile.command)
-                        ),
-                    );
-                    i
-                }
+                Ok(i) => i,
                 Err(mut f) => {
                     f.secondary = true;
                     self.engine_failed(*f);
@@ -1898,8 +1874,8 @@ impl Workbench {
     /// category, [`Self::engine_category_reported`]).
     fn save_unsaved_config(&mut self) {
         if self.config_unsaved.replace(false) {
-            if let Err(e) = self.save_config() {
-                self.log(true, format!("engine category not saved: {}", e.message));
+            if self.save_config().is_err() {
+                self.log(true, crate::diagnostics::journal::Notice::EngineSettingsFailed);
             }
         }
     }
@@ -2554,9 +2530,6 @@ impl Workbench {
             match ev {
                 RuntimeEvent::Ready { instance } => {
                     self.restart_ready(instance);
-                    if let Some((name, version, _)) = self.engines.identity(instance) {
-                        self.log(false, format!("engine ready: {name} {version}"));
-                    }
                     // An empty record follows the engine first: the engine's komi then applies to
                     // the record it now is (Go only; a Gomoku record has no komi).
                     if !self.tsumego_active() && self.follow_engine_ready(instance) {
@@ -2594,6 +2567,7 @@ impl Workbench {
                 }
                 RuntimeEvent::Analysis {
                     instance,
+                    frame,
                     doc,
                     node,
                     stamp,
@@ -2633,7 +2607,7 @@ impl Workbench {
                             elapsed,
                         ) {
                             self.restart_proven(instance);
-                            self.engines.analysis_progress_accepted(instance, progress);
+                            self.engines.analysis_progress_accepted(instance, frame, progress);
                         }
                         continue;
                     }
@@ -2657,7 +2631,7 @@ impl Workbench {
                     };
                     self.restart_proven(instance);
                     let visits = result.visits;
-                    self.engines.analysis_progress_accepted(instance, visits);
+                    self.engines.analysis_progress_accepted(instance, frame, visits);
                     let played = (!secondary && self.play_wants_analysis(node)).then(|| result.clone());
                     let matched = (!secondary && self.match_wants_analysis(node)).then(|| result.clone());
                     let first_visits = result.candidates.first().map_or(0, |c| c.visits);
@@ -2818,7 +2792,6 @@ impl Workbench {
     /// A failed engine: logged, and reported with the launch command, message and output passed
     /// through the credential sanitizer like Java's failure dialog and copy (`redactSensitiveText`).
     pub(super) fn engine_failed(&mut self, f: EngineFailure) {
-        self.log_engine_failure(&f);
         let remote = f.remote.map(masked_remote);
         let cloud = f.cloud.map(masked_cloud);
         // Java diagnoses the output of a start-up attempt only (`EngineStartupDiagnostics`).
@@ -2838,15 +2811,6 @@ impl Workbench {
             profile_id: f.profile_id,
             secondary: f.secondary,
         });
-    }
-
-    /// The failure's log line: command, message and the last output lines, sanitized.
-    pub(super) fn log_engine_failure(&mut self, f: &EngineFailure) {
-        let tail = f.output.iter().rev().take(5).rev().map(|l| sanitize(l)).collect::<Vec<_>>().join(" / ");
-        self.log(
-            true,
-            format!("engine failed [{}] {}: {} | {tail}", f.engine_name, sanitize(&f.command), sanitize(&f.message)),
-        );
     }
 
     // -------------------------------------------------------------------- projection

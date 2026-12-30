@@ -3,6 +3,11 @@
 //! record switches with late answers, failures and retries, and the 问题手 list built from the
 //! results.
 
+#[path = "support/journal.rs"]
+mod journal;
+use lizzie_core::diagnostics::journal::Event as LogEvent;
+use lizzie_core::diagnostics::journal::Notice as LogKind;
+
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -345,6 +350,38 @@ fn a_loaded_record_is_analysed_by_an_analysis_process_while_the_foreground_waits
     assert!(fg_sent.iter().any(|c| c.starts_with("kata-analyze")), "{fg_sent:?}");
 }
 
+#[test]
+fn dedicated_worker_correlates_out_of_order_answers_and_distinguishes_silence_from_rejection() {
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, Outcome};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_analysis_engine_settings(analysis_settings(false), "", true).unwrap().unwrap();
+    with_engine(&mut wb, &world);
+    open(&mut wb, RECORD);
+    let worker = *world.workers().last().unwrap();
+    let queries = world.take(worker);
+    let id = |n: usize| serde_json::from_str::<serde_json::Value>(&queries[n]).unwrap()["id"].clone();
+    wb.engine_tick(Instant::now() + Duration::from_secs(2));
+    let answer = serde_json::json!({"id":id(1), "moveInfos":[{"move":"K10","visits":1}], "rootInfo":{"visits":42}}).to_string();
+    out(&mut wb, worker, &answer);
+    out(&mut wb, worker, &serde_json::json!({"id":id(0), "error":"private-marker"}).to_string());
+    wb.engine_input(worker, EngineInput::Stderr("private-marker".into()));
+    wb.engine_input(worker, EngineInput::Exited(Some(1)));
+    assert!(wb.view(false).quick.retrying);
+    assert!(!format!("{:?}", journal::daily(&wb)).contains("private-marker"));
+    assert!(wb.diagnostics().finish());
+    let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
+    let rows = read(&logs, Channel::Daily).unwrap().next().unwrap().unwrap().records;
+    let mut worker_rows = rows.iter().filter(|r| r.connection == worker);
+    assert!(worker_rows.any(|r| r.event == Event::Waiting));
+    assert!(worker_rows.any(|r| r.frame == 2 && matches!(r.event, Event::Command { outcome: Outcome::Ok, .. })));
+    assert!(worker_rows.any(|r| r.frame == 2 && r.event == Event::Progress {
+        lines: 1, bytes: answer.len() as u64, updates: 1, visits: 42,
+    }));
+    assert!(worker_rows.any(|r| r.frame == 1 && matches!(r.event, Event::Command { outcome: Outcome::Rejected, .. })));
+    assert!(read(&logs, Channel::EngineTrace).unwrap().next().is_none());
+}
 /// The status line's state (Java `StatusOverlay.state`): 自动分析中 while the record's quick
 /// analysis task is active, before the foreground engine's own state; then 分析中 while the
 /// foreground analyses the current node and 已暂停 once the user pauses.
@@ -1005,13 +1042,9 @@ fn a_missing_analysis_engine_lets_quick_analysis_borrow_the_foreground_and_says_
         assert!(!v.quick.running);
         assert_eq!(v.problems.analyzed, 3);
     }
-    let notices: Vec<_> = wb
-        .take_logs()
-        .into_iter()
-        .filter(|l| l.text.contains("does not exist"))
-        .collect();
-    assert_eq!(notices.len(), 1, "one notice for the run of the application");
-    assert!(notices[0].warn && notices[0].text.contains(&missing.display().to_string()), "{}", notices[0].text);
+    let notices = journal::daily(&wb);
+    assert_eq!(notices.iter().filter(|e| **e == LogEvent::Application { kind: LogKind::AnalysisFallback, warn: true }).count(), 1);
+    assert!(!format!("{notices:?}").contains(&missing.display().to_string()));
 
     // 整盘速览 of an unanalysed record runs the configured program, as before.
     wb.set_auto_quick_analyze(false).unwrap();

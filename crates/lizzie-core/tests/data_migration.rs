@@ -2,6 +2,11 @@
 //! file operations that put the two folders on one volume or two, fail, or end the process at
 //! any step.
 
+#[path = "support/journal.rs"]
+mod journal;
+use lizzie_core::diagnostics::journal::Event as LogEvent;
+use lizzie_core::diagnostics::journal::Notice as LogKind;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
@@ -773,7 +778,17 @@ fn a_roaming_folder_that_cannot_be_read_is_left_as_it_is_until_the_next_start() 
     wb.report_unfinished_data_move();
     assert!(wb.view(true).data_move_unfinished);
     assert!(!wb.view(true).data_move_unfinished);
+    assert!(wb.diagnostics().finish());
     drop(wb);
+    // The failed start has its own local journal. The retry must preserve it alongside
+    // the old files from Roaming, including the original log.
+    let mut before = before;
+    let local_logs = tree(&s.local.join("logs"));
+    assert!(local_logs.keys().any(|path| path.starts_with("journal-v1") && path.extension().is_some_and(|e| e == "jsonl")));
+    for (path, contents) in local_logs {
+        assert!(path.starts_with("journal-v1"));
+        assert!(before.insert(Path::new("logs").join(path), contents).is_none());
+    }
 
     let outcome = migration::run(&s.roots, &Fake::default());
     assert!(
@@ -1487,20 +1502,21 @@ fn a_staged_file_left_by_a_settings_write_stays_where_it_is() {
 }
 
 /// The settings file cannot be read at the upgrade: the move leaves it as it is, and the start
-/// that follows keeps its bytes in a backup and names that backup in the log once.
+/// that follows keeps its bytes in a backup and records the outcome once.
 #[test]
-fn an_unreadable_settings_file_at_the_upgrade_is_backed_up_and_named_once() {
+fn an_unreadable_settings_file_at_the_upgrade_is_backed_up_and_recorded_once() {
     let s = setup();
     let damaged = b"{ \"engine\": not settings".to_vec();
     write(&s.roaming.join("config.json"), &damaged);
     assert!(matches!(migration::run(&s.roots, &SystemFiles), Outcome::Finished { .. }));
     assert_eq!(std::fs::read(s.roaming.join("config.json")).unwrap(), damaged);
-    let mut wb = lizzie_core::workbench::Workbench::new(s.roots.storage(), None, Box::new(NoEngines), Vec::new());
-    let logs: Vec<String> = wb.take_logs().into_iter().map(|line| line.text).collect();
+    let wb = lizzie_core::workbench::Workbench::new(s.roots.storage(), None, Box::new(NoEngines), Vec::new());
+    let logs = journal::daily(&wb);
     // The fixture's folder has a backup already: this one takes the next free name.
     let backup = "config.json.unreadable-backup.1";
     assert_eq!(std::fs::read(s.roaming.join(backup)).unwrap(), damaged);
-    assert_eq!(logs.iter().filter(|text| text.contains(backup)).count(), 1, "{logs:?}");
+    let notice = LogEvent::Application { kind: LogKind::SettingsBackup, warn: true };
+    assert_eq!(logs.iter().filter(|event| **event == notice).count(), 1);
 }
 
 /// Files already in the local data root, the same as their sources, whose names are not on disk

@@ -45,9 +45,9 @@ export async function bootCaptureOverlay(): Promise<void> {
       screen: start.frozen,
       notify: (text) => timedMessage(text, 5),
     });
-  } catch (e) {
+  } catch {
     // Without the picture nothing can be marked: give the screen back.
-    console.error("capture overlay", e);
+    console.error("capture overlay");
   }
   if (result) await invoke("tsumego_capture_finish", { problem: result.problem, sensitivity: result.sensitivity });
   else await invoke("tsumego_capture_cancel");

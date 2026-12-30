@@ -38,8 +38,8 @@ impl Workbench {
         match started {
             Ok(()) => CommandResult::Done,
             // The command line may carry credentials: only its position is logged.
-            Err(reason) => {
-                self.log(true, format!("quick link {} could not start: {reason}", index + 1));
+            Err(_) => {
+                self.log(true, crate::diagnostics::journal::Notice::LinkFailed);
                 CommandResult::Refused { message_key: QUICK_LINK_FAILED.into() }
             }
         }

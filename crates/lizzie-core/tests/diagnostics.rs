@@ -1,7 +1,6 @@
 //! 诊断与日志 through the workbench commands the dialog sends (`SetLogging`, `SetFullTrace`).
-use std::sync::{Arc, Mutex};
-
-use lizzie_core::diagnostics::{DiagnosticModule, EndpointCategory, LogLevel, LoggingSettings, TraceScope};
+use lizzie_core::diagnostics::{DiagnosticModule, Diagnostics, LoggingSettings, TraceScope};
+use lizzie_core::diagnostics::journal::{read, Channel, Event, Operation, ResultCode, SyncStep};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::settings::Storage;
@@ -22,9 +21,14 @@ fn workbench(root: &std::path::Path) -> Workbench {
     Workbench::new(storage(root), Some("zh-CN"), Box::new(NoEngine), Vec::new())
 }
 
-fn trace_files(root: &std::path::Path) -> Vec<&'static str> {
-    let logs = storage(root).logs_dir;
-    TraceScope::ALL.into_iter().map(TraceScope::file_name).filter(|f| logs.join(f).exists()).collect()
+// These tests inspect sealed files, not the shutdown latency of a busy machine.
+fn seal(diagnostics: &Diagnostics) {
+    diagnostics.close();
+    assert!(diagnostics.flush());
+}
+
+fn events(root: &std::path::Path, channel: Channel) -> Vec<Event> {
+    read(&storage(root).logs_dir, channel).unwrap().flat_map(|s| s.unwrap().records).map(|r| r.event).collect()
 }
 
 #[test]
@@ -32,16 +36,20 @@ fn switches_take_effect_at_once_and_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());
     assert_eq!(wb.view(false).settings.logging, LoggingSettings::default());
-    let lines = Arc::new(Mutex::new(Vec::new()));
-    let out = lines.clone();
-    wb.diagnostics().set_sink(Arc::new(move |_, text: &str| out.lock().unwrap().push(text.to_string())));
     let only_gtp = LoggingSettings { diagnostic_modules: vec![DiagnosticModule::GtpSummary], ..LoggingSettings::default() };
     assert!(wb.set_logging(only_gtp.clone()).unwrap());
-    wb.diagnostics().debug(DiagnosticModule::ReadBoardYike, || "readboard".into());
-    wb.diagnostics().debug(DiagnosticModule::GtpSummary, || "gtp".into());
+    wb.diagnostics().sync(SyncStep::Confirmed);
+    wb.diagnostics().engine_event(1, 1, Event::Waiting);
     assert!(wb.set_logging(LoggingSettings { diagnostics_enabled: false, ..only_gtp.clone() }).unwrap());
-    wb.diagnostics().debug(DiagnosticModule::GtpSummary, || "gtp off".into());
-    assert_eq!(*lines.lock().unwrap(), ["gtp"]);
+    wb.diagnostics().engine_event(1, 2, Event::Waiting);
+    seal(wb.diagnostics());
+    let daily = events(dir.path(), Channel::Daily);
+    assert!(matches!(&daily[..], [
+        Event::Settings { enabled: true, .. },
+        Event::Settings { enabled: true, engine: false, gtp: true, board: false, network: false },
+        Event::Waiting,
+        Event::Settings { enabled: false, .. },
+    ]), "{daily:?}");
     drop(wb);
     let mut reopened = workbench(dir.path());
     assert_eq!(reopened.view(false).settings.logging, LoggingSettings { diagnostics_enabled: false, ..only_gtp });
@@ -54,24 +62,24 @@ fn choosing_scopes_records_nothing_until_a_session_starts_and_a_restart_does_not
     let mut wb = workbench(dir.path());
     let scopes = vec![TraceScope::ReadBoardYike, TraceScope::NetworkWebSocket];
     wb.set_logging(LoggingSettings { preferred_full_trace_scopes: scopes.clone(), ..LoggingSettings::default() }).unwrap();
-    wb.diagnostics().trace_payload(EndpointCategory::Protocol, "send", "not recorded");
-    assert!(trace_files(dir.path()).is_empty());
+    wb.diagnostics().socket_frame(true);
+    assert!(events(dir.path(), Channel::NetworkTrace).is_empty());
     assert!(wb.view(false).full_trace.is_empty());
 
     assert!(wb.set_full_trace(true, Some(scopes.clone())).unwrap());
     assert_eq!(wb.view(false).full_trace, scopes);
-    assert_eq!(trace_files(dir.path()), ["readboard-trace.log", "network-trace.log"]);
     // The running session keeps its scopes; only the preference changes.
     assert!(!wb.set_full_trace(true, Some(vec![TraceScope::EngineGtp])).unwrap());
     wb.set_logging(LoggingSettings { preferred_full_trace_scopes: vec![TraceScope::EngineGtp], ..LoggingSettings::default() }).unwrap();
     assert_eq!(wb.view(false).full_trace, scopes);
-    wb.diagnostics().trace_payload(EndpointCategory::Protocol, "send", "kata-analyze password=hunter2 secret-marker");
+    wb.diagnostics().socket_frame(false);
+    wb.diagnostics().sync(SyncStep::Confirmed);
+    assert!(!storage(dir.path()).logs_dir.join("network-trace.log").exists());
     assert!(wb.set_full_trace(false, None).unwrap());
-    let network = std::fs::read_to_string(storage(dir.path()).logs_dir.join("network-trace.log")).unwrap();
-    assert!(network.contains("network raw direction=send"), "{network}");
-    assert!(!network.contains("hunter2"), "{network}");
-    wb.diagnostics().trace_payload(EndpointCategory::Protocol, "send", "after the stop");
-    assert!(!std::fs::read_to_string(storage(dir.path()).logs_dir.join("network-trace.log")).unwrap().contains("after the stop"));
+    wb.diagnostics().socket_frame(true);
+    seal(wb.diagnostics());
+    assert_eq!(events(dir.path(), Channel::NetworkTrace), [Event::SocketFrame { sent: false }]);
+    assert_eq!(events(dir.path(), Channel::BoardTrace), [Event::Sync(SyncStep::Confirmed)]);
 
     drop(wb);
     let mut reopened = workbench(dir.path());
@@ -98,52 +106,73 @@ fn network_failures_are_written_even_with_diagnostics_off() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());
     wb.set_logging(LoggingSettings { diagnostics_enabled: false, ..LoggingSettings::default() }).unwrap();
-    let lines = Arc::new(Mutex::new(Vec::new()));
-    let out = lines.clone();
-    wb.diagnostics().set_sink(Arc::new(move |level, text: &str| out.lock().unwrap().push((level, text.to_string()))));
-    let mut exchange = lizzie_core::diagnostics::NetworkExchange {
-        remote: true, method: "POST", host: "https://api.example.org/login?password=hunter2",
-        category: EndpointCategory::Authentication, status: Some(200), latency_ms: 5, outcome: "ok",
-    };
-    wb.diagnostics().network(&exchange);
-    exchange.outcome = "failed";
-    wb.diagnostics().network(&exchange);
-    let lines = lines.lock().unwrap();
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].0, LogLevel::Warn);
-    assert_eq!(lines[0].1, "remote event=http method=POST host=api.example.org category=authentication status=200 latencyMs=5 outcome=failed");
+    wb.diagnostics().network(Operation::Authentication, ResultCode::Ok, 5);
+    wb.diagnostics().network(Operation::Authentication, ResultCode::Denied, 7);
+    seal(wb.diagnostics());
+    let daily = events(dir.path(), Channel::Daily);
+    assert!(matches!(&daily[..], [
+        Event::Settings { enabled: true, .. }, Event::Settings { enabled: false, .. },
+        Event::NetworkFailure(ResultCode::Denied),
+    ]), "{daily:?}");
 }
 
 #[test]
-fn a_full_log_rolls_over_at_10_mib_and_keeps_7_days_and_100_mib_of_archives() {
-    // Java `LoggingRuntime.rollingAppender` with `LoggingLimits`: archive/<stem>.<day>.<i>.log.gz.
+fn a_new_session_prunes_old_and_excess_parts_only_in_its_own_channel() {
     let dir = tempfile::tempdir().unwrap();
     let mut wb = workbench(dir.path());
-    let logs = storage(dir.path()).logs_dir;
-    let archive = logs.join("archive");
-    std::fs::create_dir_all(&archive).unwrap();
-    let day = |days_ago: u64| (chrono::Local::now().date_naive() - chrono::Days::new(days_ago)).format("%Y-%m-%d").to_string();
-    let sized = |path: std::path::PathBuf, len: u64| std::fs::File::create(path).unwrap().set_len(len).unwrap();
-    sized(archive.join(format!("network-trace.{}.0.log.gz", day(30))), 10);
-    sized(archive.join(format!("network-trace.{}.0.log.gz", day(3))), 60 << 20);
-    sized(archive.join(format!("network-trace.{}.0.log.gz", day(2))), 50 << 20);
-    sized(archive.join(format!("readboard-trace.{}.0.log.gz", day(30))), 10);
-    // An earlier session left the active file at the 10 MiB threshold.
-    sized(logs.join("network-trace.log"), 10 << 20);
-
+    let logs = storage(dir.path()).logs_dir.join("journal-v1");
+    std::fs::create_dir_all(&logs).unwrap();
+    let part = |prefix: &str, n: u64, age, size| {
+        let day = chrono::Local::now().date_naive() - chrono::Days::new(age);
+        let path = logs.join(format!("{prefix}.{day}.{n}.1.jsonl.gz"));
+        std::fs::File::create(&path).unwrap().set_len(size).unwrap();
+        path
+    };
+    let expired = part("network", 1, 30, 10);
+    let excess = part("network", 2, 3, 60 << 20);
+    let recent = part("network", 3, 2, 50 << 20);
+    let other = part("board", 2, 3, 60 << 20);
+    let daily = part("daily", 1, 3, 60 << 20);
     wb.set_full_trace(true, Some(vec![TraceScope::NetworkWebSocket])).unwrap();
-    wb.diagnostics().trace_payload(EndpointCategory::Protocol, "send", "after the rollover");
-    wb.set_full_trace(false, None).unwrap();
+    wb.diagnostics().socket_frame(true);
+    seal(wb.diagnostics());
+    assert!(!expired.exists() && !excess.exists());
+    assert!(recent.exists() && other.exists() && daily.exists());
+}
 
-    let active = std::fs::read_to_string(logs.join("network-trace.log")).unwrap();
-    assert!(active.contains("full trace session started") && active.contains("after the rollover"), "{active}");
-    assert!(active.len() < 1024);
-    let mut names: Vec<String> = std::fs::read_dir(&archive).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-    names.sort();
-    let today = format!("network-trace.{}.0.log.gz", day(0));
-    // Older than 7 days, then the oldest beyond 100 MiB, go; another log's archives stay.
-    assert_eq!(names, [format!("network-trace.{}.0.log.gz", day(2)), today.clone(), format!("readboard-trace.{}.0.log.gz", day(30))]);
-    let mut rolled = Vec::new();
-    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(std::fs::File::open(archive.join(today)).unwrap()), &mut rolled).unwrap();
-    assert_eq!(rolled.len(), 10 << 20);
+#[test]
+fn a_new_run_reads_valid_rows_before_a_damaged_tail_and_respects_the_saved_switches() {
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
+    use std::io::{Seek, SeekFrom, Write};
+    let root = tempfile::tempdir().unwrap();
+    let logs = root.path();
+    let old = logs.join("engine-trace.log");
+    std::fs::write(&old, "legacy-private").unwrap();
+    let first = Diagnostics::new(logs.into());
+    first.engine_event(1, 0, Event::Engine(Stage::Start));
+    seal(&first);
+    let file = std::fs::read_dir(logs.join("journal-v1")).unwrap().map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "jsonl")).unwrap();
+    let mut f = std::fs::OpenOptions::new().write(true).open(file).unwrap();
+    f.seek(SeekFrom::End(-5)).unwrap();
+    f.write_all(b"{\"event\":\"private-tail").unwrap();
+    drop(f);
+    let next = Diagnostics::new(logs.into());
+    next.apply(&LoggingSettings { diagnostics_enabled: false, ..Default::default() });
+    next.engine_event(2, 0, Event::Engine(Stage::Start));
+    next.start_full_trace(&[TraceScope::EngineGtp]).unwrap();
+    next.engine_event(2, 0, Event::Stderr { bytes: 30 });
+    next.stop_full_trace();
+    next.engine_event(2, 0, Event::Stderr { bytes: 42 });
+    seal(&next);
+    let daily = read(logs, Channel::Daily).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(daily.len(), 1);
+    assert!(daily[0].incomplete);
+    assert_eq!(daily[0].records.len(), 1);
+    assert_eq!(daily[0].records[0].event, Event::Engine(Stage::Start));
+    let trace = read(logs, Channel::EngineTrace).unwrap().next().unwrap().unwrap();
+    assert!(!trace.incomplete);
+    assert_eq!(trace.records.len(), 1);
+    assert_eq!(trace.records[0].event, Event::Stderr { bytes: 30 });
+    assert_eq!(std::fs::read_to_string(old).unwrap(), "legacy-private");
 }

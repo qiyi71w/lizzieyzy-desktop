@@ -462,17 +462,24 @@ impl Workbench {
         let Engine::Process { instance, queries, .. } = &mut run.engine else {
             return;
         };
+        let bytes = line.len();
         let (query, line) = match kata_analysis::parse(line, size) {
             Response::Result { id, line } => {
                 self.engines.worker_answered(*instance);
                 match queries.remove(&id) {
-                    Some(q) => (q, line),
+                    Some(mut q) => {
+                        q.answered(&self.diagnostics, bytes, Some(&line));
+                        (q, line)
+                    }
                     None => return,
                 }
             }
-            Response::Error { id, message, rules } => {
-                let ours = id.is_some_and(|id| queries.contains_key(&id));
-                self.log(true, format!("flash analysis error: {message}"));
+            Response::Error { id, rules, .. } => {
+                let ours = id.and_then(|id| queries.get_mut(&id)).is_some_and(|q| {
+                    q.answered(&self.diagnostics, bytes, None);
+                    true
+                });
+                self.log(true, crate::diagnostics::journal::Notice::FlashFailed);
                 if ours {
                     let unfit = self.analysis_rules_refused(false, rules);
                     self.flash_request_failed(unfit);
@@ -735,6 +742,7 @@ impl Workbench {
                     } else {
                         run.done += 1;
                         let q = Query {
+                            request: None,
                             node,
                             stamp,
                             komi,
@@ -749,8 +757,8 @@ impl Workbench {
             }
             RuntimeEvent::LeaseSearchFailed { lease: l } if lease == Some(l) => self.flash_lease_end(false),
             RuntimeEvent::LeaseEnded { lease: l, failure } if lease == Some(l) || releasing == Some(l) => {
-                if let Some(f) = failure {
-                    self.log(true, format!("foreground engine lease {l} ended: {f:?}"));
+                if failure.is_some() {
+                    self.log(true, crate::diagnostics::journal::Notice::LeaseFailed);
                 }
                 // A closed engine is reported as an engine failure, not as a failed restore.
                 let restore_failed = failure.is_some_and(|f| f.unrestores() && f != LeaseFailure::TransportClosed);

@@ -656,8 +656,8 @@ impl Workbench {
             self.play.autoplay = true;
             self.persisted.autoplay.black = human == Stone::White;
             self.persisted.autoplay.white = human == Stone::Black;
-            if let Err(e) = self.save_persisted() {
-                self.log(true, format!("saving the auto play sides failed: {}", e.message));
+            if self.save_persisted().is_err() {
+                self.log(true, crate::diagnostics::journal::Notice::PlaySettingsFailed);
             }
         }
         self.play.session = Some(Session {
@@ -699,7 +699,7 @@ impl Workbench {
         };
         // An engine known only now to be of another 引擎类别 plays no game on this record.
         if let Some(stop) = self.category_stop(fg) {
-            self.log(true, format!("the game's engine is of another category: {stop:?}"));
+            self.log(true, crate::diagnostics::journal::Notice::EngineCategoryMismatch);
             self.game_end(GameEnd::CategoryMismatch, None);
             if let Some(outcome) = self.play.outcome.as_mut() {
                 outcome.category_stop = Some(stop);
@@ -865,7 +865,7 @@ impl Workbench {
     /// The engine chose a 禁手点 for Black (its rules are not the record's): nothing is played and
     /// the game ends without a result, saying which move it was and why.
     fn play_forbidden(&mut self, forbidden: ForbiddenMoveView) {
-        self.log(true, format!("the engine chose a forbidden point: {forbidden:?}"));
+        self.log(true, crate::diagnostics::journal::Notice::ForbiddenMove);
         self.game_end(GameEnd::ForbiddenMove, None);
         if let Some(outcome) = self.play.outcome.as_mut() {
             outcome.forbidden = Some(forbidden);
@@ -955,8 +955,8 @@ impl Workbench {
             self.play.autoplay = false;
             self.persisted.autoplay.black = false;
             self.persisted.autoplay.white = false;
-            if let Err(e) = self.save_persisted() {
-                self.log(true, format!("saving the auto play sides failed: {}", e.message));
+            if self.save_persisted().is_err() {
+                self.log(true, crate::diagnostics::journal::Notice::PlaySettingsFailed);
             }
         }
         self.play.outcome = Some(GameOutcomeView { game: id, end, result, saved, forbidden: None, category_stop: None, draw: None });
@@ -1012,8 +1012,8 @@ impl Workbench {
     pub(super) fn play_save_finished(&mut self, ticket: u64, result: &Result<(), String>) -> bool {
         let Some(at) = self.play.saves.iter().position(|t| *t == ticket) else { return false };
         self.play.saves.remove(at);
-        if let Err(e) = result {
-            self.log(true, format!("saving the played game failed: {e}"));
+        if result.is_err() {
+            self.log(true, crate::diagnostics::journal::Notice::GameSaveFailed);
         }
         true
     }
@@ -1029,8 +1029,8 @@ impl Workbench {
         self.sync_engine();
         if self.play.session.is_none() && self.play.manual.is_none() {
             if let Some(op) = self.play.queued.take() {
-                if let Err(e) = self.game(op) {
-                    self.log(true, format!("starting the next game failed: {}", e.message));
+                if self.game(op).is_err() {
+                    self.log(true, crate::diagnostics::journal::Notice::GameStartFailed);
                 }
             }
         }
@@ -1163,8 +1163,8 @@ impl Workbench {
             }
             GenmoveReply::Move(p) => self.engine_played(game, request, Some(p), engine),
             GenmoveReply::Pass => self.engine_played(game, request, None, engine),
-            GenmoveReply::Failed(text) => {
-                self.log(true, format!("engine move failed: {text}"));
+            GenmoveReply::Failed(_) => {
+                self.log(true, crate::diagnostics::journal::Notice::MoveFailed);
                 self.game_end(GameEnd::Retired, None);
             }
         }
@@ -1184,7 +1184,7 @@ impl Workbench {
                 self.play_rule_end();
             }
             None => {
-                self.log(true, "the engine's move is not legal here".into());
+                self.log(true, crate::diagnostics::journal::Notice::IllegalMove);
                 self.game_end(GameEnd::Retired, None);
             }
         }
@@ -1371,8 +1371,8 @@ impl Workbench {
                 None
             }
             RuntimeEvent::GameReleased { game, failure } => {
-                if let Some(f) = failure {
-                    self.log(true, format!("game engine given back with failure: {f:?}"));
+                if failure.is_some() {
+                    self.log(true, crate::diagnostics::journal::Notice::LeaseFailed);
                 }
                 let playing = self.play.session.as_ref().is_some_and(|s| s.reservation == game && s.step != Step::Ending);
                 if playing {
@@ -1385,8 +1385,8 @@ impl Workbench {
                     if retick {
                         // `restoreWRN`: 广度 is ticked again with the value given back.
                         self.play.wrn_given_back += 1;
-                        if let Err(e) = self.commit_config(|c| c.engine.kata_params.wrn_enabled = true) {
-                            self.log(true, format!("saving the toolbar breadth failed: {}", e.message));
+                        if self.commit_config(|c| c.engine.kata_params.wrn_enabled = true).is_err() {
+                            self.log(true, crate::diagnostics::journal::Notice::PlaySettingsFailed);
                         }
                     }
                 }
@@ -1430,7 +1430,7 @@ impl Workbench {
     /// to play.
     fn place_handicap(&mut self, handicap: u32, answer: Option<String>) {
         let Some(answer) = answer else {
-            self.log(true, "the engine refused the handicap".into());
+            self.log(true, crate::diagnostics::journal::Notice::HandicapRefused);
             return;
         };
         let size = self.doc.record.size;
@@ -1560,8 +1560,8 @@ impl Workbench {
             a.white = side == Stone::White;
             self.play.autoplay = true;
         }
-        if let Err(e) = self.save_persisted() {
-            self.log(true, format!("saving the auto play settings failed: {}", e.message));
+        if self.save_persisted().is_err() {
+            self.log(true, crate::diagnostics::journal::Notice::PlaySettingsFailed);
         }
         self.sync_engine();
     }

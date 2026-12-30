@@ -1,5 +1,6 @@
 //! Synchronous core seam backed by a cancellable reqwest response task. Dropping the async
 //! request/response closes the stream, including when the server withholds all body bytes.
+use lizzie_core::diagnostics::journal::{Operation, ResultCode};
 use std::io::{self, BufReader, Read};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -53,24 +54,12 @@ impl Http {
             Duration::from_secs(30),
         )
     }
-    fn send(&self, method: &str, url: &str, request: reqwest::RequestBuilder, timeout: Duration) -> Result<HttpReply, HttpFailure> {
+    fn send(&self, request: reqwest::RequestBuilder, timeout: Duration) -> Result<HttpReply, HttpFailure> {
         if self.cancel.load(Ordering::Acquire) {
             return Err(failed(true));
         }
         let started = Instant::now();
-        // Java `TeacherLlmClient` `recordNetwork` (only 2xx succeeds; redirects are not followed);
-        // a cancelled request is not an exchange.
-        let observe = |status: Option<u16>| {
-            crate::logging::network(&lizzie_core::diagnostics::NetworkExchange {
-                remote: false,
-                method,
-                host: url,
-                category: lizzie_core::diagnostics::EndpointCategory::Other,
-                status,
-                latency_ms: started.elapsed().as_millis() as u64,
-                outcome: if status.is_some_and(|s| (200..300).contains(&s)) { "ok" } else { "failed" },
-            })
-        };
+        let transport_failure = || crate::logging::network(Operation::Commentary, ResultCode::Transport, started);
         let (headers_tx, headers_rx) = mpsc::sync_channel(1);
         // Bounded backpressure; chunks retain reqwest's Bytes allocation without copying.
         let (body_tx, body_rx) = tokio::sync::mpsc::channel(2);
@@ -118,14 +107,14 @@ impl Http {
                 return Err(failed(true));
             }
             if Instant::now() >= deadline {
-                observe(None);
+                transport_failure();
                 return Err(failed(false));
             }
             match headers_rx.recv_timeout(Duration::from_millis(25)) {
                 Ok(Ok(status)) => break status,
                 Ok(Err(failure)) => {
                     if !failure.cancelled {
-                        observe(None);
+                        transport_failure();
                     }
                     return Err(failure);
                 }
@@ -133,8 +122,9 @@ impl Http {
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Err(failed(self.cancel.load(Ordering::Acquire))),
             }
         };
-        observe(Some(status));
         let body = Body {
+            started,
+            result: ResultCode::http(Some(status), (200..300).contains(&status)),
             receiver: body_rx,
             cancel: self.cancel.clone(),
             bytes: bytes::Bytes::new(),
@@ -169,7 +159,7 @@ impl HttpExchange for Http {
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        self.send("GET", url, request, timeout)
+        self.send(request, timeout)
     }
     fn post(
         &mut self,
@@ -182,15 +172,27 @@ impl HttpExchange for Http {
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        self.send("POST", url, request, timeout)
+        self.send(request, timeout)
     }
 }
 struct Body {
+    started: Instant,
+    result: ResultCode,
     receiver: tokio::sync::mpsc::Receiver<Result<bytes::Bytes, ()>>,
     cancel: Arc<AtomicBool>,
     bytes: bytes::Bytes,
     offset: usize,
 }
+// A consumer can finish at the SSE end marker before EOF, or ignore a non-2xx body.
+// Publish once, after the consumer has seen any read error. User cancellation is not a failure.
+impl Drop for Body {
+    fn drop(&mut self) {
+        if !self.cancel.load(Ordering::Acquire) {
+            crate::logging::network(Operation::Commentary, self.result, self.started);
+        }
+    }
+}
+
 /// A cancelled body ends with a terminal error. `Interrupted` would be retried forever by
 /// `BufRead::read_line`/`read_to_end`, spinning the worker after the connection is gone.
 fn cancelled_read() -> io::Error {
@@ -216,7 +218,12 @@ impl Read for Body {
                     self.bytes = bytes;
                     self.offset = 0;
                 }
-                Some(Err(())) => return Err(io::Error::other("AI service response was interrupted.")),
+                Some(Err(())) => {
+                    if self.result == ResultCode::Ok {
+                        self.result = ResultCode::Transport;
+                    }
+                    return Err(io::Error::other("AI service response was interrupted."));
+                }
                 None if self.cancel.load(Ordering::Acquire) => return Err(cancelled_read()),
                 None => return Ok(0),
             }

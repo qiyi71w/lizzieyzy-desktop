@@ -64,10 +64,9 @@ use std::sync::Arc;
 
 use analysis::AnalysisStore;
 pub use cloud::{CloudTicket, ZHIZI_ACTIVATION_RETIRED, ZHIZI_BUSY};
-pub use analysis::LogLine;
 pub use editing::{NOT_SQUARE, SETUP_MODE_ROOT_ONLY, SETUP_ROOT_ONLY};
 pub use flash::ANALYSIS_COMMAND_MISSING;
-pub use readboard::ReadBoardInstall;
+pub use readboard::{CaptureSave, ReadBoardInstall};
 pub use fox_kifu::FoxKifuJob;
 pub use tencent_kifu::TencentKifuJob;
 pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMITED};
@@ -404,7 +403,6 @@ pub struct Workbench {
     migration_save_error: Option<String>,
     /// What the portable first-start copy did not bring ([`Self::report_portable_not_copied`]).
     portable_not_copied: Vec<crate::api::PortableNotCopiedView>,
-    logs: Vec<LogLine>,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
     /// Why the settings file is not written in this run ([`settings::SettingsFile::LeftAsItIs`]);
@@ -471,6 +469,7 @@ pub struct Workbench {
     cloud_authenticated: bool,
     /// 棋盘同步工具 and its GMA auto-play.
     readboard: readboard::ReadBoardState,
+    capture: readboard::CapturePreferences,
     fox_kifu: fox_kifu::FoxKifuFlow,
     tencent_kifu: tencent_kifu::TencentKifuFlow,
     ogs_kifu: ogs_kifu::OgsKifuFlow,
@@ -487,6 +486,33 @@ pub struct Workbench {
     proof: tsumego::Verification,
 }
 
+impl LogsStatus {
+    /// Log location and sizes for Help > 诊断与日志.
+    pub fn read(dir: &Path) -> LogsStatus {
+        let journal = dir.join("journal-v1");
+        let mut daily = None;
+        let mut crash = None;
+        if let Ok(entries) = std::fs::read_dir(&journal) {
+            for entry in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())) {
+                let name = entry.file_name();
+                let size = if name.as_encoded_bytes().starts_with(b"daily.") {
+                    &mut daily
+                } else if name.as_encoded_bytes().starts_with(b"crash.") {
+                    &mut crash
+                } else {
+                    continue;
+                };
+                if let Ok(meta) = entry.metadata() { *size.get_or_insert(0) += meta.len(); }
+            }
+        }
+        LogsStatus {
+            directory: dir.to_string_lossy().into_owned(),
+            app_log_bytes: daily,
+            crash_log_bytes: crash,
+        }
+    }
+}
+
 impl Workbench {
     /// Loads committed settings and data; starts on an empty 19x19 record, Black to play,
     /// komi 7.5 (Java startup `new Board()`). Engines start with [`Workbench::start_engines`];
@@ -497,6 +523,17 @@ impl Workbench {
         system_locale: Option<&str>,
         launcher: Box<dyn Launcher>,
         engine_roots: Vec<PathBuf>,
+    ) -> Workbench {
+        let diagnostics = crate::diagnostics::Diagnostics::new(storage.logs_dir.clone());
+        Self::with_diagnostics(storage, system_locale, launcher, engine_roots, diagnostics)
+    }
+
+    pub fn with_diagnostics(
+        storage: Storage,
+        system_locale: Option<&str>,
+        launcher: Box<dyn Launcher>,
+        engine_roots: Vec<PathBuf>,
+        diagnostics: crate::diagnostics::Diagnostics,
     ) -> Workbench {
         // The start-up rotation of a crashed session's periodic save happens here, before any
         // resume (see `recovery`).
@@ -553,8 +590,9 @@ impl Workbench {
         let active_frame_font_size = config.appearance.frame_font_size;
         let appearance_theme = crate::appearance::load_theme(&storage, &config.appearance.theme, &config.appearance_defaults);
         let mut engines = Engines::new(launcher, engine_roots);
-        let diagnostics = crate::diagnostics::Diagnostics::new(storage.logs_dir.clone());
-        diagnostics.apply(&config.logging);
+        if let Some(kind) = loaded.notice { diagnostics.application(kind, true); }
+        for kind in theme_notes { diagnostics.application(kind, kind != crate::diagnostics::journal::Notice::ThemeRenamed); }
+        diagnostics.apply_and_record(&config.logging);
         engines.set_diagnostics(diagnostics.clone());
         let runtime = storage.resources_dir.join("runtime/nvidia");
         if runtime.is_dir() {
@@ -571,6 +609,7 @@ impl Workbench {
         secondary_store.reset(1);
         let opening_libraries = crate::openings::load(&storage.opening_libraries_file());
         Workbench {
+            capture: readboard::CapturePreferences::load(&storage),
             storage,
             config,
             persisted,
@@ -649,9 +688,6 @@ impl Workbench {
             data_move_unfinished: false,
             migration_save_error: None,
             portable_not_copied: Vec::new(),
-            logs: loaded.notice.into_iter().map(|text| LogLine { warn: true, text })
-                .chain(theme_notes.into_iter().map(|text| LogLine { warn: false, text }))
-                .collect(),
             diagnostics,
             settings_file_fault,
             java_candidates: Vec::new(),
@@ -1819,16 +1855,7 @@ impl Workbench {
         }
     }
 
-    /// Log location and sizes for Help > 诊断与日志.
-    pub fn logs_status(&self) -> LogsStatus {
-        let dir = &self.storage.logs_dir;
-        let size = |name: &str| std::fs::metadata(dir.join(name)).ok().map(|m| m.len());
-        LogsStatus {
-            directory: dir.to_string_lossy().into_owned(),
-            app_log_bytes: size("app.log"),
-            crash_log_bytes: size("crash.log"),
-        }
-    }
+
 
     fn document_view(&self) -> DocumentView {
         let rec = &self.doc.record;

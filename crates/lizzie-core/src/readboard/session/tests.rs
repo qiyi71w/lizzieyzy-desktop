@@ -259,7 +259,7 @@ fn helper_versions_below_the_minimum_are_reported() {
     let mut h = Harness::new();
     let old = h.line("version 220429");
     assert!(old.contains(&SessionEvent::VersionTooOld));
-    assert!(old.contains(&SessionEvent::ConsoleLine("Board synchronization tool version 220429".to_owned())));
+    assert!(old.contains(&SessionEvent::Observation(crate::diagnostics::journal::SyncStep::Version)));
     assert!(!h.line("version 220430").contains(&SessionEvent::VersionTooOld));
     assert!(!h.line("version abc").contains(&SessionEvent::VersionTooOld));
 }
@@ -410,9 +410,11 @@ fn a_conflicting_frame_is_held_once_then_rebuilt() {
     let first = h.frame(&changed);
     assert_eq!(decisions(&first), [(RecoveryOutcome::Hold, "conflict_hold")]);
     assert_eq!(h.b.main_line(), [(B, p(2, 2))]);
+    assert_eq!((h.s.disposition, h.s.changes), (FrameOutcome::Hold, Some(1)));
 
     let second = h.frame(&changed);
     assert_eq!(decisions(&second), [(RecoveryOutcome::ForceRebuild, "fallback_force_rebuild")]);
+    assert_eq!((h.s.disposition, h.s.changes), (FrameOutcome::ConflictRebuild, Some(1)));
     assert!(h.b.main_line().is_empty());
     assert_eq!(h.b.rec.node(ROOT).setup.add_white, [p(2, 2)]);
     assert_eq!(h.b.cursor, ROOT);
@@ -645,6 +647,7 @@ fn a_local_move_is_sent_and_confirmed_by_the_frame_that_shows_it() {
 
     let frame = h.frame(&["00000", "00000", "00300", "00000", "00000"]);
     assert!(frame.contains(&SessionEvent::LocalMoveConfirmed { node }));
+    assert_eq!(h.s.disposition, FrameOutcome::Confirmed);
     assert!(frame.contains(&SessionEvent::Synced { node, reason: "ack" }));
     assert_eq!(h.s.pending_local_move(), None);
     assert_eq!(h.b.main_line(), [(B, p(2, 2))]);
@@ -657,6 +660,17 @@ fn local_moves_are_not_sent_without_both_way_sync() {
     let (_, events) = h.local_move(B, 2, 2);
     assert!(events.is_empty());
     assert_eq!(h.s.pending_local_move(), None);
+}
+
+#[test]
+fn a_frame_missing_the_stone_at_timeout_ends_the_move_without_another_click() {
+    let mut h = Harness::both_sync();
+    h.local_move(B, 2, 2);
+    h.now += PENDING_LOCAL_MOVE_ACK_TIMEOUT;
+    let events = h.frame(&EMPTY);
+    assert!(sends(&events).is_empty());
+    assert!(h.b.main_line().is_empty());
+    assert_eq!(h.s.disposition, FrameOutcome::MoveFailed);
 }
 
 #[test]
@@ -686,7 +700,7 @@ fn a_failed_place_rolls_back_and_holds_local_moves_for_the_grace() {
         e,
         SessionEvent::LocalMoveFailed { node: Some(ROOT), reason } if reason.contains("placement failed")
     )));
-    assert!(events.contains(&SessionEvent::ConsoleLine("error place failed".to_owned())));
+    assert!(events.contains(&SessionEvent::Observation(crate::diagnostics::journal::SyncStep::Error)));
     assert!(h.b.main_line().is_empty());
 
     assert_eq!(h.gate(B, 2, 2), PlaceGate::Suppressed);
@@ -716,6 +730,8 @@ fn a_remote_change_without_the_pending_stone_fails_it() {
         e,
         SessionEvent::LocalMoveFailed { reason, .. } if reason == "pending local move remote changed without target"
     )));
+    assert!(sends(&events).is_empty());
+    assert_eq!(h.s.disposition, FrameOutcome::MoveFailed);
     assert!(h.b.main_line().is_empty());
 }
 

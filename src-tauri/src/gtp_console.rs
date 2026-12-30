@@ -199,8 +199,8 @@ fn record(shared: &Shared, wb: &mut Workbench, window: &WebviewWindow, open: boo
             wb.track_gtp_console(p);
         }
     }
-    if let Err(error) = wb.record_gtp_console(Some(maximized), open) {
-        shared.log.warn(&error.message);
+    if wb.record_gtp_console(Some(maximized), open).is_err() {
+        shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
     }
 }
 
@@ -225,7 +225,7 @@ pub(super) fn capture(app: &AppHandle, shared: &Shared, wb: &mut Workbench) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
     if window.is_visible().unwrap_or(false) {
         record(shared, wb, &window, true);
-    } else if let Err(error) = wb.record_gtp_console(None, false) {
-        shared.log.warn(&error.message);
+    } else if wb.record_gtp_console(None, false).is_err() {
+        shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
     }
 }

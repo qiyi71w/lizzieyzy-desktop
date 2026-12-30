@@ -6,6 +6,10 @@
 // The Java `config.txt` fixture is one large `json!` literal.
 #![recursion_limit = "256"]
 
+#[path = "support/journal.rs"]
+mod journal;
+use lizzie_core::diagnostics::journal::Event as LogEvent;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -1360,25 +1364,20 @@ fn keys_earlier_java_versions_wrote_are_no_longer_used() {
 }
 
 #[test]
-fn the_import_writes_what_happened_to_each_setting_to_the_log() {
+fn import_records_counts_without_setting_keys_or_values() {
     let tmp = tempfile::tempdir().unwrap();
     let java = java_dir(tmp.path());
     let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
     let p = preview(&mut wb, &java);
-    wb.take_logs();
     let report = wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
     wb.log_java_import(&report);
-    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    for i in &report.items {
-        let line = format!("java import item {}: {:?}", i.key, i.status);
-        assert!(logs.iter().any(|l| l.starts_with(&line)), "{line}");
-    }
-    for e in &report.engines {
-        assert!(logs.iter().any(|l| l.starts_with(&format!("java import engine {} {}:", e.index + 1, e.name))), "{}", e.name);
-    }
-    for secret in SECRETS {
-        assert!(logs.iter().all(|l| !l.contains(secret)), "{secret} logged");
-    }
+    let logs = journal::daily(&wb);
+    let log = format!("{logs:?}");
+    let [.., LogEvent::Import { imported, incompatible, skipped, engines, games }] = logs.as_slice() else { panic!("{log}") };
+    assert_eq!(imported + incompatible + skipped, report.items.len() as u64);
+    assert_eq!(*engines, report.engines.iter().filter(|e| e.status == ImportStatus::Imported).count() as u32);
+    assert_eq!(*games, report.recovery.iter().filter(|s| s.status == ImportStatus::Imported).count() as u32);
+    for secret in SECRETS { assert!(!log.contains(secret), "{secret} logged"); }
 }
 
 /// A Java work directory that remembered both 智子 credentials.
@@ -1391,7 +1390,7 @@ fn java_with_cloud_account(work: &Path) {
 }
 
 /// The adapter settles the credentials it copies after the settings are written and only then
-/// has the report logged: each entry and the totals in the log are the report's.
+/// has the report totals logged.
 #[test]
 fn the_import_log_agrees_with_the_report_once_the_credentials_are_settled() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1399,27 +1398,18 @@ fn the_import_log_agrees_with_the_report_once_the_credentials_are_settled() {
     java_with_cloud_account(&java);
     let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
     let p = preview(&mut wb, &java);
-    wb.take_logs();
     let mut report = wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
-    let early: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    assert!(early.iter().all(|l| !l.starts_with("java import")), "nothing is logged before the settlement: {early:?}");
+    assert!(!journal::daily(&wb).iter().any(|e| matches!(e, LogEvent::Import { .. })));
     // What the adapter's settlement does to the entry of a token its store kept.
     let token = report.items.iter_mut().find(|i| i.key == "credential:cloud-token").unwrap();
     assert_eq!(token.status, ImportStatus::NotMigrated);
     (token.status, token.reason, token.detail) = (ImportStatus::Imported, None, Some("system credential store".into()));
     wb.log_java_import(&report);
-    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    let count = |status| report.items.iter().filter(|i| i.status == status).count();
-    let totals = format!(
-        ": {} imported, {} incompatible, {} not migrated;",
-        count(ImportStatus::Imported), count(ImportStatus::Incompatible), count(ImportStatus::NotMigrated)
-    );
-    assert!(logs[0].starts_with("java import from ") && logs[0].contains(&totals), "{}", logs[0]);
-    for i in &report.items {
-        let said: Vec<&String> = logs.iter().filter(|l| l.starts_with(&format!("java import item {}:", i.key))).collect();
-        assert_eq!(said.len(), 1, "{}", i.key);
-        assert!(said[0].starts_with(&format!("java import item {}: {:?}", i.key, i.status)), "{}", said[0]);
-    }
+    let logs = journal::daily(&wb);
+    let count = |status| report.items.iter().filter(|i| i.status == status).count() as u64;
+    let [.., LogEvent::Import { imported, incompatible, skipped, .. }] = logs.as_slice() else { panic!("{logs:?}") };
+    assert_eq!((*imported, *incompatible, *skipped),
+        (count(ImportStatus::Imported), count(ImportStatus::Incompatible), count(ImportStatus::NotMigrated)));
 }
 
 /// Windows: Java started with its work directory outside its portable package still finds the

@@ -529,8 +529,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     engine list is saved; **Discard changes**, or quitting without saving, keeps the
     earlier one, and a scan with an empty password field keeps it too.
   - Starting the engine gives the client the saved password in place of `{saved-password}`. The
-    engine list shows the command with the placeholder; failure messages, logs and diagnostics show
-    it with the password masked (`--password <redacted>`). The client prints the password itself
+    engine list shows the command with the placeholder; failure messages show it with the
+    password masked (`--password <redacted>`). Engine journals omit the command line.
+    The client prints the password itself
     when its login fails; that text is masked as a whole, whatever characters the password holds, in
     the failure message, the GTP console, the logs, diagnostics and the performance page's
     benchmark output. A local engine gets the saved password
@@ -795,8 +796,14 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   the console stays usable. Like Java, `komi <v>` sets the
   game komi and `undo` steps back in the record; other commands that would change the engine's
   board (`play`, `clear_board`, `place_free_handicap`, …) are refused because the record owns the
-  position. **Full Logs** (完整日志) with the **Engine/GTP** (引擎/GTP) scope writes the GTP traffic
-  to `logs/engine-trace.log`. With **Keep logging GTP when the console is hidden**
+  position. [Diagnostics](interface.md) records engine starts, switches and exits, command types,
+  response times and outcomes. During analysis each interval reports output lines and bytes,
+  accepted updates and visits. A quiet interval with no updates helps locate a stall after a restart.
+  Background analysis also records when a query was sent, whether the engine answered or rejected it,
+  and how long it took. A waiting entry means a query or a Leela summary table was still outstanding.
+  **Full Logs** (完整日志) with the **Engine/GTP** (引擎/GTP) scope adds individual output sizes
+  and timing. Neither journal stores command arguments, response text or board data.
+  With **Keep logging GTP when the console is hidden**
   (控制台隐藏时仍记录 GTP) (**Config > Advanced > Logging and analysis refresh**, on by default)
   turned off, a hidden console records only engines
   that are still starting; once an engine is ready its traffic appears only while the console is
@@ -854,7 +861,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
   Engines are ended (`quit`, then killed after 3 s) when the application exits, including
   application Quit.
-- Logs, the full-log files, failure details and exported diagnostics pass through a port of
+- Diagnostics and the exported ZIP use only predefined categories and numbers for engine events.
+  The failure dialog filters sensitive text with a port of
   Java's credential sanitizer (`--password …`, `token=…`, JSON credential keys, authorization
   headers, URL user info, encoded forms); the live console shows raw traffic like Java, except
   an iKataGo engine's password. Text
@@ -1000,18 +1008,18 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   are tried. Local write errors and invalid manual proxy settings end the download immediately
   without trying another address, and an existing valid file is never replaced before verification
   succeeds. Only when every allowed address fails does the download fail, with the last address's
-  reason; the log records probes, switches and every address tried, without credentials.
+  reason. Diagnostics record outcomes without the download addresses.
   Stopping a download stops both the active transfer and any in-flight probes immediately, keeps the
-  partial file for resume and tries no other address; the log names that address (`gave up
-  <address>: Cancelled`). The two b10 networks on GitHub follow **Download source** like the
-  packages and are checked against the catalog's size and SHA-256 whichever address delivers them;
+  partial file for resume and tries no other address. The two b10 networks on GitHub follow
+  **Download source** like the packages and are checked against the catalog's size and SHA-256
+  whichever address delivers them;
   katagotraining.org's weights and the NVIDIA runtime keep their one address and never go through an
   accelerator. A download that still
   cannot reach its server says why (the network error). One whose HTTPS connection was
   intercepted says so instead and asks, when the computer runs software that filters HTTPS (an ad
   blocker such as AdGuard, or an antivirus scanning encrypted connections), to exclude the
-  program from that filtering, otherwise to check the network and proxy settings; the log keeps
-  the TLS error. The official weight list and the update manifests make each request once
+  program from that filtering, otherwise to check the network and proxy settings. Diagnostics
+  omit the TLS error text. The official weight list and the update manifests make each request once
   (see [Updates](updates.md#downloading-a-package) for program updates).
   Engine packages and the three Java models are checked against pinned SHA-256 digests and sizes,
   the NVIDIA runtime against versions and digests built into the program (CUDA runtime, cuBLAS,
@@ -1028,8 +1036,8 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   is accepted only when its size and SHA-256 match one of this platform's packages in the built-in
   catalog. Importing an experimental-backend catalog package through the default entry without
   selecting and confirming that backend under **Experimental backends** (实验后端) fails with its
-  own localized reason directing you to **Experimental backends** (no second detail line; the
-  sanitized error goes to the log). **Import custom weight** (导入自定义权重) copies a weight file into the program's
+  own localized reason directing you to **Experimental backends** (no second detail line).
+  **Import custom weight** (导入自定义权重) copies a weight file into the program's
   weights folder: `.bin.gz`, `.txt.gz` or `.onnx`. Only the file name's
   extension is checked, not the content; other files, `.onnx.gz`, `.zip` and files without an
   extension included, are refused and nothing is copied: the failure window (`Could not import
@@ -1045,7 +1053,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   resource failure. When the failure has a reason of its own (a file type that is not
   supported, a package that does not match the catalog, a refused HumanSL model, a failed
   integrity check and the like), the window shows that one line in the interface language and
-  the technical detail goes to the log (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
+  diagnostics record the failure category (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
   only a general failure adds a second line with the detail, its sensitive parts removed.
   A download that no allowed address delivered says so, with why the last address failed, and
   offers, for a download started in this window, **Retry** (重试). When the file comes from

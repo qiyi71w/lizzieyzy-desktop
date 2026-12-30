@@ -85,7 +85,7 @@ async function calibrateLoaded(loaded: PictureLoad, record: number | null, toolC
 }
 
 async function failed(e: unknown): Promise<void> {
-  console.error("problem picture", e);
+  console.error("problem picture");
   await message(t("Message.title"), `${product("tsumegoPictureFailed")}\n${errorText(e)}`, "warning");
 }
 

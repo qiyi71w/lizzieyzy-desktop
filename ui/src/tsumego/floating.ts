@@ -115,14 +115,14 @@ export function floatingPanel(panel: HTMLElement, grip: HTMLElement, minimize: H
     const title = panel.getAttribute("aria-label")!;
     if (title === named) return;
     named = title;
-    void WebviewWindow.getByLabel("tsumego-tool").then((w) => w?.setTitle(title)).catch((error) => console.warn("Tsumego tool:", error));
+    void WebviewWindow.getByLabel("tsumego-tool").then((w) => w?.setTitle(title)).catch(() => console.warn("Tsumego window title failed"));
   }
 
   // Serialize lifecycle operations. A late open or close must not steal the next session.
   function enqueue(task: () => Promise<void>) {
     const owner = token;
-    pending = pending.then(task).catch((error) => {
-      console.warn("Tsumego tool:", error);
+    pending = pending.then(task).catch(() => {
+      console.warn("Tsumego operation failed");
       if (owner && token === owner) recover();
     });
   }

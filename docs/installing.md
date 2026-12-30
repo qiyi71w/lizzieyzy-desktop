@@ -90,7 +90,7 @@ the portable program again. The details are in
 
 The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and
 Windows 10 normally receives with Microsoft Edge. If it
-is missing, the program says so in a message box, writes the error to its `crash.log` and
+is missing, the program says so in a message box, records the startup failure when it can and
 exits; install the *Evergreen* runtime from
 <https://developer.microsoft.com/microsoft-edge/webview2/> and start it again.
 
@@ -112,8 +112,8 @@ the download server answered the HTTPS connection with data that is not encrypte
 doing so after the program's automatic retries. This is usually software on the computer that
 filters HTTPS, such as an ad blocker (AdGuard) or an antivirus scanning encrypted connections:
 exclude `lizzieyzy-next.exe` from its HTTPS filtering (or turn filtering off for it), then start
-the download again. Without such software, check the network and proxy settings. `logs/app.log`
-(see below) keeps the TLS error.
+the download again. Without such software, check the network and proxy settings. Diagnostics
+record the failure category, not the server response.
 
 ## macOS
 
@@ -181,7 +181,7 @@ the newer `.deb` with `apt`. Your settings are kept either way. See [Updates](up
 ## Where your data is
 
 Settings (`config.json`, `persist.json`, with your themes, opening libraries and credentials) and
-the rest of your data (logs `logs/app.log` and `logs/crash.log`, engines and weights in
+the rest of your data (logs in `logs/journal-v1/`, engines and weights in
 `resources/`, saves) are kept per user, in folders named after the application identifier
 `cn.lizzieyzy.desktop`:
 
@@ -243,11 +243,8 @@ engine starts by itself while the guide is in progress (imported engines include
 skipping or closing it starts the startup engine, and the Help import starts it at once. The preview
 shows what needs attention (engines or files it cannot bring, values it cannot use, credentials,
 settings whose feature is not available here yet) and which current settings it would replace. When
-the import is confirmed, what happened to every Java setting is written to the log (**Help >
-Diagnostics and Logs**): imported, not compatible (for example Java window positions), or not
-imported, with its reason, for example: no longer used by LizzieYzy Next (Java); intentionally not carried
-over to LizzieYzy Next (a setting Java still uses for something this app does its own way, such as
-the Swing look); the bookkeeping of LizzieYzy Next (Java) itself; or not yet available here. Making the preview reads the Java
+the import is confirmed, diagnostics record totals without the setting names or values.
+Making the preview reads the Java
 files and changes nothing. Nothing is written until you confirm, and a failed or cancelled import
 leaves the current settings as they were.
 

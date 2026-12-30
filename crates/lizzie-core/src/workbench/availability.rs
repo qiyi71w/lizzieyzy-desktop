@@ -28,14 +28,11 @@ impl Workbench {
     /// at its next update on another record, and 征子 and 死活题 act once.
     pub(super) fn end_unavailable_features(&mut self) {
         if self.feature_off(Feature::Hawkeye) {
-            if let Err(e) = self.hawkeye_close() {
+            if self.hawkeye_close().is_err() {
                 // The window closes all the same; only remembering that it is closed failed.
                 self.config.hawkeye.show_frame = false;
                 self.problem_mark = None;
-                self.log(
-                    true,
-                    format!("Hawk Eye closed on a Gomoku record but not saved: {}", e.message),
-                );
+                self.log(true, crate::diagnostics::journal::Notice::WindowFailed);
             }
         }
         if self.feature_off(Feature::FinalScore) {

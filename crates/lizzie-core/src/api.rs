@@ -314,7 +314,12 @@ pub enum Command {
     /// Help > 诊断与日志 > "打开日志文件夹".
     OpenLogFolder,
     /// Help > 诊断与日志 > "导出诊断包": the system save chooser, then write the package.
-    ExportDiagnostics,
+    ExportDiagnostics {
+        selection: Option<DiagnosticSelection>,
+        // Single-use preview ID and explicitly checked positions. Never file names.
+        images: Option<(String, Vec<u32>)>,
+    },
+    ClearDiagnosticHistory,
     /// "开始/停止 分析(空格)", the bottom bar 分析 / 暂停分析 button, Space
     /// (`LizzieFrame.togglePonderMannul`). Not remembered across restarts.
     ToggleAnalysis,
@@ -3126,6 +3131,32 @@ pub enum ConsoleLineKind {
     Sent,
     Output,
     Error,
+}
+
+/// Unix milliseconds; the UI converts local civil time before sending the half-open interval.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct DiagnosticSelection {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub details: bool,
+}
+
+/// Local-only bounds of readable text, grouped by run. Never serialized into the ZIP.
+#[derive(Default, Serialize, TS)]
+pub struct DiagnosticHistory {
+    pub selected: u64,
+    pub daily: Vec<[u64; 2]>,
+    pub details: Vec<[u64; 2]>,
+    pub losses: Vec<[u64; 2]>,
+    pub inventory_incomplete: u64,
+    pub inventory_unreadable: u64,
+    pub incomplete: u64,
+    pub unreadable: u64,
+    pub uncertain_files: u64,
+    pub omitted: u64,
+    pub missing_frames: u64,
+    pub missing_connections: u64,
+    pub pending_or_failed_writes: bool,
 }
 
 /// Help > 诊断与日志: where the logs are and their sizes (`None` when a log does not exist).

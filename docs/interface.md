@@ -317,20 +317,108 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   folder and exports a diagnostics zip. **Diagnostic recording** (诊断记录) and its four modules
   (**Engine**, **GTP Summary** (GTP 摘要), **ReadBoard/Yike** (读盘/弈客), **Network/Remote**
   (网络/远程)) take effect on **Apply** (应用) without a restart and are saved (config `logging`,
-  all on by default); they decide which summary records reach `app.log`. A failed network request
-  is always recorded. **Full Logs** (完整日志) is a session, not a setting: after a confirmation
-  it writes the chosen scopes (**Engine/GTP** (引擎/GTP) → `logs/engine-trace.log`,
-  **ReadBoard/Yike** → `logs/readboard-trace.log`, **Network/WebSocket** (网络/WebSocket) →
-  `logs/network-trace.log`; none chosen means all) until it is stopped (here or with **Help** >
-  **Stop Full Logs** (停止完整日志)). The scope choice is saved for
+  all on by default). Daily summaries go to `logs/journal-v1/daily.*.jsonl`. Network entries
+  give the operation, result and elapsed time. With network recording off, a failed request
+  still leaves its error category.
+  **Full Logs** (完整日志) is a session, not a setting: after a confirmation
+  it writes the chosen scopes (**Engine/GTP** (引擎/GTP), **ReadBoard/Yike** or
+  **Network/WebSocket** (网络/WebSocket); none chosen means all) to `engine.*.jsonl`,
+  `board.*.jsonl` or `network.*.jsonl` in the same folder until you stop it here or with **Help** >
+  **Stop Full Logs** (停止完整日志). The scope choice is saved for
   the next session; while one runs its scopes are locked, and a restart never resumes it.
-  Like Java, each full log rolls over at 10 MB or on a new day into `logs/archive/`
-  (`<name>.<date>.<n>.log.gz`), keeping 7 days and at most 100 MB of archives per log.
-  Diagnostics exports include the active files and, on Windows, the Windows version with its update
-  level (`osVersion` in `snapshots/runtime.txt`). Each exported log passes the credential filter
-  entry by entry: a timestamped line with the lines that follow it is one entry, and a log without
-  timestamps (JSON lines) goes line by line. An entry the filter cannot handle is replaced by
-  `[redaction-failed]` and the rest of the log is kept.
+  Daily and full logs roll over at 10 MiB or on a new day. Each keeps up to seven days and
+  100 MiB of compressed archives (`.jsonl.gz`) separately. A `gap` indicates lost records;
+  the last segment of an interrupted run may be incomplete.
+
+  On Windows, **ReadBoard** shows the settings and storage status the tool last confirmed.
+  A switch shows what you requested. If the tool hasn’t replied, its status is unknown.
+  The tool starts with the **ReadBoard/Yike** daily setting and follows changes to it.
+  Its own **Full Logs** switch is independent and starts off each time. On macOS and Linux, the
+  simplified tool provides no internal logs or screenshots. The desktop app can still
+  record when it receives a board and what it does with it.
+
+  On Windows, a compatible ReadBoard asks once whether to save images of the selected
+  area on this device. Closing the question leaves saving off. Sync works either way.
+  Under **Board screenshots** (棋盘截图), you can grant or revoke permission independently
+  of logging. Pop-ups, account details and chats covering the board may be visible.
+  ReadBoard saves key images around changes, failures and automatic moves, plus an
+  occasional check while the position is unchanged. You can save every changed image
+  for the current sync. Changing limits keeps that choice for the same sync.
+  Stopping sync or restarting ReadBoard ends that extra sampling.
+
+  The initial limits are 2048 MiB (2 GiB) and seven days. Saving new limits can remove
+  older images immediately. ReadBoard removes the oldest groups first when either limit
+  is reached. Check the actual time range, gaps and storage status before relying on
+  history. Low disk space pauses saving. Revoking permission discards pending images
+  without waiting for a log export or cleanup to finish. It cancels earlier requests
+  to enable saving that are still queued. You can revoke permission as soon as
+  you request it, even while the app is saving the choice. Wait for the other
+  controls to become available before changing limits or clearing screenshots.
+  Existing images still age out.
+  If the app cannot save your decision, revoke permission
+  again before restarting. Otherwise saving may resume. **Clear screenshots** (清空截图) deletes managed images
+  and pauses saving. Permission stays unchanged, so if allowed, saving can resume
+  manually or next time ReadBoard starts. If ReadBoard stops replying, close it to
+  ensure saving stops.
+
+  Under **Export period (local time)** (导出时段（本地时间）), check the first and last
+  available times for daily and full logs. A span can have gaps. Enter the time of the
+  incident as `YYYY-MM-DD HH:mm:ss`. The start is included and the end is excluded;
+  you can span midnight and app restarts. If the clock goes back and an hour repeats,
+  include the UTC offset shown after the time. For example, in New York on the day
+  daylight saving time ends, `01:10:00-04:00` comes before `01:10:00-05:00`. A time
+  skipped when the clock goes forward is invalid.
+
+  The list describes all files. Below the time fields, check the matching count and
+  warnings for your selection before choosing **Export package** (导出诊断包).
+  Some damaged or unreadable files may overlap the period even if no matching line
+  could be read. If the app cannot tell which clock a run used, both the preview
+  and the ZIP flag a possible gap even if the filename dates it after the period.
+  If writes are still pending, refresh to check again. Older records
+  and ReadBoard logs use the time at startup plus elapsed time. They cannot recover
+  past clock changes. When a detected clock change makes a helper event's inclusion
+  uncertain, the ZIP reports an omission instead of including that event.
+
+  Share the ZIP rather than the log folder. By default it contains daily and crash summaries
+  in `events.jsonl` and, when available, linked ReadBoard summaries in `helper.jsonl`.
+  **Include protocol details this time** (仅本次附加协议细节) adds events and counts from
+  Full Logs for one save attempt. It resets even if you cancel. The ZIP leaves out raw
+  messages, original log files, game records and settings files. Follow sequence
+  numbers within each program’s run. In `manifest.json`, `runOrder` lists desktop runs
+  by journal registration, so restarting after a clock change preserves their order.
+  `clockOrderedRuns` identifies exceptions: runs without registration evidence (such as
+  older logs) appear first, and simultaneous registrations can tie. Their recorded clocks
+  break ties but cannot prove startup order. Each group in `helperRuns` represents one
+  ReadBoard run, sorted only by its recorded startup clock. A clock change can reverse
+  that order. Find the pair of desktop run number and connection
+  number in a group to identify the helper clock, even across reconnects. These lists
+  do not show how overlapping runs interleave. Elapsed times start separately in each
+  program; do not subtract them across clocks. The manifest notes gaps and identifies
+  the app and platform that exported the ZIP (including the Windows build and update
+  level on Windows).
+
+  On Windows, saving screenshots locally does not add them to the ZIP. Choose
+  **Preview screenshots** (预览截图) to review the selected period, including earlier runs.
+  Check for private details such as chat messages. Turn **Include this screenshot**
+  (附加这张截图) on or off for each image. Only checked images go into this export,
+  independently of protocol details. Changing either time clears the image selection.
+  In a long review, **First** (第一张) and **Last** (最后一张) jump to the ends of the
+  period. You can review all available images and attach up to 65,536 per ZIP.
+  Export larger selections in batches. Missing or damaged images may leave gaps;
+  when ReadBoard discovers damage later, the original time may be unknown.
+  Cancelling or attempting a save resets both options. If a selected screenshot changes
+  or becomes unavailable, the export stops. Preview again and check the save location.
+
+  `screenshots` in the manifest lists each attached PNG, its frame and elapsed time,
+  a source number local to this ZIP and, when known, the desktop run and connection
+  in `host`. A screenshot records what the helper saw, not whether the desktop applied it.
+  **Clear previous text logs** (清除以往文字记录) permanently removes daily, crash and full
+  logs from earlier runs in the managed journals, including ReadBoard’s. It keeps this run’s
+  records, images and older files. ReadBoard also writes compatibility logs (`app.log`,
+  `trace.log`, `crash.log` and their archives). Those stay on disk too.
+  Close other instances and ReadBoard first. The app skips logs that
+  may still be in use or whose runs it did not find at startup. If logs were skipped,
+  restart after closing those programs and try again.
 - **Help > Clear all personal data** clears the recent-record list and the **Recent searches** (近期搜索)
   of **Fox kifu** (野狐棋谱) and **OGS game records** (OGS棋谱); **Window > Reset window positions**
   resets the saved window placement and last folder and turns the overwrite
