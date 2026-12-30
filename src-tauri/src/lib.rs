@@ -107,19 +107,28 @@ pub const HAWKEYE_CLOSED_EVENT: &str = "hawkeye-closed";
 
 /// A second submission must not consume the first one's staged files or credentials.
 struct JavaSubmission<'a> {
+    app: &'a AppHandle,
     shared: &'a Shared,
     preview: u64,
 }
 
 impl Drop for JavaSubmission<'_> {
     fn drop(&mut self) {
-        self.shared.workbench.lock().unwrap().discard_java_engine_copy(self.preview);
-        self.shared.importing_java.store(false, Ordering::Release);
+        let closing = {
+            let mut wb = self.shared.workbench.lock().unwrap();
+            wb.discard_java_engine_copy(self.preview);
+            self.shared.importing_java.store(false, Ordering::Release);
+            self.shared.close_after_java.load(Ordering::Acquire)
+        };
+        if closing {
+            if let Some(window) = self.app.get_webview_window("main") { let _ = window.close(); }
+        }
     }
 }
 
 pub struct Shared {
     importing_java: AtomicBool,
+    close_after_java: AtomicBool,
     pub workbench: Mutex<Workbench>,
     pub log: Arc<logging::Log>,
     /// Engine-caused view change, console lines, and a timer the refresher must re-read.
@@ -1316,10 +1325,10 @@ async fn run_command(
             Ok(CommandResult::Unchanged)
         }
         Command::AppendJavaEngines { preview, selected, copy_plan } => {
-            if shared.importing_java.swap(true, Ordering::AcqRel) {
+            if shared.close_after_java.load(Ordering::Acquire) || shared.importing_java.swap(true, Ordering::AcqRel) {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             }
-            let _submission = JavaSubmission { shared: &shared, preview };
+            let _submission = JavaSubmission { app: &app, shared: &shared, preview };
             let Some(source) = shared.workbench.lock().unwrap().java_engine_source(preview).cloned() else {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             };
@@ -1399,10 +1408,10 @@ async fn run_command(
             recovery,
             copy_engines,
         } => {
-            if shared.importing_java.swap(true, Ordering::AcqRel) {
+            if shared.close_after_java.load(Ordering::Acquire) || shared.importing_java.swap(true, Ordering::AcqRel) {
                 return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
             }
-            let _submission = JavaSubmission { shared: &shared, preview };
+            let _submission = JavaSubmission { app: &app, shared: &shared, preview };
             // The engine files are copied first, off the workbench, with progress and a stop;
             // nothing is imported when the copy stops or fails.
             let job = if copy_engines { shared.workbench.lock().unwrap().java_engine_copy(preview, &copy_credentials)? } else { None };
@@ -2352,6 +2361,17 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     if !output::exit_saved(app, shared, &wb) {
         return false;
     }
+    // Do not block the window thread: progress and the automatic-save decision use it.
+    // Submission drop requests the close again only after its worker and stage are gone.
+    if shared.importing_java.load(Ordering::Acquire) {
+        shared.close_after_java.store(true, Ordering::Release);
+        wb.stop_java_import_for_exit();
+        return false;
+    }
+    if shared.close_after_java.swap(false, Ordering::AcqRel) && wb.layout_upgrade_pending() {
+        wb.shutdown_strength();
+        return true;
+    }
     if let Some(frame) = app.get_webview_window(SUGGESTIONS_WINDOW) {
         shared.tables.lock().unwrap().capture_frame(&frame);
     }
@@ -3158,6 +3178,7 @@ fn start(
     let tables = TableLayout::new(workbench.persisted());
     let shared: State = Arc::new(Shared {
         importing_java: AtomicBool::new(false),
+        close_after_java: AtomicBool::new(false),
         workbench: Mutex::new(workbench),
         log,
         refresh: Mutex::new((false, false, false)),

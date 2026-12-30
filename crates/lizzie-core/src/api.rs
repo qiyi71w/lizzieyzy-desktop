@@ -2478,6 +2478,7 @@ pub enum ImportFileKind {
     Program,
     Config,
     Weight,
+    Certificate,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

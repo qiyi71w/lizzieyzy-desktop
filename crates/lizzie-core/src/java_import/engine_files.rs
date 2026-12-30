@@ -50,6 +50,7 @@ enum Role {
     Program { whole: bool },
     Weight,
     Config,
+    Certificate,
 }
 
 impl Role {
@@ -58,6 +59,7 @@ impl Role {
             Self::Program { .. } => ImportFileKind::Program,
             Self::Weight => ImportFileKind::Weight,
             Self::Config => ImportFileKind::Config,
+            Self::Certificate => ImportFileKind::Certificate,
         }
     }
 }
@@ -149,6 +151,16 @@ pub struct EngineFiles {
 }
 
 impl EngineFiles {
+    // Survey-local identity numbers depend on which other rows were present. Match the
+    // resolved launch targets themselves, including a link whose spelling did not change.
+    pub(crate) fn same_targets(&self, index: usize, old: &Self, previous: usize) -> bool {
+        fn targets(files: &EngineFiles, index: usize) -> impl Iterator<Item = (&Path, &[PathBuf])> {
+            files.engines.iter().find(|(i, _)| *i == index).into_iter()
+                .flat_map(|(_, refs)| refs).map(|f| (f.path.as_path(), f.names.as_slice()))
+        }
+        targets(self, index).eq(targets(old, previous))
+    }
+
     /// Whether the engine of Java index `index` (or [`ANALYSIS_COMMAND`]) uses files in the Java
     /// folders.
     pub fn uses_java_folders(&self, index: usize) -> bool {
@@ -207,7 +219,7 @@ fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
         let name = Path::new(name);
         let program = match option {
             None | Some("jar") => true,
-            Some(o) if o == "config" || WEIGHT_OPTIONS.contains(&o) => false,
+            Some(o) if matches!(o, "config" | "cacerts") || WEIGHT_OPTIONS.contains(&o) => false,
             Some(_) => continue,
         };
         if !name.is_absolute() {
@@ -218,7 +230,7 @@ fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
         if !path.is_file() {
             continue;
         }
-        if let Some(file) = files.iter_mut().find(|f| f.path == path) {
+        if let Some(file) = files.iter_mut().find(|f| f.path == path && (f.role == Role::Certificate) == (option == Some("cacerts"))) {
             if !file.names.iter().any(|n| n == name) {
                 file.names.push(name.to_path_buf());
             }
@@ -226,6 +238,8 @@ fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
         }
         let role = if program {
             Role::Program { whole: !roots.real.iter().any(|r| path.parent() == Some(r.as_path())) }
+        } else if option == Some("cacerts") {
+            Role::Certificate
         } else if option == Some("config") {
             Role::Config
         } else {
@@ -439,12 +453,24 @@ fn copy(source: &Path, target: &Path, cancel: &AtomicBool, tick: &mut impl FnMut
 /// removes the file before letting go, so a lock taken on a file that is no longer there is no
 /// lock: such a taker refuses as when the lock is held.
 #[derive(Debug)]
-struct ImportLock {
+pub(crate) struct ImportLock {
     path: PathBuf,
     _file: fs::File,
+    made: Vec<PathBuf>,
 }
 
 impl ImportLock {
+    /// Even a list-only append competes with placement. It has no staging object to
+    /// create the lock directory or take back empty parents after a failed write.
+    pub(crate) fn for_settings(store: &ResourceStore) -> ResourceResult<Self> {
+        let dir = store.root().join(IMPORT_DIR);
+        guard(store.root(), &dir)?;
+        let made = make_dirs(&dir)?;
+        let mut lock = Self::take(&dir).inspect_err(|_| remove_empty(&made))?;
+        lock.made = made;
+        Ok(lock)
+    }
+
     fn take(dir: &Path) -> ResourceResult<Self> {
         let busy = || ResourceError::Invalid("another import is putting engine files in place; try again".into());
         let path = dir.join(LOCK_FILE);
@@ -458,7 +484,7 @@ impl ImportLock {
         if file.metadata()?.len() != 0 || !same_file(&file, &path) {
             return Err(busy());
         }
-        Ok(Self { path, _file: file })
+        Ok(Self { path, _file: file, made: Vec::new() })
     }
 }
 
@@ -468,6 +494,7 @@ impl Drop for ImportLock {
         if same_file(&self._file, &self.path) {
             let _ = fs::remove_file(&self.path);
         }
+        remove_empty(&self.made);
     }
 }
 

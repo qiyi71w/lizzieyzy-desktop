@@ -255,9 +255,7 @@ impl Workbench {
                 let detail = sanitize(&e.to_string());
                 self.log(true, format!("java import: copying the engine files failed: {detail}"));
                 if plan.is_some() {
-                    // Another import can occupy a destination before staging starts. There is
-                    // no later apply call in that case to protect its settings on exit.
-                    if !self.check_saved_engines()? { self.settings_file_writable()?; }
+                    self.settings_before_write(false)?;
                     return Err(ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{detail}")));
                 }
                 Err(ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {detail}")))
@@ -273,6 +271,19 @@ impl Workbench {
         }
     }
 
+    /// Called only after the user has agreed to exit. Invalidate a queued submission as
+    /// well as a running copy, including a completed stage awaiting its source re-read.
+    pub fn stop_java_import_for_exit(&mut self) {
+        self.stop_previous_java_copy();
+        self.java_engines = None;
+        self.java_preview = None;
+        self.java_plan = None;
+        self.java_request += 1;
+    }
+
+    /// A legacy layout migration writes both files. Defer it as a unit when closing
+    /// during a cancelled import, rather than modifying settings on an aborted batch.
+    pub fn layout_upgrade_pending(&self) -> bool { self.layouts_unsaved.get() }
     pub(super) fn stop_previous_java_copy(&mut self) {
         if let Some(copy) = self.java_copy.take() { copy.cancel.store(true, Ordering::Release); }
         self.java_engine_files = None;
@@ -554,7 +565,12 @@ impl Workbench {
         let moved = crate::engine::ikatago::migrate(&mut config, self.engines.ikatago_passwords());
         // An engine imported again as another engine is no longer the analysis command's entry.
         let untied = self.analysis_source_untie(&mut config);
-        if let Err(e) = self.save_settings_files(&config, persist_write.as_ref()) {
+        let saved = if copied.is_some() {
+            self.write_settings_locked(&config, persist_write.as_ref())
+        } else {
+            self.save_settings_files(&config, persist_write.as_ref())
+        };
+        if let Err(e) = saved {
             // Nothing changed; the same preview can be tried again. The store gets back what it
             // held, so the entries in force start as before.
             moved.undo(self.engines.ikatago_passwords());

@@ -262,5 +262,9 @@
   padding: 6px 8px;
   border-radius: var(--ds-radius);
   background: var(--ds-sunken);
-  font: var(--ds-size-s)/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: var(--ds-size-s);
+  line-height: 1.45;
+}
+.java-selection-command > code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
 }

@@ -1,9 +1,8 @@
 //! Append only. Full import has a separate preview and commit because replacing settings,
 //! moving credentials and restarting engines are not part of this operation.
-use super::{settings_error, EngineCopyJob, Workbench, IMPORT_COPY_STOPPED, IMPORT_STALE, SETTINGS_SAVE_FAILED};
-use crate::settings::{self, resource_paths::PathForm, Config};
+use super::{EngineCopyJob, Workbench, IMPORT_COPY_STOPPED, IMPORT_STALE};
 use crate::api::{ApiError, CommandResult, ErrorKind, JavaEngineRow, JavaEngineSkip, JavaEnginesPreview};
-use crate::java_import::engine_files::CopyPlan;
+use crate::java_import::engine_files::{CopyPlan, ImportLock};
 use crate::sanitize::sanitize;
 use std::sync::atomic::Ordering;
 use crate::engine::profile::{new_profile_id, EngineProfile, EngineSettings};
@@ -35,7 +34,7 @@ fn selection(rows: &[JavaEngineRow], selected: &[u32]) -> Option<HashSet<u32>> {
     })).then_some(chosen)
 }
 
-const OTHER_CATALOG: &str = "product.jei_reopen";
+pub(super) const OTHER_SETTINGS: &str = "product.jei_reopen";
 
 impl Workbench {
     pub fn preview_java_engines(&mut self, batch: EngineBatch) -> JavaEnginesPreview {
@@ -62,7 +61,11 @@ impl Workbench {
                 // Match the original profile, not the display name, position or a redacted command.
                 let mut matches = old.batch.profiles.iter().enumerate().filter(|(_, p)| p.as_ref() == Some(profile));
                 let first = matches.next();
-                if matches.next().is_none() { row.previous_index = first.map(|(i, _)| i as u32); }
+                if matches.next().is_none() {
+                    row.previous_index = first.filter(|(i, _)| batch.engine_files.same_targets(
+                        row.index as usize, &old.batch.engine_files, *i,
+                    )).map(|(i, _)| i as u32);
+                }
             }
         }
         batch.engine_files.describe_selected(&mut rows, None);
@@ -120,38 +123,14 @@ impl Workbench {
         let (token, files) = preview.copy.as_ref()?;
         if revision != *token || !files.entries.iter().map(|e| e.0 as u32).eq(selected.iter().copied()) { return None; }
         let (_, plan) = preview.copy.take()?;
+        self.guard_java_saves = true;
         Some(self.start_java_copy(id, Some(revision), plan))
     }
 
-    // A fresh preview in a stale window is still based on that window's old engine list.
-    // Check the actual list, without startup's recovery writes or a second source of defaults.
-    pub(super) fn check_saved_engines(&mut self) -> Result<bool, ApiError> {
-        self.settings_file_writable()?;
-        let expected = &self.config.engine.engines;
-        let Some(bytes) = settings::read_previous(&self.storage.config_file)
-            .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))? else {
-            return if expected.is_empty() { Ok(true) } else {
-                Err(settings_error(SETTINGS_SAVE_FAILED, std::io::ErrorKind::NotFound))
-            };
-        };
-        let mut saved: Config = serde_json::from_slice(&bytes).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
-        saved.convert_resource_paths(&self.storage.resources_dir, PathForm::Actual);
-        EngineSettings::group(&mut saved.engine.engines, saved.engine.category_order);
-        // A running engine may have just reported its category. That change is saved later,
-        // and can change board size and group order, not the identity of the entry.
-        if self.config_unsaved.get() {
-            for entry in &mut saved.engine.engines {
-                if !entry.takes_reported_category() { continue; }
-                if let Some(choice) = expected.iter().find(|e| e.id == entry.id).and_then(|e| e.category)
-                    .filter(|c| c.source.is_reported()) {
-                    entry.set_category(choice);
-                }
-            }
-            EngineSettings::group(&mut saved.engine.engines, saved.engine.category_order);
-        }
-        if saved.engine.engines == *expected { return Ok(true); }
-        self.settings_file_fault = Some(ApiError::new(ErrorKind::Io, OTHER_CATALOG));
-        Ok(false)
+    pub(super) fn lock_java_settings(&self) -> Result<ImportLock, ApiError> {
+        ImportLock::for_settings(self.resources.store()).map_err(|e| {
+            ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{}", sanitize(&e.to_string())))
+        })
     }
 
     pub fn apply_java_engines(
@@ -162,6 +141,7 @@ impl Workbench {
             || self.java_engine_files.is_some() != copy_plan.is_some() {
             return Ok(Err(IMPORT_STALE));
         }
+        self.guard_java_saves = true;
         let staged = self.java_engine_files.take().map(|(_, staged)| staged);
         if self.java_copy.take().is_some_and(|copy| copy.cancel.load(Ordering::Acquire)) { return Ok(Err(IMPORT_COPY_STOPPED)); }
         if current != preview.batch || self.config.engine.engines != preview.targets || selected.is_empty() {
@@ -188,10 +168,16 @@ impl Workbench {
         } else {
             None
         };
-        // A competing import may also have taken a planned destination. Compare the saved list
-        // even on placement failure. The successful placement keeps its lock until settings commit.
+        // A placement collision can itself be a competing import. Check settings even
+        // then; if its write comes later, the next ordinary save checks again.
         let first_new = preview.targets.len();
-        if !self.check_saved_engines()? { return Ok(Err(OTHER_CATALOG)); }
+        let _lock = copied.is_none().then(|| self.lock_java_settings()).transpose()?;
+        if let Some(error) = &self.settings_file_fault { return Err(error.clone()); }
+        if let Err(error) = self.settings_before_write(false) {
+            if error.message != OTHER_SETTINGS { return Err(error); }
+            self.settings_file_fault = Some(error);
+            return Ok(Err(OTHER_SETTINGS));
+        }
         let copied = copied.transpose()
             .map_err(|e| ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{}", sanitize(&e.to_string()))))?;
         if let Some(placed) = &copied {
@@ -208,7 +194,7 @@ impl Workbench {
         EngineSettings::group(engines, next.engine.category_order);
         // Unlike a catalog edit, this cannot change a running entry or an analysis tie. Commit
         // only config.json, without migrating unrelated credentials or evaluating engine startup.
-        self.write_config(&next)?;
+        self.store_settings(&next, None, None)?;
         if let Some(files) = copied { files.keep(); }
         self.config = next;
         self.refresh_probe_exclusions();

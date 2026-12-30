@@ -1251,7 +1251,7 @@ export type EngineProblem = { "type": "ProgramNotFound", path: string, } | { "ty
 
 export type JavaEngineFiles = "Elsewhere" | "InJavaFolders" | "Copied";
 
-export type ImportFileKind = "Program" | "Config" | "Weight";
+export type ImportFileKind = "Program" | "Config" | "Weight" | "Certificate";
 
 export type ImportFileView = { kind: ImportFileKind, source: string, destination: string | null, reuse: boolean, users: Array<number>, analysis: boolean, original_users: Array<number>, original_analysis: boolean, };
 

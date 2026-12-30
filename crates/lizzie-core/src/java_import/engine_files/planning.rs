@@ -228,8 +228,10 @@ impl EngineFiles {
             let Some(plan) = plan else { continue };
             let Some((_, refs)) = self.engines.iter().find(|(i, _)| *i == row.index as usize) else { continue };
             if refs.iter().any(|f| f.inside) {
-                row.depends_on_java = refs.iter().any(|f| !f.inside && f.names.iter().any(|n|
-                    self.roots.named.iter().any(|root| n.starts_with(root))));
+                row.depends_on_java = refs.iter().any(|f| {
+                    if f.inside { return plan.destination(&f.path).is_none(); }
+                    f.names.iter().any(|n| self.roots.named.iter().any(|root| n.starts_with(root)))
+                });
             }
             let mut account = |item: &'a Item| {
                 if counted.insert(&item.target) {
@@ -272,7 +274,7 @@ impl EngineFiles {
                     let original = refs.iter().any(|f| f.identity == file.identity);
                     let shared = match item {
                         Some(it) => refs.iter().any(|f| target(f).is_some_and(|t| t.target == it.target)),
-                        None => original,
+                        None => refs.iter().any(|f| f.identity == file.identity && target(f).is_none()),
                     };
                     if *other == ANALYSIS_COMMAND {
                         view.analysis = shared;
@@ -478,7 +480,7 @@ impl SharedFiles {
                 Ok(index)
             }
             Role::Weight => Ok(*self.weights.entry(item.digest.clone()).or_insert(index)),
-            Role::Program { .. } => Ok(index),
+            Role::Program { .. } | Role::Certificate => Ok(index),
         }
     }
 }
@@ -488,7 +490,9 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
     plan.files.engines.retain(|(i, _)| engines.iter().any(|(index, _)| index == i));
     let mut chosen = BTreeMap::new();
     for (_, refs) in &plan.files.engines {
-        for file in refs.iter().filter(|f| f.inside) {
+        // A certificate can follow a program directory we copy anyway. Never copy a
+        // separate certificate or its directory just because the command names it.
+        for file in refs.iter().filter(|f| f.inside && f.role != Role::Certificate) {
             chosen.insert(file.path.clone(), file.role);
         }
     }

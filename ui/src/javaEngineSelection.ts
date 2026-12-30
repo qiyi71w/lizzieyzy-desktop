@@ -34,6 +34,10 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   const details = document.createElement("p");
   details.className = "java-selection-command";
   details.hidden = true;
+  const command = document.createElement("code");
+  command.textContent = e.command;
+  const explanation = document.createTextNode("");
+  details.append(command, explanation);
   const title = button(name, () => {
     details.hidden = !details.hidden;
     title.setAttribute("aria-expanded", String(!details.hidden));
@@ -67,7 +71,8 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
     if (!check && add) notes.push(engineCopyTotals([e]));
     note.textContent = notes.filter(Boolean).join(" · ");
     const files = add ? projected.files.flatMap(f => fileLines(f, rows, copying, !check)) : [];
-    details.textContent = [e.command, ...e.problems.map(explain), ...files].filter(Boolean).join("\n");
+    const text = [...e.problems.map(explain), ...files].filter(Boolean).join("\n");
+    explanation.data = text && e.command ? `\n${text}` : text;
     tagged(action, add ? "ready" : "neutral");
     action.textContent = product(check ? (add ? "jei_add" : "jei_skip") : (add ? "jei_added" : "jei_skipped"));
   };
