@@ -318,7 +318,17 @@ impl CopyPlan {
     pub(crate) fn matches(&self, entries: &[(usize, String)]) -> bool { self.entries == entries }
 
     pub(super) fn destination(&self, path: &Path) -> Option<&Item> {
-        self.aliases.get(path).map(|(i, _)| &self.items[*i]).or_else(|| self.items.iter().find(|it| it.source == path))
+        self.destination_in(path, &[])
+    }
+
+    // Aliases in the folder being versioned already have their final indices, but
+    // that folder's items cannot join the published plan until we choose its path.
+    fn destination_in<'a>(&'a self, path: &Path, folder: &'a [Item]) -> Option<&'a Item> {
+        let mut items = self.items.iter().chain(folder);
+        match self.aliases.get(path) {
+            Some((i, _)) => items.nth(*i),
+            None => items.find(|it| it.source == path),
+        }
     }
 
     pub(super) fn record(&self) -> ResourceResult<(PathBuf, Vec<u8>)> {
@@ -538,7 +548,7 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
             groups.entry(same_file::Handle::from_path(path)?).or_default().push(path);
         }
     }
-    let mut configs = BTreeMap::new();
+    let mut pending = BTreeMap::new();
     for names in groups.values() {
         let mut item = Item::read(names[0], &files.roots)?;
         plan.decisions.resolve(&plan.root, &history, &plan.files, names, &mut item)?;
@@ -547,9 +557,9 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
             let mut alias = item.clone();
             alias.source.clone_from(name);
             alias.real.clone_from(name);
-            configs.insert(name.clone(), alias);
+            pending.insert(name.clone(), alias);
         }
-        configs.insert(names[0].clone(), item);
+        pending.insert(names[0].clone(), item);
     }
     let previous = history.versions;
     let mut sources: BTreeMap<PathBuf, Option<Vec<PathBuf>>> = BTreeMap::new();
@@ -582,12 +592,19 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
                 if !plan.files.engines.iter().flat_map(|(_, refs)| refs).any(|f| f.names.iter().any(|n| lexical(n) == lexical(&path))) {
                     tree.update(identity(rel));
                     tree.update(identity(&real));
-                    tree.update(sha256_file(&real).map_err(io::Error::other)?);
+                    let file = match plan.destination_in(explicit, &items) {
+                        Some(item) => item,
+                        None => match pending.entry(explicit.clone()) {
+                            std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                            std::collections::btree_map::Entry::Vacant(e) => e.insert(Item::read(explicit, &files.roots)?),
+                        },
+                    };
+                    tree.update(&file.digest);
                     links.push((rel.clone(), explicit.clone()));
                 }
                 continue;
             }
-            let item = match configs.remove(&path) {
+            let item = match pending.remove(&path) {
                 Some(item) => item,
                 None => Item::read(&path, &files.roots)?,
             };
@@ -619,20 +636,30 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
         expected.sort();
         // Check co-reference, not just content: an edited alias may have been replaced
         // by a byte-identical independent file since the previous import.
-        let linked_targets: Vec<_> = links.iter().map(|(_, real)| {
-            configs.get(real).or_else(|| plan.destination(real)).or_else(|| items.iter().find(|it| it.real == *real))
-                .filter(|it| it.config.is_some()).map(|it| it.target.clone())
-        }).collect();
+        let mut linked_targets = Vec::with_capacity(links.len());
+        for (_, real) in &links {
+            let file = plan.destination_in(real, &items).or_else(|| pending.get(real)).ok_or_else(stale)?;
+            let target = if file.reuse {
+                Some(file.target.clone())
+            } else if file.config.is_some() || !file.target.as_os_str().is_empty() {
+                None
+            } else if let Ok(rel) = file.source.strip_prefix(&source) {
+                // An embedded model in this folder has no absolute destination yet.
+                Some(rel.to_path_buf())
+            } else {
+                let (path, reuse) = weight_target(&plan, file, store, catalog)?;
+                reuse.then_some(path)
+            };
+            linked_targets.push(target);
+        }
         let (target, reuse) = version_dir(&mut plan, &previous, &source, baseline, "engines", label, |dir| {
             folder_files(dir, None, &Roots::default()).is_ok_and(|there| there == expected)
                 && items.iter().zip(&published).all(|(it, rel)| {
                     if it.config.is_some() { it.reuse && same_file::is_same_file(&it.target, dir.join(rel)).unwrap_or(false) }
                     else { it.reuse || it.matches(&dir.join(rel)) }
                 })
-                && links.iter().zip(&linked_targets).all(|((rel, real), target)| match target {
-                    Some(target) => same_file::is_same_file(target, dir.join(rel)).unwrap_or(false),
-                    None => sha256_file(&dir.join(rel)).is_ok_and(|digest| sha256_file(real).is_ok_and(|d| d == digest)),
-                })
+                && links.iter().zip(&linked_targets).all(|((rel, _), target)| target.as_ref().is_some_and(|target|
+                    same_file::is_same_file(dir.join(target), dir.join(rel)).unwrap_or(false)))
         })?;
         for (mut item, rel) in items.into_iter().zip(&published) {
             if item.target.as_os_str().is_empty() {
@@ -652,7 +679,7 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
     for (path, &role) in &chosen {
         if plan.destination(path).is_some() { continue; }
         if matches!(role, Role::Program { .. }) { return Err(stale()); }
-        let mut item = match configs.remove(path) {
+        let mut item = match pending.remove(path) {
             Some(item) => item,
             None => Item::read(path, &files.roots)?,
         };

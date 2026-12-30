@@ -1961,6 +1961,61 @@ fn standalone_analysis_reports_reused_file_destinations() {
 
 #[cfg(unix)]
 #[test]
+fn implicit_alias_to_the_second_config_name_in_the_same_folder_tracks_the_representative() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"One", "command":"bin/tool gtp -config bin/one.cfg"},
+        {"name":"Two", "command":"bin/tool gtp -config bin/two.cfg"}
+    ]), json!({}));
+    let folder = java.join("bin");
+    write(&folder.join("tool"), b"program");
+    write(&folder.join("one.cfg"), b"original");
+    std::fs::hard_link(folder.join("one.cfg"), folder.join("two.cfg")).unwrap();
+    std::os::unix::fs::symlink("two.cfg", folder.join("default.cfg")).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    let old = config_files(&product);
+    assert_eq!(old[0], old[1]);
+    let implicit = old[0].with_file_name("default.cfg");
+    assert!(same_file::is_same_file(&implicit, &old[0]).unwrap());
+    drop(wb);
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    assert_eq!(p.engine_copy_bytes, Some(0));
+    import_with_copy(&mut wb, p.id);
+    write(&implicit, b"local");
+    for path in config_files(&product) { assert_eq!(std::fs::read(path).unwrap(), b"local"); }
+    assert_eq!(std::fs::read(folder.join("two.cfg")).unwrap(), b"original");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_byte_identical_replacement_of_a_linked_model_is_not_an_implicit_dependency() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([{"name":"One", "command":KATA_MINE}]), json!({}));
+    std::os::unix::fs::symlink("../../../weights/net.bin.gz", java.join("engines/katago/linux-x64/default.bin.gz")).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    let implicit = || PathBuf::from(&split_command(&read_back_commands(&product)[0])[0]).with_file_name("default.bin.gz");
+    let model = PathBuf::from(&option_values(&read_back_commands(&product)[0], "-model")[0]);
+    let old = implicit();
+    assert!(same_file::is_same_file(&old, &model).unwrap());
+    assert_eq!(preview(&mut wb, &java).engine_copy_bytes, Some(0));
+    std::fs::remove_file(&old).unwrap();
+    std::fs::copy(&model, &old).unwrap();
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    assert_ne!(implicit(), old);
+    assert!(same_file::is_same_file(implicit(), &model).unwrap());
+    assert!(!same_file::is_same_file(old, model).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
 fn implicit_config_name_stays_linked_to_the_copied_config() {
     let tmp = tempfile::tempdir().unwrap();
     let java = java_with(tmp.path(), "Java", json!([
