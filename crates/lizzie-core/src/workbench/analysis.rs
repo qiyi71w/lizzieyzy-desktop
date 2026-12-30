@@ -1632,7 +1632,7 @@ impl Workbench {
         // `underPonder` ponders).
         let running = !self.paused && self.limit_stop.is_none() && self.side_hold.is_none();
         // 棋类不符 holds the analysis until the engine and the record match.
-        if let Some(key) = self.foreground_mismatch_key() {
+        if let Some(key) = self.foreground_mismatch_key(&self.doc.record) {
             return Err(ApiError::new(ErrorKind::Unavailable, key));
         }
         self.paused = running;
@@ -1906,8 +1906,7 @@ impl Workbench {
 
     /// Whether the foreground engine is lent to search the open record for automatic quick
     /// analysis, 闪电分析 and 整盘精析: the runtime lends it, and it is not held for 棋类不符
-    /// ([`Self::borrow_mismatch`]). Batch analysis borrows for records of their own 棋类 and asks
-    /// the runtime alone.
+    /// ([`Self::borrow_mismatch`]). 批量精析 checks each queued record instead of the open one.
     pub(super) fn borrow_availability(&self) -> Result<(), BorrowRefusal> {
         match self.engines.lease_availability() {
             LeaseAvailability::Available => self.borrow_mismatch().map_err(BorrowRefusal::Mismatch),
@@ -1919,7 +1918,7 @@ impl Workbench {
     /// checked before it is borrowed and again before each search while it is (a rule changed
     /// meanwhile). `Err` holds the reason's key.
     pub(super) fn borrow_mismatch(&self) -> Result<(), &'static str> {
-        match self.foreground_mismatch_key() {
+        match self.foreground_mismatch_key(&self.doc.record) {
             Some(key) => Err(key),
             None => Ok(()),
         }
@@ -2917,7 +2916,7 @@ impl Workbench {
                 ready: self.engines.complete(s),
                 analysing: self.engines.analysing_by(s, here.0, here.1),
                 stopped_by_limit: self.secondary_limit_stop == Some(here),
-                mismatch: self.analysis_mismatch(s).map(AnalysisMismatch::reason),
+                mismatch: self.analysis_mismatch(s, &self.doc.record).map(AnalysisMismatch::reason),
             })
         });
         let (lease, unrestored) = self.lease_view();
@@ -2985,7 +2984,7 @@ impl Workbench {
             priority_points: self.priority_points_at(self.cursor).to_vec(),
             zhizi: self.zhizi_connection(),
             mismatch: fg.and_then(|f| {
-                let (record, engine, weight) = match self.analysis_mismatch(f)? {
+                let (record, engine, weight) = match self.analysis_mismatch(f, &self.doc.record)? {
                     AnalysisMismatch::Category { record, engine } => (record, engine, None),
                     AnalysisMismatch::Weight { category, name } => {
                         // The foreground card waits for a known category even when the model is known.

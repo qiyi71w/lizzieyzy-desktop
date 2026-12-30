@@ -11,7 +11,7 @@ import { COMMANDS, type CommandEntry } from "../commands";
 import type { BatchCommand, Command, WorkbenchView } from "../contract/generated";
 import { message } from "../dialogs";
 import { analysisUnfitText } from "../engine/category";
-import { language, t } from "../i18n";
+import { language, product, t } from "../i18n";
 import { openAutoAnalysis, openFlashBatchSetup } from "../quick/autoAnalysis";
 import { BATCH_DATA_EVENT, BATCH_INPUT_EVENT, BATCH_LABEL, type BatchButton, type BatchInput, type BatchPayload, type BatchReport } from "./model";
 
@@ -78,6 +78,7 @@ async function setup(op: BatchCommand): Promise<void> {
 
 /** Literal t() calls keep the core's notice and failure keys in the Java string extraction. */
 function noticeText(key: string): string {
+  if (key.startsWith("product.")) return product(key.slice("product.".length));
   const text: Record<string, string> = {
     "Leelaz.batchAutoAnalyzeComplete": t("Leelaz.batchAutoAnalyzeComplete"),
     "Leelaz.batchAutoAnalyzeStopped": t("Leelaz.batchAutoAnalyzeStopped"),

@@ -1,4 +1,4 @@
-//! Whether a running engine is known not to fit the open record. No mismatch does not
+//! Whether a running engine is known not to fit a record. No mismatch does not
 //! imply readiness: an engine may still report its category, or a model may be unknown.
 
 use super::Workbench;
@@ -8,6 +8,7 @@ use crate::engine::cloud::CloudProvider;
 use crate::engine::dialect::EngineCategory;
 use crate::engine::profile::EngineProfile;
 use crate::engine::runtime::{InstanceId, Phase};
+use crate::record::GameRecord;
 
 pub(super) enum AnalysisMismatch<'a> {
     Category { record: EngineCategory, engine: EngineCategory },
@@ -45,10 +46,9 @@ impl Workbench {
     }
 
     /// A known category conflict takes precedence even if the model is also unsuitable.
-    pub(super) fn analysis_mismatch(&self, id: InstanceId) -> Option<AnalysisMismatch<'_>> {
+    pub(super) fn analysis_mismatch(&self, id: InstanceId, record: &GameRecord) -> Option<AnalysisMismatch<'_>> {
         let profile = self.engines.profile_of(id)?;
         let category = self.profile_category(id, profile);
-        let record = &self.doc.record;
         if let Some(engine) = category {
             let required = EngineCategory::of_record(record);
             if engine != required {
@@ -60,11 +60,11 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn has_analysis_mismatch(&self, id: Option<InstanceId>) -> bool {
-        id.is_some_and(|id| self.analysis_mismatch(id).is_some())
+        id.is_some_and(|id| self.analysis_mismatch(id, &self.doc.record).is_some())
     }
 
-    pub(super) fn foreground_mismatch_key(&self) -> Option<&'static str> {
-        Some(match self.analysis_mismatch(self.engines.foreground()?)?.reason() {
+    pub(in crate::workbench) fn foreground_mismatch_key(&self, record: &GameRecord) -> Option<&'static str> {
+        Some(match self.analysis_mismatch(self.engines.foreground()?, record)?.reason() {
             MismatchReason::Category => "product.categoryMismatchPaused",
             MismatchReason::Weight => "product.zhiziWeightMismatchPaused",
         })
