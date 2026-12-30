@@ -810,12 +810,15 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   windowInstance = {
     async settleEngines() {
       if (closing) return false;
-      // A Help menu item disappears on activation. Give its dialog a live focus owner.
-      if (!frame.contains(document.activeElement)) frame.focus();
       const card = cards.get("engines");
-      if (!card?.unsaved?.()) return true;
-      if (active !== "engines") show("engines", {});
-      return card.settle!();
+      if (card?.unsaved?.()) {
+        if (active !== "engines") show("engines", {});
+        if (!(await card.settle!())) return false;
+      }
+      // The menu item has disappeared, and saving may have disabled the focused field.
+      // Give the import dialog a live focus owner for Escape.
+      if (!frame.contains(document.activeElement)) frame.focus();
+      return true;
     },
     focus(key, nextContext) {
       frame.focus();
