@@ -893,6 +893,107 @@ fn invalid_roots_are_distinct_from_a_moved_folder_with_no_matching_references() 
     assert_eq!(attempt(&moved, &java), CommandResult::Unchanged);
 }
 
+// Use the workbench for both kinds of repair: the entries shown as co-users must
+// be the same ones affected by a shared file choice or moving the whole folder.
+#[cfg(any(windows, target_os = "linux"))]
+fn check_moved_java_folder(tmp: &Path, old: &Path, other: &Path, insensitive: bool) {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::{File, Root}};
+    let java = java_dir(tmp);
+    let new = java.join("replacement");
+    let moved = new.join("Configs").join("Own.cfg");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::write(&moved, "selected").unwrap();
+    let first = old.join("Configs").join("Own.cfg");
+    let second = other.join("configs").join("OWN.cfg");
+    let similar = PathBuf::from(format!("{}2", old.display())).join("Own.cfg");
+    let escaped = old.join("missing").join("..").join("Own.cfg");
+    let remote = format!(r#"ssh user@host tool -config "{}""#, first.display());
+    let independent = java.join("cfg").join("gtp.cfg");
+    let mut rows: Vec<_> = [&first, &second, &similar, &escaped, &independent].into_iter().enumerate().map(|(i, path)| {
+        json!({"name":format!("Local {i}"), "command":format!(r#"engines/fake-katago -config "{}""#, path.display())})
+    }).collect();
+    rows.push(json!({"name":"Remote", "command":remote}));
+    let config = java.join("config.txt");
+    let original = json!({"leelaz":{"engine-settings-list":rows}}).to_string();
+    std::fs::write(&config, &original).unwrap();
+    let product = tmp.join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let p = wb.preview_java_engines(read());
+    let users: &[u32] = if insensitive { &[1] } else { &[] };
+    assert_eq!(p.rows[0].references[1].users, users);
+    assert_eq!(p.rows[1].references[1].users.contains(&0), insensitive);
+    for only in [true, false] {
+        let p = wb.preview_java_engines(read());
+        let updated = repair(&mut wb, p.id, File { index: 0, reference: 1, path: moved.display().to_string(), only });
+        assert_eq!(updated.rows[0].references[1].path, moved.to_str().unwrap());
+        assert_eq!(updated.rows[1].references[1].missing, only || !insensitive);
+    }
+    let p = wb.preview_java_engines(read());
+    let invalid = Root { old: old.join("absent").join("..").display().to_string(), new: new.display().to_string() };
+    let pending = wb.java_engine_repair(p.id, invalid, vec![]).unwrap()().unwrap();
+    assert_eq!(wb.finish_java_engine_repair(pending), CommandResult::JavaEngineInvalidRoots { old: true, new: false });
+    let edit = Root { old: other.display().to_string(), new: new.display().to_string() };
+    let updated = repair(&mut wb, p.id, edit);
+    let refs = |i: usize| &updated.rows[i].references[1];
+    assert_eq!(refs(0).path, if insensitive { &moved } else { &first }.to_str().unwrap());
+    assert_eq!(refs(0).missing, !insensitive);
+    assert_eq!(refs(1).path, new.join("configs").join("OWN.cfg").to_str().unwrap());
+    assert_eq!(refs(2).path, similar.to_str().unwrap());
+    assert_eq!(refs(3).path, escaped.to_str().unwrap());
+    assert_eq!(refs(4).path, independent.to_str().unwrap());
+    assert_eq!(updated.rows[5].command, remote);
+    assert_eq!(std::fs::read_to_string(config).unwrap(), original);
+    assert!(wb.config().engine.engines.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn moved_java_folders_on_linux_keep_distinct_missing_names_and_reject_parent_traversal() {
+    let tmp = tempfile::tempdir().unwrap();
+    check_moved_java_folder(tmp.path(), &tmp.path().join("Gone Folder"), &tmp.path().join("GONE FOLDER"), false);
+}
+
+#[cfg(windows)]
+#[test]
+fn moved_java_folders_on_windows_follow_the_existing_parent_case_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("case-probe"), "a").unwrap();
+    let insensitive = tmp.path().join("CASE-PROBE").is_file();
+    check_moved_java_folder(tmp.path(), &tmp.path().join("GöNe Folder"), &tmp.path().join("GÖNE FOLDER"), insensitive);
+}
+
+#[cfg(windows)]
+#[test]
+fn moved_java_folders_on_windows_accept_an_absent_drive_but_require_a_full_local_path() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::Root};
+    use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
+    let tmp = tempfile::tempdir().unwrap();
+    let drives = unsafe { GetLogicalDrives() };
+    assert_ne!(drives, 0);
+    let mut absent = ('A'..='Z').rev().filter(|&c| drives & (1 << (c as u8 - b'A')) == 0);
+    let Some(letter) = absent.next() else { return };
+    let old = PathBuf::from(format!(r"{letter}:\Old Java"));
+    let other = PathBuf::from(format!("{}:/old java", letter.to_ascii_lowercase()));
+    check_moved_java_folder(tmp.path(), &old, &other, true);
+    let java = tmp.path().join("Lizzie Next");
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    for invalid in [format!("{letter}:"), format!("{letter}:Old Java"), format!(r"{letter}:\old\..\Java")] {
+        let edit = Root { old: invalid, new: java.display().to_string() };
+        let pending = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+        assert_eq!(wb.finish_java_engine_repair(pending), CommandResult::JavaEngineInvalidRoots { old: true, new: false });
+    }
+    if let Some(different) = absent.next() {
+        let edit = Root { old: format!(r"{different}:\Old Java"), new: java.display().to_string() };
+        let pending = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+        assert_eq!(wb.finish_java_engine_repair(pending), CommandResult::Unchanged);
+    }
+    let edit = Root { old: java.display().to_string(), new: old.display().to_string() };
+    let pending = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+    assert_eq!(wb.finish_java_engine_repair(pending), CommandResult::JavaEngineInvalidRoots { old: false, new: true });
+}
+
 #[test]
 fn repair_refresh_matches_original_entries_and_rejects_late_answers() {
     use lizzie_core::api::{CommandResult, JavaEngineRepair};

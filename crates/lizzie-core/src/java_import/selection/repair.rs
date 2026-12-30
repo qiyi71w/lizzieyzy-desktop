@@ -5,6 +5,9 @@ use crate::api::JavaEngineRepair;
 use sha2::{Digest, Sha256};
 use std::path::Component;
 
+#[cfg(windows)]
+mod windows;
+
 #[derive(PartialEq)]
 pub(in crate::java_import) struct Operand {
     token: usize,
@@ -22,37 +25,102 @@ impl Operand {
 
 // Canonicalize the deepest existing parent of a moved path. A broken link, a parent
 // traversal through a missing directory or denied access is not evidence of containment.
-fn location(path: &Path) -> Option<PathBuf> {
+fn physical_prefix(path: &Path) -> Option<(PathBuf, &Path)> {
+    use std::io::ErrorKind::NotFound;
     if !path.is_absolute() { return None; }
+    #[cfg(windows)]
+    windows::check_traversal(path)?;
     for parent in path.ancestors() {
         match parent.canonicalize() {
-            Ok(mut real) => {
-                for part in path.strip_prefix(parent).ok()?.components() {
-                    let Component::Normal(name) = part else { return None };
-                    real.push(name);
-                }
-                return Some(real);
+            Ok(real) => {
+                let tail = path.strip_prefix(parent).ok()?;
+                if !tail.as_os_str().is_empty() && (!real.is_dir() || !normal_tail(tail)) { return None; }
+                return Some((real, tail));
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && parent.symlink_metadata().is_err() => {}
+            Err(e) if e.kind() == NotFound && parent.symlink_metadata().is_err_and(|e| e.kind() == NotFound) => {}
             Err(_) => return None,
         }
     }
     None
 }
 
+fn normal_tail(tail: &Path) -> bool {
+    tail.components().all(|part| match part {
+        #[cfg(windows)]
+        Component::Normal(name) => windows::ordinary_name(name),
+        #[cfg(not(windows))]
+        Component::Normal(_) => true,
+        _ => false,
+    })
+}
+
+// A destination always needs a physical anchor. The comparison name of an old
+// reference is never used as a file name or as evidence for a write.
+fn location(path: &Path) -> Option<PathBuf> {
+    let (mut real, tail) = physical_prefix(path)?;
+    real.extend(tail.components());
+    Some(real)
+}
+
+fn destination_root(path: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    if windows::absent_drive(path)? { return None; }
+    let (real, tail) = physical_prefix(path)?;
+    (tail.as_os_str().is_empty() && real.is_dir()).then_some(real)
+}
+
+#[derive(Hash, PartialEq, Eq)]
+struct SourceName {
+    anchor: PathBuf,
+    missing: PathBuf,
+}
+
+impl SourceName {
+    // Return the unmodified tail alongside its comparison key for relocation.
+    fn read(path: &Path) -> Option<(Self, &Path)> {
+        #[cfg(windows)]
+        if windows::absent_drive(path)? {
+            return Some((Self { anchor: PathBuf::new(), missing: windows::comparison_name(path) }, path));
+        }
+        let (anchor, tail) = physical_prefix(path)?;
+        #[cfg(windows)]
+        if !tail.as_os_str().is_empty() && windows::ignores_case(&anchor) {
+            return Some((Self { anchor, missing: windows::comparison_name(tail) }, tail));
+        }
+        Some((Self { anchor, missing: tail.to_owned() }, tail))
+    }
+
+    fn relative(&self, path: &Path) -> Option<PathBuf> {
+        let (name, tail) = Self::read(path)?;
+        // A missing root and the operand must agree on the exact physical prefix.
+        // An existing root can contain additional real directories, including links.
+        let mut relative = if self.missing.as_os_str().is_empty() {
+            name.anchor.strip_prefix(&self.anchor).ok()?.to_owned()
+        } else {
+            if self.anchor != name.anchor { return None; }
+            PathBuf::new()
+        };
+        if !name.missing.starts_with(&self.missing) { return None; }
+        relative.extend(tail.components().skip(self.missing.components().count()));
+        Some(relative)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Users {
-    names: HashMap<PathBuf, usize>,
+    names: HashMap<SourceName, usize>,
     handles: HashMap<same_file::Handle, usize>,
     groups: Vec<Vec<u32>>,
 }
 
 impl Users {
     pub(super) fn register(&mut self, index: u32, path: &Path) -> usize {
-        let name = location(path).unwrap_or_else(|| path.to_owned());
+        let resolved = SourceName::read(path);
+        let existing = resolved.as_ref().is_some_and(|(_, tail)| tail.as_os_str().is_empty());
+        let name = resolved.map(|(name, _)| name).unwrap_or_else(|| SourceName { anchor: path.to_owned(), missing: PathBuf::new() });
         let group = *self.names.entry(name).or_insert_with(|| {
             let next = self.groups.len();
-            if path.is_absolute() && path.is_file() {
+            if existing && path.is_file() {
                 if let Ok(handle) = same_file::Handle::from_path(path) {
                     return *self.handles.entry(handle).or_insert(next);
                 }
@@ -186,16 +254,16 @@ impl EngineBatch {
             }
             JavaEngineRepair::Root { old, new } => {
                 // The old folder may already have been moved. The destination must exist.
-                let old = location(Path::new(&old)).filter(|p| !p.exists() || p.is_dir());
+                let old = SourceName::read(Path::new(&old)).map(|(name, _)| name)
+                    .filter(|p| !p.missing.as_os_str().is_empty() || p.anchor.is_dir());
                 let new = Path::new(&new);
-                let real_new = location(new).filter(|p| p.is_dir());
+                let real_new = destination_root(new);
                 let (Some(old), Some(real_new)) = (&old, &real_new) else {
                     return Err(InvalidRoots { old: old.is_none(), new: real_new.is_none() });
                 };
                 for command in self.local.iter().flatten() {
                     for operand in &command.operands {
-                        let Some(real) = location(&operand.path) else { continue };
-                        let Ok(relative) = real.strip_prefix(old) else { continue };
+                        let Some(relative) = old.relative(&operand.path) else { continue };
                         if relative.as_os_str().is_empty() { continue; }
                         let path = new.join(relative);
                         if let Some(target) = location(&path).filter(|p| p.starts_with(real_new)) {
