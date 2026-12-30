@@ -101,6 +101,7 @@ export function messageText(message: string, other: (message: string) => string 
   };
   const cut = message.indexOf("\n");
   const key = cut < 0 ? message : message.slice(0, cut);
+  if (key === "product.importCopyError") return product("importCopyError", message.slice(cut + 1));
   // The GTP configuration of an iKataGo command without its saved password: the explanation an
   // engine start refused for it gives, with the user name (the detail) in its sentence.
   if (key === "product.ikatagoPasswordMissing" || key === "product.ikatagoUserNameMissing") {

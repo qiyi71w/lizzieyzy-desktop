@@ -364,8 +364,15 @@ fn copying_from_two_previews_does_not_overwrite_the_winner() {
     };
     let (first, ta) = staged(&mut a, 0);
     let (second, tb) = staged(&mut b, 3);
+    let mut later = workbench(&product, Recorder::default());
+    let id = later.preview_java_engines(read()).id;
+    let token = selected_plan(&mut later, id, &[0]).0;
+    let job = later.selected_engine_copy(id, token, &[0]).unwrap();
     a.apply_java_engines(first, &[0], Some(ta), read()).unwrap().unwrap();
     let winner = product_files(&product).1.into_iter().filter(|(p, _)| !p.components().any(|c| c.as_os_str().to_string_lossy().starts_with(".staging-"))).collect::<Vec<_>>();
+    // The winner took the later job's target before it even got to staging.
+    assert_eq!(later.finish_selected_engine_copy(token, job.run(|_, _| {})).unwrap_err().message, "product.jei_reopen");
+    assert_eq!(later.set_replace_file_hint(!later.config().record.show_replace_file_hint).unwrap_err().message, "product.jei_reopen");
     assert_eq!(b.apply_java_engines(second, &[3], Some(tb), read()).unwrap(), Err("product.jei_reopen"));
     // Refresh in the losing window cannot silently overwrite the other session, with
     // or without resource placement. Only a reopened session knows the winner's list.

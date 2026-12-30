@@ -125,8 +125,9 @@ impl Workbench {
 
     // A fresh preview in a stale window is still based on that window's old engine list.
     // Check the actual list, without startup's recovery writes or a second source of defaults.
-    fn saved_engines_match(&self, expected: &[EngineProfile]) -> Result<bool, ApiError> {
+    pub(super) fn check_saved_engines(&mut self) -> Result<bool, ApiError> {
         self.settings_file_writable()?;
+        let expected = &self.config.engine.engines;
         let Some(bytes) = settings::read_previous(&self.storage.config_file)
             .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))? else {
             return if expected.is_empty() { Ok(true) } else {
@@ -148,7 +149,9 @@ impl Workbench {
             }
             EngineSettings::group(&mut saved.engine.engines, saved.engine.category_order);
         }
-        Ok(saved.engine.engines == expected)
+        if saved.engine.engines == *expected { return Ok(true); }
+        self.settings_file_fault = Some(ApiError::new(ErrorKind::Io, OTHER_CATALOG));
+        Ok(false)
     }
 
     pub fn apply_java_engines(
@@ -187,15 +190,13 @@ impl Workbench {
         };
         // A competing import may also have taken a planned destination. Compare the saved list
         // even on placement failure. The successful placement keeps its lock until settings commit.
-        if !self.saved_engines_match(&preview.targets)? {
-            self.settings_file_fault = Some(ApiError::new(ErrorKind::Io, OTHER_CATALOG));
-            return Ok(Err(OTHER_CATALOG));
-        }
+        let first_new = preview.targets.len();
+        if !self.check_saved_engines()? { return Ok(Err(OTHER_CATALOG)); }
         let copied = copied.transpose()
-            .map_err(|e| ApiError::new(ErrorKind::Io, format!("putting the copied engine files in place failed: {e}")))?;
+            .map_err(|e| ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{}", sanitize(&e.to_string()))))?;
         if let Some(placed) = &copied {
             placed.describe_selected(&mut rows);
-            for (row, profile) in rows.iter_mut().filter(|r| r.added_id.is_some()).zip(&mut engines[preview.targets.len()..]) {
+            for (row, profile) in rows.iter_mut().filter(|r| r.added_id.is_some()).zip(&mut engines[first_new..]) {
                 if let Some(command) = placed.rewrite(row.index as usize, &profile.command) {
                     row.command = sanitize(&command);
                     profile.command = command;

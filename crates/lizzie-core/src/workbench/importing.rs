@@ -252,8 +252,15 @@ impl Workbench {
             }
             Err(ResourceError::Cancelled) => Ok(false),
             Err(e) => {
-                self.log(true, format!("java import: copying the engine files failed: {e}"));
-                Err(ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))
+                let detail = sanitize(&e.to_string());
+                self.log(true, format!("java import: copying the engine files failed: {detail}"));
+                if plan.is_some() {
+                    // Another import can occupy a destination before staging starts. There is
+                    // no later apply call in that case to protect its settings on exit.
+                    if !self.check_saved_engines()? { self.settings_file_writable()?; }
+                    return Err(ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{detail}")));
+                }
+                Err(ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {detail}")))
             }
         }
     }
