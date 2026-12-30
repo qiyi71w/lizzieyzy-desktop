@@ -14,7 +14,8 @@ pub(super) struct Preview {
 impl Workbench {
     pub fn preview_java_engines(&mut self, batch: EngineBatch) -> JavaEnginesPreview {
         self.java_preview = None;
-        self.java_engine_files = None;
+        self.java_plan = None;
+        self.stop_previous_java_copy();
         self.next_preview += 1;
         let preview = JavaEnginesPreview {
             id: self.next_preview,
@@ -34,7 +35,7 @@ impl Workbench {
         &mut self, id: u64, selected: &[u32], current: EngineBatch,
     ) -> Result<Result<Vec<JavaEngineRow>, &'static str>, ApiError> {
         let Some(preview) = &self.java_engines else { return Ok(Err(IMPORT_STALE)) };
-        if id != self.next_preview || current != preview.batch || self.config.engine.engines != preview.targets {
+        if self.java_copy.is_some() || id != self.next_preview || current != preview.batch || self.config.engine.engines != preview.targets {
             return Ok(Err(IMPORT_STALE));
         }
         let mut rows = plan(&current, &preview.targets);

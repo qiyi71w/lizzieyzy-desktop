@@ -254,8 +254,10 @@ leaves the current settings as they were.
 Confirming reads the Java side again for the files the import copies: the strength models in the
 Java folder's `strength-models` folder, the board, background and stone pictures Java's
 settings point to and, when **Copy the engine files into LizzieYzy Next** (把引擎文件复制到
-LizzieYzy Next) is ticked in the preview, the engine programs, weights and changed configs the
-imported engines use from the Java folders (see
+LizzieYzy Next) is ticked in the preview, the engine programs, dependencies, weights and configs
+used from the Java folders. In the guide, expand the engine details and select an engine name
+to check where its files will be used and which engines share a config. Keep files still used
+in their original locations (see
 [Importing LizzieYzy Next (Java) settings](settings-and-data.md#importing-lizzieyzy-next-java-settings)).
 
 Passwords and keys (analysis SSH, cloud engine, AI explanation, **Contribute** (跑谱贡献) account

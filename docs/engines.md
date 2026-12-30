@@ -9,6 +9,14 @@ To [add selected engines from LizzieYzy Next (Java)](settings-and-data.md#import
 choose **Engines only** (仅导入引擎) in the Help menu's import window. New entries have preload off.
 Adding them does not switch engines or change your startup choice.
 
+- When [importing Java settings](settings-and-data.md#importing-lizzieyzy-next-java-settings),
+  **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) is off by
+  default. Select an engine name in the preview or report to check file locations and shared
+  references. Editing a shared config affects every entry using it. Separate source configs
+  remain independent, even with identical contents. Changes to a program or its dependencies
+  get a separate copy rather than replacing an older version. Copied KataGo programs remain
+  external engines. Keep any files the report shows as still used in their original locations.
+
 - Engines: the engine list (the **Engine list** (引擎列表) page of the **Engine settings** (引擎设置)
   window, opened by `Alt+X`, the engine menu's **Engine settings** and function search,
   also while a setup task such as a download runs; the window's navigation stays held meanwhile)

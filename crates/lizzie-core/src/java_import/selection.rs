@@ -69,7 +69,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             // Only the client runs here. Even relative arguments may name files on its host.
             remote_summary(&command)
         } else {
-            let summary = local_files(&mut profile.command, &launch_roots, &mut files, &mut problems);
+            let summary = local_files(&mut profile.command, &launch_roots, Some(&mut files), &mut problems);
             command = sanitize(&profile.command);
             credentials = command != profile.command;
             sanitize(&summary)
@@ -123,8 +123,8 @@ fn remote_summary(command: &str) -> String {
 
 /// Feed every file to Java's root selection in its separate-argument syntax. Only the
 /// resolved values go back into the original tokens; aliases, order and unrelated text stay.
-fn local_files(
-    command: &mut String, roots: &[PathBuf], files: &mut Vec<PathBuf>, problems: &mut Vec<EngineProblem>,
+pub(super) fn local_files(
+    command: &mut String, roots: &[PathBuf], mut files: Option<&mut Vec<PathBuf>>, problems: &mut Vec<EngineProblem>,
 ) -> String {
     let mut tokens = split_command(command.trim()).into_iter().enumerate().peekable();
     let Some((_, program)) = tokens.next().filter(|(_, s)| !s.is_empty()) else {
@@ -135,7 +135,7 @@ fn local_files(
     // (index of the original value token, original option, inline form)
     let mut options = Vec::new();
     while let Some((index, arg)) = tokens.next() {
-        let Some((canonical, inline)) = launch_file_option(&arg) else { continue };
+        let Some((canonical, inline)) = launch_file_option(&parts[0], &arg) else { continue };
         let (at, flag, path) = if let Some(value) = inline {
             (index, arg[..arg.len() - value.len() - 1].to_owned(), value.to_owned())
         } else if let Some((at, value)) = tokens.next_if(|(_, s)| !s.starts_with('-')) {
@@ -152,9 +152,11 @@ fn local_files(
     let mut summary = Vec::new();
     let mut replacements = Vec::new();
     let program = Path::new(&spec.program);
-    summary.push(program.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    if files.is_some() {
+        summary.push(program.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    }
     let found = if program.is_absolute() {
-        files.push(program.to_path_buf());
+        if let Some(files) = &mut files { files.push(program.to_path_buf()); }
         replacements.push((0, spec.program.clone()));
         program.is_file()
     } else {
@@ -165,7 +167,7 @@ fn local_files(
     }
     for ((at, flag, inline), pair) in options.into_iter().zip(spec.args.chunks_exact(2)) {
         let path = spec.resolve(Path::new(&pair[1]));
-        if pair[0] == "-jar" || pair[0].ends_with("model") {
+        if files.is_some() && (pair[0] == "-jar" || pair[0].ends_with("model")) {
             summary.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
         }
         if pair[1].is_empty() || !path.is_absolute() || !path.is_file() {
@@ -174,7 +176,7 @@ fn local_files(
         }
         let value = path.to_string_lossy();
         replacements.push((at, if inline { format!("{flag}={value}") } else { value.into_owned() }));
-        files.push(path);
+        if let Some(files) = &mut files { files.push(path); }
     }
     let mut replacements = replacements.into_iter().peekable();
     let mut at = 0;

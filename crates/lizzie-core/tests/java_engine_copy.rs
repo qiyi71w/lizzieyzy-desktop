@@ -157,14 +157,11 @@ fn copying_brings_the_engine_files_here_and_the_commands_keep_working_without_th
     let p = preview(&mut wb, &java);
     let files: Vec<_> = p.engines.iter().map(|e| e.java_files).collect();
     assert_eq!(files, [InJavaFolders, InJavaFolders, InJavaFolders, InJavaFolders, Elsewhere]);
-    // The size: the program folder once (every file of it), the weight once, the changed config
-    // once for each engine using it, and the two configs this program does not have yet: its
-    // gtp.cfg from Java's unchanged one, its analysis.cfg from its own template.
+    // Each source config once, including the original line endings.
     let folder = java.join("engines/katago/linux-x64");
     let expected = size_of(&[folder.join("katago"), folder.join("libz.so.1"), folder.join("docs/readme.txt"), java.join("weights/net.bin.gz")])
-        + 2 * size_of(&[java.join("configs/mine.cfg")])
-        + JAVA_GTP.len() as u64
-        + JAVA_ANALYSIS.len() as u64;
+        + size_of(&[java.join("configs/mine.cfg"), java.join("engines/katago/configs/analysis.cfg")])
+        + JAVA_GTP.len() as u64;
     assert_eq!(p.engine_copy_bytes, Some(expected));
 
     let (report, progress) = import_with_copy(&mut wb, p.id);
@@ -181,14 +178,17 @@ fn copying_brings_the_engine_files_here_and_the_commands_keep_working_without_th
     assert!(copy.file_name().unwrap().to_string_lossy().starts_with("linux-x64-"), "{copy:?}");
     assert_eq!(std::fs::read(copy.join("docs/readme.txt")).unwrap(), b"readme");
     assert_eq!(std::fs::read(copy.join("libz.so.1")).unwrap(), b"library");
-    // The unchanged configs became this program's own; only the changed one was copied, per engine.
-    assert_eq!(std::fs::read(resources.join("configs/gtp.cfg")).unwrap(), JAVA_GTP);
-    assert_eq!(std::fs::read(resources.join("configs/analysis.cfg")).unwrap(), JAVA_ANALYSIS);
-    let config_dirs: Vec<PathBuf> = std::fs::read_dir(resources.join("java-import/configs")).unwrap().map(|e| e.unwrap().path()).collect();
-    assert_eq!(config_dirs.len(), 2, "{config_dirs:?}");
-    for dir in &config_dirs {
-        assert_eq!(std::fs::read(dir.join("mine.cfg")).unwrap(), b"numSearchThreads = 3\n");
-    }
+    let commands = read_back_commands(&product);
+    let configs: Vec<_> = commands[..4].iter().map(|c| option_values(c, "-config")[0].clone()).collect();
+    assert_eq!(std::fs::read(&configs[0]).unwrap(), JAVA_GTP);
+    assert_eq!(std::fs::read(&configs[1]).unwrap(), std::fs::read(java.join("engines/katago/configs/analysis.cfg")).unwrap());
+    assert_eq!(configs[2], configs[3]);
+    assert_eq!(holding(&resources, b"numSearchThreads = 3\n"), [PathBuf::from(&configs[2])]);
+    let detail = p.engines[2].files.iter().find(|f| f.kind == lizzie_core::api::ImportFileKind::Config).unwrap();
+    assert_eq!(detail.users, [3]);
+    assert_eq!(detail.destination.as_deref(), Some(configs[2].as_str()));
+    assert_eq!(report.engines[2].files, p.engines[2].files);
+    assert!(report.engines[3].files.iter().filter(|f| f.kind != lizzie_core::api::ImportFileKind::Config).all(|f| f.destination.is_none()));
     // The weight came in as an imported custom weight.
     let store = ResourceStore::new(&resources);
     let inventory = store.inventory().unwrap();
@@ -204,8 +204,8 @@ fn copying_brings_the_engine_files_here_and_the_commands_keep_working_without_th
         assert!(command.contains("{resources}/java-import/engines/linux-x64-"), "{command}");
         assert!(!command.contains("Lizzie Next"), "{command}");
     }
-    assert!(saved[0].contains("{resources}/configs/gtp.cfg") && saved[0].contains("{resources}/weights/net.bin.gz"), "{}", saved[0]);
-    assert!(saved[1].contains("{resources}/configs/analysis.cfg"), "{}", saved[1]);
+    assert!(saved[0].contains("{resources}/java-import/configs/") && saved[0].contains("{resources}/weights/net.bin.gz"), "{}", saved[0]);
+    assert!(saved[1].contains("{resources}/java-import/configs/"), "{}", saved[1]);
     assert!(saved[2].contains("{resources}/java-import/configs/"), "{}", saved[2]);
     // Outside the Java folders: kept; the changed config inside them: copied.
     let outside = tmp.path().join("outside");
@@ -240,17 +240,21 @@ fn importing_again_uses_the_earlier_copies() {
     let p = preview(&mut wb, &java);
     import_with_copy(&mut wb, p.id);
     let resources = storage(&product).resources_dir;
-    let shared = |resources: &Path| (snapshot(&resources.join("java-import/engines")), snapshot(&resources.join("weights")), snapshot(&resources.join("configs")));
+    let shared = |resources: &Path| (snapshot(&resources.join("java-import/engines")), snapshot(&resources.join("weights")), snapshot(&resources.join("java-import/configs")));
     let before = shared(&resources);
-    // Only the changed config comes again, into the folders of the new engine entries.
+    let original = read_back_commands(&product);
+    drop(wb);
+    let mut wb = workbench(&product, Recorder::default());
     let p = preview(&mut wb, &java);
-    assert_eq!(p.engine_copy_bytes, Some(2 * "numSearchThreads = 3\n".len() as u64));
+    assert_eq!(p.engine_copy_bytes, Some(0));
+    assert!(p.engines[0].files.iter().all(|f| f.reuse));
     import_with_copy(&mut wb, p.id);
     assert_eq!(shared(&resources), before, "no second copy of the program folder, the weight or the configs");
+    assert_eq!(read_back_commands(&product), original);
 }
 
 #[test]
-fn this_programs_own_configs_are_used_and_never_written_over() {
+fn this_programs_own_configs_are_not_adopted_or_written_over() {
     let tmp = tempfile::tempdir().unwrap();
     let java = java_fixture(tmp.path());
     let product = tmp.path().join("product");
@@ -261,9 +265,8 @@ fn this_programs_own_configs_are_used_and_never_written_over() {
     import_with_copy(&mut wb, p.id);
     assert_eq!(std::fs::read(resources.join("configs/gtp.cfg")).unwrap(), b"# my gtp settings\n");
     let saved = saved_commands(&product);
-    assert!(slashed(&saved[0]).contains("{resources}/configs/gtp.cfg"), "{}", saved[0]);
-    // The shipped configs are not copied into the engines' own folders.
-    assert_eq!(std::fs::read_dir(resources.join("java-import/configs")).unwrap().count(), 2);
+    assert!(slashed(&saved[0]).contains("{resources}/java-import/configs/"), "{}", saved[0]);
+    assert_eq!(std::fs::read(&option_values(&read_back_commands(&product)[0], "-config")[0]).unwrap(), JAVA_GTP);
 }
 
 #[test]
@@ -294,6 +297,7 @@ fn a_stopped_or_failed_copy_leaves_the_settings_and_the_resources_folder_as_they
     assert!(wb.finish_java_engine_copy(p.id, staged).is_err());
     assert_eq!(product_files(&product), before);
     std::fs::rename(tmp.path().join("lib aside"), &lib).unwrap();
+    let p = preview(&mut wb, &java);
 
     // Copied, but the settings cannot be written: the copies are taken back out.
     let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
@@ -325,6 +329,8 @@ fn without_the_copy_the_report_names_the_engines_that_still_use_java_files() {
     let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     let files: Vec<_> = report.engines.iter().map(|e| e.java_files).collect();
     assert_eq!(files, [InJavaFolders, InJavaFolders, InJavaFolders, InJavaFolders, Elsewhere]);
+    assert_eq!(report.engines[2].files.iter().find(|f| f.kind == lizzie_core::api::ImportFileKind::Config).unwrap().users, [3]);
+    assert!(report.engines.iter().flat_map(|e| &e.files).all(|f| f.destination.is_none()));
     assert!(!storage(&product).resources_dir.join("java-import").exists());
     assert!(saved_commands(&product)[0].contains(&s(&java.join("engines/katago/linux-x64/katago"))));
 }
@@ -530,6 +536,10 @@ fn a_customized_analysis_command_uses_the_copies() {
     let p = preview(&mut wb, &java);
     let report = copy_and_apply(&mut wb, p.id).unwrap().unwrap();
     assert_eq!(report.analysis_java_files, Copied);
+    assert_eq!(p.analysis_files.len(), 3);
+    assert_eq!(report.analysis_files, p.analysis_files);
+    assert!(report.analysis_files.iter().all(|f| f.users == [0] && f.destination.is_some() && !f.reuse));
+    assert!(report.engines[0].files.iter().all(|f| f.analysis && f.original_analysis));
     std::fs::rename(&java, tmp.path().join("moved away")).unwrap();
     let command = saved_analysis(&product);
     assert!(command.contains(" analysis ") && missing_files(&command).is_empty(), "{command}");
@@ -543,6 +553,7 @@ fn a_customized_analysis_command_uses_the_copies() {
     let p = preview(&mut wb, &java);
     let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     assert_eq!(report.analysis_java_files, InJavaFolders);
+    assert!(report.analysis_files.iter().all(|f| f.destination.is_none() && f.users == [0]));
     assert!(saved_analysis(&product).contains(&s(&java.join("weights/net.bin.gz"))));
 
     // On the SSH host: as written, nothing of it copied.
@@ -560,6 +571,7 @@ fn a_customized_analysis_command_uses_the_copies() {
     let p = preview(&mut wb, &java);
     let report = copy_and_apply(&mut wb, p.id).unwrap().unwrap();
     assert_eq!(report.analysis_java_files, Elsewhere);
+    assert!(p.analysis_files.is_empty() && report.analysis_files.is_empty());
     assert_eq!(saved_analysis(&product), analysis);
 }
 
@@ -684,8 +696,7 @@ fn remembered_match_engines_follow_the_copied_engine() {
     }
 }
 
-/// R09-5: a config that was Java's shipped one at the preview and changed before the import is
-/// not made this program's `configs/gtp.cfg`: the import copies the changed one.
+/// A changed config requires a new preview, even for a factory file.
 #[test]
 fn a_config_changed_after_the_preview_is_not_taken_for_the_shipped_one() {
     let tmp = tempfile::tempdir().unwrap();
@@ -696,6 +707,11 @@ fn a_config_changed_after_the_preview_is_not_taken_for_the_shipped_one() {
     let p = preview(&mut wb, &java);
     let changed = b"# changed after the preview\nmaxVisits = 1\n";
     write(&java.join("engines/katago/configs/gtp.cfg"), changed);
+    let before = product_files(&product);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).is_err());
+    assert_eq!(product_files(&product), before);
+    let p = preview(&mut wb, &java);
     copy_and_apply(&mut wb, p.id).unwrap().unwrap();
     let gtp = storage(&product).resources_dir.join("configs/gtp.cfg");
     assert!(!gtp.exists(), "this program's gtp.cfg was made from the changed config");
@@ -758,6 +774,9 @@ fn a_failed_import_never_removes_files_another_import_uses() {
     std::fs::create_dir_all(product.join("data/strength-models/m")).unwrap();
     let resources = storage(&product).resources_dir;
 
+    let mut wb_b = workbench(&product, Recorder::default());
+    let before = product_files(&product);
+    let original_commands = read_back_commands(&product);
     let (tx, rx) = std::sync::mpsc::channel();
     let (product_a, java_a2) = (product.clone(), java_a.clone());
     let a = std::thread::spawn(move || {
@@ -776,13 +795,10 @@ fn a_failed_import_never_removes_files_another_import_uses() {
     // B uses A's program folder and weight (A's work directory is B's program folder).
     let java_b = java_with(tmp.path(), "Java B", json!([{ "name": "B", "isDefault": true, "command": format!("\"{}\" gtp -model \"{}\"",
         s(&java_a.join("engines/katago/linux-x64/katago")), s(&java_a.join("weights/net.bin.gz"))) }]), json!({}));
-    let mut wb_b = workbench(&product, Recorder::default());
     let p = wb_b.preview_java_import(java_import::read(&JavaSource::new(&java_b, Some(&java_a))).unwrap());
-    let config_before = std::fs::read(storage(&product).config_file).ok();
+    let in_flight = product_files(&product);
     let b_first = copy_and_apply(&mut wb_b, p.id);
-    if b_first.is_err() {
-        assert_eq!(std::fs::read(storage(&product).config_file).ok(), config_before, "B refused with its settings unchanged");
-    }
+    let after_attempt = product_files(&product);
 
     // A fails at its settings write.
     let st = storage(&product);
@@ -812,10 +828,14 @@ fn a_failed_import_never_removes_files_another_import_uses() {
     }
     assert!(a_result.as_ref().is_err_and(|e| e.starts_with(SETTINGS_SAVE_FAILED)), "{a_result:?}");
 
-    // B, applied while A held its files (or again now), uses files that are there.
-    if b_first.is_err() {
-        copy_and_apply(&mut wb_b, p.id).unwrap().unwrap();
-    }
+    assert!(b_first.is_err(), "B must wait until A releases the import lock");
+    assert_eq!(after_attempt, in_flight);
+    assert_eq!(product_files(&product), before);
+    assert_eq!(read_back_commands(&product), original_commands);
+    let p = wb_b.preview_java_import(java_import::read(&JavaSource::new(&java_b, Some(&java_a))).unwrap());
+    copy_and_apply(&mut wb_b, p.id).unwrap().unwrap();
+    assert_eq!(ResourceStore::new(&resources).inventory().unwrap().weights.len(), 1);
+    assert_eq!(snapshot(&resources.join("java-import/history")).len(), 1);
     let command = read_back_commands(&product)[0].clone();
     assert!(split_command(&command)[0].starts_with(&s(&resources)), "{command}");
     assert!(missing_files(&command).is_empty(), "{command}");
@@ -871,8 +891,26 @@ fn a_stop_after_the_copy_finished_copying_keeps_nothing() {
     assert_eq!(report.engines[0].java_files, JavaEngineFiles::InJavaFolders);
 }
 
-/// A folder where this program's gtp.cfg goes is no config: the import with the copy is refused
-/// rather than naming it, and nothing is kept.
+#[test]
+fn stopping_after_staging_before_settings_does_not_publish_any_resource() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let original = read_back_commands(&product);
+    let p = preview(&mut wb, &java);
+    let before = product_files(&product);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    assert!(wb.cancel_java_engine_copy());
+    assert_eq!(wb.apply_java_import(p.id, &[], false, false, true, None).unwrap(), Err(lizzie_core::workbench::IMPORT_COPY_STOPPED));
+    assert_eq!(product_files(&product), before);
+    assert_eq!(read_back_commands(&product), original);
+    import_with_copy(&mut wb, p.id);
+    assert_eq!(std::fs::read_dir(storage(&product).resources_dir.join("java-import/history")).unwrap().count(), 1);
+}
+
+/// A blocked product config does not prevent importing Java's own independent file.
 #[test]
 fn a_folder_in_place_of_this_programs_gtp_cfg_is_not_taken_for_it() {
     let tmp = tempfile::tempdir().unwrap();
@@ -880,11 +918,10 @@ fn a_folder_in_place_of_this_programs_gtp_cfg_is_not_taken_for_it() {
     let product = tmp.path().join("product");
     let mut wb = workbench(&product, Recorder::default());
     std::fs::create_dir_all(storage(&product).resources_dir.join("configs/gtp.cfg")).unwrap();
-    let before = product_files(&product);
     let p = preview(&mut wb, &java);
-    let applied = copy_and_apply(&mut wb, p.id);
-    assert!(applied.is_err(), "{applied:?}");
-    assert_eq!(product_files(&product), before);
+    copy_and_apply(&mut wb, p.id).unwrap().unwrap();
+    assert!(storage(&product).resources_dir.join("configs/gtp.cfg").is_dir());
+    assert_eq!(std::fs::read(&option_values(&read_back_commands(&product)[0], "-config")[0]).unwrap(), JAVA_GTP);
 }
 
 /// A weight receipt left without its weight, where a copied weight is recorded, is as it was
@@ -904,6 +941,444 @@ fn a_failed_import_keeps_a_weight_receipt_that_was_there_before() {
 }
 
 // ---- Where the engine files really are, one copy of a weight, and drives without hard links.
+
+#[test]
+fn shared_and_independent_equal_configs_survive_reopen_and_local_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java folder", json!([
+        {"name":"A", "command":"engines/katago/linux-x64/katago gtp -config a/gtp.cfg -config b/gtp.cfg"},
+        {"name":"B", "command":"engines/katago/linux-x64/katago gtp -config a/sub/../gtp.cfg"},
+        {"name":"Independent", "command":"engines/katago/linux-x64/katago gtp -config b/gtp.cfg"}
+    ]), json!({}));
+    std::fs::create_dir_all(java.join("a/sub")).unwrap();
+    for name in ["a/gtp.cfg", "b/gtp.cfg"] { write(&java.join(name), JAVA_GTP); }
+    let product = tmp.path().join("product");
+    let resources = storage(&product).resources_dir;
+    write(&resources.join("configs/gtp.cfg"), JAVA_GTP);
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    let report = import_with_copy(&mut wb, p.id).0;
+    drop(wb);
+    let configs = |commands: &[String]| commands.iter().map(|c| option_values(c, "-config")).collect::<Vec<_>>();
+    let old = configs(&read_back_commands(&product));
+    assert_eq!(old[0], [old[1][0].clone(), old[2][0].clone()]);
+    assert_ne!(old[1], old[2]);
+    assert_eq!(holding(&resources, JAVA_GTP).len(), 3);
+    assert_eq!(report.engines[0].files[1].users, [1]);
+    assert_eq!(report.engines[0].files[2].users, [2]);
+    write(Path::new(&old[1][0]), b"edited");
+    let read: Vec<Vec<_>> = configs(&read_back_commands(&product)).iter().map(|paths| {
+        paths.iter().map(|path| std::fs::read(path).unwrap()).collect()
+    }).collect();
+    assert_eq!(read, [vec![b"edited".to_vec(), JAVA_GTP.to_vec()], vec![b"edited".to_vec()], vec![JAVA_GTP.to_vec()]]);
+    assert_eq!(std::fs::read(resources.join("configs/gtp.cfg")).unwrap(), JAVA_GTP);
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    let new = configs(&read_back_commands(&product));
+    assert_eq!(new[0][0], new[1][0]);
+    assert_ne!(new[1], old[1]);
+    assert_eq!(new[2], old[2]);
+    assert_eq!(std::fs::read(&old[1][0]).unwrap(), b"edited");
+    assert_eq!(std::fs::read(&new[1][0]).unwrap(), JAVA_GTP);
+}
+
+#[test]
+fn declined_program_cannot_supply_a_shared_model_or_receipt() {
+    use lizzie_core::api::CommandResult;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"A", "command":KATA_MINE},
+        {"name":"B", "command":"declined/katago gtp -model declined/secret.bin.gz --token DEMO"}
+    ]), json!({}));
+    write(&java.join("declined/katago"), b"other program");
+    write(&java.join("declined/secret.bin.gz"), b"a weight of my own");
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    assert!(p.engines[1].credential);
+    let model = &p.engines[0].files[1];
+    assert!(model.users.is_empty());
+    let destination = model.destination.as_deref().unwrap();
+    assert!(Path::new(destination).ends_with("weights/net.bin.gz"));
+    for selected in [&[1][..], &[]] {
+        let plan = wb.java_file_selection(p.id, selected.to_vec()).unwrap()();
+        let CommandResult::JavaImportFiles { files, bytes, .. } = wb.finish_java_file_selection(plan) else { panic!() };
+        if selected.is_empty() {
+            assert_eq!(files[0], p.engines[0].files);
+            assert_eq!(bytes, p.engine_copy_bytes);
+        } else {
+            assert_eq!(files[0][1].users, [1]);
+            assert_eq!(files[0][1].destination, files[1][1].destination);
+        }
+    }
+    let stale = wb.java_file_selection(p.id, vec![1]).unwrap()();
+    let p = preview(&mut wb, &java);
+    assert!(matches!(wb.finish_java_file_selection(stale), CommandResult::Refused { .. }));
+    std::fs::rename(java.join("declined"), tmp.path().join("gone")).unwrap();
+    let report = import_with_copy(&mut wb, p.id).0;
+    assert!(report.engines[1].files.is_empty());
+    assert_eq!(report.engines[0].files[1], *model);
+    assert_eq!(option_values(&read_back_commands(&product)[0], "-model"), [destination]);
+    for (path, bytes) in snapshot(&storage(&product).resources_dir) {
+        assert!(!s(&path).contains("declined") && !s(&path).contains("secret.bin.gz"));
+        if path.extension().is_some_and(|ext| ext == "json") {
+            let record = String::from_utf8(bytes).unwrap();
+            assert!(!record.contains("declined") && !record.contains("secret.bin.gz"));
+        }
+    }
+}
+
+#[test]
+fn dependency_change_reuses_the_embedded_model_across_program_versions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([{"name":"A", "command":"bin/katago gtp -model bin/net.bin.gz"}]), json!({}));
+    write(&java.join("bin/katago"), b"empty");
+    write(&java.join("bin/net.bin.gz"), b"model");
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let mut programs = Vec::new();
+    for (library, bytes) in [("v1", 12), ("v2", 7), ("v2", 0)] {
+        write(&java.join("bin/lib.so"), library.as_bytes());
+        let p = preview(&mut wb, &java);
+        assert_eq!(p.engine_copy_bytes, Some(bytes));
+        let r = import_with_copy(&mut wb, p.id).0;
+        assert_eq!(r.engines[0].files[1].reuse, bytes != 12);
+        programs.push(split_command(&read_back_commands(&product)[0]));
+    }
+    std::fs::rename(java, tmp.path().join("away")).unwrap();
+    assert_eq!(programs[1], programs[2]);
+    assert_ne!(programs[0][0], programs[1][0]);
+    for (program, library) in programs.iter().zip(["v1", "v2", "v2"]) {
+        assert_eq!(std::fs::read_to_string(Path::new(&program[0]).with_file_name("lib.so")).unwrap(), library);
+        assert_eq!(std::fs::read(&program[3]).unwrap(), b"model");
+        assert_eq!(program[3], programs[0][3]);
+    }
+    assert_eq!(holding(&storage(&product).resources_dir, b"model").len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_settings_accept_either_entry_and_reject_retargeting() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let config = java.join("config.txt");
+    std::fs::rename(&config, java.join("settings.json")).unwrap();
+    symlink("settings.json", &config).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    for input in [&java, &config] {
+        let p = preview(&mut wb, input);
+        assert!(p.engine_copy_bytes.is_some());
+        import_with_copy(&mut wb, p.id);
+    }
+    let p = preview(&mut wb, &config);
+    let before = product_files(&product);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    std::fs::copy(&config, java.join("other.json")).unwrap();
+    std::fs::remove_file(&config).unwrap();
+    symlink("other.json", &config).unwrap();
+    assert!(wb.apply_java_import(p.id, &[], false, false, true, None).is_err());
+    assert_eq!(product_files(&product), before);
+    let resources = storage(&product).resources_dir;
+    std::fs::rename(resources.join("java-import"), resources.join("moved")).unwrap();
+    symlink("moved", resources.join("java-import")).unwrap();
+    let guarded = preview(&mut wb, &config);
+    assert!(guarded.engine_copy_bytes.is_none());
+    assert!(guarded.engine_copy_error.as_deref().is_some_and(|reason| reason.contains("link")));
+}
+
+#[test]
+fn standalone_analysis_reports_reused_file_destinations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([]), json!({
+        "analysis-engine-command": "engines/katago/linux-x64/katago analysis -config configs/mine.cfg -model weights/net.bin.gz",
+        "analysis-engine-command-customized": true
+    }));
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    for reuse in [false, true] {
+        let p = preview(&mut wb, &java);
+        let r = import_with_copy(&mut wb, p.id).0;
+        assert_eq!(r.analysis_files, p.analysis_files);
+        assert_eq!(r.analysis_files.len(), 3);
+        assert!(r.analysis_files.iter().all(|f| f.reuse == reuse && f.users.is_empty()));
+        let st = storage(&product);
+        let command = settings::load_config(&st.config_file, &st.resources_dir).config.analysis_engine.command;
+        assert_eq!(option_values(&command, "-config"), [r.analysis_files[1].destination.as_deref().unwrap()]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn implicit_config_name_stays_linked_to_the_copied_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"Default", "command":"engines/katago/linux-x64/katago gtp"}, {"name":"Explicit", "command":KATA_MINE}
+    ]), json!({}));
+    std::os::unix::fs::symlink("../../../configs/mine.cfg", java.join("engines/katago/linux-x64/default.cfg")).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    let q = preview(&mut wb, &java);
+    assert_eq!(q.engine_copy_bytes, Some(0));
+    import_with_copy(&mut wb, q.id);
+    std::fs::rename(&java, tmp.path().join("away")).unwrap();
+    let commands = read_back_commands(&product);
+    let implicit = Path::new(&split_command(&commands[0])[0]).with_file_name("default.cfg");
+    let explicit = &option_values(&commands[1], "-config")[0];
+    assert!(same_file::is_same_file(&implicit, explicit).unwrap());
+    write(&implicit, b"changed");
+    assert_eq!(std::fs::read(explicit).unwrap(), b"changed");
+}
+
+#[test]
+fn leela_weights_outside_the_program_folder_are_copied_but_other_w_options_are_not() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"Leela", "command":"bin/leelaz -g -w weights/net.bin.gz"},
+        {"name":"Other", "command":"bin/other -w weights/other.gz"},
+        {"name":"Twin", "command":"bin/leelaz -g -w weights/twin.gz"}
+    ]), json!({}));
+    write(&java.join("bin/leelaz"), b"program");
+    write(&java.join("bin/other"), b"other");
+    write(&java.join("weights/other.gz"), b"unrelated");
+    std::fs::copy(java.join("weights/net.bin.gz"), java.join("weights/twin.gz")).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    assert_eq!(p.engines[0].files[1].users, [2]);
+    let r = import_with_copy(&mut wb, p.id).0;
+    assert_eq!(r.engines[0].files, p.engines[0].files);
+    assert_eq!(r.engines[1].files.len(), 1);
+    std::fs::rename(java, tmp.path().join("away")).unwrap();
+    let commands = read_back_commands(&product);
+    let weights = option_values(&commands[0], "-w");
+    assert_eq!(weights, option_values(&commands[2], "-w"));
+    assert_eq!(std::fs::read(&weights[0]).unwrap(), b"a weight of my own");
+    assert_eq!(option_values(&commands[1], "-w"), ["weights/other.gz"]);
+    assert!(holding(&storage(&product).resources_dir, b"unrelated").is_empty());
+}
+
+#[test]
+fn equal_weights_and_program_versions_with_different_dependencies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"A", "command": KATA_MINE},
+        {"name":"B", "command":"engines/katago/linux-x64/katago gtp -model weights/twin.bin.gz"}
+    ]), json!({}));
+    let product = tmp.path().join("product");
+    let resources = storage(&product).resources_dir;
+    let net = b"same model";
+    write(&java.join("weights/net.bin.gz"), net);
+    write(&java.join("weights/twin.bin.gz"), net);
+    let folder = java.join("engines/katago/linux-x64");
+    let mut versions = Vec::new();
+    for (program, library) in [("engine1", "lib1"), ("engine1", "lib2"), ("engine2", "lib2")] {
+        write(&folder.join("katago"), program.as_bytes());
+        write(&folder.join("libz.so.1"), library.as_bytes());
+        let mut wb = workbench(&product, Recorder::default());
+        let p = preview(&mut wb, &java);
+        let before = product_files(&product);
+        let old = read_back_commands(&product);
+        copy_and_fail_apply(&mut wb, &product, p.id);
+        assert_eq!(product_files(&product), before);
+        assert_eq!(read_back_commands(&product), old);
+        let report = import_with_copy(&mut wb, p.id).0;
+        let commands = read_back_commands(&product);
+        assert_eq!(option_values(&commands[0], "-model"), option_values(&commands[1], "-model"));
+        assert_eq!(holding(&resources, net).len(), 1);
+        assert_eq!(ResourceStore::new(&resources).inventory().unwrap().weights.len(), 1);
+        assert_eq!(report.engines[0].files[1].users, [1]);
+        let actual = split_command(&commands[0])[0].clone();
+        assert_eq!(report.engines[0].files[0].destination.as_ref(), Some(&actual));
+        versions.push((PathBuf::from(actual), program, library));
+    }
+    std::fs::rename(&java, tmp.path().join("away")).unwrap();
+    for (path, program, library) in versions {
+        assert_eq!(std::fs::read(&path).unwrap(), program.as_bytes());
+        assert_eq!(std::fs::read(path.with_file_name("libz.so.1")).unwrap(), library.as_bytes());
+    }
+    assert_eq!(std::fs::read_dir(resources.join("java-import/engines")).unwrap().count(), 3);
+    assert!(read_back_commands(&product).iter().all(|c| missing_files(c).is_empty()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_alias_cannot_redirect_a_preview_to_an_outside_file() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"A", "command": KATA_MINE},
+        {"name":"B", "command":"engines/katago/linux-x64/katago gtp -config configs/alias.cfg"}
+    ]), json!({}));
+    let alias = java.join("configs/alias.cfg");
+    symlink("mine.cfg", &alias).unwrap();
+    let outside = tmp.path().join("outside.cfg");
+    write(&outside, b"outside");
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    let before = product_files(&product);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.java_engine_copy(p.id, &[]).is_err());
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    std::fs::remove_file(&alias).unwrap();
+    symlink(&outside, &alias).unwrap();
+    assert!(wb.apply_java_import(p.id, &[], false, false, true, None).is_err());
+    assert_eq!(product_files(&product), before);
+    assert_eq!(std::fs::read(outside).unwrap(), b"outside");
+}
+
+#[test]
+fn missing_history_never_connects_equal_configs_or_replaces_untracked_copies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([{ "id":"A", "name":"A", "command": KATA_MINE }]), json!({}));
+    let product = tmp.path().join("product");
+    let resources = storage(&product).resources_dir;
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    drop(wb);
+    let first = read_back_commands(&product)[0].clone();
+    let original_config = option_values(&first, "-config")[0].clone();
+    let original_program = split_command(&first)[0].clone();
+    let history = resources.join("java-import/history");
+    let receipt = snapshot(&history).into_iter().next().unwrap();
+    let record: serde_json::Value = serde_json::from_slice(&receipt.1).unwrap();
+    let target = record["entries"][0]["files"].as_array().unwrap().iter().find(|f| {
+        resources.join(f["target"].as_str().unwrap()) == Path::new(&original_config)
+    }).unwrap();
+    assert_eq!(target["baseline"], lizzie_core::resources::sha256_file(Path::new(&original_config)).unwrap());
+    assert_eq!(record["entries"][0]["index"], 0);
+    std::fs::rename(history, tmp.path().join("history aside")).unwrap();
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    let current = read_back_commands(&product)[0].clone();
+    assert_ne!(option_values(&current, "-config")[0], original_config);
+    assert_ne!(split_command(&current)[0], original_program);
+    assert_eq!(option_values(&current, "-model"), option_values(&first, "-model"));
+    assert!(missing_files(&first).is_empty());
+    assert_eq!(std::fs::read(original_config).unwrap(), b"numSearchThreads = 3\n");
+}
+
+#[test]
+fn a_space_shortfall_stops_before_writing_or_registering_resources() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let before = product_files(&product);
+    let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
+    let store = ResourceStore::new(storage(&product).resources_dir);
+    let id = candidate.mapped.engines.as_ref().unwrap()[0].profile.id.clone();
+    let mut plan = engine_files::plan(&candidate.engine_files, &[(0, id)], &store, &Catalog::embedded().unwrap()).unwrap();
+    // Demand more free space than a real volume can supply without filling the test drive.
+    plan.bytes = u64::MAX;
+    let error = plan.stage(&std::sync::atomic::AtomicBool::new(false), |_, _| panic!("wrote before space check")).unwrap_err();
+    assert!(matches!(error, lizzie_core::resources::ResourceError::Io(e) if e.kind() == std::io::ErrorKind::StorageFull));
+    assert_eq!(product_files(&product), before);
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    assert_eq!(store.inventory().unwrap().weights.len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn same_file_hard_links_share_but_copies_do_not() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        { "name":"A", "command": KATA_MINE },
+        { "name":"B", "command":"engines/katago/linux-x64/katago gtp -config configs/linked.cfg" },
+        { "name":"C", "command":"engines/katago/linux-x64/katago gtp -config configs/copy.cfg" }
+    ]), json!({}));
+    let original = java.join("configs/mine.cfg");
+    std::fs::hard_link(&original, java.join("configs/linked.cfg")).unwrap();
+    std::fs::copy(&original, java.join("configs/copy.cfg")).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    let kept = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    for (i, users) in [vec![1], vec![0], vec![]].into_iter().enumerate() {
+        assert_eq!(p.engines[i].files.last().unwrap().original_users, users);
+        assert_eq!(kept.engines[i].files.last().unwrap().users, users);
+    }
+    let original_paths = read_back_commands(&product).into_iter().map(|c| option_values(&c, "-config")[0].clone()).collect::<Vec<_>>();
+    write(&original, b"edited at source");
+    assert_eq!(std::fs::read(&original_paths[1]).unwrap(), b"edited at source");
+    assert_ne!(std::fs::read(&original_paths[2]).unwrap(), b"edited at source");
+    write(&original, b"numSearchThreads = 3\n");
+    let p = preview(&mut wb, &java);
+    let report = import_with_copy(&mut wb, p.id).0;
+    assert_eq!(report.engines[0].files.last().unwrap().users, [1]);
+    let paths: Vec<_> = read_back_commands(&product).iter().map(|c| option_values(c, "-config")[0].clone()).collect();
+    assert_eq!(paths[0], paths[1]);
+    assert_ne!(paths[1], paths[2]);
+    std::fs::write(&paths[1], b"local").unwrap();
+    assert_eq!(std::fs::read(&paths[0]).unwrap(), b"local");
+    assert_eq!(std::fs::read(&paths[2]).unwrap(), std::fs::read(original).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn embedded_config_aliases_and_equal_models_have_one_destination_each() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"A", "command": KATA_MINE},
+        {"name":"B", "command":"engines/katago/linux-x64/katago gtp -config engines/katago/linux-x64/one.cfg -model engines/katago/linux-x64/one.bin.gz"},
+        {"name":"C", "command":"engines/katago/linux-x64/katago gtp -config engines/katago/linux-x64/two.cfg -model engines/katago/linux-x64/two.bin.gz"}
+    ]), json!({}));
+    let folder = java.join("engines/katago/linux-x64");
+    for name in ["one", "two"] {
+        std::fs::hard_link(java.join("configs/mine.cfg"), folder.join(format!("{name}.cfg"))).unwrap();
+        std::fs::copy(java.join("weights/net.bin.gz"), folder.join(format!("{name}.bin.gz"))).unwrap();
+    }
+    let product = tmp.path().join("product");
+    let resources = storage(&product).resources_dir;
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    assert_eq!(holding(&resources, b"numSearchThreads = 3\n").len(), 1);
+    assert_eq!(holding(&resources, b"a weight of my own").len(), 1);
+    let commands = read_back_commands(&product);
+    assert_eq!(commands.len(), 3);
+    for command in &commands {
+        assert!(missing_files(command).is_empty(), "{command}");
+        for option in ["-config", "-model"] {
+            let paths = option_values(command, option);
+            assert_eq!(paths.len(), 1);
+            assert_eq!(paths, option_values(&commands[0], option));
+        }
+    }
+    assert_eq!(preview(&mut wb, &java).engine_copy_bytes, Some(0));
+}
+
+#[test]
+fn an_occupied_destination_cannot_be_replaced_and_a_retry_has_one_receipt() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    let target = PathBuf::from(p.engines[0].files[0].destination.as_ref().unwrap());
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    write(&target, b"other batch");
+    assert!(wb.apply_java_import(p.id, &[], false, false, true, None).is_err());
+    let resources = storage(&product).resources_dir;
+    assert_eq!(holding(&resources, b"other batch"), [target.clone()]);
+    assert!(!resources.join("java-import/history").exists());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    drop(wb);
+    assert_eq!(std::fs::read_dir(resources.join("java-import/history")).unwrap().count(), 1);
+    assert_ne!(Path::new(&split_command(&read_back_commands(&product)[0])[0]), target);
+    assert_eq!(std::fs::read(target).unwrap(), b"other batch");
+}
 
 /// The files below `dir` holding `bytes`.
 fn holding(dir: &Path, bytes: &[u8]) -> Vec<PathBuf> {
@@ -978,6 +1453,30 @@ fn files_that_really_lie_outside_the_java_folders_are_not_copied() {
     assert!(missing_files(&commands[3]).is_empty(), "{}", commands[3]);
 }
 
+#[cfg(unix)]
+#[test]
+fn command_links_in_the_program_folder_do_not_add_second_model_or_config_copies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"Direct", "command":KATA_MINE},
+        {"name":"Alias", "command":"engines/katago/linux-x64/katago gtp -model engines/katago/linux-x64/net.bin.gz -config engines/katago/linux-x64/mine.cfg"}
+    ]), json!({}));
+    let folder = java.join("engines/katago/linux-x64");
+    std::os::unix::fs::symlink(java.join("weights/net.bin.gz"), folder.join("net.bin.gz")).unwrap();
+    std::os::unix::fs::symlink(java.join("configs/mine.cfg"), folder.join("mine.cfg")).unwrap();
+    let product = tmp.path().join("product");
+    let resources = storage(&product).resources_dir;
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    let commands = read_back_commands(&product);
+    assert_eq!(commands[0], commands[1]);
+    assert_eq!(holding(&resources, b"a weight of my own").len(), 1);
+    assert_eq!(holding(&resources, b"numSearchThreads = 3\n").len(), 1);
+    let p = preview(&mut wb, &java);
+    assert_eq!(p.engine_copy_bytes, Some(0));
+}
+
 /// One weight named by two paths that differ only in how they lead to it is copied once and both
 /// commands name that copy: beside the engines, and inside the program folder copied whole, where
 /// the copy is the folder's.
@@ -1016,53 +1515,33 @@ fn one_weight_named_two_ways_is_copied_once() {
     }
 }
 
-/// Where hard links cannot be made (exFAT drives; here, a staging folder on another file system
-/// than the weights and configs), the files are copied into place and the import completes; a
-/// config of this program written meanwhile is not written over.
-#[cfg(target_os = "linux")]
+/// A managed subfolder must not redirect staging or publication outside the resource root.
+#[cfg(unix)]
 #[test]
-fn without_hard_links_the_files_are_copied_into_place() {
-    use std::os::unix::fs::MetadataExt;
-    use JavaEngineFiles::*;
-    let tmp = tempfile::tempdir().unwrap();
-    let device = |p: &Path| std::fs::metadata(p).unwrap().dev();
-    let elsewhere = [Path::new("/dev/shm"), Path::new(env!("CARGO_TARGET_TMPDIR"))]
-        .into_iter()
-        .find(|p| p.is_dir() && device(p) != device(tmp.path()))
-        .expect("a file system other than the temporary folder's");
-    let other = tempfile::tempdir_in(elsewhere).unwrap();
-    let java = java_fixture(tmp.path());
-    let product = tmp.path().join("product");
-    let resources = storage(&product).resources_dir;
-    std::fs::create_dir_all(&resources).unwrap();
-    std::os::unix::fs::symlink(other.path(), resources.join("java-import")).unwrap();
-    let mut wb = workbench(&product, Recorder::default());
-
-    let p = preview(&mut wb, &java);
-    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
-    let staged = job.run(|_, _| {});
-    assert!(wb.finish_java_engine_copy(p.id, staged).unwrap());
-    write(&resources.join("configs/gtp.cfg"), b"# written meanwhile\n");
-    let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
-
-    let files: Vec<_> = report.engines.iter().map(|e| e.java_files).collect();
-    assert_eq!(files, [Copied, Copied, Copied, Copied, Elsewhere]);
-    assert_eq!(std::fs::read(resources.join("weights/net.bin.gz")).unwrap(), b"a weight of my own");
-    assert_eq!(std::fs::read(resources.join("configs/gtp.cfg")).unwrap(), b"# written meanwhile\n");
-    assert_eq!(std::fs::read(resources.join("configs/analysis.cfg")).unwrap(), JAVA_ANALYSIS);
-    let commands = read_back_commands(&product);
-    for command in &commands[..4] {
-        assert!(missing_files(command).is_empty(), "{command}");
+fn linked_resource_folders_are_refused_without_writes() {
+    for sub in ["java-import", "java-import/configs", "java-import/engines", "java-import/history", "weights"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_fixture(tmp.path());
+        let product = tmp.path().join("product");
+        let resources = storage(&product).resources_dir;
+        let outside = tmp.path().join("outside");
+        let mut wb = workbench(&product, Recorder::default());
+        let p = preview(&mut wb, &java);
+        let link = resources.join(sub);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let before = product_files(&product);
+        let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+        let stage = job.run(|_, _| {});
+        if wb.finish_java_engine_copy(p.id, stage).is_ok() {
+            assert!(wb.apply_java_import(p.id, &[], false, false, true, None).is_err());
+        }
+        assert_eq!(product_files(&product), before, "{sub}");
     }
-    assert_eq!(option_values(&commands[0], "-config"), [s(&resources.join("configs/gtp.cfg"))]);
-    let left: Vec<_> = std::fs::read_dir(other.path()).unwrap().map(|e| e.unwrap().file_name()).filter(|n| n.to_string_lossy().starts_with(".staging")).collect();
-    assert!(left.is_empty(), "{left:?}");
 }
 
-/// Two engines on Java's unchanged gtp.cfg, imported where this program has none yet: the copy
-/// creates this program's gtp.cfg once and both engines use it.
 #[test]
-fn two_engines_on_javas_unchanged_config_share_this_programs_new_one() {
+fn two_engines_on_javas_unchanged_config_share_one_imported_file() {
     let tmp = tempfile::tempdir().unwrap();
     let gtp = "-config engines/katago/configs/gtp.cfg";
     let java = java_with(tmp.path(), "Lizzie Next", json!([
@@ -1074,9 +1553,10 @@ fn two_engines_on_javas_unchanged_config_share_this_programs_new_one() {
     let mut wb = workbench(&product, Recorder::default());
     let p = preview(&mut wb, &java);
     copy_and_apply(&mut wb, p.id).unwrap().unwrap();
-    assert_eq!(std::fs::read(resources.join("configs/gtp.cfg")).unwrap(), JAVA_GTP);
+    let copies = holding(&resources, JAVA_GTP);
+    assert_eq!(copies.len(), 1);
     for command in read_back_commands(&product) {
-        assert_eq!(option_values(&command, "-config"), [s(&resources.join("configs/gtp.cfg"))], "{command}");
+        assert_eq!(option_values(&command, "-config"), [s(&copies[0])], "{command}");
     }
 }
 

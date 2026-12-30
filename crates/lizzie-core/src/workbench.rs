@@ -72,7 +72,7 @@ pub use readboard::ReadBoardInstall;
 pub use fox_kifu::FoxKifuJob;
 pub use tencent_kifu::TencentKifuJob;
 pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMITED};
-pub use importing::{EngineCopyJob, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
+pub use importing::{EngineCopyJob, PreparedJavaFiles, PreparedJavaImport, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
 pub use resources::{
@@ -416,6 +416,7 @@ pub struct Workbench {
     /// The Java import the user is looking at, by preview id.
     java_preview: Option<(u64, crate::java_import::Candidate)>,
     java_engines: Option<importing_engines::Preview>,
+    java_plan: Option<std::io::Result<crate::java_import::engine_files::CopyPlan>>,
     /// The Java engine files copied for that preview, put in place when it is applied.
     java_engine_files: Option<(u64, crate::java_import::engine_files::Staged)>,
     /// The copy of the Java engine files running for an import.
@@ -659,6 +660,7 @@ impl Workbench {
             java_candidates: Vec::new(),
             java_preview: None,
             java_engines: None,
+            java_plan: None,
             java_engine_files: None,
             java_copy: None,
             java_rules_imported: None,

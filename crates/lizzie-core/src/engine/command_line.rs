@@ -67,9 +67,9 @@ const CONFIG: [&str; 2] = ["-config", "--config"];
 
 /// Every file switch a local launch checks, including repeated configs. The option is
 /// returned in its canonical spelling for Java's launch resolver, not for display.
-pub(crate) fn launch_file_option(arg: &str) -> Option<(&'static str, Option<&str>)> {
+pub(crate) fn launch_file_option<'a>(program: &str, arg: &'a str) -> Option<(&'static str, Option<&'a str>)> {
     let (option, inline) = arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v)));
-    let canonical = if MODEL.iter().any(|s| s.eq_ignore_ascii_case(option)) {
+    let canonical = if MODEL.iter().any(|s| s.eq_ignore_ascii_case(option)) || super::gtp::leela_weight(program, option) {
         "-model"
     } else if inline.is_none() && option.eq_ignore_ascii_case("-jar") {
         "-jar"

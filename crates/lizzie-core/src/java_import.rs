@@ -36,7 +36,7 @@ use serde_json::{Map, Value};
 use crate::api::{
     EngineProblem, ImportEngineView, ImportFailure, ImportItemView, ImportReason, ImportStatus, ImportTarget, JavaEngineFiles,
 };
-use crate::engine::gtp::{join_command, prepare_launch, split_command, FILE_PATH_OPTIONS};
+use crate::engine::gtp::{join_command, split_command};
 use crate::engine::profile::{new_profile_id, CustomPdaMode, CustomPdaSettings, EngineKomi, EngineProfile, EngineSettings, EngineStartup};
 use crate::engine::rules::RuleSet;
 use crate::engine::runtime::LeelaOption;
@@ -3535,6 +3535,7 @@ fn engine(
         unmigrated_fields,
         incompatible_fields,
         java_files: JavaEngineFiles::Elsewhere,
+        files: Vec::new(),
         java_app_missing: false,
     };
     // Java recognizes cloud markers before process/SSH path preparation.
@@ -3664,39 +3665,11 @@ fn in_java_app(path: &Path) -> bool {
 /// The command with paths relative to the Java folders made absolute (as Java would launch it),
 /// recording paths that do not exist. A command that needs no change is kept as written.
 fn resolve_command(command: &str, roots: &[PathBuf], problems: &mut Vec<EngineProblem>) -> String {
-    let Some(spec) = prepare_launch(command, roots) else {
-        problems.push(EngineProblem::EmptyCommand);
-        return command.to_string();
-    };
-    let mut tokens = vec![spec.program];
-    tokens.extend(spec.args);
-
-    let program = Path::new(&tokens[0]);
-    let found = if program.is_absolute() {
-        program.is_file()
-    } else if tokens[0].contains(['/', '\\']) {
-        false
-    } else {
-        // A bare name is looked up on PATH when the process starts.
-        on_path(&tokens[0])
-    };
-    if !found {
-        problems.push(EngineProblem::ProgramNotFound {
-            path: sanitize(&tokens[0]),
-        });
+    let mut resolved = command.to_owned();
+    if !crate::engine::ssh::is_external_ssh(command) {
+        selection::local_files(&mut resolved, roots, None, problems);
     }
-    for w in tokens.windows(2) {
-        if FILE_PATH_OPTIONS.contains(&w[0].as_str()) && !w[1].starts_with('-') && !Path::new(&w[1]).exists() {
-            problems.push(EngineProblem::FileNotFound {
-                option: w[0].clone(),
-                path: sanitize(&w[1]),
-            });
-        }
-    }
-    if tokens == split_command(command.trim()) {
-        return command.to_string();
-    }
-    join_command(&tokens).unwrap_or_else(|| command.to_string())
+    resolved
 }
 
 fn on_path(name: &str) -> bool {

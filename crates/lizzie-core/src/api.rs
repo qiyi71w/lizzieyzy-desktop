@@ -817,6 +817,8 @@ pub enum Command {
     SetBottomButtons {
         settings: crate::settings::BottomButtonSettings,
     },
+    /// Recalculate the same preview's file destinations for the credential choices.
+    PlanJavaImportFiles { preview: u64, copy_credentials: Vec<u32> },
 }
 
 /// 人机对弈's two modes (`isPlayingAgainstLeelaz` / `isAnaPlayingAgainstLeelaz`).
@@ -1311,6 +1313,13 @@ pub enum CommandResult {
     /// Answer to [`Command::InspectMatchRules`]: the 本局规则详情 text, as the saved record's
     /// 本局规则 block has it.
     MatchRulesDetails { text: String },
+    /// Per-row files in preview order, followed by the separate local analysis command.
+    JavaImportFiles {
+        files: Vec<Vec<ImportFileView>>,
+        analysis_files: Vec<ImportFileView>,
+        bytes: Option<u64>,
+        error: Option<String>,
+    },
 }
 
 /// Structured reason why a 死活围墙 could not be built.
@@ -2457,6 +2466,25 @@ pub enum EngineProblem {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ImportFileKind {
+    Program,
+    Config,
+    Weight,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ImportFileView {
+    pub kind: ImportFileKind,
+    pub source: String,
+    pub destination: Option<String>,
+    pub reuse: bool,
+    pub users: Vec<u32>,
+    pub analysis: bool,
+    pub original_users: Vec<u32>,
+    pub original_analysis: bool,
+}
+
 /// One Java engine entry (`leelaz.engine-settings-list`).
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct ImportEngineView {
@@ -2481,6 +2509,7 @@ pub struct ImportEngineView {
     /// The program, or a file it names, was in a LizzieYzy Next (Java) macOS app
     /// (`….app/Contents/app/`) and is gone: that app was replaced, moved or deleted.
     pub java_app_missing: bool,
+    pub files: Vec<ImportFileView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
@@ -2542,12 +2571,14 @@ pub struct ImportPreviewView {
     /// Java 存档与读档 slots; imported only when the user chooses to.
     pub recovery: Vec<ImportSlotView>,
     /// The bytes copying the engines' files from the Java folders takes (`copy_engines` of
-    /// [`Command::ApplyJavaImport`], counted as if every engine's credentials were copied); null
-    /// when no engine uses files there.
+    /// [`Command::ApplyJavaImport`]) for the current credential selection. A planning error
+    /// is distinct from a selection without Java files.
     pub engine_copy_bytes: Option<u64>,
     /// The program folder chosen, left out because it is (or is inside) this product's own
     /// program or app folder.
     pub program_dir_refused: Option<String>,
+    pub engine_copy_error: Option<String>,
+    pub analysis_files: Vec<ImportFileView>,
 }
 
 /// Non-secret Java API-key import choice. The credential never enters a core view or config.
@@ -2568,6 +2599,7 @@ pub struct ImportReportView {
     /// The imported language applies after a restart.
     pub restart_required: bool,
     pub recovery: Vec<ImportSlotView>,
+    pub analysis_files: Vec<ImportFileView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

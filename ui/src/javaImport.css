@@ -16,7 +16,8 @@
 .java-import-choices:not(:empty) {
   margin-top: 12px;
 }
-.java-import-choices:empty {
+.java-import-choices:empty,
+.java-import .ds-row[hidden] {
   display: none;
 }
 .java-import p {
@@ -108,17 +109,59 @@
 .java-import-engines .engine-table th:is(:nth-child(4), :nth-child(5)) {
   width: auto;
 }
+.java-import-engines td:nth-child(4) {
+  overflow-wrap: normal;
+}
 .java-import-engines th:nth-child(1) {
   width: calc(var(--ds-size) * 3.5);
 }
 .java-import-engines th:nth-child(2) {
-  width: 14%;
+  width: 25%;
 }
 .java-import-engines th:nth-child(3) {
   width: 38%;
 }
 .java-import-engines :is(th, td):nth-child(1) {
   text-align: center;
+}
+/* The full command is in the expanded row. Let the dialog scroll the details and keep
+   its footer visible rather than nesting a second small scrolling viewport. */
+.java-import-command {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.java-import-engines.expanded {
+  max-height: none;
+}
+.java-import-file-toggle {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.java-import-file-toggle,
+.java-import input {
+  scroll-margin-block: 28px max(80px, 6em);
+}
+.java-import details .java-import-files,
+.java-import-engines .engine-table td.java-import-files {
+  text-align: start;
+  background: var(--ds-sunken);
+  padding: 6px 12px;
+  user-select: text;
+}
+.java-import-files > div + div {
+  border-top: 1px solid var(--ds-line);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.java-import-files p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.java-import-files p + p {
+  color: var(--ds-text-2);
 }
 .java-import-problem {
   color: var(--ds-danger-text);
@@ -129,6 +172,7 @@
   padding-top: 6px;
 }
 .java-import summary {
+  scroll-margin-block: 28px max(80px, 6em);
   color: var(--ds-text-2);
   font-weight: 600;
 }
