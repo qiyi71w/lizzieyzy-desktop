@@ -1,6 +1,7 @@
 //! Append only. Full import has a separate preview and commit because replacing settings,
 //! moving credentials and restarting engines are not part of this operation.
-use super::{EngineCopyJob, Workbench, IMPORT_COPY_STOPPED, IMPORT_STALE};
+use super::{settings_error, EngineCopyJob, Workbench, IMPORT_COPY_STOPPED, IMPORT_STALE, SETTINGS_SAVE_FAILED};
+use crate::settings::{self, resource_paths::PathForm, Config};
 use crate::api::{ApiError, CommandResult, ErrorKind, JavaEngineRow, JavaEngineSkip, JavaEnginesPreview};
 use crate::java_import::engine_files::CopyPlan;
 use crate::sanitize::sanitize;
@@ -127,6 +128,17 @@ impl Workbench {
         Some(self.start_java_copy(id, Some(revision), plan))
     }
 
+    // A fresh preview in a stale window is still based on that window's old engine list.
+    // Check the actual list, without startup's recovery writes or a second source of defaults.
+    fn saved_engines_match(&self, expected: &[EngineProfile]) -> Result<bool, ApiError> {
+        let Some(bytes) = settings::read_previous(&self.storage.config_file)
+            .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))? else { return Ok(expected.is_empty()) };
+        let mut saved: Config = serde_json::from_slice(&bytes).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+        saved.convert_resource_paths(&self.storage.resources_dir, PathForm::Actual);
+        EngineSettings::group(&mut saved.engine.engines, saved.engine.category_order);
+        Ok(saved.engine.engines == expected)
+    }
+
     pub fn apply_java_engines(
         &mut self, id: u64, selected: &[u32], copy_plan: Option<u64>, current: EngineBatch,
     ) -> Result<Result<Vec<JavaEngineRow>, &'static str>, ApiError> {
@@ -159,10 +171,6 @@ impl Workbench {
             if !files.bind_entries(entries) { return Ok(Err(IMPORT_STALE)); }
             let placed = files.commit(self.resources.store(), self.resources.catalog())
                 .map_err(|e| ApiError::new(ErrorKind::Io, format!("putting the copied engine files in place failed: {e}")))?;
-            // A competing process may have committed while this worker was staging.
-            if settings_stamp(&self.storage.config_file) != preview.disk {
-                return Ok(Err(IMPORT_STALE));
-            }
             placed.describe_selected(&mut rows);
             for (row, profile) in rows.iter_mut().filter(|r| r.added_id.is_some()).zip(&mut engines[preview.targets.len()..]) {
                 if let Some(command) = placed.rewrite(row.index as usize, &profile.command) {
@@ -175,6 +183,10 @@ impl Workbench {
             current.engine_files.describe_selected(&mut rows, None);
             None
         };
+        // Check under the publication lock when copying. An opposing save must not be
+        // adopted as our baseline simply because the dialog refreshed after a refusal.
+        if !self.saved_engines_match(&preview.targets)? { return Ok(Err("product.jei_reopen")); }
+        if settings_stamp(&self.storage.config_file) != preview.disk { return Ok(Err(IMPORT_STALE)); }
         EngineSettings::group(engines, next.engine.category_order);
         // Unlike a catalog edit, this cannot change a running entry or an analysis tie. Commit
         // only config.json, without migrating unrelated credentials or evaluating engine startup.

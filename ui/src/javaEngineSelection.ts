@@ -228,6 +228,14 @@ export function engineSelection(
     submit.dataset.key = "import-apply";
     held.forEach(el => { el.inert = false; });
     if (leaving) { back(); return; }
+    if (result?.type === "Refused" && result.message_key === "product.jei_reopen") {
+      held.forEach(el => { el.inert = true; });
+      submit.disabled = true;
+      submit.textContent = product("jei_apply", selected().length);
+      prompt.textContent = product("jei_reopen");
+      previous.focus();
+      return;
+    }
     if (result?.type === "Refused" && result.message_key === IMPORT_COPY_STOPPED) {
       await refresh();
       notice = product("importCopyStopped");

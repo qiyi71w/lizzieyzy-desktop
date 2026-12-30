@@ -166,7 +166,7 @@ function showSource(dialog: ImportDialog, folder = "", program: string | null = 
       const back = () => showSource(dialog, config_dir, program_dir, true);
       engineSelection(body, r.preview, config_dir, program_dir, back, close, problemText, dialog.signal, async (id, selected, copy_plan) => {
         const result = await run({ type: "AppendJavaEngines", preview: id, selected, copy_plan }, undefined,
-          key => key === "product.importStale" || key === IMPORT_COPY_STOPPED);
+          key => key === "product.importStale" || key === "product.jei_reopen" || key === IMPORT_COPY_STOPPED);
         if (!body.isConnected) return result;
         body.inert = false;
         if (result?.type === "JavaEnginesAppended") {

@@ -368,6 +368,12 @@ fn copying_from_two_previews_does_not_overwrite_the_winner() {
     a.apply_java_engines(first, &[0], Some(ta), read()).unwrap().unwrap();
     let winner = product_files(&product).1.into_iter().filter(|(p, _)| !p.components().any(|c| c.as_os_str().to_string_lossy().starts_with(".staging-"))).collect::<Vec<_>>();
     assert!(b.apply_java_engines(second, &[3], Some(tb), read()).unwrap().is_err());
+    // Refresh in the losing window cannot silently overwrite the other session, with
+    // or without resource placement. Only a reopened session knows the winner's list.
+    let (refreshed, tc) = staged(&mut b, 3);
+    assert!(b.apply_java_engines(refreshed, &[3], Some(tc), read()).unwrap().is_err());
+    assert!(b.apply_java_engines(refreshed, &[3], None, read()).unwrap().is_err());
+    assert!(b.config().engine.engines.is_empty());
     assert_eq!(product_files(&product).1, winner);
     let mut reopened = workbench(&product, Recorder::default());
     assert_eq!(reopened.config().engine, a.config().engine);

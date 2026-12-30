@@ -18,6 +18,7 @@ export function engineCopyTotals(rows: JavaEngineRow[]): string {
 
 registerProduct({
   ZhCn: {
+    jei_reopen: "其他窗口已更改引擎列表。请重新打开应用后再导入。",
     jei_space: "预计新增 {0}",
     jei_totals: "新增 {0}，复用 {1} 个文件",
     jei_depends: "仍依赖 Java 版目录：{0}",
@@ -54,6 +55,7 @@ registerProduct({
     jei_reportLog: "查看详细日志",
   },
   ZhTw: {
+    jei_reopen: "其他視窗已變更引擎清單。請重新開啟應用程式再匯入。",
     jei_space: "預計新增 {0}",
     jei_totals: "新增 {0}，重用 {1} 個檔案",
     jei_depends: "仍依賴 Java 版資料夾：{0}",
@@ -90,6 +92,7 @@ registerProduct({
     jei_reportLog: "檢視詳細記錄",
   },
   EnUs: {
+    jei_reopen: "The engine list changed in another window. Reopen the app before importing.",
     jei_space: "Extra space: {0}",
     jei_totals: "Added: {0} · Files reused: {1}",
     jei_depends: "Still using Java folders: {0}",
@@ -126,6 +129,7 @@ registerProduct({
     jei_reportLog: "View detailed log",
   },
   JaJp: {
+    jei_reopen: "別のウィンドウでエンジン一覧が変更されました。アプリを開き直してからインポートしてください。",
     jei_space: "必要な空き容量：{0}",
     jei_totals: "追加：{0}、再利用：{1} ファイル",
     jei_depends: "Java 版フォルダーを引き続き使用：{0}",
@@ -162,6 +166,7 @@ registerProduct({
     jei_reportLog: "詳細ログを表示",
   },
   KoKr: {
+    jei_reopen: "다른 창에서 엔진 목록을 변경했습니다. 앱을 다시 연 후 가져오세요.",
     jei_space: "추가 공간: {0}",
     jei_totals: "추가: {0} · 재사용 파일: {1}개",
     jei_depends: "Java 버전 폴더 계속 사용: {0}",
@@ -198,6 +203,7 @@ registerProduct({
     jei_reportLog: "상세 로그 보기",
   },
   ThTh: {
+    jei_reopen: "มีการแก้ไขรายการเอนจินในหน้าต่างอื่น โปรดเปิดแอปใหม่ก่อนนำเข้า",
     jei_space: "พื้นที่เพิ่ม: {0}",
     jei_totals: "เพิ่ม {0} · ใช้ไฟล์เดิม {1} ไฟล์",
     jei_depends: "ยังใช้โฟลเดอร์ Java: {0}",
