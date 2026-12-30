@@ -157,7 +157,7 @@ impl Workbench {
         self.guard_java_saves = true;
         let staged = self.java_engine_files.take().map(|(_, staged)| staged);
         if self.java_copy.take().is_some_and(|copy| copy.cancel.load(Ordering::Acquire)) { return Ok(Err(IMPORT_COPY_STOPPED)); }
-        if current != preview.batch || self.config.engine.engines != preview.targets || selected.is_empty() {
+        if current != preview.batch || selected.is_empty() {
             return Ok(Err(IMPORT_STALE));
         }
         let mut chosen = HashMap::new();
@@ -179,6 +179,7 @@ impl Workbench {
             } else { None };
             if chosen.insert(choice.index, target).is_some() { return Ok(Err(IMPORT_STALE)); }
         }
+        if self.config.engine.engines != preview.targets { return Ok(Err(IMPORT_STALE)); }
         if !replaced.is_empty() && !confirmed { return Ok(Err(IMPORT_NEEDS_REPLACE)); }
         let mut rows = preview.plan.rows.clone();
         let mut next = self.config.clone();
