@@ -1547,8 +1547,8 @@ fn infos(top: (&str, f64), second: (&str, f64)) -> Value {
     ])
 }
 /// Answers the companion's queries with `policy` and the search's `infos` until it asks no more,
-/// then lets the reply's think time pass; returns the visits each query asked for.
-fn respond(f: &mut Fixture, id: InstanceId, policy: Value, infos: Value) -> Vec<u64> {
+/// then returns the visits each query asked for and the tick that played the reply.
+fn respond(f: &mut Fixture, id: InstanceId, policy: Value, infos: Value) -> (Vec<u64>, Instant) {
     let mut visits = Vec::new();
     for _ in 0..6 {
         let pending = f.world.take(id);
@@ -1568,8 +1568,9 @@ fn respond(f: &mut Fixture, id: InstanceId, policy: Value, infos: Value) -> Vec<
             );
         }
     }
-    f.wb.engine_tick(Instant::now() + Duration::from_secs(15));
-    visits
+    let played = Instant::now() + Duration::from_secs(15);
+    f.wb.engine_tick(played);
+    (visits, played)
 }
 fn ai_move(f: &Fixture) -> NodeKind {
     let view = f.wb.inspect();
@@ -1585,7 +1586,7 @@ const LEVELS: [CoachLevel; 2] = [CoachLevel::Kyu5, CoachLevel::Dan3];
 fn the_ai_passes_when_katago_says_so_once_forty_percent_of_the_board_is_played() {
     for level in LEVELS {
         let (mut f, id) = ai_turn(level, 145);
-        let visits = respond(
+        let (visits, _) = respond(
             &mut f,
             id,
             json!({"K10":0.7,"pass":0.3}),
@@ -1606,7 +1607,7 @@ fn the_ai_passes_when_katago_says_so_once_forty_percent_of_the_board_is_played()
 fn before_forty_percent_the_ai_does_not_pass_unless_the_player_just_passed() {
     for level in LEVELS {
         let (mut f, id) = ai_turn(level, 144);
-        let visits = respond(
+        let (visits, _) = respond(
             &mut f,
             id,
             json!({"K10":0.7,"pass":0.3}),
@@ -1746,16 +1747,16 @@ fn after_a_handicap_game_an_even_game_takes_the_chosen_rule_sets_komi() {
 }
 
 /// A new game, the player Black under `komi`: the player passes, then the AI after KataGo's
-/// search; returns KataGo's count query.
-fn both_pass(mut f: Fixture, lv: CoachLevel, komi: f64) -> (Fixture, InstanceId, Value) {
+/// search; returns KataGo's count query and the time it was issued.
+fn both_pass(mut f: Fixture, lv: CoachLevel, komi: f64) -> (Fixture, InstanceId, Value, Instant) {
     f.wb.set_komi(komi).unwrap();
     let id = start(&mut f, black(level(lv, Pace::Fast)), false);
     ready(&mut f, id);
     assert_eq!(f.wb.human_sl(HumanSlCommand::Pass).unwrap(), CommandResult::Done);
-    respond(&mut f, id, json!({"K10":0.7,"pass":0.3}), infos(("pass", 0.5), ("K10", 0.4)));
+    let (_, asked) = respond(&mut f, id, json!({"K10":0.7,"pass":0.3}), infos(("pass", 0.5), ("K10", 0.4)));
     let id = f.world.worker();
     let q = f.world.query(id);
-    (f, id, q)
+    (f, id, q, asked)
 }
 /// KataGo's count: `lead`, the score lead of the side to move.
 fn count(f: &mut Fixture, id: InstanceId, q: &Value, lead: f64) {
@@ -1792,7 +1793,7 @@ fn saved_result(f: &mut Fixture) -> String {
 #[test]
 fn both_passes_end_the_game_and_the_count_goes_into_the_record() {
     for lv in LEVELS {
-        let (mut f, id, q) = both_pass(fixture(true), lv, 7.5);
+        let (mut f, id, q, _) = both_pass(fixture(true), lv, 7.5);
         assert_eq!(q["maxVisits"], 200, "{lv:?}");
         assert!(q["overrideSettings"].get("humanSLProfile").is_none());
         assert_eq!(q["komi"], 7.5);
@@ -1848,7 +1849,7 @@ fn under_button_rules_an_even_count_goes_to_the_first_passer() {
         ),
         (2.6, won(Stone::Black, "2"), "B+2"),
     ] {
-        let (mut f, id, q) = both_pass(button(), CoachLevel::Kyu5, 7.0);
+        let (mut f, id, q, _) = both_pass(button(), CoachLevel::Kyu5, 7.0);
         assert_eq!(q["rules"]["hasButton"], true);
         count(&mut f, id, &q, lead);
         assert_eq!(result(&f), expected, "{lead}");
@@ -1876,7 +1877,7 @@ fn under_button_rules_an_even_count_goes_to_the_first_passer() {
     );
     assert_eq!(f.wb.document().record.info.result, "W+");
     // No button: an even count under komi 7 is a draw.
-    let (mut f, id, q) = both_pass(fixture(true), CoachLevel::Kyu5, 7.0);
+    let (mut f, id, q, _) = both_pass(fixture(true), CoachLevel::Kyu5, 7.0);
     count(&mut f, id, &q, 0.3);
     assert_eq!(
         result(&f),
@@ -1897,7 +1898,7 @@ fn a_count_keeps_the_rules_it_was_asked_under_when_the_foreground_exits() {
     let fg = foreground_with(&mut f, BUTTON);
     f.wb.set_komi(7.0).unwrap();
     serve_with(&mut f, fg, false, BUTTON);
-    let (mut f, id, q) = both_pass(f, CoachLevel::Kyu5, 7.0);
+    let (mut f, id, q, _) = both_pass(f, CoachLevel::Kyu5, 7.0);
     assert_eq!(q["rules"]["hasButton"], true);
     f.wb.engine_input(fg, EngineInput::Exited(Some(1)));
     f.wb.engine_tick(Instant::now() + Duration::from_secs(1));
@@ -1919,13 +1920,12 @@ fn a_count_keeps_the_rules_it_was_asked_under_when_the_foreground_exits() {
 #[test]
 fn a_failed_count_leaves_the_game_uncounted_and_the_record_without_a_result() {
     for failure in ["timeout", "error", "no lead", "exit"] {
-        let (mut f, id, q) = both_pass(fixture(true), CoachLevel::Kyu5, 7.5);
+        let (mut f, id, q, asked) = both_pass(fixture(true), CoachLevel::Kyu5, 7.5);
         match failure {
             "timeout" => {
-                // The count was asked at the tick that played the AI's pass, 15 s on.
-                f.wb.engine_tick(Instant::now() + Duration::from_secs(15 + 19));
+                f.wb.engine_tick(asked + Duration::from_secs(19));
                 assert!(f.wb.inspect().human_sl.unwrap().counting);
-                f.wb.engine_tick(Instant::now() + Duration::from_secs(15 + 21));
+                f.wb.engine_tick(asked + Duration::from_secs(21));
             }
             "error" => out(&mut f.wb, id, json!({"id":q["id"],"error":"search failed"})),
             "no lead" => out(&mut f.wb, id, json!({"id":q["id"],"moveInfos":[]})),
@@ -4206,16 +4206,17 @@ fn a_new_board_whose_engine_does_not_answer_in_time_asks_and_plays_under_the_rul
         let mut held = JAPANESE.to_string();
         let before = f.wb.document().id;
         let id = start(&mut f, settings(PlayerColor::Black), false);
-        ready(&mut f, id);
+        let prepared = Instant::now();
+        ready_at(&mut f, id, prepared);
         if was_sent {
             // It still answers what stopped its analysis, then nothing.
             serve_taking_once(&mut f, fg, &mut held);
         }
-        f.wb.engine_tick(Instant::now() + Duration::from_secs(4));
+        f.wb.engine_tick(prepared + Duration::from_secs(4));
         assert_eq!(phase(&f), HumanSlPhase::Preparing, "{was_sent}");
         assert_eq!(f.wb.document().id, before, "{was_sent}");
         assert!(f.wb.view(false).rules_prompt.is_none(), "{was_sent}");
-        f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
+        f.wb.engine_tick(prepared + Duration::from_secs(6));
         assert_eq!(phase(&f), HumanSlPhase::Playing, "{was_sent}");
         let prompt = f.wb.view(false).rules_prompt.expect("asked");
         assert_eq!(
@@ -4257,12 +4258,13 @@ fn a_new_board_behind_unanswered_rules_of_the_record_before_prompts_only_when_ru
     assert!(f.wb.complete_open(t, Ok((lizzie_core::record::RecordFormat::Sgf, read))));
     let before = f.wb.document().id;
     let id = start(&mut f, settings(PlayerColor::Black), false);
-    ready(&mut f, id);
-    f.wb.engine_tick(Instant::now() + Duration::from_secs(4));
+    let prepared = Instant::now();
+    ready_at(&mut f, id, prepared);
+    f.wb.engine_tick(prepared + Duration::from_secs(4));
     assert_eq!(phase(&f), HumanSlPhase::Preparing);
     assert_eq!(f.wb.document().id, before);
     assert!(f.wb.view(false).rules_prompt.is_none());
-    f.wb.engine_tick(Instant::now() + Duration::from_secs(6));
+    f.wb.engine_tick(prepared + Duration::from_secs(6));
     assert_eq!(phase(&f), HumanSlPhase::Playing);
     assert!(f.wb.view(false).rules_prompt.is_none(), "no prompt when target and engine rules are equivalent");
     assert_eq!((saved_ru(&f).as_deref(), f.wb.inspect().komi), (Some("Chinese"), 7.5));

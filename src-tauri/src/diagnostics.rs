@@ -530,6 +530,12 @@ impl Package {
 }
 
 #[cfg(test)]
+fn seal(recorder: &Diagnostics) {
+    recorder.close();
+    assert!(recorder.flush());
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use lizzie_core::diagnostics::journal::{Crash, Notice};
@@ -564,7 +570,7 @@ mod tests {
             assert_eq!((row.seq, row.us, row.wall), (expected, expected * 1_000_000, None));
             assert!(!text.contains(&at.to_string()));
         }
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
     }
 
     #[test]
@@ -584,7 +590,7 @@ mod tests {
         let chosen = Some(DiagnosticSelection { start_ms: 1000, end_ms: 2000, details: false });
         let h = package.history(chosen);
         assert_eq!((h.selected, h.incomplete, h.uncertain_files), (0, 1, 1));
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
     }
 
     #[test]
@@ -621,7 +627,7 @@ mod tests {
         check(1); // Conflicting evidence, even in an unselected channel.
         std::fs::write(&trace, modern.replace("[1000,1000]", "null")).unwrap();
         check(1);
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
     }
 
     #[test]
@@ -648,7 +654,7 @@ mod tests {
         writeln!(file, "\n{}\nnull", serde_json::to_string(&closing).unwrap()).unwrap();
         let h = package.history(chosen);
         assert_eq!((h.inventory_incomplete, h.incomplete, h.uncertain_files), (2, 0, 0));
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
     }
 
     #[test]
@@ -659,12 +665,12 @@ mod tests {
         first.application(Notice::Startup, false);
         first.record_crash(&logs, Crash::Panic).unwrap();
         first.record_crash(&logs, Crash::Panic).unwrap();
-        assert!(first.finish());
+        seal(&first);
         let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         package.recorder.application(Notice::Startup, false);
         let path = temp.path().join("restart.zip");
         package.write(&path, None, "1.2.3", &[]).unwrap();
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         let manifest: serde_json::Value = serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
         assert_eq!(manifest["runOrder"], serde_json::json!([1, 2]));
@@ -684,9 +690,10 @@ mod tests {
         let host = logs.join("journal-v1");
         std::fs::create_dir_all(&helper).unwrap();
         std::fs::create_dir(&host).unwrap();
+        let day = chrono::Local::now().date_naive();
         let peer = 1798537673050608291;
         for (run, local, remote) in [(1, 7, 4), (2, 7, 5), (3, 8, 6), (4, 9, 6)] {
-            let mut file = std::fs::File::create(host.join(format!("daily.2026-12-27.{run}.1.jsonl"))).unwrap();
+            let mut file = std::fs::File::create(host.join(format!("daily.{day}.{run}.1.jsonl"))).unwrap();
             for (seq, event) in [Event::BoardLink { run: peer, connection: remote },
                 Event::BoardReceived { helper_frame: 1, wait_us: 20 }].into_iter().enumerate() {
                 let row = Record { wall: None, seq: seq as u64 + 1, us: 30, session: 0, connection: local, frame: seq as u64, event };
@@ -694,7 +701,7 @@ mod tests {
             }
             writeln!(file, "null").unwrap();
         }
-        let mut file = std::fs::File::create(helper.join(format!("daily.2026-12-27.{peer}.1.jsonl"))).unwrap();
+        let mut file = std::fs::File::create(helper.join(format!("daily.{day}.{peer}.1.jsonl"))).unwrap();
         let mut row = serde_json::json!({"seq":1, "us":100, "session":0, "connection":4, "frame":1,
             "event":{"sync":{"stage":"dispatch", "outcome":"sent", "duration_us":4, "move":0,
                 "changes":-1, "source":"red_blue_marker", "path":0, "failure":0, "cached":false,
@@ -715,7 +722,7 @@ mod tests {
         let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         let path = temp.path().join("linked.zip");
         package.write(&path, None, "1.2.3", &[]).unwrap();
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         let mut member = |name| {
             let mut text = String::new();
@@ -751,12 +758,14 @@ mod tests {
         std::fs::create_dir_all(&helper).unwrap();
         std::fs::create_dir(&host).unwrap();
         let peer = 1_798_537_673_050_999_900;
-        let mut file = std::fs::File::create(host.join("daily.2026-12-27.1200000000.1.jsonl")).unwrap();
+        let day = chrono::Local::now().date_naive();
+        let earlier = day - chrono::Days::new(2);
+        let mut file = std::fs::File::create(host.join(format!("daily.{earlier}.1200000000.1.jsonl"))).unwrap();
         let link = Record { wall: None, seq: 1, us: 1, session: 0, connection: 5, frame: 0,
             event: Event::BoardLink { run: peer, connection: 719 } };
         writeln!(file, "{}\nnull", serde_json::to_string(&link).unwrap()).unwrap();
         drop(file);
-        let mut file = std::fs::File::create(helper.join(format!("trace.2026-12-29.{peer}.1.jsonl"))).unwrap();
+        let mut file = std::fs::File::create(helper.join(format!("trace.{day}.{peer}.1.jsonl"))).unwrap();
         for (seq, us) in [(1, 0), (2, 1), (3, 1000), (4, 1001)] {
             let row = helper::Record { seq, us, session: 4, connection: 719, frame: 2,
                 event: helper::Event::Gap { count: 1, first_us: us, last_us: us, reason: helper::Loss::Overload } };
@@ -781,7 +790,7 @@ mod tests {
         assert!(!events.contains("PRIVATE_MARKER") && !events.contains(&peer.to_string()));
         assert!(package.write(&path, Some(DiagnosticSelection { details: false, ..selection }), "1.2.3", &[]).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
     }
 
     #[test]
@@ -790,16 +799,18 @@ mod tests {
         let logs = temp.path().join("logs");
         let host = logs.join("journal-v1");
         std::fs::create_dir_all(&host).unwrap();
+        let day = chrono::Local::now().date_naive();
         for index in 1..=3 {
             let row = Record { wall: None, seq: index, us: 1, session: 0, connection: 0, frame: 0,
                 event: Event::NetworkFailure(journal::ResultCode::Denied) };
-            let path = host.join(format!("daily.2026-12-28.1000000000.{index}.jsonl"));
+            let path = host.join(format!("daily.{day}.1000000000.{index}.jsonl"));
             std::fs::write(path, format!("{}\nnull\n", serde_json::to_string(&row).unwrap())).unwrap();
         }
         let package = Package { recorder: Diagnostics::new(logs.clone()), logs };
         let path = temp.path().join("output.zip");
         std::fs::write(&path, "prior").unwrap();
         let selection = DiagnosticSelection { start_ms: 1000, end_ms: 1001, details: false };
+        assert_eq!(package.history(Some(selection)).selected, 3);
         std::thread::scope(|s| {
             let clearing = s.spawn(|| package.clear_previous(journal::HelperWriter::Idle));
             let result = package.write(&path, Some(selection), "1.2.3", &[]);
@@ -815,7 +826,7 @@ mod tests {
         });
         assert_eq!(package.history(Some(selection)).selected, 0);
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 2);
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
     }
 
     #[test]
@@ -829,7 +840,8 @@ mod tests {
             std::fs::write(logs.join(name), "Cookie: private-session").unwrap();
         }
         let make = |seq, event| Record { wall: None, seq, us: seq, session: 0, frame: 0, connection: 0, event };
-        let mut source = std::fs::File::create(journal.join("daily.2026-12-27.1799900000000000000.1.jsonl")).unwrap();
+        let day = chrono::Local::now().date_naive();
+        let mut source = std::fs::File::create(journal.join(format!("daily.{day}.1799900000000000000.1.jsonl"))).unwrap();
         for row in [
             make(1, Event::Application { kind: Notice::Startup, warn: false }),
             make(2, Event::Stdout { bytes: 500 }),
@@ -848,7 +860,7 @@ mod tests {
         let path = temp.path().join("private-name.zip");
         std::fs::write(&path, "old").unwrap();
         package.write(&path, None, "1.2.3", &[]).unwrap();
-        assert!(package.recorder.finish());
+        seal(&package.recorder);
         let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
         assert_eq!(archive.len(), 2);
         let mut events = String::new();

@@ -2,6 +2,9 @@
 //! identification, command confirmation, position sync, analysis ownership (late results,
 //! another document), pause, limits, switching, failure and exit.
 
+#[path = "support/seal.rs"]
+mod seal;
+
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::{AnalysisScope, EditCommand, EngineNotice, EngineScope, KataEngineParamsEdit, KataParamEdit};
@@ -337,7 +340,7 @@ fn results_belong_to_the_position_they_were_requested_for() {
     assert_eq!(wb.view(false).analysis.unwrap().visits, 80);
     use lizzie_core::diagnostics::journal::{read, Channel, Event};
     wb.end_engines();
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     let rows = read(&storage(dir.path()).logs_dir, Channel::Daily).unwrap().next().unwrap().unwrap().records;
     let (owner, lines, bytes) = rows.iter().find_map(|r| match r.event {
         Event::Progress { updates: 2, visits: 80, lines, bytes } => Some((r.frame, lines, bytes)),
@@ -836,7 +839,7 @@ fn the_gtp_trace_keeps_the_command_kind_and_number_but_only_the_console_keeps_th
     assert!(wb.set_full_trace(false, None).unwrap());
     out(&mut wb, id, "after the stop");
     assert!(wb.console_since(0).iter().any(|l| l.text == command));
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     let logs = storage(dir.path()).logs_dir;
     let mut outcomes = Vec::new();
     let mut bytes = 0;
@@ -871,7 +874,7 @@ fn a_quiet_interval_keeps_the_last_accepted_visit_count() {
     let tick = Instant::now() + Duration::from_secs(2);
     wb.engine_tick(tick);
     wb.engine_tick(tick + Duration::from_secs(1));
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     let logs = storage(dir.path()).logs_dir;
     let rows = read(&logs, Channel::Daily).unwrap().next().unwrap().unwrap().records;
     let progress: Vec<_> = rows.iter().filter_map(|row| match row.event {
@@ -1702,7 +1705,7 @@ fn engine_failures_are_categorized_and_the_report_hides_credentials() {
     wb.engine_input(a, EngineInput::Stderr("connecting with password=CANARY_SECRET".into()));
     wb.engine_input(a, EngineInput::Exited(Some(1)));
     let v = wb.view(false);
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
     let logs = storage(dir.path()).logs_dir;
     let records = read(&logs, Channel::Daily).unwrap().next().unwrap().unwrap().records;
@@ -1861,7 +1864,7 @@ fn leela011_probes_collects_tables_and_pause_cancels_probes() {
     assert!(!wb.view(false).engine.analysing);
     use lizzie_core::diagnostics::journal::{read, Channel, Event};
     wb.end_engines();
-    assert!(wb.diagnostics().finish());
+    seal::journal(wb.diagnostics());
     let rows = read(&storage(dir.path()).logs_dir, Channel::Daily).unwrap().next().unwrap().unwrap().records;
     let cycles: Vec<_> = rows.iter().filter_map(|r| match r.event {
         Event::Progress { updates: 1, visits: 1234, .. } => Some(r.frame),

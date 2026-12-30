@@ -7,6 +7,9 @@
 //! 棋盘同步工具(简易版) session at the end replays the real jar's lines recorded on X11
 //! (`fixtures/readboard_java/x11-sync.tsv`).
 
+#[path = "support/seal.rs"]
+mod seal;
+
 #[path = "support/journal.rs"]
 mod journal;
 use lizzie_core::diagnostics::journal::Event as LogEvent;
@@ -1527,7 +1530,7 @@ fn sync_journal_keeps_decisions_and_never_keeps_protocol_text() {
     for i in 0..120 {
         r.line(h, &format!("unknownLine{i}"));
     }
-    assert!(r.wb.diagnostics().finish());
+    seal::journal(r.wb.diagnostics());
     for channel in [Channel::Daily, Channel::BoardTrace] {
         let rows = read(&r.wb.storage().logs_dir, channel).unwrap().next().unwrap().unwrap().records;
         let frames: Vec<_> = rows.iter().filter(|e| e.connection == h && e.frame != 0).collect();

@@ -537,6 +537,6 @@ mod tests {
         std::fs::write(&path, changed).unwrap();
         assert!(package.write(&out, Some(selection), "1", &chosen).is_err());
         assert_eq!(fs::read(&out).unwrap(), original);
-        assert!(package.recorder.finish());
+        crate::diagnostics::seal(&package.recorder);
     }
 }

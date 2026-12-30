@@ -15,6 +15,9 @@
 //! the next start.
 #![cfg(unix)]
 
+#[path = "support/seal.rs"]
+mod seal;
+
 #[path = "support/permissions.rs"]
 mod permissions;
 
@@ -266,7 +269,7 @@ fn the_launched_client_gets_the_saved_password_while_the_failure_logs_and_settin
     let shown = format!("{failure:?}");
     assert!(!shown.contains(secret), "{shown}");
     assert!(shown.contains("login refused"), "the client's output is shown: {shown}");
-    assert!(bench.wb.diagnostics().finish());
+    seal::journal(bench.wb.diagnostics());
     let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
     use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
     assert!(read(&logs, Channel::Daily).unwrap().any(|s| s.unwrap().records.iter().any(|r| r.event == Event::Engine(Stage::Failed))));
@@ -307,7 +310,7 @@ fn a_password_the_client_prints_is_masked_whole_in_the_failure_the_console_and_t
             for text in [&shown, &console.join("\n")] {
                 assert!(!text.contains("tailZ"), "{secret}: {text}");
             }
-            assert!(bench.wb.diagnostics().finish());
+            seal::journal(bench.wb.diagnostics());
             let files = files_holding(&dir.path().join("data"), "tailZ", &[]);
             assert!(files.is_empty(), "{secret}: {files:?}");
         }
@@ -533,7 +536,7 @@ fn a_password_in_a_successful_answer_reaches_no_log() {
     bench.save(&[command(&program, Some("Alice"), PLACEHOLDER)]);
     bench.wb.start_engines();
     bench.failure();
-    assert!(bench.wb.diagnostics().finish());
+    seal::journal(bench.wb.diagnostics());
     use lizzie_core::diagnostics::journal::{read, Channel, Command, Event, Outcome};
     let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
     assert!(read(&logs, Channel::Daily).unwrap().any(|segment| segment.unwrap().records.iter().any(|row| {

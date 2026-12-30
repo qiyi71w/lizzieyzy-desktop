@@ -13,6 +13,9 @@ use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData, Folder, No
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 use lizzie_core::workbench::Workbench;
 
+#[path = "support/seal.rs"]
+mod seal;
+
 #[path = "support/case.rs"]
 mod case;
 
@@ -774,6 +777,7 @@ fn choose_media(roots: &StorageRoots, outside: &Path) {
     };
     assert!(wb.set_byoyomi_sounds(byoyomi).unwrap());
     std::fs::remove_dir_all(outside).unwrap();
+    seal::journal(wb.diagnostics());
 }
 
 /// The program started on `roots` finds and shows the media [`choose_media`] chose, in `roots`.
@@ -789,6 +793,7 @@ fn assert_media_found(roots: &StorageRoots) {
     for value in [&s.appearance.custom_board_image, &s.theme.background_image, &sound, &byo_unified, &byo_zero] {
         assert!(Path::new(value).starts_with(&roots.config) && Path::new(value).is_file(), "{value}");
     }
+    seal::journal(wb.diagnostics());
 }
 
 #[test]
