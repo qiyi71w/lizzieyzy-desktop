@@ -63,8 +63,6 @@ fn location(path: &Path) -> Option<PathBuf> {
 }
 
 fn destination_root(path: &Path) -> Option<PathBuf> {
-    #[cfg(windows)]
-    if windows::absent_drive(path)? { return None; }
     let (real, tail) = physical_prefix(path)?;
     (tail.as_os_str().is_empty() && real.is_dir()).then_some(real)
 }
@@ -79,7 +77,7 @@ impl SourceName {
     // Return the unmodified tail alongside its comparison key for relocation.
     fn read(path: &Path) -> Option<(Self, &Path)> {
         #[cfg(windows)]
-        if windows::absent_drive(path)? {
+        if windows::absent_drive(path) {
             return Some((Self { anchor: PathBuf::new(), missing: windows::comparison_name(path) }, path));
         }
         let (anchor, tail) = physical_prefix(path)?;
@@ -115,12 +113,11 @@ pub(super) struct Users {
 
 impl Users {
     pub(super) fn register(&mut self, index: u32, path: &Path) -> usize {
-        let resolved = SourceName::read(path);
-        let existing = resolved.as_ref().is_some_and(|(_, tail)| tail.as_os_str().is_empty());
-        let name = resolved.map(|(name, _)| name).unwrap_or_else(|| SourceName { anchor: path.to_owned(), missing: PathBuf::new() });
+        let name = SourceName::read(path).map(|(name, _)| name)
+            .unwrap_or_else(|| SourceName { anchor: path.to_owned(), missing: PathBuf::new() });
         let group = *self.names.entry(name).or_insert_with(|| {
             let next = self.groups.len();
-            if existing && path.is_file() {
+            if path.is_absolute() && path.is_file() {
                 if let Ok(handle) = same_file::Handle::from_path(path) {
                     return *self.handles.entry(handle).or_insert(next);
                 }

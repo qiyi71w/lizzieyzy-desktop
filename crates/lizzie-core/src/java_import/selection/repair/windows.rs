@@ -6,34 +6,20 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use windows_sys::Win32::{
     Foundation::{ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED},
     Globalization::{LCMapStringEx, LCMAP_UPPERCASE, LOCALE_NAME_INVARIANT},
-    Storage::FileSystem::{FileCaseSensitiveInfo, GetDriveTypeW, GetFileInformationByHandleEx, GetLogicalDrives,
+    Storage::FileSystem::{FileCaseSensitiveInfo, GetFileInformationByHandleEx, GetLogicalDrives,
         FILE_CASE_SENSITIVE_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES},
-    System::{SystemServices::FILE_CS_FLAG_CASE_SENSITIVE_DIR, WindowsProgramming::{DRIVE_CDROM, DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOVABLE}},
+    System::SystemServices::FILE_CS_FLAG_CASE_SENSITIVE_DIR,
 };
 
-// A drive missing from the mount table is distinct from an inaccessible volume.
-// Do not probe a UNC, device path or mapped share looking for an old folder.
-pub(super) fn absent_drive(path: &Path) -> Option<bool> {
+// Only an unmounted ordinary drive letter can identify a source without a
+// physical ancestor. All other paths, including shares, need a real anchor.
+pub(super) fn absent_drive(path: &Path) -> bool {
     let mut parts = path.components();
-    let Component::Prefix(prefix) = parts.next()? else { return None };
-    let (drive, plain) = match prefix.kind() {
-        Prefix::Disk(d) => (d, true),
-        Prefix::VerbatimDisk(d) => (d, false),
-        _ => return None,
-    };
-    if parts.next()? != Component::RootDir { return None; }
-    let drive = drive.to_ascii_uppercase();
+    let Some(Component::Prefix(prefix)) = parts.next() else { return false };
+    let Prefix::Disk(drive) = prefix.kind() else { return false };
+    if parts.next() != Some(Component::RootDir) { return false; }
     let mask = unsafe { GetLogicalDrives() };
-    if mask == 0 { return None; }
-    if mask & (1 << (drive - b'A')) == 0 {
-        return (plain && super::normal_tail(parts.as_path())).then_some(true);
-    }
-    let root = [drive as u16, b':' as u16, b'\\' as u16, 0];
-    // SAFETY: root is a nul-terminated, absolute drive root.
-    match unsafe { GetDriveTypeW(root.as_ptr()) } {
-        DRIVE_FIXED | DRIVE_REMOVABLE | DRIVE_RAMDISK | DRIVE_CDROM => Some(false),
-        _ => None,
-    }
+    mask != 0 && mask & (1 << (drive.to_ascii_uppercase() - b'A')) == 0 && super::normal_tail(parts.as_path())
 }
 
 // Win32 collapses parent components before opening the file. Check the part
@@ -52,6 +38,9 @@ pub(super) fn ordinary_name(name: &OsStr) -> bool {
 }
 
 pub(super) fn ignores_case(dir: &Path) -> bool {
+    // A share's server can have different rules from the client machine.
+    let Some(Component::Prefix(prefix)) = dir.components().next() else { return false };
+    if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) { return false; }
     let Ok(folder) = std::fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir) else { return false };
     let mut info = FILE_CASE_SENSITIVE_INFO::default();
