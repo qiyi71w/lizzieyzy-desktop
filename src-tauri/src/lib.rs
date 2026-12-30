@@ -1316,6 +1316,14 @@ async fn run_command(
                 }
             }
         }
+        Command::PlanJavaImportFiles { preview, copy_credentials } => {
+            let Some(plan) = shared.workbench.lock().unwrap().java_file_selection(preview, copy_credentials) else {
+                return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
+            };
+            let plan = tauri::async_runtime::spawn_blocking(plan).await
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))?;
+            Ok(shared.workbench.lock().unwrap().finish_java_file_selection(plan))
+        }
         Command::ApplyJavaImport {
             preview,
             copy_credentials,

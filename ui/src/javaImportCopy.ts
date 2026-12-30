@@ -7,9 +7,10 @@ export const IMPORT_COPY_STOPPED = "product.importCopyStopped";
 
 registerProduct({
   ZhCn: {
+    importCopyError: "无法复制引擎文件：{0}。请检查文件后重新预览，或保留原引用。",
     importCopyEngines: "把引擎文件复制到 LizzieYzy Next",
     importCopyEnginesSub: "从 Java 版文件夹复制程序、依赖、权重和配置，共 {0}。不复制时请保留原文件。",
-    importCopyEnginesSubMax: "最多复制 {0}。需要凭据的引擎只有获准复制凭据后才会导入。请保留仍在原位置使用的文件。",
+    importCopySelected: "复制 {0}。需要凭据的引擎只有获准复制凭据后才会导入。请保留仍在原位置使用的文件。",
     importCopyEnginesCopied: "可复用已有文件，不占用额外空间。不复制时请保留原文件。",
     importFileProgram: "程序：{0}",
     importFileConfig: "配置：{0}",
@@ -36,9 +37,10 @@ registerProduct({
     importJavaAppMissing: "此引擎用到的文件原在 LizzieYzy Next（Java 版）的应用里，现在找不到了：该应用可能已被替换、移动或删除。请在{0}里下载 LizzieYzy Next 的引擎包。",
   },
   ZhTw: {
+    importCopyError: "無法複製引擎檔案：{0}。請檢查檔案後重新預覽，或保留原路徑。",
     importCopyEngines: "把引擎檔案複製到 LizzieYzy Next",
     importCopyEnginesSub: "從 Java 版資料夾複製程式、相依檔案、權重與設定，共 {0}。不複製時請保留原檔。",
-    importCopyEnginesSubMax: "最多複製 {0}。需要憑據的引擎只有獲准複製憑據後才會匯入。請保留仍在原位置使用的檔案。",
+    importCopySelected: "複製 {0}。需要憑據的引擎只有獲准複製憑據後才會匯入。請保留仍在原位置使用的檔案。",
     importCopyEnginesCopied: "可重用現有檔案，不佔額外空間。不複製時請保留原檔。",
     importFileProgram: "程式：{0}",
     importFileConfig: "設定：{0}",
@@ -65,9 +67,10 @@ registerProduct({
     importJavaAppMissing: "此引擎用到的檔案原在 LizzieYzy Next（Java 版）的應用程式裡，現在找不到了：該應用程式可能已被取代、移動或刪除。請在{0}裡下載 LizzieYzy Next 的引擎套件。",
   },
   EnUs: {
+    importCopyError: "Cannot copy engine files: {0}. Check the files and preview again, or keep using the originals.",
     importCopyEngines: "Copy the engine files into LizzieYzy Next",
     importCopyEnginesSub: "Copy programs, dependencies, weights and configs from the Java folders ({0}). Keep the original files if you leave this off.",
-    importCopyEnginesSubMax: "Copy up to {0}. Engines with credentials are imported only if you allow their credentials to be copied. Keep any files still used in place.",
+    importCopySelected: "Copy {0}. Engines with credentials are imported only if you allow their credentials to be copied. Keep any files still used in place.",
     importCopyEnginesCopied: "Existing files can be reused without extra space. Keep the originals if you leave this off.",
     importFileProgram: "Program: {0}",
     importFileConfig: "Config: {0}",
@@ -94,9 +97,10 @@ registerProduct({
     importJavaAppMissing: "This engine used files inside the LizzieYzy Next (Java) app that are no longer there; the app may have been replaced, moved or deleted. Download a LizzieYzy Next engine package in {0}.",
   },
   JaJp: {
+    importCopyError: "エンジンファイルをコピーできません：{0}。ファイルを確認して再度プレビューするか、元のファイルを使用してください。",
     importCopyEngines: "エンジンファイルを LizzieYzy Next にコピー",
     importCopyEnginesSub: "Java 版のフォルダーからプログラム、依存ファイル、ウェイト、設定をコピーします（{0}）。オフの場合は元のファイルを残してください。",
-    importCopyEnginesSubMax: "最大 {0}。資格情報を含むエンジンは資格情報のコピーを許可した場合のみ取り込みます。引き続き使用する元のファイルは残してください。",
+    importCopySelected: "コピー量：{0}。資格情報を含むエンジンは資格情報のコピーを許可した場合のみ取り込みます。引き続き使用する元のファイルは残してください。",
     importCopyEnginesCopied: "既存のファイルを再利用でき、追加容量は不要です。オフの場合は元のファイルを残してください。",
     importFileProgram: "プログラム：{0}",
     importFileConfig: "設定：{0}",
@@ -123,9 +127,10 @@ registerProduct({
     importJavaAppMissing: "このエンジンが使っていたファイルは LizzieYzy Next（Java 版）のアプリ内にありましたが、見つかりません。アプリが置き換えられたか、移動または削除された可能性があります。{0} で LizzieYzy Next のエンジンパッケージをダウンロードしてください。",
   },
   KoKr: {
+    importCopyError: "엔진 파일을 복사할 수 없습니다: {0}. 파일을 확인한 후 다시 미리 보거나 원본 파일을 사용하세요.",
     importCopyEngines: "엔진 파일을 LizzieYzy Next로 복사",
     importCopyEnginesSub: "Java 버전 폴더에서 프로그램, 종속 파일, 가중치와 설정을 복사합니다({0}). 끄면 원본 파일을 보관하세요.",
-    importCopyEnginesSubMax: "최대 {0}. 자격 증명이 있는 엔진은 해당 정보 복사를 허용해야 가져옵니다. 원래 위치에서 쓰는 파일은 보관하세요.",
+    importCopySelected: "복사할 용량: {0}. 자격 증명이 있는 엔진은 해당 정보 복사를 허용해야 가져옵니다. 원래 위치에서 쓰는 파일은 보관하세요.",
     importCopyEnginesCopied: "기존 파일을 재사용하여 추가 공간이 필요 없습니다. 끄면 원본을 보관하세요.",
     importFileProgram: "프로그램: {0}",
     importFileConfig: "설정: {0}",
@@ -152,9 +157,10 @@ registerProduct({
     importJavaAppMissing: "이 엔진이 쓰던 파일은 LizzieYzy Next(Java 판) 앱 안에 있었는데 지금은 찾을 수 없습니다. 앱이 교체되었거나 옮겨졌거나 삭제되었을 수 있습니다. {0}에서 LizzieYzy Next 엔진 패키지를 내려받으세요.",
   },
   ThTh: {
+    importCopyError: "คัดลอกไฟล์เอนจินไม่ได้: {0} ตรวจสอบไฟล์แล้วดูตัวอย่างอีกครั้ง หรือใช้ไฟล์เดิมต่อไป",
     importCopyEngines: "คัดลอกไฟล์เอนจินมาไว้ใน LizzieYzy Next",
     importCopyEnginesSub: "คัดลอกโปรแกรม ไฟล์ที่จำเป็น โมเดล และการตั้งค่าจากโฟลเดอร์ Java ({0}) หากปิดไว้ โปรดเก็บต้นฉบับไว้",
-    importCopyEnginesSubMax: "สูงสุด {0} เอนจินที่มีข้อมูลรับรองจะนำเข้าเมื่ออนุญาตให้คัดลอกข้อมูลรับรองเท่านั้น โปรดเก็บไฟล์ที่ยังใช้งานอยู่ที่เดิม",
+    importCopySelected: "คัดลอก {0} เอนจินที่มีข้อมูลรับรองจะนำเข้าเมื่ออนุญาตให้คัดลอกข้อมูลรับรองเท่านั้น โปรดเก็บไฟล์ที่ยังใช้งานอยู่ที่เดิม",
     importCopyEnginesCopied: "ใช้ไฟล์ที่มีอยู่ได้โดยไม่ต้องเพิ่มพื้นที่ หากปิดไว้ โปรดเก็บต้นฉบับไว้",
     importFileProgram: "โปรแกรม: {0}",
     importFileConfig: "การตั้งค่า: {0}",
@@ -181,6 +187,10 @@ registerProduct({
     importJavaAppMissing: "ไฟล์ที่เอนจินนี้ใช้เคยอยู่ในแอป LizzieYzy Next (เวอร์ชัน Java) แต่ตอนนี้หาไม่พบ แอปอาจถูกแทนที่ ย้าย หรือลบไปแล้ว ดาวน์โหลดแพ็กเกจเอนจินของ LizzieYzy Next ได้ใน {0}",
   },
 });
+
+export function copyTag(files: ImportFileView[]): string {
+  return product(files.every((file) => !file.destination || file.reuse) ? "importReusedTag" : "importCopiedTag");
+}
 
 export function fileLines(file: ImportFileView, engines: ImportEngineView[], copying: boolean, report: boolean): string[] {
   const destination = copying ? file.destination : null;

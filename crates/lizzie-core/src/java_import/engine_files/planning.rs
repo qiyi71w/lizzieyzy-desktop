@@ -88,7 +88,6 @@ pub(super) struct Item {
     pub(super) reuse: bool,
     stamp: Stamp,
     local: Option<Stamp>,
-    folder: Option<PathBuf>,
 }
 
 impl Item {
@@ -98,7 +97,7 @@ impl Item {
         let digest = sha256_file(&real).map_err(io::Error::other)?;
         Ok(Self {
             source: source.to_path_buf(), real, digest, stamp,
-            target: PathBuf::new(), reuse: false, local: None, folder: None,
+            target: PathBuf::new(), reuse: false, local: None,
         })
     }
 
@@ -113,6 +112,16 @@ impl Item {
         Stamp::read(target).is_ok_and(|s| s.size == self.stamp.size)
             && sha256_file(target).is_ok_and(|d| d == self.digest)
     }
+}
+
+/// An implicit, loader-visible name for a command file. It is linked only between
+/// managed files, never to the Java source, and cannot fall back to a divergent copy.
+#[derive(Clone, Debug)]
+pub(super) struct DependencyLink {
+    source: PathBuf,
+    pub(super) real: PathBuf,
+    pub(super) target: PathBuf,
+    pub(super) reuse: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -176,25 +185,31 @@ pub struct CopyPlan {
     pub(super) entries: Vec<(usize, String)>,
     pub(super) items: Vec<Item>,
     pub(super) new_dirs: Vec<PathBuf>,
+    pub(super) links: Vec<DependencyLink>,
     folders: Vec<Folder>,
     aliases: BTreeMap<PathBuf, (usize, Stamp)>,
     versions: Vec<Version>,
-    settings: Option<(PathBuf, Stamp)>,
     pub bytes: u64,
 }
 
 impl EngineFiles {
+    fn check_settings(&self) -> io::Result<()> {
+        let (name, real, stamp) = self.settings.as_ref().ok_or_else(stale)?;
+        if fs::canonicalize(name)? != *real || Stamp::read(real)? != *stamp { return Err(stale()); }
+        Ok(())
+    }
     pub(super) fn named(&self, index: usize, name: &Path) -> Option<&JavaFile> {
         self.engines.iter().find(|(i, _)| *i == index)?.1.iter().find(|f| f.names.iter().any(|n| n == name))
     }
 
-    pub(crate) fn describe(&self, engines: &mut [ImportEngineView], plan: Option<&CopyPlan>) {
+    pub(crate) fn describe(&self, engines: &mut [ImportEngineView], plan: Option<&CopyPlan>) -> Vec<ImportFileView> {
         let active: BTreeSet<_> = engines.iter().filter(|e| e.status == crate::api::ImportStatus::Imported)
             .map(|e| e.index as usize).chain([ANALYSIS_COMMAND]).collect();
         let target = |f: &JavaFile| plan.filter(|_| f.inside).and_then(|p| p.destination(&f.path));
-        for engine in engines {
-            engine.files.clear();
-            let index = engine.index as usize;
+        let mut analysis = Vec::new();
+        for (index, output) in engines.iter_mut().map(|e| (e.index as usize, &mut e.files))
+            .chain([(ANALYSIS_COMMAND, &mut analysis)]) {
+            output.clear();
             if !active.contains(&index) { continue; }
             let Some((_, files)) = self.engines.iter().find(|(i, _)| *i == index) else { continue };
             for file in files {
@@ -208,7 +223,7 @@ impl EngineFiles {
                 };
                 for (other, refs) in &self.engines {
                     if *other == index || !active.contains(other) { continue; }
-                    let original = refs.iter().any(|f| f.path == file.path);
+                    let original = refs.iter().any(|f| f.identity == file.identity);
                     let shared = match item {
                         Some(it) => refs.iter().any(|f| target(f).is_some_and(|t| t.target == it.target)),
                         None => original,
@@ -221,55 +236,20 @@ impl EngineFiles {
                         if original { view.original_users.push(*other as u32); }
                     }
                 }
-                engine.files.push(view);
+                output.push(view);
             }
         }
+        analysis
     }
 }
 
 impl CopyPlan {
     pub fn is_empty(&self) -> bool { self.items.is_empty() }
 
+    pub(crate) fn matches(&self, entries: &[(usize, String)]) -> bool { self.entries == entries }
+
     pub(super) fn destination(&self, path: &Path) -> Option<&Item> {
         self.aliases.get(path).map(|(i, _)| &self.items[*i]).or_else(|| self.items.iter().find(|it| it.source == path))
-    }
-
-    /// Selection can narrow the preview (credential consent), never add files. Keep a whole
-    /// dependency tree only when a selected command needs a program from it.
-    pub(crate) fn selected(&self, entries: Vec<(usize, String)>) -> Self {
-        let mut plan = self.clone();
-        plan.entries = entries;
-        plan.files.engines.retain(|(i, _)| plan.entries.iter().any(|(index, _)| index == i));
-        if self.entries == plan.entries { return plan; }
-        let selected: Vec<_> = plan.files.engines.iter().flat_map(|(_, refs)| refs).filter(|f| f.inside).collect();
-        // If the representative of a shared weight was declined, read a selected source
-        // instead. Its preview fingerprint must match the exact bytes we publish.
-        for (index, item) in plan.items.iter_mut().enumerate() {
-            if item.folder.is_some() || selected.iter().any(|f| f.path == item.real) { continue; }
-            if let Some((path, (_, stamp))) = self.aliases.iter().find(|(path, (i, _))| {
-                *i == index && selected.iter().any(|f| &f.path == *path)
-            }) {
-                item.source = path.clone();
-                item.real = path.clone();
-                item.stamp = stamp.clone();
-            }
-        }
-        let needed: BTreeSet<_> = selected.iter().filter_map(|f| self.destination(&f.path)).map(|it| &it.target).collect();
-        let folders: BTreeSet<_> = selected.iter().filter(|f| matches!(f.role, Role::Program { .. }))
-            .filter_map(|f| self.destination(&f.path)?.folder.as_ref()).collect();
-        plan.items.retain(|it| needed.contains(&it.target) || it.folder.as_ref().is_some_and(|dir| {
-            folders.contains(dir) && !self.folders.iter().any(|f| &f.target == dir && f.only.as_ref().is_some_and(|p| p.contains(&it.source)))
-        }));
-        plan.aliases.retain(|source, (index, _)| {
-            if !selected.iter().any(|f| f.path == *source) { return false; }
-            *index = plan.items.iter().position(|it| it.target == self.items[*index].target).unwrap();
-            true
-        });
-        plan.folders.retain(|f| folders.contains(&f.target));
-        plan.new_dirs.retain(|d| plan.items.iter().any(|it| it.target.starts_with(d)));
-        plan.versions.retain(|v| plan.items.iter().any(|it| it.target.starts_with(plan.root.join(&v.target))));
-        plan.bytes = plan.items.iter().filter(|it| !it.reuse).map(|it| it.stamp.size).sum();
-        plan
     }
 
     pub(super) fn record(&self) -> ResourceResult<(PathBuf, Vec<u8>)> {
@@ -301,9 +281,7 @@ impl CopyPlan {
                 return Err(changed());
             }
         }
-        if let Some((path, stamp)) = &self.settings {
-            if Stamp::read(path)? != *stamp { return Err(changed()); }
-        }
+        self.files.check_settings()?;
         for (_, files) in &self.files.engines {
             for f in files.iter().filter(|f| f.inside) {
                 for name in &f.names {
@@ -323,6 +301,14 @@ impl CopyPlan {
                 || folder_files(&folder.source, folder.only.as_deref(), &self.files.roots)? != folder.listing {
                 return Err(changed());
             }
+        }
+        for link in &self.links {
+            guard(&self.root, &link.target)?;
+            let item = self.destination(&link.real).ok_or_else(changed)?;
+            if fs::canonicalize(&link.source)? != link.real { return Err(changed()); }
+            if link.reuse {
+                if !item.reuse || !same_file::is_same_file(&link.target, &item.target)? { return Err(changed()); }
+            } else if link.target.try_exists()? { return Err(changed()); }
         }
         for dir in &self.new_dirs {
             guard(&self.root, dir)?;
@@ -409,6 +395,31 @@ fn weight_target(plan: &CopyPlan, item: &Item, store: &ResourceStore, catalog: &
     unreachable!()
 }
 
+/// A changed program folder need not take its unchanged model with it again. Inspect
+/// actual managed directories, using receipts only to recognize a prior source version.
+fn earlier_model(root: &Path, previous: &[Version], source: &Path, baseline: &str, rel: &Path, item: &Item)
+    -> io::Result<Option<(PathBuf, Version)>> {
+    let engines = root.join(IMPORT_DIR).join("engines");
+    guard(root, &engines)?;
+    let source = identity(source);
+    if !previous.iter().any(|v| v.source == source && v.baseline != baseline) || !engines.try_exists()? { return Ok(None); }
+    let mut folders = Vec::new();
+    for entry in fs::read_dir(&engines)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() { continue; }
+        let path = entry.path();
+        if let Some(v) = previous.iter().find(|v| v.source == source && v.baseline != baseline && root.join(&v.target) == path) {
+            folders.push((path, v));
+        }
+    }
+    folders.sort_by(|a, b| a.0.cmp(&b.0));
+    for (dir, version) in folders {
+        let path = dir.join(rel);
+        if guard(root, &path).is_ok() && item.matches(&path) { return Ok(Some((path, version.clone()))); }
+    }
+    Ok(None)
+}
+
 /// Pick the first embedded file in preference to a standalone copy. Deduplicate only
 /// explicit command references, not unrelated files such as loader-visible library aliases.
 #[derive(Default)]
@@ -444,8 +455,7 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
         }
     }
     if chosen.is_empty() { return Ok(plan); }
-    let config = files.roots.real.first().ok_or_else(stale)?.join(super::super::CONFIG_FILE);
-    plan.settings = Some((config.clone(), Stamp::read(&config)?));
+    files.check_settings()?;
     let previous = history(&plan.root)?;
     let mut sources: BTreeMap<PathBuf, Option<Vec<PathBuf>>> = BTreeMap::new();
     for (path, role) in &chosen {
@@ -461,19 +471,27 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
         let mut items = Vec::with_capacity(listing.len());
         let mut published = Vec::with_capacity(listing.len());
         let mut tree = Sha256::new();
+        let mut links = Vec::new();
+        let mut models = Vec::new();
         for rel in &listing {
             let path = source.join(rel);
             let real = fs::canonicalize(&path)?;
-            // A command can name a config or model via a link beside the executable. Its
-            // canonical file will be brought by the folder or by the standalone plan, not
-            // both. Library aliases, in contrast, must retain their loader-visible names.
+            // An explicit alias disappears when its command is rewritten. A separate
+            // dependency name (for example default.cfg) must still resolve beside the program.
             if real != path && matches!(chosen.get(&real), Some(Role::Config | Role::Weight)) {
+                if !plan.files.engines.iter().flat_map(|(_, refs)| refs).any(|f| f.names.iter().any(|n| lexical(n) == lexical(&path))) {
+                    tree.update(identity(rel));
+                    tree.update(identity(&real));
+                    tree.update(sha256_file(&real).map_err(io::Error::other)?);
+                    links.push((rel.clone(), real));
+                }
                 continue;
             }
             let item = Item::read(&path, &files.roots)?;
             if let Some(&role) = chosen.get(&path) {
                 let index = plan.items.len() + items.len();
                 let first = shared.representative(role, &item, index)?;
+                if role == Role::Weight && first == index { models.push(items.len()); }
                 if first != index {
                     plan.aliases.insert(path, (first, item.stamp));
                     continue;
@@ -485,16 +503,33 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
             items.push(item);
         }
         let label = source.file_name().and_then(|s| s.to_str()).unwrap_or("engine");
-        let (target, reuse) = version_dir(&mut plan, &previous, &source, format!("{:x}", tree.finalize()), "engines", label, |dir| {
-            folder_files(dir, None, &Roots::default()).is_ok_and(|there| there == published)
-                && items.iter().zip(&published).all(|(it, rel)| it.matches(&dir.join(rel)))
+        let baseline = format!("{:x}", tree.finalize());
+        for i in models {
+            if let Some((path, version)) = earlier_model(&plan.root, &previous, &source, &baseline, &published[i], &items[i])? {
+                items[i].target = path;
+                items[i].reuse = true;
+                if !plan.versions.contains(&version) { plan.versions.push(version); }
+            }
+        }
+        let mut expected: Vec<_> = items.iter().zip(&published).filter(|(it, _)| !it.reuse).map(|(_, p)| p.clone()).collect();
+        expected.extend(links.iter().map(|(rel, _)| rel.clone()));
+        expected.sort();
+        let (target, reuse) = version_dir(&mut plan, &previous, &source, baseline, "engines", label, |dir| {
+            folder_files(dir, None, &Roots::default()).is_ok_and(|there| there == expected)
+                && items.iter().zip(&published).all(|(it, rel)| it.reuse || it.matches(&dir.join(rel)))
+                && links.iter().all(|(rel, real)| sha256_file(&dir.join(rel)).is_ok_and(|digest| sha256_file(real).is_ok_and(|d| d == digest)))
         })?;
         for (mut item, rel) in items.into_iter().zip(&published) {
-            item.target = target.join(rel);
-            item.reuse = reuse;
-            item.folder = Some(target.clone());
+            if !item.reuse {
+                item.target = target.join(rel);
+                item.reuse = reuse;
+            }
             plan.items.push(item);
         }
+        for (rel, real) in links {
+            plan.links.push(DependencyLink { source: source.join(&rel), real, target: target.join(rel), reuse });
+        }
+        let published = expected;
         plan.folders.push(Folder { source, only, listing, published, target });
     }
     for (path, role) in chosen {

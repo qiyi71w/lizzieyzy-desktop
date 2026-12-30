@@ -65,6 +65,8 @@ impl Role {
 struct JavaFile {
     /// Where the file really is.
     path: PathBuf,
+    /// Stable within the survey, including distinct hard-link names.
+    identity: usize,
     /// The paths the command names it by.
     names: Vec<PathBuf>,
     role: Role,
@@ -142,6 +144,7 @@ fn lexical(path: &Path) -> PathBuf {
 pub struct EngineFiles {
     engines: Vec<(usize, Vec<JavaFile>)>,
     roots: Roots,
+    settings: Option<(PathBuf, PathBuf, Stamp)>,
 }
 
 impl EngineFiles {
@@ -163,20 +166,37 @@ pub(super) fn survey(source: &JavaSource, engines: &[MappedEngine], analysis: Op
         .map(|m| (m.java_index, m.profile.command.as_str()))
         .chain(analysis.map(|c| (ANALYSIS_COMMAND, c)));
     let mut out = Vec::new();
+    let mut identities = std::collections::HashMap::new();
+    let mut ids = std::collections::HashMap::new();
     for (index, command) in commands {
-        let files = command_files(command, &roots);
+        let mut files = command_files(command, &roots);
+        for file in &mut files {
+            let next = ids.len();
+            file.identity = *ids.entry(file.path.clone()).or_insert_with(|| {
+                same_file::Handle::from_path(&file.path).map(|handle| *identities.entry(handle).or_insert(next)).unwrap_or(next)
+            });
+        }
         if !files.is_empty() {
             out.push((index, files));
         }
     }
-    EngineFiles { engines: out, roots }
+    let config = source.config_dir.join(super::CONFIG_FILE);
+    let settings = fs::canonicalize(&config).ok().and_then(|real| {
+        let stamp = Stamp::read(&real).ok()?;
+        Some((config, real, stamp))
+    });
+    EngineFiles { engines: out, roots, settings }
 }
 
 fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
     let tokens = split_command(command.trim());
     let mut files: Vec<JavaFile> = Vec::new();
     // The program (no option), then every option's value.
-    let named = tokens.first().map(|p| (None, p)).into_iter().chain(tokens.windows(2).filter_map(|w| Some((Some(w[0].strip_prefix('-')?.trim_start_matches('-')), &w[1]))));
+    let named = tokens.first().map(|p| (None, p)).into_iter().chain(tokens.windows(2).filter_map(|w| {
+        let option = if crate::engine::gtp::leela_weight(&tokens[0], &w[0]) { "model" }
+            else { w[0].strip_prefix('-')?.trim_start_matches('-') };
+        Some((Some(option), &w[1]))
+    }));
     for (option, name) in named {
         let name = Path::new(name);
         let program = match option {
@@ -205,7 +225,7 @@ fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
         } else {
             Role::Weight
         };
-        files.push(JavaFile { path, names: vec![name.to_path_buf()], role, inside });
+        files.push(JavaFile { path, identity: 0, names: vec![name.to_path_buf()], role, inside });
     }
     files
 }
@@ -532,6 +552,14 @@ impl Staged {
             }
             done.undo.push(Undo::Remove(path.clone()));
         }
+        for link in done.plan.links.iter().filter(|link| !link.reuse) {
+            let file = done.plan.destination(&link.real).ok_or_else(changed)?;
+            guard(store.root(), &file.target)?;
+            guard(store.root(), &link.target)?;
+            make_dirs_undone(link.target.parent().unwrap(), &mut done.undo)?;
+            crate::resources::hard_link(&file.target, &link.target)?;
+            done.undo.push(Undo::Remove(link.target.clone()));
+        }
         let (record, bytes) = done.plan.record()?;
         guard(store.root(), &record)?;
         if !record.try_exists()? {
@@ -582,13 +610,13 @@ impl Committed {
         self.plan.files.uses_java_folders(index)
     }
 
-    pub(crate) fn describe(&self, engines: &mut [ImportEngineView]) {
-        self.plan.files.describe(engines, Some(&self.plan));
+    pub(crate) fn describe(&self, engines: &mut [ImportEngineView]) -> Vec<ImportFileView> {
+        self.plan.files.describe(engines, Some(&self.plan))
     }
 
     /// The command of the engine of Java index `index` (or the 精析 command, [`ANALYSIS_COMMAND`])
     /// using the copies, if it changes. A value the survey did not take for a file of the command
-    /// (another option's file, such as Leela Zero's `-w`) is matched by where it really is.
+    /// is matched by where it really is.
     pub fn rewrite(&self, index: usize, command: &str) -> Option<String> {
         if !self.copied(index) {
             return None;

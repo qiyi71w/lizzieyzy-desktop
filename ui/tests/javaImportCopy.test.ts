@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ImportEngineView, ImportFileView } from "../src/contract/generated.ts";
 import { setLanguage } from "../src/i18n/index.ts";
-import { fileLines } from "../src/javaImportCopy.ts";
+import { copyTag, fileLines } from "../src/javaImportCopy.ts";
 
 Object.assign(globalThis, { document: { documentElement: {} } });
 const entries = [{ index: 1, name: "Twin" }, { index: 3, name: "Twin" }] as ImportEngineView[];
@@ -10,6 +10,14 @@ const weight: ImportFileView = {
   source: "/Java path/net.bin.gz", destination: `/resources/${"long folder/".repeat(30)}net-1.bin.gz`,
   kind: "Weight", reuse: true, users: [1, 3], analysis: false, original_users: [3], original_analysis: false,
 };
+
+test("an analysis-only reimport distinguishes reused files from a mixed copy", () => {
+  setLanguage("ZhCn");
+  const original = { ...weight, destination: null, reuse: false };
+  assert.equal(copyTag([weight, original]), "已复用");
+  assert.equal(copyTag([weight, { ...weight, kind: "Config", reuse: false }]), "已复制");
+  assert.match(fileLines(weight, entries, true, true)[2], /#2 Twin.*#4 Twin/);
+});
 
 test("a shared destination and the original location have different co-users", () => {
   setLanguage("EnUs");

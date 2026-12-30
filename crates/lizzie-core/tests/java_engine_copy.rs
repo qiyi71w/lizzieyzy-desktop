@@ -536,6 +536,10 @@ fn a_customized_analysis_command_uses_the_copies() {
     let p = preview(&mut wb, &java);
     let report = copy_and_apply(&mut wb, p.id).unwrap().unwrap();
     assert_eq!(report.analysis_java_files, Copied);
+    assert_eq!(p.analysis_files.len(), 3);
+    assert_eq!(report.analysis_files, p.analysis_files);
+    assert!(report.analysis_files.iter().all(|f| f.users == [0] && f.destination.is_some() && !f.reuse));
+    assert!(report.engines[0].files.iter().all(|f| f.analysis && f.original_analysis));
     std::fs::rename(&java, tmp.path().join("moved away")).unwrap();
     let command = saved_analysis(&product);
     assert!(command.contains(" analysis ") && missing_files(&command).is_empty(), "{command}");
@@ -549,6 +553,7 @@ fn a_customized_analysis_command_uses_the_copies() {
     let p = preview(&mut wb, &java);
     let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     assert_eq!(report.analysis_java_files, InJavaFolders);
+    assert!(report.analysis_files.iter().all(|f| f.destination.is_none() && f.users == [0]));
     assert!(saved_analysis(&product).contains(&s(&java.join("weights/net.bin.gz"))));
 
     // On the SSH host: as written, nothing of it copied.
@@ -566,6 +571,7 @@ fn a_customized_analysis_command_uses_the_copies() {
     let p = preview(&mut wb, &java);
     let report = copy_and_apply(&mut wb, p.id).unwrap().unwrap();
     assert_eq!(report.analysis_java_files, Elsewhere);
+    assert!(p.analysis_files.is_empty() && report.analysis_files.is_empty());
     assert_eq!(saved_analysis(&product), analysis);
 }
 
@@ -978,6 +984,185 @@ fn shared_and_independent_equal_configs_survive_reopen_and_local_edits() {
 }
 
 #[test]
+fn declined_program_cannot_supply_a_shared_model_or_receipt() {
+    use lizzie_core::api::CommandResult;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"A", "command":KATA_MINE},
+        {"name":"B", "command":"declined/katago gtp -model declined/secret.bin.gz --token DEMO"}
+    ]), json!({}));
+    write(&java.join("declined/katago"), b"other program");
+    write(&java.join("declined/secret.bin.gz"), b"a weight of my own");
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    assert!(p.engines[1].credential);
+    let model = &p.engines[0].files[1];
+    assert!(model.users.is_empty());
+    let destination = model.destination.as_deref().unwrap();
+    assert!(Path::new(destination).ends_with("weights/net.bin.gz"));
+    for selected in [&[1][..], &[]] {
+        let plan = wb.java_file_selection(p.id, selected.to_vec()).unwrap()();
+        let CommandResult::JavaImportFiles { files, bytes, .. } = wb.finish_java_file_selection(plan) else { panic!() };
+        if selected.is_empty() {
+            assert_eq!(files[0], p.engines[0].files);
+            assert_eq!(bytes, p.engine_copy_bytes);
+        } else {
+            assert_eq!(files[0][1].users, [1]);
+            assert_eq!(files[0][1].destination, files[1][1].destination);
+        }
+    }
+    let stale = wb.java_file_selection(p.id, vec![1]).unwrap()();
+    let p = preview(&mut wb, &java);
+    assert!(matches!(wb.finish_java_file_selection(stale), CommandResult::Refused { .. }));
+    std::fs::rename(java.join("declined"), tmp.path().join("gone")).unwrap();
+    let report = import_with_copy(&mut wb, p.id).0;
+    assert!(report.engines[1].files.is_empty());
+    assert_eq!(report.engines[0].files[1], *model);
+    assert_eq!(option_values(&read_back_commands(&product)[0], "-model"), [destination]);
+    for (path, bytes) in snapshot(&storage(&product).resources_dir) {
+        assert!(!s(&path).contains("declined") && !s(&path).contains("secret.bin.gz"));
+        if path.extension().is_some_and(|ext| ext == "json") {
+            let record = String::from_utf8(bytes).unwrap();
+            assert!(!record.contains("declined") && !record.contains("secret.bin.gz"));
+        }
+    }
+}
+
+#[test]
+fn dependency_change_reuses_the_embedded_model_across_program_versions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([{"name":"A", "command":"bin/katago gtp -model bin/net.bin.gz"}]), json!({}));
+    write(&java.join("bin/katago"), b"empty");
+    write(&java.join("bin/net.bin.gz"), b"model");
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let mut programs = Vec::new();
+    for (library, bytes) in [("v1", 12), ("v2", 7), ("v2", 0)] {
+        write(&java.join("bin/lib.so"), library.as_bytes());
+        let p = preview(&mut wb, &java);
+        assert_eq!(p.engine_copy_bytes, Some(bytes));
+        let r = import_with_copy(&mut wb, p.id).0;
+        assert_eq!(r.engines[0].files[1].reuse, bytes != 12);
+        programs.push(split_command(&read_back_commands(&product)[0]));
+    }
+    std::fs::rename(java, tmp.path().join("away")).unwrap();
+    assert_eq!(programs[1], programs[2]);
+    assert_ne!(programs[0][0], programs[1][0]);
+    for (program, library) in programs.iter().zip(["v1", "v2", "v2"]) {
+        assert_eq!(std::fs::read_to_string(Path::new(&program[0]).with_file_name("lib.so")).unwrap(), library);
+        assert_eq!(std::fs::read(&program[3]).unwrap(), b"model");
+        assert_eq!(program[3], programs[0][3]);
+    }
+    assert_eq!(holding(&storage(&product).resources_dir, b"model").len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_settings_accept_either_entry_and_reject_retargeting() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_fixture(tmp.path());
+    let config = java.join("config.txt");
+    std::fs::rename(&config, java.join("settings.json")).unwrap();
+    symlink("settings.json", &config).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    for input in [&java, &config] {
+        let p = preview(&mut wb, input);
+        assert!(p.engine_copy_bytes.is_some());
+        import_with_copy(&mut wb, p.id);
+    }
+    let p = preview(&mut wb, &config);
+    let before = product_files(&product);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    std::fs::copy(&config, java.join("other.json")).unwrap();
+    std::fs::remove_file(&config).unwrap();
+    symlink("other.json", &config).unwrap();
+    assert!(wb.apply_java_import(p.id, &[], false, false, true, None).is_err());
+    assert_eq!(product_files(&product), before);
+    let resources = storage(&product).resources_dir;
+    std::fs::rename(resources.join("java-import"), resources.join("moved")).unwrap();
+    symlink("moved", resources.join("java-import")).unwrap();
+    let guarded = preview(&mut wb, &config);
+    assert!(guarded.engine_copy_bytes.is_none() && guarded.engine_copy_error.is_some());
+}
+
+#[test]
+fn standalone_analysis_reports_reused_file_destinations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([]), json!({
+        "analysis-engine-command": "engines/katago/linux-x64/katago analysis -config configs/mine.cfg -model weights/net.bin.gz",
+        "analysis-engine-command-customized": true
+    }));
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    for reuse in [false, true] {
+        let p = preview(&mut wb, &java);
+        let r = import_with_copy(&mut wb, p.id).0;
+        assert_eq!(r.analysis_files, p.analysis_files);
+        assert_eq!(r.analysis_files.len(), 3);
+        assert!(r.analysis_files.iter().all(|f| f.reuse == reuse && f.users.is_empty()));
+        let st = storage(&product);
+        let command = settings::load_config(&st.config_file, &st.resources_dir).config.analysis_engine.command;
+        assert_eq!(option_values(&command, "-config"), [r.analysis_files[1].destination.as_deref().unwrap()]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn implicit_config_name_stays_linked_to_the_copied_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"Default", "command":"engines/katago/linux-x64/katago gtp"}, {"name":"Explicit", "command":KATA_MINE}
+    ]), json!({}));
+    std::os::unix::fs::symlink("../../../configs/mine.cfg", java.join("engines/katago/linux-x64/default.cfg")).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    let q = preview(&mut wb, &java);
+    assert_eq!(q.engine_copy_bytes, Some(0));
+    import_with_copy(&mut wb, q.id);
+    std::fs::rename(&java, tmp.path().join("away")).unwrap();
+    let commands = read_back_commands(&product);
+    let implicit = Path::new(&split_command(&commands[0])[0]).with_file_name("default.cfg");
+    let explicit = &option_values(&commands[1], "-config")[0];
+    assert!(same_file::is_same_file(&implicit, explicit).unwrap());
+    write(&implicit, b"changed");
+    assert_eq!(std::fs::read(explicit).unwrap(), b"changed");
+}
+
+#[test]
+fn leela_weights_outside_the_program_folder_are_copied_but_other_w_options_are_not() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_with(tmp.path(), "Java", json!([
+        {"name":"Leela", "command":"bin/leelaz -g -w weights/net.bin.gz"},
+        {"name":"Other", "command":"bin/other -w weights/other.gz"},
+        {"name":"Twin", "command":"bin/leelaz -g -w weights/twin.gz"}
+    ]), json!({}));
+    write(&java.join("bin/leelaz"), b"program");
+    write(&java.join("bin/other"), b"other");
+    write(&java.join("weights/other.gz"), b"unrelated");
+    std::fs::copy(java.join("weights/net.bin.gz"), java.join("weights/twin.gz")).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    assert_eq!(p.engines[0].files[1].users, [2]);
+    let r = import_with_copy(&mut wb, p.id).0;
+    assert_eq!(r.engines[0].files, p.engines[0].files);
+    assert_eq!(r.engines[1].files.len(), 1);
+    std::fs::rename(java, tmp.path().join("away")).unwrap();
+    let commands = read_back_commands(&product);
+    let weights = option_values(&commands[0], "-w");
+    assert_eq!(weights, option_values(&commands[2], "-w"));
+    assert_eq!(std::fs::read(&weights[0]).unwrap(), b"a weight of my own");
+    assert_eq!(option_values(&commands[1], "-w"), ["weights/other.gz"]);
+    assert!(holding(&storage(&product).resources_dir, b"unrelated").is_empty());
+}
+
+#[test]
 fn equal_weights_and_program_versions_with_different_dependencies() {
     let tmp = tempfile::tempdir().unwrap();
     let java = java_with(tmp.path(), "Java", json!([
@@ -1115,6 +1300,17 @@ fn same_file_hard_links_share_but_copies_do_not() {
     std::fs::copy(&original, java.join("configs/copy.cfg")).unwrap();
     let product = tmp.path().join("product");
     let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    let kept = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    for (i, users) in [vec![1], vec![0], vec![]].into_iter().enumerate() {
+        assert_eq!(p.engines[i].files.last().unwrap().original_users, users);
+        assert_eq!(kept.engines[i].files.last().unwrap().users, users);
+    }
+    let original_paths = read_back_commands(&product).into_iter().map(|c| option_values(&c, "-config")[0].clone()).collect::<Vec<_>>();
+    write(&original, b"edited at source");
+    assert_eq!(std::fs::read(&original_paths[1]).unwrap(), b"edited at source");
+    assert_ne!(std::fs::read(&original_paths[2]).unwrap(), b"edited at source");
+    write(&original, b"numSearchThreads = 3\n");
     let p = preview(&mut wb, &java);
     let report = import_with_copy(&mut wb, p.id).0;
     assert_eq!(report.engines[0].files.last().unwrap().users, [1]);

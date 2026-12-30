@@ -16,7 +16,8 @@
 .java-import-choices:not(:empty) {
   margin-top: 12px;
 }
-.java-import-choices:empty {
+.java-import-choices:empty,
+.java-import .ds-row[hidden] {
   display: none;
 }
 .java-import p {
@@ -142,6 +143,7 @@
 .java-import input {
   scroll-margin-block: 28px max(80px, 6em);
 }
+.java-import details .java-import-files,
 .java-import-engines .engine-table td.java-import-files {
   text-align: start;
   background: var(--ds-sunken);
@@ -170,6 +172,7 @@
   padding-top: 6px;
 }
 .java-import summary {
+  scroll-margin-block: 28px max(80px, 6em);
   color: var(--ds-text-2);
   font-weight: 600;
 }

@@ -55,6 +55,13 @@ pub struct PreparedJavaImport {
     plan: std::io::Result<CopyPlan>,
 }
 
+/// A worker result belongs to exactly the selection whose files it inspected.
+pub struct PreparedJavaFiles {
+    preview: u64,
+    credentials: Vec<u32>,
+    plan: std::io::Result<CopyPlan>,
+}
+
 /// Copying the Java engine files of a preview, to run off the workbench
 /// ([`Workbench::java_engine_copy`]).
 pub struct EngineCopyJob {
@@ -112,10 +119,40 @@ impl Workbench {
 
     /// The desktop runs this with the Java read on its worker, not under the workbench lock.
     pub fn prepare_java_import(candidate: Candidate, store: &crate::resources::ResourceStore) -> PreparedJavaImport {
-        let plan = crate::resources::Catalog::embedded().map_err(std::io::Error::other).and_then(|catalog| {
-            engine_files::plan(&candidate.engine_files, &Self::kept_engines(&candidate, &candidate.credential_engines()), store, &catalog)
-        });
+        let plan = Self::plan_files(&candidate.engine_files, &Self::kept_engines(&candidate, &[]), store);
         PreparedJavaImport { candidate, plan }
+    }
+
+    fn plan_files(files: &engine_files::EngineFiles, entries: &[(usize, String)], store: &crate::resources::ResourceStore) -> std::io::Result<CopyPlan> {
+        let catalog = crate::resources::Catalog::embedded().map_err(std::io::Error::other)?;
+        engine_files::plan(files, entries, store, &catalog)
+    }
+
+    /// Choose representatives only after consent. A declined program directory must not
+    /// determine another engine's model name, dependency tree or history, even for equal bytes.
+    pub fn java_file_selection(&self, preview: u64, credentials: Vec<u32>) -> Option<impl FnOnce() -> PreparedJavaFiles + use<>> {
+        let (_, candidate) = self.java_preview.as_ref().filter(|(id, _)| *id == preview && self.java_copy.is_none())?;
+        let entries = Self::kept_engines(candidate, &credentials);
+        let files = candidate.engine_files.clone();
+        let store = self.resource_store();
+        Some(move || PreparedJavaFiles { preview, credentials, plan: Self::plan_files(&files, &entries, &store) })
+    }
+
+    pub fn finish_java_file_selection(&mut self, prepared: PreparedJavaFiles) -> crate::api::CommandResult {
+        use crate::api::CommandResult;
+        let PreparedJavaFiles { preview, credentials, plan } = prepared;
+        let Some((_, candidate)) = self.java_preview.as_ref().filter(|(id, _)| *id == preview && self.java_copy.is_none()) else {
+            return CommandResult::Refused { message_key: IMPORT_STALE.into() };
+        };
+        let mut engines = candidate.engines_after(&credentials);
+        let analysis_files = candidate.engine_files.describe(&mut engines, plan.as_ref().ok());
+        let result = CommandResult::JavaImportFiles {
+            files: engines.into_iter().map(|e| e.files).collect(), analysis_files,
+            bytes: plan.as_ref().ok().filter(|p| !p.is_empty()).map(|p| p.bytes),
+            error: plan.as_ref().err().map(|e| sanitize(&e.to_string())),
+        };
+        self.java_plan = Some(plan);
+        result
     }
 
     /// Starts copying the Java engine files of preview `preview` for the engines the credentials
@@ -126,9 +163,16 @@ impl Workbench {
         if self.java_copy.is_some() || self.java_engine_files.is_some() {
             return Err(ApiError::new(ErrorKind::Unavailable, "another engine copy is in progress"));
         }
+        let entries = Self::kept_engines(candidate, copy_credentials);
         let plan = self.java_plan.as_ref().expect("plan belongs to preview").as_ref()
-            .map_err(|e| ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))?
-            .selected(Self::kept_engines(candidate, copy_credentials));
+            .map_err(|e| ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))?;
+        let plan = if plan.matches(&entries) {
+            plan.clone()
+        } else {
+            // Non-desktop callers can submit a selection directly without a UI refresh.
+            Self::plan_files(&candidate.engine_files, &entries, self.resources.store())
+                .map_err(|e| ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))?
+        };
         if plan.is_empty() {
             return Ok(None);
         }
@@ -212,10 +256,15 @@ impl Workbench {
         }
         self.next_preview += 1;
         let id = self.next_preview;
-        // As copying every engine's credentials would import them, as the items are shown.
         let engine_copy_bytes = plan.as_ref().ok().filter(|p| !p.is_empty()).map(|p| p.bytes);
-        let mut engines = candidate.engines.clone();
-        candidate.engine_files.describe(&mut engines, plan.as_ref().ok());
+        let engine_copy_error = plan.as_ref().err().map(|e| sanitize(&e.to_string()));
+        let mut engines = candidate.engines_after(&[]);
+        let analysis_files = candidate.engine_files.describe(&mut engines, plan.as_ref().ok());
+        // Keep the credential switches available even though those files are not yet in scope.
+        for (view, original) in engines.iter_mut().zip(&candidate.engines) {
+            view.status = original.status;
+            view.reason = original.reason;
+        }
         self.java_plan = Some(plan);
         let view = ImportPreviewView {
             id,
@@ -243,6 +292,8 @@ impl Workbench {
             // As choosing the slots would import them; the report shows the choice made.
             recovery: slots::after(&candidate.slots, true),
             engine_copy_bytes,
+            engine_copy_error,
+            analysis_files,
             program_dir_refused: candidate.source.refused_program_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
         };
         self.java_preview = Some((id, candidate));
@@ -483,12 +534,13 @@ impl Workbench {
         models.keep();
         self.java_plan = None;
         let mut engines = candidate.engines_after(copy_credentials);
-        if let Some(copied) = copied {
-            copied.describe(&mut engines);
+        let analysis_files = if let Some(copied) = copied {
+            let files = copied.describe(&mut engines);
             copied.keep();
+            files
         } else {
-            candidate.engine_files.describe(&mut engines, None);
-        }
+            candidate.engine_files.describe(&mut engines, None)
+        };
         if themes.keep() | shown.keep() {
             self.theme_files_revision = self.theme_files_revision.wrapping_add(1);
         }
@@ -536,6 +588,7 @@ impl Workbench {
             items,
             engines,
             analysis_java_files,
+            analysis_files,
             restart_required: self.config.ui.language.resolve(self.system_language) != self.active_language
                 || self.config.appearance.frame_font_size != self.active_frame_font_size,
             recovery,

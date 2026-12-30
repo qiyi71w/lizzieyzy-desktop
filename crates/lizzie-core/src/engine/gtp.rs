@@ -188,6 +188,13 @@ fn looks_relative_file(token: &str) -> bool {
     t.contains(['/', '\\']) || FILE_ENDINGS.iter().any(|e| lower.ends_with(e))
 }
 
+/// Unlike KataGo's model options, `-w` has unrelated meanings for other executables.
+pub(crate) fn leela_weight(program: &str, option: &str) -> bool {
+    if !matches!(option, "-w" | "--weights") { return false; }
+    let name = program.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    matches!(name.strip_suffix(".exe").unwrap_or(&name), "leelaz" | "leela-zero" | "leelazero")
+}
+
 /// `Utils.isJavaCommand`: the program is `java` / `javaw` (with or without `.exe`).
 fn is_java_command(program: &str) -> bool {
     let name = program.trim().rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
@@ -216,7 +223,7 @@ pub fn prepare_launch(command: &str, roots: &[PathBuf]) -> Option<LaunchSpec> {
                     return None;
                 }
                 let target = root.join(value);
-                if FILE_PATH_OPTIONS.contains(&parts[i].as_str()) && target.exists() {
+                if (FILE_PATH_OPTIONS.contains(&parts[i].as_str()) || leela_weight(&parts[0], &parts[i])) && target.exists() {
                     Some((i + 1, 3))
                 } else if java && parts[i] == "-jar" && target.is_file() {
                     Some((i + 1, 4))
@@ -283,7 +290,7 @@ fn infer_from_absolute(parts: &[String]) -> Option<PathBuf> {
     };
     add(absolute_dir(&parts[0]));
     for w in parts.windows(2) {
-        if FILE_PATH_OPTIONS.contains(&w[0].as_str()) || w[0] == "-jar" {
+        if FILE_PATH_OPTIONS.contains(&w[0].as_str()) || leela_weight(&parts[0], &w[0]) || w[0] == "-jar" {
             add(absolute_dir(&w[1]));
         }
     }

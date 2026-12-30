@@ -1269,7 +1269,7 @@ fn clean_cache(directory: &Path, include_partial: bool) -> ResourceResult<u64> {
 }
 
 /// [`fs::hard_link`], except where a unit test makes its thread's drive one without hard links.
-fn hard_link(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn hard_link(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(test)]
     if placing_without_hard_links::NO_HARD_LINKS.with(std::cell::Cell::get) {
         return Err(std::io::ErrorKind::Unsupported.into());
@@ -1467,6 +1467,27 @@ mod placing_without_hard_links {
 
         assert_eq!(repaired, store.analysis_config());
         assert_eq!(fs::read(&repaired).unwrap(), ANALYSIS_EXAMPLE);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn java_copy_without_hard_links_rolls_back_an_implicit_shared_config() {
+        use crate::java_import::{self, engine_files, JavaSource};
+        let temp = tempfile::tempdir().unwrap();
+        let java = temp.path().join("java");
+        fs::create_dir_all(java.join("bin")).unwrap();
+        fs::write(java.join("bin/katago"), b"engine").unwrap();
+        fs::write(java.join("gtp.cfg"), b"source").unwrap();
+        std::os::unix::fs::symlink("../gtp.cfg", java.join("bin/default.cfg")).unwrap();
+        fs::write(java.join("config.txt"), br#"{"leelaz":{"engine-settings-list":[{"name":"Test","command":"bin/katago gtp -config gtp.cfg"}]}}"#).unwrap();
+        let store = ResourceStore::new(temp.path().join("resources"));
+        let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
+        let catalog = Catalog::embedded().unwrap();
+        let plan = engine_files::plan(&candidate.engine_files, &[(0, "test".into())], &store, &catalog).unwrap();
+        let staged = plan.stage(&AtomicBool::new(false), |_, _| {}).unwrap();
+        assert!(without_hard_links(|| staged.commit(&store, &catalog)).is_err());
+        assert!(!store.root().join("java-import").exists());
+        assert_eq!(fs::read(java.join("bin/default.cfg")).unwrap(), b"source");
     }
 
     #[test]

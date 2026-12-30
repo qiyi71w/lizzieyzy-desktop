@@ -3667,7 +3667,8 @@ fn resolve_command(command: &str, roots: &[PathBuf], problems: &mut Vec<EnginePr
         });
     }
     for w in tokens.windows(2) {
-        if FILE_PATH_OPTIONS.contains(&w[0].as_str()) && !w[1].starts_with('-') && !Path::new(&w[1]).exists() {
+        if (FILE_PATH_OPTIONS.contains(&w[0].as_str()) || crate::engine::gtp::leela_weight(&tokens[0], &w[0]))
+            && !w[1].starts_with('-') && !Path::new(&w[1]).exists() {
             problems.push(EngineProblem::FileNotFound {
                 option: w[0].clone(),
                 path: sanitize(&w[1]),
