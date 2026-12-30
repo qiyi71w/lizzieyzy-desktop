@@ -15,7 +15,7 @@ import { consoleVisible, toggleConsole } from "./engine/console";
 import { openRules } from "./engine/rules";
 import { openEngineParameters } from "./engine/kataParams";
 import { openAnalysisSettings } from "./engine/settings";
-import { type EngineSettingsPage, openEngineSettings } from "./setup/dialog";
+import { type EngineSettingsPage, openEngineSettings, resourceCommand, settleEngineDraft } from "./setup/dialog";
 import { remoteComputeDisconnect, remoteComputeZhiziPending } from "./cloud/center";
 import "./engine/events";
 import { openContributionSettings } from "./contribution/settings";
@@ -178,7 +178,13 @@ export const COMMANDS: Record<string, CommandEntry> = {
       }
     },
   },
-  "product.javaImport": { run: () => openJavaImport() },
+  "product.javaImport": {
+    run: () => openJavaImport({
+      settleEngineDraft,
+      settings: () => openEngineSettings("engines"),
+      resources: () => resourceCommand({ type: "OpenResourceFolder" }),
+    }),
+  },
   // 设置 > 显示跑谱贡献菜单 and the 跑谱贡献 menu (Menu.java:5558-5575, 5636-5680).
   "menu.showContribute": {
     run: () => run({ type: "Contribution", op: { type: "SetShowMenu", enabled: !(state.view?.settings.contribution.showMenu ?? true) } }),

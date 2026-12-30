@@ -810,6 +810,8 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   windowInstance = {
     async settleEngines() {
       if (closing) return false;
+      // A Help menu item disappears on activation. Give its dialog a live focus owner.
+      if (!frame.contains(document.activeElement)) frame.focus();
       const card = cards.get("engines");
       if (!card?.unsaved?.()) return true;
       if (active !== "engines") show("engines", {});

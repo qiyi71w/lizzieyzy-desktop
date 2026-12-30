@@ -33,19 +33,24 @@ import "./javaImport.css";
 
 let opened = false;
 
+// The guide shares this module. Only the Help command needs the non-modal settings editor.
+interface EditorActions {
+  settleEngineDraft(): Promise<boolean>;
+  settings(): void;
+  resources(): void;
+}
+type ImportDialog = { body: HTMLElement; close(): Promise<void>; editor: EditorActions };
+
 /** Help > 从 LizzieYzy Next 导入设置. */
-export async function openJavaImport(): Promise<void> {
+export async function openJavaImport(editor: EditorActions): Promise<void> {
   if (opened || !state.view) return;
   opened = true;
   const body = document.createElement("div");
   body.className = "java-import";
   try {
-    // The guide imports the shared preview too. Do not initialize the settings pages during
-    // module registration; some of those pages register their own navigation targets.
-    const { settleEngineDraft } = await import("./setup/dialog");
-    if (!(await settleEngineDraft())) return;
+    if (!(await editor.settleEngineDraft())) return;
     const dialog = formPanel(product("importTitle"), body, async () => !body.inert);
-    showSource(body, dialog.close);
+    showSource({ body, close: dialog.close, editor });
     await dialog.closed;
     // Closing the dialog while the engine files are copied stops the copy: nothing is imported.
     if (state.view?.java_import.copy) void dispatch({ type: "CancelJavaImportCopy" }, null);
@@ -98,7 +103,8 @@ function choice(host: HTMLElement, label: string, key: string, sub = ""): HTMLIn
 }
 
 /** Step 1: the Java settings folder. */
-function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", program: string | null = null, engines = false): void {
+function showSource(dialog: ImportDialog, folder = "", program: string | null = null, engines = false): void {
+  const { body, close, editor } = dialog;
   body.replaceChildren();
   body.scrollTop = 0;
   body.append(text("p", product("importIntro")));
@@ -148,22 +154,23 @@ function showSource(body: HTMLElement, close: () => Promise<void>, folder = "", 
     if (r?.type === "JavaImportFailed") {
       error.textContent = failureText(r.failure);
       path.focus();
-    } else if (r?.type === "JavaImportPreview") showPreview(body, r.preview, close, config_dir);
+    } else if (r?.type === "JavaImportPreview") showPreview(dialog, r.preview, config_dir);
     else if (r?.type === "JavaEnginesPreview") {
-      const back = () => showSource(body, close, config_dir, program_dir, true);
+      const back = () => showSource(dialog, config_dir, program_dir, true);
       engineSelection(body, r.preview, config_dir, program_dir, back, close, problemText, async (selected) => {
         body.inert = true;
-        const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected });
+        const result = await run({ type: "AppendJavaEngines", preview: r.preview.id, selected }, undefined,
+          key => key === "product.importStale");
         body.inert = false;
-        if (result?.type === "JavaEnginesAppended") {
-          const { openEngineSettings, resourceCommand } = await import("./setup/dialog");
+        if (result?.type === "Refused" && result.message_key === "product.importStale") {
+          await message(product("importTitle"), product("importStale"), "warning");
+        } else if (result?.type === "JavaEnginesAppended") {
           engineResults(body, result.rows, close, problemText, async id => {
             const index = state.view?.settings.engine.engines.findIndex(entry => entry.id === id) ?? -1;
             if (index < 0) return message(product("importTitle"), product("chosenEngineGone"), "warning");
             await close();
             await run({ type: "SwitchEngine", index });
-          }, async () => { await close(); await openEngineSettings("engines"); },
-          () => resourceCommand({ type: "OpenResourceFolder" }), () => run({ type: "OpenLogFolder" }));
+          }, async () => { await close(); editor.settings(); }, editor.resources, () => run({ type: "OpenLogFolder" }));
         } else if (result?.type === "JavaImportFailed") await message(product("importTitle"), failureText(result.failure), "warning");
       });
     }
@@ -512,9 +519,10 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
 }
 
 /** Step 2: what would be imported. */
-function showPreview(body: HTMLElement, p: ImportPreviewView, close: () => Promise<void>, folder: string): void {
+function showPreview(dialog: ImportDialog, p: ImportPreviewView, folder: string): void {
+  const { body, close } = dialog;
   body.replaceChildren();
-  const parts = previewParts(body, p, folder, (next) => showPreview(body, next, close, folder), () => updateApply());
+  const parts = previewParts(body, p, folder, (next) => showPreview(dialog, next, folder), () => updateApply());
   const apply = primaryButton(product("importDo"), async () => {
     // While it runs (copying the engine files can take a while) the dialog neither imports again
     // nor goes back; the copy's own 停止复制 stops it.
@@ -531,7 +539,7 @@ function showPreview(body: HTMLElement, p: ImportPreviewView, close: () => Promi
   const updateApply = () => { apply.disabled = !parts.ready(); };
   updateApply();
   // 返回 goes back a step without ending the dialog: it stands at the footer's start.
-  const back = button(product("importBack"), () => showSource(body, close, folder, p.program_dir));
+  const back = button(product("importBack"), () => showSource(dialog, folder, p.program_dir));
   footer(body, { start: [back], primary: apply, cancel: button(product("cancel"), close) });
 }
 
