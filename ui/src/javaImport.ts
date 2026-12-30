@@ -459,7 +459,8 @@ async function withCopyProgress<T>(host: HTMLElement, apply: () => Promise<T | "
   // Above the dialog's footer, which stays last.
   const foot = host.querySelector(":scope > .ds-footer");
   host.insertBefore(block, foot);
-  block.scrollIntoView({ block: "nearest" });
+  // The sticky footer can cover the last visible line in a compact preview.
+  block.scrollIntoView({ block: "center" });
   const end = registerViewHandler((view) => draw(view.java_import.copy));
   try {
     const result = await apply();
