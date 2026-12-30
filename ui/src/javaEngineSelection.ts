@@ -137,6 +137,7 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   const title = button(name, () => {
     details.hidden = !details.hidden;
     title.setAttribute("aria-expanded", String(!details.hidden));
+    passwordHint.hidden = !details.hidden;
   });
   title.className = "java-selection-name";
   title.dataset.key = `import-name-${e.index}`;
@@ -146,6 +147,7 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   main.append(title);
   const note = span("", "ds-row-sub");
   main.append(note);
+  const passwordHint = span("", "ds-row-sub");
   const action = span("");
   let target = initial;
   const decision = span("", "ds-row-sub");
@@ -166,6 +168,7 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
     return [credentialChoice(details, preview, e, view, rows,
       () => check?.checked ? { index: e.index, replace_id: target?.target_id ?? null } : null, changed)];
   });
+  if (grants.length) main.append(passwordHint);
   line.append(span(String(e.index + 1), "java-selection-index"), main, action);
   if (start) line.append(start);
   line.append(details);
@@ -173,10 +176,13 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   const update = (projected = e, copying = true) => {
     const chosen = check ? check.checked : !!(e.added_id || e.replaced_id);
     const notes = [e.summary];
-    grants.forEach(g => g.update());
+    if (grants.length) {
+      grants.forEach(g => g.update());
+      passwordHint.textContent = grants.map(g => g.summary()).join(" · ");
+    }
     for (const view of e.credentials) {
       if (view.result) notes.push(product(`jei_${view.result}`, credentialName(view)));
-      else if (check && !check.disabled) notes.push(product(view.available ? "jei_passwordOption" : "jei_noSource", credentialName(view)));
+      else if (!view.available && check && !check.disabled) notes.push(product("jei_noSource", credentialName(view)));
     }
     const users = new Set(projected.files.flatMap(f => copying ? f.users : f.original_users));
     const shared = projected.files.length ? [...users] : e.shared_with;

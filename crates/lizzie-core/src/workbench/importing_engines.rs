@@ -303,7 +303,7 @@ impl Workbench {
             self.log(false, format!("Java engine {} {:?}: {result}; {} bytes, {} reused", row.index + 1, row.name, row.copied_bytes, row.reused_files));
             for credential in &row.credentials {
                 if let Some(outcome) = credential.result {
-                    self.log(false, format!("Java engine {}: {:?} password: {outcome:?}", row.index + 1, credential.kind));
+                    self.log(false, format!("Java engine {}: {:?} credential result: {outcome:?}", row.index + 1, credential.kind));
                 }
             }
             for file in &row.files {

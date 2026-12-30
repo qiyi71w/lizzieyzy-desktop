@@ -71,6 +71,7 @@ export function credentialChoice(details: HTMLElement, preview: number, row: Jav
   consent.box.onchange = changed;
   return {
     update, reset,
+    summary: () => product(copy.box.checked ? "jei_copyPassword" : "jei_passwordOption", name),
     pending: () => copy.box.checked && token === null,
     incomplete: () => copy.box.checked && (token === null || (!consent.line.hidden && !consent.box.checked)),
     grants: (): JavaCredentialConsent[] => token === null ? [] : [{ token, shared: consent.box.checked }],

@@ -607,7 +607,7 @@ fn connection_only_import_keeps_ssh_and_ikatago_parameters_and_skips_ambiguous_c
     assert_eq!(report[0].credentials[0].result, Some(JavaCredentialResult::Unavailable));
     let disk = std::fs::read_to_string(storage(&product).config_file).unwrap();
     let logs = wb.take_logs().into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
-    assert!(logs.contains("Ssh password: Unavailable"));
+    assert!(lizzie_core::sanitize::sanitize_log(&logs).contains("Ssh credential result: Unavailable"));
     let mut reopened = workbench(&product, Recorder::default());
     let profiles = &reopened.config().engine.engines;
     assert_eq!(profiles[0].ssh.as_ref().unwrap().account(), "go@offline.invalid:2200");
