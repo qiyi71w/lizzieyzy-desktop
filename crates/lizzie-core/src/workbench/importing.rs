@@ -724,6 +724,13 @@ impl Workbench {
         }
     }
 
+    /// Where each file of an imported command is used from now on.
+    pub(super) fn log_java_files(&mut self, prefix: &str, files: &[crate::api::ImportFileView]) {
+        for file in files {
+            self.log(false, format!("{prefix}: {:?} {} -> {}", file.kind, file.source, file.destination.as_deref().unwrap_or("original")));
+        }
+    }
+
     /// Writes an import's report to the log (帮助 > 诊断与日志): the totals, then what happened to
     /// each Java setting, engine and saved game; the report window shows only what needs the
     /// user's attention. The adapter calls it with the report as the user gets it, once the
@@ -754,7 +761,8 @@ impl Workbench {
             self.log(false, line);
         }
         for e in engines {
-            let mut line = format!("java import engine {} {}: {:?}", e.index + 1, e.name, e.status);
+            let prefix = format!("java import engine {}", e.index + 1);
+            let mut line = format!("{prefix} {}: {:?}", e.name, e.status);
             if e.java_files != JavaEngineFiles::Elsewhere { line += &format!(", files {:?}", e.java_files); }
             if e.java_app_missing { line += ", missing from a LizzieYzy Next (Java) app"; }
             if let Some(reason) = e.reason { line += &format!(", reason {reason:?}"); }
@@ -762,11 +770,13 @@ impl Workbench {
             if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }
             if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
             self.log(false, line);
+            self.log_java_files(&prefix, &e.files);
         }
         self.log_java_configs(engines.iter().flat_map(|engine| &engine.files).chain(&report.analysis_files));
         if report.analysis_java_files != JavaEngineFiles::Elsewhere {
             self.log(false, format!("java import analysis command: files {:?}", report.analysis_java_files));
         }
+        self.log_java_files("java import analysis command", &report.analysis_files);
         for s in recovery {
             let mut line = format!("java import saved game {} {} {}: {:?}", s.key, s.name, s.time, s.status);
             if let Some(reason) = s.reason { line += &format!(", reason {reason:?}"); }

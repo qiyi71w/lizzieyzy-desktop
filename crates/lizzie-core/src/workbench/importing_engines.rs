@@ -480,9 +480,7 @@ impl Workbench {
                     self.log(false, format!("Java engine {}: {:?} credential result: {outcome:?}{lifetime}", row.index + 1, credential.kind));
                 }
             }
-            for file in &row.files {
-                self.log(false, format!("Java engine {}: {:?} {} -> {}", row.index + 1, file.kind, file.source, file.destination.as_deref().unwrap_or("original")));
-            }
+            self.log_java_files(&format!("Java engine {}", row.index + 1), &row.files);
         }
         Ok(Ok(rows))
     }

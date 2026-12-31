@@ -2823,7 +2823,7 @@ mod launch_names {
         let history = std::fs::read_dir(resources.join("java-import/history")).unwrap().next().unwrap().unwrap().path();
         let record: serde_json::Value = serde_json::from_slice(&std::fs::read(history).unwrap()).unwrap();
         assert_eq!(resources.join(record["entries"][0]["files"][0]["target"].as_str().unwrap()), copy);
-        if !full { assert!(imported.logs.contains(copy.to_str().unwrap())); }
+        assert!(imported.logs.contains(copy.to_str().unwrap()), "{}", imported.logs);
 
         // Unchanged, it is used again.
         let before = snapshot(&resources.join("java-import/engines"));
