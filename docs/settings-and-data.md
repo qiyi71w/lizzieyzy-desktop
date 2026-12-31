@@ -41,6 +41,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   choose **Update preview** (更新预览). The subfolder structure stays the same. Repeat for
   other folders. These changes affect only local paths in this preview, not remote commands,
   existing entries or the Java files. Check the file destinations and select the entries to import.
+  If a repair means the existing entry you chose can no longer be replaced, choose again
+  between keeping both and another entry before importing.
 
   Entries with missing files start unchecked. To keep one for later, check it yourself and
   confirm the missing files before import. The report lists entries that still need repair.

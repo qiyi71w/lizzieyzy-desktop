@@ -79,7 +79,11 @@ function comparisonValues(c: JavaEngineConflict): HTMLElement {
   return table;
 }
 
-function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: JavaEngineConflict) => void, initial?: JavaEngineConflict) {
+/** What to do with a possible duplicate: replace that entry, or (undefined) keep both. Null: the
+ *  entry chosen before a repair can no longer be replaced, so the user has to choose again. */
+type Target = JavaEngineConflict | null | undefined;
+
+function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: JavaEngineConflict) => void, initial?: Target) {
   const radio = (text: string, c?: JavaEngineConflict) => {
     const label = document.createElement("label");
     const control = input("", "radio");
@@ -124,7 +128,7 @@ function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: Java
 }
 
 function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, explain: Explain, check?: HTMLInputElement, start?: HTMLButtonElement,
-  changed?: () => void, initial?: JavaEngineConflict, preview?: number, repair?: { edit: Repair; single: Set<JavaEngineReference> }) {
+  changed?: () => void, initial?: Target, preview?: number, repair?: { edit: Repair; single: Set<JavaEngineReference> }) {
   const line = document.createElement("div");
   line.className = "ds-row java-selection-row";
   const name = e.name || e.summary || product("importEngines");
@@ -173,7 +177,7 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   const grants = e.credentials.flatMap(view => {
     if (!view.available || preview === undefined || check?.disabled || !changed) return [];
     return [credentialChoice(details, preview, e, view, rows,
-      () => check?.checked ? { index: e.index, replace_id: target?.target_id ?? null } : null, changed)];
+      () => check?.checked && target !== null ? { index: e.index, replace_id: target?.target_id ?? null } : null, changed)];
   });
   if (grants.length) main.append(passwordHint);
   line.append(span(String(e.index + 1), "java-selection-index"), main, action);
@@ -212,11 +216,12 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
     const files = chosen ? projected.files.flatMap(f => fileLines(f, rows, copying, !check)) : [];
     const text = [...e.problems.map(explain), ...files].filter(Boolean).join("\n");
     explanation.data = text && e.command ? `\n${text}` : text;
-    tagged(action, chosen && !e.can_keep_missing ? "ready" : "neutral");
+    tagged(action, chosen && !e.can_keep_missing && target !== null ? "ready" : "neutral");
     if (check) {
-      action.textContent = product(!chosen ? "jei_skip" : target ? "jei_replacing" : "jei_add");
+      action.textContent = product(!chosen ? "jei_skip" : target ? "jei_replacing" : target === null ? "jei_undecided" : "jei_add");
       if (e.conflicts.length) {
-        decision.textContent = target ? targetLabel(target) : product("jei_both", e.append_name || e.summary);
+        decision.textContent = target ? targetLabel(target)
+          : target === null ? product("jei_targetGone") : product("jei_both", e.append_name || e.summary);
       }
     } else {
       action.textContent = product(!chosen ? "jei_skipped" : e.replaced_id ? "jei_replaced" : "jei_added");
@@ -277,15 +282,20 @@ export function engineSelection(
   const single = draft?.single ?? new Set<JavaEngineReference>();
   const entries = rows.map((e, i) => {
     const previous = e.previous_index === null ? undefined : draft?.targets.get(e.previous_index);
-    const target = previous ? e.conflicts.find(c => c.target_id === previous && !c.occupied) : undefined;
-    if (previous && !target && !draft?.focus) checks[i].checked = false;
+    let target: Target = previous ? e.conflicts.find(c => c.target_id === previous && !c.occupied) : undefined;
+    if (previous && !target) {
+      // A repaired row stays checked, but losing its target is not a decision to add it.
+      if (!draft?.focus) checks[i].checked = false;
+      else if (e.conflicts.length) target = null;
+    }
     const update = entry(pane, rows, e, explain, checks[i], undefined, () => render(), target, preview.id, { edit: repair, single });
     checks[i].onchange = () => void refresh();
-    if (draft && e.previous_index !== null && draft.expanded.has(e.previous_index)) {
+    if ((target === null && checks[i].checked) || (e.previous_index !== null && draft?.expanded.has(e.previous_index))) {
       pane.querySelector<HTMLButtonElement>(`[data-key="import-name-${e.index}"]`)!.click();
     }
-    return update;
+    return { ...update, wanted: () => { const chosen = update.target(); return chosen === null ? previous : chosen?.target_id; } };
   });
+  const undecided = () => entries.some((entry, i) => checks[i].checked && entry.target() === null);
   const credentials = entries.flatMap(entry => entry.grants);
   if (draft?.approvals.size) for (const grant of credentials) {
     const saved = draft.approvals.get(grant.key);
@@ -321,10 +331,11 @@ export function engineSelection(
     const copying = copy.input.checked && bytes !== null;
     configs.section.hidden = !copy.input.checked || !n || (!checking && !copying);
     configs.section.inert = checking;
-    const undecided = copying && configs.blocked();
+    const targetGone = undecided();
+    const unconfigured = copying && configs.blocked();
     const shown = plan?.rows ?? rows;
     entries.forEach((entry, i) => entry.update(shown[i], copying));
-    count.textContent = engineImportCounts(rows, choices);
+    count.textContent = engineImportCounts(rows, choices.filter(c => entries[c.index].target() !== null));
     copy.row.hidden = !n || (!checking && bytes === null && !plan?.error);
     copy.row.querySelector(".ds-row-sub")!.textContent = checking ? product("jei_checking")
       : copying ? product(bytes ? "importCopyEnginesSub" : "importCopyEnginesCopied", formatBytes(bytes)) : product("jei_references");
@@ -333,12 +344,12 @@ export function engineSelection(
     const retained = shown.some((e, i) => checks[i].checked && ((copying ? e : rows[i]).depends_on_java
       || e.files.some(f => !copying || !f.destination)));
     note.textContent = !checking && retained && (copying || copy.row.hidden) ? product("jei_references") : "";
-    prompt.textContent = duplicate ? product("jei_duplicateTarget") : checking ? product("jei_checking")
-      : undecided ? product("jeiConfigChoose")
+    prompt.textContent = duplicate ? product("jei_duplicateTarget") : targetGone ? product("jei_targetGone") : checking ? product("jei_checking")
+      : unconfigured ? product("jeiConfigChoose")
       : notice || (!n && eligible ? product("jei_choose") : copying ? product("jei_space", formatBytes(bytes)) : "");
     const incomplete = credentials.some(g => g.incomplete());
     if (incomplete) prompt.textContent = product(credentials.some(g => g.pending()) ? "jei_checkPassword" : "jei_sharedRequired");
-    primary(product("jei_apply", n), !!n && !duplicate && !undecided && !checking && !incomplete && !!plan && (!plan.error || !copy.input.checked));
+    primary(product("jei_apply", n), !!n && !duplicate && !targetGone && !unconfigured && !checking && !incomplete && !!plan && (!plan.error || !copy.input.checked));
   };
   const hold = (inert: boolean) => {
     for (const el of [tools, move?.panel, programRow, copy.row, configs.section, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")]) {
@@ -425,7 +436,7 @@ export function engineSelection(
     engineSelection(body, result.preview, folder, next, back, nav, explain, signal, apply,
       { approvals, selected: new Set(selected().map(c => c.index)),
         targets: new Map(entries.flatMap((entry, i) => {
-          const id = entry.target()?.target_id;
+          const id = entry.wanted();
           return id ? [[rows[i].index, id] as const] : [];
         })), single: retained, copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, focus: change?.focus, configs: configs.draft });
   };
@@ -442,7 +453,7 @@ export function engineSelection(
   const perform = async () => {
     if (body.inert || submit?.disabled || signal.aborted) return;
     if (active !== null) { stop(); return; }
-    if (!plan || checking || (copy.input.checked && configs.blocked())) return;
+    if (!plan || checking || undecided() || (copy.input.checked && configs.blocked())) return;
     const request = revision;
     const choices = selected();
     const risks = document.createElement("div");
