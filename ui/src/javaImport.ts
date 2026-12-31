@@ -27,7 +27,7 @@ import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmen
 import { engineSelection, engineResults, type ImportAction, type ImportNavigation } from "./javaEngineSelection";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
-import { copyErrorText, copyTag, fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
+import { copyErrorText, copyTag, fileLines, IMPORT_COPY_STOPPED, passwordRefusal } from "./javaImportCopy";
 import type { JavaEngineFiles, JavaImportCopyView } from "./contract/generated";
 import { size } from "./setup/setupText";
 import { dispatch } from "./contract/client";
@@ -393,9 +393,14 @@ function copyChoice(host: HTMLElement, p: ImportPreviewView) {
   const { input, row } = switchRow(host, product("importCopyEngines"), product("importCopyEnginesCopied"), false);
   input.dataset.key = "import-copy-engines";
   const selected = p.engines.some((e) => e.credential && e.status === "Imported" && e.java_files === "InJavaFolders");
+  let failure: string | null = null;
+  const explain = () => { error.textContent = copyErrorText(failure, input.checked); };
+  input.addEventListener("change", explain);
   const update = (bytes: number | null, reason: string | null) => {
-    error.textContent = reason ? copyErrorText(reason) : "";
-    row.hidden = bytes == null && !(reason && input.checked);
+    failure = reason;
+    explain();
+    // The switch stays where turning it off, or leaving it off, is the way out.
+    row.hidden = bytes == null && !(reason && (input.checked || passwordRefusal(reason) !== null));
     row.querySelector<HTMLElement>(".ds-row-sub")!.textContent = bytes == null ? "" : bytes === 0
       ? product("importCopyEnginesCopied") : product(selected ? "importCopySelected" : "importCopyEnginesSub", size(bytes));
   };

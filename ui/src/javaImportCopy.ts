@@ -11,9 +11,12 @@ export function passwordRefusal(message: string): string | null {
   return null;
 }
 
-/** Why the engine files cannot be copied, as a plan gives it. */
-export function copyErrorText(reason: string): string {
-  return passwordRefusal(reason) ?? product("importCopyError", reason);
+/** Why the engine files cannot be copied, as a plan gives it. A password that only the copies could
+ *  not use is no problem while the files stay in place. */
+export function copyErrorText(reason: string | null | undefined, copying: boolean): string {
+  if (!reason) return "";
+  const refusal = passwordRefusal(reason);
+  return refusal === null ? product("importCopyError", reason) : copying ? refusal : "";
 }
 
 /** The refusal of an import whose copy of the engine files was stopped (core IMPORT_COPY_STOPPED). */

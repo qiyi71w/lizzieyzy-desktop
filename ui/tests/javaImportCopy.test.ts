@@ -38,12 +38,13 @@ test("a copy that would lose a password names the engines and the way out in eac
   for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
     setLanguage(language);
     for (const key of ["product.jei_copyBlocked", "product.jei_pathBlocked"]) {
-      const text = copyErrorText(`${key}\n2, 5`);
+      const text = copyErrorText(`${key}\n2, 5`, true);
+      assert.equal(copyErrorText(`${key}\n2, 5`, false), "");
       assert.match(text, /2, 5/);
       assert.doesNotMatch(text, /product\.|\{0\}/);
       shown.add(text);
     }
-    assert.match(copyErrorText("disk full"), /disk full/);
+    assert.match(copyErrorText("disk full", false), /disk full/);
   }
   assert.equal(shown.size, 12);
 });
