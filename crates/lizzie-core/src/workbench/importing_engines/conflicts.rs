@@ -300,8 +300,8 @@ pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, previous:
 /// Every import notes the families its source, now listing `entries`, has several entries of,
 /// whether or not they are imported. An entry or a record of before the import (`previous`) alike
 /// one of a known family is noted as well: it can be written or launched in another way. A
-/// password kept apart from the command (iKataGo, SSH) is no part of a family. Entries whose name
-/// or command still holds a credential only count as further ones, their own values are not kept.
+/// password kept apart from the command (iKataGo, SSH) is no part of a family. An entry that still
+/// holds a credential has no fingerprint, and its own values are not kept.
 pub(super) fn note_families(settings: &mut EngineSettings, previous: &BTreeMap<String, JavaEngineOrigin>, entries: &[JavaEngineOrigin]) {
     for family in entries.iter().filter(|e| e.fingerprint.is_some()).chain(previous.values()).map(|o| &o.family) {
         if several_alike(entries, family) || settings.had_several(family) { settings.note_family(family); }
