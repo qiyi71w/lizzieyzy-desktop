@@ -329,6 +329,13 @@ pub struct JavaEngineOrigin {
     /// resolved or repaired. Records from before this field have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<String>,
+    /// Which entry of its source this is, unlike every other one there. Later records only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+    /// The source was seen to list several entries with this name and command, so an entry whose
+    /// fingerprint differs may be another one rather than this one edited.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub similar: bool,
     pub renamed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rewritten: Option<String>,

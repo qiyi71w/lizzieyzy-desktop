@@ -133,7 +133,7 @@ impl Workbench {
         let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && p.current()
             && self.java_copy.is_none() && p.targets == self.config.engine.engines).ok_or_else(stale)?;
         let row = preview.plan.rows.get(choice.index as usize).filter(|r| r.index == choice.index
-            && preview.plan.origins.contains_key(&r.index)).ok_or_else(stale)?;
+            && preview.batch.profiles[r.index as usize].is_some()).ok_or_else(stale)?;
         if let Some(target) = &choice.replace_id {
             if !row.conflicts.iter().any(|c| !c.occupied && c.target_id.as_ref() == Some(target)) { return Err(stale()); }
         }

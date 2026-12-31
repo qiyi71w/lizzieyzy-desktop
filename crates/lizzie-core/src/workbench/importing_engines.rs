@@ -173,7 +173,7 @@ impl Workbench {
                 let Some(profile) = profile else { continue };
                 // Match the original profile, not the display name, position or a redacted command.
                 let mut matches = old.batch.profiles.iter().enumerate().filter(|(i, p)| p.as_ref() == Some(profile)
-                    && old.batch.entry_ids[*i] == batch.entry_ids[row.index as usize]
+                    && old.batch.entries[*i].id == batch.entries[row.index as usize].id
                     && batch.same_local_origin(row.index as usize, &old.batch, *i));
                 let first = matches.next();
                 if matches.next().is_none() {
@@ -322,7 +322,7 @@ impl Workbench {
         let mut replaced = HashSet::new();
         for choice in selected {
             let Some(row) = preview.plan.rows.get(choice.index as usize) else { return Ok(Err(IMPORT_STALE)) };
-            if row.index != choice.index || !preview.plan.origins.contains_key(&choice.index) {
+            if row.index != choice.index || preview.batch.profiles[choice.index as usize].is_none() {
                 return Ok(Err(IMPORT_STALE));
             }
             let target = if let Some(id) = &choice.replace_id {
@@ -374,10 +374,11 @@ impl Workbench {
             }
             row.name.clone_from(&profile.name);
             row.category = profile.engine_category();
-            conflicts::record(&mut next.engine, &profile, preview.plan.origins[&row.index].clone());
+            conflicts::record(&mut next.engine, &profile, preview.plan.origins[row.index as usize].clone());
             if let Some(target) = target { next.engine.engines[target.position as usize - 1] = profile; }
             else { next.engine.engines.push(profile); }
         }
+        conflicts::mark_similar(&mut next.engine, &preview.plan.origins);
         let copied = if let Some(mut files) = staged {
             let entries = rows.iter().filter_map(|r| Some((r.index as usize, r.added_id.as_ref().or(r.replaced_id.as_ref())?.clone()))).collect();
             if !files.bind_entries(entries) { return Ok(Err(IMPORT_STALE)); }

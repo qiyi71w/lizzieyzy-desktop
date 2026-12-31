@@ -32,6 +32,7 @@ mod themes;
 mod matches;
 mod cloud;
 mod contribution;
+pub(crate) mod origin;
 pub use cloud::{CloudImportCredentials, WindowsCredentialEnv, read_java_cloud_secret, windows_cloud_credential_dirs};
 pub use contribution::{ContributionCredentials, ContributionSecrets};
 
@@ -496,10 +497,9 @@ pub struct LeelaOptionImport {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MappedEngine {
-    pub(crate) source_id: Option<String>,
+    /// The entry as Java wrote it; `profile` has its paths resolved.
+    pub(crate) entry: origin::Entry,
     pub java_index: usize,
-    /// The command as Java wrote it; `profile` has its paths resolved.
-    pub(crate) original: String,
     pub profile: EngineProfile,
     /// The command or initial commands hold credentials, or its SSH password is set: imported
     /// only when confirmed.
@@ -3175,6 +3175,7 @@ impl Reader<'_> {
         }
 
         let mut mapped: Vec<MappedEngine> = Vec::new();
+        let mut contents = Vec::new();
         let source_id = |e: &Map<String, Value>| e.get("id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_owned);
         let mut counts = std::collections::HashMap::new();
         for id in entries.iter().filter_map(source_id) { *counts.entry(id).or_insert(0) += 1; }
@@ -3188,10 +3189,12 @@ impl Reader<'_> {
                     let existing: Vec<EngineProfile> = mapped.iter().map(|m| m.profile.clone()).collect();
                     profile.id = new_profile_id(&existing);
                 }
+                let id = source_id(entry).filter(|id| counts.get(id) == Some(&1));
+                let (identity, content) = origin::read(id, entry, &profile);
+                contents.push(content);
                 mapped.push(MappedEngine {
-                    source_id: source_id(entry).filter(|id| counts.get(id) == Some(&1)),
+                    entry: identity,
                     java_index: index,
-                    original: entry.get("command").map(shown).unwrap_or_default(),
                     credential: view.credential,
                     profile,
                     ssh_password,
@@ -3199,6 +3202,7 @@ impl Reader<'_> {
             }
             self.engines.push(view);
         }
+        origin::number(&mut mapped, &contents);
         self.imported(
             "leelaz.engine-settings-list".into(),
             ImportTarget::Engines,
