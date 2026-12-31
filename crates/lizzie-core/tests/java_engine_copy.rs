@@ -608,6 +608,69 @@ fn a_late_winner_survives_a_busy_stopped_or_stale_jobs_later_save_and_layout_upg
     }
 }
 
+/// The desktop claims a submission before it re-reads the source. Ending there, with nothing
+/// copied or applied, must not let this session's next save undo what another window imported.
+#[test]
+fn an_import_that_ends_before_copying_or_applying_still_cannot_overwrite_the_winner() {
+    // 0 uses the Java folders in place, 4 only files outside them.
+    for (index, stop, upgrade) in [(0, false, false), (0, true, true), (4, true, false), (4, false, true)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_fixture(tmp.path());
+        let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+        let product = tmp.path().join("product");
+        // Settings from before layouts were definitions: the next window-state write upgrades them.
+        write(&storage(&product).config_file, br#"{"engine":{"engines":[]}}"#);
+        let open = || Workbench::new(storage(&product), Some("en-US"), Box::new(Recorder::default()), vec![]);
+        let end_early = |wb: &mut Workbench| {
+            let id = wb.preview_java_engines(read()).id;
+            let token = selected_plan(wb, id, &[index]).0;
+            let flag = wb.begin_selected_engine_import(id, token, &additions(&[index])).unwrap();
+            if stop {
+                flag.store(true, std::sync::atomic::Ordering::Release);
+                assert_eq!(wb.apply_java_engines(id, &additions(&[index]), false, None, read()).unwrap(), Err("product.importCopyStopped"));
+            } else {
+                std::fs::rename(java.join("config.txt"), java.join("aside")).unwrap();
+                assert!(java_import::read_engines(wb.java_engine_source(id).unwrap()).is_err());
+                std::fs::rename(java.join("aside"), java.join("config.txt")).unwrap();
+            }
+            wb.discard_java_engine_copy(id);
+        };
+        let mut winner = open();
+        let mut loser = open();
+        let id = loser.preview_java_engines(read()).id;
+        let token = selected_plan(&mut loser, id, &[index]).0;
+        let flag = loser.begin_selected_engine_import(id, token, &additions(&[index])).unwrap();
+        let other = winner.preview_java_engines(read()).id;
+        let plan = selected_plan(&mut winner, other, &[2]).0;
+        let job = winner.selected_engine_copy(other, plan, &[2]).unwrap();
+        assert!(winner.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+        winner.apply_java_engines(other, &additions(&[2]), false, Some(plan), read()).unwrap().unwrap();
+        let before = product_files(&product);
+        // The host returns before either protected entry point, then drops the submission.
+        if stop { flag.store(true, std::sync::atomic::Ordering::Release); }
+        loser.discard_java_engine_copy(id);
+        let hint = !loser.config().record.show_replace_file_hint;
+        let refused = if upgrade { loser.persist_ui(None, None, None) } else { loser.set_replace_file_hint(hint).map(|_| ()) };
+        assert_eq!(refused.unwrap_err().message, "product.jei_reopen");
+        assert_eq!(product_files(&product), before);
+        let mut reopened = open();
+        assert_eq!(reopened.config().engine, winner.config().engine);
+        assert_eq!(reopened.config().engine.java_origins.len(), 1);
+
+        // Alone, an early end costs nothing: this session still saves, and a retry adds one batch.
+        end_early(&mut reopened);
+        reopened.set_replace_file_hint(hint).unwrap();
+        reopened.persist_ui(None, None, None).unwrap();
+        let id = reopened.preview_java_engines(read()).id;
+        let token = selected_plan(&mut reopened, id, &[index]).0;
+        reopened.begin_selected_engine_import(id, token, &additions(&[index])).unwrap();
+        reopened.apply_java_engines(id, &additions(&[index]), false, None, read()).unwrap().unwrap();
+        let last = open();
+        assert_eq!(last.config().engine.engines.len(), 2);
+        assert_eq!(last.config().record.show_replace_file_hint, hint);
+    }
+}
+
 #[test]
 fn certificates_named_by_the_launch_command_stay_in_java_without_extending_the_copy() {
     let tmp = tempfile::tempdir().unwrap();

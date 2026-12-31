@@ -231,6 +231,8 @@ impl Workbench {
 
     /// Claim this desktop submission once, even when files stay at their original locations.
     /// The host can request a stop without taking the workbench or credential locks.
+    /// From here on this session may lose to another window without ever reaching a copy or
+    /// an apply (a stop, an unreadable source), so its later saves must compare the file first.
     pub fn begin_selected_engine_import(&mut self, id: u64, plan: u64, selected: &[JavaEngineChoice]) -> Option<Arc<AtomicBool>> {
         let preview = self.java_engines.as_mut().filter(|p| !p.invalidated && id == self.next_preview && p.active.is_none())?;
         let (revision, indices) = preview.pending.as_ref()?;
@@ -238,6 +240,7 @@ impl Workbench {
         preview.pending = None;
         let stop = Arc::new(AtomicBool::new(false));
         preview.active = Some((plan, stop.clone()));
+        self.guard_java_saves = true;
         Some(stop)
     }
 
