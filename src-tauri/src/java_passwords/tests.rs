@@ -80,6 +80,46 @@ fn check(wb: &mut Workbench, id: u64, index: u32, kind: Kind, expected: bool) ->
     JavaCredentialConsent { token, shared: expected }
 }
 
+/// A full import refused for a client that could not use its password has written no other
+/// credential: undoing one would save a password that was only meant for this run.
+#[test]
+fn a_full_import_that_must_be_refused_leaves_every_stored_and_session_password() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let java = root.join("back`tick");
+    let vault = root.join("vault");
+    fs::create_dir(&java).unwrap();
+    fs::create_dir(&vault).unwrap();
+    fs::write(java.join("ikatago"), "client").unwrap();
+    fs::write(java.join("c.cfg"), "config").unwrap();
+    fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Client", "command":"ikatago -config c.cfg --username Alice --password offline-value"},
+        {"name":"Remote", "command":"katago gtp", "useJavaSSH":true, "userName":"go", "ip":"offline.invalid", "password":ENCODED}
+    ]}}).to_string()).unwrap();
+    let store = Store::files("isolated", &vault);
+    let a = Accounts::new(ssh::Adapter::new(store.clone(), KnownHosts::new(vault.join("hosts"))), ikatago::Adapter::new(store.clone()));
+    let contribution = contribution::Adapter::new(store);
+    fs::write(Store::test_file(&vault, "ssh-password", &case_kept_account(SSH)), "stored").unwrap();
+    a.layer(Kind::Ssh).session.insert(SSH.into(), "session".into());
+    let kept = (Some("stored".to_owned()), Some("session".to_owned()));
+    assert_eq!(state(&a, Kind::Ssh, SSH), kept);
+
+    let wb = Mutex::new(open(root));
+    let id = wb.lock().unwrap().preview_java_import(lizzie_core::java_import::read(&JavaSource::new(&java, None)).unwrap()).id;
+    // As the desktop submits it.
+    let submit = |engines: &[u32]| {
+        let staged = stage_full_import(&wb, &a.ssh, &contribution, id, engines, false, false)?;
+        wb.lock().unwrap().apply_java_import(id, engines, false, false, true, None).map(|r| r.map(|_| ())).inspect_err(|_| {
+            contribution.unstage_import(staged.1);
+            a.ssh.unstage_import(staged.0);
+        })
+    };
+    assert_eq!(submit(&[0, 1]).unwrap_err().message, "product.jei_pathBlocked\n1");
+    assert_eq!(state(&a, Kind::Ssh, SSH), kept);
+    submit(&[1]).unwrap().unwrap();
+    assert_eq!(state(&a, Kind::Ssh, SSH), (Some("p@ss w0rd/围棋".into()), None));
+}
+
 #[test]
 fn repairing_local_files_renews_only_unchanged_remote_approvals() {
     use lizzie_core::api::JavaEngineRepair;

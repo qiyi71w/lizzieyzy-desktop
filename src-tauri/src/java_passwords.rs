@@ -1,8 +1,8 @@
 //! Engine-only imports require durable storage. Hold the draft and session locks through
 //! the settings write; a failed write must never promote a session password to disk.
-use crate::{ikatago, ssh, secrets::{case_kept_account, Store}};
+use crate::{contribution, ikatago, ssh, secrets::{case_kept_account, Store}};
 use lizzie_core::api::{ApiError, ErrorKind, JavaCredentialKind as Kind};
-use lizzie_core::workbench::{JavaPasswordStore, PasswordSnapshot, PasswordWrite, IMPORT_STALE};
+use lizzie_core::workbench::{JavaPasswordStore, PasswordSnapshot, PasswordWrite, Workbench, IMPORT_STALE};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -10,6 +10,20 @@ use std::sync::{Arc, Mutex, MutexGuard};
 mod tests;
 
 fn unavailable() -> ApiError { ApiError::new(ErrorKind::Unavailable, "product.jei_store") }
+
+/// Before a full import is applied: the SSH and 跑谱贡献 credentials the user allowed are put in
+/// place, so that the imported engines find them when they start. An import known to be refused
+/// stores none: taking one back cannot restore a session password as such.
+pub(crate) fn stage_full_import(workbench: &Mutex<Workbench>, ssh: &ssh::Adapter, contribution: &contribution::Adapter,
+    preview: u64, engines: &[u32], analysis: bool, contribution_too: bool)
+    -> Result<(ssh::StagedPasswords, contribution::StagedContribution), ApiError> {
+    let (passwords, credentials) = {
+        let wb = workbench.lock().unwrap();
+        wb.check_java_import_passwords(preview, engines)?;
+        (wb.java_ssh_passwords(preview, engines, analysis, contribution_too), wb.java_contribution_credentials(preview, contribution_too))
+    };
+    Ok((ssh.stage_import(passwords), contribution.stage_import(credentials)))
+}
 
 pub(crate) struct Layer<'a> {
     kind: &'static str,

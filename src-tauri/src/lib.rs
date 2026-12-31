@@ -1469,25 +1469,22 @@ async fn run_command(
                     return Ok(CommandResult::Refused { message_key: IMPORT_COPY_STOPPED.into() });
                 }
             }
-            let (commentary_plan, previous_commentary, ssh_passwords, contribution_credentials) = {
+            let (commentary_plan, previous_commentary) = {
                 let wb = shared.workbench.lock().unwrap();
-                (
-                    wb.java_commentary_import(preview),
-                    wb.config().commentary.clone(),
-                    wb.java_ssh_passwords(preview, &copy_credentials, copy_analysis_ssh_password, copy_contribution_credentials),
-                    wb.java_contribution_credentials(preview, copy_contribution_credentials),
-                )
+                (wb.java_commentary_import(preview), wb.config().commentary.clone())
             };
             // Confirmed SSH and 跑谱贡献 passwords are in place before the imported engines start.
             let ssh_adapter = app.state::<Arc<ssh::Adapter>>().inner().clone();
             let contribution_adapter = app.state::<Arc<contribution::Adapter>>().inner().clone();
             let (staged, contribution_staged) = {
-                let (ssh, contribution) = (ssh_adapter.clone(), contribution_adapter.clone());
+                let (shared, ssh, contribution) = (shared.clone(), ssh_adapter.clone(), contribution_adapter.clone());
+                let engines = copy_credentials.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    (ssh.stage_import(ssh_passwords), contribution.stage_import(contribution_credentials))
+                    java_passwords::stage_full_import(&shared.workbench, &ssh, &contribution, preview, &engines,
+                        copy_analysis_ssh_password, copy_contribution_credentials)
                 })
                 .await
-                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java credential import worker stopped."))?
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java credential import worker stopped."))??
             };
             let import_app = app.clone();
             let import_shared = shared.clone();
