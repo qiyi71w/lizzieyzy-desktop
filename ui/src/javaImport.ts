@@ -156,9 +156,10 @@ function showSource(dialog: ImportForm, folder = "", program: string | null = nu
   const perform = async () => {
     if (!path.value.trim() || preview?.disabled) return;
     const request = ++revision;
-    const config_dir = path.value.trim();
     const only = !scope || scope.value() === "engines";
-    const program_dir = only ? programPath.value.trim() || null : program;
+    // A folder name may end with spaces: engines only takes the paths exactly as chosen.
+    const config_dir = only ? path.value : path.value.trim();
+    const program_dir = only ? (programPath.value.trim() ? programPath.value : null) : program;
     if (preview) preview.disabled = true;
     const r = await run(only ? { type: "PreviewJavaEngines", config_dir, program_dir, previous: null }
       : { type: "PreviewJavaImport", config_dir, program_dir });
