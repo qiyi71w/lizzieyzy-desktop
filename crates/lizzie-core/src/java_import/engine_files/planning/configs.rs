@@ -55,9 +55,8 @@ pub struct ConfigInputs {
     choices: Vec<String>,
 }
 
-/// Follow the launcher's working directory and real parent aliases even when the
-/// final file is missing. Only the spelling stored by the importer proves origin.
-fn managed(root: &Path, path: &Path) -> Option<PathBuf> {
+/// Where `path` really is, following parent aliases even when its last parts are missing.
+fn located(path: &Path) -> Option<PathBuf> {
     let mut existing = path.to_owned();
     let mut suffix = PathBuf::new();
     let mut links = 0;
@@ -82,7 +81,13 @@ fn managed(root: &Path, path: &Path) -> Option<PathBuf> {
         }
     };
     if !suffix.as_os_str().is_empty() { resolved.push(suffix); }
-    let absolute = lexical(&resolved);
+    Some(lexical(&resolved))
+}
+
+/// The managed file a launch names, from its working directory, also when it is missing.
+/// Only the spelling stored by the importer proves origin.
+fn managed(root: &Path, path: &Path) -> Option<PathBuf> {
+    let absolute = located(path)?;
     let relative = absolute.strip_prefix(root).ok()?;
     if relative.starts_with("configs") || relative.starts_with("engines") { Some(absolute) } else { None }
 }
@@ -99,7 +104,8 @@ impl ConfigInputs {
     pub(crate) fn new(config: &crate::settings::Config, root: &Path, roots: &[PathBuf], preview: u64, choices: Vec<String>) -> Self {
         let mut inputs = Self { roots: roots.to_vec(), preview, choices, ..Self::default() };
         let import = root.join(IMPORT_DIR);
-        let real = lexical(&fs::canonicalize(&import).unwrap_or_else(|_| import.clone()));
+        // Also while the folder is missing: launches may still name files in it.
+        let real = located(&import).unwrap_or_else(|| import.clone());
         let mut collect = |command: &str, id: &str, position, label: String, receipt: Option<&String>| {
             if crate::engine::ssh::is_external_ssh(command) { return; }
             let Some(launch) = crate::engine::gtp::prepare_launch(command, roots) else { return };

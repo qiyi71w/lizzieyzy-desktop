@@ -621,6 +621,12 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
     }
 }
 
+/// The name `path` itself has in its real folder: a link there is not followed.
+fn in_real_folder(path: &Path) -> PathBuf {
+    let real = path.parent().zip(path.file_name()).and_then(|(dir, name)| Some(fs::canonicalize(dir).ok()?.join(name)));
+    lexical(real.as_deref().unwrap_or(path))
+}
+
 /// The plan that copies everything but the files `left`.
 fn place(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog,
     inputs: ConfigInputs, left: Vec<(PathBuf, Option<OsString>)>) -> io::Result<CopyPlan> {
@@ -689,7 +695,8 @@ fn place(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore
                 groups.get(&same_file::Handle::from_path(&real)?).map(|names| names[0])
             } else { None };
             if let Some(explicit) = explicit {
-                if !plan.files.engines.iter().flat_map(|(_, refs)| refs).any(|f| f.names.iter().any(|n| lexical(n) == lexical(&path))) {
+                let alias = in_real_folder(&path);
+                if !plan.files.engines.iter().flat_map(|(_, refs)| refs).any(|f| f.names.iter().any(|n| in_real_folder(n) == alias)) {
                     tree.update(identity(rel));
                     tree.update(identity(&real));
                     let file = match plan.destination_in(explicit, &items) {

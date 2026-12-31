@@ -2149,12 +2149,26 @@ fn only_a_confirmed_rebuild_can_restore_a_missing_copy_and_a_save_failure_rolls_
     assert_eq!(product_files(&product), before);
 }
 
+/// `dir` itself, or a link to it: every path below then differs from where the file really is.
+#[cfg(unix)]
+fn reached(dir: &Path, linked: bool) -> PathBuf {
+    if !linked { return dir.to_path_buf(); }
+    let (real, link) = (dir.join("real"), dir.join("link"));
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(real, &link).unwrap();
+    link
+}
+
+#[cfg(not(unix))]
+fn reached(dir: &Path, _: bool) -> PathBuf { dir.to_path_buf() }
+
 #[test]
 fn lost_import_tree_does_not_reactivate_old_commands_even_after_retry() {
-    for embedded in [false, true] {
+    for (embedded, linked) in [(false, false), (true, false), (false, true), (true, true)] {
         let tmp = tempfile::tempdir().unwrap();
-        let product = tmp.path().join("product");
-        let java = shared_batch(tmp.path());
+        let root = reached(tmp.path(), linked);
+        let product = root.join("product");
+        let java = shared_batch(&root);
         if embedded { embed_config(&java); }
         let source = JavaSource::new(&java, None);
         let read = || java_import::read_engines(&source).unwrap();
@@ -3516,25 +3530,28 @@ fn files_that_really_lie_outside_the_java_folders_are_not_copied() {
 #[cfg(unix)]
 #[test]
 fn command_links_in_the_program_folder_do_not_add_second_model_or_config_copies() {
-    let tmp = tempfile::tempdir().unwrap();
-    let java = java_with(tmp.path(), "Java", json!([
-        {"name":"Direct", "command":KATA_MINE},
-        {"name":"Alias", "command":"engines/katago/linux-x64/katago gtp -model engines/katago/linux-x64/net.bin.gz -config engines/katago/linux-x64/mine.cfg"}
-    ]), json!({}));
-    let folder = java.join("engines/katago/linux-x64");
-    std::os::unix::fs::symlink(java.join("weights/net.bin.gz"), folder.join("net.bin.gz")).unwrap();
-    std::os::unix::fs::symlink(java.join("configs/mine.cfg"), folder.join("mine.cfg")).unwrap();
-    let product = tmp.path().join("product");
-    let resources = storage(&product).resources_dir;
-    let mut wb = workbench(&product, Recorder::default());
-    let p = preview(&mut wb, &java);
-    import_with_copy(&mut wb, p.id);
-    let commands = read_back_commands(&product);
-    assert_eq!(commands[0], commands[1]);
-    assert_eq!(holding(&resources, b"a weight of my own").len(), 1);
-    assert_eq!(holding(&resources, b"numSearchThreads = 3\n").len(), 1);
-    let p = preview(&mut wb, &java);
-    assert_eq!(p.engine_copy_bytes, Some(0));
+    for linked in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = reached(tmp.path(), linked);
+        let java = java_with(&root, "Java", json!([
+            {"name":"Direct", "command":KATA_MINE},
+            {"name":"Alias", "command":"engines/katago/linux-x64/katago gtp -model engines/katago/linux-x64/net.bin.gz -config engines/katago/linux-x64/mine.cfg"}
+        ]), json!({}));
+        let folder = java.join("engines/katago/linux-x64");
+        std::os::unix::fs::symlink(java.join("weights/net.bin.gz"), folder.join("net.bin.gz")).unwrap();
+        std::os::unix::fs::symlink(java.join("configs/mine.cfg"), folder.join("mine.cfg")).unwrap();
+        let product = root.join("product");
+        let resources = storage(&product).resources_dir;
+        let mut wb = workbench(&product, Recorder::default());
+        let p = preview(&mut wb, &java);
+        import_with_copy(&mut wb, p.id);
+        let commands = read_back_commands(&product);
+        assert_eq!(commands[0], commands[1], "linked {linked}");
+        assert_eq!(holding(&resources, b"a weight of my own").len(), 1, "linked {linked}");
+        assert_eq!(holding(&resources, b"numSearchThreads = 3\n").len(), 1, "linked {linked}");
+        let p = preview(&mut wb, &java);
+        assert_eq!(p.engine_copy_bytes, Some(0), "linked {linked}");
+    }
 }
 
 /// One weight named by two paths that differ only in how they lead to it is copied once and both
