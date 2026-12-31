@@ -1025,6 +1025,71 @@ fn repair_refresh_matches_original_entries_and_rejects_late_answers() {
     assert!(updated.rows[2].command.contains("other.cfg") && updated.rows[2].previous_index.is_none());
 }
 
+/// `config.txt` can be out of reach both when a submission re-reads it and when the form then
+/// refreshes. Once it is back, the same draft must be able to read it again.
+#[test]
+fn a_source_that_was_unreadable_twice_can_be_read_again_by_the_same_draft_only() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let config = java.join("config.txt");
+    let away = java.join("away");
+    let entry = |id: &str, file: &str| json!({"id":id, "name":id, "command":format!("engines/fake-katago -config {file}")});
+    let write = |rows| std::fs::write(&config, json!({"leelaz":{"engine-settings-list":rows}}).to_string()).unwrap();
+    write(json!([entry("A", "missing.cfg"), entry("B", "cfg/gtp.cfg")]));
+    let source = JavaSource::new(&java, None);
+    let first = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    let p = repair(&mut wb, first.id, JavaEngineRepair::File {
+        index: 0, reference: 1, path: java.join("cfg/gtp.cfg").display().to_string(), only: true,
+    });
+    let planned = |wb: &mut Workbench, id| {
+        let plan = wb.java_engine_selection(id, &[0], vec![]).unwrap()();
+        let CommandResult::JavaEnginesPlan { plan, .. } = wb.finish_java_engine_selection(plan) else { panic!() };
+        plan
+    };
+    let old_plan = planned(&mut wb, p.id);
+    let before = wb.config().clone();
+    std::fs::rename(&config, &away).unwrap();
+    for _ in 0..2 {
+        let (request, again) = wb.begin_java_engine_reread(p.id, &source).unwrap();
+        assert!(java_import::read_engines(&again).is_err());
+        assert!(wb.java_preview_current(request));
+        // The unread preview keeps no authority: neither its plan nor a new one can be used.
+        assert!(wb.begin_selected_engine_import(p.id, old_plan, &additions(&[0])).is_none());
+        assert!(wb.java_engine_selection(p.id, &[0], vec![]).is_none());
+        assert!(wb.java_engine_source(p.id).is_none());
+    }
+    assert!(wb.begin_java_engine_reread(first.id, &source).is_none());
+    assert!(wb.begin_java_engine_reread(p.id, &JavaSource::new(&java, Some(tmp.path()))).is_none());
+    // The other entry changed meanwhile: only that one loses its place in the draft.
+    std::fs::rename(&away, &config).unwrap();
+    write(json!([entry("A", "missing.cfg"), entry("B", "cfg/gtp.cfg -changed")]));
+    let (late, _) = wb.begin_java_engine_reread(p.id, &source).unwrap();
+    let (request, again) = wb.begin_java_engine_reread(p.id, &source).unwrap();
+    assert!(!wb.java_preview_current(late) && wb.java_preview_current(request));
+    let fresh = wb.refresh_java_engines(java_import::read_engines(&again).unwrap(), Some(p.id));
+    assert_eq!(fresh.rows.iter().map(|r| r.previous_index).collect::<Vec<_>>(), [Some(0), None]);
+    assert!(fresh.rows[0].command.contains("gtp.cfg") && !fresh.rows[0].can_keep_missing);
+    assert_eq!(wb.config(), &before);
+    assert!(wb.begin_selected_engine_import(fresh.id, old_plan, &additions(&[0])).is_none());
+    let plan = planned(&mut wb, fresh.id);
+    wb.begin_selected_engine_import(fresh.id, plan, &additions(&[0])).unwrap();
+    let current = java_import::read_engines(wb.java_engine_source(fresh.id).unwrap()).unwrap();
+    wb.apply_java_engines(fresh.id, &additions(&[0]), false, None, current).unwrap().unwrap();
+    assert!(wb.begin_java_engine_reread(fresh.id, &source).is_none());
+    assert_eq!(saved_config(&product).engine.engines.len(), 1);
+
+    // A preview of something else, even one that failed, is the later request.
+    for other in [false, true] {
+        let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+        if other { wb.begin_java_engine_reread(p.id, &source).unwrap(); }
+        wb.begin_java_preview();
+        assert!(wb.begin_java_engine_reread(p.id, &source).is_none());
+    }
+}
+
 #[test]
 fn a_single_repair_cannot_migrate_when_an_identical_entry_disappears_or_appears() {
     use lizzie_core::api::JavaEngineRepair;

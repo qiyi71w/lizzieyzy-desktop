@@ -130,7 +130,7 @@ impl Workbench {
 
     pub fn check_java_credential(&mut self, id: u64, choice: JavaEngineChoice, kind: Kind) -> Result<CommandResult, ApiError> {
         let stale = || ApiError::new(ErrorKind::InvalidArgument, IMPORT_STALE);
-        let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && !p.invalidated
+        let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && p.current()
             && self.java_copy.is_none() && p.targets == self.config.engine.engines).ok_or_else(stale)?;
         let row = preview.plan.rows.get(choice.index as usize).filter(|r| r.index == choice.index
             && preview.plan.origins.contains_key(&r.index)).ok_or_else(stale)?;

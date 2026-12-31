@@ -1308,18 +1308,13 @@ async fn run_command(
                 let mut wb = shared.workbench.lock().unwrap();
                 let requested = JavaSource::new(std::path::Path::new(&config_dir), program_dir.as_deref().map(std::path::Path::new))
                     .without_own_program(&own_program_dirs(&app));
-                let source = match previous {
+                match previous {
                     Some(id) => {
-                        let Some(source) = wb.java_engine_source(id) else { return Ok(stale_import()) };
-                        if source.config_dir != requested.config_dir || source.program_dir != requested.program_dir
-                            || source.refused_program_dir != requested.refused_program_dir {
-                            return Ok(stale_import());
-                        }
-                        source.clone()
+                        let Some(reread) = wb.begin_java_engine_reread(id, &requested) else { return Ok(stale_import()) };
+                        reread
                     }
-                    None => requested,
-                };
-                (wb.begin_java_preview(), source)
+                    None => (wb.begin_java_preview(), requested),
+                }
             };
             match read_java_engines(source).await? {
                 Ok(batch) => {

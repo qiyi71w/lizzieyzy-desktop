@@ -258,7 +258,7 @@
   color: var(--ds-text-2);
   font-variant-numeric: tabular-nums;
 }
-.java-selection-empty { display: block; margin: 10px 0; }
+.java-selection-empty, .java-selection > .java-import-error { display: block; margin: 10px 0; }
 .java-selection-empty:empty, .java-selection .java-import-error:empty { display: none; }
 .java-selection-prompt { min-width: 0; overflow-wrap: anywhere; }
 .java-selection-row .ds-row-text { min-width: min(12em, 45%); }

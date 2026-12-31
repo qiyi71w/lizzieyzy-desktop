@@ -59,6 +59,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   During copying, choose **Stop import** (停止导入) to return to your selection. Stopping,
   closing during copying or a failed save leaves the batch unapplied. If the source changes,
   check the refreshed preview before retrying. Unchanged entries keep their selection.
+  If the Java settings cannot be read, restore them and choose **Preview** (预览) again;
+  the selection and repaired paths are kept.
   If another window has saved different settings, this window stops saving settings
   to protect those changes. Reopen the app before importing again.
 - For **Full import** (完整导入), use the guide's **Import settings** (导入设置) step at the first

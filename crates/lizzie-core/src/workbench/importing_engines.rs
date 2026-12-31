@@ -24,10 +24,22 @@ pub(super) struct Preview {
     pending: Option<(u64, HashSet<u32>)>,
     active: Option<(u64, Arc<AtomicBool>)>,
     approvals: HashMap<u64, consent::Approval>,
-    invalidated: bool,
+    standing: Standing,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Standing {
+    Current,
+    /// Its own source is being read again, or could not be. Nothing can be submitted or
+    /// authorized with it, but the draft can still ask for the same source once more.
+    Rereading,
+    /// Another preview was requested. A late retry must not bring this one back.
+    Superseded,
 }
 
 impl Preview {
+    fn current(&self) -> bool { self.standing == Standing::Current }
+
     pub(super) fn cancel_pending(&mut self, plan: u64) -> bool {
         if let Some((_, stop)) = self.active.as_ref().filter(|(id, _)| *id == plan) {
             stop.store(true, Ordering::Release);
@@ -70,12 +82,26 @@ impl Workbench {
     }
 
     /// Reserve the read before dispatch to the worker. A late read cannot replace a newer preview.
-    pub fn begin_java_preview(&mut self) -> u64 {
+    pub fn begin_java_preview(&mut self) -> u64 { self.reserve_java_read(Standing::Superseded) }
+
+    /// Reserve another read of the source behind preview `id`, with the repairs in its draft.
+    /// Its plan and authorizations end here. The same request can follow a failed read, until
+    /// a different preview is requested. `requested` only confirms what the form still shows.
+    pub fn begin_java_engine_reread(&mut self, id: u64, requested: &JavaSource) -> Option<(u64, JavaSource)> {
+        let source = &self.java_engines.as_ref().filter(|p| self.next_preview == id && p.standing != Standing::Superseded)?.batch.source;
+        if source.config_dir != requested.config_dir || source.program_dir != requested.program_dir
+            || source.refused_program_dir != requested.refused_program_dir { return None; }
+        let source = source.clone();
+        Some((self.reserve_java_read(Standing::Rereading), source))
+    }
+
+    fn reserve_java_read(&mut self, standing: Standing) -> u64 {
         self.stop_previous_java_copy();
         self.next_engine_plan += 1;
         if let Some(preview) = &mut self.java_engines {
             preview.copy = None;
-            preview.invalidated = true;
+            preview.pending = None;
+            preview.standing = standing;
             preview.approvals.clear();
         }
         self.java_request += 1;
@@ -93,7 +119,7 @@ impl Workbench {
     pub fn java_engine_repair(&mut self, preview: u64, repair: JavaEngineRepair, own: Vec<std::path::PathBuf>)
         -> Option<impl FnOnce() -> Result<PreparedRepair, ImportFailure> + use<>> {
         if self.java_copy.is_some() { return None; }
-        let current = self.java_engines.as_mut().filter(|p| self.next_preview == preview && !p.invalidated && p.active.is_none())?;
+        let current = self.java_engines.as_mut().filter(|p| self.next_preview == preview && p.current() && p.active.is_none())?;
         let batch = current.batch.clone();
         current.copy = None;
         current.pending = None;
@@ -121,7 +147,7 @@ impl Workbench {
         let PreparedRepair { preview, request, after } = prepared;
         let stale = || CommandResult::Refused { message_key: IMPORT_STALE.into() };
         if !self.java_preview_current(request) || preview != self.next_preview || self.java_copy.is_some()
-            || !self.java_engines.as_ref().is_some_and(|p| !p.invalidated && p.active.is_none() && p.targets == self.config.engine.engines) {
+            || !self.java_engines.as_ref().is_some_and(|p| p.current() && p.active.is_none() && p.targets == self.config.engine.engines) {
             return stale();
         }
         match after {
@@ -182,13 +208,13 @@ impl Workbench {
             program_dir_refused: batch.source.refused_program_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
         };
         self.java_engines = Some(Preview { batch: batch.into(), plan, copy: None, pending: None, active: None, targets: self.config.engine.engines.clone(),
-            approvals, invalidated: false });
+            approvals, standing: Standing::Current });
         preview
     }
 
     /// The adapter re-reads this source off the workbench lock, never a path submitted with a selection.
     pub fn java_engine_source(&self, id: u64) -> Option<&JavaSource> {
-        self.java_engines.as_ref().filter(|p| self.next_preview == id && !p.invalidated).map(|p| &p.batch.source)
+        self.java_engines.as_ref().filter(|p| self.next_preview == id && p.current()).map(|p| &p.batch.source)
     }
 
     fn import_target_busy(&self, id: &str) -> bool {
@@ -197,7 +223,7 @@ impl Workbench {
     }
 
     pub fn java_engine_selection(&mut self, id: u64, selected: &[u32], configs: Vec<String>) -> Option<impl FnOnce() -> PreparedSelection + use<>> {
-        let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && self.java_copy.is_none() && p.active.is_none())?;
+        let preview = self.java_engines.as_mut().filter(|p| id == self.next_preview && p.current() && self.java_copy.is_none() && p.active.is_none())?;
         let rows = &preview.plan.rows;
         let selected = selection(rows, selected)?;
         let entries: Vec<_> = rows.iter().filter(|r| selected.contains(&r.index)).map(|r| (r.index as usize, String::new())).collect();
@@ -234,7 +260,7 @@ impl Workbench {
     /// From here on this session may lose to another window without ever reaching a copy or
     /// an apply (a stop, an unreadable source), so its later saves must compare the file first.
     pub fn begin_selected_engine_import(&mut self, id: u64, plan: u64, selected: &[JavaEngineChoice]) -> Option<Arc<AtomicBool>> {
-        let preview = self.java_engines.as_mut().filter(|p| !p.invalidated && id == self.next_preview && p.active.is_none())?;
+        let preview = self.java_engines.as_mut().filter(|p| p.current() && id == self.next_preview && p.active.is_none())?;
         let (revision, indices) = preview.pending.as_ref()?;
         if *revision != plan || indices.len() != selected.len() || !selected.iter().all(|c| indices.contains(&c.index)) { return None; }
         preview.pending = None;
@@ -278,7 +304,7 @@ impl Workbench {
         &mut self, id: u64, selected: &[JavaEngineChoice], confirmed: bool, copy_plan: Option<u64>, current: EngineBatch,
         grants: &[JavaCredentialConsent],
     ) -> Result<Result<Vec<JavaEngineRow>, &'static str>, ApiError> {
-        let Some(preview) = self.java_engines.as_ref().filter(|p| !p.invalidated) else { return Ok(Err(IMPORT_STALE)) };
+        let Some(preview) = self.java_engines.as_ref().filter(|p| p.current()) else { return Ok(Err(IMPORT_STALE)) };
         if id != self.next_preview || self.java_copy.as_ref().and_then(|c| c.view.plan) != copy_plan
             || self.java_engine_files.is_some() != copy_plan.is_some() {
             return Ok(Err(IMPORT_STALE));

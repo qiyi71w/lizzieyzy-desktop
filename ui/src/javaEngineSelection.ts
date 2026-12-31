@@ -10,6 +10,7 @@ import { categoryName } from "./engine/category";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
 import { registerViewHandler, run } from "./app";
 import { dispatch } from "./contract/client";
+import { failureText } from "./javaImport";
 import { fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
 import { icon } from "./design/icons";
 import { product, t } from "./i18n";
@@ -339,6 +340,11 @@ export function engineSelection(
     if (incomplete) prompt.textContent = product(credentials.some(g => g.pending()) ? "jei_checkPassword" : "jei_sharedRequired");
     primary(product("jei_apply", n), !!n && !duplicate && !undecided && !checking && !incomplete && !!plan && (!plan.error || !copy.input.checked));
   };
+  const hold = (inert: boolean) => {
+    for (const el of [tools, move?.panel, programRow, copy.row, configs.section, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")]) {
+      if (el) el.inert = inert;
+    }
+  };
   const current = (request: number) => request === revision && body.contains(pane) && pane.isConnected && !signal.aborted;
   const refresh = async (ready?: () => void) => {
     const request = ++revision;
@@ -387,6 +393,12 @@ export function engineSelection(
       });
     }
     if (result?.type !== "JavaEnginesPreview") {
+      if (!change) {
+        // The core keeps this draft only for another read of the same source.
+        hold(true);
+        credentials.forEach(g => g.reset());
+        error.textContent = result?.type === "JavaImportFailed" ? failureText(result.failure) : "";
+      }
       prompt.textContent = product("importStale");
       retry.hidden = false;
       retry.focus();
@@ -464,10 +476,8 @@ export function engineSelection(
     const token = plan.plan;
     const copyFiles = copy.input.checked && plan.bytes !== null;
     active = token;
-    const held = [tools, copy.row, retry, configs.section, ...pane.querySelectorAll<HTMLElement>(".java-selection-row")];
-    if (programRow) held.push(programRow);
-    if (move) held.push(move.panel);
-    held.forEach(el => { el.inert = true; });
+    hold(true);
+    retry.inert = true;
     prompt.textContent = product(copyFiles ? "importCopying" : "jei_saving");
     primary(product("jei_stop"), true, stop);
     if (submit) submit.dataset.key = "import-copy-stop";
@@ -485,15 +495,15 @@ export function engineSelection(
     active = null;
     stopping = false;
     if (submit) submit.dataset.key = "import-apply";
-    held.forEach(el => { el.inert = false; });
     if (leaving) { clearGrants(); back(program); return; }
     if (result?.type === "Refused" && result.message_key === "product.jei_reopen") {
-      held.forEach(el => { el.inert = true; });
       primary(product("jei_apply", choices.length), false);
       prompt.textContent = product("jei_reopen");
       previous.focus();
       return;
     }
+    hold(false);
+    retry.inert = false;
     if (result?.type === "Refused" && result.message_key === IMPORT_COPY_STOPPED) {
       return refresh(() => {
         notice = product("importCopyStopped");
