@@ -21,6 +21,7 @@ pub mod slots;
 pub mod engine_files;
 mod selection;
 pub use selection::{read_engines, EngineBatch};
+pub(crate) use selection::shown_name;
 
 pub(crate) enum RepairFailure {
     InvalidRoots { old: bool, new: bool },
@@ -1811,7 +1812,7 @@ impl Reader<'_> {
     fn imported(&mut self, key: String, target: ImportTarget, value: String) {
         let it = self.item(key, ImportStatus::Imported);
         it.target = Some(target);
-        it.value = Some(sanitize(&value));
+        it.value = Some(shown_command(&value));
     }
 
     /// A value Java would not use either; one holding credentials is reported without it.
@@ -3546,7 +3547,7 @@ fn engine(
         .collect();
     let mut view = ImportEngineView {
         index: index as u32,
-        name: name.clone(),
+        name: selection::shown_name(&name),
         command: sanitize(&original),
         status: ImportStatus::Imported,
         reason: None,
@@ -3598,7 +3599,10 @@ fn engine(
     // at launch whether stored benchmark results still apply to the files used here.
     let thread_policy = match e.get("threadPolicy") {
         None | Some(Value::Null) => None,
-        Some(v) => serde_json::from_value::<ThreadPolicy>(v.clone()).ok().or_else(|| {
+        // An engine-only import leaves out an entry with private fields here; a full one leaves
+        // out the fields.
+        Some(v) => (if full_import_roots.is_some() { selection::public("threadPolicy", v) } else { Some(v.clone()) })
+            .and_then(|v| serde_json::from_value::<ThreadPolicy>(v).ok()).or_else(|| {
             problems.push(EngineProblem::InvalidValue {
                 field: "threadPolicy".into(),
             });
@@ -3611,10 +3615,11 @@ fn engine(
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim();
+    // Its fields are open-ended: the private ones, which no form here edits, are left out.
     let gtp_configuration = match e.get("gtpConfigurationProfile").and_then(Value::as_object) {
         Some(profile) if !protocol.is_empty() => Some(GtpConfiguration {
             protocol: protocol.to_string(),
-            profile: profile.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            profile: profile.iter().filter_map(|(k, v)| Some((k.clone(), selection::public(k, v)?))).collect(),
         }),
         _ => None,
     };
@@ -3642,8 +3647,9 @@ fn engine(
             },
         }
     };
-    view.command = if password_wrapper { crate::sanitize::REDACTED.into() } else { sanitize(&command) };
-    view.credential = password_wrapper || sanitize(&original) != original || sanitize(&initial) != initial || ssh_password.is_some();
+    view.command = shown_command(&command);
+    view.credential = password_wrapper || sanitize(&original) != original || sanitize(&initial) != initial || ssh_password.is_some()
+        || selection::sensitive(&name) || gtp_configuration.as_ref().is_some_and(|g| selection::sensitive(&g.protocol));
     view.credential |= cloud_launch.as_ref().is_some_and(|launch|
         cloud::url_has_credentials(&launch.url) || sanitize(&launch.args) != launch.args);
     // A remote engine's missing file is its key on this computer, never a bundled engine's.
@@ -3679,6 +3685,11 @@ pub(crate) fn uses_password_wrapper(command: &str) -> bool {
         let name = token.rsplit(['/', '\\']).next().unwrap_or_default();
         name.eq_ignore_ascii_case("sshpass") || name.eq_ignore_ascii_case("sshpass.exe")
     })
+}
+
+/// `command` for showing.
+pub(crate) fn shown_command(command: &str) -> String {
+    if uses_password_wrapper(command) { crate::sanitize::REDACTED.into() } else { sanitize(command) }
 }
 
 /// Whether `path` is in a macOS app's `Contents/app/`, where LizzieYzy Next (Java) keeps its

@@ -126,7 +126,7 @@ impl ConfigInputs {
             if p.ssh.is_none() && p.cloud.is_none() {
                 let receipt = config.engine.java_origins.get(&p.id).and_then(|origin| origin.receipt.as_ref())
                     .or_else(|| config.engine.java_file_receipts.get(&p.id));
-                collect(&p.command, &p.id, i, format!("#{} {}", i + 1, sanitize(&p.name)), receipt);
+                collect(&p.command, &p.id, i, format!("#{} {}", i + 1, crate::java_import::shown_name(&p.name)), receipt);
             }
         }
         if config.analysis_engine.command_customized && !config.analysis_engine.use_ssh {

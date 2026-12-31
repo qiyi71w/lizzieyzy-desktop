@@ -5,7 +5,7 @@ use crate::engine::command_line::launch_file_option;
 use crate::engine::gtp::{prepare_launch_parts, split_command};
 use crate::engine::ikatago;
 use crate::engine::profile::{EngineProfile, EngineSettings, JavaEngineOrigin};
-use crate::java_import::{origin::Entry, uses_password_wrapper, EngineBatch};
+use crate::java_import::{origin::Entry, shown_command, shown_name, EngineBatch};
 use crate::sanitize::{sanitize, REDACTED};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -116,10 +116,6 @@ struct Candidate<'a> {
     local: bool,
 }
 
-fn display_command(command: &str) -> String {
-    if uses_password_wrapper(command) { REDACTED.into() } else { sanitize(command) }
-}
-
 // Compare nested tuning profiles and GTP parameters by leaf. Never serialize an entire
 // object into the preview: unchanged fields and private account data do not belong there.
 fn settings_diff(source: &serde_json::Value, target: &serde_json::Value, path: &str, sides: &mut [Vec<String>; 2]) {
@@ -152,7 +148,7 @@ fn settings_diff(source: &serde_json::Value, target: &serde_json::Value, path: &
     for (side, value) in sides.iter_mut().zip([source, target]) {
         let shown = match value {
             Value::Null => continue,
-            Value::String(s) => display_command(s),
+            Value::String(s) => shown_command(s),
             _ => value.to_string(),
         };
         side.push(sanitize(&format!("{}={shown}", path.strip_prefix("profile.").unwrap_or(path))));
@@ -203,7 +199,7 @@ impl Candidate<'_> {
         let mut values = Vec::new();
         for &field in &differences {
             let (source, old) = match field {
-                Diff::Initial => (display_command(&profile.initial_command), display_command(&target.initial_command)),
+                Diff::Initial => (shown_command(&profile.initial_command), shown_command(&target.initial_command)),
                 Diff::Threads => changed_settings(&profile.thread_policy, &target.thread_policy),
                 Diff::Gtp => changed_settings(&profile.gtp_configuration, &target.gtp_configuration),
                 Diff::Connection => (connection(profile), connection(target)),
@@ -224,8 +220,8 @@ impl Candidate<'_> {
         }
         Some(JavaEngineConflict {
             target_id: self.local.then(|| target.id.clone()), position: self.position,
-            name: sanitize(&target.name), category: target.engine_category(),
-            command: display_command(&target.command), source_name: sanitize(&profile.name),
+            name: shown_name(&target.name), category: target.engine_category(),
+            command: shown_command(&target.command), source_name: shown_name(&profile.name),
             source_category: profile.engine_category(), values,
             board: [target.width, target.height], komi: target.komi,
             previous_import, occupied: false, differences,

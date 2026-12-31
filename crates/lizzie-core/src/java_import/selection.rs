@@ -115,10 +115,6 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
                 (!ika.is_saved()).then(|| ika.typed_password().to_owned()));
             profile.command = ika.saved();
         }
-        // Open-ended tuning objects can contain fields the engine settings UI never edits.
-        if let Some(gtp) = &mut profile.gtp_configuration {
-            gtp.profile.retain(|key, value| !private(key, value));
-        }
         let mut command = if unsafe_command { crate::sanitize::REDACTED.into() } else { sanitize(&profile.command) };
         let summary = if unsafe_command {
             credentials.clear();
@@ -174,9 +170,9 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         batch.rows.push(JavaEngineRow {
             credentials,
             references, can_keep_missing,
-            index: view.index, name: sanitize(&view.name), command, summary,
+            index: view.index, append_name: view.name.clone(), name: view.name, command, summary,
             shared_with: vec![], problems, depends_on_java, skip, added_id: None, replaced_id: None,
-            append_name: sanitize(&view.name), category: profile.engine_category(), conflicts: vec![],
+            category: profile.engine_category(), conflicts: vec![],
             board: [profile.width, profile.height], komi: profile.komi,
             previous_index: None, files: vec![], copied_bytes: 0, reused_files: 0,
         });
@@ -216,6 +212,24 @@ pub(super) fn private(key: &str, value: &Value) -> bool {
         _ => false,
     }
 }
+
+/// `value` of the field `key` without what [`private`] finds in it.
+pub(super) fn public(key: &str, value: &Value) -> Option<Value> {
+    if crate::sanitize::private_field(key) || sensitive(key) { return None; }
+    Some(match value {
+        Value::Object(object) => object.iter().filter_map(|(key, v)| Some((key.clone(), public(key, v)?))).collect(),
+        Value::Array(array) => array.iter().filter_map(|v| public("", v)).collect(),
+        Value::String(s) if sensitive(s) => return None,
+        _ => value.clone(),
+    })
+}
+
+/// `name` for showing. A name that still holds a credential once sanitized is not shown at all.
+pub(crate) fn shown_name(name: &str) -> String {
+    let shown = sanitize(name);
+    if sensitive(&shown) { crate::sanitize::REDACTED.into() } else { shown }
+}
+
 fn remote_summary(command: &str) -> String {
     let tokens = split_command(command.trim());
     let client = tokens[0].rsplit(['/', '\\']).next().unwrap_or_default();

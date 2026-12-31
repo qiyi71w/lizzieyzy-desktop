@@ -75,7 +75,7 @@ fn uses(command: &str, ssh: Option<&SshSettings>, credential: &JavaCredentialVie
 
 fn impacts(config: &Config, batch: &EngineBatch, index: u32, view: &mut JavaCredentialView) {
     view.local = config.engine.engines.iter().enumerate().filter(|(_, p)| uses(&p.command, p.ssh.as_ref(), view))
-        .map(|(i, p)| (i as u32 + 1, crate::sanitize::sanitize(&p.name))).collect();
+        .map(|(i, p)| (i as u32 + 1, crate::java_import::shown_name(&p.name))).collect();
     view.batch = batch.rows.iter().filter(|r| r.index != index && batch.profiles[r.index as usize].is_some()
         && r.credentials.iter().any(|c| c.kind == view.kind && c.account == view.account)).map(|r| r.index).collect();
     let analysis = &config.analysis_engine;

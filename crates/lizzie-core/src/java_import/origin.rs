@@ -1,6 +1,6 @@
 //! What tells the entries of one Java engine list apart. Both kinds of import read it here,
 //! before any path is resolved or repaired, so that each recognizes the other's entries.
-use super::selection::{private, sensitive};
+use super::selection::{public, sensitive};
 use super::*;
 use crate::engine::ikatago;
 use sha2::{Digest, Sha256};
@@ -23,7 +23,8 @@ pub(crate) struct Entry {
 type Content = Option<[u8; 32]>;
 
 /// The entry, and the content [`number`] makes its fingerprint from: every setting an edit in
-/// Java can change, but not its id nor Java's startup choices.
+/// Java can change, as Java wrote it even where this program cannot use the value, but not its id
+/// nor Java's startup choices.
 pub(super) fn read(id: Option<String>, raw: &Map<String, Value>, profile: &EngineProfile) -> (Entry, Content) {
     let written = raw.get("command").map(shown).unwrap_or_default();
     let command = match ikatago::parse(&written) {
@@ -31,7 +32,7 @@ pub(super) fn read(id: Option<String>, raw: &Map<String, Value>, profile: &Engin
         None => (!sensitive(&written)).then(|| written.trim().to_owned()),
     };
     let name = profile.name.trim();
-    let original = command.filter(|_| sanitize(&profile.name) == profile.name);
+    let original = command.filter(|_| !sensitive(&profile.name));
     let content = original.as_ref().and_then(|command| {
         let ssh = match &profile.ssh {
             Some(ssh) => {
@@ -42,19 +43,13 @@ pub(super) fn read(id: Option<String>, raw: &Map<String, Value>, profile: &Engin
             }
             None => None,
         };
-        let gtp = profile.gtp_configuration.as_ref();
-        if profile.cloud.is_some() || sensitive(&profile.initial_command) || gtp.is_some_and(|g| sensitive(&g.protocol)) {
+        if profile.cloud.is_some() || sensitive(&profile.initial_command)
+            || profile.gtp_configuration.as_ref().is_some_and(|g| sensitive(&g.protocol)) {
             return None;
         }
-        let public = |value: Value| match value {
-            Value::Object(fields) => fields.into_iter().filter(|(key, value)| !private(key, value)).collect(),
-            _ => Map::new(),
-        };
-        let threads = profile.thread_policy.as_ref().map(|policy| public(serde_json::json!(policy)));
-        let gtp = gtp.map(|g| (&g.protocol, public(serde_json::json!(g.profile))));
-        let category = raw.get("category").filter(|value| !private("category", value));
-        let content = serde_json::json!([name, command, profile.initial_command, profile.width, profile.height,
-            profile.komi, category, threads, gtp, ssh]);
+        let fields = ["width", "height", "komi", "category", "threadPolicy", "gtpConfigurationProtocol", "gtpConfigurationProfile",
+            "useJavaSSH", "useKeyGen"].map(|key| raw.get(key).and_then(|value| public(key, value)));
+        let content = serde_json::json!([name, command, profile.initial_command, fields, ssh]);
         Some(Sha256::digest(content.to_string()).into())
     });
     (Entry { id, name: name.to_owned(), original, fingerprint: None }, content)

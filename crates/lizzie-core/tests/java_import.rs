@@ -1341,6 +1341,68 @@ fn a_changed_single_entry_keeps_its_imports_and_lists_what_differs() {
     }
 }
 
+/// An entry is told apart by what Java wrote, also where this program cannot use it.
+#[test]
+fn an_added_entry_with_an_unusable_value_does_not_hide_the_unchanged_one() {
+    for added in [json!({"width":99}), json!({"height":"x"}), json!({"komi":"x"}), json!({"threadPolicy":7}), json!({"width":13})] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        let entry = json!({"name":"Alpha", "command":"engines/fake-katago gtp", "width":19, "height":19, "komi":7.5});
+        let mut other = entry.clone();
+        other.as_object_mut().unwrap().extend(added.as_object().unwrap().clone());
+        write_entries(&java, std::slice::from_ref(&entry));
+        let mut wb = workbench(&product, Recorder::default());
+        let id = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+        import_rows(&mut wb, id, &[0], false);
+        drop(wb);
+        write_entries(&java, &[entry, other]);
+        let mut wb = workbench(&product, Recorder::default());
+        let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+        let imported: Vec<_> = view.rows.iter().map(|r| r.conflicts.iter().any(|c| c.previous_import)).collect();
+        assert_eq!(imported, [true, false], "{added}");
+    }
+}
+
+/// A full import saves no private parameter, and an entry whose name holds a credential only once
+/// that is allowed. What is shown or logged never holds one.
+#[test]
+fn a_full_import_leaves_private_parameters_out_and_asks_for_a_name_with_a_credential() {
+    for name in ["token=OMIT-NAME", "sshpass -p OMIT-NAME ssh go@offline.invalid"] {
+        for allowed in [&[][..], &[1]] {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_dir(tmp.path());
+            let product = tmp.path().join("product");
+            std::fs::write(java.join("config.txt"), json!({
+                "ui":{"engine-pk-black-commands":"engines/fake-katago named", "engine-pk-black-name":name},
+                "leelaz":{"engine-settings-list":[
+                    {"name":"Private", "command":"engines/fake-katago gtp", "gtpConfigurationProtocol":"p",
+                     "gtpConfigurationProfile":{"maxVisits":8, "token":"OMIT-GTP", "search":{"threads":4, "password":"OMIT-GTP"}},
+                     "threadPolicy":{"source":"BENCHMARK", "katago-benchmark-threads":8, "environment":{"cpu":"any", "password":"OMIT-THREAD"}}},
+                    {"name":name, "command":"engines/fake-katago named"}]}}).to_string()).unwrap();
+            let mut wb = workbench(&product, Recorder::default());
+            let p = preview(&mut wb, &java);
+            assert!(!serde_json::to_string(&p).unwrap().contains("OMIT"), "the preview");
+            assert_eq!(p.engines.iter().map(|e| e.credential).collect::<Vec<_>>(), [false, true]);
+            let report = wb.apply_java_import(p.id, allowed, false, false, true, None).unwrap().unwrap();
+            assert!(!serde_json::to_string(&report).unwrap().contains("OMIT"), "the report");
+            wb.log_java_import(&report);
+            assert!(wb.take_logs().iter().all(|l| !l.text.contains("OMIT")), "the log");
+            drop(wb);
+            let saved = std::fs::read_to_string(storage(&product).config_file).unwrap();
+            assert!(!saved.contains("OMIT-GTP") && !saved.contains("OMIT-THREAD"));
+            assert_eq!(saved.contains("OMIT-NAME"), !allowed.is_empty(), "{name}, allowed {allowed:?}");
+            let config = workbench(&product, Recorder::default()).config().clone();
+            assert_eq!(config.engine.engines.len(), 1 + allowed.len());
+            assert_eq!(config.matches.first.name == name, !allowed.is_empty());
+            let engine = serde_json::to_value(&config.engine.engines[0]).unwrap();
+            assert_eq!(engine["gtpConfiguration"]["profile"], json!({"maxVisits":8, "search":{"threads":4}}));
+            assert_eq!(engine["threadPolicy"]["environment"], json!({"cpu":"any"}));
+            assert_eq!(engine["threadPolicy"]["katago-benchmark-threads"], 8);
+        }
+    }
+}
+
 /// Records of earlier versions load. Without what tells entries apart they are only matched while
 /// one entry can be meant.
 #[test]
@@ -1411,16 +1473,23 @@ fn origin_records_do_not_depend_on_credentials() {
         "threadPolicy":{"source":"BENCHMARK", "environment":{"cpu":"any", "password":token}}});
     let remote = |password: &str| json!({"name":"Remote", "command":"katago gtp", "useJavaSSH":true, "ip":"offline.invalid", "userName":"go", "password":password});
     let named = |token: &str| json!({"name":format!("token={token}"), "command":"engines/fake-katago named"});
+    let wrapper = |password: &str| json!({"name":format!("sshpass -p {password} ssh go@offline.invalid"), "command":"engines/fake-katago wrapped"});
 
     let first = origins("a", false, &[client("OMIT-ONE"), client("OMIT-TWO"), remote("QUJD")]);
     assert_eq!(first, origins("b", false, &[client("OMIT-SIX"), client("OMIT-ONE"), remote("REVG")]));
     let prints: Vec<_> = first.iter().map(|o| o["fingerprint"].as_str().unwrap()).collect();
     assert_eq!(prints.iter().collect::<std::collections::HashSet<_>>().len(), 3, "still told apart by their place");
 
-    let first = origins("c", true, &[private("OMIT-ONE"), client("OMIT-ONE"), remote("QUJD"), named("OMIT-ONE")]);
-    assert_eq!(first, origins("d", true, &[private("OMIT-TWO"), client("OMIT-TWO"), remote("REVG"), named("OMIT-TWO")]));
+    let first = origins("c", true, &[private("OMIT-ONE"), client("OMIT-ONE"), remote("QUJD"), named("OMIT-ONE"), wrapper("OMIT-ONE")]);
+    assert_eq!(first, origins("d", true, &[private("OMIT-TWO"), client("OMIT-TWO"), remote("REVG"), named("OMIT-TWO"), wrapper("OMIT-TWO")]));
     assert!(first[0]["fingerprint"].is_string());
     assert!(first[1..].iter().all(serde_json::Value::is_null), "no comparison key for entries with credentials");
+
+    write_entries(&java, &[named("OMIT-ONE"), wrapper("OMIT-ONE")]);
+    let mut wb = workbench(&tmp.path().join("e"), Recorder::default());
+    let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(view.rows.iter().all(|r| r.skip == Some(lizzie_core::api::JavaEngineSkip::Credentials)));
+    assert!(!serde_json::to_string(&view).unwrap().contains("OMIT"));
 }
 
 /// `config.txt` can be out of reach both when a submission re-reads it and when the form then

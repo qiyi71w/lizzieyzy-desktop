@@ -268,8 +268,10 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   instead. Remote (SSH) engines keep their command as written (their files
   are on the host) and need a key file that exists when they log in with a key; a default or
   last engine choice that points to a left-out engine is left out too. An engine whose command
-  holds a credential, or a remote engine with a saved password, is imported only after ticking
-  **Copy credentials**; **Deep analysis settings**'s remote password has its own box.
+  or name holds a credential, or a remote engine with a saved password, is imported only after
+  ticking **Copy credentials**; **Deep analysis settings**'s remote password has its own box.
+  Private fields among an engine's GTP or thread parameters are not imported; the other
+  parameters are.
   Java's encrypted passwords go to the credential store described under [remote
   engines](engines.md#remote-engines), and credential values never appear in the preview, report
   or logs. Java writes an iKataGo password into the engine command in plain text; with **Copy
