@@ -4,7 +4,7 @@ use crate::api::{JavaEngineConflict, JavaEngineDifference as Diff, JavaEngineRow
 use crate::engine::command_line::launch_file_option;
 use crate::engine::gtp::{prepare_launch_parts, split_command};
 use crate::engine::ikatago;
-use crate::engine::profile::{EngineProfile, EngineSettings, JavaEngineOrigin};
+use crate::engine::profile::{EngineProfile, EngineSettings, JavaEngineOrigin, JavaFamily};
 use crate::java_import::{origin::Entry, shown_command, shown_name, EngineBatch};
 use crate::sanitize::{sanitize, REDACTED};
 use sha2::{Digest, Sha256};
@@ -67,37 +67,23 @@ fn origin(source: &str, entry: &Entry, profile: &EngineProfile, roots: &[PathBuf
         _ => command_key(profile, roots),
     };
     (JavaEngineOrigin {
-        source: source.to_owned(), entry: entry.id.as_ref().map(fingerprint),
-        name: entry.original.as_ref().map(|_| fingerprint(&entry.name)).unwrap_or_default(),
-        command, original: entry.original.as_ref().map(fingerprint), fingerprint: entry.fingerprint.clone(),
-        similar: false, renamed: None, rewritten: None, receipt: None,
+        family: JavaFamily {
+            source: source.to_owned(),
+            name: entry.original.as_ref().map(|_| fingerprint(&entry.name)).unwrap_or_default(),
+            command, original: entry.original.as_ref().map(fingerprint),
+        },
+        entry: entry.id.as_ref().map(fingerprint), fingerprint: entry.fingerprint.clone(),
+        renamed: None, rewritten: None, receipt: None,
     }, directory)
 }
 
-/// Whether two entries have one name and one command, as written or as launched. Several entries
-/// of a source can have both, so this alone never says which of them an engine came from.
-fn alike(a: &JavaEngineOrigin, b: &JavaEngineOrigin) -> bool {
-    a.name == b.name && (!a.command.is_empty() && a.command == b.command
-        || a.original.is_some() && a.original == b.original)
-}
-
-fn several_alike(entries: &[JavaEngineOrigin], record: &JavaEngineOrigin) -> bool {
-    entries.iter().filter(|e| alike(e, record)).nth(1).is_some()
-}
-
-/// Whether `records` know that the source once listed several entries like that of `record`: an
-/// import noted it, or two older records may stand for two such entries.
-fn had_several(records: &BTreeMap<String, JavaEngineOrigin>, record: &JavaEngineOrigin) -> bool {
-    let mut earlier = 0;
-    records.values().filter(|o| o.source == record.source && alike(o, record)).any(|other| {
-        if other.fingerprint.is_none() { earlier += 1; }
-        other.similar || earlier > 1
-    })
+fn several_alike(entries: &[JavaEngineOrigin], family: &JavaFamily) -> bool {
+    entries.iter().filter(|e| e.family.alike(family)).nth(1).is_some()
 }
 
 /// The one entry of the source the engine with `record` was imported from, if that is certain.
 fn owner(record: &JavaEngineOrigin, settings: &EngineSettings, entries: &[JavaEngineOrigin]) -> Option<usize> {
-    if entries.first()?.source != record.source { return None; }
+    if entries.first()?.family.source != record.family.source { return None; }
     let position = |found: &dyn Fn(&JavaEngineOrigin) -> bool| entries.iter().position(found);
     if record.entry.is_some() {
         if let Some(index) = position(&|e| e.entry == record.entry) { return Some(index); }
@@ -109,8 +95,8 @@ fn owner(record: &JavaEngineOrigin, settings: &EngineSettings, entries: &[JavaEn
     }
     // Only an edited entry is left. It is the same one where the source never listed another
     // like it.
-    if had_several(&settings.java_origins, record) || several_alike(entries, record) { return None; }
-    position(&|e| possible(e) && alike(e, record))
+    if settings.had_several(&record.family) || several_alike(entries, &record.family) { return None; }
+    position(&|e| possible(e) && e.family.alike(&record.family))
 }
 
 struct Candidate<'a> {
@@ -181,11 +167,11 @@ impl Candidate<'_> {
         let target = self.profile;
         let same_name = !profile.name.trim().is_empty() && target.name.trim() == profile.name.trim();
         // A copied launch stands for the one it was made from, whichever entry that came from.
-        let same_command = self.command == origin.command || record.is_some_and(|old| {
-            old.source == origin.source && old.command == origin.command && old.rewritten.as_ref() == Some(&self.command)
+        let same_command = self.command == origin.family.command || record.is_some_and(|old| {
+            old.family.source == origin.family.source && old.family.command == origin.family.command && old.rewritten.as_ref() == Some(&self.command)
         });
         if !same_name && !same_command && !previous_import { return None; }
-        let renamed = record.filter(|_| previous_import).is_some_and(|old| old.name == origin.name
+        let renamed = record.filter(|_| previous_import).is_some_and(|old| old.family.name == origin.family.name
             && old.renamed.as_ref().is_some_and(|name| *name == fingerprint(target.name.trim())));
         let mut differences = Vec::new();
         if !renamed && profile.name.trim() != target.name.trim() { differences.push(Diff::Name); }
@@ -281,7 +267,7 @@ pub(super) fn plan(batch: &EngineBatch, settings: &EngineSettings, roots: &[Path
         }
         if !row.conflicts.is_empty() { row.skip = Some(JavaEngineSkip::Conflict); }
         candidates.push(Candidate {
-            profile, position: row.index + 1, command: origin.command.clone(), directory: directory.clone(), local: false,
+            profile, position: row.index + 1, command: origin.family.command.clone(), directory: directory.clone(), local: false,
         });
     }
     Plan { rows, origins }
@@ -308,36 +294,26 @@ pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, previous:
         record_rewrite(&mut origin, profile, roots);
         settings.java_origins.insert(profile.id.clone(), origin);
     }
-    mark_similar(settings, previous, &origins);
+    note_families(settings, previous, &origins);
 }
 
-/// Ends every change of the records. An import notes for which of them the source, listing
-/// `entries`, has more than one candidate. That is a fact of the whole family: each record takes
-/// it over from `previous`, the records before the change, whichever of those are gone.
-pub(super) fn mark_similar(settings: &mut EngineSettings, previous: &BTreeMap<String, JavaEngineOrigin>, entries: &[JavaEngineOrigin]) {
-    let source = entries.first().map(|e| &e.source);
-    for record in settings.java_origins.values_mut().filter(|record| !record.similar) {
-        record.similar = source == Some(&record.source) && several_alike(entries, record) || had_several(previous, record);
+/// Every import notes the families its source, now listing `entries`, has several entries of,
+/// whether or not they are imported. An entry or a record of before the import (`previous`) alike
+/// one of a known family is noted as well: it can be written or launched in another way. Entries
+/// with a credential only count as further ones, their own values are not kept.
+pub(super) fn note_families(settings: &mut EngineSettings, previous: &BTreeMap<String, JavaEngineOrigin>, entries: &[JavaEngineOrigin]) {
+    for family in entries.iter().filter(|e| e.fingerprint.is_some()).chain(previous.values()).map(|o| &o.family) {
+        if several_alike(entries, family) || settings.had_several(family) { settings.note_family(family); }
     }
-}
-
-/// Drops the records of the engines no longer in the list.
-pub(in crate::workbench) fn retain(settings: &mut EngineSettings, engines: &[EngineProfile]) {
-    let listed = |id: &String| engines.iter().any(|entry| entry.id == *id);
-    settings.java_file_receipts.retain(|id, _| listed(id));
-    if settings.java_origins.keys().all(listed) { return; }
-    let previous = settings.java_origins.clone();
-    settings.java_origins.retain(|id, _| listed(id));
-    mark_similar(settings, &previous, &[]);
 }
 pub(super) fn record_rewrite(origin: &mut JavaEngineOrigin, profile: &EngineProfile, roots: &[PathBuf]) {
     let (command, _) = command_key(profile, roots);
-    if command != origin.command { origin.rewritten = Some(command); }
+    if command != origin.family.command { origin.rewritten = Some(command); }
 }
 
 pub(super) fn record(settings: &mut EngineSettings, profile: &EngineProfile, mut origin: JavaEngineOrigin) {
     let final_name = fingerprint(profile.name.trim());
-    if origin.name != final_name { origin.renamed = Some(final_name); }
+    if origin.family.name != final_name { origin.renamed = Some(final_name); }
     settings.java_file_receipts.remove(&profile.id);
     settings.java_origins.insert(profile.id.clone(), origin);
 }

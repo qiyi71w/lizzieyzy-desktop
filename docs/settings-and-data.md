@@ -23,7 +23,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   differences. When Java has or had several entries with the same name and command and it is not
   certain which one an engine came from, the mark is left out; the engine is still listed as a
   possible duplicate. Of each entry the settings keep only one-way fingerprints for this, never
-  made from a password or another recognized credential.
+  made from a password or another recognized credential. That Java listed several such entries
+  stays recorded after the imported engines are deleted or replaced.
 
   SSH and iKataGo entries normally bring only their connection details. To copy a password,
   expand a checked entry and tick **Copy password for** (复制密码) beside the account. For an

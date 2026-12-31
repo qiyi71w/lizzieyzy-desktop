@@ -273,6 +273,10 @@ pub struct EngineSettings {
     /// Local id to the Java entry it came from, independent of catalog order and editor drafts.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub java_origins: std::collections::BTreeMap<String, JavaEngineOrigin>,
+    /// Every family a Java source was seen to list several entries of. A fact about the source,
+    /// so it stays when the engines imported from there are deleted or replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub java_families: Vec<JavaFamily>,
     /// File-only evidence when the entry has credentials and no comparison key is safe.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub java_file_receipts: std::collections::BTreeMap<String, String>,
@@ -315,13 +319,12 @@ pub struct EngineSettings {
     pub startup_benchmark_dismissed_version: u32,
 }
 
-/// Fingerprints, never raw Java identifiers, account data or commands. A missing or duplicate
-/// Java id provides no stable key. The names record an automatic rename across later edits.
+/// What the entries of one Java source can have in common, as fingerprints. An entry whose name
+/// or command holds a credential has none of it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JavaEngineOrigin {
+pub struct JavaFamily {
     pub source: String,
-    pub entry: Option<String>,
     pub name: String,
     /// The launch the import started from, after any path repair.
     pub command: String,
@@ -329,13 +332,30 @@ pub struct JavaEngineOrigin {
     /// resolved or repaired. Records from before this field have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<String>,
+}
+
+impl JavaFamily {
+    /// Whether two entries have one name and one command, as written or as launched. Several
+    /// entries of a source can have both, so this alone never says which of them an engine came
+    /// from.
+    pub(crate) fn alike(&self, other: &Self) -> bool {
+        self.source == other.source && self.name == other.name
+            && (!self.command.is_empty() && self.command == other.command
+                || self.original.is_some() && self.original == other.original)
+    }
+}
+
+/// Fingerprints, never raw Java identifiers, account data or commands. A missing or duplicate
+/// Java id provides no stable key. The names record an automatic rename across later edits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaEngineOrigin {
+    #[serde(flatten)]
+    pub family: JavaFamily,
+    pub entry: Option<String>,
     /// Which entry of its source this is, unlike every other one there. Later records only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
-    /// The source was seen to list several entries with this name and command, so an entry whose
-    /// fingerprint differs may be another one rather than this one edited.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub similar: bool,
     pub renamed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rewritten: Option<String>,
@@ -345,6 +365,24 @@ pub struct JavaEngineOrigin {
 }
 
 impl EngineSettings {
+    /// Whether the source of `family` was ever seen to list several entries like it.
+    pub(crate) fn had_several(&self, family: &JavaFamily) -> bool {
+        self.java_families.iter().any(|known| known.alike(family))
+    }
+
+    pub(crate) fn note_family(&mut self, family: &JavaFamily) {
+        if !self.java_families.contains(family) { self.java_families.push(family.clone()); }
+    }
+
+    /// Records from before fingerprints: two alike may stand for two entries of the source. Noted
+    /// when the settings are read, before a change can remove either of them.
+    pub(crate) fn note_earlier_families(&mut self) {
+        let earlier: Vec<_> = self.java_origins.values().filter(|o| o.fingerprint.is_none()).map(|o| o.family.clone()).collect();
+        for (i, family) in earlier.iter().enumerate() {
+            if earlier.iter().enumerate().any(|(n, other)| n != i && family.alike(other)) { self.note_family(family); }
+        }
+    }
+
     /// Match the record without changing the user's global choice.
     pub fn matching_index(&self, category: EngineCategory) -> Option<usize> {
         self.matching_index_where(category, |_| true)

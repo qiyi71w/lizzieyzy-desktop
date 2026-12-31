@@ -2803,6 +2803,7 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
     };
     if let Ok(mut config) = serde_json::from_slice::<Config>(&bytes) {
         config.convert_resource_paths(resources_dir, PathForm::Actual);
+        config.engine.note_earlier_families();
         let legacy = serde_json::from_slice(&bytes).ok().and_then(|raw| crate::layout::LegacyConfig::read(&raw));
         return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy, bytes: Some(bytes) };
     }

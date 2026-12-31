@@ -1344,6 +1344,67 @@ fn a_later_record_keeps_what_earlier_ones_noted_about_its_family() {
     }
 }
 
+/// That a source once listed several similar entries outlives every engine imported from it, so a
+/// new import of one of them is not taken for the other. Without that it is the edited entry.
+#[test]
+fn a_family_is_remembered_after_its_last_imported_engine_is_gone() {
+    let entry = |moves: u32| json!({"name":"Alpha", "command":"engines/fake-katago gtp", "initialCommand":format!("time_settings 20 3 {moves}")});
+    let other = json!({"name":"Other", "command":"engines/fake-katago other"});
+    for several in [true, false] {
+        for gone in ["deleted", "unrelated full import", "full import, then deleted"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_dir(tmp.path());
+            let product = tmp.path().join("product");
+            let import = || {
+                let mut wb = workbench(&product, Recorder::default());
+                let id = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+                import_rows(&mut wb, id, &[0], false);
+            };
+            let full = || {
+                let mut wb = workbench(&product, Recorder::default());
+                let id = preview(&mut wb, &java).id;
+                wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
+            };
+            write_entries(&java, &if several { vec![entry(4), entry(5)] } else { vec![entry(4)] });
+            import();
+            if gone.contains("full import") {
+                write_entries(&java, &[if gone.starts_with("unrelated") { other.clone() } else { entry(4) }]);
+                full();
+            }
+            if gone.ends_with("deleted") {
+                workbench(&product, Recorder::default()).save_engine_settings(Vec::new(), EngineStartup::Empty).unwrap();
+            }
+            write_entries(&java, &[entry(4)]);
+            import();
+            write_entries(&java, &[entry(5)]);
+            let mut wb = workbench(&product, Recorder::default());
+            let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+            assert_eq!(view.rows[0].conflicts.iter().filter(|c| c.previous_import).count(), usize::from(!several), "{gone}, several {several}");
+        }
+    }
+}
+
+/// Similar entries with a credential leave nothing to compare them by, plain ones only once.
+#[test]
+fn families_are_remembered_without_those_of_credentials() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let entry = |command: &str, moves: u32| json!({"name":"Alpha", "command":command, "initialCommand":format!("time_settings 20 3 {moves}")});
+    let secret = "engines/fake-katago gtp --token PRIVATE-VALUE";
+    let families = || {
+        let mut wb = workbench(&product, Recorder::default());
+        let id = preview(&mut wb, &java).id;
+        wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(storage(&product).config_file).unwrap()).unwrap();
+        raw["engine"]["javaFamilies"].as_array().map_or(0, Vec::len)
+    };
+    write_entries(&java, &[entry(secret, 4), entry(secret, 5)]);
+    assert_eq!(families(), 0);
+    write_entries(&java, &[entry(secret, 4), entry(secret, 5), entry("engines/fake-katago gtp", 4), entry("engines/fake-katago gtp", 5)]);
+    assert_eq!([families(), families()], [1, 1]);
+}
+
 /// The only entry of its name and command can change in Java and still be the one imported before,
 /// once or several times.
 #[test]
@@ -1462,6 +1523,7 @@ fn earlier_origin_records_are_matched_only_while_one_entry_can_be_meant() {
             drop(wb);
             let file = storage(&product).config_file;
             let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            old["engine"].as_object_mut().unwrap().remove("javaFamilies");
             for origin in old["engine"]["javaOrigins"].as_object_mut().unwrap().values_mut() {
                 for field in missing { origin.as_object_mut().unwrap().remove(*field); }
             }
@@ -1484,6 +1546,14 @@ fn earlier_origin_records_are_matched_only_while_one_entry_can_be_meant() {
         wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
         drop(wb);
         assert_eq!(attributed(&product, &java), [none()], "one of the two is deleted");
+        let mut wb = workbench(&product, Recorder::default());
+        wb.save_engine_settings(Vec::new(), EngineStartup::Empty).unwrap();
+        write_entries(&java, &[entry(4)]);
+        let id = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+        import_rows(&mut wb, id, &[0], false);
+        drop(wb);
+        write_entries(&java, &[entry(5)]);
+        assert_eq!(attributed(&product, &java), [none()], "both are deleted, then one entry is imported anew");
     }
 }
 

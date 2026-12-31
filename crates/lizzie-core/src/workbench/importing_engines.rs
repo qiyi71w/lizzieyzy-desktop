@@ -378,7 +378,7 @@ impl Workbench {
             if let Some(target) = target { next.engine.engines[target.position as usize - 1] = profile; }
             else { next.engine.engines.push(profile); }
         }
-        conflicts::mark_similar(&mut next.engine, &self.config.engine.java_origins, &preview.plan.origins);
+        conflicts::note_families(&mut next.engine, &self.config.engine.java_origins, &preview.plan.origins);
         // Checked again on what is about to be saved, before the first write.
         let entries: Vec<_> = chosen.keys().map(|&i| (i as usize, String::new())).collect();
         if let Some(reason) = preview.batch.engine_files.of(&entries).password_blocked(staged.as_ref().map(Staged::plan), self.engines.roots()) {
