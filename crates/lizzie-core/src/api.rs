@@ -2161,9 +2161,10 @@ pub enum JavaEngineFiles {
     /// The command names no file in the Java work or program folder.
     Elsewhere,
     /// The command uses files in the Java work or program folder: the engine stops working when
-    /// they are gone (the Java program uninstalled or moved).
+    /// they are gone (the Java program uninstalled or moved). In the report its other files may
+    /// have been copied (`files`).
     InJavaFolders,
-    /// Report only: those files were copied into this product and the command uses the copies.
+    /// Report only: all those files were copied into this product and the command uses the copies.
     /// Such an engine is not managed here (no 引擎包 updates or repairs).
     Copied,
 }

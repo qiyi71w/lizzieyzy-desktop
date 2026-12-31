@@ -704,6 +704,97 @@ fn certificates_named_by_the_launch_command_stay_in_java_without_extending_the_c
     assert!(!snapshot(&storage(&product).resources_dir).iter().any(|(_, bytes)| bytes == b"CA"));
 }
 
+/// A certificate inside a program folder comes along with it, but the command keeps naming the
+/// original: every projection must say so, in both modes and for the customized analysis command.
+#[test]
+fn a_certificate_copied_with_its_program_folder_is_still_reported_where_the_command_reads_it() {
+    use lizzie_core::api::{ImportFileKind, ImportFileView};
+    let certificate = |files: &[ImportFileView]| files.iter().find(|f| f.kind == ImportFileKind::Certificate).unwrap().clone();
+    let setup = |root: &Path| {
+        let java = java_fixture(root);
+        let cert = java.join("engines/katago/linux-x64/ca.pem");
+        write(&cert, b"CA");
+        let cfg = java.join("config.txt");
+        let mut config: serde_json::Value = serde_json::from_slice(&std::fs::read(&cfg).unwrap()).unwrap();
+        for (i, flag) in [(0, "-cacerts engines/katago/linux-x64/ca.pem"), (1, "--cacerts=engines/katago/linux-x64/ca.pem")] {
+            let entry = &mut config["leelaz"]["engine-settings-list"][i]["command"];
+            *entry = format!("{} {flag}", entry.as_str().unwrap()).into();
+        }
+        config["ui"]["analysis-engine-command-customized"] = true.into();
+        config["ui"]["analysis-engine-command"] =
+            "engines/katago/linux-x64/katago analysis -model weights/net.bin.gz -config configs/mine.cfg -cacerts engines/katago/linux-x64/ca.pem".into();
+        write(&cfg, config.to_string().as_bytes());
+        (java, cert)
+    };
+    // What each command reads once the Java folder is gone: only the certificate is missing.
+    let check_commands = |commands: &[String], cert: &Path| {
+        for command in commands {
+            let missing: Vec<_> = split_command(command).into_iter().skip(1)
+                .map(|t| t.strip_prefix("--cacerts=").map(str::to_owned).unwrap_or(t))
+                .filter(|t| Path::new(t).is_absolute() && !Path::new(t).exists()).collect();
+            assert_eq!(missing, [s(cert)], "{command}");
+        }
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (java, cert) = setup(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let id = wb.preview_java_engines(read()).id;
+    let (plan, rows, bytes) = selected_plan(&mut wb, id, &[0, 1, 2]);
+    let job = wb.selected_engine_copy(id, plan, &[0, 1, 2]).unwrap();
+    assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+    let report = wb.apply_java_engines(id, &additions(&[0, 1, 2]), false, Some(plan), read()).unwrap().unwrap();
+    for stage in [&rows, &report] {
+        for (i, other) in [(0, 1), (1, 0)] {
+            assert!(stage[i].depends_on_java);
+            let file = certificate(&stage[i].files);
+            assert_eq!((file.source, file.destination), (s(&cert), None));
+            assert_eq!((file.users, file.original_users), (vec![other], vec![other]));
+            assert!(stage[i].files.iter().filter(|f| f.kind != ImportFileKind::Certificate).all(|f| f.destination.is_some()));
+        }
+        // The same program and copy, without naming the certificate, is complete.
+        assert!(!stage[2].depends_on_java);
+        // The copy that came with the folder still counts as added space.
+        assert_eq!(stage.iter().map(|r| r.copied_bytes).sum::<u64>(), bytes.unwrap());
+    }
+    assert_eq!(holding(&storage(&product).resources_dir, b"CA").len(), 1);
+    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
+    assert_eq!(logs.iter().filter(|l| l.contains("ca.pem -> original")).count(), 2);
+    assert_eq!(logs.iter().filter(|l| l.contains("requires Java folders")).count(), 2);
+    assert!(logs.iter().any(|l| l.contains("2 require Java folders")));
+    std::fs::rename(&java, tmp.path().join("away")).unwrap();
+    let commands = read_back_commands(&product);
+    check_commands(&commands[..2], &cert);
+    assert!(missing_files(&commands[2]).is_empty());
+
+    // Full import, with the analysis command.
+    let tmp = tempfile::tempdir().unwrap();
+    let (java, cert) = setup(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    let (report, _) = import_with_copy(&mut wb, p.id);
+    for (planned, done) in [(&p.engines[0].files, &report.engines[0].files), (&p.engines[1].files, &report.engines[1].files),
+        (&p.analysis_files, &report.analysis_files)] {
+        assert_eq!(certificate(planned).destination, None);
+        assert_eq!(certificate(done).destination, None);
+        assert!(done.iter().filter(|f| f.kind != ImportFileKind::Certificate).all(|f| f.destination.is_some()));
+    }
+    assert!(certificate(&report.engines[0].files).analysis);
+    let kinds: Vec<_> = report.engines[..3].iter().map(|e| e.java_files).collect();
+    assert_eq!(kinds, [JavaEngineFiles::InJavaFolders, JavaEngineFiles::InJavaFolders, JavaEngineFiles::Copied]);
+    assert_eq!(report.analysis_java_files, JavaEngineFiles::InJavaFolders);
+    assert!(report.engines[0].command.contains("java-import"));
+    std::fs::rename(&java, tmp.path().join("away")).unwrap();
+    let mut commands = read_back_commands(&product);
+    commands.truncate(2);
+    let st = storage(&product);
+    commands.push(settings::load_config(&st.config_file, &st.resources_dir).config.analysis_engine.command);
+    check_commands(&commands, &cert);
+}
+
 #[test]
 fn external_hard_link_and_copied_config_share_only_before_the_copy() {
     let tmp = tempfile::tempdir().unwrap();

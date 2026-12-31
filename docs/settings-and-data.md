@@ -50,7 +50,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) is on by default
   for this choice. Only the selected entries bring over files, including dependencies from
   their program folders. The estimate changes with your selection. Turn copying off to use
-  the originals. Files outside the Java folders stay in place either way. Keep any files still
+  the originals. Files outside the Java folders stay in place either way, and so does a CA
+  certificate file named in a command, even if its program folder is copied. Keep any files still
   used in place: moving or deleting them can prevent an engine from starting. The report
   identifies engines that still use the Java folders and shows added space and files reused,
   counting shared files once under their first selected entry.
@@ -196,8 +197,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   engines use it, under `java-import/engines/` in the resources folder. For a program directly
   in a Java root only the program and adjacent libraries come over. Select an engine name in
   the preview or report to see the original files, where each will be copied or reused and
-  which other entries use it. Files left in place are still needed: moving or deleting them
-  can stop the engine from starting.
+  which other entries use it. Files left in place, including CA certificate files named in a
+  command, are still needed: moving or deleting them can stop the engine from starting.
 
   Entries using the same configuration file share one copy. Editing that copy affects all
   those entries. Separate files stay separate even if they have identical names and contents

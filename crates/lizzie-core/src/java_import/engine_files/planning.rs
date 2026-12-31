@@ -254,7 +254,7 @@ impl EngineFiles {
             let Some((_, refs)) = self.engines.iter().find(|(i, _)| *i == row.index as usize) else { continue };
             if refs.iter().any(|f| f.inside) {
                 row.depends_on_java = refs.iter().any(|f| {
-                    if f.inside { return plan.destination(&f.path).is_none(); }
+                    if f.inside { return plan.reference(f).is_none(); }
                     f.names.iter().any(|n| self.roots.named.iter().any(|root| n.starts_with(root)))
                 });
             }
@@ -263,8 +263,8 @@ impl EngineFiles {
                     if item.reuse || item.restore_from.is_some() { row.reused_files += 1; } else { row.copied_bytes += item.stamp.size; }
                 }
             };
-            for file in refs.iter().filter(|f| f.inside) {
-                if let Some(item) = plan.destination(&file.path) { account(item); }
+            for file in refs {
+                if let Some(item) = plan.reference(file) { account(item); }
                 if matches!(file.role, Role::Program { .. }) {
                     let folder = plan.folders.iter().find(|d| file.path.parent() == Some(d.source.as_path())
                         || (d.only.is_none() && file.path.starts_with(&d.source)));
@@ -280,7 +280,7 @@ impl EngineFiles {
 
     fn describe_files<'a>(&self, outputs: impl Iterator<Item = (usize, &'a mut Vec<ImportFileView>)>,
                           active: &BTreeSet<usize>, plan: Option<&CopyPlan>) {
-        let target = |f: &JavaFile| plan.filter(|_| f.inside).and_then(|p| p.destination(&f.path));
+        let target = |f: &JavaFile| plan.and_then(|p| p.reference(f));
         for (index, output) in outputs {
             output.clear();
             if !active.contains(&index) { continue; }
@@ -325,6 +325,13 @@ impl CopyPlan {
         self.destination_in(path, &[])
     }
 
+    /// The copy a rewritten command names for `file`, if any. A certificate can be copied
+    /// with its program folder, but the command keeps naming the original.
+    pub(super) fn reference(&self, file: &JavaFile) -> Option<&Item> {
+        if !file.inside || file.role == Role::Certificate { return None; }
+        self.destination(&file.path)
+    }
+
     // Aliases in the folder being versioned already have their final indices, but
     // that folder's items cannot join the published plan until we choose its path.
     fn destination_in<'a>(&'a self, path: &Path, folder: &'a [Item]) -> Option<&'a Item> {
@@ -340,8 +347,8 @@ impl CopyPlan {
         let mut entries = Vec::new();
         for (index, id) in &self.entries {
             let Some((_, refs)) = self.files.engines.iter().find(|(i, _)| i == index) else { continue };
-            let files = refs.iter().filter(|f| f.inside).filter_map(|f| {
-                let it = self.destination(&f.path)?;
+            let files = refs.iter().filter_map(|f| {
+                let it = self.reference(f)?;
                 Some(Version {
                     config: it.config.clone(), source: identity(&f.path), baseline: it.digest.clone(),
                     target: it.target.strip_prefix(&self.root).ok()?.to_path_buf(),

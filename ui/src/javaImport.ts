@@ -478,13 +478,14 @@ async function withCopyProgress<T>(host: HTMLElement, apply: () => Promise<T | "
 }
 
 /** The report's word on the engines' files: the copied engines are not managed here and can be
- *  replaced by a package of this program; without the copy, the engines (and the customized
- *  精析 command) that still use files in the Java folders are named. */
+ *  replaced by a package of this program; the engines (and the customized 精析 command) that
+ *  still use files in the Java folders are named, also when their other files were copied. */
 function engineFilesReport(host: HTMLElement, engines: ImportEngineView[], analysis: JavaEngineFiles, analysisFiles: ImportFileView[]): void {
   const imported = engines.filter((e) => e.status === "Imported");
-  const copied = imported.filter((e) => e.java_files === "Copied");
+  const moved = (files: ImportFileView[]) => files.some((f) => f.destination);
+  const copied = imported.filter((e) => moved(e.files));
   const uses = imported.filter((e) => e.java_files === "InJavaFolders");
-  if (copied.length || analysis === "Copied") {
+  if (copied.length || moved(analysisFiles)) {
     groupTitle(host, product("importCopiedTitle"));
     const copiedRow = (title: string, files: ImportFileView[]) => {
       const tag = tagged(document.createElement("span"), "neutral");
@@ -492,7 +493,7 @@ function engineFilesReport(host: HTMLElement, engines: ImportEngineView[], analy
       row(host, title, product("importCopiedNote", packagesPage()), tag);
     };
     for (const e of copied) copiedRow(product("attnEngine", e.name), e.files);
-    if (analysis === "Copied") copiedRow(t("Menu.flashAnalyzeSettings"), analysisFiles);
+    if (moved(analysisFiles)) copiedRow(t("Menu.flashAnalyzeSettings"), analysisFiles);
   }
   if (uses.length || analysis === "InJavaFolders") {
     groupTitle(host, product("importUsesJavaTitle"));

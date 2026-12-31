@@ -514,11 +514,14 @@ impl Workbench {
             config.engine.java_analysis_receipt = receipt.map(str::to_owned);
         }
         // The report names the copied engines with the commands they now have.
-        let copied_commands: Vec<(usize, String)> = match &copied {
-            Some(copied) => mapped.engines.iter().flatten().filter(|m| copied.copied(m.java_index)).map(|m| (m.java_index, sanitize(&m.profile.command))).collect(),
+        // One that still names an original (a certificate) keeps depending on the Java folders.
+        let all_copied = |index| copied.as_ref().is_some_and(|c| c.copied(index) && !c.keeps_originals(index));
+        let copied_commands: Vec<(usize, String, bool)> = match &copied {
+            Some(copied) => mapped.engines.iter().flatten().filter(|m| copied.copied(m.java_index))
+                .map(|m| (m.java_index, sanitize(&m.profile.command), all_copied(m.java_index))).collect(),
             None => Vec::new(),
         };
-        let analysis_java_files = if copied.as_ref().is_some_and(|c| c.copied(engine_files::ANALYSIS_COMMAND)) {
+        let analysis_java_files = if all_copied(engine_files::ANALYSIS_COMMAND) {
             JavaEngineFiles::Copied
         } else if candidate.engine_files.uses_java_folders(engine_files::ANALYSIS_COMMAND) {
             JavaEngineFiles::InJavaFolders
@@ -674,8 +677,8 @@ impl Workbench {
         self.quick_start_untied();
 
         for e in engines.iter_mut().filter(|e| e.status == ImportStatus::Imported) {
-            if let Some((_, command)) = copied_commands.iter().find(|(i, _)| *i == e.index as usize) {
-                e.java_files = JavaEngineFiles::Copied;
+            if let Some((_, command, all)) = copied_commands.iter().find(|(i, ..)| *i == e.index as usize) {
+                if *all { e.java_files = JavaEngineFiles::Copied; }
                 e.command = command.clone();
             }
         }

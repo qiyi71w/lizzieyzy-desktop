@@ -674,10 +674,19 @@ impl Committed {
         self.undo.clear();
     }
 
-    /// Whether the files of the engine of Java index `index` (or [`ANALYSIS_COMMAND`]) were
-    /// copied.
+    fn references(&self, index: usize) -> impl Iterator<Item = bool> + '_ {
+        self.plan.files.engines.iter().filter(move |(i, _)| *i == index).flat_map(|(_, files)| files)
+            .filter(|f| f.inside).map(|f| self.plan.reference(f).is_some())
+    }
+
+    /// Whether the engine of Java index `index` (or [`ANALYSIS_COMMAND`]) uses copies.
     pub fn copied(&self, index: usize) -> bool {
-        self.plan.files.uses_java_folders(index)
+        self.references(index).any(|copied| copied)
+    }
+
+    /// Whether that engine still names files in the Java folders, beside any copies.
+    pub fn keeps_originals(&self, index: usize) -> bool {
+        self.references(index).any(|copied| !copied)
     }
 
     pub(crate) fn complete_configs(&mut self, config: &crate::settings::Config) {
@@ -714,8 +723,7 @@ impl Committed {
                 None
             };
             let file = self.plan.files.named(index, Path::new(inline.unwrap_or(value)))?;
-            if !file.inside { return None; }
-            let target = self.plan.destination(&file.path)?.target.to_string_lossy();
+            let target = self.plan.reference(file)?.target.to_string_lossy();
             Some(match inline {
                 Some(old) => format!("{}{target}", &value[..value.len() - old.len()]),
                 None => target.into_owned(),
