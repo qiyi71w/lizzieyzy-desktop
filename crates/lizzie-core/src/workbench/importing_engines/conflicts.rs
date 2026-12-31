@@ -283,7 +283,7 @@ pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, previous:
     for (entry, origin) in engines.iter().zip(&origins) {
         let original = &entry.profile;
         let Some(profile) = settings.engines.iter().find(|p| p.id == original.id) else { continue };
-        // Credential-bearing commands are not comparison keys, even in hashed form.
+        // An engine with a credential gets no record of its entry, even in hashed form.
         if entry.credential || origin.fingerprint.is_none() || sanitize(&original.command) != original.command {
             if let Some(id) = receipt.filter(|_| original.command != profile.command) {
                 settings.java_file_receipts.insert(profile.id.clone(), id.to_owned());
@@ -299,8 +299,9 @@ pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, previous:
 
 /// Every import notes the families its source, now listing `entries`, has several entries of,
 /// whether or not they are imported. An entry or a record of before the import (`previous`) alike
-/// one of a known family is noted as well: it can be written or launched in another way. Entries
-/// with a credential only count as further ones, their own values are not kept.
+/// one of a known family is noted as well: it can be written or launched in another way. A
+/// password kept apart from the command (iKataGo, SSH) is no part of a family. Entries whose name
+/// or command still holds a credential only count as further ones, their own values are not kept.
 pub(super) fn note_families(settings: &mut EngineSettings, previous: &BTreeMap<String, JavaEngineOrigin>, entries: &[JavaEngineOrigin]) {
     for family in entries.iter().filter(|e| e.fingerprint.is_some()).chain(previous.values()).map(|o| &o.family) {
         if several_alike(entries, family) || settings.had_several(family) { settings.note_family(family); }
