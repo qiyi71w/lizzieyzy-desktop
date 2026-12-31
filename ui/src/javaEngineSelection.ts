@@ -329,7 +329,7 @@ export function engineSelection(
     const n = choices.length;
     const bytes = plan?.bytes ?? null;
     const copying = copy.input.checked && bytes !== null;
-    configs.section.hidden = !copy.input.checked || !n || (!checking && !copying);
+    configs.section.hidden = !copy.input.checked || !n || (!checking && !copying && !plan?.error);
     configs.section.inert = checking;
     const targetGone = undecided();
     const unconfigured = copying && configs.blocked();
@@ -379,7 +379,7 @@ export function engineSelection(
       return;
     }
     // Replaying retained choices is still the same check: keep its notice and continuation.
-    if (configs.update(plan.rows.flatMap(e => e.files), copy.input.checked)) return refresh(ready);
+    if (configs.update(plan.error === null ? plan.rows.flatMap(e => e.files) : null, copy.input.checked)) return refresh(ready);
     checking = false;
     render();
     ready?.();

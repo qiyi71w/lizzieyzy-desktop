@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ImportEngineView, ImportFileView } from "../src/contract/generated.ts";
+import type { ConfigHistoryView, ImportEngineView, ImportFileView } from "../src/contract/generated.ts";
 import { setLanguage } from "../src/i18n/index.ts";
+import { configChoices } from "../src/javaConfigChoices.ts";
 import { copyErrorText, copyTag, copyVerdict, fileLines } from "../src/javaImportCopy.ts";
 
-Object.assign(globalThis, { document: { documentElement: {} } });
+const element = () => ({
+  dataset: {}, children: [] as unknown[],
+  append(...nodes: unknown[]) { this.children.push(...nodes); },
+  replaceChildren(...nodes: unknown[]) { this.children = nodes; },
+  setAttribute() {}, contains: () => false,
+});
+Object.assign(globalThis, { document: { documentElement: {}, activeElement: null, createElement: element } });
 const entries = [{ index: 1, name: "Twin" }, { index: 3, name: "Twin" }] as ImportEngineView[];
 const weight: ImportFileView = {
   config: null,
@@ -68,6 +75,37 @@ test("the copy switch decides which of a plan's two problems blocks the import",
     assert.match(unchecked.text, off);
     assert.deepEqual([checked.blocked, unchecked.blocked], [onBlocked, offBlocked]);
   }
+});
+test("a chosen config version outlives plans that fail, not a plan without that config or with another", () => {
+  setLanguage("EnUs");
+  const history = (identity: string, change: "Source" | "Missing"): ConfigHistoryView => ({ identity, source_choice: `${identity}-java`, selected: `${identity}-java`,
+    versions: [{ change, path: "/product/engine.cfg", users: ["#1 Alpha"], choice: `${identity}-local` }] });
+  const planned = (...groups: ConfigHistoryView[]) => groups.map((config): ImportFileView => ({ ...weight, kind: "Config", config }));
+  for (const change of ["Source", "Missing"] as const) {
+    const one = planned(history("one", change));
+    const choices = configChoices(element() as unknown as HTMLElement, () => {});
+    choices.update(one, true);
+    assert.deepEqual([choices.tokens(), choices.impacts().length], [[], 0]);
+    choices.draft.set("one", 1);
+    for (let failed = 0; failed < 2; failed++) {
+      assert.equal(choices.update(null, true), false);
+      assert.deepEqual(choices.tokens(), ["one-local"]);
+      assert.equal(choices.impacts().length, change === "Missing" ? 1 : 0, "what the choice affects is still said");
+    }
+    choices.update(one, true);
+    assert.deepEqual(choices.tokens(), ["one-local"], "asked for again once a plan works");
+    choices.update(null, true);
+    choices.update(planned(history("two", change)), true);
+    assert.deepEqual([choices.tokens(), choices.draft.size], [[], 0], "never for another set of versions");
+    choices.draft.set("two", 1);
+    choices.update([], true);
+    assert.deepEqual([choices.tokens(), choices.draft.size], [[], 0], "gone with its config");
+  }
+  // A form opened again with an earlier draft, whose first plan fails.
+  const reopened = configChoices(element() as unknown as HTMLElement, () => {}, new Map([["one", 1]]));
+  reopened.update(null, true);
+  assert.equal(reopened.update(planned(history("one", "Source")), true), true, "the plan has to be asked for with it");
+  assert.deepEqual(reopened.tokens(), ["one-local"]);
 });
 test("an analysis-only reimport distinguishes reused files from a mixed copy", () => {
   setLanguage("ZhCn");

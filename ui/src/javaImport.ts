@@ -718,7 +718,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
       analysisFiles = result.analysis_files;
       copyEngines.update(result.bytes, result.error, result.uncopied_error);
       fileRevision = result.revision;
-      configs.update(configFiles(), copyEngines.enabled());
+      configs.update(result.error === null ? configFiles() : null, copyEngines.enabled());
       if (replace && restoring()) replace.checked = false;
     } else {
       if (box) box.checked = !box.checked;

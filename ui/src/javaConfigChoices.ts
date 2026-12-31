@@ -1,6 +1,6 @@
 import type { ConfigHistoryView, ImportFileView } from "./contract/generated";
-import { product } from "./i18n";
-import { configChange, configUsers } from "./javaImportCopy";
+import { product } from "./i18n/index.ts";
+import { configChange, configUsers } from "./javaImportCopy.ts";
 
 // One decision per physical source across all checked commands. The draft remembers
 // the radio, never a path. A refreshed preview issues its own option tokens.
@@ -13,18 +13,23 @@ export function configChoices(host: HTMLElement, refresh: () => void, draft = ne
     const n = draft.get(id);
     return n === undefined ? [] : [n === 0 ? group.source_choice : group.versions[n - 1].choice];
   });
-  const impacts = () => [...groups.values()].flatMap(g => g.versions.filter(v =>
-    v.change === "Missing" && g.selected === v.choice).map(v => product("jeiConfigImpact", configUsers(v)) + "\n" + v.path));
+  // The radio can be ahead of the plan's own selection: a failed plan does not answer it.
+  const impacts = () => [...groups].flatMap(([id, g]) => g.versions.filter((v, i) =>
+    v.change === "Missing" && (draft.has(id) ? draft.get(id) === i + 1 : g.selected === v.choice))
+    .map(v => product("jeiConfigImpact", configUsers(v)) + "\n" + v.path));
   const blocked = () => [...groups.values()].some(g => !g.selected);
   const focused = () => {
     const token = section.contains(document.activeElement) ? (document.activeElement as HTMLInputElement).value : null;
     return () => token ? [...section.querySelectorAll("input")].find(input => input.value === token) : undefined;
   };
-  const update = (files: ImportFileView[], copying: boolean) => {
+  // `files` is null for a plan that failed. It lists no configs, which says nothing about them:
+  // the versions shown and the choices made stay for the next plan.
+  const update = (files: ImportFileView[] | null, copying: boolean) => {
+    section.hidden = !copying;
+    if (!files) return false;
     const previous = new Set(groups.keys());
     groups = new Map();
     section.replaceChildren();
-    section.hidden = !copying;
     for (const file of files) {
       const g = file.config;
       if (!g || groups.has(g.identity)) continue;
