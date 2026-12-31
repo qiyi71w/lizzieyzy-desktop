@@ -702,7 +702,8 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     credentials.forEach((input) => { input.disabled = true; });
     copyEngines.input.disabled = true;
     const result = await run({ type: "PlanJavaImportFiles", preview: p.id, copy_credentials: selected(), configs: configs.tokens() });
-    if (request !== revision || !host.isConnected || !host.contains(configs.section)) return;
+    // The guide's page can be out of the document while another step shows.
+    if (request !== revision || !host.contains(configs.section)) return;
     if (result?.type === "JavaImportFiles") {
       p.engines.forEach((e, i) => { e.files = result.files[i]; });
       analysisFiles = result.analysis_files;

@@ -356,7 +356,9 @@ export function engineSelection(
       if (el) el.inert = inert;
     }
   };
-  const current = (request: number) => request === revision && body.contains(pane) && pane.isConnected && !signal.aborted;
+  // The guide takes the page out while another step shows and brings the same one back: an answer
+  // still belongs to it. Another form in `body`, a later request or `signal` ends it.
+  const current = (request: number) => request === revision && body.contains(pane) && !signal.aborted;
   const refresh = async (ready?: () => void) => {
     const request = ++revision;
     const indices = selected().map(c => c.index);

@@ -57,7 +57,8 @@ export function credentialChoice(details: HTMLElement, preview: number, row: Jav
     changed();
     const result = await run({ type: "CheckJavaCredential", preview, choice: current, kind: view.kind }, null,
       key => key === "product.jei_store");
-    if (request !== revision || !details.isConnected) {
+    // Leaving the form resets this choice; the guide only sets the page aside.
+    if (request !== revision) {
       if (result?.type === "JavaCredentialChecked") revoke(result.token);
       return;
     }
