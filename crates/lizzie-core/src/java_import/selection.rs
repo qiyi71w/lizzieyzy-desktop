@@ -15,6 +15,8 @@ pub struct EngineBatch {
     pub(crate) source: JavaSource,
     pub(crate) directory: PathBuf,
     pub(crate) entry_ids: Vec<Option<String>>,
+    /// Each importable command before its paths were resolved or repaired, without a password.
+    pub(crate) originals: Vec<String>,
     pub(crate) rows: Vec<JavaEngineRow>,
     pub(crate) profiles: Vec<Option<EngineProfile>>,
     // Never serialize this side of the projection. Equality includes even a password-only change.
@@ -53,6 +55,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         source: source.clone(), rows: vec![], profiles: vec![], files: HashMap::new(),
         directory: source.config_dir.canonicalize().unwrap_or_else(|_| source.config_dir.clone()),
         entry_ids: Vec::new(),
+        originals: Vec::new(),
         passwords: HashMap::new(),
         engine_files: Default::default(),
         local: vec![],
@@ -122,6 +125,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         if let Some(policy) = &profile.thread_policy {
             unsafe_command |= private("", &serde_json::json!(policy));
         }
+        batch.originals.push(if unsafe_command { String::new() } else { profile.command.clone() });
         let mut command = if unsafe_command { crate::sanitize::REDACTED.into() } else { sanitize(&profile.command) };
         let summary = if unsafe_command {
             credentials.clear();

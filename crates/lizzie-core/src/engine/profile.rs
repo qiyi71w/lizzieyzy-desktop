@@ -323,7 +323,12 @@ pub struct JavaEngineOrigin {
     pub source: String,
     pub entry: Option<String>,
     pub name: String,
+    /// The launch the import started from, after any path repair.
     pub command: String,
+    /// The command as Java wrote it (a password only as its placeholder), before paths were
+    /// resolved or repaired. Records from before this field have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
     pub renamed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rewritten: Option<String>,

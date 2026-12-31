@@ -126,7 +126,9 @@ impl Candidate<'_> {
         let same_name = !profile.name.trim().is_empty() && target.name.trim() == profile.name.trim();
         let prior = previous.filter(|old| old.source == origin.source && match (&old.entry, &origin.entry) {
             (Some(a), Some(b)) => a == b,
-            _ => old.command == origin.command && old.name == origin.name,
+            // A repair changes the launch, not the Java entry it came from.
+            _ => old.name == origin.name && (old.command == origin.command
+                || old.original.is_some() && old.original == origin.original),
         });
         let same_command = self.command == origin.command || prior.is_some_and(|old| {
             old.command == origin.command && old.rewritten.as_ref() == Some(&self.command)
@@ -204,7 +206,8 @@ pub(super) fn plan(batch: &EngineBatch, settings: &EngineSettings, roots: &[Path
         let (command, directory) = command_key(profile, roots);
         let origin = JavaEngineOrigin {
             source: source.clone(), entry: batch.entry_ids[row.index as usize].as_ref().map(fingerprint),
-            name: fingerprint(name), command, renamed: None, rewritten: None, receipt: None,
+            name: fingerprint(name), command, original: Some(fingerprint(batch.originals[row.index as usize].trim())),
+            renamed: None, rewritten: None, receipt: None,
         };
         let mut suffix = 2;
         while !name.is_empty() && ((suffix > 2 && original_names.contains(row.append_name.as_str()))
@@ -246,7 +249,8 @@ pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, candidate
         }
         let mut origin = JavaEngineOrigin {
             source: source.clone(), entry: entry.source_id.as_deref().map(fingerprint), name: fingerprint(original.name.trim()),
-            command: command_key(original, roots).0, renamed: None, rewritten: None, receipt: receipt.map(str::to_owned),
+            command: command_key(original, roots).0, original: Some(fingerprint(entry.original.trim())),
+            renamed: None, rewritten: None, receipt: receipt.map(str::to_owned),
         };
         record_rewrite(&mut origin, profile, roots);
         settings.java_origins.insert(profile.id.clone(), origin);

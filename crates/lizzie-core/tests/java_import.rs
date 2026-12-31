@@ -1025,6 +1025,76 @@ fn repair_refresh_matches_original_entries_and_rejects_late_answers() {
     assert!(updated.rows[2].command.contains("other.cfg") && updated.rows[2].previous_index.is_none());
 }
 
+/// Entries without a Java id are told apart by name and command. The command saved after a repair
+/// is no longer the one in Java, but it still came from that entry.
+#[test]
+fn a_repaired_entry_without_a_java_id_is_recognized_after_reopening() {
+    use lizzie_core::api::{JavaEngineDifference as Diff, JavaEngineRepair as Repair};
+    let entry = |command: &str| json!({"name":"Alpha", "command":command});
+    // 0: one file; 1: the program folder; 2: a whole moved folder; 3: nothing, a full import.
+    for case in 0..4 {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        let moved = tmp.path().join("moved");
+        std::fs::create_dir_all(moved.join("engines")).unwrap();
+        std::fs::write(moved.join("engines/fake-katago"), "x").unwrap();
+        std::fs::write(moved.join("a.cfg"), "value").unwrap();
+        let second = match case {
+            0 | 1 => "engines/fake-katago gtp -config a.cfg".to_owned(),
+            2 => format!("engines/fake-katago gtp -config \"{}\"", tmp.path().join("gone/a.cfg").display()),
+            _ => "engines/fake-katago gtp -config cfg/gtp.cfg".to_owned(),
+        };
+        let entries = [entry("engines/fake-katago gtp"), entry(&second)];
+        std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":entries}}).to_string()).unwrap();
+        let source = JavaSource::new(&java, None);
+        let read = || java_import::read_engines(&source).unwrap();
+        let mut wb = workbench(&product, Recorder::default());
+        if case == 3 {
+            let id = preview(&mut wb, &java).id;
+            wb.apply_java_import(id, &[], false, false, false, None).unwrap().unwrap();
+        } else {
+            let p = wb.preview_java_engines(read());
+            let p = repair(&mut wb, p.id, match case {
+                0 => Repair::File { index: 1, reference: 1, path: moved.join("a.cfg").display().to_string(), only: true },
+                1 => Repair::Program { path: moved.display().to_string() },
+                _ => Repair::Root { old: tmp.path().join("gone").display().to_string(), new: moved.display().to_string() },
+            });
+            let current = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+            wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, current).unwrap().unwrap();
+            assert_eq!(wb.config().engine.engines[1].name, "Alpha (2)");
+        }
+        let ids: Vec<_> = wb.config().engine.engines.iter().map(|e| e.id.clone()).collect();
+        let mut wb = workbench(&product, Recorder::default());
+        let again = wb.preview_java_engines(read());
+        for row in 0..2 {
+            let local: Vec<_> = again.rows[row].conflicts.iter().filter(|c| c.target_id.is_some()).collect();
+            let previous: Vec<_> = local.iter().filter(|c| c.previous_import).map(|c| c.target_id.as_ref().unwrap()).collect();
+            assert_eq!(previous, [&ids[row]], "case {case} row {row}");
+            let this = local.iter().find(|c| c.previous_import).unwrap();
+            // Only the repaired launch differs from what Java has; the automatic name does not.
+            let expected: &[Diff] = if row == 1 && case < 3 { &[Diff::Command] } else { &[] };
+            assert_eq!(this.differences, expected, "case {case} row {row}");
+        }
+
+        // A record from before the original was kept still loads and matches by its launch.
+        if case == 3 {
+            drop(wb);
+            let file = storage(&product).config_file;
+            let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            for origin in old["engine"]["javaOrigins"].as_object_mut().unwrap().values_mut() {
+                origin.as_object_mut().unwrap().remove("original").unwrap();
+            }
+            std::fs::write(&file, old.to_string()).unwrap();
+            let mut wb = workbench(&product, Recorder::default());
+            let again = wb.preview_java_engines(read());
+            for row in 0..2 {
+                assert!(again.rows[row].conflicts.iter().any(|c| c.target_id.as_ref() == Some(&ids[row]) && c.previous_import));
+            }
+        }
+    }
+}
+
 /// `config.txt` can be out of reach both when a submission re-reads it and when the form then
 /// refreshes. Once it is back, the same draft must be able to read it again.
 #[test]

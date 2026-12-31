@@ -498,6 +498,8 @@ pub struct LeelaOptionImport {
 pub struct MappedEngine {
     pub(crate) source_id: Option<String>,
     pub java_index: usize,
+    /// The command as Java wrote it; `profile` has its paths resolved.
+    pub(crate) original: String,
     pub profile: EngineProfile,
     /// The command or initial commands hold credentials, or its SSH password is set: imported
     /// only when confirmed.
@@ -3189,6 +3191,7 @@ impl Reader<'_> {
                 mapped.push(MappedEngine {
                     source_id: source_id(entry).filter(|id| counts.get(id) == Some(&1)),
                     java_index: index,
+                    original: entry.get("command").map(shown).unwrap_or_default(),
                     credential: view.credential,
                     profile,
                     ssh_password,
