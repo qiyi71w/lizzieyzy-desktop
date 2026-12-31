@@ -19,6 +19,7 @@ import type {
   ImportStatus,
   ImportTarget,
 } from "./contract/generated";
+import { openDiagnostics } from "./diagnostics";
 import { formPanel, message } from "./dialogs";
 import { configChoices } from "./javaConfigChoices";
 import { product, t } from "./i18n";
@@ -186,7 +187,7 @@ function showSource(dialog: ImportForm, folder = "", program: string | null = nu
           }, async () => {
             if ("close" in dialog) await dialog.close();
             editor.settings();
-          }, editor.resources, () => run({ type: "OpenLogFolder" }));
+          }, editor.resources, openDiagnostics);
         } else if (result?.type === "JavaImportFailed") await message(product("importTitle"), failureText(result.failure), "warning");
         return result;
       });

@@ -263,7 +263,8 @@ fn engine_selection_appends_only_the_checked_profiles_and_keeps_the_session() {
     assert_eq!(wb.persisted(), &persisted);
     assert_eq!(snapshot(&data), data_before);
     let logs = journal::daily(&wb);
-    assert!(matches!(logs.last(), Some(LogEvent::Import { engines: 1, .. })), "{logs:?}");
+    let imports: Vec<_> = logs.iter().filter(|e| matches!(e, LogEvent::Import { .. })).collect();
+    assert_eq!(imports, [&LogEvent::Import { imported: 0, incompatible: 0, skipped: 0, engines: 1, games: 0 }]);
     let logs = format!("{logs:?}");
     assert!(SECRETS.iter().all(|s| !logs.contains(s)));
     assert!(recorder.0.lock().unwrap().is_empty());
