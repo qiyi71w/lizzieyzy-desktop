@@ -27,7 +27,7 @@ import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmen
 import { engineSelection, engineResults, type ImportAction, type ImportNavigation } from "./javaEngineSelection";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
-import { copyTag, fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
+import { copyErrorText, copyTag, fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
 import type { JavaEngineFiles, JavaImportCopyView } from "./contract/generated";
 import { size } from "./setup/setupText";
 import { dispatch } from "./contract/client";
@@ -394,7 +394,7 @@ function copyChoice(host: HTMLElement, p: ImportPreviewView) {
   input.dataset.key = "import-copy-engines";
   const selected = p.engines.some((e) => e.credential && e.status === "Imported" && e.java_files === "InJavaFolders");
   const update = (bytes: number | null, reason: string | null) => {
-    error.textContent = reason ? product("importCopyError", reason) : "";
+    error.textContent = reason ? copyErrorText(reason) : "";
     row.hidden = bytes == null && !(reason && input.checked);
     row.querySelector<HTMLElement>(".ds-row-sub")!.textContent = bytes == null ? "" : bytes === 0
       ? product("importCopyEnginesCopied") : product(selected ? "importCopySelected" : "importCopyEnginesSub", size(bytes));

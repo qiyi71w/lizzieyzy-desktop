@@ -85,6 +85,13 @@ impl EngineCopyJob {
         Ok(staged)
     }
 }
+
+fn copy_refused(error: &std::io::Error) -> ApiError {
+    let message = error.to_string();
+    if message.starts_with("product.") { return ApiError::new(ErrorKind::InvalidArgument, message); }
+    ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {message}"))
+}
+
 impl Workbench {
     /// Java's conventional work directories (see [`crate::java_import::conventional_dirs`]); those
     /// holding a `config.txt` are offered in the import dialog.
@@ -195,13 +202,13 @@ impl Workbench {
         }
         let entries = Self::kept_engines(candidate, copy_credentials);
         let plan = self.java_plan.as_ref().ok_or_else(|| ApiError::new(ErrorKind::Unavailable, IMPORT_STALE))?.as_ref()
-            .map_err(|e| ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))?;
+            .map_err(copy_refused)?;
         let plan = if plan.matches(&entries) {
             plan.clone()
         } else {
             // Non-desktop callers can submit a selection directly without a UI refresh.
             Self::plan_files(&candidate.engine_files, &entries, self.resources.store(), self.java_config_inputs(preview, Vec::new()))
-                .map_err(|e| ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {e}")))?
+                .map_err(|e| copy_refused(&e))?
         };
         if !plan.resolved() || !plan.current_configs(&self.config) { return Err(ApiError::new(ErrorKind::Unavailable, IMPORT_STALE)); }
         if plan.is_empty() {
@@ -469,6 +476,16 @@ impl Workbench {
         if !replace && (staged.as_ref().is_some_and(Staged::restores) || !self.java_import_replaces(&candidate, copy_credentials).is_empty()) {
             self.java_preview = Some((id, candidate));
             return Ok(Err(IMPORT_NEEDS_REPLACE));
+        }
+        // An allowed iKataGo password moves to the credential store by the command finally saved:
+        // where that could not be recognized or started with it, nothing is written.
+        let kept = Self::kept_engines(&candidate, copy_credentials);
+        let commands = candidate.mapped.engines.iter().flatten()
+            .filter(|m| m.profile.ssh.is_none() && m.profile.cloud.is_none() && kept.iter().any(|(i, _)| *i == m.java_index))
+            .map(|m| (m.java_index, m.profile.command.as_str()));
+        if let Some(reason) = engine_files::password_blocked(commands, |i, command| staged.as_ref()?.rewrite(i, command), self.engines.roots()) {
+            self.java_preview = Some((id, candidate));
+            return Err(ApiError::new(ErrorKind::InvalidArgument, reason));
         }
         // The copied engine files go in place first: the engine commands name where they are.
         let copied = match staged.map(|staged| staged.commit(self.resources.store(), self.resources.catalog())).transpose() {

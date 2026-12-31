@@ -1,7 +1,7 @@
 //! Engine-only reads never inspect themes, slots, credential stores or persisted window state.
 use super::*;
 use crate::api::{ImportFileKind, JavaEngineReference, JavaCredentialKind, JavaCredentialView, JavaEngineRow, JavaEngineSkip};
-use crate::engine::command_line::{launch_file_option, replace_values};
+use crate::engine::command_line::{launch_file_option, replace_paths};
 use crate::engine::gtp::prepare_launch_parts;
 use crate::engine::ikatago;
 use crate::engine::ssh::is_external_ssh;
@@ -314,10 +314,11 @@ pub(super) fn local_files(
     }
     let mut replacements = replacements.into_iter().peekable();
     let mut at = 0;
-    if let Some(resolved) = replace_values(command, |old| {
+    if let Some(resolved) = replace_paths(command, |old| {
         let next = replacements.next_if(|(index, _)| *index == at);
         at += 1;
-        let (_, value) = next.filter(|(_, value)| value != old)?;
+        // An absolute path stays, but is written as text too.
+        let (_, value) = next.filter(|(_, value)| value != old || !ikatago::simple_command(value))?;
         if value.contains('"') && value.contains('\'') {
             problems.push(EngineProblem::InvalidValue { field: "command".into() });
             return None;

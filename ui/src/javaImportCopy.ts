@@ -2,6 +2,20 @@
 import type { ConfigVersionView, ImportEngineView, ImportFileView } from "./contract/generated";
 import { product, registerProduct, t } from "./i18n/index.ts";
 
+/** The core's refusal of an import that would lose an allowed password, naming the engines by
+ *  their numbers in the list; `null` for any other message. */
+export function passwordRefusal(message: string): string | null {
+  const [key, engines = ""] = message.split("\n");
+  if (key === "product.jei_copyBlocked") return product("jei_copyBlocked", engines);
+  if (key === "product.jei_pathBlocked") return product("jei_pathBlocked", engines);
+  return null;
+}
+
+/** Why the engine files cannot be copied, as a plan gives it. */
+export function copyErrorText(reason: string): string {
+  return passwordRefusal(reason) ?? product("importCopyError", reason);
+}
+
 /** The refusal of an import whose copy of the engine files was stopped (core IMPORT_COPY_STOPPED). */
 export const IMPORT_COPY_STOPPED = "product.importCopyStopped";
 
@@ -46,6 +60,8 @@ registerProduct({
     importCopyStop: "停止复制",
     importCopyStopping: "正在停止…",
     importCopyStopped: "已停止复制，没有导入任何设置。",
+    jei_copyBlocked: "复制文件后，引擎 {0} 将无法使用已存密码。请关闭文件复制，然后重试。",
+    jei_pathBlocked: "引擎 {0} 的文件路径含有特殊字符，无法使用已存密码，因此没有导入任何设置。请重命名相关文件夹，或不复制该引擎的凭据，然后重试。",
     importProgramRefused: "{0} 是 LizzieYzy Next 自己的文件夹，不作为 LizzieYzy Next（Java 版）程序文件夹使用。",
     importCopiedTitle: "从 LizzieYzy Next（Java 版）复制来的引擎",
     importCopiedNote: "不由 LizzieYzy Next 管理，可以在{0}里换成 LizzieYzy Next 的包。",
@@ -95,6 +111,8 @@ registerProduct({
     importCopyStop: "停止複製",
     importCopyStopping: "正在停止…",
     importCopyStopped: "已停止複製，沒有匯入任何設定。",
+    jei_copyBlocked: "複製檔案後，引擎 {0} 將無法使用已儲存的密碼。請關閉檔案複製，然後重試。",
+    jei_pathBlocked: "引擎 {0} 的檔案路徑含有特殊字元，無法使用已儲存的密碼，因此沒有匯入任何設定。請重新命名相關資料夾，或不複製該引擎的憑據，然後重試。",
     importProgramRefused: "{0} 是 LizzieYzy Next 自己的資料夾，不作為 LizzieYzy Next（Java 版）程式資料夾使用。",
     importCopiedTitle: "從 LizzieYzy Next（Java 版）複製來的引擎",
     importCopiedNote: "不由 LizzieYzy Next 管理，可以在{0}裡換成 LizzieYzy Next 的套件。",
@@ -144,6 +162,8 @@ registerProduct({
     importCopyStop: "Stop copying",
     importCopyStopping: "Stopping…",
     importCopyStopped: "Copying stopped. Nothing was imported.",
+    jei_copyBlocked: "If its files are copied, engine {0} cannot use its saved password. Turn off file copying and try again.",
+    jei_pathBlocked: "Nothing was imported. Engine {0} cannot use a saved password because its file paths contain special characters. Rename the folders or do not copy its credentials, then try again.",
     importProgramRefused: "{0} is the folder of LizzieYzy Next itself, so it is not used as the LizzieYzy Next (Java) program folder.",
     importCopiedTitle: "Engines copied from LizzieYzy Next (Java)",
     importCopiedNote: "Not managed by LizzieYzy Next. You can replace it with a LizzieYzy Next package in {0}.",
@@ -193,6 +213,8 @@ registerProduct({
     importCopyStop: "コピーを停止",
     importCopyStopping: "停止中…",
     importCopyStopped: "コピーを停止しました。何もインポートしていません。",
+    jei_copyBlocked: "ファイルをコピーすると、エンジン {0} は保存済みパスワードを使用できません。ファイルのコピーをオフにして、もう一度お試しください。",
+    jei_pathBlocked: "何もインポートしていません。エンジン {0} はファイルのパスに特殊文字が含まれるため、保存済みパスワードを使用できません。フォルダー名を変更するか、認証情報をコピーせずに、もう一度お試しください。",
     importProgramRefused: "{0} は LizzieYzy Next 自身のフォルダーのため、LizzieYzy Next（Java 版）のプログラムフォルダーとしては使いません。",
     importCopiedTitle: "LizzieYzy Next（Java 版）からコピーしたエンジン",
     importCopiedNote: "LizzieYzy Next では管理しません。{0} で LizzieYzy Next のパッケージに置き換えられます。",
@@ -242,6 +264,8 @@ registerProduct({
     importCopyStop: "복사 중지",
     importCopyStopping: "중지하는 중…",
     importCopyStopped: "복사를 중지했습니다. 아무것도 가져오지 않았습니다.",
+    jei_copyBlocked: "파일을 복사하면 엔진 {0}에서 저장된 비밀번호를 사용할 수 없습니다. 파일 복사를 끄고 다시 시도하세요.",
+    jei_pathBlocked: "아무것도 가져오지 않았습니다. 엔진 {0}의 파일 경로에 특수 문자가 있어 저장된 비밀번호를 사용할 수 없습니다. 폴더 이름을 바꾸거나 자격 증명을 복사하지 않고 다시 시도하세요.",
     importProgramRefused: "{0}은(는) LizzieYzy Next 자체의 폴더이므로 LizzieYzy Next(Java 판) 프로그램 폴더로 쓰지 않습니다.",
     importCopiedTitle: "LizzieYzy Next(Java 판)에서 복사한 엔진",
     importCopiedNote: "LizzieYzy Next가 관리하지 않습니다. {0}에서 LizzieYzy Next 패키지로 바꿀 수 있습니다.",
@@ -291,6 +315,8 @@ registerProduct({
     importCopyStop: "หยุดคัดลอก",
     importCopyStopping: "กำลังหยุด…",
     importCopyStopped: "หยุดคัดลอกแล้ว ยังไม่ได้นำเข้าสิ่งใด",
+    jei_copyBlocked: "หากคัดลอกไฟล์ เอนจิน {0} จะใช้รหัสผ่านที่บันทึกไว้ไม่ได้ ปิดการคัดลอกไฟล์แล้วลองอีกครั้ง",
+    jei_pathBlocked: "ยังไม่ได้นำเข้าสิ่งใด เอนจิน {0} ใช้รหัสผ่านที่บันทึกไว้ไม่ได้เพราะเส้นทางไฟล์มีอักขระพิเศษ เปลี่ยนชื่อโฟลเดอร์หรือไม่คัดลอกข้อมูลรับรองของเอนจินนี้ แล้วลองอีกครั้ง",
     importProgramRefused: "{0} เป็นโฟลเดอร์ของ LizzieYzy Next เอง จึงไม่ใช้เป็นโฟลเดอร์โปรแกรมของ LizzieYzy Next (เวอร์ชัน Java)",
     importCopiedTitle: "เอนจินที่คัดลอกมาจาก LizzieYzy Next (เวอร์ชัน Java)",
     importCopiedNote: "LizzieYzy Next ไม่ได้จัดการเอนจินนี้ เปลี่ยนเป็นแพ็กเกจของ LizzieYzy Next ได้ใน {0}",

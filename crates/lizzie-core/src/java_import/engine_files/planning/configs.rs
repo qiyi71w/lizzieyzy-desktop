@@ -50,7 +50,7 @@ pub struct ConfigInputs {
     users: BTreeMap<PathBuf, Vec<User>>,
     programs: BTreeMap<PathBuf, Vec<User>>,
     reserved: BTreeSet<PathBuf>,
-    roots: Vec<PathBuf>,
+    pub(super) roots: Vec<PathBuf>,
     preview: u64,
     choices: Vec<String>,
 }
@@ -221,7 +221,7 @@ impl CopyPlan {
             let mut programs = BTreeSet::new();
             for file in self.files.engines.iter().flat_map(|(_, files)| files) {
                 if !matches!(file.role, Role::Program { .. }) { continue; }
-                if let Some(program) = self.destination(&file.path).filter(|p| p.target.starts_with(&folder.target)) {
+                if let Some(program) = self.reference(file).filter(|p| p.target.starts_with(&folder.target)) {
                     programs.insert(program.target.clone());
                 }
             }

@@ -11,6 +11,8 @@
 //! Staging verifies the preview while copying. Publication is create-only under the import lock;
 //! files and provenance are undone together unless the workbench saves the settings.
 
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,13 +23,14 @@ use sha2::{Digest, Sha256};
 use super::{JavaSource, MappedEngine};
 use crate::engine::command_line::launch_file_option;
 use crate::engine::gtp::split_command;
+use crate::engine::ikatago;
 use crate::resources::{Catalog, ResourceError, ResourceResult, ResourceStore};
 
 use crate::api::{ImportEngineView, ImportFileKind, ImportFileView};
 
 mod planning;
 pub use planning::{plan, ConfigInputs, CopyPlan};
-pub(crate) use planning::plan_with_configs;
+pub(crate) use planning::{password_blocked, plan_with_configs};
 use planning::{guard, Stamp};
 /// The folder of the resources directory holding what Java imports copy.
 const IMPORT_DIR: &str = "java-import";
@@ -73,6 +76,9 @@ struct JavaFile {
     identity: usize,
     /// The paths the command names it by.
     names: Vec<PathBuf>,
+    /// The file name to start this program by, when it is not the file's own: the launcher reads
+    /// what a command means from its program's name.
+    launch: Option<OsString>,
     role: Role,
     inside: bool,
 }
@@ -149,6 +155,8 @@ pub struct EngineFiles {
     engines: Vec<(usize, Vec<JavaFile>)>,
     roots: Roots,
     settings: Option<(PathBuf, PathBuf, Stamp)>,
+    /// The engine commands that carry a password, with the placeholder for it.
+    logins: BTreeMap<usize, String>,
     /// Physical identities of the source's named configs, including unchecked
     /// rows. A split alias cannot claim a different file's active destination.
     config_nodes: std::collections::BTreeSet<String>,
@@ -191,10 +199,12 @@ pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item
     let given: Vec<&Path> = [Some(source.config_dir.as_path()), source.program_dir.as_deref()].into_iter().flatten().collect();
     let roots = Roots::new(&given);
     let mut out = Vec::new();
+    let mut logins = BTreeMap::new();
     let mut config_nodes = std::collections::BTreeSet::new();
     let mut identities = std::collections::HashMap::new();
     let mut ids = std::collections::HashMap::new();
     for (index, command) in commands {
+        if index != ANALYSIS_COMMAND { logins.extend(ikatago::login(command).map(|login| (index, login))); }
         let mut files = command_files(command, &roots);
         for file in &mut files {
             let next = ids.len();
@@ -214,7 +224,17 @@ pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item
         let stamp = Stamp::read(&real).ok()?;
         Some((config, real, stamp))
     });
-    EngineFiles { engines: out, roots, settings, config_nodes }
+    EngineFiles { engines: out, roots, settings, logins, config_nodes }
+}
+
+/// The name a copy of the program `real` has to keep for a command that starts it as `name`.
+fn launch_name(name: &Path, real: &Path, tokens: &[String]) -> Option<OsString> {
+    let (name, real) = (name.file_name()?, real.file_name()?);
+    let client = |name: &OsStr| ikatago::is_ikatago_program(&name.to_string_lossy());
+    // The one exception: a client started under another name is an iKataGo command only by its
+    // file's name, which keeps the command's password out of the settings.
+    let hidden = !client(name) && client(real) && tokens.iter().any(|t| t == "--password");
+    (name != real && !hidden).then(|| name.to_owned())
 }
 
 fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
@@ -257,9 +277,15 @@ fn command_files(command: &str, roots: &Roots) -> Vec<JavaFile> {
         } else {
             Role::Weight
         };
-        files.push(JavaFile { path, identity: 0, names: vec![name.to_path_buf()], role, inside });
+        let launch = if option.is_none() { launch_name(name, &path, &tokens) } else { None };
+        files.push(JavaFile { path, identity: 0, names: vec![name.to_path_buf()], launch, role, inside });
     }
     files
+}
+
+fn library(name: &OsStr) -> bool {
+    let lower = name.to_string_lossy().to_lowercase();
+    LIBRARY_ENDINGS.iter().any(|e| lower.ends_with(e) || lower.contains(&format!("{e}.")))
 }
 
 /// The files of `folder` (relative paths), sorted: every file below it, or
@@ -297,13 +323,7 @@ fn folder_files(folder: &Path, only: Option<&[PathBuf]>, roots: &Roots) -> std::
             if !meta.is_file() {
                 continue;
             }
-            if let Some(programs) = only {
-                let lower = name.to_string_lossy().to_lowercase();
-                let library = LIBRARY_ENDINGS.iter().any(|e| lower.ends_with(e) || lower.contains(&format!("{e}.")));
-                if !programs.contains(&path) && !library {
-                    continue;
-                }
-            }
+            if only.is_some_and(|programs| !programs.contains(&path) && !library(&name)) { continue; }
             out.push(child);
         }
     }
@@ -580,6 +600,9 @@ impl Staged {
         self.plan.entries == engines
     }
 
+    /// [`Committed::rewrite`], before anything is put in place.
+    pub(crate) fn rewrite(&self, index: usize, command: &str) -> Option<String> { self.plan.rewrite(index, command) }
+
     pub fn commit(mut self, store: &ResourceStore, catalog: &Catalog) -> ResourceResult<Committed> {
         if store.root() != self.plan.root || !self.owns_staging() {
             return Err(changed());
@@ -674,19 +697,14 @@ impl Committed {
         self.undo.clear();
     }
 
-    fn references(&self, index: usize) -> impl Iterator<Item = bool> + '_ {
-        self.plan.files.engines.iter().filter(move |(i, _)| *i == index).flat_map(|(_, files)| files)
-            .filter(|f| f.inside).map(|f| self.plan.reference(f).is_some())
-    }
-
     /// Whether the engine of Java index `index` (or [`ANALYSIS_COMMAND`]) uses copies.
     pub fn copied(&self, index: usize) -> bool {
-        self.references(index).any(|copied| copied)
+        self.plan.references(index).any(|copied| copied)
     }
 
     /// Whether that engine still names files in the Java folders, beside any copies.
     pub fn keeps_originals(&self, index: usize) -> bool {
-        self.references(index).any(|copied| !copied)
+        self.plan.references(index).any(|copied| !copied)
     }
 
     pub(crate) fn complete_configs(&mut self, config: &crate::settings::Config) {
@@ -701,14 +719,25 @@ impl Committed {
     }
 
     /// The command of the engine of Java index `index` (or the 精析 command, [`ANALYSIS_COMMAND`])
-    /// using the copies. Equal text in unrelated arguments is not a reference.
-    pub fn rewrite(&self, index: usize, command: &str) -> Option<String> {
-        if !self.copied(index) {
+    /// using the copies.
+    pub fn rewrite(&self, index: usize, command: &str) -> Option<String> { self.plan.rewrite(index, command) }
+}
+
+impl CopyPlan {
+    /// For each file in the Java folders that command names, whether it becomes a copy.
+    fn references(&self, index: usize) -> impl Iterator<Item = bool> + '_ {
+        self.files.engines.iter().filter(move |(i, _)| *i == index).flat_map(|(_, files)| files)
+            .filter(|f| f.inside).map(|f| self.reference(f).is_some())
+    }
+
+    /// Equal text in unrelated arguments is not a reference.
+    fn rewrite(&self, index: usize, command: &str) -> Option<String> {
+        if !self.references(index).any(|copied| copied) {
             return None;
         }
         let mut program = None;
         let mut operand = false;
-        crate::engine::command_line::replace_values(command, |value| {
+        crate::engine::command_line::replace_paths(command, |value| {
             let inline = if let Some(program) = program.as_deref() {
                 if std::mem::take(&mut operand) && !value.starts_with('-') {
                     None
@@ -722,8 +751,8 @@ impl Committed {
                 program = Some(value.to_owned());
                 None
             };
-            let file = self.plan.files.named(index, Path::new(inline.unwrap_or(value)))?;
-            let target = self.plan.reference(file)?.target.to_string_lossy();
+            let file = self.files.named(index, Path::new(inline.unwrap_or(value)))?;
+            let target = self.reference(file)?.target.to_string_lossy();
             Some(match inline {
                 Some(old) => format!("{}{target}", &value[..value.len() - old.len()]),
                 None => target.into_owned(),

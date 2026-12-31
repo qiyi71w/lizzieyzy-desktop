@@ -67,6 +67,12 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   identifies engines that still use the Java folders and shows added space and files reused,
   counting shared files once under their first selected entry.
 
+  A copied program keeps the file name its command uses, also when that is a link to a file
+  with another name. If a different file in the copied folder has that name, the engine keeps
+  using the original program and still needs the Java folder. If copying would stop an iKataGo
+  engine from using its saved password, the preview names the engine and the import waits until
+  you turn copying off.
+
   During copying, choose **Stop import** (停止导入) to return to your selection. Stopping,
   closing during copying or a failed save leaves the batch unapplied. If the source changes,
   check the refreshed preview before retrying. Unchanged entries keep their selection.
@@ -209,7 +215,11 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   resources folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
   folder) is copied whole, once however many
   engines use it, under `java-import/engines/` in the resources folder. For a program directly
-  in a Java root only the program and adjacent libraries come over. Select an engine name in
+  in a Java root only the program and adjacent libraries come over. A copied program keeps the
+  file name its command uses, as described for **Engines only**; the one exception is a command
+  with a password that starts an iKataGo client through a link not named `ikatago…`: its copy
+  takes the client's own name, so that the password can be kept out of the settings.
+  Select an engine name in
   the preview or report to see the original files, where each will be copied or reused and
   which other entries use it. Files left in place, including CA certificate files named in a
   command, are still needed: moving or deleting them can stop the engine from starting.
@@ -268,7 +278,10 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   [iKataGo](engines.md#ikatago)): the settings are then never written with it, and the command and
   the **Engine game** sides that name it keep `--password "{saved-password}"`. Otherwise (no
   credential store, the store does not take it, or another kind of command) the command keeps the
-  password as Java wrote it, in `config.json`.
+  password as Java wrote it, in `config.json`. Folder names with characters such as `&` or `;`
+  do not prevent the move: the import quotes such paths in the command. If an iKataGo command
+  still could not use its saved password where its files are or are copied to, nothing is
+  imported and the message names the engine.
   Cloud provider settings, launch arguments, cached model catalog and custom links also migrate.
   Remembered cloud token and password each have a separate, initially unchecked consent box.
   On Windows they are looked up where and in the order Java reads them: first Java's system

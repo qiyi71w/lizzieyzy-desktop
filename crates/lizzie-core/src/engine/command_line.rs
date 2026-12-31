@@ -209,7 +209,23 @@ pub fn replace_file(command: &str, file: CommandFile, path: &str) -> Result<Stri
 /// written in place when it stands within one quoted or unquoted stretch of the token and the new
 /// text needs no other quoting there. Otherwise the token is written again whole, quoted as
 /// [`join_command`] quotes; a value it cannot quote leaves the token as it was.
-pub fn replace_values(command: &str, mut change: impl FnMut(&str) -> Option<String>) -> Option<String> {
+pub fn replace_values(command: &str, change: impl FnMut(&str) -> Option<String>) -> Option<String> {
+    replace_tokens(command, change, |text, _| Some(text))
+}
+
+/// As [`replace_values`], for paths an import writes into the line: one that a shell would read as
+/// more than text (a folder named `R&D`) is quoted. A launch gets the same arguments, and the line
+/// stays one simple command.
+pub(crate) fn replace_paths(command: &str, change: impl FnMut(&str) -> Option<String>) -> Option<String> {
+    replace_tokens(command, change, |text, value| {
+        if super::ikatago::simple_command(&text) { return Some(text); }
+        let quote = if value.contains('"') { '\'' } else { '"' };
+        (!value.contains(quote)).then(|| format!("{quote}{value}{quote}"))
+    })
+}
+
+fn replace_tokens(command: &str, mut change: impl FnMut(&str) -> Option<String>,
+                  finish: impl Fn(String, &str) -> Option<String>) -> Option<String> {
     // Tokens are read from the trimmed line as in `find`; spans count from the untrimmed one.
     let offset = command.len() - command.trim_start().len();
     let mut out: Option<String> = None;
@@ -221,6 +237,7 @@ pub fn replace_values(command: &str, mut change: impl FnMut(&str) -> Option<Stri
         let span = token.span.start + offset..token.span.end + offset;
         let Some(text) = rewritten_in_place(&command[span.clone()], &token.value, &value)
             .or_else(|| join_command(std::slice::from_ref(&value)))
+            .and_then(|text| finish(text, &value))
         else {
             continue;
         };

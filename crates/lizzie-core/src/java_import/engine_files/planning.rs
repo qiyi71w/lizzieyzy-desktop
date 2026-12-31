@@ -211,6 +211,11 @@ pub struct CopyPlan {
     pub(super) new_dirs: Vec<PathBuf>,
     pub(super) links: Vec<DependencyLink>,
     folders: Vec<Folder>,
+    /// Each program (where it really is) to start under another name, with the item copied under
+    /// that name; `None` where a different file has the name.
+    launchers: BTreeMap<(PathBuf, OsString), Option<usize>>,
+    /// Two names that differ only in case are one file in the resources folder.
+    ignore_case: bool,
     aliases: BTreeMap<PathBuf, (usize, Stamp)>,
     versions: Vec<Version>,
     decisions: configs::Decisions,
@@ -264,7 +269,8 @@ impl EngineFiles {
                 }
             };
             for file in refs {
-                if let Some(item) = plan.reference(file) { account(item); }
+                let Some(item) = plan.reference(file) else { continue };
+                account(item);
                 if matches!(file.role, Role::Program { .. }) {
                     let folder = plan.folders.iter().find(|d| file.path.parent() == Some(d.source.as_path())
                         || (d.only.is_none() && file.path.starts_with(&d.source)));
@@ -329,7 +335,42 @@ impl CopyPlan {
     /// with its program folder, but the command keeps naming the original.
     pub(super) fn reference(&self, file: &JavaFile) -> Option<&Item> {
         if !file.inside || file.role == Role::Certificate { return None; }
+        if let Some(name) = &file.launch {
+            if let Some(item) = self.launchers.get(&(file.path.clone(), name.clone())) { return self.items.get((*item)?); }
+        }
         self.destination(&file.path)
+    }
+
+    /// Decide which programs can keep the name their command starts them by. A copy never gives a
+    /// name to two files, nor a program another name: the later command keeps its original.
+    fn claim_names(&mut self) -> io::Result<()> {
+        let same = |a: &OsStr, b: &OsStr| self.same_name(a, b);
+        let mut launchers: BTreeMap<(PathBuf, OsString), Option<usize>> = BTreeMap::new();
+        let programs: Vec<_> = self.files.engines.iter().flat_map(|(_, refs)| refs)
+            .filter(|f| f.inside && matches!(f.role, Role::Program { .. })).collect();
+        for file in &programs {
+            let (Some(name), Some(dir), Some(own)) = (&file.launch, file.path.parent(), file.path.file_name()) else { continue };
+            if same(name, own) || launchers.contains_key(&(file.path.clone(), name.clone())) { continue; }
+            let whole = programs.iter().any(|p| p.role == Role::Program { whole: true } && dir.starts_with(p.path.parent().unwrap()));
+            let mut free = !launchers.iter().any(|((real, other), item)| item.is_some() && *real != file.path
+                && real.parent() == Some(dir) && same(name, other));
+            for entry in fs::read_dir(dir)? {
+                let entry = entry?;
+                let path = entry.path();
+                if !same(name, &entry.file_name())
+                    || !whole && !library(name) && !programs.iter().any(|p| p.path == path) { continue; }
+                // A link the copy leaves out does not take the name in it.
+                let left_out = entry.file_type()?.is_symlink() && self.files.roots.link(&path).is_none();
+                free &= left_out || same_file::is_same_file(&path, &file.path)?;
+            }
+            launchers.insert((file.path.clone(), name.clone()), free.then_some(usize::MAX));
+        }
+        self.launchers = launchers;
+        Ok(())
+    }
+
+    fn same_name(&self, a: &OsStr, b: &OsStr) -> bool {
+        a == b || self.ignore_case && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
     }
 
     // Aliases in the folder being versioned already have their final indices, but
@@ -449,6 +490,16 @@ fn version_dir(plan: &mut CopyPlan, previous: &[Version], source: &Path, baselin
     unreachable!()
 }
 
+/// Whether the drive of the resources folder takes two names that differ only in case for one.
+fn ignores_case(root: &Path) -> bool {
+    if cfg!(any(windows, target_os = "macos")) { return true; }
+    let Some(dir) = root.ancestors().find(|dir| dir.exists()) else { return false };
+    let Some(name) = dir.file_name().map(OsStr::to_string_lossy) else { return false };
+    let upper = name.to_uppercase();
+    let other = dir.with_file_name(if upper == name { name.to_lowercase() } else { upper });
+    other != dir && same_file::is_same_file(dir, other).unwrap_or(false)
+}
+
 fn weight_target(plan: &CopyPlan, item: &Item, store: &ResourceStore, catalog: &Catalog) -> io::Result<(PathBuf, bool)> {
     let model = catalog.models.values().find(|m| m.size_bytes == item.stamp.size && m.sha256.eq_ignore_ascii_case(&item.digest));
     let human = model.is_some_and(|m| !m.analysis);
@@ -541,14 +592,19 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
 pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog,
     inputs: ConfigInputs) -> io::Result<CopyPlan> {
     let mut plan = CopyPlan { root: store.root().to_path_buf(), entries: engines.to_vec(), files: files.clone(),
-        decisions: configs::Decisions::new(inputs), ..Default::default() };
-    plan.files.engines.retain(|(i, _)| engines.iter().any(|(index, _)| index == i));
+        decisions: configs::Decisions::new(inputs), ignore_case: ignores_case(store.root()), ..Default::default() };
+    let selected = |index: &usize| engines.iter().any(|(i, _)| i == index);
+    plan.files.engines.retain(|(i, _)| selected(i));
+    plan.files.logins.retain(|i, _| selected(i));
+    plan.claim_names()?;
     let mut chosen = BTreeMap::new();
     for (_, refs) in &plan.files.engines {
         // A certificate can follow a program directory we copy anyway. Never copy a
         // separate certificate or its directory just because the command names it.
         for file in refs.iter().filter(|f| f.inside && f.role != Role::Certificate) {
-            chosen.insert(file.path.clone(), file.role);
+            let taken = file.launch.as_ref().is_some_and(|name|
+                plan.launchers.get(&(file.path.clone(), name.clone())).is_some_and(Option::is_none));
+            if !taken { chosen.insert(file.path.clone(), file.role); }
         }
     }
     if chosen.is_empty() { return Ok(plan); }
@@ -635,6 +691,28 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
             tree.update(&item.digest);
             published.push(rel.clone());
             items.push(item);
+        }
+        // A program started by another name is also there under that one, beside what it loads.
+        // A copy, not a hard link: the drive may have none, and a program is never edited here.
+        let first = plan.items.len();
+        let wanted: Vec<_> = plan.launchers.iter().filter(|((real, _), item)| item.is_some()
+            && if only.is_none() { real.starts_with(&source) } else { real.parent() == Some(source.as_path()) })
+            .map(|(key, _)| key.clone()).collect();
+        for (real, name) in wanted {
+            let rel = real.parent().unwrap().strip_prefix(&source).unwrap().join(&name);
+            let index = match published.iter().position(|p| p.parent() == rel.parent() && plan.same_name(p.file_name().unwrap(), &name)) {
+                Some(index) => index,
+                None => {
+                    let mut item = plan.destination_in(&real, &items).ok_or_else(stale)?.clone();
+                    (item.target, item.reuse) = (PathBuf::new(), false);
+                    tree.update(identity(&rel));
+                    tree.update(&item.digest);
+                    published.push(rel);
+                    items.push(item);
+                    items.len() - 1
+                }
+            };
+            plan.launchers.insert((real, name), Some(first + index));
         }
         let label = source.file_name().and_then(|s| s.to_str()).unwrap_or("engine");
         let baseline = format!("{:x}", tree.finalize());
@@ -730,7 +808,35 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
         if item.reuse { item.local = Some(Stamp::read(&item.target)?); }
         else if item.restore_from.is_none() { plan.bytes = plan.bytes.checked_add(item.stamp.size).ok_or_else(stale)?; }
     }
-    Ok(plan)
+    // The password goes by what is finally started, not by what the preview read.
+    let logins = plan.files.logins.iter().map(|(index, login)| (*index, login.as_str()));
+    match password_blocked(logins, |index, command| plan.rewrite(index, command), &plan.decisions.inputs.roots) {
+        Some(reason) if reason.starts_with(COPY_BLOCKED) => Err(io::Error::other(reason)),
+        // Without the copy it is no better: that is for the submission to say.
+        _ => Ok(plan),
+    }
+}
+
+/// With their files copied, or where they are, these engines could not use their saved password.
+const COPY_BLOCKED: &str = "product.jei_copyBlocked";
+const PATH_BLOCKED: &str = "product.jei_pathBlocked";
+
+/// Why the engines with these commands must not be imported as `copied` rewrites them, with their
+/// numbers in the Java list: the password would stay in the settings or not reach the client.
+pub(crate) fn password_blocked<'a>(commands: impl Iterator<Item = (usize, &'a str)>,
+    copied: impl Fn(usize, &str) -> Option<String>, roots: &[PathBuf]) -> Option<String> {
+    let mut blocked = [(PATH_BLOCKED, Vec::new()), (COPY_BLOCKED, Vec::new())];
+    for (index, command) in commands {
+        let Some(before) = ikatago::login(command) else { continue };
+        if ikatago::loses_password(&before, &before, roots) {
+            blocked[0].1.push(index + 1);
+        } else if copied(index, &before).is_some_and(|after| ikatago::loses_password(&before, &after, roots)) {
+            blocked[1].1.push(index + 1);
+        }
+    }
+    let (key, mut engines) = blocked.into_iter().find(|(_, engines)| !engines.is_empty())?;
+    engines.sort_unstable();
+    Some(format!("{key}\n{}", engines.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")))
 }
 
 pub(super) fn require_space(dir: &Path, bytes: u64) -> io::Result<()> {

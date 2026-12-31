@@ -2651,6 +2651,452 @@ fn leela_weights_outside_the_program_folder_are_copied_but_other_w_options_are_n
     assert!(holding(&storage(&product).resources_dir, b"unrelated").is_empty());
 }
 
+/// A program started through a link whose name differs from the file's: the launcher reads the
+/// name in the command, so a copy has to keep it.
+#[cfg(unix)]
+mod launch_names {
+    use super::*;
+    use lizzie_core::api::{ApiError, CommandResult, ImportFileView, JavaCredentialConsent, JavaCredentialKind, JavaEngineRow, SshPasswordState};
+    use lizzie_core::engine::ikatago::{self, PasswordPort, StoreUnavailable};
+    use lizzie_core::workbench::{JavaPasswordStore, PasswordSnapshot, PasswordWrite, IMPORT_STALE};
+    use std::collections::HashMap;
+    use std::os::unix::fs::symlink;
+
+    const SECRET: &str = "offline-secret";
+    /// Says what it was started as, with which arguments, and what the library beside it holds.
+    const CLIENT: &[u8] = b"#!/bin/sh\necho \"$(basename \"$0\") $(cat \"$(dirname \"$0\")/libdep.so.1\") $*\"\n";
+
+    /// Stands in for the system credential store, for both import modes.
+    #[derive(Default)]
+    struct Vault(Mutex<HashMap<String, String>>);
+
+    impl JavaPasswordStore for Vault {
+        fn snapshot(&self, _: JavaCredentialKind, account: &str) -> Result<PasswordSnapshot, ApiError> {
+            Ok(PasswordSnapshot { stored: self.read(account), session: None })
+        }
+        fn commit(&self, writes: &[PasswordWrite<'_>], save: &mut dyn FnMut() -> Result<(), ApiError>) -> Result<(), ApiError> {
+            let before = self.0.lock().unwrap().clone();
+            self.0.lock().unwrap().extend(writes.iter().map(|w| (w.account.to_owned(), w.value.to_owned())));
+            save().inspect_err(|_| *self.0.lock().unwrap() = before)
+        }
+    }
+
+    impl PasswordPort for Vault {
+        fn read(&self, user: &str) -> Option<String> { self.0.lock().unwrap().get(user).cloned() }
+        fn scan_write(&self, _: &str, _: &str) -> SshPasswordState { unreachable!() }
+        fn migration_write(&self, user: &str, password: &str) -> Result<Option<String>, StoreUnavailable> {
+            Ok(self.0.lock().unwrap().insert(user.into(), password.into()))
+        }
+        fn migration_undo(&self, _: &str, _: Option<&str>) { unreachable!() }
+    }
+
+    fn open(product: &Path, vault: &Arc<Vault>) -> Workbench {
+        let mut wb = workbench(product, Recorder::default());
+        wb.set_java_password_store(vault.clone());
+        wb.set_ikatago_passwords(vault.clone());
+        wb
+    }
+
+    fn client(command: &str) -> String {
+        format!("{command} --username Alice --password {SECRET} --platform all")
+    }
+
+    fn java_entries(root: &Path, engines: serde_json::Value, ui: serde_json::Value) -> PathBuf {
+        let java = root.join("Java");
+        write(&java.join("config.txt"), json!({"ui":ui, "leelaz":{"engine-settings-list":engines}}).to_string().as_bytes());
+        java
+    }
+
+    /// `link` in the Java folder leading to the client `program`, with a library beside the latter.
+    fn link_client(java: &Path, link: &str, program: &str) {
+        let program = java.join(program);
+        write(&program, CLIENT);
+        write(&program.with_file_name("libdep.so.1"), b"dependency");
+        std::fs::create_dir_all(java.join(link).parent().unwrap()).unwrap();
+        symlink(program, java.join(link)).unwrap();
+    }
+
+    struct Imported {
+        files: Vec<ImportFileView>,
+        depends_on_java: bool,
+        /// What the plan said the copies would take.
+        bytes: u64,
+        logs: String,
+    }
+
+    fn plan_rows(wb: &mut Workbench, id: u64, copy: bool) -> (u64, Vec<JavaEngineRow>, Option<u64>, Option<String>) {
+        let prepared = wb.java_engine_selection(id, &[0], vec![]).unwrap()();
+        let CommandResult::JavaEnginesPlan { plan, rows, bytes, error } = wb.finish_java_engine_selection(prepared) else { panic!() };
+        assert!(!copy || error.is_none(), "{error:?}");
+        (plan, rows, bytes, error)
+    }
+
+    /// Imports the first Java entry with its password allowed.
+    fn import(wb: &mut Workbench, java: &Path, full: bool, copy: bool) -> Imported {
+        let source = JavaSource::new(java, None);
+        let mut bytes = 0;
+        let (files, depends_on_java) = if full {
+            let id = wb.preview_java_import(java_import::read(&source).unwrap()).id;
+            if copy {
+                let prepared = wb.java_file_selection(id, vec![0], vec![]).unwrap()();
+                let CommandResult::JavaImportFiles { revision, files, bytes: total, error: None, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
+                assert!(wb.java_files_current(id, Some(revision), &[0]));
+                if let Some(job) = wb.java_engine_copy(id, &[0]).unwrap() {
+                    assert!(wb.finish_java_engine_copy(id, job.run(|_, _| {})).unwrap());
+                }
+                bytes = total.unwrap_or(0);
+                assert!(files[0].iter().all(|f| f.kind == lizzie_core::api::ImportFileKind::Program || f.destination.is_some()));
+            }
+            let report = wb.apply_java_import(id, &[0], false, false, true, None).unwrap().unwrap();
+            wb.log_java_import(&report);
+            assert!(!serde_json::to_string(&report).unwrap().contains(SECRET));
+            (report.engines[0].files.clone(), report.engines[0].java_files == JavaEngineFiles::InJavaFolders)
+        } else {
+            let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+            let choices = additions(&[0]);
+            let CommandResult::JavaCredentialChecked { token, overwrite } = wb.check_java_credential(p.id, choices[0].clone(), JavaCredentialKind::Ikatago).unwrap() else { panic!() };
+            let shared = overwrite || !p.rows[0].credentials[0].local.is_empty();
+            let (plan, rows, total, _) = plan_rows(wb, p.id, copy);
+            let copied = copy && total.is_some();
+            if copied {
+                let job = wb.selected_engine_copy(p.id, plan, &[0]).unwrap();
+                assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+                bytes = total.unwrap();
+            }
+            let report = wb.apply_java_engines_with_credentials(p.id, &choices, false, copied.then_some(plan),
+                java_import::read_engines(&source).unwrap(), &[JavaCredentialConsent { token, shared }]).unwrap().unwrap();
+            assert!(!serde_json::to_string(&report).unwrap().contains(SECRET));
+            if copy { assert_eq!((&report[0].files, report[0].depends_on_java), (&rows[0].files, rows[0].depends_on_java), "as planned"); }
+            assert_eq!(report[0].copied_bytes, bytes);
+            (report[0].files.clone(), report[0].depends_on_java)
+        };
+        let logs = wb.take_logs().into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
+        assert!(!logs.contains(SECRET));
+        Imported { files, depends_on_java, bytes, logs }
+    }
+
+    /// The program the last engine starts after a restart, once it is known to get the saved
+    /// password and nothing on disk holds it.
+    fn starts_with_password(product: &Path, vault: &Arc<Vault>) -> LaunchSpec {
+        for (path, bytes) in snapshot(product) {
+            assert!(!String::from_utf8_lossy(&bytes).contains(SECRET), "{} holds the password", path.display());
+        }
+        assert_eq!(vault.read("Alice").as_deref(), Some(SECRET));
+        let wb = open(product, vault);
+        let command = &wb.config().engine.engines.last().unwrap().command;
+        assert!(ikatago::parse(command).is_some_and(|c| c.is_saved()), "{command}");
+        let spec = lizzie_core::engine::gtp::prepare_launch(command, &[]).unwrap();
+        let started = ikatago::launch_spec(&spec, Some(vault.as_ref())).unwrap().into_owned();
+        assert!(started.args.iter().any(|a| a == SECRET), "the placeholder is not replaced in {command}");
+        started
+    }
+
+    fn sizes_below(dir: &Path) -> u64 {
+        snapshot(dir).iter().map(|(_, bytes)| bytes.len() as u64).sum()
+    }
+
+    /// (link the command names, client it leads to): beside it, in another folder, and the client
+    /// right in the Java root with the link beside it or elsewhere.
+    const LAYOUTS: [(&str, &str); 4] = [
+        ("engines/ikatago-alias", "engines/renamed"),
+        ("bin/ikatago", "engines/renamed"),
+        ("./ikatago", "renamed"),
+        ("bin/iKataGo-new", "renamed"),
+    ];
+
+    fn check_layout(link: &str, program: &str, full: bool) {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_entries(tmp.path(), json!([{"name":"Client", "command":client(link)}]), json!({}));
+        link_client(&java, link, program);
+        let product = tmp.path().join("product");
+        let resources = storage(&product).resources_dir;
+        let vault = Arc::new(Vault::default());
+        let imported = import(&mut open(&product, &vault), &java, full, true);
+        let started = starts_with_password(&product, &vault);
+        let copy = PathBuf::from(&started.program);
+        assert!(copy.starts_with(&resources), "{}", copy.display());
+        assert_eq!(copy.file_name(), Path::new(link).file_name(), "the name the command used");
+        // The plan, the report and the import record name the file the command starts.
+        assert!(!imported.depends_on_java);
+        assert_eq!(imported.files[0].destination.as_deref(), copy.to_str());
+        assert_eq!(imported.bytes, sizes_below(&resources.join("java-import/engines")), "the files really added");
+        let history = std::fs::read_dir(resources.join("java-import/history")).unwrap().next().unwrap().unwrap().path();
+        let record: serde_json::Value = serde_json::from_slice(&std::fs::read(history).unwrap()).unwrap();
+        assert_eq!(resources.join(record["entries"][0]["files"][0]["target"].as_str().unwrap()), copy);
+        if !full { assert!(imported.logs.contains(copy.to_str().unwrap())); }
+
+        // Unchanged, it is used again.
+        let before = snapshot(&resources.join("java-import/engines"));
+        let again = import(&mut open(&product, &vault), &java, full, true);
+        assert_eq!((again.bytes, again.files[0].reuse), (0, true));
+        assert_eq!(again.files[0].destination.as_deref(), copy.to_str());
+        assert_eq!(snapshot(&resources.join("java-import/engines")), before);
+
+        std::fs::rename(&java, tmp.path().join("away")).unwrap();
+        let started = starts_with_password(&product, &vault);
+        let output = std::process::Command::new("sh").arg(&started.program).args(&started.args).output().unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(),
+            format!("{} dependency --username Alice --password {SECRET} --platform all\n", copy.file_name().unwrap().to_str().unwrap()));
+    }
+
+    #[test]
+    fn a_linked_client_beside_its_program_keeps_its_name_when_only_engines_are_imported() { check_layout(LAYOUTS[0].0, LAYOUTS[0].1, false); }
+    #[test]
+    fn a_linked_client_in_another_folder_keeps_its_name_when_only_engines_are_imported() { check_layout(LAYOUTS[1].0, LAYOUTS[1].1, false); }
+    #[test]
+    fn a_linked_client_in_the_java_root_keeps_its_name_when_only_engines_are_imported() {
+        for (link, program) in &LAYOUTS[2..] { check_layout(link, program, false); }
+    }
+    #[test]
+    fn a_linked_client_beside_its_program_keeps_its_name_in_a_full_import() { check_layout(LAYOUTS[0].0, LAYOUTS[0].1, true); }
+    #[test]
+    fn a_linked_client_in_another_folder_keeps_its_name_in_a_full_import() { check_layout(LAYOUTS[1].0, LAYOUTS[1].1, true); }
+    #[test]
+    fn a_linked_client_in_the_java_root_keeps_its_name_in_a_full_import() {
+        for (link, program) in &LAYOUTS[2..] { check_layout(link, program, true); }
+    }
+
+    /// Folders whose names a shell would read as more than text do not leave an allowed password
+    /// in the settings, wherever the files stay.
+    #[test]
+    fn folder_names_with_shell_characters_do_not_keep_an_allowed_password_in_the_settings() {
+        for (full, copy, absolute) in [(true, false, false), (true, true, false), (false, false, false), (false, true, false),
+            (true, false, true), (true, true, true)] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("R&D;x");
+            let link = if absolute { root.join("Java").join(LAYOUTS[0].0).display().to_string() } else { LAYOUTS[0].0.to_owned() };
+            let java = java_entries(&root, json!([{"name":"Client", "command":client(&link)}]), json!({}));
+            link_client(&java, LAYOUTS[0].0, LAYOUTS[0].1);
+            let product = root.join("product");
+            let vault = Arc::new(Vault::default());
+            import(&mut open(&product, &vault), &java, full, copy);
+            let started = starts_with_password(&product, &vault);
+            assert_eq!(Path::new(&started.program).file_name().unwrap(), "ikatago-alias", "full {full}, copy {copy}");
+        }
+    }
+
+    /// The other way round only the file is called ikatago. Left in place the command is saved as
+    /// Java wrote it; its copy takes the file's name, by which the password leaves the settings.
+    /// Without a password the command's name stays.
+    #[test]
+    fn a_client_behind_another_name_is_copied_under_its_own_only_for_its_password() {
+        for (command, copy) in [(client("engines/client"), true), (client("engines/client"), false), ("engines/client --platform all".to_owned(), true)] {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_entries(tmp.path(), json!([{"name":"Client", "command":command}]), json!({}));
+            link_client(&java, "engines/client", "engines/ikatago-real");
+            let product = tmp.path().join("product");
+            let vault = Arc::new(Vault::default());
+            import(&mut open(&product, &vault), &java, true, copy);
+            let name = |program: &str| Path::new(program).file_name().unwrap().to_owned();
+            if copy && command.contains(SECRET) {
+                assert_eq!(name(&starts_with_password(&product, &vault).program), "ikatago-real");
+                continue;
+            }
+            let saved = &read_back_commands(&product)[0];
+            assert_eq!(name(&split_command(saved)[0]), "client");
+            assert_eq!((saved.contains(SECRET), vault.read("Alice")), (!copy, None));
+        }
+    }
+
+    /// A path the client's start cannot put a password beside, with nothing copied: the whole
+    /// full import is refused, and works once that engine is left out.
+    #[test]
+    fn a_full_import_that_could_not_move_an_allowed_password_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_entries(&tmp.path().join("back`tick"), json!([
+            {"name":"Other", "command":"engines/ikatago-alias"},
+            {"name":"Client", "command":client("engines/ikatago-alias -config cfg/client.cfg")}]), json!({}));
+        link_client(&java, LAYOUTS[0].0, LAYOUTS[0].1);
+        write(&java.join("cfg/client.cfg"), b"config");
+        let product = tmp.path().join("product");
+        let vault = Arc::new(Vault::default());
+        let mut wb = open(&product, &vault);
+        let (before, session) = (snapshot(&product), wb.config().clone());
+        let id = wb.preview_java_import(java_import::read(&JavaSource::new(&java, None)).unwrap()).id;
+        let refused = wb.apply_java_import(id, &[1], false, false, true, None).unwrap_err();
+        assert_eq!(refused.message, "product.jei_pathBlocked\n2");
+        assert_eq!((snapshot(&product), wb.config(), vault.read("Alice")), (before, &session, None));
+        wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
+        assert_eq!(read_back_commands(&product).len(), 1);
+    }
+
+    /// What the user types into the engine settings is saved as typed, also where an import would
+    /// have quoted it.
+    #[test]
+    fn a_typed_command_is_saved_as_typed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let product = tmp.path().join("R&D;x");
+        let resources = storage(&product).resources_dir;
+        let typed = [
+            format!("{} --username Alice --password {SECRET}", tmp.path().join("a&b/ikatago").display()),
+            format!("{}/engines/ikatago --username Alice --password {SECRET}", resources.display()),
+        ];
+        let vault = Arc::new(Vault::default());
+        let mut wb = open(&product, &vault);
+        let engines = typed.iter().map(|command| lizzie_core::engine::profile::EngineProfile {
+            id: format!("{}", command.len()), name: "Typed".into(), command: command.clone(), ..Default::default()
+        }).collect();
+        wb.save_engine_settings(engines, lizzie_core::engine::profile::EngineStartup::Empty).unwrap();
+        drop(wb);
+        assert_eq!(read_back_commands(&product), typed);
+        assert_eq!(vault.read("Alice"), None);
+    }
+
+    /// The other readers of a program's name: Leela Zero's `-w` is a weight, the analysis command
+    /// and the match sides follow the copy under the name they use.
+    #[test]
+    fn linked_leela_analysis_and_match_commands_keep_the_names_they_are_read_by() {
+        for full in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let leela = "bin/leelaz -g -w weights/net.gz";
+            let java = java_entries(tmp.path(), json!([{"name":"Leela", "command":leela}]), json!({
+                "analysis-engine-command":"bin/katago analysis -model weights/net.gz", "analysis-engine-command-customized":true,
+                "engine-pk-black-commands":leela, "engine-pk-black-name":"Leela",
+            }));
+            link_client(&java, "bin/leelaz", "engines/lz-0.17");
+            link_client(&java, "bin/katago", "analysis/kata-v1");
+            write(&java.join("weights/net.gz"), b"weight");
+            let product = tmp.path().join("product");
+            let mut wb = workbench(&product, Recorder::default());
+            if full {
+                let id = preview(&mut wb, &java).id;
+                let report = copy_and_apply(&mut wb, id).unwrap().unwrap();
+                assert_eq!((report.engines[0].java_files, report.analysis_java_files), (JavaEngineFiles::Copied, JavaEngineFiles::Copied));
+            } else {
+                let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+                let id = wb.preview_java_engines(read()).id;
+                let plan = selected_plan(&mut wb, id, &[0]).0;
+                let job = wb.selected_engine_copy(id, plan, &[0]).unwrap();
+                assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+                let report = wb.apply_java_engines(id, &additions(&[0]), false, Some(plan), read()).unwrap().unwrap();
+                assert_eq!(report[0].files[1].kind, lizzie_core::api::ImportFileKind::Weight);
+            }
+            drop(wb);
+            std::fs::rename(&java, tmp.path().join("away")).unwrap();
+            let wb = workbench(&product, Recorder::default());
+            let config = wb.config();
+            let command = &config.engine.engines[0].command;
+            let program = |command: &str| PathBuf::from(&split_command(command)[0]);
+            let mut commands = vec![(command, "leelaz")];
+            if full {
+                assert_eq!(&config.matches.first.commands, command);
+                commands.push((&config.analysis_engine.command, "katago"));
+            }
+            for (command, name) in commands {
+                assert_eq!(program(command).file_name().unwrap(), name);
+                assert_eq!(std::fs::read(program(command)).unwrap(), CLIENT);
+            }
+            assert_eq!(std::fs::read(&option_values(command, "-w")[0]).unwrap(), b"weight");
+        }
+    }
+
+    /// A different file already has the command's name beside the program: the copy cannot take it,
+    /// so the command keeps starting the original and the import says so.
+    #[test]
+    fn a_name_another_file_has_keeps_the_original_program_and_its_password() {
+        for full in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_entries(tmp.path(), json!([{"name":"Client", "command":client("bin/ikatago -config cfg/client.cfg")}]), json!({}));
+            link_client(&java, "bin/ikatago", "engines/renamed");
+            write(&java.join("engines/ikatago"), b"another program");
+            write(&java.join("cfg/client.cfg"), b"config");
+            let product = tmp.path().join("product");
+            let resources = storage(&product).resources_dir;
+            let vault = Arc::new(Vault::default());
+            let imported = import(&mut open(&product, &vault), &java, full, true);
+            assert!(imported.depends_on_java, "full {full}");
+            assert_eq!(imported.files[0].destination, None);
+            assert!(imported.files[1].destination.is_some(), "the rest is still copied");
+            assert!(imported.logs.contains(if full { "files InJavaFolders" } else { "requires Java folders" }), "{}", imported.logs);
+            let started = starts_with_password(&product, &vault);
+            assert_eq!(Path::new(&started.program), java.join("bin/ikatago"));
+            assert!(Path::new(&option_values(&read_back_commands(&product)[0], "-config")[0]).starts_with(&resources));
+            assert!(holding(&resources, b"another program").is_empty() && holding(&resources, CLIENT).is_empty(), "no unused program");
+            assert_eq!(imported.bytes, b"config".len() as u64);
+        }
+    }
+
+    /// Two programs of one folder cannot both take one name; nor does the second get another one.
+    #[test]
+    fn two_programs_wanting_one_name_in_a_folder_are_not_mixed_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_entries(tmp.path(), json!([{"name":"A", "command":"one/katago gtp"}, {"name":"B", "command":"two/katago gtp"},
+            {"name":"C", "command":"engines/b gtp"}]), json!({}));
+        for (dir, name) in [("one", "a"), ("two", "b")] {
+            write(&java.join("engines").join(name), name.as_bytes());
+            std::fs::create_dir_all(java.join(dir)).unwrap();
+            symlink(java.join("engines").join(name), java.join(dir).join("katago")).unwrap();
+        }
+        let product = tmp.path().join("product");
+        let mut wb = workbench(&product, Recorder::default());
+        let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+        let id = wb.preview_java_engines(read()).id;
+        let (plan, rows, _) = selected_plan(&mut wb, id, &[0, 1, 2]);
+        assert_eq!(rows.iter().map(|r| r.depends_on_java).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!(rows[1].copied_bytes, 0, "nothing is copied for it");
+        let job = wb.selected_engine_copy(id, plan, &[0, 1, 2]).unwrap();
+        assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+        wb.apply_java_engines(id, &additions(&[0, 1, 2]), false, Some(plan), read()).unwrap().unwrap();
+        let programs: Vec<_> = read_back_commands(&product).iter().map(|c| PathBuf::from(&split_command(c)[0])).collect();
+        assert_eq!(programs[1], java.join("two/katago"));
+        for (program, name, bytes) in [(&programs[0], "katago", b"a"), (&programs[2], "b", b"b")] {
+            assert!(program.starts_with(storage(&product).resources_dir) && program.ends_with(name));
+            assert_eq!(std::fs::read(program).unwrap(), bytes);
+        }
+    }
+
+    /// A copied argument the client's start would not put a password beside: the plan says so and
+    /// nothing is written; without the copy the same choices import.
+    #[test]
+    fn a_copy_that_could_not_use_the_saved_password_is_refused_before_anything_is_written() {
+        for full in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_entries(tmp.path(), json!([{"name":"Client", "command":client("engines/ikatago-alias -config cfg/client.cfg")}]), json!({}));
+            link_client(&java, LAYOUTS[0].0, LAYOUTS[0].1);
+            write(&java.join("cfg/client.cfg"), b"config");
+            let product = tmp.path().join("back`tick");
+            let vault = Arc::new(Vault::default());
+            let mut wb = open(&product, &vault);
+            let before = snapshot(&product);
+            let session = wb.config().clone();
+            const BLOCKED: &str = "product.jei_copyBlocked\n1";
+            let source = JavaSource::new(&java, None);
+            if full {
+                let id = wb.preview_java_import(java_import::read(&source).unwrap()).id;
+                let prepared = wb.java_file_selection(id, vec![0], vec![]).unwrap()();
+                let CommandResult::JavaImportFiles { revision, files, bytes: None, error, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
+                assert_eq!(error.as_deref(), Some(BLOCKED));
+                assert!(files[0].iter().all(|f| f.destination.is_none()));
+                assert!(!wb.java_files_current(id, Some(revision), &[0]));
+                assert_eq!(wb.java_engine_copy(id, &[0]).err().unwrap().message, BLOCKED);
+                assert_eq!((snapshot(&product), wb.config()), (before, &session));
+                assert_eq!(vault.read("Alice"), None);
+                wb.apply_java_import(id, &[0], false, false, true, None).unwrap().unwrap();
+                assert_eq!(wb.apply_java_import(id, &[0], false, false, true, None).unwrap(), Err(IMPORT_STALE));
+            } else {
+                let id = wb.preview_java_engines(java_import::read_engines(&source).unwrap()).id;
+                let choices = additions(&[0]);
+                let CommandResult::JavaCredentialChecked { token, .. } = wb.check_java_credential(id, choices[0].clone(), JavaCredentialKind::Ikatago).unwrap() else { panic!() };
+                let (plan, rows, bytes, error) = plan_rows(&mut wb, id, false);
+                assert_eq!((bytes, error.as_deref()), (None, Some(BLOCKED)));
+                assert!(rows[0].files.iter().all(|f| f.destination.is_none()) && rows[0].depends_on_java);
+                assert!(wb.selected_engine_copy(id, plan, &[0]).is_none());
+                let mut apply = |copy| wb.apply_java_engines_with_credentials(id, &choices, false, copy,
+                    java_import::read_engines(&source).unwrap(), &[JavaCredentialConsent { token, shared: false }]).unwrap();
+                assert_eq!(apply(Some(plan)), Err(IMPORT_STALE));
+                assert_eq!(snapshot(&product), before);
+                assert_eq!(vault.read("Alice"), None);
+                apply(None).unwrap();
+                assert_eq!(apply(None), Err(IMPORT_STALE));
+                assert_ne!(wb.config(), &session);
+            }
+            drop(wb);
+            assert_eq!(read_back_commands(&product).len(), 1);
+            assert_eq!(Path::new(&starts_with_password(&product, &vault).program), java.join("engines/ikatago-alias"));
+        }
+    }
+}
+
 #[test]
 fn equal_weights_and_program_versions_with_different_dependencies() {
     let tmp = tempfile::tempdir().unwrap();

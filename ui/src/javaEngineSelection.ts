@@ -11,7 +11,7 @@ import { button, footer, groupTitle, input, primaryButton, row, switchRow } from
 import { registerViewHandler, run } from "./app";
 import { dispatch } from "./contract/client";
 import { failureText } from "./javaImport";
-import { fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
+import { copyErrorText, fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
 import { icon } from "./design/icons";
 import { product, t } from "./i18n";
 import { engineCopyProgress, engineCopyTotals, engineImportCounts } from "./javaEngineText";
@@ -339,7 +339,7 @@ export function engineSelection(
     copy.row.hidden = !n || (!checking && bytes === null && !plan?.error);
     copy.row.querySelector(".ds-row-sub")!.textContent = checking ? product("jei_checking")
       : copying ? product(bytes ? "importCopyEnginesSub" : "importCopyEnginesCopied", formatBytes(bytes)) : product("jei_references");
-    error.textContent = plan?.error ? product("importCopyError", plan.error) : "";
+    error.textContent = plan?.error ? copyErrorText(plan.error) : "";
     retry.hidden = !error.textContent;
     const retained = shown.some((e, i) => checks[i].checked && ((copying ? e : rows[i]).depends_on_java
       || e.files.some(f => !copying || !f.destination)));

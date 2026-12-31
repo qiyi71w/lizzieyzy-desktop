@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ImportEngineView, ImportFileView } from "../src/contract/generated.ts";
 import { setLanguage } from "../src/i18n/index.ts";
-import { copyTag, fileLines } from "../src/javaImportCopy.ts";
+import { copyErrorText, copyTag, fileLines } from "../src/javaImportCopy.ts";
 
 Object.assign(globalThis, { document: { documentElement: {} } });
 const entries = [{ index: 1, name: "Twin" }, { index: 3, name: "Twin" }] as ImportEngineView[];
@@ -32,6 +32,20 @@ test("history labels distinguish both sides, missing and converged versions in e
     assert.equal(labels.size, 10);
   }
   assert.equal(names.size, 60);
+});
+test("a copy that would lose a password names the engines and the way out in each language", () => {
+  const shown = new Set<string>();
+  for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
+    setLanguage(language);
+    for (const key of ["product.jei_copyBlocked", "product.jei_pathBlocked"]) {
+      const text = copyErrorText(`${key}\n2, 5`);
+      assert.match(text, /2, 5/);
+      assert.doesNotMatch(text, /product\.|\{0\}/);
+      shown.add(text);
+    }
+    assert.match(copyErrorText("disk full"), /disk full/);
+  }
+  assert.equal(shown.size, 12);
 });
 test("an analysis-only reimport distinguishes reused files from a mixed copy", () => {
   setLanguage("ZhCn");

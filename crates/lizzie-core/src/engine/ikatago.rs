@@ -67,7 +67,7 @@ const SHELL_OPERATORS: [char; 6] = [';', '&', '|', '<', '>', '`'];
 
 /// Whether `line` is one simple command as a shell reads it: outside the quotes the tokenizer
 /// knows (`'…'`, `"…"`), no whitespace but spaces, no [`SHELL_OPERATORS`] and no `$(`.
-fn simple_command(line: &str) -> bool {
+pub(crate) fn simple_command(line: &str) -> bool {
     let mut quote = None;
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
@@ -175,13 +175,24 @@ impl IkatagoCommand<'_> {
     /// The command with its `--password` value written as `"{saved-password}"`, the rest as it
     /// was (without the spaces and line breaks around it, as [`parse`] reads it).
     pub fn saved(&self) -> String {
-        let mut line = self.line.to_string();
-        let spans: Vec<_> = self.passwords().map(|t| t.span.clone()).collect();
-        for span in spans.into_iter().rev() {
-            line.replace_range(span, &format!("\"{PLACEHOLDER}\""));
-        }
-        line
+        with_placeholders(self.line, &self.tokens)
     }
+}
+
+fn with_placeholders(line: &str, tokens: &[CommandToken]) -> String {
+    let mut line = line.to_string();
+    for pair in tokens.windows(2).rev().filter(|w| w[0].value == PASSWORD) {
+        line.replace_range(pair[1].span.clone(), &format!("\"{PLACEHOLDER}\""));
+    }
+    line
+}
+
+/// `command` in its saved form when it carries a `--password` value, whatever its program is
+/// called: a copy can change the name.
+pub(crate) fn login(command: &str) -> Option<String> {
+    let line = command.trim();
+    let tokens = gtp::command_tokens(line);
+    tokens.windows(2).any(|w| w[0].value == PASSWORD).then(|| with_placeholders(line, &tokens))
 }
 
 /// The scan form's command for the iKataGo client at `exe`: the saved form, the password kept
@@ -298,6 +309,14 @@ pub fn launch_spec<'a>(
 pub(crate) fn takes_saved_password(command: &str, roots: &[std::path::PathBuf]) -> bool {
     parse(command).is_some_and(|c| c.is_saved() && c.separable(false))
         && gtp::prepare_launch(command, roots).is_some_and(|spec| launch_spec(&spec, None).is_err())
+}
+
+/// Whether an import that starts `before` as `after` (both from [`login`]) would lose the
+/// password: one of the two is an iKataGo command, and yet the start of `after` does not get the
+/// saved password in place of its placeholder.
+pub(crate) fn loses_password(before: &str, after: &str, roots: &[std::path::PathBuf]) -> bool {
+    if parse(before).is_none() && parse(after).is_none() { return false; }
+    parse(after).is_none() || gtp::prepare_launch(after, roots).is_none_or(|spec| launch_spec(&spec, None).is_ok())
 }
 
 /// The passwords in an iKataGo client's started command, as its output may print them. The client
