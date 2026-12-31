@@ -84,7 +84,8 @@ fn java_fixture(root: &Path) -> PathBuf {
     java
 }
 
-/// Every file below `dir` with its bytes (nothing when it does not exist).
+/// Every file below `dir` with its bytes (nothing when it does not exist). A held `.lock`, which
+/// Windows does not let anyone read, counts as empty.
 fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -96,7 +97,11 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
                 out.push((p.clone(), Vec::new()));
                 stack.push(p);
             } else {
-                out.push((p.clone(), std::fs::read(&p).unwrap()));
+                let bytes = std::fs::read(&p).unwrap_or_else(|e| {
+                    assert!(p.ends_with(".lock"), "{}: {e}", p.display());
+                    Vec::new()
+                });
+                out.push((p, bytes));
             }
         }
     }
@@ -230,9 +235,9 @@ fn replacing_a_weight_preserves_the_original_root_and_only_rewrites_file_argumen
             let prepared = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
             let CommandResult::JavaEnginesPreview { preview } = wb.finish_java_engine_repair(prepared) else { panic!() };
             let refs = &preview.rows[0].references;
-            assert_eq!(refs[0].path, s(&app.join("bin/tool")));
-            assert_eq!(refs[1].path, s(&chosen));
-            assert_eq!(refs[2].path, s(&config));
+            assert_eq!(Path::new(&refs[0].path), app.join("bin/tool"));
+            assert_eq!(Path::new(&refs[1].path), chosen);
+            assert_eq!(Path::new(&refs[2].path), config);
             let plan = selected_plan(&mut wb, preview.id, &[0]).0;
             let job = wb.selected_engine_copy(preview.id, plan, &[0]).unwrap();
             assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
@@ -803,7 +808,10 @@ fn external_hard_link_and_copied_config_share_only_before_the_copy() {
     let external = tmp.path().join("outside/alias.cfg");
     std::fs::hard_link(&original, &external).unwrap();
     let cfg = java.join("config.txt");
-    let text = std::fs::read_to_string(&cfg).unwrap().replace(&s(&original), &s(&external));
+    let escaped = |path: &Path| serde_json::to_string(&s(path)).unwrap().trim_matches('"').to_owned();
+    let old = std::fs::read_to_string(&cfg).unwrap();
+    let text = old.replace(&escaped(&original), &escaped(&external));
+    assert_ne!(text, old);
     write(&cfg, text.as_bytes());
     let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
     let product = tmp.path().join("product");
