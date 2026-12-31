@@ -214,6 +214,9 @@ pub struct CopyPlan {
     /// Each program (where it really is) to start under another name, with the item copied under
     /// that name; `None` where a different file has the name.
     launchers: BTreeMap<(PathBuf, OsString), Option<usize>>,
+    /// The files (where they really are, and the name a program is started by) that stay in use in
+    /// the Java folders because a command cannot name their copies.
+    left: Vec<(PathBuf, Option<OsString>)>,
     /// Two names that differ only in case are one file in the resources folder.
     ignore_case: bool,
     aliases: BTreeMap<PathBuf, (usize, Stamp)>,
@@ -334,11 +337,23 @@ impl CopyPlan {
     /// The copy a rewritten command names for `file`, if any. A certificate can be copied
     /// with its program folder, but the command keeps naming the original.
     pub(super) fn reference(&self, file: &JavaFile) -> Option<&Item> {
-        if !file.inside || file.role == Role::Certificate { return None; }
+        if !file.inside || file.role == Role::Certificate || self.leaves(file) { return None; }
         if let Some(name) = &file.launch {
             if let Some(item) = self.launchers.get(&(file.path.clone(), name.clone())) { return self.items.get((*item)?); }
         }
         self.destination(&file.path)
+    }
+
+    fn leaves(&self, file: &JavaFile) -> bool {
+        self.left.iter().any(|(path, launch)| *path == file.path && *launch == file.launch)
+    }
+
+    /// The files whose copies a command cannot name: the Java command syntax has no way to write a
+    /// value with both kinds of quotes.
+    fn unnameable(&self) -> Vec<(PathBuf, Option<OsString>)> {
+        self.files.engines.iter().flat_map(|(_, refs)| refs).filter(|file| self.reference(file).is_some_and(|item| {
+            item.target.to_str().is_none_or(|path| path.contains('"') && path.contains('\''))
+        })).map(|file| (file.path.clone(), file.launch.clone())).collect()
     }
 
     /// Decide which programs can keep the name their command starts them by. A copy never gives a
@@ -347,7 +362,7 @@ impl CopyPlan {
         let same = |a: &OsStr, b: &OsStr| self.same_name(a, b);
         let mut launchers: BTreeMap<(PathBuf, OsString), Option<usize>> = BTreeMap::new();
         let programs: Vec<_> = self.files.engines.iter().flat_map(|(_, refs)| refs)
-            .filter(|f| f.inside && matches!(f.role, Role::Program { .. })).collect();
+            .filter(|f| f.inside && matches!(f.role, Role::Program { .. }) && !self.leaves(f)).collect();
         for file in &programs {
             let (Some(name), Some(dir), Some(own)) = (&file.launch, file.path.parent(), file.path.file_name()) else { continue };
             if same(name, own) || launchers.contains_key(&(file.path.clone(), name.clone())) { continue; }
@@ -591,11 +606,26 @@ pub fn plan(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceSt
 
 pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog,
     inputs: ConfigInputs) -> io::Result<CopyPlan> {
-    let mut plan = CopyPlan { root: store.root().to_path_buf(), entries: engines.to_vec(), files: files.clone(),
+    // Where a copy goes is known only once it is planned: without those no command can name, the
+    // rest is planned again.
+    let mut plan = place(files, engines, store, catalog, inputs.clone(), Vec::new())?;
+    loop {
+        let unnameable = plan.unnameable();
+        if unnameable.is_empty() { break; }
+        plan.left.extend(unnameable);
+        plan = place(files, engines, store, catalog, inputs.clone(), std::mem::take(&mut plan.left))?;
+    }
+    match plan.files.password_blocked(Some(&plan), &inputs.roots) {
+        Some(reason) => Err(io::Error::other(reason)),
+        None => Ok(plan),
+    }
+}
+
+/// The plan that copies everything but the files `left`.
+fn place(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog,
+    inputs: ConfigInputs, left: Vec<(PathBuf, Option<OsString>)>) -> io::Result<CopyPlan> {
+    let mut plan = CopyPlan { root: store.root().to_path_buf(), entries: engines.to_vec(), files: files.of(engines), left,
         decisions: configs::Decisions::new(inputs), ignore_case: ignores_case(store.root()), ..Default::default() };
-    let selected = |index: &usize| engines.iter().any(|(i, _)| i == index);
-    plan.files.engines.retain(|(i, _)| selected(i));
-    plan.files.logins.retain(|i, _| selected(i));
     plan.claim_names()?;
     let mut chosen = BTreeMap::new();
     for (_, refs) in &plan.files.engines {
@@ -604,7 +634,7 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
         for file in refs.iter().filter(|f| f.inside && f.role != Role::Certificate) {
             let taken = file.launch.as_ref().is_some_and(|name|
                 plan.launchers.get(&(file.path.clone(), name.clone())).is_some_and(Option::is_none));
-            if !taken { chosen.insert(file.path.clone(), file.role); }
+            if !taken && !plan.leaves(file) { chosen.insert(file.path.clone(), file.role); }
         }
     }
     if chosen.is_empty() { return Ok(plan); }
@@ -808,35 +838,46 @@ pub(crate) fn plan_with_configs(files: &EngineFiles, engines: &[(usize, String)]
         if item.reuse { item.local = Some(Stamp::read(&item.target)?); }
         else if item.restore_from.is_none() { plan.bytes = plan.bytes.checked_add(item.stamp.size).ok_or_else(stale)?; }
     }
-    // The password goes by what is finally started, not by what the preview read.
-    let logins = plan.files.logins.iter().map(|(index, login)| (*index, login.as_str()));
-    match password_blocked(logins, |index, command| plan.rewrite(index, command), &plan.decisions.inputs.roots) {
-        Some(reason) if reason.starts_with(COPY_BLOCKED) => Err(io::Error::other(reason)),
-        // Without the copy it is no better: that is for the submission to say.
-        _ => Ok(plan),
-    }
+    Ok(plan)
 }
 
-/// With their files copied, or where they are, these engines could not use their saved password.
-const COPY_BLOCKED: &str = "product.jei_copyBlocked";
+/// These engines have a password but no user name to keep it by.
+const NAME_BLOCKED: &str = "product.jei_nameBlocked";
+/// These could not use a saved password wherever their files are.
 const PATH_BLOCKED: &str = "product.jei_pathBlocked";
+/// These could, were their files not copied.
+const COPY_BLOCKED: &str = "product.jei_copyBlocked";
 
-/// Why the engines with these commands must not be imported as `copied` rewrites them, with their
-/// numbers in the Java list: the password would stay in the settings or not reach the client.
-pub(crate) fn password_blocked<'a>(commands: impl Iterator<Item = (usize, &'a str)>,
-    copied: impl Fn(usize, &str) -> Option<String>, roots: &[PathBuf]) -> Option<String> {
-    let mut blocked = [(PATH_BLOCKED, Vec::new()), (COPY_BLOCKED, Vec::new())];
-    for (index, command) in commands {
-        let Some(before) = ikatago::login(command) else { continue };
-        if ikatago::loses_password(&before, &before, roots) {
-            blocked[0].1.push(index + 1);
-        } else if copied(index, &before).is_some_and(|after| ikatago::loses_password(&before, &after, roots)) {
-            blocked[1].1.push(index + 1);
+impl EngineFiles {
+    /// The files and logins of `engines` only.
+    pub(crate) fn of(&self, engines: &[(usize, String)]) -> EngineFiles {
+        let selected = |index: &usize| engines.iter().any(|(i, _)| i == index);
+        EngineFiles {
+            engines: self.engines.iter().filter(|(i, _)| selected(i)).cloned().collect(),
+            logins: self.logins.iter().filter(|(i, _)| selected(i)).map(|(i, login)| (*i, login.clone())).collect(),
+            roots: self.roots.clone(), settings: self.settings.clone(), config_nodes: self.config_nodes.clone(),
         }
     }
-    let (key, mut engines) = blocked.into_iter().find(|(_, engines)| !engines.is_empty())?;
-    engines.sort_unstable();
-    Some(format!("{key}\n{}", engines.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")))
+
+    /// Why these engines must not be imported with the copies of `plan` (`None`: with nothing
+    /// copied), with their numbers in the Java list: a password would stay in the settings or not
+    /// reach the client. The commands finally saved decide, for a plan as for its submission.
+    pub(crate) fn password_blocked(&self, plan: Option<&CopyPlan>, roots: &[PathBuf]) -> Option<String> {
+        let mut blocked = [(NAME_BLOCKED, Vec::new()), (PATH_BLOCKED, Vec::new()), (COPY_BLOCKED, Vec::new())];
+        for (&index, Login { command, remote }) in &self.logins {
+            let loss = |after: &str| ikatago::password_loss(command, after, *remote, roots);
+            let copied = plan.and_then(|plan| plan.rewrite(index, command));
+            let reason = match loss(copied.as_deref().unwrap_or(command)) {
+                None => continue,
+                Some(ikatago::PasswordLoss::UserName) => 0,
+                Some(ikatago::PasswordLoss::Launch) if copied.is_some() && loss(command).is_none() => 2,
+                Some(ikatago::PasswordLoss::Launch) => 1,
+            };
+            blocked[reason].1.push((index + 1).to_string());
+        }
+        let (key, engines) = blocked.into_iter().find(|(_, engines)| !engines.is_empty())?;
+        Some(format!("{key}\n{}", engines.join(", ")))
+    }
 }
 
 pub(super) fn require_space(dir: &Path, bytes: u64) -> io::Result<()> {

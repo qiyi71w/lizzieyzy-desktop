@@ -27,7 +27,7 @@ import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmen
 import { engineSelection, engineResults, type ImportAction, type ImportNavigation } from "./javaEngineSelection";
 import { customPdaTitle } from "./engine/customPda";
 import { programFolderRow } from "./javaImportProgram";
-import { copyErrorText, copyTag, fileLines, IMPORT_COPY_STOPPED, passwordRefusal } from "./javaImportCopy";
+import { copyTag, copyVerdict, fileLines, IMPORT_COPY_STOPPED, passwordRefusal } from "./javaImportCopy";
 import type { JavaEngineFiles, JavaImportCopyView } from "./contract/generated";
 import { size } from "./setup/setupText";
 import { dispatch } from "./contract/client";
@@ -394,18 +394,22 @@ function copyChoice(host: HTMLElement, p: ImportPreviewView) {
   input.dataset.key = "import-copy-engines";
   const selected = p.engines.some((e) => e.credential && e.status === "Imported" && e.java_files === "InJavaFolders");
   let failure: string | null = null;
-  const explain = () => { error.textContent = copyErrorText(failure, input.checked); };
+  let uncopied: string | null = null;
+  const enabled = () => !row.hidden && input.checked;
+  const verdict = () => copyVerdict(failure, uncopied, enabled());
+  const explain = () => { error.textContent = verdict().text; };
   input.addEventListener("change", explain);
-  const update = (bytes: number | null, reason: string | null) => {
+  const update = (bytes: number | null, reason: string | null, inPlace: string | null = null) => {
     failure = reason;
-    explain();
+    uncopied = inPlace;
     // The switch stays where turning it off, or leaving it off, is the way out.
     row.hidden = bytes == null && !(reason && (input.checked || passwordRefusal(reason) !== null));
+    explain();
     row.querySelector<HTMLElement>(".ds-row-sub")!.textContent = bytes == null ? "" : bytes === 0
       ? product("importCopyEnginesCopied") : product(selected ? "importCopySelected" : "importCopyEnginesSub", size(bytes));
   };
   update(p.engine_copy_bytes, p.engine_copy_error);
-  return { input, update, enabled: () => !row.hidden && input.checked, blocked: () => input.checked && !!error.textContent };
+  return { input, update, enabled, blocked: () => verdict().blocked };
 }
 
 /** The program folder the user gave that is this program's own, under the program folder row. */
@@ -712,7 +716,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     if (result?.type === "JavaImportFiles") {
       p.engines.forEach((e, i) => { e.files = result.files[i]; });
       analysisFiles = result.analysis_files;
-      copyEngines.update(result.bytes, result.error);
+      copyEngines.update(result.bytes, result.error, result.uncopied_error);
       fileRevision = result.revision;
       configs.update(configFiles(), copyEngines.enabled());
       if (replace && restoring()) replace.checked = false;

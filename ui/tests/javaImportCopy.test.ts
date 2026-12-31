@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ImportEngineView, ImportFileView } from "../src/contract/generated.ts";
 import { setLanguage } from "../src/i18n/index.ts";
-import { copyErrorText, copyTag, fileLines } from "../src/javaImportCopy.ts";
+import { copyErrorText, copyTag, copyVerdict, fileLines } from "../src/javaImportCopy.ts";
 
 Object.assign(globalThis, { document: { documentElement: {} } });
 const entries = [{ index: 1, name: "Twin" }, { index: 3, name: "Twin" }] as ImportEngineView[];
@@ -37,7 +37,7 @@ test("a copy that would lose a password names the engines and the way out in eac
   const shown = new Set<string>();
   for (const language of ["ZhCn", "ZhTw", "EnUs", "JaJp", "KoKr", "ThTh"] as const) {
     setLanguage(language);
-    for (const key of ["product.jei_copyBlocked", "product.jei_pathBlocked"]) {
+    for (const key of ["product.jei_copyBlocked", "product.jei_pathBlocked", "product.jei_nameBlocked"]) {
       const text = copyErrorText(`${key}\n2, 5`, true);
       assert.equal(copyErrorText(`${key}\n2, 5`, false), "");
       assert.match(text, /2, 5/);
@@ -45,8 +45,29 @@ test("a copy that would lose a password names the engines and the way out in eac
       shown.add(text);
     }
     assert.match(copyErrorText("disk full", false), /disk full/);
+    shown.add(copyVerdict(null, "product.jei_pathBlocked\n2, 5", false).text);
   }
-  assert.equal(shown.size, 12);
+  assert.equal(shown.size, 24);
+});
+test("the copy switch decides which of a plan's two problems blocks the import", () => {
+  setLanguage("EnUs");
+  const [path, name, copy] = ["path", "name", "copy"].map((key) => `product.jei_${key}Blocked\n2`);
+  // [with the files copied, with them in place], then text and block for each switch position.
+  const cases: [string | null, string | null, RegExp, boolean, RegExp, boolean][] = [
+    [null, null, /^$/, false, /^$/, false],
+    [copy, null, /Turn off file copying/, true, /^$/, false],
+    [null, path, /^$/, false, /Turn on file copying/, true],
+    [path, path, /Rename the folders/, true, /Rename the folders/, true],
+    [name, name, /user name/, true, /user name/, true],
+    ["disk full", null, /disk full/, true, /disk full/, false],
+    ["disk full", path, /disk full/, true, /Rename the folders/, true],
+  ];
+  for (const [error, uncopied, on, onBlocked, off, offBlocked] of cases) {
+    const [checked, unchecked] = [copyVerdict(error, uncopied, true), copyVerdict(error, uncopied, false)];
+    assert.match(checked.text, on);
+    assert.match(unchecked.text, off);
+    assert.deepEqual([checked.blocked, unchecked.blocked], [onBlocked, offBlocked]);
+  }
 });
 test("an analysis-only reimport distinguishes reused files from a mixed copy", () => {
   setLanguage("ZhCn");

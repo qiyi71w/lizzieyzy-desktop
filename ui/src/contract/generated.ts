@@ -201,7 +201,15 @@ export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: Cloud
 /**
  * True when trial moves went with the board they were played on.
  */
-variations_reset: boolean, } | { "type": "NeedsTsumegoProblemOverwriteConfirmation", path: string, } | { "type": "TsumegoStudyNeedsRegion" } | { "type": "TsumegoTargetRefused", reason: TsumegoTargetRefusal, } | { "type": "TsumegoRestarted", variations_reset: boolean, } | { "type": "TsumegoKomiBalanced", komi: number, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, } | { "type": "JavaImportFiles", revision: number, files: Array<Array<ImportFileView>>, analysis_files: Array<ImportFileView>, bytes: number | null, error: string | null, };
+variations_reset: boolean, } | { "type": "NeedsTsumegoProblemOverwriteConfirmation", path: string, } | { "type": "TsumegoStudyNeedsRegion" } | { "type": "TsumegoTargetRefused", reason: TsumegoTargetRefusal, } | { "type": "TsumegoRestarted", variations_reset: boolean, } | { "type": "TsumegoKomiBalanced", komi: number, } | { "type": "ClickReview", review: ClickReviewView | null, } | { "type": "MatchRulesDetails", text: string, } | { "type": "JavaImportFiles", revision: number, files: Array<Array<ImportFileView>>, analysis_files: Array<ImportFileView>, bytes: number | null, 
+/**
+ * Why the import cannot be submitted with the files copied.
+ */
+error: string | null, 
+/**
+ * Why it cannot be submitted with every file left where it is.
+ */
+uncopied_error: string | null, };
 
 export type CommandReply = { result: CommandResult, 
 /**

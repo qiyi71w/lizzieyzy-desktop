@@ -6,7 +6,7 @@ use crate::api::JavaCredentialConsent;
 use super::{EngineCopyJob, Workbench, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
 use crate::api::{ApiError, CommandResult, ErrorKind, ImportFailure, JavaEngineChoice, JavaEngineRepair, JavaEngineRow, JavaEngineSkip, JavaEnginesPreview};
 use crate::engine::dialect::{CategoryChoice, CategorySource};
-use crate::java_import::engine_files::{password_blocked, CopyPlan, ImportLock};
+use crate::java_import::engine_files::{CopyPlan, ImportLock, Staged};
 use crate::sanitize::sanitize;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use crate::engine::profile::{new_profile_id, EngineProfile, EngineSettings};
@@ -380,9 +380,8 @@ impl Workbench {
         }
         conflicts::mark_similar(&mut next.engine, &self.config.engine.java_origins, &preview.plan.origins);
         // Checked again on what is about to be saved, before the first write.
-        let commands = chosen.keys().filter_map(|&i| Some((i as usize, preview.batch.profiles[i as usize].as_ref()?)))
-            .filter(|(_, p)| p.ssh.is_none()).map(|(i, p)| (i, p.command.as_str()));
-        if let Some(reason) = password_blocked(commands, |i, command| staged.as_ref()?.rewrite(i, command), self.engines.roots()) {
+        let entries: Vec<_> = chosen.keys().map(|&i| (i as usize, String::new())).collect();
+        if let Some(reason) = preview.batch.engine_files.of(&entries).password_blocked(staged.as_ref().map(Staged::plan), self.engines.roots()) {
             return Err(ApiError::new(ErrorKind::InvalidArgument, reason));
         }
         let copied = if let Some(mut files) = staged {

@@ -180,6 +180,7 @@ impl Workbench {
             files: engines.into_iter().map(|e| e.files).collect(), analysis_files,
             bytes: plan.as_ref().ok().filter(|p| !p.is_empty()).map(|p| p.bytes),
             error: plan.as_ref().err().map(|e| sanitize(&e.to_string())),
+            uncopied_error: self.check_passwords(candidate, &credentials, None).err().map(|e| e.message),
         };
         self.java_plan = Some(plan);
         self.java_file_revision = Some(revision);
@@ -438,6 +439,23 @@ impl Workbench {
         self.commit_config(|config| config.commentary.remember_api_key = true)
     }
 
+    /// An allowed iKataGo password moves to the credential store by the command finally saved:
+    /// where that names no user, or could not be recognized or started with it, nothing is written.
+    fn check_passwords(&self, candidate: &Candidate, copy_credentials: &[u32], staged: Option<&Staged>) -> Result<(), ApiError> {
+        let files = candidate.engine_files.of(&Self::kept_engines(candidate, copy_credentials));
+        match files.password_blocked(staged.map(Staged::plan), self.engines.roots()) {
+            Some(reason) => Err(ApiError::new(ErrorKind::InvalidArgument, reason)),
+            None => Ok(()),
+        }
+    }
+
+    /// The refusal [`Self::apply_java_import`] would give for a password that could not be kept,
+    /// for the adapter to ask before it stores any credential of the import.
+    pub fn check_java_import_passwords(&self, preview: u64, copy_credentials: &[u32]) -> Result<(), ApiError> {
+        let Some((_, candidate)) = self.java_preview.as_ref().filter(|(id, _)| *id == preview) else { return Ok(()) };
+        self.check_passwords(candidate, copy_credentials, self.java_engine_files.as_ref().filter(|(id, _)| *id == preview).map(|(_, staged)| staged))
+    }
+
     /// Imports preview `preview`. `copy_credentials` are the Java engine indexes whose credentials
     /// the user agreed to copy, `copy_contribution` the choice to copy the 跑谱贡献 account and
     /// `copy_quick_links` the choice to copy 快速启动 commands carrying credentials; `replace`
@@ -477,15 +495,9 @@ impl Workbench {
             self.java_preview = Some((id, candidate));
             return Ok(Err(IMPORT_NEEDS_REPLACE));
         }
-        // An allowed iKataGo password moves to the credential store by the command finally saved:
-        // where that could not be recognized or started with it, nothing is written.
-        let kept = Self::kept_engines(&candidate, copy_credentials);
-        let commands = candidate.mapped.engines.iter().flatten()
-            .filter(|m| m.profile.ssh.is_none() && m.profile.cloud.is_none() && kept.iter().any(|(i, _)| *i == m.java_index))
-            .map(|m| (m.java_index, m.profile.command.as_str()));
-        if let Some(reason) = engine_files::password_blocked(commands, |i, command| staged.as_ref()?.rewrite(i, command), self.engines.roots()) {
+        if let Err(refused) = self.check_passwords(&candidate, copy_credentials, staged.as_ref()) {
             self.java_preview = Some((id, candidate));
-            return Err(ApiError::new(ErrorKind::InvalidArgument, reason));
+            return Err(refused);
         }
         // The copied engine files go in place first: the engine commands name where they are.
         let copied = match staged.map(|staged| staged.commit(self.resources.store(), self.resources.catalog())).transpose() {

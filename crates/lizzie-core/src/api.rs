@@ -1334,7 +1334,10 @@ pub enum CommandResult {
         files: Vec<Vec<ImportFileView>>,
         analysis_files: Vec<ImportFileView>,
         bytes: Option<u64>,
+        /// Why the import cannot be submitted with the files copied.
         error: Option<String>,
+        /// Why it cannot be submitted with every file left where it is.
+        uncopied_error: Option<String>,
     },
 }
 

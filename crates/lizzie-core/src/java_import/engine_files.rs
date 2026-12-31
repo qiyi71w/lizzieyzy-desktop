@@ -30,7 +30,7 @@ use crate::api::{ImportEngineView, ImportFileKind, ImportFileView};
 
 mod planning;
 pub use planning::{plan, ConfigInputs, CopyPlan};
-pub(crate) use planning::{password_blocked, plan_with_configs};
+pub(crate) use planning::plan_with_configs;
 use planning::{guard, Stamp};
 /// The folder of the resources directory holding what Java imports copy.
 const IMPORT_DIR: &str = "java-import";
@@ -155,11 +155,24 @@ pub struct EngineFiles {
     engines: Vec<(usize, Vec<JavaFile>)>,
     roots: Roots,
     settings: Option<(PathBuf, PathBuf, Stamp)>,
-    /// The engine commands that carry a password, with the placeholder for it.
-    logins: BTreeMap<usize, String>,
+    /// The engine commands that carry a password, those an SSH host runs too.
+    logins: BTreeMap<usize, Login>,
     /// Physical identities of the source's named configs, including unchecked
     /// rows. A split alias cannot claim a different file's active destination.
     config_nodes: std::collections::BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Login {
+    /// With the placeholder for the password.
+    command: String,
+    remote: bool,
+}
+
+impl Login {
+    fn of(command: &str, remote: bool) -> Option<Login> {
+        Some(Login { command: ikatago::login(command)?, remote })
+    }
 }
 
 impl EngineFiles {
@@ -192,7 +205,10 @@ pub(super) fn survey(source: &JavaSource, engines: &[MappedEngine], analysis: Op
         .filter(|m| m.profile.ssh.is_none() && m.profile.cloud.is_none())
         .map(|m| (m.java_index, m.profile.command.as_str()))
         .chain(analysis.map(|c| (ANALYSIS_COMMAND, c)));
-    survey_local(source, commands)
+    let mut files = survey_local(source, commands);
+    files.logins.extend(engines.iter().filter(|m| m.profile.ssh.is_some())
+        .filter_map(|m| Some((m.java_index, Login::of(&m.profile.command, true)?))));
+    files
 }
 
 pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item = (usize, &'a str)>) -> EngineFiles {
@@ -204,7 +220,7 @@ pub(super) fn survey_local<'a>(source: &JavaSource, commands: impl Iterator<Item
     let mut identities = std::collections::HashMap::new();
     let mut ids = std::collections::HashMap::new();
     for (index, command) in commands {
-        if index != ANALYSIS_COMMAND { logins.extend(ikatago::login(command).map(|login| (index, login))); }
+        if index != ANALYSIS_COMMAND { logins.extend(Login::of(command, false).map(|login| (index, login))); }
         let mut files = command_files(command, &roots);
         for file in &mut files {
             let next = ids.len();
@@ -600,8 +616,7 @@ impl Staged {
         self.plan.entries == engines
     }
 
-    /// [`Committed::rewrite`], before anything is put in place.
-    pub(crate) fn rewrite(&self, index: usize, command: &str) -> Option<String> { self.plan.rewrite(index, command) }
+    pub(crate) fn plan(&self) -> &CopyPlan { &self.plan }
 
     pub fn commit(mut self, store: &ResourceStore, catalog: &Catalog) -> ResourceResult<Committed> {
         if store.root() != self.plan.root || !self.owns_staging() {

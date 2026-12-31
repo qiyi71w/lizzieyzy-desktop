@@ -69,7 +69,9 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
 
   A copied program keeps the file name its command uses, also when that is a link to a file
   with another name. If a different file in the copied folder has that name, the engine keeps
-  using the original program and still needs the Java folder. If copying would stop an iKataGo
+  using the original program and still needs the Java folder. The same goes for a program,
+  weight or config whose copy would have both `'` and `"` in its path, which a command cannot
+  hold: it is not copied. If copying would stop an iKataGo
   engine from using its saved password, the preview names the engine and the import waits until
   you turn copying off.
 
@@ -282,8 +284,9 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   credential store, the store does not take it, or another kind of command) the command keeps the
   password as Java wrote it, in `config.json`. Folder names with characters such as `&` or `;`
   do not prevent the move: the import quotes such paths in the command. If an iKataGo command
-  still could not use its saved password where its files are or are copied to, nothing is
-  imported and the message names the engine.
+  could still not use its saved password, or names no user (`--username`) to keep it for, the
+  preview names the engine and what to do, and the import waits. What counts is where the files
+  will be used from, so turning copying on or off can be the way out.
   Cloud provider settings, launch arguments, cached model catalog and custom links also migrate.
   Remembered cloud token and password each have a separate, initially unchecked consent box.
   On Windows they are looked up where and in the order Java reads them: first Java's system

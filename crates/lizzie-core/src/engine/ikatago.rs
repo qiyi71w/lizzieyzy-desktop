@@ -187,12 +187,12 @@ fn with_placeholders(line: &str, tokens: &[CommandToken]) -> String {
     line
 }
 
-/// `command` in its saved form when it carries a `--password` value, whatever its program is
-/// called: a copy can change the name.
+/// `command` in its saved form when it carries a password after `--password`, whatever its program
+/// is called: a copy can change the name.
 pub(crate) fn login(command: &str) -> Option<String> {
     let line = command.trim();
     let tokens = gtp::command_tokens(line);
-    tokens.windows(2).any(|w| w[0].value == PASSWORD).then(|| with_placeholders(line, &tokens))
+    tokens.windows(2).any(|w| w[0].value == PASSWORD && !w[1].value.is_empty()).then(|| with_placeholders(line, &tokens))
 }
 
 /// The scan form's command for the iKataGo client at `exe`: the saved form, the password kept
@@ -311,12 +311,28 @@ pub(crate) fn takes_saved_password(command: &str, roots: &[std::path::PathBuf]) 
         && gtp::prepare_launch(command, roots).is_some_and(|spec| launch_spec(&spec, None).is_err())
 }
 
-/// Whether an import that starts `before` as `after` (both from [`login`]) would lose the
-/// password: one of the two is an iKataGo command, and yet the start of `after` does not get the
-/// saved password in place of its placeholder.
-pub(crate) fn loses_password(before: &str, after: &str, roots: &[std::path::PathBuf]) -> bool {
-    if parse(before).is_none() && parse(after).is_none() { return false; }
-    parse(after).is_none() || gtp::prepare_launch(after, roots).is_none_or(|spec| launch_spec(&spec, None).is_ok())
+/// Why the credential store cannot take a password over from a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PasswordLoss {
+    /// The command names no user to keep it by.
+    UserName,
+    /// The start would not put the saved password in place of its placeholder.
+    Launch,
+}
+
+/// Whether an import that saves `before` as `after` (both from [`login`]) would lose the password:
+/// one of the two is an iKataGo command, and yet `after` cannot use a saved one. An SSH host
+/// (`remote`) runs the command as it is saved.
+pub(crate) fn password_loss(before: &str, after: &str, remote: bool, roots: &[std::path::PathBuf]) -> Option<PasswordLoss> {
+    let client = parse(after);
+    let user = match &client {
+        Some(client) => client.user_name().map(str::to_owned),
+        None => parse(before)?.user_name().map(str::to_owned),
+    };
+    if user.is_none_or(|user| user.trim().is_empty()) { return Some(PasswordLoss::UserName); }
+    let starts = client.is_some() && (remote
+        || gtp::prepare_launch(after, roots).is_some_and(|spec| launch_spec(&spec, None).is_err()));
+    (!starts).then_some(PasswordLoss::Launch)
 }
 
 /// The passwords in an iKataGo client's started command, as its output may print them. The client

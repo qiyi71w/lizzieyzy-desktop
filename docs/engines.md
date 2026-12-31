@@ -590,7 +590,10 @@ If you confirm an import with missing files, edit that entry’s launch command 
     settings, and as a Java import saves them. The store takes the password first; only then does
     the command become `--password "{saved-password}"`, and an **Engine game** (引擎对局) side that
     remembers exactly that command is rewritten with it, so nothing has to be entered again. A
-    command without `--username` is left as it is. Several entries with one user name keep the
+    command without `--username` is left as it is when the program starts or saves its settings;
+    a full Java import, for a local or remote (SSH) engine, does not start with such a password:
+    its preview names the engine, and you add the user name in Java or leave **Copy credentials**
+    off for it. Several entries with one user name keep the
     password of the last one in the list, which also replaces a password saved before.
   - For typed passwords and full imports, where no credential store is available or the
     store does not take a password, the command keeps it as written and the engine starts as

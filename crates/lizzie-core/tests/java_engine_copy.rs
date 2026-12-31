@@ -2731,21 +2731,27 @@ mod launch_names {
         (plan, rows, bytes, error)
     }
 
-    /// Imports the first Java entry with its password allowed.
+    /// Imports the first Java entry with its password allowed, copying every file but maybe its
+    /// program.
     fn import(wb: &mut Workbench, java: &Path, full: bool, copy: bool) -> Imported {
+        let imported = import_any(wb, java, full, copy);
+        assert!(!copy || imported.files.iter().all(|f| f.kind == lizzie_core::api::ImportFileKind::Program || f.destination.is_some()));
+        imported
+    }
+
+    fn import_any(wb: &mut Workbench, java: &Path, full: bool, copy: bool) -> Imported {
         let source = JavaSource::new(java, None);
         let mut bytes = 0;
         let (files, depends_on_java) = if full {
             let id = wb.preview_java_import(java_import::read(&source).unwrap()).id;
             if copy {
                 let prepared = wb.java_file_selection(id, vec![0], vec![]).unwrap()();
-                let CommandResult::JavaImportFiles { revision, files, bytes: total, error: None, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
+                let CommandResult::JavaImportFiles { revision, bytes: total, error: None, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
                 assert!(wb.java_files_current(id, Some(revision), &[0]));
                 if let Some(job) = wb.java_engine_copy(id, &[0]).unwrap() {
                     assert!(wb.finish_java_engine_copy(id, job.run(|_, _| {})).unwrap());
                 }
                 bytes = total.unwrap_or(0);
-                assert!(files[0].iter().all(|f| f.kind == lizzie_core::api::ImportFileKind::Program || f.destination.is_some()));
             }
             let report = wb.apply_java_import(id, &[0], false, false, true, None).unwrap().unwrap();
             wb.log_java_import(&report);
@@ -2913,11 +2919,131 @@ mod launch_names {
         let mut wb = open(&product, &vault);
         let (before, session) = (snapshot(&product), wb.config().clone());
         let id = wb.preview_java_import(java_import::read(&JavaSource::new(&java, None)).unwrap()).id;
+        // Known before it is submitted, and only for that choice: with the files copied it works.
+        for (allowed, uncopied) in [(&[][..], None), (&[1], Some("product.jei_pathBlocked\n2"))] {
+            let prepared = wb.java_file_selection(id, allowed.to_vec(), vec![]).unwrap()();
+            let CommandResult::JavaImportFiles { error: None, uncopied_error, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
+            assert_eq!(uncopied_error.as_deref(), uncopied);
+        }
         let refused = wb.apply_java_import(id, &[1], false, false, true, None).unwrap_err();
         assert_eq!(refused.message, "product.jei_pathBlocked\n2");
         assert_eq!((snapshot(&product), wb.config(), vault.read("Alice")), (before, &session, None));
         wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
         assert_eq!(read_back_commands(&product).len(), 1);
+    }
+
+    /// A certificate always stays where it is, so copying the rest does not help here: the plan
+    /// says that neither way works, and a submission writes nothing.
+    #[test]
+    fn a_certificate_left_in_a_folder_the_password_cannot_be_used_from_is_named_by_the_plan() {
+        const REFUSED: &str = "product.jei_pathBlocked\n1";
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_entries(&tmp.path().join("back`tick"), json!([
+            {"name":"Client", "command":client("engines/ikatago-alias -cacerts certs/ca.pem")}]), json!({}));
+        link_client(&java, LAYOUTS[0].0, LAYOUTS[0].1);
+        write(&java.join("certs/ca.pem"), b"certificate");
+        let product = tmp.path().join("product");
+        let vault = Arc::new(Vault::default());
+        let mut wb = open(&product, &vault);
+        let before = snapshot(&product);
+        let id = wb.preview_java_import(java_import::read(&JavaSource::new(&java, None)).unwrap()).id;
+        let prepared = wb.java_file_selection(id, vec![0], vec![]).unwrap()();
+        let CommandResult::JavaImportFiles { error, uncopied_error, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
+        assert_eq!((error.as_deref(), uncopied_error.as_deref()), (Some(REFUSED), Some(REFUSED)));
+        assert_eq!(wb.java_engine_copy(id, &[0]).err().unwrap().message, REFUSED);
+        assert_eq!(wb.apply_java_import(id, &[0], false, false, true, None).unwrap_err().message, REFUSED);
+        assert_eq!((snapshot(&product), vault.read("Alice")), (before, None));
+    }
+
+    /// What decides is the command finally saved: a path the password could not be put beside is
+    /// no obstacle once the files it leads to are copied.
+    #[test]
+    fn a_copy_lets_a_client_use_its_password_that_could_not_from_its_java_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_entries(&tmp.path().join("back`tick"), json!([
+            {"name":"Client", "command":client("engines/ikatago-alias -config cfg/client.cfg")}]), json!({}));
+        link_client(&java, LAYOUTS[0].0, LAYOUTS[0].1);
+        write(&java.join("cfg/client.cfg"), b"config");
+        let product = tmp.path().join("product");
+        let vault = Arc::new(Vault::default());
+        let imported = import(&mut open(&product, &vault), &java, true, true);
+        assert!(!imported.depends_on_java);
+        assert!(Path::new(&starts_with_password(&product, &vault).program).starts_with(storage(&product).resources_dir));
+    }
+
+    /// A copy whose path cannot be written into the command is not used, so it is not made: the
+    /// command keeps the original and everything says so. The other files are still copied.
+    #[test]
+    fn a_copy_the_command_cannot_name_stays_in_the_java_folder() {
+        for full in [false, true] {
+            for odd in ["program", "weight", "config"] {
+                let tmp = tempfile::tempdir().unwrap();
+                let name = |file: &str, plain: &str| if odd == file { format!("it's {plain}") } else { plain.to_owned() };
+                let (program, weight, config) = (name("program", "ikatago"), name("weight", "net.bin.gz"), name("config", "client.cfg"));
+                let java = java_entries(tmp.path(), json!([{"name":"Client",
+                    "command":client(&format!("\"engines/{program}\" -model \"weights/{weight}\" -config \"cfg/{config}\""))
+                        .replace("engines/it's ikatago", "engines/ikatago's")}]), json!({}));
+                let program = program.replace("it's ikatago", "ikatago's");
+                let named = [java.join("engines").join(&program), java.join("weights").join(&weight), java.join("cfg").join(&config)];
+                write(&named[0], CLIENT);
+                write(&named[1], b"a weight");
+                write(&named[2], b"config");
+                let product = tmp.path().join("p\"q");
+                let resources = storage(&product).resources_dir;
+                let vault = Arc::new(Vault::default());
+                let imported = import_any(&mut open(&product, &vault), &java, full, true);
+                let case = format!("full {full}, {odd}");
+                assert!(imported.depends_on_java, "{case}");
+                let started = starts_with_password(&product, &vault);
+                let used = [started.program.clone(), started.args[1].clone(), started.args[3].clone()];
+                let mut bytes = 0;
+                for (i, file) in imported.files.iter().enumerate() {
+                    let kept = ["program", "weight", "config"][i] == odd;
+                    assert_eq!(file.destination.is_none(), kept, "{case}: {file:?}");
+                    assert_eq!(Path::new(&used[i]), file.destination.as_ref().map_or(named[i].as_path(), Path::new), "{case}");
+                    let content = std::fs::read(&named[i]).unwrap();
+                    if kept { assert!(holding(&resources, &content).is_empty(), "{case}: no unused copy"); } else { bytes += content.len() as u64; }
+                    assert!(imported.logs.contains(file.destination.as_deref().unwrap_or("-> original")), "{case}: {}", imported.logs);
+                }
+                assert_eq!(imported.bytes, bytes, "{case}");
+                let history = std::fs::read_dir(resources.join("java-import/history")).unwrap().next().unwrap().unwrap().path();
+                let record: serde_json::Value = serde_json::from_slice(&std::fs::read(history).unwrap()).unwrap();
+                assert_eq!(record["entries"][0]["files"].as_array().unwrap().len(), 2, "{case}");
+            }
+        }
+    }
+
+    /// An allowed password can only be kept by its user name. Without one the whole full import is
+    /// refused, wherever the client runs; without that password it imports.
+    #[test]
+    fn a_full_import_names_the_client_whose_password_has_no_user_name() {
+        const REFUSED: &str = "product.jei_nameBlocked\n1";
+        for remote in [false, true] {
+            for user in ["", " --username \"\""] {
+                for copy in [false, true] {
+                    let tmp = tempfile::tempdir().unwrap();
+                    let mut entry = json!({"name":"Client", "command":format!("engines/ikatago-alias{user} --password {SECRET} --platform all")});
+                    if remote { entry.as_object_mut().unwrap().extend(json!({"useJavaSSH":true, "ip":"offline.invalid", "userName":"go"}).as_object().unwrap().clone()); }
+                    let java = java_entries(tmp.path(), json!([entry, {"name":"Other", "command":"engines/ikatago-alias"}]), json!({}));
+                    link_client(&java, LAYOUTS[0].0, LAYOUTS[0].1);
+                    let product = tmp.path().join("product");
+                    let vault = Arc::new(Vault::default());
+                    let mut wb = open(&product, &vault);
+                    let (before, session) = (snapshot(&product), wb.config().clone());
+                    let id = wb.preview_java_import(java_import::read(&JavaSource::new(&java, None)).unwrap()).id;
+                    let prepared = wb.java_file_selection(id, vec![0], vec![]).unwrap()();
+                    let CommandResult::JavaImportFiles { error, uncopied_error, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
+                    assert_eq!((error.as_deref(), uncopied_error.as_deref()), (Some(REFUSED), Some(REFUSED)));
+                    let refused = if copy { wb.java_engine_copy(id, &[0]).err().unwrap() }
+                        else { wb.apply_java_import(id, &[0], false, false, true, None).unwrap_err() };
+                    assert_eq!(refused.message, REFUSED);
+                    assert_eq!((snapshot(&product), wb.config()), (before, &session));
+                    assert!(vault.0.lock().unwrap().is_empty());
+                    wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
+                    assert_eq!(read_back_commands(&product).len(), 1);
+                }
+            }
+        }
     }
 
     /// What the user types into the engine settings is saved as typed, also where an import would
@@ -3064,7 +3190,7 @@ mod launch_names {
             if full {
                 let id = wb.preview_java_import(java_import::read(&source).unwrap()).id;
                 let prepared = wb.java_file_selection(id, vec![0], vec![]).unwrap()();
-                let CommandResult::JavaImportFiles { revision, files, bytes: None, error, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
+                let CommandResult::JavaImportFiles { revision, files, bytes: None, error, uncopied_error: None, .. } = wb.finish_java_file_selection(prepared) else { panic!() };
                 assert_eq!(error.as_deref(), Some(BLOCKED));
                 assert!(files[0].iter().all(|f| f.destination.is_none()));
                 assert!(!wb.java_files_current(id, Some(revision), &[0]));
