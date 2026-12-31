@@ -51,7 +51,7 @@ If you confirm an import with missing files, edit that entry’s launch command 
   adds an empty entry at the top of the Go group and saves it at once.
   **Import engines from Java** (从 Java 版导入引擎) opens the engines-only import. If you have
   unsaved edits, save them, discard them or cancel to keep editing. This also applies when you
-  open the import from the Help menu.
+  open the import from the **Help** (帮助) menu.
   **New from downloaded files** is unavailable while a package, a weight or the config is missing;
   its tooltip names what is missing and the page to get it.
   The entries are grouped by engine category under the titles **Go** (围棋), **Gomoku** (五子棋)
@@ -1076,7 +1076,7 @@ If you confirm an import with missing files, edit that entry’s launch command 
   resource failure. When the failure has a reason of its own (a file type that is not
   supported, a package that does not match the catalog, a refused HumanSL model, a failed
   integrity check and the like), the window shows that one line in the interface language and
-  the technical detail goes to the log (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
+  the technical detail goes to the log (**Help** > **Diagnostics and Logs** (诊断与日志));
   only a general failure adds a second line with the detail, its sensitive parts removed.
   A download that no allowed address delivered says so, with why the last address failed, and
   offers, for a download started in this window, **Retry** (重试). When the file comes from

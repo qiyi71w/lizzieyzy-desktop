@@ -243,12 +243,13 @@ where you left off afterwards. The guide also covers rules, appearance, the win-
 analysis habits. Only values brought over by the import are marked as imported.
 
 **Help** > **Import settings from LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置)
-offers both imports later. [Engines only](settings-and-data.md#importing-lizzieyzy-next-java-settings)
+offers both imports later. [**Engines only**](settings-and-data.md#importing-lizzieyzy-next-java-settings)
 adds selected engines without switching or starting one. Repair moved paths in the preview.
 You can start an engine from the report or, if you kept an entry with missing files, fix its
 command in the engine list first.
 Expand each selected entry to copy its SSH or iKataGo password. Review any shared accounts
-before confirming. You can leave the passwords in Java and enter them later in Engine settings.
+before confirming. You can leave the passwords in Java and enter them later in
+**Engine settings** (引擎设置).
 Finishing, skipping or confirming that you want to close the first-use guide applies your startup
 choice unless an engine is already running. A full import outside the guide reloads engines
 immediately. The full import preview
@@ -266,8 +267,8 @@ Confirming reads the Java side again for the files the import copies: the streng
 Java folder's `strength-models` folder, the board, background and stone pictures Java's
 settings point to and, when **Copy the engine files into LizzieYzy Next** (把引擎文件复制到
 LizzieYzy Next) is ticked in the preview, the engine programs, dependencies, weights and configs
-used from the Java folders. In the guide, expand the engine details and select an engine name
-to check where its files will be used and which engines share a config. Keep files still used
+used from the Java folders. In the guide, expand **Engine details** (引擎明细) and select an
+engine name to check where its files will be used and which engines share a config. Keep files still used
 in their original locations (see
 [Importing LizzieYzy Next (Java) settings](settings-and-data.md#importing-lizzieyzy-next-java-settings)).
 If you copy more engines later, both import modes recognize unchanged shared configs.

@@ -68,8 +68,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   If another window has saved different settings, this window stops saving settings
   to protect those changes. Reopen the app before importing again.
 - For **Full import** (完整导入), use the guide's **Import settings** (导入设置) step at the first
-  start (no settings of this client yet) and **Help** (帮助) > **Import settings from LizzieYzy Next (Java)**
-  (从 LizzieYzy Next（Java 版）导入设置). Choose the Java settings folder (the one with
+  start (no settings of this client yet) and **Help** > **Import settings from LizzieYzy Next (Java)**.
+  Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
   `LizzieYzyNext` folders are suggested when they exist). The preview shows how many settings come
   over and the engine list, and under **Needs attention** (需要留意) only what may need the user:
@@ -189,9 +189,10 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   When engines, or a customized local command of **Deep analysis settings**, use files
   inside the Java folder or the given Java program folder, the preview
   offers **Copy the engine files into LizzieYzy Next**, off by default for a full import,
-  with the total size; when an engine that needs **Copy credentials** (复制凭据) is among
-  them, the size is the most the copy takes, since that engine's files are copied only with its
-  credentials; when every file is already here, it says no extra space is needed. Whether a file
+  with an estimate of the space needed for your current selection. For engines that require
+  **Copy credentials** (复制凭据), the estimate includes their files only when you grant permission.
+  It updates when you change that choice. If every file is already here, the preview says no
+  extra space is needed. Whether a file
   is inside those folders is decided by where it really is, with links and `..` resolved: a file
   that really lies elsewhere, also when a command reaches it through a link or a `..` path, or a
   link deep in a copied program folder points out of the Java folders, is never copied, and the
