@@ -378,7 +378,7 @@ impl Workbench {
             if let Some(target) = target { next.engine.engines[target.position as usize - 1] = profile; }
             else { next.engine.engines.push(profile); }
         }
-        conflicts::mark_similar(&mut next.engine, &preview.plan.origins);
+        conflicts::mark_similar(&mut next.engine, &self.config.engine.java_origins, &preview.plan.origins);
         // Checked again on what is about to be saved, before the first write.
         let commands = chosen.keys().filter_map(|&i| Some((i as usize, preview.batch.profiles[i as usize].as_ref()?)))
             .filter(|(_, p)| p.ssh.is_none()).map(|(i, p)| (i, p.command.as_str()));

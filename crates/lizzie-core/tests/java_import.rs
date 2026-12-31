@@ -1304,6 +1304,46 @@ fn a_similar_entry_never_inherits_the_import_of_one_that_is_gone() {
     assert!(view.rows[0].conflicts.len() == 1 && !view.rows[0].conflicts[0].previous_import);
 }
 
+/// What an earlier import noted about a family of similar entries holds for every record that
+/// comes after it, however the settings came by that record.
+#[test]
+fn a_later_record_keeps_what_earlier_ones_noted_about_its_family() {
+    use lizzie_core::api::JavaEngineChoice;
+    let entry = |moves: u32| json!({"name":"Alpha", "command":"engines/fake-katago gtp", "initialCommand":format!("time_settings 20 3 {moves}")});
+    for earlier in ["replaced", "full", "full twice", "kept both"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+        write_entries(&java, &[entry(4), entry(5)]);
+        let mut wb = workbench(&product, Recorder::default());
+        let id = wb.preview_java_engines(read()).id;
+        import_rows(&mut wb, id, &[0], false);
+        write_entries(&java, &[entry(4)]);
+        match earlier {
+            "replaced" => {
+                let replace_id = Some(wb.config().engine.engines[0].id.clone());
+                let id = wb.preview_java_engines(read()).id;
+                wb.apply_java_engines(id, &[JavaEngineChoice { index: 0, replace_id }], true, None, read()).unwrap().unwrap();
+            }
+            "kept both" => {
+                let id = wb.preview_java_engines(read()).id;
+                import_rows(&mut wb, id, &[0], false);
+                let engines = wb.config().engine.engines[1..].to_vec();
+                wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
+            }
+            _ => for _ in 0..earlier.split(' ').count() {
+                let id = preview(&mut wb, &java).id;
+                wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
+            }
+        }
+        drop(wb);
+        assert_eq!(attributed(&product, &java), [[0]], "{earlier}: the entry itself is still known");
+        write_entries(&java, &[entry(5)]);
+        assert_eq!(attributed(&product, &java), [Vec::<usize>::new()], "{earlier}: only the other entry is left");
+    }
+}
+
 /// The only entry of its name and command can change in Java and still be the one imported before,
 /// once or several times.
 #[test]
@@ -1439,6 +1479,11 @@ fn earlier_origin_records_are_matched_only_while_one_entry_can_be_meant() {
         assert_eq!(attributed(&product, &java), [none(), none()]);
         write_entries(&java, &[entry(5)]);
         assert_eq!(attributed(&product, &java), [none()], "two records, one entry");
+        let mut wb = workbench(&product, Recorder::default());
+        let engines = wb.config().engine.engines[..1].to_vec();
+        wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
+        drop(wb);
+        assert_eq!(attributed(&product, &java), [none()], "one of the two is deleted");
     }
 }
 

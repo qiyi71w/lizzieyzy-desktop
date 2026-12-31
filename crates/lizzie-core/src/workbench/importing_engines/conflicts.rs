@@ -8,7 +8,7 @@ use crate::engine::profile::{EngineProfile, EngineSettings, JavaEngineOrigin};
 use crate::java_import::{origin::Entry, shown_command, shown_name, EngineBatch};
 use crate::sanitize::{sanitize, REDACTED};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 fn fingerprint(value: impl AsRef<[u8]>) -> String {
@@ -85,6 +85,16 @@ fn several_alike(entries: &[JavaEngineOrigin], record: &JavaEngineOrigin) -> boo
     entries.iter().filter(|e| alike(e, record)).nth(1).is_some()
 }
 
+/// Whether `records` know that the source once listed several entries like that of `record`: an
+/// import noted it, or two older records may stand for two such entries.
+fn had_several(records: &BTreeMap<String, JavaEngineOrigin>, record: &JavaEngineOrigin) -> bool {
+    let mut earlier = 0;
+    records.values().filter(|o| o.source == record.source && alike(o, record)).any(|other| {
+        if other.fingerprint.is_none() { earlier += 1; }
+        other.similar || earlier > 1
+    })
+}
+
 /// The one entry of the source the engine with `record` was imported from, if that is certain.
 fn owner(record: &JavaEngineOrigin, settings: &EngineSettings, entries: &[JavaEngineOrigin]) -> Option<usize> {
     if entries.first()?.source != record.source { return None; }
@@ -98,13 +108,8 @@ fn owner(record: &JavaEngineOrigin, settings: &EngineSettings, entries: &[JavaEn
         if let Some(index) = position(&|e| possible(e) && e.fingerprint == record.fingerprint) { return Some(index); }
     }
     // Only an edited entry is left. It is the same one where the source never listed another
-    // like it; two older records may stand for two such entries.
-    let mut earlier = 0;
-    for other in settings.java_origins.values().filter(|o| o.source == record.source && alike(o, record)) {
-        if other.similar { return None; }
-        if other.fingerprint.is_none() { earlier += 1; }
-    }
-    if earlier > 1 || several_alike(entries, record) { return None; }
+    // like it.
+    if had_several(&settings.java_origins, record) || several_alike(entries, record) { return None; }
     position(&|e| possible(e) && alike(e, record))
 }
 
@@ -282,8 +287,9 @@ pub(super) fn plan(batch: &EngineBatch, settings: &EngineSettings, roots: &[Path
     Plan { rows, origins }
 }
 
-pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, candidate: &crate::java_import::Candidate,
-    roots: &[PathBuf], receipt: Option<&str>) {
+/// `previous` are the records in force before the import, which clears those of `settings`.
+pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, previous: &BTreeMap<String, JavaEngineOrigin>,
+    candidate: &crate::java_import::Candidate, roots: &[PathBuf], receipt: Option<&str>) {
     let directory = candidate.source.config_dir.canonicalize().unwrap_or_else(|_| candidate.source.config_dir.clone());
     let source = fingerprint(directory.as_os_str().as_encoded_bytes());
     let engines = candidate.mapped.engines.as_deref().unwrap_or_default();
@@ -302,16 +308,27 @@ pub(in crate::workbench) fn record_full(settings: &mut EngineSettings, candidate
         record_rewrite(&mut origin, profile, roots);
         settings.java_origins.insert(profile.id.clone(), origin);
     }
-    mark_similar(settings, &origins);
+    mark_similar(settings, previous, &origins);
 }
 
-/// Every import notes which of the earlier ones the source now lists more than one candidate
-/// for. The note stays when those entries are gone again.
-pub(super) fn mark_similar(settings: &mut EngineSettings, entries: &[JavaEngineOrigin]) {
-    let Some(source) = entries.first().map(|e| &e.source) else { return };
-    for record in settings.java_origins.values_mut().filter(|o| o.source == *source) {
-        record.similar |= several_alike(entries, record);
+/// Ends every change of the records. An import notes for which of them the source, listing
+/// `entries`, has more than one candidate. That is a fact of the whole family: each record takes
+/// it over from `previous`, the records before the change, whichever of those are gone.
+pub(super) fn mark_similar(settings: &mut EngineSettings, previous: &BTreeMap<String, JavaEngineOrigin>, entries: &[JavaEngineOrigin]) {
+    let source = entries.first().map(|e| &e.source);
+    for record in settings.java_origins.values_mut().filter(|record| !record.similar) {
+        record.similar = source == Some(&record.source) && several_alike(entries, record) || had_several(previous, record);
     }
+}
+
+/// Drops the records of the engines no longer in the list.
+pub(in crate::workbench) fn retain(settings: &mut EngineSettings, engines: &[EngineProfile]) {
+    let listed = |id: &String| engines.iter().any(|entry| entry.id == *id);
+    settings.java_file_receipts.retain(|id, _| listed(id));
+    if settings.java_origins.keys().all(listed) { return; }
+    let previous = settings.java_origins.clone();
+    settings.java_origins.retain(|id, _| listed(id));
+    mark_similar(settings, &previous, &[]);
 }
 pub(super) fn record_rewrite(origin: &mut JavaEngineOrigin, profile: &EngineProfile, roots: &[PathBuf]) {
     let (command, _) = command_key(profile, roots);

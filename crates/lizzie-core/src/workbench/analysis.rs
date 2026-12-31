@@ -2440,8 +2440,7 @@ impl Workbench {
         let list = engines.clone();
         let unchanged_rest = self.config.engine.startup == startup && cloud.is_none();
         self.commit_config(|c| {
-            c.engine.java_origins.retain(|id, _| list.iter().any(|entry| entry.id == *id));
-            c.engine.java_file_receipts.retain(|id, _| list.iter().any(|entry| entry.id == *id));
+            super::importing_engines::conflicts::retain(&mut c.engine, &list);
             c.engine.engines = list;
             c.engine.startup = startup;
             if let Some(cloud) = cloud {

@@ -526,7 +526,7 @@ impl Workbench {
         let (mut config, persisted) =
             mapped.apply(&self.config, &self.persisted, copy_credentials, copy_contribution, copy_quick_links, self.active_language);
         let receipt = copied.as_ref().map(|c| c.receipt.as_str());
-        super::importing_engines::conflicts::record_full(&mut config.engine, &candidate, self.engines.roots(), receipt);
+        super::importing_engines::conflicts::record_full(&mut config.engine, &self.config.engine.java_origins, &candidate, self.engines.roots(), receipt);
         if candidate.mapped.analysis_command.is_some() {
             config.engine.java_analysis_receipt = receipt.map(str::to_owned);
         }
