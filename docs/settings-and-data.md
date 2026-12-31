@@ -19,7 +19,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   you start an imported engine.
 
   **Imported from this source** (曾从此处导入) marks an engine that came from this very entry,
-  through either kind of import. If the entry has changed in Java since, the preview lists the
+  through either kind of import. A full import leaves no such mark on an engine whose entry holds
+  a credential. If the entry has changed in Java since, the preview lists the
   differences. When Java has or had several entries with the same name and command and it is not
   certain which one an engine came from, the mark is left out; the engine is still listed as a
   possible duplicate. Of each entry the settings keep only one-way fingerprints for this, never
