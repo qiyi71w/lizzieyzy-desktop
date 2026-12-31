@@ -19,11 +19,21 @@
 
 pub mod slots;
 pub mod engine_files;
+mod selection;
+pub use selection::{read_engines, EngineBatch};
+pub(crate) use selection::shown_name;
+
+pub(crate) enum RepairFailure {
+    InvalidRoots { old: bool, new: bool },
+    Unchanged,
+    Stale,
+}
 mod appearance;
 mod themes;
 mod matches;
 mod cloud;
 mod contribution;
+pub(crate) mod origin;
 pub use cloud::{CloudImportCredentials, WindowsCredentialEnv, read_java_cloud_secret, windows_cloud_credential_dirs};
 pub use contribution::{ContributionCredentials, ContributionSecrets};
 
@@ -34,7 +44,7 @@ use serde_json::{Map, Value};
 use crate::api::{
     EngineProblem, ImportEngineView, ImportFailure, ImportItemView, ImportReason, ImportStatus, ImportTarget, JavaEngineFiles,
 };
-use crate::engine::gtp::{join_command, prepare_launch, split_command, FILE_PATH_OPTIONS};
+use crate::engine::gtp::{join_command, split_command};
 use crate::engine::profile::{new_profile_id, CustomPdaMode, CustomPdaSettings, EngineKomi, EngineProfile, EngineSettings, EngineStartup};
 use crate::engine::rules::RuleSet;
 use crate::engine::runtime::LeelaOption;
@@ -58,6 +68,8 @@ pub struct JavaSource {
     pub program_dir: Option<PathBuf>,
     /// The program folder given, left out as this product's own ([`JavaSource::without_own_program`]).
     pub refused_program_dir: Option<PathBuf>,
+    // Only the current engines-only preview replays these edits. Never serialized.
+    repairs: selection::Repairs,
 }
 
 impl JavaSource {
@@ -72,6 +84,7 @@ impl JavaSource {
             config_dir,
             program_dir: program_dir.map(Path::to_path_buf),
             refused_program_dir: None,
+            repairs: Default::default(),
         }
     }
 
@@ -485,6 +498,8 @@ pub struct LeelaOptionImport {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MappedEngine {
+    /// The entry as Java wrote it; `profile` has its paths resolved.
+    pub(crate) entry: origin::Entry,
     pub java_index: usize,
     pub profile: EngineProfile,
     /// The command or initial commands hold credentials, or its SSH password is set: imported
@@ -681,15 +696,12 @@ impl Candidate {
     }
 }
 
-/// Reads the Java configuration. Only `config.txt` is required; an unreadable `persist` is
-/// reported and its settings are left out.
-pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
-    let config_file = source.config_dir.join(CONFIG_FILE);
+fn read_config(config_file: &Path) -> Result<Map<String, Value>, ImportFailure> {
     let shown_path = config_file.to_string_lossy().into_owned();
     if !config_file.is_file() {
         return Err(ImportFailure::NoConfig { path: shown_path });
     }
-    let config = match read_json(&config_file) {
+    let config = match read_json(config_file) {
         Ok(Value::Object(m)) => m,
         Ok(_) => {
             return Err(ImportFailure::Invalid {
@@ -710,6 +722,14 @@ pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
             })
         }
     };
+    Ok(config)
+}
+
+/// Reads the Java configuration. Only `config.txt` is required; an unreadable `persist` is
+/// reported and its settings are left out.
+pub fn read(source: &JavaSource) -> Result<Candidate, ImportFailure> {
+    let config_file = source.config_dir.join(CONFIG_FILE);
+    let config = read_config(&config_file)?;
     let mut r = Reader {
         source,
         mapped: Mapped::default(),
@@ -1792,7 +1812,7 @@ impl Reader<'_> {
     fn imported(&mut self, key: String, target: ImportTarget, value: String) {
         let it = self.item(key, ImportStatus::Imported);
         it.target = Some(target);
-        it.value = Some(sanitize(&value));
+        it.value = Some(shown_command(&value));
     }
 
     /// A value Java would not use either; one holding credentials is reported without it.
@@ -2200,7 +2220,7 @@ impl Reader<'_> {
         self.matches(ui, &mut handled);
         self.contribution(ui, leelaz, &mut handled);
         self.cloud(leelaz, &mut handled);
-        self.engines(ui, leelaz, &mut handled);
+        self.engines(ui, leelaz, &mut handled, Some(&self.source.roots()));
 
         // `Utils.getEngineData`: the older engine lists are read only without
         // `engine-settings-list` (then they are the engines, see `engines`).
@@ -3096,7 +3116,12 @@ impl Reader<'_> {
     }
 
     /// The engine list and the start-up choice.
-    fn engines(&mut self, ui: &Map<String, Value>, leelaz: &Map<String, Value>, handled: &mut Handled) {
+    // Full import resolves paths here. Selection needs the untouched command to distinguish
+    // external transports before checking and recording its local dependencies together.
+    fn engines(
+        &mut self, ui: &Map<String, Value>, leelaz: &Map<String, Value>, handled: &mut Handled,
+        full_import_roots: Option<&[PathBuf]>,
+    ) {
         let flag = |key: &str| ui.get(key).and_then(as_bool).unwrap_or(false);
         let int = |key: &str| ui.get(key).and_then(as_i64).unwrap_or(-1);
         let entries: Vec<Map<String, Value>> = match leelaz.get("engine-settings-list") {
@@ -3150,10 +3175,13 @@ impl Reader<'_> {
                 .filter(|&i| i < entries.len());
         }
 
-        let roots = self.source.roots();
         let mut mapped: Vec<MappedEngine> = Vec::new();
+        let mut contents = Vec::new();
+        let source_id = |e: &Map<String, Value>| e.get("id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_owned);
+        let mut counts = std::collections::HashMap::new();
+        for id in entries.iter().filter_map(source_id) { *counts.entry(id).or_insert(0) += 1; }
         for (index, entry) in entries.iter().enumerate() {
-            let (view, profile) = engine(index, entry, default == Some(index), &roots, self.mapped.cloud.as_ref());
+            let (view, profile) = engine(index, entry, default == Some(index), full_import_roots, self.mapped.cloud.as_ref());
             if let Some((mut profile, ssh_password)) = profile {
                 if profile.cloud.is_some() && self.mapped.cloud.is_none() {
                     self.mapped.cloud = Some(crate::cloud::CloudSettings::default());
@@ -3162,7 +3190,11 @@ impl Reader<'_> {
                     let existing: Vec<EngineProfile> = mapped.iter().map(|m| m.profile.clone()).collect();
                     profile.id = new_profile_id(&existing);
                 }
+                let id = source_id(entry).filter(|id| counts.get(id) == Some(&1));
+                let (identity, content) = origin::read(id, entry, &profile);
+                contents.push(content);
                 mapped.push(MappedEngine {
+                    entry: identity,
                     java_index: index,
                     credential: view.credential,
                     profile,
@@ -3171,6 +3203,7 @@ impl Reader<'_> {
             }
             self.engines.push(view);
         }
+        origin::number(&mut mapped, &contents);
         self.imported(
             "leelaz.engine-settings-list".into(),
             ImportTarget::Engines,
@@ -3492,7 +3525,7 @@ fn engine(
     index: usize,
     e: &Map<String, Value>,
     is_default: bool,
-    roots: &[PathBuf],
+    full_import_roots: Option<&[PathBuf]>,
     cloud_settings: Option<&crate::cloud::CloudSettings>,
 ) -> (ImportEngineView, Option<(EngineProfile, Option<JavaSecret>)>) {
     let text = |k: &str| e.get(k).map(shown).unwrap_or_default();
@@ -3514,7 +3547,7 @@ fn engine(
         .collect();
     let mut view = ImportEngineView {
         index: index as u32,
-        name: name.clone(),
+        name: selection::shown_name(&name),
         command: sanitize(&original),
         status: ImportStatus::Imported,
         reason: None,
@@ -3524,6 +3557,7 @@ fn engine(
         unmigrated_fields,
         incompatible_fields,
         java_files: JavaEngineFiles::Elsewhere,
+        files: Vec::new(),
         java_app_missing: false,
     };
     // Java recognizes cloud markers before process/SSH path preparation.
@@ -3565,7 +3599,10 @@ fn engine(
     // at launch whether stored benchmark results still apply to the files used here.
     let thread_policy = match e.get("threadPolicy") {
         None | Some(Value::Null) => None,
-        Some(v) => serde_json::from_value::<ThreadPolicy>(v.clone()).ok().or_else(|| {
+        // An engine-only import leaves out an entry with private fields here; a full one leaves
+        // out the fields.
+        Some(v) => (if full_import_roots.is_some() { selection::public("threadPolicy", v) } else { Some(v.clone()) })
+            .and_then(|v| serde_json::from_value::<ThreadPolicy>(v).ok()).or_else(|| {
             problems.push(EngineProblem::InvalidValue {
                 field: "threadPolicy".into(),
             });
@@ -3578,14 +3615,16 @@ fn engine(
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim();
+    // Its fields are open-ended: the private ones, which no form here edits, are left out.
     let gtp_configuration = match e.get("gtpConfigurationProfile").and_then(Value::as_object) {
         Some(profile) if !protocol.is_empty() => Some(GtpConfiguration {
             protocol: protocol.to_string(),
-            profile: profile.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            profile: profile.iter().filter_map(|(k, v)| Some((k.clone(), selection::public(k, v)?))).collect(),
         }),
         _ => None,
     };
 
+    let password_wrapper = uses_password_wrapper(&original);
     let command = if let Some(launch) = &cloud_launch {
         cloud::marker(launch).to_owned()
     } else {
@@ -3602,11 +3641,15 @@ fn engine(
                 }
                 original.clone()
             }
-            None => resolve_command(&original, roots, &mut problems),
+            None => match full_import_roots {
+                Some(roots) if !password_wrapper => resolve_command(&original, roots, &mut problems),
+                _ => original.clone(),
+            },
         }
     };
-    view.command = sanitize(&command);
-    view.credential = sanitize(&original) != original || sanitize(&initial) != initial || ssh_password.is_some();
+    view.command = shown_command(&command);
+    view.credential = password_wrapper || sanitize(&original) != original || sanitize(&initial) != initial || ssh_password.is_some()
+        || selection::sensitive(&name) || gtp_configuration.as_ref().is_some_and(|g| selection::sensitive(&g.protocol));
     view.credential |= cloud_launch.as_ref().is_some_and(|launch|
         cloud::url_has_credentials(&launch.url) || sanitize(&launch.args) != launch.args);
     // A remote engine's missing file is its key on this computer, never a bundled engine's.
@@ -3635,6 +3678,20 @@ fn engine(
     (view, Some((profile, ssh_password)))
 }
 
+/// In sshpass -p introduces a password, whereas in ssh it specifies a port. Do not
+/// inspect the wrapper's arguments as files or expose any part of the wrapped command.
+pub(crate) fn uses_password_wrapper(command: &str) -> bool {
+    split_command(command.trim()).iter().any(|token| {
+        let name = token.rsplit(['/', '\\']).next().unwrap_or_default();
+        name.eq_ignore_ascii_case("sshpass") || name.eq_ignore_ascii_case("sshpass.exe")
+    })
+}
+
+/// `command` for showing.
+pub(crate) fn shown_command(command: &str) -> String {
+    if uses_password_wrapper(command) { crate::sanitize::REDACTED.into() } else { sanitize(command) }
+}
+
 /// Whether `path` is in a macOS app's `Contents/app/`, where LizzieYzy Next (Java) keeps its
 /// bundled engine and weights.
 fn in_java_app(path: &Path) -> bool {
@@ -3644,39 +3701,11 @@ fn in_java_app(path: &Path) -> bool {
 /// The command with paths relative to the Java folders made absolute (as Java would launch it),
 /// recording paths that do not exist. A command that needs no change is kept as written.
 fn resolve_command(command: &str, roots: &[PathBuf], problems: &mut Vec<EngineProblem>) -> String {
-    let Some(spec) = prepare_launch(command, roots) else {
-        problems.push(EngineProblem::EmptyCommand);
-        return command.to_string();
-    };
-    let mut tokens = vec![spec.program];
-    tokens.extend(spec.args);
-
-    let program = Path::new(&tokens[0]);
-    let found = if program.is_absolute() {
-        program.is_file()
-    } else if tokens[0].contains(['/', '\\']) {
-        false
-    } else {
-        // A bare name is looked up on PATH when the process starts.
-        on_path(&tokens[0])
-    };
-    if !found {
-        problems.push(EngineProblem::ProgramNotFound {
-            path: sanitize(&tokens[0]),
-        });
+    let mut resolved = command.to_owned();
+    if !crate::engine::ssh::is_external_ssh(command) {
+        selection::local_files(&mut resolved, roots, None, None, problems);
     }
-    for w in tokens.windows(2) {
-        if FILE_PATH_OPTIONS.contains(&w[0].as_str()) && !w[1].starts_with('-') && !Path::new(&w[1]).exists() {
-            problems.push(EngineProblem::FileNotFound {
-                option: w[0].clone(),
-                path: sanitize(&w[1]),
-            });
-        }
-    }
-    if tokens == split_command(command.trim()) {
-        return command.to_string();
-    }
-    join_command(&tokens).unwrap_or_else(|| command.to_string())
+    resolved
 }
 
 fn on_path(name: &str) -> bool {
@@ -4072,6 +4101,8 @@ impl Mapped {
         for (field, value) in &self.theme { theme[*field] = value.clone(); }
         c.appearance_defaults = serde_json::from_value(theme).expect("validated theme values");
         if let Some((profiles, last)) = self.kept_engines(copy_credentials, config) {
+            c.engine.java_origins.clear();
+            c.engine.java_file_receipts.clear();
             c.engine.engines = profiles;
             c.engine.last_engine = last;
             set!(c.engine.startup, self.startup);

@@ -266,6 +266,28 @@ fn batch() -> MatchSessionSettings {
 }
 
 #[test]
+fn java_import_cannot_replace_a_participant_while_a_game_is_in_progress() {
+    use lizzie_core::java_import::{read_engines, JavaSource};
+    let mut m = Match::new();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("new"), "fixture").unwrap();
+    std::fs::write(dir.path().join("config.txt"), r#"{"leelaz":{"engine-settings-list":[{"name":"Second","command":"./new"}]}}"#).unwrap();
+    let read = || read_engines(&JavaSource::new(dir.path(), None)).unwrap();
+    let p = m.wb.preview_java_engines(read());
+    m.start(genmove());
+    m.serve(&|_, _| None);
+    assert_eq!(m.phase(), Some(MatchPhase::Playing));
+    let before = m.world.running();
+    let choice = [JavaEngineChoice { index: 0, replace_id: Some("two".into()) }];
+    assert_eq!(m.wb.apply_java_engines(p.id, &choice, true, None, read()).unwrap(), Err("product.jei_busy"));
+    assert!(m.wb.preview_java_engines(read()).rows[0].conflicts[0].occupied);
+    m.finish_turn("D4");
+    assert_eq!(m.phase(), Some(MatchPhase::Playing));
+    assert_eq!(m.world.running(), before);
+    assert_eq!(m.world.ids(), before);
+}
+
+#[test]
 fn acceptance_is_not_start_and_only_the_mover_is_asked() {
     let mut m = Match::new();
     m.start(genmove());

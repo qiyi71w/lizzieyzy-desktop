@@ -173,6 +173,44 @@ fn record(wb: &Workbench) -> (GameType, Option<GomokuRule>, u16, u16, usize) {
 }
 
 #[test]
+fn appending_java_entries_keeps_the_analysing_process_and_detected_category() {
+    use lizzie_core::java_import::{read_engines, JavaSource};
+    let dir = tempfile::tempdir().unwrap();
+    let world = World::default();
+    let mut wb = workbench(dir.path(), &world);
+    wb.save_engine_settings(vec![katago()], EngineStartup::Default).unwrap();
+    wb.start_engines();
+    let id = world.engine(KATAGO);
+    serve(&mut wb, &world, id);
+    let before = wb.inspect();
+    assert!(before.engine.analysing);
+    let category = wb.config().engine.engines[0].category;
+    assert_eq!(category.unwrap().source, CategorySource::Rules);
+    let log = world.log(id);
+    let java = dir.path().join("java");
+    std::fs::create_dir(&java).unwrap();
+    // Java's 15x15 and global no-capture choice do not identify a launcher's game type.
+    std::fs::write(java.join("config.txt"), r#"{"ui":{"no-capture":true},"leelaz":{"engine-settings-list":[
+        {"name":"Unidentified", "command":"./local gtp", "width":15, "height":15, "isDefault":true}
+    ]}}"#).unwrap();
+    std::fs::write(java.join("local"), "offline").unwrap();
+    let source = JavaSource::new(&java, None);
+    let preview = wb.preview_java_engines(read_engines(&source).unwrap());
+    let choice = lizzie_core::api::JavaEngineChoice { index: 0, replace_id: None };
+    wb.apply_java_engines(preview.id, &[choice], false, None, read_engines(&source).unwrap()).unwrap().unwrap();
+    let after = wb.inspect();
+    assert!(after.engine.analysing);
+    assert_eq!(after.engine.foreground, before.engine.foreground);
+    assert_eq!(after.document, before.document);
+    assert_eq!(world.started(), [KATAGO]);
+    assert_eq!(world.log(id), log);
+    let reopened = workbench(dir.path(), &world);
+    let entries = &reopened.config().engine.engines;
+    assert_eq!(entries[0].category, category);
+    assert_eq!((entries[1].category, entries[1].width, entries[1].height), (None, 15, 15));
+}
+
+#[test]
 fn global_default_and_matching_suggestions_are_independent() {
     let entry = |id: &str, category: Option<EngineCategory>, is_default: bool| EngineProfile {
         id: id.into(),

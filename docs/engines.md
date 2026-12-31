@@ -5,6 +5,34 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
 
 ## Engine list and engine options
 
+To [import selected engines from LizzieYzy Next (Java)](settings-and-data.md#importing-lizzieyzy-next-java-settings),
+choose **Engines only** (仅导入引擎). You can add separate entries or replace idle ones.
+Both have preload off. Importing does not switch engines or change your startup choice.
+Expand a checked SSH or iKataGo entry to copy its password. The default keeps any password
+already saved here. Check the report for accounts that still need a password. An iKataGo
+command uses `{saved-password}` even when you leave its password in Java.
+If you approve a shared password change, existing commands for that account also use
+`{saved-password}`. Linked engine match settings follow the change. Remote commands
+whose password depends on shell expansion or escaping are skipped. A session password
+is not copied to the system store. After a restart, the saved password applies again;
+if there is none, enter the password again. You can stop before the settings are saved,
+even after file copying finishes or when importing connection details without files.
+
+In the preview you can repair shared paths together or choose a file for one entry only.
+If you confirm an import with missing files, edit that entry’s launch command before starting it.
+
+- When [importing Java settings](settings-and-data.md#importing-lizzieyzy-next-java-settings),
+  **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) defaults to on for
+  **Engines only** and off for **Full import** (完整导入). The space estimate counts shared files
+  once. Select an engine name in the preview or report to check file locations and shared
+  references. Editing a shared config affects every entry using it. Separate source configs
+  remain independent, even with identical contents. On a later import, check which entries
+  use each version. Share your edited local copy to keep those entries in sync, or copy
+  the Java version separately. Restoring a deleted copy also brings it back for every
+  entry that still points to it. Changes to a program or its dependencies
+  get a separate copy rather than replacing an older version. Copied KataGo programs remain
+  external engines. Keep any files the report shows as still used in their original locations.
+
 - Engines: the engine list (the **Engine list** (引擎列表) page of the **Engine settings** (引擎设置)
   window, opened by `Alt+X`, the engine menu's **Engine settings** and function search,
   also while a setup task such as a download runs; the window's navigation stays held meanwhile)
@@ -21,6 +49,9 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   config, with the command **Confirm engine setup** (确认引擎配置) writes for them and the name
   `KataGo (<model>)`; it is not saved until **Save changes** (保存修改). **Blank engine** (空白引擎)
   adds an empty entry at the top of the Go group and saves it at once.
+  **Import engines from Java** (从 Java 版导入引擎) opens the engines-only import. If you have
+  unsaved edits, save them, discard them or cancel to keep editing. This also applies when you
+  open the import from the **Help** (帮助) menu.
   **New from downloaded files** is unavailable while a package, a weight or the config is missing;
   its tooltip names what is missing and the page to get it.
   The entries are grouped by engine category under the titles **Go** (围棋), **Gomoku** (五子棋)
@@ -554,15 +585,18 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
     quoted for a POSIX shell. On a Windows host whose SSH default shell is `cmd`, a password with
     `\` or `"` in it may reach the client changed, and the login fails.
   - A password written into an iKataGo command (by an earlier version of this client, by hand, or
-    by a LizzieYzy Next (Java) import with **Copy credentials** (复制凭据), see
+    by a full LizzieYzy Next (Java) import with **Copy credentials** (复制凭据), see
     [Importing LizzieYzy Next (Java) settings](settings-and-data.md#importing-lizzieyzy-next-java-settings))
     moves into the credential store by itself: when the program starts, whenever it saves its
     settings, and as a Java import saves them. The store takes the password first; only then does
     the command become `--password "{saved-password}"`, and an **Engine game** (引擎对局) side that
     remembers exactly that command is rewritten with it, so nothing has to be entered again. A
-    command without `--username` is left as it is. Several entries with one user name keep the
+    command without `--username` is left as it is when the program starts or saves its settings;
+    a full Java import, for a local or remote (SSH) engine, does not start with such a password:
+    its preview names the engine, and you add the user name in Java or leave **Copy credentials**
+    off for it. Several entries with one user name keep the
     password of the last one in the list, which also replaces a password saved before.
-  - Where no credential store is available (for example Linux without Secret Service), or the
+  - For typed passwords and full imports, where no credential store is available or the
     store does not take a password, the command keeps it as written and the engine starts as
     before; the password then stays in `config.json`. When the settings cannot be written after
     the store took the password, a settings save or a Java import puts the store back as it was,
@@ -1053,7 +1087,7 @@ Local, remote and cloud engines, engine options, the GTP console, engine resourc
   resource failure. When the failure has a reason of its own (a file type that is not
   supported, a package that does not match the catalog, a refused HumanSL model, a failed
   integrity check and the like), the window shows that one line in the interface language and
-  diagnostics record the failure category (**Help > Diagnostics and Logs** (帮助 > 诊断与日志));
+  diagnostics record the failure category (**Help** > **Diagnostics and Logs** (诊断与日志));
   only a general failure adds a second line with the detail, its sensitive parts removed.
   A download that no allowed address delivered says so, with why the last address failed, and
   offers, for a download started in this window, **Retry** (重试). When the file comes from

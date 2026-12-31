@@ -242,6 +242,15 @@ fn addresses_record(command: &Command) -> bool {
         | C::AnswerRulesPrompt { .. }
         | C::ChooseJavaFolder { .. }
         | C::PreviewJavaImport { .. }
+        | C::PreviewJavaEngines { .. }
+        | C::AppendJavaEngines { .. }
+        | C::PlanJavaEngines { .. }
+        | C::CheckJavaCredential { .. }
+        | C::RevokeJavaCredential { .. }
+        | C::ChooseJavaFile { .. }
+        | C::RepairJavaEngines { .. }
+        | C::CancelJavaEngineCopy { .. }
+        | C::PlanJavaImportFiles { .. }
         | C::ApplyJavaImport { .. }
         | C::CancelJavaImportCopy
         | C::Resource { .. }

@@ -392,32 +392,27 @@ impl ResourceStore {
             None => ANALYSIS_EXAMPLE.to_vec(),
         })
     }
-    /// Puts the verified file `staged` (SHA-256 `digest`) into the weights folder as `name`, as
-    /// 导入自定义权重 does ([`Self::import_weight`]: a taken name gets a number), and records it.
-    /// Returns the weight, its receipt file and the bytes that receipt file had before (a receipt
-    /// left without its weight), for the caller to take back.
-    pub(crate) fn add_weight(&self, catalog: &Catalog, staged: &Path, name: &str, digest: String) -> ResourceResult<(PathBuf, PathBuf, Option<Vec<u8>>)> {
-        let extension = weight_extension_len(name).ok_or(ResourceError::UnsupportedWeight)?;
-        let directory = self.weights_dir();
-        fs::create_dir_all(&directory)?;
-        let target = unique_weight_target(&directory, name, extension);
-        let receipt = weight_receipt_path(&target);
-        let earlier = fs::read(&receipt).ok();
-        place_new(staged, &target, None)?;
-        if let Err(error) = self.record_weight_digest(catalog, &target, digest) {
-            let _ = fs::remove_file(&target);
+    /// A Java copy has already shown the target. Never silently choose a different name,
+    /// or replace an orphan receipt that belongs to an earlier weight.
+    pub(crate) fn add_weight(&self, catalog: &Catalog, staged: &Path, target: &Path, digest: String) -> ResourceResult<PathBuf> {
+        let receipt = weight_receipt_path(target);
+        place_new(staged, target, None)?;
+        let result = (|| -> ResourceResult<()> {
+            let record = Self::weight_digest(catalog, target, digest)?;
+            let bytes = serde_json::to_vec_pretty(&record)?;
+            let mut out = OpenOptions::new().write(true).create_new(true).open(&receipt)?;
+            if let Err(e) = out.write_all(&bytes).and_then(|_| out.sync_all()) {
+                drop(out);
+                let _ = fs::remove_file(&receipt);
+                return Err(e.into());
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            let _ = fs::remove_file(target);
             return Err(error);
         }
-        Ok((target, receipt, earlier))
-    }
-    /// Puts the verified HumanSL model `staged` into the HumanSL folder as `name` (a taken name
-    /// gets `_1`, `_2`, … as [`Self::import_human_sl_model`] does).
-    pub(crate) fn add_human_sl_model(&self, staged: &Path, name: &str) -> ResourceResult<PathBuf> {
-        let directory = self.human_sl_models_dir();
-        fs::create_dir_all(&directory)?;
-        let target = unique_human_sl_target(&directory, name);
-        place_new(staged, &target, None)?;
-        Ok(target)
+        Ok(receipt)
     }
     pub fn import_weight(
         &self,
@@ -510,6 +505,11 @@ impl ResourceStore {
         weight_entry(&canonical, Some(receipt))
     }
     fn record_weight_digest(&self, catalog: &Catalog, path: &Path, digest: String) -> ResourceResult<WeightReceipt> {
+        let receipt = Self::weight_digest(catalog, path, digest)?;
+        write_json(&weight_receipt_path(path), &receipt)?;
+        Ok(receipt)
+    }
+    fn weight_digest(catalog: &Catalog, path: &Path, digest: String) -> ResourceResult<WeightReceipt> {
         let meta = fs::metadata(path)?;
         let catalog_model_id = catalog
             .models
@@ -522,7 +522,6 @@ impl ResourceStore {
             modified_nanos: modified_nanos(&meta),
             catalog_model_id,
         };
-        write_json(&weight_receipt_path(path), &receipt)?;
         Ok(receipt)
     }
     /// Inventory never hashes large weights. A receipt is trusted only for unchanged size/mtime.
@@ -1190,7 +1189,7 @@ fn modified_nanos(meta: &fs::Metadata) -> u128 {
 /// Weight files: KataGo's `.bin.gz`/`.txt.gz` and KataGomo's `.onnx`, by name only.
 const WEIGHT_EXTENSIONS: [&str; 3] = [".bin.gz", ".txt.gz", ".onnx"];
 /// The byte length of `name`'s weight extension, matched without case.
-fn weight_extension_len(name: &str) -> Option<usize> {
+pub(crate) fn weight_extension_len(name: &str) -> Option<usize> {
     let name = name.to_ascii_lowercase();
     WEIGHT_EXTENSIONS.iter().find(|ext| name.ends_with(*ext)).map(|ext| ext.len())
 }
@@ -1221,7 +1220,7 @@ fn unique_weight_target(directory: &Path, name: &str, extension: usize) -> PathB
         NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
     ))
 }
-fn weight_receipt_path(path: &Path) -> PathBuf {
+pub(crate) fn weight_receipt_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(
         "{}.resource.json",
         path.file_name().unwrap_or_default().to_string_lossy()
@@ -1270,7 +1269,7 @@ fn clean_cache(directory: &Path, include_partial: bool) -> ResourceResult<u64> {
 }
 
 /// [`fs::hard_link`], except where a unit test makes its thread's drive one without hard links.
-fn hard_link(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn hard_link(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(test)]
     if placing_without_hard_links::NO_HARD_LINKS.with(std::cell::Cell::get) {
         return Err(std::io::ErrorKind::Unsupported.into());
@@ -1468,6 +1467,55 @@ mod placing_without_hard_links {
 
         assert_eq!(repaired, store.analysis_config());
         assert_eq!(fs::read(&repaired).unwrap(), ANALYSIS_EXAMPLE);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn java_copy_without_hard_links_rolls_back_an_implicit_shared_config() {
+        use crate::java_import::{self, engine_files, JavaSource};
+        let temp = tempfile::tempdir().unwrap();
+        let java = temp.path().join("java");
+        fs::create_dir_all(java.join("bin")).unwrap();
+        fs::write(java.join("bin/katago"), b"engine").unwrap();
+        fs::write(java.join("gtp.cfg"), b"source").unwrap();
+        std::os::unix::fs::symlink("../gtp.cfg", java.join("bin/default.cfg")).unwrap();
+        fs::write(java.join("config.txt"), br#"{"leelaz":{"engine-settings-list":[{"name":"Test","command":"bin/katago gtp -config gtp.cfg"}]}}"#).unwrap();
+        let store = ResourceStore::new(temp.path().join("resources"));
+        let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
+        let catalog = Catalog::embedded().unwrap();
+        let plan = engine_files::plan(&candidate.engine_files, &[(0, "test".into())], &store, &catalog).unwrap();
+        let staged = plan.stage(&AtomicBool::new(false), |_, _| {}).unwrap();
+        assert!(without_hard_links(|| staged.commit(&store, &catalog)).is_err());
+        assert!(!store.root().join("java-import").exists());
+        assert_eq!(fs::read(java.join("bin/default.cfg")).unwrap(), b"source");
+    }
+
+    #[test]
+    fn java_copy_without_hard_links_keeps_the_existing_config_and_records_the_weight() {
+        use crate::java_import::{self, engine_files, JavaSource};
+        let temp = tempfile::tempdir().unwrap();
+        let java = temp.path().join("java");
+        fs::create_dir_all(java.join("bin")).unwrap();
+        fs::write(java.join("bin/katago"), b"engine").unwrap();
+        fs::write(java.join("net.bin.gz"), b"weight").unwrap();
+        fs::write(java.join("gtp.cfg"), b"source").unwrap();
+        fs::write(java.join("config.txt"), br#"{"leelaz":{"engine-settings-list":[{"name":"Test","command":"bin/katago gtp -model net.bin.gz -config gtp.cfg"}]}}"#).unwrap();
+        let store = ResourceStore::new(temp.path().join("resources"));
+        let candidate = java_import::read(&JavaSource::new(&java, None)).unwrap();
+        let profile = &candidate.mapped.engines.as_ref().unwrap()[0].profile;
+        let catalog = Catalog::embedded().unwrap();
+        let plan = engine_files::plan(&candidate.engine_files, &[(0, profile.id.clone())], &store, &catalog).unwrap();
+        let staged = plan.stage(&AtomicBool::new(false), |_, _| {}).unwrap();
+        create_file_once(&store.gtp_config(), b"existing").unwrap();
+        let copied = without_hard_links(|| staged.commit(&store, &catalog)).unwrap();
+        let command = copied.rewrite(0, &profile.command).unwrap();
+        copied.keep();
+        let tokens = crate::engine::gtp::split_command(&command);
+        assert_eq!(fs::read(&tokens[0]).unwrap(), b"engine");
+        assert_eq!(fs::read(&tokens[3]).unwrap(), b"weight");
+        assert_eq!(fs::read(&tokens[5]).unwrap(), b"source");
+        assert_eq!(fs::read(store.gtp_config()).unwrap(), b"existing");
+        assert_eq!(store.inventory().unwrap().weights[0].sha256, Some(sha256_file(Path::new(&tokens[3])).unwrap()));
     }
 
     /// Where the drive has no hard links, an imported weight or HumanSL model is copied into

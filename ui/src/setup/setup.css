@@ -22,6 +22,8 @@
   box-shadow: var(--ds-shadow-dialog);
   outline: none;
 }
+/* A Help menu opened over the non-modal editor must remain usable, below modal dialogs. */
+body:has(> .auto-setup-window) #menubar .dropdown { z-index: 26; }
 .setup-title {
   flex: none;
 }

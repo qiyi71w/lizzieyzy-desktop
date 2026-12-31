@@ -21,12 +21,22 @@ import { outcomeText } from "./outcome";
 import "./setup.css";
 import { remoteComputeCard } from "../cloud/center";
 import { engineListCard } from "../engine/catalog";
+import { openJavaImport } from "../javaImport";
 
 let resources: ResourcesView | null = null;
 let officialWeights: OfficialWeightView[] | null = null;
 let tuning: TuningView | null = null;
 let refreshWindow: (() => void) | null = null;
-let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): boolean } | null = null;
+let windowInstance: { focus(page: EngineSettingsPage, ctx: SetupContext): boolean; settleEngines(): Promise<boolean> } | null = null;
+
+/** Both Help and Add can change the catalog while the editor still owns a draft. */
+export function importJavaSettings(enginesOnly: boolean): Promise<void> {
+  return openJavaImport({
+    settleEngineDraft: async () => windowInstance ? windowInstance.settleEngines() : true,
+    settings: () => openEngineSettings("engines"),
+    resources: () => resourceCommand({ type: "OpenResourceFolder" }),
+  }, enginesOnly);
+}
 let footerStatus = "";
 const seenOutcomes = new Set<string>();
 
@@ -803,6 +813,20 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
   frame.addEventListener("pointerdown", (event) => event.stopPropagation());
   refreshWindow = update;
   windowInstance = {
+    async settleEngines() {
+      if (closing) return false;
+      const card = cards.get("engines");
+      if (card?.unsaved?.()) {
+        if (active !== "engines") show("engines", {});
+        // Saving temporarily makes the whole card inert, including the Add button.
+        const origin = document.activeElement;
+        if (!(await card.settle!())) return false;
+        if (origin instanceof HTMLElement && frame.contains(origin)) origin.focus();
+      }
+      // Help may have removed the menu item that opened the dialog.
+      if (!frame.contains(document.activeElement)) frame.focus();
+      return true;
+    },
     focus(key, nextContext) {
       frame.focus();
       if (!setupBusy() || FREE_PAGES[key]) show(key, nextContext);

@@ -31,6 +31,7 @@ mod fox;
 mod fox_kifu;
 mod hawkeye;
 mod importing;
+mod importing_engines;
 mod information;
 mod humansl;
 mod humansl_model;
@@ -70,7 +71,9 @@ pub use readboard::{CaptureSave, ReadBoardInstall};
 pub use fox_kifu::FoxKifuJob;
 pub use tencent_kifu::TencentKifuJob;
 pub use ogs_kifu::{OgsKifuJob, OgsKifuTask, OGS_LINK_FAILED, OGS_LINK_RATE_LIMITED};
-pub use importing::{EngineCopyJob, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
+pub use importing::{EngineCopyJob, PreparedJavaFiles, PreparedJavaImport, IMPORT_COPY_STOPPED, IMPORT_NEEDS_REPLACE, IMPORT_STALE};
+pub use importing_engines::PreparedSelection;
+pub use importing_engines::consent::{JavaPasswordStore, PasswordSnapshot, PasswordWrite};
 pub use quick_links::QUICK_LINK_FAILED;
 pub use recovery::RecoveryStep;
 pub use resources::{
@@ -405,18 +408,28 @@ pub struct Workbench {
     portable_not_copied: Vec<crate::api::PortableNotCopiedView>,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
-    /// Why the settings file is not written in this run ([`settings::SettingsFile::LeftAsItIs`]);
-    /// `None` when it may be.
-    settings_file_fault: Option<String>,
+    /// Do not replace settings this session could not load or that another importer replaced.
+    settings_file_fault: Option<ApiError>,
+    /// Keep the bytes already read or serialized, not an extra Config clone. Once an
+    /// append starts, a competing window can still win *after* our job stops or fails.
+    saved_settings: std::cell::RefCell<Option<Vec<u8>>>,
+    guard_java_saves: bool,
     /// Java configuration folders found in Java's conventional locations.
     java_candidates: Vec<String>,
     /// The Java import the user is looking at, by preview id.
     java_preview: Option<(u64, crate::java_import::Candidate)>,
+    java_engines: Option<importing_engines::Preview>,
+    java_password_store: Option<Arc<dyn JavaPasswordStore>>,
+    next_java_approval: u64,
+    java_plan: Option<std::io::Result<crate::java_import::engine_files::CopyPlan>>,
+    java_file_revision: Option<u64>,
     /// The Java engine files copied for that preview, put in place when it is applied.
     java_engine_files: Option<(u64, crate::java_import::engine_files::Staged)>,
     /// The copy of the Java engine files running for an import.
     java_copy: Option<importing::EngineCopy>,
     next_preview: u64,
+    java_request: u64,
+    next_engine_plan: u64,
     /// Whether the Java import applied in this run brought KataGo's startup rules.
     java_rules_imported: Option<bool>,
     /// Engine resources: detection, recommendation, acquisition tasks and setup plans.
@@ -543,7 +556,9 @@ impl Workbench {
         let first_use = matches!(loaded.file, settings::SettingsFile::Missing);
         let settings_file_fault = match loaded.file {
             settings::SettingsFile::Missing | settings::SettingsFile::Usable => None,
-            settings::SettingsFile::LeftAsItIs(cause) => Some(cause),
+            settings::SettingsFile::LeftAsItIs(cause) => Some(settings_error(
+                SETTINGS_FILE_KEPT, format_args!("{}: {cause}", storage.config_file.display()),
+            )),
         };
         let mut config = loaded.config;
         let resources = resources::ResourceFlow::new(&storage, &config.network);
@@ -690,12 +705,21 @@ impl Workbench {
             portable_not_copied: Vec::new(),
             diagnostics,
             settings_file_fault,
+            saved_settings: std::cell::RefCell::new(loaded.bytes),
+            guard_java_saves: false,
             java_candidates: Vec::new(),
             java_preview: None,
+            java_engines: None,
+            java_password_store: None,
+            next_java_approval: 0,
+            java_plan: None,
+            java_file_revision: None,
             java_engine_files: None,
             java_copy: None,
             java_rules_imported: None,
             next_preview: 0,
+            java_request: 0,
+            next_engine_plan: 0,
             resources,
             tuning: tuning::TuningFlow::default(),
             editing: editing::Editing::default(),
@@ -776,30 +800,42 @@ impl Workbench {
     }
 
     fn write_config(&self, config: &Config) -> Result<(), ApiError> {
-        self.settings_file_writable()?;
-        settings::save_config(&self.storage.config_file, config, &self.storage.resources_dir)
-            .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
-        self.layouts_unsaved.set(false);
-        self.config_unsaved.set(false);
-        Ok(())
+        self.save_settings_files(config, None)
     }
 
-    /// Settings and window state as one write ([`settings::save_both`]).
     fn save_settings_files(&self, config: &Config, persisted: Option<&Persisted>) -> Result<(), ApiError> {
-        self.settings_file_writable()?;
-        settings::save_both(&self.storage, config, persisted).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+        let _lock = self.guard_java_saves.then(|| self.lock_java_settings()).transpose()?;
+        self.write_settings_locked(config, persisted)
+    }
+
+    /// Placement already holds the import lock. Validate after acquiring it, even for a
+    /// later explicit save or exit-time layout upgrade in a window whose import failed.
+    fn write_settings_locked(&self, config: &Config, persisted: Option<&Persisted>) -> Result<(), ApiError> {
+        let previous = self.settings_before_write(persisted.is_some())?;
+        self.store_settings(config, persisted, previous.as_deref())
+    }
+
+    fn store_settings(&self, config: &Config, persisted: Option<&Persisted>, previous: Option<&[u8]>) -> Result<(), ApiError> {
+        let bytes = settings::write_both(&self.storage, config, persisted, previous)
+            .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+        self.saved_settings.replace(Some(bytes));
         self.layouts_unsaved.set(false);
         self.config_unsaved.set(false);
         Ok(())
     }
 
-    /// Refuses to write over a settings file that was there at start-up but could not be loaded
-    /// (nor kept as a backup): it holds the user's settings, which the next start can still read.
-    fn settings_file_writable(&self) -> Result<(), ApiError> {
-        let Some(cause) = &self.settings_file_fault else {
-            return Ok(());
-        };
-        Err(settings_error(SETTINGS_FILE_KEPT, format_args!("{}: {cause}", self.storage.config_file.display())))
+    fn settings_before_write(&self, rollback: bool) -> Result<Option<Vec<u8>>, ApiError> {
+        if let Some(error) = &self.settings_file_fault { return Err(error.clone()); }
+        if !rollback && !self.guard_java_saves { return Ok(None); }
+        let previous = settings::read_previous(&self.storage.config_file).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+        if self.guard_java_saves && previous != *self.saved_settings.borrow() {
+            // Missing or unreadable settings are a retryable I/O failure, not another
+            // window's edits. Compare on-disk versions, never the normalized runtime view.
+            let bytes = previous.as_deref().ok_or_else(|| settings_error(SETTINGS_SAVE_FAILED, std::io::ErrorKind::NotFound))?;
+            serde_json::from_slice::<Config>(bytes).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
+            return Err(ApiError::new(ErrorKind::Io, importing_engines::OTHER_SETTINGS));
+        }
+        Ok(previous)
     }
 
     /// A user settings change: applied only once it is on disk, so the projection never shows a
@@ -1328,7 +1364,7 @@ impl Workbench {
     pub fn set_display_settings(&mut self, settings: DisplaySettings) -> Result<bool, ApiError> {
         let Some(settings) = self.next_display(settings)? else { return Ok(false) };
         let estimate = self.config.display.kata_estimate;
-        self.commit_config(|c| c.display = settings)?;
+        self.commit_config(|c| c.set_display(settings))?;
         self.display_settings_changed(estimate);
         Ok(true)
     }
@@ -1381,7 +1417,12 @@ impl Workbench {
             return Ok(false);
         }
         let ends = matches!(self.config.onboarding, settings::Onboarding::InProgress { .. }) && onboarding == settings::Onboarding::Completed;
-        self.commit_config(|c| c.onboarding = onboarding)?;
+        self.commit_config(|c| {
+            c.onboarding = onboarding;
+            if ends {
+                c.guide_import = None;
+            }
+        })?;
         if ends && self.engines.running_profiles().next().is_none() {
             self.start_engines();
         }
@@ -1412,7 +1453,7 @@ impl Workbench {
         let (display_changed, analysis_changed) = (display.is_some(), analysis.is_some());
         self.commit_config(|c| {
             if let Some(display) = display {
-                c.display = display;
+                c.set_display(display);
             }
             if let Some(analysis) = analysis {
                 c.engine.analysis = analysis;
@@ -1559,11 +1600,11 @@ impl Workbench {
         // deleted, the settings file is put back as it was (or removed if there was none), so
         // that the failed reset changes nothing, upgraded layouts not yet saved included.
         let previous = if next != self.config {
-            self.settings_file_writable()?;
-            let previous = settings::read_previous(&self.storage.config_file).map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
-            settings::save_config(&self.storage.config_file, &next, &self.storage.resources_dir)
+            let lock = self.guard_java_saves.then(|| self.lock_java_settings()).transpose()?;
+            let previous = self.settings_before_write(true)?;
+            let bytes = settings::write_config(&self.storage.config_file, &next, &self.storage.resources_dir)
                 .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
-            Some(previous)
+            Some((previous, bytes, lock))
         } else {
             None
         };
@@ -1572,13 +1613,14 @@ impl Workbench {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
                 let e = match &previous {
-                    Some(previous) => settings::put_back(&self.storage.config_file, previous.as_deref(), e),
+                    Some((previous, _, _)) => settings::put_back(&self.storage.config_file, previous.as_deref(), e),
                     None => e,
                 };
                 return Err(settings_error(WINDOW_STATE_RESET_FAILED, e));
             }
         }
-        if previous.is_some() {
+        if let Some((_, bytes, _)) = previous {
+            self.saved_settings.replace(Some(bytes));
             self.layouts_unsaved.set(false);
         }
         self.config = next;

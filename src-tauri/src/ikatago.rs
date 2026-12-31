@@ -21,6 +21,9 @@ pub struct Adapter {
 }
 
 impl Adapter {
+    pub(crate) fn import_accounts(&self) -> crate::java_passwords::Layer<'_> {
+        crate::java_passwords::Layer::lock(KIND, &self.store, &self.staged, &self.session)
+    }
     pub fn new(store: Store) -> Arc<Adapter> {
         Arc::new(Adapter {
             store,

@@ -22,7 +22,7 @@ use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::layout::{Format, LayoutId};
 use lizzie_core::settings::{
     BigWinrateSettings, BigWinrateStyle, Config, DisplaySettings, EstimateStyle, FramePlacement, HawkeyeBranch,
-    HawkeyePeriod, Language, MatchIdentity, MatchSettings, MoveRankMode, Onboarding, OnboardingStep, Persisted, ProblemSide,
+    HawkeyePeriod, Language, MatchIdentity, MatchSettings, MoveRankMode, Onboarding, OnboardingSource, OnboardingStep, Persisted, ProblemSide,
     ProblemSort, ProxyMode, Storage, SubBoardMode, WindowPlacement,
 };
 use lizzie_core::workbench::{Workbench, IMPORT_NEEDS_REPLACE, IMPORT_STALE, SETTINGS_SAVE_FAILED};
@@ -44,7 +44,10 @@ fn storage(dir: &Path) -> Storage {
 }
 
 fn workbench(dir: &Path, launcher: Recorder) -> Workbench {
-    Workbench::new(storage(dir), Some("zh-CN"), Box::new(launcher), Vec::new())
+    let wb = Workbench::new(storage(dir), Some("zh-CN"), Box::new(launcher), Vec::new());
+    // The log's thread has made the data folder: no snapshot meets it halfway.
+    assert!(wb.diagnostics().flush());
+    wb
 }
 
 const SECRETS: [&str; 3] = ["UPLOAD-SECRET", "SSH-SECRET", "TOKEN-SECRET"];
@@ -177,13 +180,15 @@ fn java_dir(root: &Path) -> PathBuf {
     dir
 }
 
-/// Every file under `dir` with its bytes, to show the Java folder is untouched.
+/// Every file under `dir` with its bytes, to show the Java folder is untouched. The product's
+/// daily log is left out: its own thread writes it at any time.
 fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).unwrap() {
             let p = e.unwrap().path();
+            if p.ends_with("data/logs") { continue; }
             if p.is_dir() {
                 out.push((p.clone(), Vec::new()));
                 stack.push(p);
@@ -208,10 +213,1569 @@ fn item<'a>(items: &'a [lizzie_core::api::ImportItemView], key: &str) -> &'a liz
         .unwrap_or_else(|| panic!("no item {key}"))
 }
 
+fn additions(indices: &[u32]) -> Vec<lizzie_core::api::JavaEngineChoice> {
+    indices.iter().map(|&index| lizzie_core::api::JavaEngineChoice { index, replace_id: None }).collect()
+}
+
 fn saved_config(dir: &Path) -> Config {
     serde_json::from_slice(&std::fs::read(storage(dir).config_file).unwrap()).unwrap()
 }
 
+#[test]
+fn engine_selection_appends_only_the_checked_profiles_and_keeps_the_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let source = JavaSource::new(&java, None);
+    let before = snapshot(&java);
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    wb.save_engine_settings(vec![EngineProfile::default()], EngineStartup::Default).unwrap();
+    wb.set_komi(2.5).unwrap();
+    wb.set_analyze_sides(false, true);
+    let mut expected = saved_config(&product);
+    let data = product.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("untouched"), "other resources").unwrap();
+    let data_before = snapshot(&data);
+    let persisted = wb.persisted().clone();
+    let prior = wb.view(false);
+    let preview = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    assert_eq!(preview.rows.len(), 4);
+    assert!(preview.rows[0].skip.is_none());
+    assert!(preview.rows[1].skip.is_some() && preview.rows[3].skip.is_some());
+    assert!(preview.rows[2].skip.is_none());
+    assert!(!preview.rows[2].credentials[0].available);
+    let report = wb.apply_java_engines(preview.id, &additions(&[0]), false, None, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    for text in [serde_json::to_string(&preview).unwrap(), serde_json::to_string(&report).unwrap()] {
+        assert!(SECRETS.iter().all(|s| !text.contains(s)));
+    }
+    assert!(report[0].depends_on_java);
+    let after = wb.view(false);
+    assert_eq!(prior.document, after.document);
+    assert_eq!(prior.position, after.position);
+    assert_eq!(prior.engine.foreground, after.engine.foreground);
+    assert_eq!(prior.engine.paused, after.engine.paused);
+    assert_eq!(prior.engine.analysing, after.engine.analysing);
+    assert_eq!(prior.engine.analyze_black, after.engine.analyze_black);
+    assert_eq!(prior.engine.analyze_white, after.engine.analyze_white);
+    assert_eq!(wb.persisted(), &persisted);
+    assert_eq!(snapshot(&data), data_before);
+    let logs = journal::daily(&wb);
+    let imports: Vec<_> = logs.iter().filter(|e| matches!(e, LogEvent::Import { .. })).collect();
+    assert_eq!(imports, [&LogEvent::Import { imported: 0, incompatible: 0, skipped: 0, engines: 1, games: 0 }]);
+    let logs = format!("{logs:?}");
+    assert!(SECRETS.iter().all(|s| !logs.contains(s)));
+    assert!(recorder.0.lock().unwrap().is_empty());
+    let reopened = workbench(&product, recorder.clone());
+    let engine = &reopened.config().engine;
+    assert_eq!(engine.default_index(), Some(1));
+    let local = &engine.engines[1];
+    assert_eq!(Some(&local.id), report[0].added_id.as_ref());
+    assert_ne!(local.id, "java-0");
+    assert_eq!(local.name, "Local");
+    assert_eq!(local.initial_command, "time_settings 0 1 0");
+    assert_eq!(local.komi, EngineKomi::Fixed(6.5));
+    let policy = local.thread_policy.as_ref().unwrap();
+    assert_eq!((policy.source_revision, policy.threads, policy.backend.as_str()), (3, 12, "CUDA"));
+    assert_eq!(local.gtp_configuration.as_ref().unwrap().profile["maxVisits"], 800);
+    assert!(policy.environment.is_some());
+    assert_eq!(split_command(&local.command)[0], java.join("engines/fake-katago").to_str().unwrap());
+    expected.engine.engines.push(local.clone());
+    assert_eq!(engine.java_origins.keys().collect::<Vec<_>>(), [&local.id]);
+    expected.engine.java_origins.clone_from(&engine.java_origins);
+    assert_eq!(saved_config(&product), expected);
+    assert_eq!(snapshot(&java), before);
+}
+
+#[test]
+fn full_import_also_keeps_the_java_origin_for_later_engine_only_comparison() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let source = JavaSource::new(&java, None);
+    let write = |name: &str, arg: &str| std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"id":"stable", "name":name, "command":format!("engines/fake-katago {arg}")},
+        {"id":"not-imported", "name":"private", "command":"engines/fake-katago --token EXAMPLE-ONLY"}
+    ]}}).to_string()).unwrap();
+    write("Alpha", "one");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = wb.preview_java_import(java_import::read(&source).unwrap());
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    drop(wb);
+    write("Beta", "two");
+    let mut wb = workbench(&product, Recorder::default());
+    assert_eq!(wb.config().engine.java_origins.len(), 1);
+    let view = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    let old = &view.rows[0].conflicts[0];
+    assert!(old.previous_import);
+    assert_eq!(old.name, "Alpha");
+    assert!(old.differences.contains(&lizzie_core::api::JavaEngineDifference::Command));
+    assert!(!serde_json::to_string(&view).unwrap().contains("EXAMPLE-ONLY"));
+}
+#[test]
+fn a_changed_java_entry_is_not_preselected_after_renaming_both_ends() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let config = |name: &str, arg: &str| {
+        std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+            {"id":"unique-java-source", "name": name, "command":format!("engines/fake-katago {arg}")}
+        ]}}).to_string()).unwrap();
+    };
+    config("Local", "one");
+    let mut wb = workbench(&product, Recorder::default());
+    let first = wb.preview_java_engines(read());
+    wb.apply_java_engines(first.id, &additions(&[0]), false, None, read()).unwrap().unwrap();
+    let mut entries = wb.config().engine.engines.clone();
+    entries[0].name = "My own".into();
+    wb.save_engine_settings(entries, EngineStartup::Empty).unwrap();
+    config("Updated", "two");
+    let mut reopened = workbench(&product, Recorder::default());
+    let p = reopened.preview_java_engines(read());
+    assert_eq!(p.rows[0].skip, Some(lizzie_core::api::JavaEngineSkip::Conflict));
+}
+
+#[test]
+fn engine_selection_rechecks_inputs_and_keeps_a_failed_batch_retryable_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    let disk = snapshot(&product);
+    let session = wb.config().clone();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let old = wb.preview_java_engines(read());
+    let p = wb.preview_java_engines(read());
+    for (id, indices) in [(old.id, &[0][..]), (p.id, &[]), (p.id, &[0, 0]), (p.id, &[0, 1]), (p.id, &[8])] {
+        assert_eq!(wb.apply_java_engines(id, &additions(indices), false, None, read()).unwrap(), Err(IMPORT_STALE));
+    }
+    std::fs::write(java.join("weights/model.bin.gz"), "different").unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap(), Err(IMPORT_STALE));
+    let p = wb.preview_java_engines(read());
+    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()));
+    assert!(failed.is_err_and(|e| e.message.starts_with(SETTINGS_SAVE_FAILED)));
+    assert_eq!(snapshot(&product), disk);
+    assert_eq!(wb.config(), &session);
+    wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap().unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(saved_config(&product).engine.engines.len(), 1);
+    let conflict = wb.preview_java_engines(read());
+    assert_eq!(conflict.rows[0].skip, Some(lizzie_core::api::JavaEngineSkip::Conflict));
+    assert!(conflict.rows[0].conflicts[0].differences.is_empty());
+    assert!(conflict.rows[0].conflicts[0].previous_import);
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn compare_and_keep_both_uses_unique_names_and_recognizes_each_copy_after_reopen() {
+    use lizzie_core::api::{JavaEngineDifference as Diff, JavaEngineSkip};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let mut wb = workbench(&product, Recorder::default());
+    let entries = json!({"leelaz":{"engine-settings-list":[
+        {"name":"Same", "command":"engines/fake-katago gtp", "id":"../../sensitive-token"},
+        {"name":"Same", "command":"engines/fake-katago changed", "id":"../../sensitive-token"},
+        {"name":"Other", "command":"engines/fake-katago  gtp"},
+        {"name":"Same", "command":"engines/fake-katago gtp", "width":13, "height":13, "komi":6.5},
+        {"name":"Same", "command":"engines/fake-katago gtp"}
+    ]}});
+    std::fs::write(java.join("config.txt"), entries.to_string()).unwrap();
+    let p = wb.preview_java_engines(read());
+    assert_eq!(p.rows[0].skip, None);
+    assert!(p.rows[1..].iter().all(|row| row.skip == Some(JavaEngineSkip::Conflict)));
+    assert_eq!(p.rows[1].append_name, "Same (2)");
+    assert_eq!(p.rows[1].conflicts[0].differences, [Diff::Command]);
+    assert_eq!(p.rows[2].conflicts[0].differences, [Diff::Name]);
+    assert_eq!(p.rows[3].conflicts[0].differences, [Diff::Board, Diff::Komi]);
+    assert_eq!(p.rows[3].conflicts[0].target_id, None);
+    assert!(p.rows[4].conflicts[0].differences.is_empty());
+    let report = wb.apply_java_engines(p.id, &additions(&[3, 2, 1, 0]), false, None, read()).unwrap().unwrap();
+    assert_eq!(report[4].skip, Some(JavaEngineSkip::Conflict));
+    let mut wb = workbench(&product, Recorder::default());
+    let list = &wb.config().engine.engines;
+    assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Same", "Same (2)", "Other", "Same (3)"]);
+    assert_eq!(list.iter().map(|e| &e.id).collect::<std::collections::HashSet<_>>().len(), 4);
+    assert_eq!(list[3].width, 13);
+    assert_eq!(list[3].komi, EngineKomi::Fixed(6.5));
+    assert!(!std::fs::read_to_string(storage(&product).config_file).unwrap().contains("sensitive-token"));
+    let again = wb.preview_java_engines(read());
+    for (i, saved) in report[..4].iter().enumerate() {
+        let target = again.rows[i].conflicts.iter().find(|c| c.target_id == saved.added_id).unwrap();
+        assert!(target.previous_import && target.differences.is_empty(), "{target:?}");
+    }
+}
+
+#[test]
+fn replacing_is_confirmed_unique_atomic_and_bound_to_the_previewed_entries() {
+    use lizzie_core::api::JavaEngineChoice;
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let config = |version: u32| json!({"leelaz":{"engine-settings-list":[
+        {"name":"A", "id":"sourceA", "command":format!("engines/fake-katago a{version}"), "preload":true},
+        {"name":"B", "id":"sourceB", "command":format!("engines/fake-katago b{version}")},
+        {"name":"A", "command":"engines/fake-katago c"}
+    ]}});
+    std::fs::write(java.join("config.txt"), config(1).to_string()).unwrap();
+    let p = wb.preview_java_engines(read());
+    wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap().unwrap();
+    let mut settings = wb.config().clone();
+    let a = settings.engine.engines[0].id.clone();
+    let b = settings.engine.engines[1].id.clone();
+    settings.engine.startup = EngineStartup::Last;
+    settings.engine.last_engine = Some(b.clone());
+    settings.engine.engines[1].category = Some(CategoryChoice { category: EngineCategory::Gomoku, source: CategorySource::Basicrule });
+    settings.engine.engines[1].preload = true;
+    std::fs::write(storage(&product).config_file, serde_json::to_vec(&settings).unwrap()).unwrap();
+    let mut wb = workbench(&product, recorder.clone());
+    std::fs::write(java.join("config.txt"), config(2).to_string()).unwrap();
+    let p = wb.preview_java_engines(read());
+    let replace = |index, id: &str| JavaEngineChoice { index, replace_id: Some(id.to_owned()) };
+    let choices = [replace(0, &a), replace(1, &b), JavaEngineChoice { index: 2, replace_id: None }];
+    let before = snapshot(&product);
+    let session = wb.config().clone();
+    assert_eq!(wb.apply_java_engines(p.id, &choices, false, None, read()).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert_eq!(wb.apply_java_engines(p.id, &[replace(0, &a), replace(2, &a)], true, None, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(wb.apply_java_engines(p.id, &[replace(0, &b)], true, None, read()).unwrap(), Err(IMPORT_STALE));
+    let result = without_settings_file(&product, || wb.apply_java_engines(p.id, &choices, true, None, read()));
+    assert!(result.is_err_and(|e| e.message.starts_with(SETTINGS_SAVE_FAILED)));
+    assert_eq!(snapshot(&product), before);
+    assert_eq!(*wb.config(), session);
+    assert_eq!(workbench(&product, recorder.clone()).config().engine, session.engine);
+    let report = wb.apply_java_engines(p.id, &choices, true, None, read()).unwrap().unwrap();
+    assert_eq!(report[0].replaced_id.as_ref(), Some(&a));
+    assert_eq!(report[1].replaced_id.as_ref(), Some(&b));
+    assert_eq!(report[1].category, EngineCategory::Gomoku);
+    assert!(report[2].added_id.is_some() && report[2].replaced_id.is_none());
+    assert_eq!(wb.apply_java_engines(p.id, &choices, true, None, read()).unwrap(), Err(IMPORT_STALE));
+    let mut wb = workbench(&product, recorder.clone());
+    let settings = &wb.config().engine;
+    let list = &settings.engines;
+    // The first row already reserved its own keep-both name in the preview.
+    assert_eq!(p.rows[2].append_name, "A (3)");
+    assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["A", "A (3)", "B"]);
+    assert_eq!((&list[0].id, &list[2].id), (&a, &b));
+    assert!(list[0].command.ends_with(" a2") && list[2].command.ends_with(" b2"));
+    assert!(list.iter().all(|e| !e.preload));
+    assert_eq!(list[2].category, Some(CategoryChoice { category: EngineCategory::Gomoku, source: CategorySource::User }));
+    assert_eq!((settings.default_index(), settings.startup_index()), (Some(0), Some(2)));
+    assert_eq!(settings.java_origins.len(), 3);
+    let mut edited = list.clone();
+    let p = wb.preview_java_engines(read());
+    edited[0].command = "changed".into();
+    wb.save_engine_settings(edited.clone(), EngineStartup::Last).unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &choices, true, None, read()).unwrap(), Err(IMPORT_STALE));
+    let p = wb.preview_java_engines(read());
+    edited.remove(0);
+    wb.save_engine_settings(edited, EngineStartup::Last).unwrap();
+    let after_delete = snapshot(&product);
+    assert_eq!(wb.apply_java_engines(p.id, &choices, true, None, read()).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(snapshot(&product), after_delete);
+    assert!(!wb.config().engine.java_origins.contains_key(&a));
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn engine_selection_keeps_group_and_startup_choices_and_uses_source_not_click_order() {
+    use lizzie_core::engine::dialect::{CategoryChoice, CategorySource, EngineCategory};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let gomoku = CategoryChoice { category: EngineCategory::Gomoku, source: CategorySource::User };
+    let existing = json!({"engine": {"startup":"Last", "lastEngine":"go", "categoryOrder":["Gomoku","Go","Caro"],
+        "engines":[{"name":"Gomoku", "id":"gm", "command":"first", "isDefault":true, "preload":true, "category":gomoku},
+                   {"name":"Go", "id":"go", "command":"second"}]}});
+    std::fs::create_dir_all(product.join("config")).unwrap();
+    std::fs::write(storage(&product).config_file, existing.to_string()).unwrap();
+    let config = json!({"leelaz":{"engine-settings-list":[
+        {"name":"A","id":"gm", "command":"engines/fake-katago a", "preload":true, "komi":7.5},
+        {"name":"B", "command":"engines/fake-katago b", "width":15, "height":15, "category":gomoku},
+        {"name":"C", "command":"engines/fake-katago c", "isDefault":true},
+        {"name":"D", "command":"engines/fake-katago d"},
+        {"name":"A", "command":"engines/fake-katago other"}
+    ]}});
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let before = wb.config().engine.clone();
+    let p = wb.preview_java_engines(read());
+    assert_eq!(p.rows[0].shared_with, [1, 2, 3, 4]);
+    let rows = wb.apply_java_engines(p.id, &additions(&[2, 1, 0]), false, None, read()).unwrap().unwrap();
+    use lizzie_core::api::JavaEngineSkip;
+    assert_eq!(rows[3].skip, Some(JavaEngineSkip::Unselected));
+    assert_eq!(rows[4].skip, Some(JavaEngineSkip::Conflict));
+    let reopened = workbench(&product, recorder.clone());
+    let settings = &reopened.config().engine;
+    let engines = &settings.engines;
+    assert_eq!(engines.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Gomoku", "B", "Go", "A", "C"]);
+    assert_eq!((engines[1].width, engines[1].height, engines[1].category), (15, 15, Some(gomoku)));
+    assert_eq!(engines[3].komi, EngineKomi::FollowRules);
+    assert_ne!(engines[3].id, "gm");
+    assert!(!engines[3].preload);
+    assert_eq!((&engines[0], &engines[2]), (&before.engines[0], &before.engines[1]));
+    assert_eq!(settings.category_order, before.category_order);
+    assert_eq!((settings.startup, settings.last_engine.as_deref()), (EngineStartup::Last, Some("go")));
+    assert_eq!((settings.default_index(), settings.startup_index()), (Some(0), Some(2)));
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn engine_comparison_uses_the_launch_directory_and_displays_safe_changed_values() {
+    use lizzie_core::api::JavaEngineDifference as Diff;
+    let dir = tempfile::tempdir().unwrap();
+    let java = dir.path();
+    let cfg = java.join("conf");
+    let bin = java.join("install/bin");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join("katago");
+    let ini = cfg.join("gtp.cfg");
+    std::fs::write(&exe, "test").unwrap();
+    std::fs::write(&ini, "cfg").unwrap();
+    let mut wb = Workbench::new(storage(java), None, Box::new(Recorder::default()), vec![cfg]);
+    let profile = EngineProfile {
+        name: "A".into(), command: format!("{} gtp -config gtp.cfg", exe.display()),
+        initial_command: "time_settings 10 1 2".into(), ..Default::default()
+    };
+    wb.save_engine_settings(vec![profile], EngineStartup::Empty).unwrap();
+    let cmd = format!("{} gtp -config {}", exe.display(), ini.display());
+    let settings = json!({"leelaz":{"engine-settings-list":[
+        {"name":"A", "command":cmd, "initialCommand":"time_settings 20 3 4",
+         "threadPolicy":{"source":"BENCHMARK","katago-benchmark-threads":8},
+         "gtpConfigurationProtocol":"gtp", "gtpConfigurationProfile":{"maxVisits":900,"token":{"text":"OFFLINE-ONLY"}}},
+        {"name":"Alias", "command":cmd.replace("/bin/", "/bin/./")}
+    ]}});
+    std::fs::write(java.join("config.txt"), settings.to_string()).unwrap();
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(java, None)).unwrap());
+    let c = &p.rows[0].conflicts[0];
+    assert!(c.differences.contains(&Diff::Command));
+    assert!(c.values.contains(&(Diff::Initial, "time_settings 20 3 4".into(), "time_settings 10 1 2".into())));
+    assert!(c.values.iter().any(|(f, s, _)| *f == Diff::Threads && s.contains("threads=8")));
+    assert!(c.values.iter().any(|(f, s, _)| *f == Diff::Gtp && s.contains("maxVisits=900")));
+    assert!(!serde_json::to_string(&p).unwrap().contains("OFFLINE-ONLY"));
+    let alias = p.rows[1].conflicts.iter().find(|c| c.target_id.is_none()).unwrap();
+    assert!(!alias.differences.contains(&Diff::Command));
+}
+
+#[test]
+fn replacement_distinguishes_local_namesakes_without_exposing_wrapped_commands() {
+    use lizzie_core::api::{JavaEngineChoice, JavaEngineDifference};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let existing = json!({"engine":{"engines":[
+        {"name":"Same", "id":"first", "command":"sshpass -p OFFLINE-FIXTURE-A ssh one"},
+        {"name":"Same", "id":"other", "command":"sshpass -p OFFLINE-FIXTURE-B ssh two"}
+    ]}});
+    std::fs::create_dir_all(product.join("config")).unwrap();
+    std::fs::write(storage(&product).config_file, existing.to_string()).unwrap();
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Same", "command":"engines/fake-katago gtp"}
+    ]}}).to_string()).unwrap();
+    let mut wb = workbench(&product, Recorder::default());
+    let p = wb.preview_java_engines(read());
+    assert!(!serde_json::to_string(&p).unwrap().contains("OFFLINE-FIXTURE"));
+    let targets = &p.rows[0].conflicts;
+    assert_eq!(targets.len(), 2);
+    assert!(targets.iter().all(|t| t.differences.contains(&JavaEngineDifference::Command) && t.replacement_name == "Same (2)"));
+    let choice = JavaEngineChoice { index: 0, replace_id: Some("other".into()) };
+    let report = wb.apply_java_engines(p.id, &[choice], true, None, read()).unwrap().unwrap();
+    assert!(!serde_json::to_string(&report).unwrap().contains("OFFLINE-FIXTURE"));
+    let saved = saved_config(&product).engine.engines;
+    assert_eq!(saved[0].name, "Same");
+    assert!(saved[0].command.contains("OFFLINE-FIXTURE-A"));
+    assert_eq!(saved[1].name, "Same (2)");
+    assert_eq!(report[0].name, saved[1].name);
+}
+
+#[test]
+fn connection_only_import_keeps_ssh_and_ikatago_parameters_and_skips_ambiguous_commands() {
+    use lizzie_core::api::{JavaCredentialKind, JavaCredentialResult, JavaEngineSkip};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    std::fs::write(java.join("engines/ikatago"), "client").unwrap();
+    let settings = json!({"leelaz":{"engine-settings-list":[
+        {"name":"Remote", "id":"../outside", "command":"katago gtp", "useJavaSSH":true, "ip":"offline.invalid",
+         "userName":"go", "port":"2200", "password":JAVA_ENCRYPTED, "keyGenPath":"OMIT-UNUSED"},
+        {"name":"Client", "command":"engines/ikatago --username Alice --password \"OMIT-ONE, two; three\" --platform local"},
+        {"name":"Ambiguous", "command":"ikatago --username Alice --password OMIT-ONE --password OMIT-TWO"},
+        {"name":"Unsafe", "command":"ikt --token OMIT-TOKEN"},
+        {"name":"Wrapped", "command":"sshpass -p OMIT-SSH ssh other"},
+        {"name":"Initial", "command":"katago gtp", "useJavaSSH":true, "ip":"offline.invalid", "userName":"go",
+         "initialCommand":"set token=OMIT-INIT", "password":JAVA_ENCRYPTED},
+        {"name":"Nested", "command":"engines/fake-katago", "gtpConfigurationProtocol":"gtp",
+         "gtpConfigurationProfile":{"maxVisits":12,"private":{"token":"OMIT-GTP"}}},
+        {"name":"Empty", "command":"gtp", "useJavaSSH":true, "userName":"go", "ip":"other.invalid"}
+    ]}});
+    std::fs::write(java.join("config.txt"), settings.to_string()).unwrap();
+    let before = snapshot(&java);
+    let mut wb = workbench(&product, Recorder::default());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let preview = wb.preview_java_engines(read());
+    assert!(preview.rows[2..6].iter().all(|r| r.skip == Some(JavaEngineSkip::Credentials)));
+    for (i, kind) in [(0, JavaCredentialKind::Ssh), (1, JavaCredentialKind::Ikatago)] {
+        assert!(preview.rows[i].credentials[0].available);
+        assert_eq!(wb.check_java_credential(preview.id, additions(&[i as u32]).remove(0), kind).unwrap_err().message, "product.jei_store");
+    }
+    assert!(!preview.rows[7].credentials[0].available);
+    let report = wb.apply_java_engines(preview.id, &additions(&[0, 1, 6, 7]), false, None, read()).unwrap().unwrap();
+    assert_eq!(report[0].credentials[0].result, Some(JavaCredentialResult::Unavailable));
+    let disk = std::fs::read_to_string(storage(&product).config_file).unwrap();
+    let logs = format!("{:?}", journal::daily(&wb));
+    let mut reopened = workbench(&product, Recorder::default());
+    let profiles = &reopened.config().engine.engines;
+    assert_eq!(profiles[0].ssh.as_ref().unwrap().account(), "go@offline.invalid:2200");
+    assert_eq!(profiles[0].command, "katago gtp");
+    assert!(profiles[1].command.ends_with("--username Alice --password \"{saved-password}\" --platform local"));
+    assert_eq!(profiles[2].gtp_configuration.as_ref().unwrap().profile["maxVisits"], 12);
+    for text in [serde_json::to_string(&preview).unwrap(), serde_json::to_string(&report).unwrap(), logs, disk,
+        serde_json::to_string(&reopened.view(false)).unwrap()] {
+        assert!(!text.contains("OMIT-") && !text.contains("p@ss") && !text.contains(JAVA_ENCRYPTED.trim()) && !text.contains("../outside"));
+    }
+    assert_eq!(snapshot(&java), before);
+}
+#[test]
+fn local_client_repair_preserves_only_the_password_placeholder_and_options() {
+    use lizzie_core::api::JavaEngineRepair;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let client = java.join("engines/ikatago");
+    std::fs::write(&client, "client").unwrap();
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Client", "command":"old/ikatago --username Alice --password \"OMIT-CLIENT\" --platform local"}
+    ]}}).to_string()).unwrap();
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let preview = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(preview.rows[0].references[0].missing);
+    let updated = repair(&mut wb, preview.id, JavaEngineRepair::File {
+        index: 0, reference: 0, path: client.display().to_string(), only: true,
+    });
+    assert!(updated.rows[0].credentials[0].available);
+    assert!(updated.renewed.is_empty());
+    assert!(!serde_json::to_string(&updated).unwrap().contains("OMIT-CLIENT"));
+    let current = java_import::read_engines(wb.java_engine_source(updated.id).unwrap()).unwrap();
+    wb.apply_java_engines(updated.id, &additions(&[0]), false, None, current).unwrap().unwrap();
+    let command = &wb.config().engine.engines[0].command;
+    assert!(command.contains(client.to_str().unwrap()));
+    assert!(command.ends_with("--username Alice --password \"{saved-password}\" --platform local"));
+}
+
+/// Only a program named like the iKataGo client is started with the saved password, so a repair
+/// must not save the placeholder for any other. Choosing the client again brings the entry back.
+#[test]
+fn a_repair_to_a_program_that_takes_no_saved_password_is_skipped_until_the_client_is_chosen() {
+    use lizzie_core::api::{JavaEngineRepair::File, JavaEngineSkip};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    for name in ["newclient", "my-ikatago", "iKataGo-new"] {
+        std::fs::write(java.join("engines").join(name), "client").unwrap();
+    }
+    let client = |user: &str| format!("old/ikatago --username {user} --password \"OMIT-{user}\" --platform local");
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Client", "command":client("Alice")}, {"name":"Shared", "command":client("Bob")},
+        {"name":"Other", "command":"old/other --username Carol gtp"}
+    ]}}).to_string()).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let mut p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(p.rows.iter().all(|r| r.can_keep_missing));
+    let choose = |wb: &mut Workbench, id, name: &str| repair(wb, id, File {
+        index: 0, reference: 0, path: java.join("engines").join(name).display().to_string(), only: false,
+    });
+    for name in ["newclient", "my-ikatago"] {
+        p = choose(&mut wb, p.id, name);
+        // Both entries used the old client.
+        for row in &p.rows[..2] {
+            assert_eq!((row.skip, row.can_keep_missing), (Some(JavaEngineSkip::Client), false), "{name}");
+            assert!(row.credentials.is_empty() && row.references.len() == 1 && !row.references[0].missing);
+        }
+        assert_eq!(p.rows[0].references[0].users, [1]);
+        assert!(p.rows[2].can_keep_missing);
+        assert!(wb.java_engine_selection(p.id, &[0], vec![]).is_none());
+        assert!(!serde_json::to_string(&p).unwrap().contains("OMIT-"));
+    }
+    p = choose(&mut wb, p.id, "iKataGo-new");
+    assert!(p.rows[..2].iter().all(|r| r.skip.is_none() && r.credentials[0].available));
+    let current = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, current).unwrap().unwrap();
+    let logs = format!("{:?}", journal::daily(&wb));
+    let disk = std::fs::read_to_string(storage(&product).config_file).unwrap();
+    assert!(!logs.contains("OMIT-") && !disk.contains("OMIT-"));
+    for (entry, user) in saved_config(&product).engine.engines.iter().zip(["Alice", "Bob"]) {
+        assert!(entry.command.contains("iKataGo-new"));
+        let spec = lizzie_core::engine::gtp::prepare_launch(&entry.command, &[]).unwrap();
+        // Ready for that account's password; none is kept in this test.
+        match lizzie_core::engine::ikatago::launch_spec(&spec, None) {
+            Err(lizzie_core::engine::diagnosis::StartupDiagnosis::IkatagoPasswordMissing { user_name }) => assert_eq!(user_name.as_deref(), Some(user)),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments() {
+    use lizzie_core::api::JavaEngineSkip;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let ssh = "/usr/bin/ssh -p 2200 user@offline.invalid  katago gtp -model weights/model.bin.gz -config /remote/a.cfg";
+    let plink = r#""C:\Program Files\plink.exe" -P 2222 host katago gtp --weights=/remote/network --config=cfg/gtp.cfg"#;
+    let password = "OFFLINE-FIXTURE-ONLY";
+    let wrapped = format!(r#""{}/sshpass" -p "{password} with spaces" ssh offline katago gtp"#, java.display());
+    std::fs::write(java.join("sshpass"), "offline fixture").unwrap();
+    let entries = json!({"leelaz":{"engine-settings-list":[
+        {"name":"SSH", "command":ssh}, {"name":"Plink", "command":plink},
+        {"name":"Password", "command":wrapped}, {"name":"Attached", "command":format!("sshpass -p{password} ssh offline")},
+        {"name":"Local", "command":"engines/fake-katago gtp -model weights/model.bin.gz -config cfg/gtp.cfg"}
+    ]}});
+    std::fs::write(java.join("config.txt"), entries.to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let p = wb.preview_java_engines(read());
+    assert!(!serde_json::to_string(&p).unwrap().contains(password));
+    for (row, expected, host) in [(&p.rows[0], ssh, "user@offline.invalid"), (&p.rows[1], plink, "host")] {
+        assert_eq!(row.command, expected);
+        assert!(row.summary.contains(host));
+        assert!(row.skip.is_none() && row.problems.is_empty());
+        assert!(row.shared_with.is_empty() && !row.depends_on_java);
+    }
+    for i in [2, 3] {
+        assert_eq!(p.rows[i].skip, Some(JavaEngineSkip::Credentials));
+        assert_eq!(wb.apply_java_engines(p.id, &additions(&[0, i as u32]), false, None, read()).unwrap(), Err(IMPORT_STALE));
+    }
+    let report = wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap().unwrap();
+    assert_eq!(report[2].skip, Some(JavaEngineSkip::Credentials));
+    assert!(!serde_json::to_string(&report).unwrap().contains(password));
+    assert!(!format!("{:?}", journal::daily(&wb)).contains(password));
+    assert!(!std::fs::read_to_string(storage(&product).config_file).unwrap().contains(password));
+    let reopened = workbench(&product, recorder.clone());
+    let engines = &reopened.config().engine.engines;
+    assert_eq!(engines.iter().map(|e| e.command.as_str()).collect::<Vec<_>>(), [ssh, plink]);
+    assert!(engines.iter().all(EngineProfile::is_remote_managed));
+    assert!(recorder.0.lock().unwrap().is_empty());
+    // Full import has its own explicit opt-in, independent of a selection.
+    let full = preview(&mut wb, &java);
+    assert!(full.engines[2].credential && !full.engines[0].credential);
+    assert!(!serde_json::to_string(&full).unwrap().contains(password));
+}
+
+#[test]
+fn engine_selection_resolves_every_model_and_config_in_place_and_rechecks_on_apply() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let extra = java.join("cfg/final overrides.cfg");
+    std::fs::write(&extra, "maxVisits = 5").unwrap();
+    let config = json!({"leelaz":{"engine-settings-list":[
+        {"name":"A", "command":r#"engines/fake-katago  gtp --weights=weights/model.bin.gz --config cfg/gtp.cfg '-config=cfg/final overrides.cfg' -override-config foo=bar"#},
+        {"name":"B", "command":r#"engines/fake-katago gtp -weights weights/model.bin.gz --config="cfg/final overrides.cfg""#},
+        {"name":"C", "command":"engines/fake-katago gtp -model=weights/model.bin.gz -config cfg/gtp.cfg -config=missing.cfg"},
+        {"name":"D", "command":"engines/fake-katago gtp --weights missing.bin.gz"},
+        {"name":"E", "command":"engines/fake-katago gtp --model=missing.bin.gz"},
+        {"name":"F", "command":"engines/fake-katago gtp -weights --config=cfg/gtp.cfg"}
+    ]}});
+    std::fs::write(java.join("config.txt"), config.to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let p = wb.preview_java_engines(read());
+    assert!(p.rows[..2].iter().all(|e| e.skip.is_none() && e.depends_on_java && e.summary.contains("model.bin.gz")));
+    for (row, option) in p.rows[2..].iter().zip(["-config", "--weights", "--model", "-weights"]) {
+        assert_eq!(row.skip, Some(lizzie_core::api::JavaEngineSkip::Repair));
+        assert!(matches!(&row.problems[..], [EngineProblem::FileNotFound { option: flag, .. }] if flag == option));
+    }
+    std::fs::remove_file(&extra).unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap(), Err(IMPORT_STALE));
+    assert!(!storage(&product).config_file.exists());
+    std::fs::write(&extra, "maxVisits = 50").unwrap();
+    let p = wb.preview_java_engines(read());
+    wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap().unwrap();
+    let saved = workbench(&product, recorder.clone());
+    let engines = &saved.config().engine.engines;
+    let program = java.join("engines/fake-katago").display().to_string();
+    let model = java.join("weights/model.bin.gz").display().to_string();
+    let config = java.join("cfg/gtp.cfg").display().to_string();
+    assert!(engines[0].command.contains("  gtp "));
+    assert_eq!(split_command(&engines[0].command), [program.as_str(), "gtp", &format!("--weights={model}"),
+        "--config", &config, &format!("-config={}", extra.display()), "-override-config", "foo=bar"]);
+    assert_eq!(split_command(&engines[1].command), [program.as_str(), "gtp", "-weights", &model, &format!("--config={}", extra.display())]);
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+fn repair(wb: &mut Workbench, id: u64, edit: lizzie_core::api::JavaEngineRepair) -> lizzie_core::api::JavaEnginesPreview {
+    let prepared = wb.java_engine_repair(id, edit, vec![]).unwrap()().unwrap();
+    match wb.finish_java_engine_repair(prepared) {
+        lizzie_core::api::CommandResult::JavaEnginesPreview { preview } => preview,
+        other => panic!("repair failed: {other:?}"),
+    }
+}
+
+#[test]
+fn repairs_preserve_argument_order_alias_scope_and_the_source_after_reopening() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::*};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let program = tmp.path().join("Java app");
+    std::fs::create_dir_all(program.join("bin")).unwrap();
+    std::fs::write(program.join("bin/tool"), "tool").unwrap();
+    let old = tmp.path().join("old root");
+    let conf = java.join("cfg/gtp.cfg");
+    let alias = java.join("cfg/alias.cfg");
+    std::fs::hard_link(&conf, &alias).unwrap();
+    let first = java.join("cfg/my first.cfg");
+    let second = java.join("cfg/my second.cfg");
+    std::fs::write(&first, "first").unwrap();
+    std::fs::write(&second, "second").unwrap();
+    let cmd = format!(r#"bin/tool  gtp --weights="{0}/net.bin.gz" -config '{1}' '--config={2}' -config "{0}/more.cfg" -note "{0}/more.cfg""#, old.display(), conf.display(), alias.display());
+    let remote = format!(r#"ssh user@host tool -config "{}/more.cfg""#, old.display());
+    let rows = json!([
+        {"id":"one", "name":"A", "command":cmd},
+        {"id":"two", "name":"B", "command":format!("bin/tool -config '{}'", conf.display())},
+        {"name":"Remote", "command":remote},
+        {"name":"Remote client", "command":cmd, "useJavaSSH":true, "userName":"x", "host":"host"},
+        {"name":"Credentials", "command":format!("{cmd} --token PRIVATE-VALUE")},
+    ]);
+    let config = java.join("config.txt");
+    std::fs::write(&config, json!({"leelaz":{"engine-settings-list": rows}}).to_string()).unwrap();
+    let before = snapshot(&java);
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(p.rows[0].can_keep_missing && p.rows[1].can_keep_missing);
+    assert!(p.rows[2..].iter().all(|row| row.references.is_empty() && !row.can_keep_missing));
+    assert!(!serde_json::to_string(&p).unwrap().contains("PRIVATE-VALUE"));
+    let p = repair(&mut wb, p.id, Program { path: program.display().to_string() });
+    assert_eq!(p.rows[0].references[2].users, [1]);
+    assert!(p.rows[1].skip.is_none());
+    let file = |path: &Path, only| File { index: 0, reference: 2, path: path.display().to_string(), only };
+    let p = repair(&mut wb, p.id, file(&first, false));
+    assert_eq!(p.rows[0].command.matches(first.to_str().unwrap()).count(), 2);
+    assert!(p.rows[1].command.contains(first.to_str().unwrap()));
+    let p = repair(&mut wb, p.id, file(&second, true));
+    assert_eq!(p.rows[0].command.matches(second.to_str().unwrap()).count(), 2);
+    assert!(p.rows[1].command.contains(first.to_str().unwrap()));
+    assert!(p.rows[0].references[2].users.is_empty());
+    for (reference, path) in [(1, java.join("weights/model.bin.gz")), (4, conf.clone())] {
+        let prepared = wb.java_engine_repair(p.id, File { index: 2, reference, path: path.display().to_string(), only: false }, vec![]).unwrap()().unwrap();
+        assert!(matches!(wb.finish_java_engine_repair(prepared), CommandResult::Unchanged));
+    }
+    let old_id = p.id;
+    let p = repair(&mut wb, p.id, File { index: 0, reference: 1, path: java.join("weights/model.bin.gz").display().to_string(), only: true });
+    assert!(wb.java_engine_repair(old_id, file(&first, true), vec![]).is_none());
+    assert_eq!(p.rows[2].command, remote);
+    let read = || java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    let (one, two) = (read(), read());
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0]), false, None, one).unwrap(), Err(IMPORT_NEEDS_REPLACE));
+    assert!(wb.config().engine.engines.is_empty());
+    let applied = wb.apply_java_engines(p.id, &additions(&[0]), true, None, two).unwrap().unwrap();
+    assert!(applied[0].can_keep_missing && applied[0].skip.is_none() && applied[1].added_id.is_none());
+    assert_eq!(snapshot(&java), before);
+    let reopened = workbench(&product, recorder.clone());
+    assert_eq!(reopened.config().engine.engines.len(), 1);
+    assert_eq!(reopened.config().engine.engines[0].command, format!(
+        r#""{0}"  gtp --weights="{1}" -config '{2}' '--config={2}' -config "{3}/more.cfg" -note "{3}/more.cfg""#,
+        program.join("bin/tool").display(), java.join("weights/model.bin.gz").display(), second.display(), old.display()));
+    assert!(recorder.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn changing_one_program_keeps_the_shared_config_until_the_program_folder_changes() {
+    use lizzie_core::api::JavaEngineRepair::{File, Program};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let app = tmp.path().join("App");
+    let other = tmp.path().join("New App");
+    for dir in [&app, &other] {
+        for file in ["bin/a", "bin/b", "cfg/gtp.cfg"] {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "app").unwrap();
+        }
+    }
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"A", "command":"bin/a -config cfg/gtp.cfg"},
+        {"name":"B", "command":"bin/b --config=cfg/gtp.cfg"}
+    ]}}).to_string()).unwrap();
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, Some(&app))).unwrap());
+    let chosen = java.join("engines/fake-katago").display().to_string();
+    let changed = repair(&mut wb, p.id, File { index: 0, reference: 0, path: chosen.clone(), only: true });
+    let moved = repair(&mut wb, changed.id, Program { path: other.display().to_string() });
+    for (p, dir) in [(&changed, &app), (&moved, &other)] {
+        assert_eq!(p.rows[0].references[0].path, chosen);
+        assert_eq!(p.rows[1].references[0].path, dir.join("bin/b").display().to_string());
+        assert_eq!(p.rows[0].references[1].path, dir.join("cfg/gtp.cfg").display().to_string());
+        assert_eq!(p.rows[0].references[1].users, [1]);
+        assert_eq!(p.rows[1].references[1].users, [0]);
+    }
+}
+
+#[test]
+fn invalid_roots_are_distinct_from_a_moved_folder_with_no_matching_references() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::Root};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    let mut attempt = |old: &Path, new: &Path| {
+        let edit = Root { old: old.display().to_string(), new: new.display().to_string() };
+        let prepared = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+        wb.finish_java_engine_repair(prepared)
+    };
+    let file = java.join("cfg/gtp.cfg");
+    let moved = java.join("moved");
+    assert_eq!(attempt(&file, &java), CommandResult::JavaEngineInvalidRoots { old: true, new: false });
+    assert_eq!(attempt(&moved, &file), CommandResult::JavaEngineInvalidRoots { old: false, new: true });
+    assert_eq!(attempt(Path::new("relative"), &moved), CommandResult::JavaEngineInvalidRoots { old: true, new: true });
+    assert_eq!(attempt(&moved, &java), CommandResult::Unchanged);
+}
+
+// Use the workbench for both kinds of repair: the entries shown as co-users must
+// be the same ones affected by a shared file choice or moving the whole folder.
+#[cfg(any(windows, target_os = "linux"))]
+fn check_moved_java_folder(tmp: &Path, old: &Path, other: &Path, insensitive: bool) {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::{File, Root}};
+    let java = java_dir(tmp);
+    let new = java.join("replacement");
+    let moved = new.join("Configs").join("Own.cfg");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::write(&moved, "selected").unwrap();
+    let first = old.join("Configs").join("Own.cfg");
+    let second = other.join("configs").join("OWN.cfg");
+    let similar = PathBuf::from(format!("{}2", old.display())).join("Own.cfg");
+    let escaped = old.join("missing").join("..").join("Own.cfg");
+    let remote = format!(r#"ssh user@host tool -config "{}""#, first.display());
+    let independent = java.join("cfg").join("gtp.cfg");
+    let mut rows: Vec<_> = [&first, &second, &similar, &escaped, &independent].into_iter().enumerate().map(|(i, path)| {
+        json!({"name":format!("Local {i}"), "command":format!(r#"engines/fake-katago -config "{}""#, path.display())})
+    }).collect();
+    rows.push(json!({"name":"Remote", "command":remote}));
+    let config = java.join("config.txt");
+    let original = json!({"leelaz":{"engine-settings-list":rows}}).to_string();
+    std::fs::write(&config, &original).unwrap();
+    let product = tmp.join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+    let p = wb.preview_java_engines(read());
+    let users: &[u32] = if insensitive { &[1] } else { &[] };
+    assert_eq!(p.rows[0].references[1].users, users);
+    assert_eq!(p.rows[1].references[1].users.contains(&0), insensitive);
+    for only in [true, false] {
+        let p = wb.preview_java_engines(read());
+        let updated = repair(&mut wb, p.id, File { index: 0, reference: 1, path: moved.display().to_string(), only });
+        assert_eq!(updated.rows[0].references[1].path, moved.to_str().unwrap());
+        assert_eq!(updated.rows[1].references[1].missing, only || !insensitive);
+    }
+    let p = wb.preview_java_engines(read());
+    let invalid = Root { old: old.join("absent").join("..").display().to_string(), new: new.display().to_string() };
+    let pending = wb.java_engine_repair(p.id, invalid, vec![]).unwrap()().unwrap();
+    assert_eq!(wb.finish_java_engine_repair(pending), CommandResult::JavaEngineInvalidRoots { old: true, new: false });
+    let edit = Root { old: other.display().to_string(), new: new.display().to_string() };
+    let updated = repair(&mut wb, p.id, edit);
+    let refs = |i: usize| &updated.rows[i].references[1];
+    assert_eq!(refs(0).path, if insensitive { &moved } else { &first }.to_str().unwrap());
+    assert_eq!(refs(0).missing, !insensitive);
+    assert_eq!(refs(1).path, new.join("configs").join("OWN.cfg").to_str().unwrap());
+    assert_eq!(refs(2).path, similar.to_str().unwrap());
+    assert_eq!(refs(3).path, escaped.to_str().unwrap());
+    assert_eq!(refs(4).path, independent.to_str().unwrap());
+    assert_eq!(updated.rows[5].command, remote);
+    assert_eq!(std::fs::read_to_string(config).unwrap(), original);
+    assert!(wb.config().engine.engines.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn moved_java_folders_on_linux_keep_distinct_missing_names_and_reject_parent_traversal() {
+    let tmp = tempfile::tempdir().unwrap();
+    check_moved_java_folder(tmp.path(), &tmp.path().join("Gone Folder"), &tmp.path().join("GONE FOLDER"), false);
+}
+
+#[cfg(windows)]
+#[test]
+fn moved_java_folders_on_windows_follow_the_existing_parent_case_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("case-probe"), "a").unwrap();
+    let insensitive = tmp.path().join("CASE-PROBE").is_file();
+    check_moved_java_folder(tmp.path(), &tmp.path().join("GöNe Folder"), &tmp.path().join("GÖNE FOLDER"), insensitive);
+}
+
+#[cfg(windows)]
+#[test]
+fn moved_java_folders_on_windows_accept_an_absent_drive_but_require_a_full_local_path() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair::Root};
+    use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
+    let tmp = tempfile::tempdir().unwrap();
+    let drives = unsafe { GetLogicalDrives() };
+    assert_ne!(drives, 0);
+    let mut absent = ('A'..='Z').rev().filter(|&c| drives & (1 << (c as u8 - b'A')) == 0);
+    let Some(letter) = absent.next() else { return };
+    let old = PathBuf::from(format!(r"{letter}:\Old Java"));
+    let other = PathBuf::from(format!("{}:/old java", letter.to_ascii_lowercase()));
+    check_moved_java_folder(tmp.path(), &old, &other, true);
+    let java = tmp.path().join("Lizzie Next");
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    for invalid in [format!("{letter}:"), format!("{letter}:Old Java"), format!(r"{letter}:\old\..\Java")] {
+        let edit = Root { old: invalid, new: java.display().to_string() };
+        let pending = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+        assert_eq!(wb.finish_java_engine_repair(pending), CommandResult::JavaEngineInvalidRoots { old: true, new: false });
+    }
+    if let Some(different) = absent.next() {
+        let edit = Root { old: format!(r"{different}:\Old Java"), new: java.display().to_string() };
+        let pending = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+        assert_eq!(wb.finish_java_engine_repair(pending), CommandResult::Unchanged);
+    }
+    let edit = Root { old: java.display().to_string(), new: old.display().to_string() };
+    let pending = wb.java_engine_repair(p.id, edit, vec![]).unwrap()().unwrap();
+    assert_eq!(wb.finish_java_engine_repair(pending), CommandResult::JavaEngineInvalidRoots { old: false, new: true });
+}
+
+#[test]
+fn repair_refresh_matches_original_entries_and_rejects_late_answers() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let entry = |id: &str| json!({"id":id, "name":"Same", "command":"engines/fake-katago -config missing.cfg"});
+    let write = |rows| std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":rows}}).to_string()).unwrap();
+    write(json!([entry("A"),entry("B")]));
+    let source = JavaSource::new(&java, None);
+    let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    let file = JavaEngineRepair::File { index: 1, reference: 1, path: java.join("cfg/gtp.cfg").display().to_string(), only: true };
+    let p = repair(&mut wb, p.id, file.clone());
+    let late = wb.java_engine_repair(p.id, file.clone(), vec![]).unwrap()().unwrap();
+    write(json!([entry("C"),entry("A"),entry("B")]));
+    let fresh = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    let updated = wb.refresh_java_engines(fresh, Some(p.id));
+    assert!(matches!(wb.finish_java_engine_repair(late), CommandResult::Refused { .. }));
+    assert!(updated.rows[..2].iter().all(|e| e.can_keep_missing));
+    assert_eq!(updated.rows[0].previous_index, None);
+    assert_eq!(updated.rows[1].previous_index, Some(0));
+    assert_eq!(updated.rows[2].previous_index, Some(1));
+    assert!(updated.rows[2].command.contains("gtp.cfg"));
+    write(json!([entry("C"),entry("A"),{"id":"B","name":"Same","command":"engines/fake-katago -config other.cfg"}]));
+    let stale = wb.java_engine_repair(updated.id, file, vec![]).unwrap()().unwrap();
+    assert!(matches!(wb.finish_java_engine_repair(stale), CommandResult::Refused { .. }));
+    let fresh = java_import::read_engines(wb.java_engine_source(updated.id).unwrap()).unwrap();
+    let updated = wb.refresh_java_engines(fresh, Some(updated.id));
+    assert!(updated.rows[2].command.contains("other.cfg") && updated.rows[2].previous_index.is_none());
+}
+
+/// Entries without a Java id are told apart by name and command. The command saved after a repair
+/// is no longer the one in Java, but it still came from that entry.
+#[test]
+fn a_repaired_entry_without_a_java_id_is_recognized_after_reopening() {
+    use lizzie_core::api::{JavaEngineDifference as Diff, JavaEngineRepair as Repair};
+    let entry = |command: &str| json!({"name":"Alpha", "command":command});
+    // 0: one file; 1: the program folder; 2: a whole moved folder; 3: nothing, a full import.
+    for case in 0..4 {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        let moved = tmp.path().join("moved");
+        std::fs::create_dir_all(moved.join("engines")).unwrap();
+        std::fs::write(moved.join("engines/fake-katago"), "x").unwrap();
+        std::fs::write(moved.join("a.cfg"), "value").unwrap();
+        let second = match case {
+            0 | 1 => "engines/fake-katago gtp -config a.cfg".to_owned(),
+            2 => format!("engines/fake-katago gtp -config \"{}\"", tmp.path().join("gone/a.cfg").display()),
+            _ => "engines/fake-katago gtp -config cfg/gtp.cfg".to_owned(),
+        };
+        let entries = [entry("engines/fake-katago gtp"), entry(&second)];
+        std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":entries}}).to_string()).unwrap();
+        let source = JavaSource::new(&java, None);
+        let read = || java_import::read_engines(&source).unwrap();
+        let mut wb = workbench(&product, Recorder::default());
+        if case == 3 {
+            let id = preview(&mut wb, &java).id;
+            wb.apply_java_import(id, &[], false, false, false, None).unwrap().unwrap();
+        } else {
+            let p = wb.preview_java_engines(read());
+            let p = repair(&mut wb, p.id, match case {
+                0 => Repair::File { index: 1, reference: 1, path: moved.join("a.cfg").display().to_string(), only: true },
+                1 => Repair::Program { path: moved.display().to_string() },
+                _ => Repair::Root { old: tmp.path().join("gone").display().to_string(), new: moved.display().to_string() },
+            });
+            let current = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+            wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, current).unwrap().unwrap();
+            assert_eq!(wb.config().engine.engines[1].name, "Alpha (2)");
+        }
+        let ids: Vec<_> = wb.config().engine.engines.iter().map(|e| e.id.clone()).collect();
+        let mut wb = workbench(&product, Recorder::default());
+        let again = wb.preview_java_engines(read());
+        for row in 0..2 {
+            let local: Vec<_> = again.rows[row].conflicts.iter().filter(|c| c.target_id.is_some()).collect();
+            let previous: Vec<_> = local.iter().filter(|c| c.previous_import).map(|c| c.target_id.as_ref().unwrap()).collect();
+            assert_eq!(previous, [&ids[row]], "case {case} row {row}");
+            let this = local.iter().find(|c| c.previous_import).unwrap();
+            // Only the repaired launch differs from what Java has; the automatic name does not.
+            let expected: &[Diff] = if row == 1 && case < 3 { &[Diff::Command] } else { &[] };
+            assert_eq!(this.differences, expected, "case {case} row {row}");
+        }
+
+        // A record from before the original or the fingerprint was kept still loads and matches
+        // by its launch.
+        if case == 3 {
+            drop(wb);
+            let file = storage(&product).config_file;
+            let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            for origin in old["engine"]["javaOrigins"].as_object_mut().unwrap().values_mut() {
+                let origin = origin.as_object_mut().unwrap();
+                origin.remove("original").unwrap();
+                origin.remove("fingerprint");
+            }
+            std::fs::write(&file, old.to_string()).unwrap();
+            let mut wb = workbench(&product, Recorder::default());
+            let again = wb.preview_java_engines(read());
+            for row in 0..2 {
+                assert!(again.rows[row].conflicts.iter().any(|c| c.target_id.as_ref() == Some(&ids[row]) && c.previous_import));
+            }
+        }
+    }
+}
+
+/// Imports the chosen rows of preview `id`, copying their files or leaving them in place.
+fn import_rows(wb: &mut Workbench, id: u64, rows: &[u32], copy: bool) -> Vec<lizzie_core::api::JavaEngineRow> {
+    let plan = copy.then(|| {
+        let prepared = wb.java_engine_selection(id, rows, vec![]).unwrap()();
+        let lizzie_core::api::CommandResult::JavaEnginesPlan { plan, error: None, .. } = wb.finish_java_engine_selection(prepared) else {
+            panic!("no plan")
+        };
+        let job = wb.selected_engine_copy(id, plan, rows).unwrap();
+        assert!(wb.finish_selected_engine_copy(plan, job.run(|_, _| {})).unwrap());
+        plan
+    });
+    let current = java_import::read_engines(wb.java_engine_source(id).unwrap()).unwrap();
+    wb.apply_java_engines(id, &additions(rows), false, plan, current).unwrap().unwrap()
+}
+
+fn write_entries(java: &Path, entries: &[serde_json::Value]) {
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":entries}}).to_string()).unwrap();
+}
+
+/// After a restart: for each Java row, the positions of the local engines it is said to have been
+/// imported as. A row without any must still show its conflict.
+fn attributed(product: &Path, java: &Path) -> Vec<Vec<usize>> {
+    let mut wb = workbench(product, Recorder::default());
+    let ids: Vec<_> = wb.config().engine.engines.iter().map(|e| e.id.clone()).collect();
+    let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(java, None)).unwrap());
+    view.rows.iter().map(|row| {
+        let targets: Vec<_> = row.conflicts.iter().filter(|c| c.target_id.is_some()).collect();
+        assert!(!targets.is_empty(), "{row:?}");
+        targets.iter().filter(|c| c.previous_import)
+            .map(|c| ids.iter().position(|id| c.target_id.as_ref() == Some(id)).unwrap()).collect()
+    }).collect()
+}
+
+/// Entries without a Java id that share a name and a command are still separate entries: each
+/// imported engine belongs to the one it came from, whichever mode imported it.
+#[test]
+fn entries_with_one_name_and_command_each_own_only_their_import() {
+    use lizzie_core::api::JavaEngineRepair::File;
+    for twins in [false, true] {
+        for (full, copy) in [(false, false), (false, true), (true, false), (true, true)] {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_dir(tmp.path());
+            let product = tmp.path().join("product");
+            let config = if full { "cfg/gtp.cfg" } else { "gone.cfg" };
+            let entry = |i: usize| json!({"name":"Alpha", "command":format!("engines/fake-katago gtp -config {config}"),
+                "initialCommand":format!("time_settings 20 3 {}", if twins { 4 } else { 4 + i })});
+            write_entries(&java, &[entry(0), entry(1)]);
+            let mut wb = workbench(&product, Recorder::default());
+            if full {
+                let id = preview(&mut wb, &java).id;
+                if copy {
+                    let job = wb.java_engine_copy(id, &[]).unwrap().unwrap();
+                    assert!(wb.finish_java_engine_copy(id, job.run(|_, _| {})).unwrap());
+                }
+                wb.apply_java_import(id, &[], false, false, false, None).unwrap().unwrap();
+            } else {
+                let mut p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+                for index in 0..2 {
+                    let path = java.join(format!("{index}.cfg"));
+                    std::fs::write(&path, format!("value{index}")).unwrap();
+                    p = repair(&mut wb, p.id, File { index, reference: 1, path: path.display().to_string(), only: true });
+                }
+                import_rows(&mut wb, p.id, &[0, 1], copy);
+            }
+            drop(wb);
+            let case = format!("twins {twins}, full {full}, copy {copy}");
+            assert_eq!(attributed(&product, &java), [[0], [1]], "{case}");
+            if twins {
+                // Which of the equal entries went or came is unknown: none is claimed.
+                for n in [1, 3] {
+                    write_entries(&java, &vec![entry(0); n]);
+                    assert_eq!(attributed(&product, &java), vec![Vec::<usize>::new(); n], "{case}, now {n}");
+                }
+            } else {
+                for (i, only) in [(0, [0]), (1, [1])] {
+                    write_entries(&java, &[entry(i)]);
+                    assert_eq!(attributed(&product, &java), [only], "{case}, only {i} left");
+                }
+                write_entries(&java, &[entry(1), entry(0)]);
+                assert_eq!(attributed(&product, &java), [[1], [0]], "{case}, reordered");
+            }
+        }
+    }
+}
+
+/// An import stays with its own entry: another one of the same name and command does not inherit
+/// it when the original entry is gone, whatever the settings recorded in between.
+#[test]
+fn a_similar_entry_never_inherits_the_import_of_one_that_is_gone() {
+    use lizzie_core::api::JavaEngineDifference as Diff;
+    let entry = |moves: u32| json!({"name":"Alpha", "command":"engines/fake-katago gtp", "initialCommand":format!("time_settings 20 3 {moves}")});
+    let none = Vec::<usize>::new;
+    let import = |product: &Path, java: &Path, row: u32, copy: bool| {
+        let mut wb = workbench(product, Recorder::default());
+        let id = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(java, None)).unwrap()).id;
+        import_rows(&mut wb, id, &[row], copy);
+    };
+    for copy in [false, true] {
+        // Both were there, only one was imported.
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        write_entries(&java, &[entry(4), entry(5)]);
+        import(&product, &java, 0, copy);
+        assert_eq!(attributed(&product, &java), [vec![0], none()]);
+        // The copied launch is still the same command for the entry that does not own it.
+        let mut wb = workbench(&product, Recorder::default());
+        let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+        assert_eq!(view.rows[1].conflicts[0].differences, [Diff::Initial]);
+        drop(wb);
+        write_entries(&java, &[entry(5)]);
+        assert_eq!(attributed(&product, &java), [none()], "only the other entry is left");
+
+        // It was alone when imported; the similar one came later.
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        write_entries(&java, &[entry(4)]);
+        import(&product, &java, 0, copy);
+        write_entries(&java, &[entry(5), entry(4)]);
+        assert_eq!(attributed(&product, &java), [none(), vec![0]]);
+        import(&product, &java, 0, copy);
+        assert_eq!(attributed(&product, &java), [[1], [0]]);
+        // The later import is deleted here and the first entry in Java: what was seen counts.
+        let mut wb = workbench(&product, Recorder::default());
+        let mut engines = wb.config().engine.engines.clone();
+        engines.remove(1);
+        wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
+        drop(wb);
+        write_entries(&java, &[entry(5)]);
+        assert_eq!(attributed(&product, &java), [none()], "the family once had two entries");
+    }
+
+    // The similar entry could not be imported at the time, or only another engine was.
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let absolute = |width: u32| json!({"name":"Alpha", "width":width,
+        "command":format!("\"{}\" gtp", java.join("engines/fake-katago").display())});
+    let product = tmp.path().join("unusable");
+    write_entries(&java, &[entry(4), absolute(99)]);
+    import(&product, &java, 0, false);
+    write_entries(&java, &[absolute(13)]);
+    assert_eq!(attributed(&product, &java), [none()]);
+    let product = tmp.path().join("unrelated");
+    write_entries(&java, &[entry(4)]);
+    import(&product, &java, 0, false);
+    write_entries(&java, &[entry(4), entry(5), json!({"name":"Beta", "command":"engines/fake-katago beta"})]);
+    import(&product, &java, 2, false);
+    write_entries(&java, &[entry(5)]);
+    let mut wb = workbench(&product, Recorder::default());
+    let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(view.rows[0].conflicts.len() == 1 && !view.rows[0].conflicts[0].previous_import);
+}
+
+/// What an earlier import noted about a family of similar entries holds for every record that
+/// comes after it, however the settings came by that record.
+#[test]
+fn a_later_record_keeps_what_earlier_ones_noted_about_its_family() {
+    use lizzie_core::api::JavaEngineChoice;
+    let entry = |moves: u32| json!({"name":"Alpha", "command":"engines/fake-katago gtp", "initialCommand":format!("time_settings 20 3 {moves}")});
+    for earlier in ["replaced", "full", "full twice", "kept both"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+        write_entries(&java, &[entry(4), entry(5)]);
+        let mut wb = workbench(&product, Recorder::default());
+        let id = wb.preview_java_engines(read()).id;
+        import_rows(&mut wb, id, &[0], false);
+        write_entries(&java, &[entry(4)]);
+        match earlier {
+            "replaced" => {
+                let replace_id = Some(wb.config().engine.engines[0].id.clone());
+                let id = wb.preview_java_engines(read()).id;
+                wb.apply_java_engines(id, &[JavaEngineChoice { index: 0, replace_id }], true, None, read()).unwrap().unwrap();
+            }
+            "kept both" => {
+                let id = wb.preview_java_engines(read()).id;
+                import_rows(&mut wb, id, &[0], false);
+                let engines = wb.config().engine.engines[1..].to_vec();
+                wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
+            }
+            _ => for _ in 0..earlier.split(' ').count() {
+                let id = preview(&mut wb, &java).id;
+                wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
+            }
+        }
+        drop(wb);
+        assert_eq!(attributed(&product, &java), [[0]], "{earlier}: the entry itself is still known");
+        write_entries(&java, &[entry(5)]);
+        assert_eq!(attributed(&product, &java), [Vec::<usize>::new()], "{earlier}: only the other entry is left");
+    }
+}
+
+/// That a source once listed several similar entries outlives every engine imported from it, so a
+/// new import of one of them is not taken for the other. Without that it is the edited entry.
+#[test]
+fn a_family_is_remembered_after_its_last_imported_engine_is_gone() {
+    let entry = |moves: u32| json!({"name":"Alpha", "command":"engines/fake-katago gtp", "initialCommand":format!("time_settings 20 3 {moves}")});
+    let other = json!({"name":"Other", "command":"engines/fake-katago other"});
+    for several in [true, false] {
+        for gone in ["deleted", "unrelated full import", "full import, then deleted"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_dir(tmp.path());
+            let product = tmp.path().join("product");
+            let import = || {
+                let mut wb = workbench(&product, Recorder::default());
+                let id = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+                import_rows(&mut wb, id, &[0], false);
+            };
+            let full = || {
+                let mut wb = workbench(&product, Recorder::default());
+                let id = preview(&mut wb, &java).id;
+                wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
+            };
+            write_entries(&java, &if several { vec![entry(4), entry(5)] } else { vec![entry(4)] });
+            import();
+            if gone.contains("full import") {
+                write_entries(&java, &[if gone.starts_with("unrelated") { other.clone() } else { entry(4) }]);
+                full();
+            }
+            if gone.ends_with("deleted") {
+                workbench(&product, Recorder::default()).save_engine_settings(Vec::new(), EngineStartup::Empty).unwrap();
+            }
+            write_entries(&java, &[entry(4)]);
+            import();
+            write_entries(&java, &[entry(5)]);
+            let mut wb = workbench(&product, Recorder::default());
+            let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+            assert_eq!(view.rows[0].conflicts.iter().filter(|c| c.previous_import).count(), usize::from(!several), "{gone}, several {several}");
+        }
+    }
+}
+
+/// Similar entries with a credential leave nothing to compare them by, plain ones only once.
+#[test]
+fn families_are_remembered_without_those_of_credentials() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let entry = |command: &str, moves: u32| json!({"name":"Alpha", "command":command, "initialCommand":format!("time_settings 20 3 {moves}")});
+    let secret = "engines/fake-katago gtp --token PRIVATE-VALUE";
+    let families = || {
+        let mut wb = workbench(&product, Recorder::default());
+        let id = preview(&mut wb, &java).id;
+        wb.apply_java_import(id, &[], false, false, true, None).unwrap().unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(storage(&product).config_file).unwrap()).unwrap();
+        raw["engine"]["javaFamilies"].as_array().map_or(0, Vec::len)
+    };
+    write_entries(&java, &[entry(secret, 4), entry(secret, 5)]);
+    assert_eq!(families(), 0);
+    write_entries(&java, &[entry(secret, 4), entry(secret, 5), entry("engines/fake-katago gtp", 4), entry("engines/fake-katago gtp", 5)]);
+    assert_eq!([families(), families()], [1, 1]);
+}
+
+/// The only entry of its name and command can change in Java and still be the one imported before,
+/// once or several times.
+#[test]
+fn a_changed_single_entry_keeps_its_imports_and_lists_what_differs() {
+    use lizzie_core::api::JavaEngineDifference as Diff;
+    let before = json!({"name":"Alpha", "command":"engines/fake-katago gtp", "initialCommand":"time_settings 20 3 4"});
+    let after = json!({"name":"Alpha", "command":"engines/fake-katago gtp", "initialCommand":"time_settings 20 3 9", "width":13, "height":13});
+    for (full, copy) in [(false, false), (false, true), (true, false), (true, true)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        write_entries(&java, std::slice::from_ref(&before));
+        let read = || java_import::read_engines(&JavaSource::new(&java, None)).unwrap();
+        let mut wb = workbench(&product, Recorder::default());
+        if full {
+            let id = preview(&mut wb, &java).id;
+            if copy {
+                let job = wb.java_engine_copy(id, &[]).unwrap().unwrap();
+                assert!(wb.finish_java_engine_copy(id, job.run(|_, _| {})).unwrap());
+            }
+            wb.apply_java_import(id, &[], false, false, false, None).unwrap().unwrap();
+        } else {
+            let id = wb.preview_java_engines(read()).id;
+            import_rows(&mut wb, id, &[0], copy);
+        }
+        write_entries(&java, std::slice::from_ref(&after));
+        let mut wb = workbench(&product, Recorder::default());
+        let view = wb.preview_java_engines(read());
+        let conflict = &view.rows[0].conflicts[0];
+        assert!(conflict.previous_import, "full {full}, copy {copy}");
+        assert_eq!(conflict.differences, [Diff::Initial, Diff::Board], "full {full}, copy {copy}");
+        import_rows(&mut wb, view.id, &[0], copy);
+        drop(wb);
+        assert_eq!(attributed(&product, &java), [[0, 1]], "both versions came from it");
+    }
+}
+
+/// An entry is told apart by what Java wrote, also where this program cannot use it.
+#[test]
+fn an_added_entry_with_an_unusable_value_does_not_hide_the_unchanged_one() {
+    for added in [json!({"width":99}), json!({"height":"x"}), json!({"komi":"x"}), json!({"threadPolicy":7}), json!({"width":13})] {
+        let tmp = tempfile::tempdir().unwrap();
+        let java = java_dir(tmp.path());
+        let product = tmp.path().join("product");
+        let entry = json!({"name":"Alpha", "command":"engines/fake-katago gtp", "width":19, "height":19, "komi":7.5});
+        let mut other = entry.clone();
+        other.as_object_mut().unwrap().extend(added.as_object().unwrap().clone());
+        write_entries(&java, std::slice::from_ref(&entry));
+        let mut wb = workbench(&product, Recorder::default());
+        let id = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+        import_rows(&mut wb, id, &[0], false);
+        drop(wb);
+        write_entries(&java, &[entry, other]);
+        let mut wb = workbench(&product, Recorder::default());
+        let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+        let imported: Vec<_> = view.rows.iter().map(|r| r.conflicts.iter().any(|c| c.previous_import)).collect();
+        assert_eq!(imported, [true, false], "{added}");
+    }
+}
+
+/// A full import saves no private parameter, and an entry whose name holds a credential only once
+/// that is allowed. What is shown or logged never holds one.
+#[test]
+fn a_full_import_leaves_private_parameters_out_and_asks_for_a_name_with_a_credential() {
+    for name in ["token=OMIT-NAME", "sshpass -p OMIT-NAME ssh go@offline.invalid"] {
+        for allowed in [&[][..], &[1]] {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_dir(tmp.path());
+            let product = tmp.path().join("product");
+            std::fs::write(java.join("config.txt"), json!({
+                "ui":{"engine-pk-black-commands":"engines/fake-katago named", "engine-pk-black-name":name},
+                "leelaz":{"engine-settings-list":[
+                    {"name":"Private", "command":"engines/fake-katago gtp", "gtpConfigurationProtocol":"p",
+                     "gtpConfigurationProfile":{"maxVisits":8, "token":"OMIT-GTP", "search":{"threads":4, "password":"OMIT-GTP"}},
+                     "threadPolicy":{"source":"BENCHMARK", "katago-benchmark-threads":8, "environment":{"cpu":"any", "password":"OMIT-THREAD"}}},
+                    {"name":name, "command":"engines/fake-katago named"}]}}).to_string()).unwrap();
+            let mut wb = workbench(&product, Recorder::default());
+            let p = preview(&mut wb, &java);
+            assert!(!serde_json::to_string(&p).unwrap().contains("OMIT"), "the preview");
+            assert_eq!(p.engines.iter().map(|e| e.credential).collect::<Vec<_>>(), [false, true]);
+            let report = wb.apply_java_import(p.id, allowed, false, false, true, None).unwrap().unwrap();
+            assert!(!serde_json::to_string(&report).unwrap().contains("OMIT"), "the report");
+            wb.log_java_import(&report);
+            assert!(!format!("{:?}", journal::daily(&wb)).contains("OMIT"), "the log");
+            drop(wb);
+            let saved = std::fs::read_to_string(storage(&product).config_file).unwrap();
+            assert!(!saved.contains("OMIT-GTP") && !saved.contains("OMIT-THREAD"));
+            assert_eq!(saved.contains("OMIT-NAME"), !allowed.is_empty(), "{name}, allowed {allowed:?}");
+            let config = workbench(&product, Recorder::default()).config().clone();
+            assert_eq!(config.engine.engines.len(), 1 + allowed.len());
+            assert_eq!(config.matches.first.name == name, !allowed.is_empty());
+            let engine = serde_json::to_value(&config.engine.engines[0]).unwrap();
+            assert_eq!(engine["gtpConfiguration"]["profile"], json!({"maxVisits":8, "search":{"threads":4}}));
+            assert_eq!(engine["threadPolicy"]["environment"], json!({"cpu":"any"}));
+            assert_eq!(engine["threadPolicy"]["katago-benchmark-threads"], 8);
+        }
+    }
+}
+
+/// Records of earlier versions load. Without what tells entries apart they are only matched while
+/// one entry can be meant.
+#[test]
+fn earlier_origin_records_are_matched_only_while_one_entry_can_be_meant() {
+    let entry = |moves: u32| json!({"name":"Alpha", "command":"engines/fake-katago gtp", "initialCommand":format!("time_settings 20 3 {moves}")});
+    let none = Vec::<usize>::new;
+    for missing in [&["fingerprint", "similar"][..], &["fingerprint", "similar", "original"]] {
+        let import = |entries: &[serde_json::Value]| {
+            let tmp = tempfile::tempdir().unwrap();
+            let java = java_dir(tmp.path());
+            let product = tmp.path().join("product");
+            write_entries(&java, entries);
+            let mut wb = workbench(&product, Recorder::default());
+            let id = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+            let rows: Vec<u32> = (0..entries.len() as u32).collect();
+            import_rows(&mut wb, id, &rows, false);
+            drop(wb);
+            let file = storage(&product).config_file;
+            let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            old["engine"].as_object_mut().unwrap().remove("javaFamilies");
+            for origin in old["engine"]["javaOrigins"].as_object_mut().unwrap().values_mut() {
+                for field in missing { origin.as_object_mut().unwrap().remove(*field); }
+            }
+            std::fs::write(&file, old.to_string()).unwrap();
+            (tmp, java, product)
+        };
+        let (_one, java, product) = import(&[entry(4)]);
+        assert_eq!(attributed(&product, &java), [[0]]);
+        write_entries(&java, &[entry(6)]);
+        assert_eq!(attributed(&product, &java), [[0]], "changed since");
+        write_entries(&java, &[entry(4), entry(5)]);
+        assert_eq!(attributed(&product, &java), [none(), none()], "two candidates");
+
+        let (_two, java, product) = import(&[entry(4), entry(5)]);
+        assert_eq!(attributed(&product, &java), [none(), none()]);
+        write_entries(&java, &[entry(5)]);
+        assert_eq!(attributed(&product, &java), [none()], "two records, one entry");
+        let mut wb = workbench(&product, Recorder::default());
+        let engines = wb.config().engine.engines[..1].to_vec();
+        wb.save_engine_settings(engines, EngineStartup::Empty).unwrap();
+        drop(wb);
+        assert_eq!(attributed(&product, &java), [none()], "one of the two is deleted");
+        let mut wb = workbench(&product, Recorder::default());
+        wb.save_engine_settings(Vec::new(), EngineStartup::Empty).unwrap();
+        write_entries(&java, &[entry(4)]);
+        let id = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+        import_rows(&mut wb, id, &[0], false);
+        drop(wb);
+        write_entries(&java, &[entry(5)]);
+        assert_eq!(attributed(&product, &java), [none()], "both are deleted, then one entry is imported anew");
+    }
+}
+
+/// Nothing the settings keep about an entry's origin depends on a credential, so entries that
+/// differ only in one cannot be told apart by their records.
+#[test]
+fn origin_records_do_not_depend_on_credentials() {
+    // The records name the source by its path, which has to be the same in both runs.
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    std::fs::write(java.join("engines/ikatago"), "client").unwrap();
+    let origins = |name: &str, full: bool, entries: &[serde_json::Value]| {
+        let product = tmp.path().join(name);
+        write_entries(&java, entries);
+        let mut wb = workbench(&product, Recorder::default());
+        if full {
+            let p = preview(&mut wb, &java);
+            let secret: Vec<u32> = p.engines.iter().filter(|e| e.credential).map(|e| e.index).collect();
+            wb.apply_java_import(p.id, &secret, false, false, false, None).unwrap().unwrap();
+        } else {
+            let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+            let rows: Vec<u32> = p.rows.iter().filter(|r| r.skip.is_none() || !r.conflicts.is_empty()).map(|r| r.index).collect();
+            import_rows(&mut wb, p.id, &rows, false);
+        }
+        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(storage(&product).config_file).unwrap()).unwrap();
+        let kept = &raw["engine"]["javaOrigins"];
+        raw["engine"]["engines"].as_array().unwrap().iter().map(|e| kept[e["id"].as_str().unwrap()].clone()).collect::<Vec<_>>()
+    };
+    let client = |password: &str| json!({"name":"Client", "command":format!("engines/ikatago --username Alice --password {password} --platform all")});
+    let private = |token: &str| json!({"name":"Private", "command":"engines/fake-katago gtp", "gtpConfigurationProtocol":"p",
+        "gtpConfigurationProfile":{"maxVisits":8, "token":token},
+        "threadPolicy":{"source":"BENCHMARK", "environment":{"cpu":"any", "password":token}}});
+    let remote = |password: &str| json!({"name":"Remote", "command":"katago gtp", "useJavaSSH":true, "ip":"offline.invalid", "userName":"go", "password":password});
+    let named = |token: &str| json!({"name":format!("token={token}"), "command":"engines/fake-katago named"});
+    let wrapper = |password: &str| json!({"name":format!("sshpass -p {password} ssh go@offline.invalid"), "command":"engines/fake-katago wrapped"});
+
+    let first = origins("a", false, &[client("OMIT-ONE"), client("OMIT-TWO"), remote("QUJD")]);
+    assert_eq!(first, origins("b", false, &[client("OMIT-SIX"), client("OMIT-ONE"), remote("REVG")]));
+    let prints: Vec<_> = first.iter().map(|o| o["fingerprint"].as_str().unwrap()).collect();
+    assert_eq!(prints.iter().collect::<std::collections::HashSet<_>>().len(), 3, "still told apart by their place");
+
+    let first = origins("c", true, &[private("OMIT-ONE"), client("OMIT-ONE"), remote("QUJD"), named("OMIT-ONE"), wrapper("OMIT-ONE")]);
+    assert_eq!(first, origins("d", true, &[private("OMIT-TWO"), client("OMIT-TWO"), remote("REVG"), named("OMIT-TWO"), wrapper("OMIT-TWO")]));
+    assert!(first[0]["fingerprint"].is_string());
+    assert!(first[1..].iter().all(serde_json::Value::is_null), "no comparison key for entries with credentials");
+
+    write_entries(&java, &[named("OMIT-ONE"), wrapper("OMIT-ONE")]);
+    let mut wb = workbench(&tmp.path().join("e"), Recorder::default());
+    let view = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(view.rows.iter().all(|r| r.skip == Some(lizzie_core::api::JavaEngineSkip::Credentials)));
+    assert!(!serde_json::to_string(&view).unwrap().contains("OMIT"));
+}
+
+/// `config.txt` can be out of reach both when a submission re-reads it and when the form then
+/// refreshes. Once it is back, the same draft must be able to read it again.
+#[test]
+fn a_source_that_was_unreadable_twice_can_be_read_again_by_the_same_draft_only() {
+    use lizzie_core::api::{CommandResult, JavaEngineRepair};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let config = java.join("config.txt");
+    let away = java.join("away");
+    let entry = |id: &str, file: &str| json!({"id":id, "name":id, "command":format!("engines/fake-katago -config {file}")});
+    let write = |rows| std::fs::write(&config, json!({"leelaz":{"engine-settings-list":rows}}).to_string()).unwrap();
+    write(json!([entry("A", "missing.cfg"), entry("B", "cfg/gtp.cfg")]));
+    let source = JavaSource::new(&java, None);
+    let first = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    let p = repair(&mut wb, first.id, JavaEngineRepair::File {
+        index: 0, reference: 1, path: java.join("cfg/gtp.cfg").display().to_string(), only: true,
+    });
+    let planned = |wb: &mut Workbench, id| {
+        let plan = wb.java_engine_selection(id, &[0], vec![]).unwrap()();
+        let CommandResult::JavaEnginesPlan { plan, .. } = wb.finish_java_engine_selection(plan) else { panic!() };
+        plan
+    };
+    let old_plan = planned(&mut wb, p.id);
+    let before = wb.config().clone();
+    std::fs::rename(&config, &away).unwrap();
+    for _ in 0..2 {
+        let (request, again) = wb.begin_java_engine_reread(p.id, &source).unwrap();
+        assert!(java_import::read_engines(&again).is_err());
+        assert!(wb.java_preview_current(request));
+        // The unread preview keeps no authority: neither its plan nor a new one can be used.
+        assert!(wb.begin_selected_engine_import(p.id, old_plan, &additions(&[0])).is_none());
+        assert!(wb.java_engine_selection(p.id, &[0], vec![]).is_none());
+        assert!(wb.java_engine_source(p.id).is_none());
+    }
+    assert!(wb.begin_java_engine_reread(first.id, &source).is_none());
+    assert!(wb.begin_java_engine_reread(p.id, &JavaSource::new(&java, Some(tmp.path()))).is_none());
+    // The other entry changed meanwhile: only that one loses its place in the draft.
+    std::fs::rename(&away, &config).unwrap();
+    write(json!([entry("A", "missing.cfg"), entry("B", "cfg/gtp.cfg -changed")]));
+    let (late, _) = wb.begin_java_engine_reread(p.id, &source).unwrap();
+    let (request, again) = wb.begin_java_engine_reread(p.id, &source).unwrap();
+    assert!(!wb.java_preview_current(late) && wb.java_preview_current(request));
+    let fresh = wb.refresh_java_engines(java_import::read_engines(&again).unwrap(), Some(p.id));
+    assert_eq!(fresh.rows.iter().map(|r| r.previous_index).collect::<Vec<_>>(), [Some(0), None]);
+    assert!(fresh.rows[0].command.contains("gtp.cfg") && !fresh.rows[0].can_keep_missing);
+    assert_eq!(wb.config(), &before);
+    assert!(wb.begin_selected_engine_import(fresh.id, old_plan, &additions(&[0])).is_none());
+    let plan = planned(&mut wb, fresh.id);
+    wb.begin_selected_engine_import(fresh.id, plan, &additions(&[0])).unwrap();
+    let current = java_import::read_engines(wb.java_engine_source(fresh.id).unwrap()).unwrap();
+    wb.apply_java_engines(fresh.id, &additions(&[0]), false, None, current).unwrap().unwrap();
+    assert!(wb.begin_java_engine_reread(fresh.id, &source).is_none());
+    assert_eq!(saved_config(&product).engine.engines.len(), 1);
+
+    // A preview of something else, even one that failed, is the later request.
+    for other in [false, true] {
+        let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+        if other { wb.begin_java_engine_reread(p.id, &source).unwrap(); }
+        wb.begin_java_preview();
+        assert!(wb.begin_java_engine_reread(p.id, &source).is_none());
+    }
+}
+
+#[test]
+fn a_single_repair_cannot_migrate_when_an_identical_entry_disappears_or_appears() {
+    use lizzie_core::api::JavaEngineRepair;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let entry = json!({"name":"Twin", "command":"engines/fake-katago -config missing.cfg"});
+    let write = |n| std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":vec![entry.clone();n]}}).to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    for n in [1, 3] {
+        write(2);
+        let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+        let p = repair(&mut wb, p.id, JavaEngineRepair::File {
+            index: 1, reference: 1, path: java.join("cfg/gtp.cfg").display().to_string(), only: true,
+        });
+        assert!(p.rows[0].can_keep_missing && p.rows[1].command.contains("gtp.cfg"));
+        write(n);
+        let fresh = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+        let updated = wb.refresh_java_engines(fresh, Some(p.id));
+        assert!(updated.rows.iter().all(|r| r.previous_index.is_none() && r.can_keep_missing && r.command.contains("missing.cfg")));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn moving_a_tree_does_not_follow_a_later_link_to_a_different_target() {
+    use lizzie_core::api::JavaEngineRepair;
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let old = java.join("old");
+    let new = java.join("new");
+    std::fs::create_dir_all(new.join("sub")).unwrap();
+    std::fs::write(new.join("sub/gtp.cfg"), "ok").unwrap();
+    let command = format!(r#"engines/fake-katago -config "{}/sub/gtp.cfg""#, old.display());
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[{"name":"A","command":command}]}}).to_string()).unwrap();
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    let p = repair(&mut wb, p.id, JavaEngineRepair::Root { old: old.display().to_string(), new: new.display().to_string() });
+    assert!(!p.rows[0].can_keep_missing && p.rows[0].command.contains("new/sub/gtp.cfg"));
+    std::fs::rename(new.join("sub"), new.join("aside")).unwrap();
+    std::os::unix::fs::symlink(java.join("cfg"), new.join("sub")).unwrap();
+    let fresh = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    let updated = wb.refresh_java_engines(fresh, Some(p.id));
+    assert!(updated.rows[0].previous_index.is_none() && updated.rows[0].can_keep_missing);
+    assert!(updated.rows[0].command.contains("old/sub/gtp.cfg"));
+}
+
+#[test]
+fn engine_selection_tracks_shared_inline_files_even_with_independent_external_programs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let mut entries = Vec::new();
+    for (i, args) in [
+        "-model=weights/model.bin.gz", "--weights weights/model.bin.gz -config=cfg/gtp.cfg", "--config cfg/gtp.cfg", "gtp",
+    ].iter().enumerate() {
+        let program = tmp.path().join(format!("engine-{i}"));
+        std::fs::write(&program, "offline").unwrap();
+        entries.push(json!({"name":format!("Engine {i}"), "command":format!(r#""{}" {args}"#, program.display())}));
+    }
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":entries}}).to_string()).unwrap();
+    let source = JavaSource::new(&java, None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let p = wb.preview_java_engines(read());
+    assert_eq!(p.rows[0].shared_with, [1]);
+    assert_eq!(p.rows[1].shared_with, [0, 2]);
+    assert_eq!(p.rows[2].shared_with, [1]);
+    assert!(p.rows[3].shared_with.is_empty());
+    assert!(p.rows[..3].iter().all(|r| r.depends_on_java && r.skip.is_none()));
+    assert!(!p.rows[3].depends_on_java);
+    std::fs::remove_file(java.join("weights/model.bin.gz")).unwrap();
+    assert_eq!(wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap(), Err(IMPORT_STALE));
+    assert!(wb.config().engine.engines.is_empty());
+}
+
+#[test]
+fn engine_selection_respects_a_remote_default_after_blank_entries() {
+    use lizzie_core::engine::cloud::{CloudLaunch, CloudProvider};
+    let tmp = tempfile::tempdir().unwrap();
+    let source = JavaSource::new(&java_dir(tmp.path()), None);
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let remote = EngineProfile {
+        id: "cloud".into(), cloud: Some(CloudLaunch {
+            provider: CloudProvider::Custom, identifier: "profile".into(), args: String::new(), url: "https://example.invalid".into(),
+        }), ..EngineProfile::default()
+    };
+    wb.save_engine_settings(vec![EngineProfile::default(), remote], EngineStartup::Default).unwrap();
+    let p = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    wb.apply_java_engines(p.id, &additions(&[0]), false, None, java_import::read_engines(&source).unwrap()).unwrap().unwrap();
+    let saved = saved_config(&product).engine;
+    assert_eq!(saved.default_index(), Some(1));
+    assert_eq!(saved.engines[1].id, "cloud");
+    assert_eq!(saved.last_engine, None);
+}
 #[test]
 fn imports_basic_settings_and_reports_every_other_java_setting() {
     let tmp = tempfile::tempdir().unwrap();
@@ -456,6 +2020,36 @@ fn credentials_are_copied_only_when_confirmed() {
     );
     // A preview is applied once.
     assert_eq!(wb.apply_java_import(p.id, &[], false, false, false, None).unwrap(), Err(IMPORT_STALE));
+}
+
+#[test]
+fn a_staged_copy_cannot_authorize_a_different_credential_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    assert!(p.engines[2].files.is_empty(), "SSH paths are never local resources");
+    std::fs::create_dir_all(&product).unwrap();
+    let before = snapshot(&product);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    assert_eq!(wb.apply_java_import(p.id, &[3], false, false, true, None).unwrap(), Err(IMPORT_STALE));
+    assert_eq!(snapshot(&product), before);
+    let job = wb.java_engine_copy(p.id, &[]).unwrap().unwrap();
+    assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
+    let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    assert_eq!(report.engines[3].status, ImportStatus::NotMigrated);
+    assert!(report.engines[3].files.is_empty());
+    assert!(report.engines[0].files.iter().all(|file| !file.users.contains(&3)));
+    let history = snapshot(&storage(&product).resources_dir.join("java-import/history"));
+    assert_eq!(history.len(), 1);
+    let receipt = std::str::from_utf8(&history[0].1).unwrap();
+    let shown = serde_json::to_string(&report).unwrap();
+    for secret in SECRETS {
+        assert!(!receipt.contains(secret) && !shown.contains(secret));
+    }
+    assert!(!saved_config(&product).engine.engines.iter().any(|e| e.name == "Proxy"));
 }
 
 #[test]
@@ -1531,6 +3125,15 @@ fn engines_from_an_old_java_profile_are_read_like_java() {
         "{:?}",
         c.items
     );
+    let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
+    let p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    let program = java.join("new program");
+    std::fs::write(&program, b"offline").unwrap();
+    let p = repair(&mut wb, p.id, lizzie_core::api::JavaEngineRepair::File {
+        index: 1, reference: 0, path: program.display().to_string(), only: true,
+    });
+    assert_eq!(p.rows[0].command, "first gtp");
+    assert_eq!(p.rows[1].command, format!(r#""{}" gtp"#, program.display()));
 }
 
 #[test]
@@ -1542,11 +3145,11 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     wb.set_java_import_locations(vec![tmp.path().join("missing"), java.clone(), java.clone()]);
     assert_eq!(
         wb.view(false).java_import,
-        JavaImportView { candidates: vec![java.to_string_lossy().into_owned()], rules_imported: None, copy: None }
+        JavaImportView { candidates: vec![java.to_string_lossy().into_owned()], guide: None, rules_imported: None, copy: None }
     );
     assert_eq!(wb.view(false).settings.onboarding, Onboarding::InProgress { step: OnboardingStep::Welcome, import: None });
     // 开始's 下一步 with 从 LizzieYzy Next 导入 writes the settings file with the guide's progress.
-    let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) };
+    let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) };
     assert!(wb.set_onboarding(at_import).unwrap());
     // The settings written so far are the guide's own: the import replaces none of the user's.
     let p = preview(&mut wb, &java);
@@ -1554,13 +3157,49 @@ fn the_first_use_guide_finds_the_java_folders_and_importing_keeps_its_progress()
     let report = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     assert!(!report.items.is_empty());
     assert!(!wb.config().record.read_komi, "the Java settings came over");
-    assert_eq!(wb.config().onboarding, at_import, "the import replaces the settings but keeps the guide's progress");
+    let after_import = Onboarding::InProgress { step: OnboardingStep::Engine, import: Some(OnboardingSource::Full) };
+    assert_eq!(wb.config().onboarding, after_import, "the successful import advances the guide with the settings");
     drop(wb);
     let mut wb = workbench(&product, Recorder::default());
-    assert_eq!(wb.view(false).settings.onboarding, at_import, "the next start goes on from the recorded step");
+    assert_eq!(wb.view(false).settings.onboarding, after_import, "the next start skips the committed import");
     // 开始使用, 跳过 or the close box end it: the next start opens no guide.
     assert!(wb.set_onboarding(Onboarding::Completed).unwrap());
     assert_eq!(workbench(&product, Recorder::default()).view(false).settings.onboarding, Onboarding::Completed);
+}
+
+#[test]
+fn the_guide_resumes_after_an_engine_append_only_when_the_batch_was_saved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = JavaSource::new(&java_dir(tmp.path()), None);
+    let read = || java_import::read_engines(&source).unwrap();
+    let product = tmp.path().join("product");
+    let recorder = Recorder::default();
+    let mut wb = workbench(&product, recorder.clone());
+    wb.save_engine_settings(vec![EngineProfile::default()], EngineStartup::Default).unwrap();
+    let choice = Some(OnboardingSource::Engines);
+    let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: choice };
+    wb.set_onboarding(at_import).unwrap();
+    let p = wb.preview_java_engines(read());
+    let failed = without_settings_file(&product, || wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()));
+    assert!(failed.is_err());
+    assert_eq!(wb.config().onboarding, at_import);
+    let rows = wb.apply_java_engines(p.id, &additions(&[0]), false, None, read()).unwrap().unwrap();
+    drop(wb);
+    let mut wb = workbench(&product, recorder.clone());
+    wb.start_engines_outside_guide();
+    let view = wb.view(false);
+    assert_eq!(view.settings.onboarding, Onboarding::InProgress { step: OnboardingStep::Engine, import: choice });
+    assert_eq!(view.settings.engine.default_index, Some(1));
+    assert_eq!(view.settings.engine.engines.len(), 2);
+    let markers = view.java_import.guide.unwrap();
+    assert_eq!(markers.engine_ids, [rows[0].added_id.clone().unwrap()]);
+    assert!(!markers.rules && !markers.graph && !markers.perspective);
+    assert!(view.settings.read_komi);
+    assert!(recorder.0.lock().unwrap().is_empty());
+    assert!(wb.set_onboarding(Onboarding::Completed).unwrap());
+    assert!(!wb.set_onboarding(Onboarding::Completed).unwrap());
+    assert_eq!(recorder.0.lock().unwrap().len(), 1);
+    assert!(workbench(&product, recorder).view(false).java_import.guide.is_none());
 }
 
 /// A first-use import finds this product's workbench state still at its defaults: nothing the user
@@ -1582,7 +3221,7 @@ fn a_first_use_import_replaces_no_workbench_state_still_at_its_defaults() {
     std::fs::write(java.join("persist"), persist.to_string()).unwrap();
     let product = tmp.path().join("product");
     let mut wb = workbench(&product, Recorder::default());
-    assert!(wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) }).unwrap());
+    assert!(wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) }).unwrap());
     let p = preview(&mut wb, &java);
     for target in [ImportTarget::PanelSizes, ImportTarget::AutoPlay, ImportTarget::WorkbenchPanels, ImportTarget::EngineMatch] {
         assert!(p.items.iter().any(|i| i.status == ImportStatus::Imported && i.target == Some(target)), "{target:?} comes over");
@@ -1603,19 +3242,19 @@ fn the_guides_import_starts_no_engine_and_its_end_starts_the_startup_engine_once
     let product = tmp.path().join("product");
     let recorder = Recorder::default();
     let mut wb = workbench(&product, recorder.clone());
-    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(true) }).unwrap();
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) }).unwrap();
     let p = preview(&mut wb, &java);
     wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
     assert!(!wb.config().engine.engines.is_empty(), "the engines came over");
     assert!(recorder.0.lock().unwrap().is_empty(), "the guide's import starts no engine");
-    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Rules, import: Some(true) }).unwrap();
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Rules, import: Some(OnboardingSource::Full) }).unwrap();
     drop(wb);
 
     // Started again midway: still none.
     let mut wb = workbench(&product, recorder.clone());
     wb.start_engines_outside_guide();
     assert!(recorder.0.lock().unwrap().is_empty(), "a start with the guide in progress starts no engine");
-    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Done, import: Some(true) }).unwrap();
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Done, import: Some(OnboardingSource::Full) }).unwrap();
     assert!(recorder.0.lock().unwrap().is_empty(), "moving on in the guide starts none");
 
     // 开始使用: the startup engine (Java's last engine) starts, once.
@@ -1648,6 +3287,92 @@ fn an_import_with_the_guide_finished_starts_the_startup_engine() {
     let launched = recorder.0.lock().unwrap().clone();
     assert_eq!(launched.len(), 1, "{launched:?}");
     assert_eq!(launched[0].program, java.join("engines/fake-katago").to_string_lossy());
+}
+
+fn guide_with_java_ui(product: &Path, ui: serde_json::Value) -> Workbench {
+    let java = product.join("java");
+    std::fs::create_dir(&java).unwrap();
+    std::fs::write(java.join("config.txt"), json!({ "ui": ui }).to_string()).unwrap();
+    let mut wb = workbench(product, Recorder::default());
+    wb.set_onboarding(Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) }).unwrap();
+    let p = preview(&mut wb, &java);
+    wb.apply_java_import(p.id, &[], false, false, true, None).unwrap().unwrap();
+    wb
+}
+
+#[test]
+fn guide_curve_badges_require_a_curve_setting_and_follow_its_saved_choice() {
+    for (ui, imported) in [
+        (json!({ "show-winrate-graph-fill": true }), false),
+        (json!({ "show-mouse-over-winrate-graph": false, "show-win-rate-line": [] }), false),
+        (json!({ "show-win-rate-line": true }), true),
+        (json!({ "show-score-lead-line": false }), true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut wb = guide_with_java_ui(tmp.path(), ui.clone());
+        assert_eq!(wb.view(false).java_import.guide.unwrap().graph, imported, "{ui}");
+        drop(wb);
+        assert_eq!(workbench(tmp.path(), Recorder::default()).view(false).java_import.guide.unwrap().graph, imported, "{ui}");
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = guide_with_java_ui(tmp.path(), json!({ "show-win-rate-line": true, "win-rate-always-black": true }));
+    let mut display = wb.config().display.clone();
+    display.winrate_graph_fill = !display.winrate_graph_fill;
+    wb.set_display_settings(display.clone()).unwrap();
+    assert!(wb.view(false).java_import.guide.unwrap().graph);
+    display.winrate_line = false;
+    wb.set_display_settings(display.clone()).unwrap();
+    let markers = wb.view(false).java_import.guide.unwrap();
+    assert!(!markers.graph && markers.perspective);
+    display.winrate_always_black = false;
+    wb.set_display_settings(display).unwrap();
+    drop(wb);
+    let saved = workbench(tmp.path(), Recorder::default()).view(false).java_import.guide.unwrap();
+    assert!(!saved.graph && !saved.perspective);
+}
+
+#[test]
+fn guide_rules_badge_survives_an_unchanged_choice_but_not_a_saved_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut wb = guide_with_java_ui(tmp.path(), json!({
+        "auto-load-kata-rules": true, "kata-rules": "japanese", "rule-preset": "JAPANESE"
+    }));
+    // Saving the same preset may normalize a Java preset name to JSON.
+    wb.save_startup_rules(Some("JAPANESE")).unwrap();
+    drop(wb);
+    let mut wb = workbench(tmp.path(), Recorder::default());
+    assert!(wb.view(false).java_import.guide.unwrap().rules);
+    assert!(without_settings_file(tmp.path(), || wb.save_startup_rules(Some("CHINESE_2027"))).is_err());
+    assert!(wb.view(false).java_import.guide.unwrap().rules);
+    wb.save_startup_rules(Some("CHINESE_2027")).unwrap();
+    assert!(!wb.view(false).java_import.guide.unwrap().rules);
+    drop(wb);
+    let mut wb = workbench(tmp.path(), Recorder::default());
+    assert_eq!(wb.config().engine.rule_set.as_deref(), Some("CHINESE_2027"));
+    assert!(!wb.view(false).java_import.guide.unwrap().rules);
+}
+
+#[test]
+fn guide_rule_choices_distinguish_missing_settings_from_an_explicit_off_switch() {
+    for (ui, badge, configured) in [
+        (json!({ "play-sound": false }), false, false),
+        (json!({ "auto-load-kata-rules": false }), true, true),
+        (json!({ "auto-load-kata-rules": false, "kata-rules": "" }), true, true),
+        (json!({ "kata-rules": "japanese" }), false, true),
+        (json!({ "auto-load-kata-rules": true, "kata-rules": "japanese" }), true, true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut wb = guide_with_java_ui(tmp.path(), ui.clone());
+        let markers = wb.view(false).java_import.guide.unwrap();
+        assert_eq!((markers.rules, markers.rules_configured), (badge, configured), "{ui}");
+        let was_off = !wb.config().engine.auto_load_kata_rules;
+        wb.save_startup_rules(None).unwrap();
+        drop(wb);
+        let mut wb = workbench(tmp.path(), Recorder::default());
+        let markers = wb.view(false).java_import.guide.unwrap();
+        assert!(markers.rules_configured, "{ui}");
+        assert_eq!(markers.rules, was_off && badge, "{ui}");
+    }
 }
 
 /// The guide's 规则 keeps imported startup rules from its language's choice only when the import

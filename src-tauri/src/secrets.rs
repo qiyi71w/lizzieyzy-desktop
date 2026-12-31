@@ -81,10 +81,11 @@ impl Store {
             backend: Backend::Files,
         }
     }
-    /// The test file of an entry: one per kind and account in `directory`.
+    /// The test file of an entry: one per kind and account in `directory`. After a colon Windows
+    /// reads a stream of the file, not its name.
     #[cfg(test)]
     pub fn test_file(directory: &Path, kind: &str, account: &str) -> PathBuf {
-        directory.join(format!("{kind}-{}", normalize(account)))
+        directory.join(format!("{kind}-{}", normalize(account)).replace(':', "_"))
     }
     pub fn available(&self) -> bool {
         match &self.backend {
@@ -107,7 +108,7 @@ impl Store {
                 Ok(vault.get(&(application.into(), kind.into(), account.into())).cloned())
             }
             #[cfg(test)]
-            Backend::Files => match std::fs::read_to_string(directory.join(format!("{kind}-{account}"))) {
+            Backend::Files => match std::fs::read_to_string(Self::test_file(directory, kind, account)) {
                 Ok(value) => Ok(Some(value)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
                 Err(_) => Err(unavailable()),
@@ -126,7 +127,7 @@ impl Store {
             #[cfg(test)]
             Backend::Files => {
                 std::fs::create_dir_all(&self.directory)?;
-                std::fs::write(self.directory.join(format!("{kind}-{account}")), secret)
+                std::fs::write(Self::test_file(&self.directory, kind, account), secret)
             }
         }
     }
@@ -140,7 +141,7 @@ impl Store {
                 Ok(())
             }
             #[cfg(test)]
-            Backend::Files => match std::fs::remove_file(self.directory.join(format!("{kind}-{account}"))) {
+            Backend::Files => match std::fs::remove_file(Self::test_file(&self.directory, kind, account)) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(unavailable()),
                 _ => Ok(()),
             },

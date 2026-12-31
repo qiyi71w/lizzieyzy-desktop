@@ -563,6 +563,27 @@ pub enum Command {
         config_dir: String,
         program_dir: Option<String>,
     },
+    /// Refreshes can match unchanged entries against a previous preview of this source.
+    PreviewJavaEngines {
+        config_dir: String,
+        program_dir: Option<String>,
+        previous: Option<u64>,
+    },
+    ChooseJavaFile { title: String },
+    RepairJavaEngines { preview: u64, repair: JavaEngineRepair },
+    PlanJavaEngines { preview: u64, selected: Vec<u32>, configs: Vec<String> },
+    CancelJavaEngineCopy { plan: u64 },
+    CheckJavaCredential { preview: u64, choice: JavaEngineChoice, kind: JavaCredentialKind },
+    RevokeJavaCredential { preview: u64, token: u64 },
+    /// Commit the checked entries of this preview. Replacements require explicit confirmation.
+    AppendJavaEngines {
+        preview: u64,
+        selected: Vec<JavaEngineChoice>,
+        credentials: Vec<JavaCredentialConsent>,
+        confirmed: bool,
+        plan: u64,
+        copy_files: bool,
+    },
     /// Java import: commit preview `preview`. `copy_credentials` lists the Java engine indexes whose
     /// credentials the user agreed to copy (other engines with credentials are left out);
     /// `replace` confirms replacing the settings listed in the preview's `replaces`; `recovery`
@@ -595,6 +616,7 @@ pub enum Command {
         /// `engine_copy_bytes`), with progress in [`JavaImportView::copy`].
         #[serde(default)]
         copy_engines: bool,
+        file_revision: Option<u64>,
     },
     /// Java import: stop the copy of the engine files ([`JavaImportView::copy`]); the import then
     /// changes nothing and its preview stays usable. Answers `Unchanged`.
@@ -812,6 +834,8 @@ pub enum Command {
     SetBottomButtons {
         settings: crate::settings::BottomButtonSettings,
     },
+    /// Recalculate the same preview's file destinations for the credential choices.
+    PlanJavaImportFiles { preview: u64, copy_credentials: Vec<u32>, configs: Vec<String> },
 }
 
 /// 人机对弈's two modes (`isPlayingAgainstLeelaz` / `isAnaPlayingAgainstLeelaz`).
@@ -1255,6 +1279,11 @@ pub enum CommandResult {
     QuickLinkProgramChosen { program: crate::quick_links::QuickLinkProgram },
     /// What an import would do; nothing has changed yet.
     JavaImportPreview { preview: ImportPreviewView },
+    JavaEnginesPreview { preview: JavaEnginesPreview },
+    JavaEngineInvalidRoots { old: bool, new: bool },
+    JavaEnginesPlan { plan: u64, rows: Vec<JavaEngineRow>, bytes: Option<u64>, error: Option<String> },
+    JavaEnginesAppended { rows: Vec<JavaEngineRow> },
+    JavaCredentialChecked { token: u64, overwrite: bool },
     /// The Java configuration could not be read; nothing has changed.
     JavaImportFailed { failure: ImportFailure },
     /// The import was written and applied.
@@ -1304,6 +1333,17 @@ pub enum CommandResult {
     /// Answer to [`Command::InspectMatchRules`]: the 本局规则详情 text, as the saved record's
     /// 本局规则 block has it.
     MatchRulesDetails { text: String },
+    /// Per-row files in preview order, followed by the separate local analysis command.
+    JavaImportFiles {
+        revision: u64,
+        files: Vec<Vec<ImportFileView>>,
+        analysis_files: Vec<ImportFileView>,
+        bytes: Option<u64>,
+        /// Why the import cannot be submitted with the files copied.
+        error: Option<String>,
+        /// Why it cannot be submitted with every file left where it is.
+        uncopied_error: Option<String>,
+    },
 }
 
 /// Structured reason why a 死活围墙 could not be built.
@@ -2101,6 +2141,7 @@ pub struct WorkbenchView {
 /// Java import availability.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaImportView {
+    pub guide: Option<crate::settings::GuideImport>,
     /// Java configuration folders found in Java's conventional per-user / shared locations.
     pub candidates: Vec<String>,
     /// Whether the Java import applied in this run brought KataGo's startup rules (`kata-rules`
@@ -2114,6 +2155,8 @@ pub struct JavaImportView {
 /// The copy of the Java engine files in progress: `bytes` of `total` written.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct JavaImportCopyView {
+    pub plan: Option<u64>,
+    pub object: String,
     pub bytes: u64,
     pub total: u64,
     /// [`Command::CancelJavaImportCopy`] was sent: the copy stops and nothing is imported.
@@ -2126,9 +2169,10 @@ pub enum JavaEngineFiles {
     /// The command names no file in the Java work or program folder.
     Elsewhere,
     /// The command uses files in the Java work or program folder: the engine stops working when
-    /// they are gone (the Java program uninstalled or moved).
+    /// they are gone (the Java program uninstalled or moved). In the report its other files may
+    /// have been copied (`files`).
     InJavaFolders,
-    /// Report only: those files were copied into this product and the command uses the copies.
+    /// Report only: all those files were copied into this product and the command uses the copies.
     /// Such an engine is not managed here (no 引擎包 updates or repairs).
     Copied,
 }
@@ -2450,6 +2494,58 @@ pub enum EngineProblem {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ImportFileKind {
+    Program,
+    Config,
+    Weight,
+    Certificate,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub enum ConfigChange {
+    Unchanged,
+    Source,
+    Local,
+    Both,
+    Equal,
+    Missing,
+    Unavailable,
+    Restored,
+    Reused,
+    Copied,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ConfigVersionView {
+    pub path: String,
+    pub users: Vec<String>,
+    pub change: ConfigChange,
+    pub choice: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ConfigHistoryView {
+    pub identity: String,
+    /// A new Java copy, or one of the current local versions. None requires a decision.
+    pub source_choice: String,
+    pub selected: Option<String>,
+    pub versions: Vec<ConfigVersionView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ImportFileView {
+    pub config: Option<ConfigHistoryView>,
+    pub kind: ImportFileKind,
+    pub source: String,
+    pub destination: Option<String>,
+    pub reuse: bool,
+    pub users: Vec<u32>,
+    pub analysis: bool,
+    pub original_users: Vec<u32>,
+    pub original_analysis: bool,
+}
+
 /// One Java engine entry (`leelaz.engine-settings-list`).
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct ImportEngineView {
@@ -2474,6 +2570,127 @@ pub struct ImportEngineView {
     /// The program, or a file it names, was in a LizzieYzy Next (Java) macOS app
     /// (`….app/Contents/app/`) and is gone: that app was replaced, moved or deleted.
     pub java_app_missing: bool,
+    pub files: Vec<ImportFileView>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+pub enum JavaEngineSkip {
+    Credentials,
+    /// The program chosen in a repair is not one that is started with a saved iKataGo password.
+    Client,
+    Repair,
+    Conflict,
+    Unselected,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct JavaEngineChoice {
+    pub index: u32,
+    /// None keeps both, with the name shown in the preview.
+    pub replace_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+pub enum JavaEngineDifference {
+    Name, Command, Initial, Board, Komi, Category, Threads, Gtp, Connection, Preload, Managed,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaEngineConflict {
+    /// Earlier entries in this batch have no local identity and cannot be replaced.
+    pub target_id: Option<String>,
+    pub position: u32,
+    pub name: String,
+    pub command: String,
+    pub category: crate::engine::dialect::EngineCategory,
+    pub board: [u16; 2],
+    pub komi: crate::engine::profile::EngineKomi,
+    pub differences: Vec<JavaEngineDifference>,
+    /// Source fields before the report adopts the saved name and retained category.
+    pub source_name: String,
+    pub source_category: crate::engine::dialect::EngineCategory,
+    /// Changed setting, source value and previous value. Never raw profile objects.
+    pub values: Vec<(JavaEngineDifference, String, String)>,
+    pub previous_import: bool,
+    pub occupied: bool,
+    pub replacement_name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+pub enum JavaCredentialKind { Ssh, Ikatago }
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+pub enum JavaCredentialResult { Copied, Shared, Existing, SessionOnly, SessionOverride, SessionUnverified, Missing, Unavailable }
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaCredentialView {
+    pub kind: JavaCredentialKind,
+    pub account: String,
+    pub available: bool,
+    pub local: Vec<(u32, String)>,
+    pub batch: Vec<u32>,
+    pub analysis: bool,
+    pub contribution: bool,
+    pub result: Option<JavaCredentialResult>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct JavaCredentialConsent {
+    pub token: u64,
+    pub shared: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "type")]
+pub enum JavaEngineRepair {
+    File { index: u32, reference: u32, path: String, only: bool },
+    Root { old: String, new: String },
+    Program { path: String },
+}
+
+/// One local command operand. Unlike the copy plan this also covers missing and unchecked files.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaEngineReference {
+    pub kind: ImportFileKind,
+    pub path: String,
+    pub missing: bool,
+    pub users: Vec<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaEngineRow {
+    pub credentials: Vec<JavaCredentialView>,
+    pub references: Vec<JavaEngineReference>,
+    pub can_keep_missing: bool,
+    pub previous_index: Option<u32>,
+    pub files: Vec<ImportFileView>,
+    pub copied_bytes: u64,
+    pub reused_files: u32,
+    pub index: u32,
+    pub name: String,
+    pub command: String,
+    pub summary: String,
+    pub shared_with: Vec<u32>,
+    pub problems: Vec<EngineProblem>,
+    pub depends_on_java: bool,
+    pub skip: Option<JavaEngineSkip>,
+    pub category: crate::engine::dialect::EngineCategory,
+    pub board: [u16; 2],
+    pub komi: crate::engine::profile::EngineKomi,
+    pub append_name: String,
+    pub conflicts: Vec<JavaEngineConflict>,
+    /// Only a successful import sets one of these two identities.
+    pub added_id: Option<String>,
+    pub replaced_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct JavaEnginesPreview {
+    pub id: u64,
+    // Old and fresh receipt numbers for unchanged approvals after a local repair.
+    pub renewed: Vec<(u64, u64)>,
+    pub rows: Vec<JavaEngineRow>,
+    pub program_dir_refused: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -2506,12 +2723,14 @@ pub struct ImportPreviewView {
     /// Java 存档与读档 slots; imported only when the user chooses to.
     pub recovery: Vec<ImportSlotView>,
     /// The bytes copying the engines' files from the Java folders takes (`copy_engines` of
-    /// [`Command::ApplyJavaImport`], counted as if every engine's credentials were copied); null
-    /// when no engine uses files there.
+    /// [`Command::ApplyJavaImport`]) for the current credential selection. A planning error
+    /// is distinct from a selection without Java files.
     pub engine_copy_bytes: Option<u64>,
     /// The program folder chosen, left out because it is (or is inside) this product's own
     /// program or app folder.
     pub program_dir_refused: Option<String>,
+    pub engine_copy_error: Option<String>,
+    pub analysis_files: Vec<ImportFileView>,
 }
 
 /// Non-secret Java API-key import choice. The credential never enters a core view or config.
@@ -2532,6 +2751,7 @@ pub struct ImportReportView {
     /// The imported language applies after a restart.
     pub restart_required: bool,
     pub recovery: Vec<ImportSlotView>,
+    pub analysis_files: Vec<ImportFileView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

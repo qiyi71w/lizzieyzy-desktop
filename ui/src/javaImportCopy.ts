@@ -1,235 +1,440 @@
-// The Java import's choice to copy the engine files (javaImport.ts previewParts, so also the guide's
-// 导入设置 step): the switch with what the copy takes, the copy's progress with its stop while the
-// import runs, the note on a program folder that is this program's own, and what the report says
-// about where each engine's files are. The core plans, copies and puts the files in place.
-import { registerViewHandler, state } from "./app";
-import { dispatch } from "./contract/client";
-import type { ImportEngineView, ImportPreviewView, JavaEngineFiles, JavaImportCopyView } from "./contract/generated";
-import { button, groupTitle, row, switchRow } from "./engine/controls";
-import { product, registerProduct, t } from "./i18n";
-import { tagged } from "./setup/card";
-import { size } from "./setup/setupText";
+// Localized text for the Java import preview and the actual outcome after applying it.
+import type { ConfigHistoryView, ConfigVersionView, ImportEngineView, ImportFileView } from "./contract/generated";
+import { product, registerProduct, t } from "./i18n/index.ts";
+
+/** The core's refusal of an import that would lose an allowed password, naming the engines by
+ *  their numbers in the list; `null` for any other message. */
+export function passwordRefusal(message: string): string | null {
+  const [key, engines = ""] = message.split("\n");
+  if (key === "product.jei_copyBlocked") return product("jei_copyBlocked", engines);
+  if (key === "product.jei_pathBlocked") return product("jei_pathBlocked", engines);
+  if (key === "product.jei_nameBlocked") return product("jei_nameBlocked", engines);
+  return null;
+}
+
+/** Why the engine files cannot be copied, as a plan gives it. A password that only the copies could
+ *  not use is no problem while the files stay in place. */
+export function copyErrorText(reason: string | null | undefined, copying: boolean): string {
+  if (!reason) return "";
+  const refusal = passwordRefusal(reason);
+  return refusal === null ? product("importCopyError", reason) : copying ? refusal : "";
+}
+
+/** What a plan says of submitting the import as the copy switch stands. `error` is its problem with
+ *  the files copied, `uncopied` with all of them left in place; only the one that applies blocks. */
+export function copyVerdict(error: string | null, uncopied: string | null, copying: boolean): { text: string; blocked: boolean } {
+  if (copying) return { text: copyErrorText(error, true), blocked: error !== null };
+  if (uncopied === null) return { text: copyErrorText(error, false), blocked: false };
+  // Where the copies could use the password, copying is the way out.
+  const [key, engines = ""] = uncopied.split("\n");
+  const text = key === "product.jei_pathBlocked" && error === null ? product("jei_placeBlocked", engines) : copyErrorText(uncopied, true);
+  return { text, blocked: true };
+}
 
 /** The refusal of an import whose copy of the engine files was stopped (core IMPORT_COPY_STOPPED). */
 export const IMPORT_COPY_STOPPED = "product.importCopyStopped";
 
 registerProduct({
   ZhCn: {
+    jeiConfigUnchanged: "与 Java 版都没改过",
+    jeiConfigSource: "只有 Java 版改过",
+    jeiConfigLocal: "只有这份改过",
+    jeiConfigBoth: "与 Java 版都改过，内容不同",
+    jeiConfigEqual: "与 Java 版内容相同",
+    jeiConfigMissing: "这份配置已删除",
+    jeiConfigUnavailable: "程序文件夹中的共用文件无法安全恢复",
+    jeiConfigRestored: "已恢复到原位置",
+    jeiConfigReused: "已使用现有配置",
+    jeiConfigCopied: "已另存为新文件",
+    jeiConfigUsers: "使用这份配置的有：{0}",
+    jeiConfigChoose: "请在列表下方选择配置。",
+    jeiConfigAskBoth: "两份 {0} 内容不同，导入的引擎用哪份？",
+    jeiConfigAskSource: "只有 Java 版的 {0} 改过，导入的引擎用哪份？",
+    jeiConfigAskLocal: "只有 LizzieYzy Next 里的 {0} 改过，导入的引擎用哪份？",
+    jeiConfigAskMissing: "LizzieYzy Next 里的 {0} 已删除，导入的引擎用哪份？",
+    jeiConfigAskMany: "导入的引擎用哪份 {0}？",
+    jeiConfigShare: "LizzieYzy Next 里的",
+    jeiConfigShareSub: "与 {0} 共用，修改会同时生效",
+    jeiConfigJava: "Java 版的",
+    jeiConfigJavaSub: "另存为新文件，不影响已有引擎",
+    jeiConfigRestore: "恢复已删除的",
+    jeiConfigRestoreSub: "内容来自 Java 版，与 {0} 共用",
+    jeiConfigImpact: "恢复后，以下条目将使用 Java 版配置：{0}",
+    jeiConfigConfirm: "确认导入并恢复配置？",
+    importCopyError: "无法复制引擎文件：{0}。请检查文件后重新预览，或保留原引用。",
     importCopyEngines: "把引擎文件复制到 LizzieYzy Next",
-    importCopyEnginesSub: "从 LizzieYzy Next（Java 版）的文件夹复制这些引擎用到的引擎程序、权重和改过的配置文件，共 {0}。卸载 LizzieYzy Next（Java 版）后，这些引擎仍能使用。",
-    importCopyEnginesSubMax: "从 LizzieYzy Next（Java 版）的文件夹复制这些引擎用到的引擎程序、权重和改过的配置文件，最多 {0}：带凭据的引擎只在复制它的凭据时才复制它的文件。卸载 LizzieYzy Next（Java 版）后，这些引擎仍能使用。",
-    importCopyEnginesCopied: "这些引擎用到的文件已在 LizzieYzy Next 中，不需要额外空间。引擎将改用这些文件；卸载 LizzieYzy Next（Java 版）后仍能使用。",
+    importCopyEnginesSub: "包括程序、依赖、权重和配置，共 {0}。不复制时请保留原文件。",
+    importCopySelected: "复制 {0}。需要凭据的引擎只有获准复制凭据后才会导入。请保留仍在原位置使用的文件。",
+    importCopyEnginesCopied: "可复用已有文件，不占用额外空间。不复制时请保留原文件。",
+    importFileProgram: "程序：{0}",
+    importFileConfig: "配置：{0}",
+    importFileWeight: "权重：{0}",
+    importFileCertificate: "CA 证书：{0}",
+    importFileCopy: "复制到：{0}",
+    importFileCopyResult: "已复制到：{0}",
+    importFileReuse: "使用已有文件：{0}",
+    importFileReuseResult: "已使用现有文件：{0}",
+    importFileKeep: "不复制，继续使用原文件。请勿移动或删除。",
+    importFileKeepResult: "仍使用原文件，移动或删除后引擎可能无法启动。",
+    importFileShared: "共用此文件的还有：{0}",
+    importFileDetails: "查看 {0} 的文件去向",
     importCopying: "正在复制引擎文件",
     importCopyStop: "停止复制",
     importCopyStopping: "正在停止…",
     importCopyStopped: "已停止复制，没有导入任何设置。",
+    jei_copyBlocked: "复制文件后，引擎 {0} 将无法使用已存密码。请关闭文件复制，然后重试。",
+    jei_placeBlocked: "无法导入：引擎 {0} 的文件在原位置无法使用已存密码。请开启文件复制，然后重试。",
+    jei_pathBlocked: "无法导入：引擎 {0} 的文件路径含有特殊字符，无法使用已存密码。请重命名相关文件夹，或不复制该引擎的凭据，然后重试。",
+    jei_nameBlocked: "无法导入：引擎 {0} 的命令有密码但没有用户名（--username），密码无法保存。请在 Java 版中补上用户名，或不复制该引擎的凭据，然后重试。",
     importProgramRefused: "{0} 是 LizzieYzy Next 自己的文件夹，不作为 LizzieYzy Next（Java 版）程序文件夹使用。",
     importCopiedTitle: "从 LizzieYzy Next（Java 版）复制来的引擎",
     importCopiedNote: "不由 LizzieYzy Next 管理，可以在{0}里换成 LizzieYzy Next 的包。",
     importCopiedTag: "已复制",
+    importReusedTag: "已复用",
     importUsesJavaTitle: "仍使用 LizzieYzy Next（Java 版）文件的引擎",
     importUsesJavaNote: "卸载 LizzieYzy Next（Java 版）或移动它的文件夹后，此引擎将无法启动。",
     importJavaAppMissing: "此引擎用到的文件原在 LizzieYzy Next（Java 版）的应用里，现在找不到了：该应用可能已被替换、移动或删除。请在{0}里下载 LizzieYzy Next 的引擎包。",
   },
   ZhTw: {
+    jeiConfigUnchanged: "與 Java 版都沒有修改過",
+    jeiConfigSource: "只有 Java 版修改過",
+    jeiConfigLocal: "只有這份修改過",
+    jeiConfigBoth: "與 Java 版都修改過，內容不同",
+    jeiConfigEqual: "與 Java 版內容相同",
+    jeiConfigMissing: "這份設定已刪除",
+    jeiConfigUnavailable: "程式資料夾中的共用檔案無法安全還原",
+    jeiConfigRestored: "已還原到原位置",
+    jeiConfigReused: "已使用現有設定",
+    jeiConfigCopied: "已另存為新檔案",
+    jeiConfigUsers: "使用這份設定的有：{0}",
+    jeiConfigChoose: "請在清單下方選擇設定。",
+    jeiConfigAskBoth: "兩份 {0} 內容不同，匯入的引擎用哪份？",
+    jeiConfigAskSource: "只有 Java 版的 {0} 修改過，匯入的引擎用哪份？",
+    jeiConfigAskLocal: "只有 LizzieYzy Next 裡的 {0} 修改過，匯入的引擎用哪份？",
+    jeiConfigAskMissing: "LizzieYzy Next 裡的 {0} 已刪除，匯入的引擎用哪份？",
+    jeiConfigAskMany: "匯入的引擎用哪份 {0}？",
+    jeiConfigShare: "LizzieYzy Next 裡的",
+    jeiConfigShareSub: "與 {0} 共用，修改會同時生效",
+    jeiConfigJava: "Java 版的",
+    jeiConfigJavaSub: "另存為新檔案，不影響現有引擎",
+    jeiConfigRestore: "還原已刪除的",
+    jeiConfigRestoreSub: "內容來自 Java 版，與 {0} 共用",
+    jeiConfigImpact: "還原後，以下項目將使用 Java 版設定：{0}",
+    jeiConfigConfirm: "確認匯入並還原設定？",
+    importCopyError: "無法複製引擎檔案：{0}。請檢查檔案後重新預覽，或保留原路徑。",
     importCopyEngines: "把引擎檔案複製到 LizzieYzy Next",
-    importCopyEnginesSub: "從 LizzieYzy Next（Java 版）的資料夾複製這些引擎用到的引擎、權重和改過的引擎設定，共 {0}。解除安裝 LizzieYzy Next（Java 版）後，這些引擎仍能使用。",
-    importCopyEnginesSubMax: "從 LizzieYzy Next（Java 版）的資料夾複製這些引擎用到的引擎、權重和改過的引擎設定，最多 {0}：帶憑據的引擎只在複製它的憑據時才複製它的檔案。解除安裝 LizzieYzy Next（Java 版）後，這些引擎仍能使用。",
-    importCopyEnginesCopied: "這些引擎用到的檔案已在 LizzieYzy Next 中，不需要額外空間。引擎將改用這些檔案；解除安裝 LizzieYzy Next（Java 版）後仍能使用。",
+    importCopyEnginesSub: "包括程式、相依檔案、權重與設定，共 {0}。不複製時請保留原檔。",
+    importCopySelected: "複製 {0}。需要憑據的引擎只有獲准複製憑據後才會匯入。請保留仍在原位置使用的檔案。",
+    importCopyEnginesCopied: "可重用現有檔案，不佔額外空間。不複製時請保留原檔。",
+    importFileProgram: "程式：{0}",
+    importFileConfig: "設定：{0}",
+    importFileWeight: "權重：{0}",
+    importFileCertificate: "CA 憑證：{0}",
+    importFileCopy: "複製到：{0}",
+    importFileCopyResult: "已複製到：{0}",
+    importFileReuse: "使用現有檔案：{0}",
+    importFileReuseResult: "已使用現有檔案：{0}",
+    importFileKeep: "不複製，繼續使用原檔。請勿移動或刪除。",
+    importFileKeepResult: "仍使用原檔，移動或刪除後引擎可能無法啟動。",
+    importFileShared: "共用此檔案的還有：{0}",
+    importFileDetails: "查看 {0} 的檔案去向",
     importCopying: "正在複製引擎檔案",
     importCopyStop: "停止複製",
     importCopyStopping: "正在停止…",
     importCopyStopped: "已停止複製，沒有匯入任何設定。",
+    jei_copyBlocked: "複製檔案後，引擎 {0} 將無法使用已儲存的密碼。請關閉檔案複製，然後重試。",
+    jei_placeBlocked: "無法匯入：引擎 {0} 的檔案在原位置無法使用已儲存的密碼。請開啟檔案複製，然後重試。",
+    jei_pathBlocked: "無法匯入：引擎 {0} 的檔案路徑含有特殊字元，無法使用已儲存的密碼。請重新命名相關資料夾，或不複製該引擎的憑據，然後重試。",
+    jei_nameBlocked: "無法匯入：引擎 {0} 的命令有密碼但沒有使用者名稱（--username），密碼無法儲存。請在 Java 版中補上使用者名稱，或不複製該引擎的憑據，然後重試。",
     importProgramRefused: "{0} 是 LizzieYzy Next 自己的資料夾，不作為 LizzieYzy Next（Java 版）程式資料夾使用。",
     importCopiedTitle: "從 LizzieYzy Next（Java 版）複製來的引擎",
     importCopiedNote: "不由 LizzieYzy Next 管理，可以在{0}裡換成 LizzieYzy Next 的套件。",
     importCopiedTag: "已複製",
+    importReusedTag: "已重用",
     importUsesJavaTitle: "仍使用 LizzieYzy Next（Java 版）檔案的引擎",
     importUsesJavaNote: "解除安裝 LizzieYzy Next（Java 版）或移動它的資料夾後，此引擎將無法啟動。",
     importJavaAppMissing: "此引擎用到的檔案原在 LizzieYzy Next（Java 版）的應用程式裡，現在找不到了：該應用程式可能已被取代、移動或刪除。請在{0}裡下載 LizzieYzy Next 的引擎套件。",
   },
   EnUs: {
+    jeiConfigUnchanged: "Neither this nor the Java file changed",
+    jeiConfigSource: "Only the Java file changed",
+    jeiConfigLocal: "Only this file changed",
+    jeiConfigBoth: "Changed here and in Java; contents differ",
+    jeiConfigEqual: "Same contents as the Java file",
+    jeiConfigMissing: "This file was deleted",
+    jeiConfigUnavailable: "The shared file in the program folder cannot be restored safely",
+    jeiConfigRestored: "Restored at the original location",
+    jeiConfigReused: "Used the existing config",
+    jeiConfigCopied: "Saved as a new file",
+    jeiConfigUsers: "Used by: {0}",
+    jeiConfigChoose: "Choose a config below the list.",
+    jeiConfigAskBoth: "Two versions of {0} differ. Which should the imported engines use?",
+    jeiConfigAskSource: "Only the Java {0} changed. Which should the imported engines use?",
+    jeiConfigAskLocal: "Only the {0} in LizzieYzy Next changed. Which should the imported engines use?",
+    jeiConfigAskMissing: "The {0} in LizzieYzy Next was deleted. Which should the imported engines use?",
+    jeiConfigAskMany: "Which {0} should the imported engines use?",
+    jeiConfigShare: "From LizzieYzy Next",
+    jeiConfigShareSub: "Shared with {0}. Edits affect them all.",
+    jeiConfigJava: "From Java",
+    jeiConfigJavaSub: "Saved as a new file. Existing engines are not affected.",
+    jeiConfigRestore: "Restore the deleted file",
+    jeiConfigRestoreSub: "Uses the Java contents. Shared with {0}.",
+    jeiConfigImpact: "Restoring this file makes these entries use the Java configuration: {0}",
+    jeiConfigConfirm: "Import and restore configurations?",
+    importCopyError: "Cannot copy engine files: {0}. Check the files and preview again, or keep using the originals.",
     importCopyEngines: "Copy the engine files into LizzieYzy Next",
-    importCopyEnginesSub: "Copies the engines, weights and changed engine configs these engines use from the LizzieYzy Next (Java) folders ({0}). The engines then keep working after LizzieYzy Next (Java) is uninstalled.",
-    importCopyEnginesSubMax: "Copies the engines, weights and changed engine configs these engines use from the LizzieYzy Next (Java) folders (up to {0}; an engine with credentials has its files copied only if its credentials are copied). The engines then keep working after LizzieYzy Next (Java) is uninstalled.",
-    importCopyEnginesCopied: "The files these engines use are already in LizzieYzy Next, so no extra space is needed. The engines use them and keep working after LizzieYzy Next (Java) is uninstalled.",
+    importCopyEnginesSub: "Includes programs, dependencies, weights and configs ({0}). Keep the original files if you leave this off.",
+    importCopySelected: "Copy {0}. Engines with credentials are imported only if you allow their credentials to be copied. Keep any files still used in place.",
+    importCopyEnginesCopied: "Existing files can be reused without extra space. Keep the originals if you leave this off.",
+    importFileProgram: "Program: {0}",
+    importFileConfig: "Config: {0}",
+    importFileWeight: "Weight: {0}",
+    importFileCertificate: "CA certificates: {0}",
+    importFileCopy: "Copy to: {0}",
+    importFileCopyResult: "Copied to: {0}",
+    importFileReuse: "Reuse: {0}",
+    importFileReuseResult: "Reused: {0}",
+    importFileKeep: "Keep in place. Do not move or delete this file.",
+    importFileKeepResult: "Still in use here. Moving or deleting this file may prevent the engine from starting.",
+    importFileShared: "Also used by: {0}",
+    importFileDetails: "Show file locations for {0}",
     importCopying: "Copying engine files",
     importCopyStop: "Stop copying",
     importCopyStopping: "Stopping…",
     importCopyStopped: "Copying stopped. Nothing was imported.",
+    jei_copyBlocked: "If its files are copied, engine {0} cannot use its saved password. Turn off file copying and try again.",
+    jei_placeBlocked: "Cannot import: where its files are now, engine {0} cannot use a saved password. Turn on file copying and try again.",
+    jei_pathBlocked: "Cannot import: engine {0} cannot use a saved password because its file paths contain special characters. Rename the folders or do not copy its credentials, then try again.",
+    jei_nameBlocked: "Cannot import: the command of engine {0} has a password but no user name (--username), so the password cannot be saved. Add the user name in the Java version or do not copy its credentials, then try again.",
     importProgramRefused: "{0} is the folder of LizzieYzy Next itself, so it is not used as the LizzieYzy Next (Java) program folder.",
     importCopiedTitle: "Engines copied from LizzieYzy Next (Java)",
     importCopiedNote: "Not managed by LizzieYzy Next. You can replace it with a LizzieYzy Next package in {0}.",
     importCopiedTag: "Copied",
+    importReusedTag: "Reused",
     importUsesJavaTitle: "Engines that still use LizzieYzy Next (Java) files",
     importUsesJavaNote: "Stops working when LizzieYzy Next (Java) is uninstalled or its folder is moved.",
     importJavaAppMissing: "This engine used files inside the LizzieYzy Next (Java) app that are no longer there; the app may have been replaced, moved or deleted. Download a LizzieYzy Next engine package in {0}.",
   },
   JaJp: {
+    jeiConfigUnchanged: "この設定も Java 版も変更なし",
+    jeiConfigSource: "Java 版のみ変更あり",
+    jeiConfigLocal: "この設定のみ変更あり",
+    jeiConfigBoth: "この設定と Java 版の両方に変更があり、内容が異なります",
+    jeiConfigEqual: "Java 版と同じ内容",
+    jeiConfigMissing: "この設定は削除されています",
+    jeiConfigUnavailable: "プログラムフォルダーの共有ファイルを安全に復元できません",
+    jeiConfigRestored: "元の場所に復元しました",
+    jeiConfigReused: "既存の設定を使用しました",
+    jeiConfigCopied: "新しいファイルとして保存しました",
+    jeiConfigUsers: "この設定の使用先：{0}",
+    jeiConfigChoose: "リストの下で設定を選んでください。",
+    jeiConfigAskBoth: "2 つの {0} は内容が異なります。インポートするエンジンでどちらを使いますか？",
+    jeiConfigAskSource: "Java 版の {0} のみ変更されています。インポートするエンジンでどちらを使いますか？",
+    jeiConfigAskLocal: "LizzieYzy Next の {0} のみ変更されています。インポートするエンジンでどちらを使いますか？",
+    jeiConfigAskMissing: "LizzieYzy Next の {0} は削除されています。インポートするエンジンでどれを使いますか？",
+    jeiConfigAskMany: "インポートするエンジンでどの {0} を使いますか？",
+    jeiConfigShare: "LizzieYzy Next の設定",
+    jeiConfigShareSub: "{0} と共有し、変更はすべてに反映されます",
+    jeiConfigJava: "Java 版の設定",
+    jeiConfigJavaSub: "新しいファイルとして保存し、既存のエンジンには影響しません",
+    jeiConfigRestore: "削除された設定を復元",
+    jeiConfigRestoreSub: "Java 版の内容で復元し、{0} と共有します",
+    jeiConfigImpact: "復元すると次の項目で Java 版の設定が使われます：{0}",
+    jeiConfigConfirm: "設定を復元してインポートしますか？",
+    importCopyError: "エンジンファイルをコピーできません：{0}。ファイルを確認して再度プレビューするか、元のファイルを使用してください。",
     importCopyEngines: "エンジンファイルを LizzieYzy Next にコピー",
-    importCopyEnginesSub: "LizzieYzy Next（Java 版）のフォルダーから、これらのエンジンが使うエンジン、ウェイト、変更したエンジン設定をコピーします（{0}）。LizzieYzy Next（Java 版）をアンインストールしても、これらのエンジンを使えます。",
-    importCopyEnginesSubMax: "LizzieYzy Next（Java 版）のフォルダーから、これらのエンジンが使うエンジン、ウェイト、変更したエンジン設定をコピーします（最大 {0}。資格情報を含むエンジンのファイルは、その資格情報をコピーする場合にだけコピーします）。LizzieYzy Next（Java 版）をアンインストールしても、これらのエンジンを使えます。",
-    importCopyEnginesCopied: "これらのエンジンが使うファイルはすでに LizzieYzy Next にあるため、追加の空き容量は必要ありません。エンジンはそのファイルを使い、LizzieYzy Next（Java 版）をアンインストールしても使えます。",
+    importCopyEnginesSub: "プログラム、依存ファイル、ウェイト、設定を含みます（{0}）。オフの場合は元のファイルを残してください。",
+    importCopySelected: "コピー量：{0}。資格情報を含むエンジンは資格情報のコピーを許可した場合のみ取り込みます。引き続き使用する元のファイルは残してください。",
+    importCopyEnginesCopied: "既存のファイルを再利用でき、追加容量は不要です。オフの場合は元のファイルを残してください。",
+    importFileProgram: "プログラム：{0}",
+    importFileConfig: "設定：{0}",
+    importFileWeight: "ウェイト：{0}",
+    importFileCertificate: "CA 証明書：{0}",
+    importFileCopy: "コピー先：{0}",
+    importFileCopyResult: "コピー先（完了）：{0}",
+    importFileReuse: "再利用：{0}",
+    importFileReuseResult: "再利用済み：{0}",
+    importFileKeep: "元の場所で使用します。移動や削除はしないでください。",
+    importFileKeepResult: "元の場所で使用中です。移動や削除をすると起動できない場合があります。",
+    importFileShared: "ほかの使用先：{0}",
+    importFileDetails: "{0} のファイルの場所を表示",
     importCopying: "エンジンファイルをコピー中",
     importCopyStop: "コピーを停止",
     importCopyStopping: "停止中…",
     importCopyStopped: "コピーを停止しました。何もインポートしていません。",
+    jei_copyBlocked: "ファイルをコピーすると、エンジン {0} は保存済みパスワードを使用できません。ファイルのコピーをオフにして、もう一度お試しください。",
+    jei_placeBlocked: "インポートできません：エンジン {0} は、ファイルが現在の場所にあるままでは保存済みパスワードを使用できません。ファイルのコピーをオンにして、もう一度お試しください。",
+    jei_pathBlocked: "インポートできません：エンジン {0} はファイルのパスに特殊文字が含まれるため、保存済みパスワードを使用できません。フォルダー名を変更するか、資格情報をコピーせずに、もう一度お試しください。",
+    jei_nameBlocked: "インポートできません：エンジン {0} のコマンドにはパスワードがありますが、ユーザー名（--username）がないため、パスワードを保存できません。Java 版でユーザー名を追加するか、資格情報をコピーせずに、もう一度お試しください。",
     importProgramRefused: "{0} は LizzieYzy Next 自身のフォルダーのため、LizzieYzy Next（Java 版）のプログラムフォルダーとしては使いません。",
     importCopiedTitle: "LizzieYzy Next（Java 版）からコピーしたエンジン",
     importCopiedNote: "LizzieYzy Next では管理しません。{0} で LizzieYzy Next のパッケージに置き換えられます。",
     importCopiedTag: "コピー済み",
+    importReusedTag: "再利用済み",
     importUsesJavaTitle: "LizzieYzy Next（Java 版）のファイルを使うエンジン",
     importUsesJavaNote: "LizzieYzy Next（Java 版）をアンインストールするかフォルダーを移動すると、このエンジンは起動できなくなります。",
     importJavaAppMissing: "このエンジンが使っていたファイルは LizzieYzy Next（Java 版）のアプリ内にありましたが、見つかりません。アプリが置き換えられたか、移動または削除された可能性があります。{0} で LizzieYzy Next のエンジンパッケージをダウンロードしてください。",
   },
   KoKr: {
+    jeiConfigUnchanged: "이 설정과 Java 설정 모두 변경 없음",
+    jeiConfigSource: "Java 설정만 변경됨",
+    jeiConfigLocal: "이 설정만 변경됨",
+    jeiConfigBoth: "이 설정과 Java 설정이 모두 변경되어 내용이 다름",
+    jeiConfigEqual: "Java 설정과 내용이 같음",
+    jeiConfigMissing: "이 설정은 삭제됨",
+    jeiConfigUnavailable: "프로그램 폴더의 공유 파일을 안전하게 복원할 수 없음",
+    jeiConfigRestored: "원래 위치에 복원했습니다",
+    jeiConfigReused: "기존 설정을 사용했습니다",
+    jeiConfigCopied: "새 파일로 저장했습니다",
+    jeiConfigUsers: "이 설정을 사용하는 항목: {0}",
+    jeiConfigChoose: "목록 아래에서 설정을 선택하세요.",
+    jeiConfigAskBoth: "두 {0} 파일의 내용이 다릅니다. 가져올 엔진에 어느 것을 사용할까요?",
+    jeiConfigAskSource: "Java 버전의 {0} 파일만 변경되었습니다. 가져올 엔진에 어느 것을 사용할까요?",
+    jeiConfigAskLocal: "LizzieYzy Next의 {0} 파일만 변경되었습니다. 가져올 엔진에 어느 것을 사용할까요?",
+    jeiConfigAskMissing: "LizzieYzy Next의 {0} 파일이 삭제되었습니다. 가져올 엔진에 어느 것을 사용할까요?",
+    jeiConfigAskMany: "가져올 엔진에 어느 {0} 파일을 사용할까요?",
+    jeiConfigShare: "LizzieYzy Next의 설정",
+    jeiConfigShareSub: "{0} 항목과 공유하며 변경은 모두에 적용됩니다",
+    jeiConfigJava: "Java 버전의 설정",
+    jeiConfigJavaSub: "새 파일로 저장하며 기존 엔진에는 영향을 주지 않습니다",
+    jeiConfigRestore: "삭제된 설정 복원",
+    jeiConfigRestoreSub: "Java 버전의 내용으로 복원하며 {0} 항목과 공유합니다",
+    jeiConfigImpact: "복원하면 다음 항목에 Java 설정이 적용됩니다: {0}",
+    jeiConfigConfirm: "설정을 복원하고 가져올까요?",
+    importCopyError: "엔진 파일을 복사할 수 없습니다: {0}. 파일을 확인한 후 다시 미리 보거나 원본 파일을 사용하세요.",
     importCopyEngines: "엔진 파일을 LizzieYzy Next로 복사",
-    importCopyEnginesSub: "LizzieYzy Next(Java 판) 폴더에서 이 엔진들이 쓰는 엔진, 가중치, 변경한 엔진 설정을 복사합니다({0}). LizzieYzy Next(Java 판)를 제거해도 이 엔진들을 계속 쓸 수 있습니다.",
-    importCopyEnginesSubMax: "LizzieYzy Next(Java 판) 폴더에서 이 엔진들이 쓰는 엔진, 가중치, 변경한 엔진 설정을 복사합니다(최대 {0}. 자격 증명이 있는 엔진의 파일은 그 자격 증명을 복사할 때만 복사합니다). LizzieYzy Next(Java 판)를 제거해도 이 엔진들을 계속 쓸 수 있습니다.",
-    importCopyEnginesCopied: "이 엔진들이 쓰는 파일은 이미 LizzieYzy Next에 있어 추가 공간이 필요 없습니다. 엔진은 그 파일을 쓰며 LizzieYzy Next(Java 판)를 제거해도 쓸 수 있습니다.",
+    importCopyEnginesSub: "프로그램, 종속 파일, 가중치와 설정을 포함합니다({0}). 끄면 원본 파일을 보관하세요.",
+    importCopySelected: "복사할 용량: {0}. 자격 증명이 있는 엔진은 해당 정보 복사를 허용해야 가져옵니다. 원래 위치에서 쓰는 파일은 보관하세요.",
+    importCopyEnginesCopied: "기존 파일을 재사용하여 추가 공간이 필요 없습니다. 끄면 원본을 보관하세요.",
+    importFileProgram: "프로그램: {0}",
+    importFileConfig: "설정: {0}",
+    importFileWeight: "가중치: {0}",
+    importFileCertificate: "CA 인증서: {0}",
+    importFileCopy: "복사할 위치: {0}",
+    importFileCopyResult: "복사한 위치: {0}",
+    importFileReuse: "재사용: {0}",
+    importFileReuseResult: "재사용함: {0}",
+    importFileKeep: "그대로 사용합니다. 이동하거나 삭제하지 마세요.",
+    importFileKeepResult: "이 위치에서 사용 중입니다. 이동하거나 삭제하면 엔진이 시작되지 않을 수 있습니다.",
+    importFileShared: "함께 사용: {0}",
+    importFileDetails: "{0} 파일 위치 보기",
     importCopying: "엔진 파일 복사 중",
     importCopyStop: "복사 중지",
     importCopyStopping: "중지하는 중…",
     importCopyStopped: "복사를 중지했습니다. 아무것도 가져오지 않았습니다.",
+    jei_copyBlocked: "파일을 복사하면 엔진 {0}에서 저장된 비밀번호를 사용할 수 없습니다. 파일 복사를 끄고 다시 시도하세요.",
+    jei_placeBlocked: "가져올 수 없습니다: 파일이 현재 위치에 있으면 엔진 {0}에서 저장된 비밀번호를 사용할 수 없습니다. 파일 복사를 켜고 다시 시도하세요.",
+    jei_pathBlocked: "가져올 수 없습니다: 엔진 {0}의 파일 경로에 특수 문자가 있어 저장된 비밀번호를 사용할 수 없습니다. 폴더 이름을 바꾸거나 자격 증명을 복사하지 않고 다시 시도하세요.",
+    jei_nameBlocked: "가져올 수 없습니다: 엔진 {0}의 명령에 비밀번호는 있지만 사용자 이름(--username)이 없어 비밀번호를 저장할 수 없습니다. Java 버전에서 사용자 이름을 추가하거나 자격 증명을 복사하지 않고 다시 시도하세요.",
     importProgramRefused: "{0}은(는) LizzieYzy Next 자체의 폴더이므로 LizzieYzy Next(Java 판) 프로그램 폴더로 쓰지 않습니다.",
     importCopiedTitle: "LizzieYzy Next(Java 판)에서 복사한 엔진",
     importCopiedNote: "LizzieYzy Next가 관리하지 않습니다. {0}에서 LizzieYzy Next 패키지로 바꿀 수 있습니다.",
     importCopiedTag: "복사됨",
+    importReusedTag: "재사용함",
     importUsesJavaTitle: "아직 LizzieYzy Next(Java 판) 파일을 쓰는 엔진",
     importUsesJavaNote: "LizzieYzy Next(Java 판)를 제거하거나 폴더를 옮기면 이 엔진을 시작할 수 없습니다.",
     importJavaAppMissing: "이 엔진이 쓰던 파일은 LizzieYzy Next(Java 판) 앱 안에 있었는데 지금은 찾을 수 없습니다. 앱이 교체되었거나 옮겨졌거나 삭제되었을 수 있습니다. {0}에서 LizzieYzy Next 엔진 패키지를 내려받으세요.",
   },
   ThTh: {
+    jeiConfigUnchanged: "ทั้งไฟล์นี้และไฟล์ของ Java ไม่มีการเปลี่ยนแปลง",
+    jeiConfigSource: "เปลี่ยนเฉพาะไฟล์ของ Java",
+    jeiConfigLocal: "เปลี่ยนเฉพาะไฟล์นี้",
+    jeiConfigBoth: "ไฟล์นี้และไฟล์ของ Java เปลี่ยนไปทั้งคู่ และเนื้อหาต่างกัน",
+    jeiConfigEqual: "เนื้อหาตรงกับไฟล์ของ Java",
+    jeiConfigMissing: "ไฟล์นี้ถูกลบแล้ว",
+    jeiConfigUnavailable: "ไม่สามารถกู้คืนไฟล์ที่ใช้ร่วมกันในโฟลเดอร์โปรแกรมได้อย่างปลอดภัย",
+    jeiConfigRestored: "กู้คืนที่ตำแหน่งเดิมแล้ว",
+    jeiConfigReused: "ใช้การตั้งค่าที่มีอยู่แล้ว",
+    jeiConfigCopied: "บันทึกเป็นไฟล์ใหม่แล้ว",
+    jeiConfigUsers: "รายการที่ใช้การตั้งค่านี้: {0}",
+    jeiConfigChoose: "เลือกการตั้งค่าที่ด้านล่างรายการ",
+    jeiConfigAskBoth: "{0} สองไฟล์มีเนื้อหาต่างกัน เอนจินที่นำเข้าจะใช้ไฟล์ใด",
+    jeiConfigAskSource: "เปลี่ยนเฉพาะ {0} ของ Java เอนจินที่นำเข้าจะใช้ไฟล์ใด",
+    jeiConfigAskLocal: "เปลี่ยนเฉพาะ {0} ใน LizzieYzy Next เอนจินที่นำเข้าจะใช้ไฟล์ใด",
+    jeiConfigAskMissing: "{0} ใน LizzieYzy Next ถูกลบแล้ว เอนจินที่นำเข้าจะใช้ไฟล์ใด",
+    jeiConfigAskMany: "เอนจินที่นำเข้าจะใช้ {0} ไฟล์ใด",
+    jeiConfigShare: "ไฟล์ใน LizzieYzy Next",
+    jeiConfigShareSub: "ใช้ร่วมกับ {0} การแก้ไขจะมีผลกับทุกรายการ",
+    jeiConfigJava: "ไฟล์ของ Java",
+    jeiConfigJavaSub: "บันทึกเป็นไฟล์ใหม่ ไม่มีผลกับเอนจินที่มีอยู่",
+    jeiConfigRestore: "กู้คืนไฟล์ที่ถูกลบ",
+    jeiConfigRestoreSub: "ใช้เนื้อหาจาก Java และใช้ร่วมกับ {0}",
+    jeiConfigImpact: "เมื่อกู้คืน รายการต่อไปนี้จะใช้การตั้งค่าจาก Java: {0}",
+    jeiConfigConfirm: "นำเข้าและกู้คืนการตั้งค่าหรือไม่",
+    importCopyError: "คัดลอกไฟล์เอนจินไม่ได้: {0} ตรวจสอบไฟล์แล้วดูตัวอย่างอีกครั้ง หรือใช้ไฟล์เดิมต่อไป",
     importCopyEngines: "คัดลอกไฟล์เอนจินมาไว้ใน LizzieYzy Next",
-    importCopyEnginesSub: "คัดลอกเอนจิน โมเดล และการตั้งค่าเอนจินที่แก้ไขแล้วที่เอนจินเหล่านี้ใช้ จากโฟลเดอร์ของ LizzieYzy Next (เวอร์ชัน Java) ({0}) เอนจินจะยังใช้งานได้แม้ถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java)",
-    importCopyEnginesSubMax: "คัดลอกเอนจิน โมเดล และการตั้งค่าเอนจินที่แก้ไขแล้วที่เอนจินเหล่านี้ใช้ จากโฟลเดอร์ของ LizzieYzy Next (เวอร์ชัน Java) (สูงสุด {0} เอนจินที่มีข้อมูลรับรองจะคัดลอกไฟล์ก็ต่อเมื่อคัดลอกข้อมูลรับรองของเอนจินนั้นด้วย) เอนจินจะยังใช้งานได้แม้ถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java)",
-    importCopyEnginesCopied: "ไฟล์ที่เอนจินเหล่านี้ใช้มีอยู่ใน LizzieYzy Next แล้ว จึงไม่ต้องใช้พื้นที่เพิ่ม เอนจินจะใช้ไฟล์เหล่านั้นและยังใช้งานได้แม้ถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java)",
+    importCopyEnginesSub: "รวมโปรแกรม ไฟล์ที่จำเป็น โมเดล และการตั้งค่า ({0}) หากปิดไว้ โปรดเก็บต้นฉบับไว้",
+    importCopySelected: "คัดลอก {0} เอนจินที่มีข้อมูลรับรองจะนำเข้าเมื่ออนุญาตให้คัดลอกข้อมูลรับรองเท่านั้น โปรดเก็บไฟล์ที่ยังใช้งานอยู่ที่เดิม",
+    importCopyEnginesCopied: "ใช้ไฟล์ที่มีอยู่ได้โดยไม่ต้องเพิ่มพื้นที่ หากปิดไว้ โปรดเก็บต้นฉบับไว้",
+    importFileProgram: "โปรแกรม: {0}",
+    importFileConfig: "การตั้งค่า: {0}",
+    importFileWeight: "โมเดล: {0}",
+    importFileCertificate: "ใบรับรอง CA: {0}",
+    importFileCopy: "คัดลอกไปที่: {0}",
+    importFileCopyResult: "คัดลอกแล้วที่: {0}",
+    importFileReuse: "ใช้ไฟล์ที่มีอยู่: {0}",
+    importFileReuseResult: "ใช้ไฟล์เดิมแล้ว: {0}",
+    importFileKeep: "ใช้ที่เดิม อย่าย้ายหรือลบไฟล์นี้",
+    importFileKeepResult: "ยังใช้งานที่เดิม หากย้ายหรือลบไฟล์ เอนจินอาจเริ่มทำงานไม่ได้",
+    importFileShared: "ใช้ร่วมกับ: {0}",
+    importFileDetails: "แสดงตำแหน่งไฟล์ของ {0}",
     importCopying: "กำลังคัดลอกไฟล์เอนจิน",
     importCopyStop: "หยุดคัดลอก",
     importCopyStopping: "กำลังหยุด…",
     importCopyStopped: "หยุดคัดลอกแล้ว ยังไม่ได้นำเข้าสิ่งใด",
+    jei_copyBlocked: "หากคัดลอกไฟล์ เอนจิน {0} จะใช้รหัสผ่านที่บันทึกไว้ไม่ได้ ปิดการคัดลอกไฟล์แล้วลองอีกครั้ง",
+    jei_placeBlocked: "นำเข้าไม่ได้: หากไฟล์ยังอยู่ที่เดิม เอนจิน {0} จะใช้รหัสผ่านที่บันทึกไว้ไม่ได้ เปิดการคัดลอกไฟล์แล้วลองอีกครั้ง",
+    jei_pathBlocked: "นำเข้าไม่ได้: เอนจิน {0} ใช้รหัสผ่านที่บันทึกไว้ไม่ได้เพราะเส้นทางไฟล์มีอักขระพิเศษ เปลี่ยนชื่อโฟลเดอร์หรือไม่คัดลอกข้อมูลรับรองของเอนจินนี้ แล้วลองอีกครั้ง",
+    jei_nameBlocked: "นำเข้าไม่ได้: คำสั่งของเอนจิน {0} มีรหัสผ่านแต่ไม่มีชื่อผู้ใช้ (--username) จึงบันทึกรหัสผ่านไม่ได้ เพิ่มชื่อผู้ใช้ในเวอร์ชัน Java หรือไม่คัดลอกข้อมูลรับรองของเอนจินนี้ แล้วลองอีกครั้ง",
     importProgramRefused: "{0} เป็นโฟลเดอร์ของ LizzieYzy Next เอง จึงไม่ใช้เป็นโฟลเดอร์โปรแกรมของ LizzieYzy Next (เวอร์ชัน Java)",
     importCopiedTitle: "เอนจินที่คัดลอกมาจาก LizzieYzy Next (เวอร์ชัน Java)",
     importCopiedNote: "LizzieYzy Next ไม่ได้จัดการเอนจินนี้ เปลี่ยนเป็นแพ็กเกจของ LizzieYzy Next ได้ใน {0}",
     importCopiedTag: "คัดลอกแล้ว",
+    importReusedTag: "ใช้ไฟล์เดิม",
     importUsesJavaTitle: "เอนจินที่ยังใช้ไฟล์ของ LizzieYzy Next (เวอร์ชัน Java)",
     importUsesJavaNote: "เอนจินนี้จะเริ่มไม่ได้เมื่อถอนการติดตั้ง LizzieYzy Next (เวอร์ชัน Java) หรือย้ายโฟลเดอร์ของมัน",
     importJavaAppMissing: "ไฟล์ที่เอนจินนี้ใช้เคยอยู่ในแอป LizzieYzy Next (เวอร์ชัน Java) แต่ตอนนี้หาไม่พบ แอปอาจถูกแทนที่ ย้าย หรือลบไปแล้ว ดาวน์โหลดแพ็กเกจเอนจินของ LizzieYzy Next ได้ใน {0}",
   },
 });
 
-/** Where 引擎包 is: 引擎设置 > 引擎包. */
-function packagesPage(): string {
-  return `${t("Menu.engineSettings")} > ${t("AutoSetup.navPackages")}`;
+export function configUsers(version: ConfigVersionView): string {
+  return version.users.map(name => name || t("Menu.flashAnalyzeSettings")).join(", ");
 }
 
-/** The switch to copy the engine files, with what the copy takes; none when no engine uses files
- *  in the Java folders. Off by default. The size counts every engine with credentials, whose files
- *  are copied only with its credentials, so with such an engine among them it is the most it takes. */
-export function copyChoice(host: HTMLElement, p: ImportPreviewView): HTMLInputElement | null {
-  if (p.engine_copy_bytes == null) return null;
-  const most = p.engines.some((e) => e.credential && e.status === "Imported" && e.java_files === "InJavaFolders");
-  const sub = p.engine_copy_bytes === 0 ? product("importCopyEnginesCopied")
-    : product(most ? "importCopyEnginesSubMax" : "importCopyEnginesSub", size(p.engine_copy_bytes));
-  const box = switchRow(host, product("importCopyEngines"), sub, false).input;
-  box.dataset.key = "import-copy-engines";
-  return box;
+/** Whether the preview asks which version of a config to use. A single one that matches needs no answer. */
+export function asksConfig({ versions }: ConfigHistoryView): boolean {
+  return versions.length !== 1 || !["Equal", "Unchanged"].includes(versions[0].change);
 }
 
-/** The program folder the user gave that is this program's own, under the program folder row. */
-export function refusedProgramNote(host: HTMLElement, p: ImportPreviewView): void {
-  if (!p.program_dir_refused) return;
-  const note = document.createElement("p");
-  note.className = "java-import-note";
-  note.dataset.key = "import-program-refused";
-  note.textContent = product("importProgramRefused", p.program_dir_refused);
-  host.append(note);
+/** What the choices for one config ask, by its file name; the choices show the full paths. */
+export function configQuestion(source: string, versions: ConfigVersionView[]): string {
+  const change = versions.length > 1 ? "Many" : versions[0].change === "Unavailable" ? "Missing" : versions[0].change;
+  return product(`jeiConfigAsk${change}`, source.split(/[\\/]/).at(-1)!);
 }
 
-/** What the problems cell adds after a missing file of LizzieYzy Next (Java)'s replaced app. */
-export function javaAppMissingText(): string {
-  return product("importJavaAppMissing", packagesPage());
+export function configChange(version: ConfigVersionView): string {
+  return product(`jeiConfig${version.change}`) + " · " + product("jeiConfigUsers", configUsers(version));
 }
 
-/** Runs `apply` with the copy's progress at the end of `host`: the amount over a 4px bar, and
- *  停止复制, until it ends. A stopped copy leaves a status line saying nothing was imported. */
-export async function withCopyProgress<T>(host: HTMLElement, apply: () => Promise<T | "stopped">): Promise<T | null> {
-  host.querySelector(".java-import-copy-status")?.remove();
-  const block = document.createElement("div");
-  block.className = "java-import-progress";
-  block.dataset.key = "import-copy-progress";
-  const text = document.createElement("div");
-  text.className = "setup-progress-text";
-  const name = document.createElement("strong");
-  const amount = document.createElement("span");
-  amount.className = "setup-progress-amount";
-  text.append(name, amount);
-  const bar = document.createElement("span");
-  bar.className = "setup-progress-bar";
-  bar.setAttribute("role", "progressbar");
-  const fill = document.createElement("span");
-  bar.append(fill);
-  const line = document.createElement("div");
-  line.append(text, bar);
-  const stop = button(product("importCopyStop"), () => {
-    stop.disabled = true;
-    void dispatch({ type: "CancelJavaImportCopy" }, null);
-  });
-  stop.dataset.key = "import-copy-stop";
-  block.append(line, stop);
-  const draw = (copy: JavaImportCopyView | null) => {
-    const fraction = copy && copy.total ? Math.min(1, copy.bytes / copy.total) : 0;
-    name.textContent = copy?.cancelling ? product("importCopyStopping") : product("importCopying");
-    amount.textContent = copy ? `${size(copy.bytes)} / ${size(copy.total)} · ${Math.floor(fraction * 100)}%` : "";
-    fill.style.width = `${fraction * 100}%`;
-    bar.setAttribute("aria-label", name.textContent);
-    bar.setAttribute("aria-valuenow", String(Math.floor(fraction * 100)));
-    if (copy?.cancelling) {
-      stop.disabled = true;
-      stop.title = product("importCopyStopping");
+export function copyTag(files: ImportFileView[]): string {
+  return product(files.every((file) => !file.destination || file.reuse) ? "importReusedTag" : "importCopiedTag");
+}
+
+export function fileLines(file: ImportFileView, engines: Pick<ImportEngineView, "index" | "name">[], copying: boolean, report: boolean): string[] {
+  const destination = copying ? file.destination : null;
+  const action = destination ? (file.reuse ? "Reuse" : "Copy") : "Keep";
+  const lines = [product("importFile" + file.kind, file.source),
+    product("importFile" + action + (report ? "Result" : ""), destination ?? file.source)];
+  const users = copying ? file.users : file.original_users;
+  const names = engines.filter((e) => users.includes(e.index)).map((e) => `#${e.index + 1} ${e.name}`);
+  if (copying ? file.analysis : file.original_analysis) names.push(t("Menu.flashAnalyzeSettings"));
+  if (names.length) lines.push(product("importFileShared", names.join(", ")));
+  // In a preview the choices already tell the versions they ask about.
+  if (copying && file.config && (report || !asksConfig(file.config))) {
+    for (const version of file.config.versions) {
+      lines.push(configChange(version));
+      if (version.path !== destination) lines.push(version.path);
     }
-  };
-  draw(state.view?.java_import.copy ?? null);
-  // Above the dialog's footer, which stays last.
-  const foot = host.querySelector(":scope > .ds-footer");
-  host.insertBefore(block, foot);
-  block.scrollIntoView({ block: "nearest" });
-  const end = registerViewHandler((view) => draw(view.java_import.copy));
-  try {
-    const result = await apply();
-    if (result !== "stopped") return result;
-    const status = document.createElement("p");
-    status.className = "java-import-copy-status java-import-note";
-    status.setAttribute("role", "status");
-    status.textContent = product("importCopyStopped");
-    host.insertBefore(status, foot);
-    return null;
-  } finally {
-    end();
-    block.remove();
   }
-}
-
-/** The report's word on the engines' files: the copied engines are not managed here and can be
- *  replaced by a package of this program; without the copy, the engines (and the customized
- *  精析 command) that still use files in the Java folders are named. */
-export function engineFilesReport(host: HTMLElement, engines: ImportEngineView[], analysis: JavaEngineFiles): void {
-  const imported = engines.filter((e) => e.status === "Imported");
-  const copied = imported.filter((e) => e.java_files === "Copied");
-  const uses = imported.filter((e) => e.java_files === "InJavaFolders");
-  if (copied.length || analysis === "Copied") {
-    groupTitle(host, product("importCopiedTitle"));
-    const copiedRow = (title: string) => {
-      const tag = tagged(document.createElement("span"), "neutral");
-      tag.textContent = product("importCopiedTag");
-      row(host, title, product("importCopiedNote", packagesPage()), tag);
-    };
-    for (const e of copied) copiedRow(product("attnEngine", e.name));
-    if (analysis === "Copied") copiedRow(t("Menu.flashAnalyzeSettings"));
-  }
-  if (uses.length || analysis === "InJavaFolders") {
-    groupTitle(host, product("importUsesJavaTitle"));
-    for (const e of uses) row(host, product("attnEngine", e.name), product("importUsesJavaNote"));
-    if (analysis === "InJavaFolders") row(host, t("Menu.flashAnalyzeSettings"), product("importUsesJavaNote"));
-  }
+  return lines;
 }

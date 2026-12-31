@@ -65,6 +65,20 @@ pub enum ReplaceError {
 const MODEL: [&str; 4] = ["-model", "--model", "-weights", "--weights"];
 const CONFIG: [&str; 2] = ["-config", "--config"];
 
+/// Every file switch a local launch checks, including repeated configs. The option is
+/// returned in its canonical spelling for Java's launch resolver, not for display.
+pub(crate) fn launch_file_option<'a>(program: &str, arg: &'a str) -> Option<(&'static str, Option<&'a str>)> {
+    let (option, inline) = arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v)));
+    let canonical = if MODEL.iter().any(|s| s.eq_ignore_ascii_case(option)) || super::gtp::leela_weight(program, option) {
+        "-model"
+    } else if inline.is_none() && option.eq_ignore_ascii_case("-jar") {
+        "-jar"
+    } else {
+        *super::gtp::FILE_PATH_OPTIONS.iter().find(|s| s.eq_ignore_ascii_case(option))?
+    };
+    Some((canonical, inline))
+}
+
 /// Where a file stands in a command line: the bytes to replace, and whether they are the whole
 /// `-model=…` token (its `=` is inside quotes, so the option is written again before the new value)
 /// or the value alone.
@@ -195,7 +209,23 @@ pub fn replace_file(command: &str, file: CommandFile, path: &str) -> Result<Stri
 /// written in place when it stands within one quoted or unquoted stretch of the token and the new
 /// text needs no other quoting there. Otherwise the token is written again whole, quoted as
 /// [`join_command`] quotes; a value it cannot quote leaves the token as it was.
-pub fn replace_values(command: &str, mut change: impl FnMut(&str) -> Option<String>) -> Option<String> {
+pub fn replace_values(command: &str, change: impl FnMut(&str) -> Option<String>) -> Option<String> {
+    replace_tokens(command, change, |text, _| Some(text))
+}
+
+/// As [`replace_values`], for paths an import writes into the line: one that a shell would read as
+/// more than text (a folder named `R&D`) is quoted. A launch gets the same arguments, and the line
+/// stays one simple command.
+pub(crate) fn replace_paths(command: &str, change: impl FnMut(&str) -> Option<String>) -> Option<String> {
+    replace_tokens(command, change, |text, value| {
+        if super::ikatago::simple_command(&text) { return Some(text); }
+        let quote = if value.contains('"') { '\'' } else { '"' };
+        (!value.contains(quote)).then(|| format!("{quote}{value}{quote}"))
+    })
+}
+
+fn replace_tokens(command: &str, mut change: impl FnMut(&str) -> Option<String>,
+                  finish: impl Fn(String, &str) -> Option<String>) -> Option<String> {
     // Tokens are read from the trimmed line as in `find`; spans count from the untrimmed one.
     let offset = command.len() - command.trim_start().len();
     let mut out: Option<String> = None;
@@ -207,6 +237,7 @@ pub fn replace_values(command: &str, mut change: impl FnMut(&str) -> Option<Stri
         let span = token.span.start + offset..token.span.end + offset;
         let Some(text) = rewritten_in_place(&command[span.clone()], &token.value, &value)
             .or_else(|| join_command(std::slice::from_ref(&value)))
+            .and_then(|text| finish(text, &value))
         else {
             continue;
         };
@@ -239,8 +270,11 @@ fn rewritten_in_place(raw: &str, old: &str, new: &str) -> Option<String> {
         return None;
     }
     let new: Vec<char> = new.chars().collect();
-    let same_start = chars.iter().zip(&new).take_while(|((_, a, _), b)| a == *b).count();
-    let room = chars.len().min(new.len()) - same_start;
+    // Leave an anchor in the old value for pure insertions (e.g. making a quoted
+    // relative path absolute). Its position and quote delimit the replacement.
+    let max_same = chars.len().saturating_sub(1);
+    let same_start = chars.iter().zip(&new).take(max_same).take_while(|((_, a, _), b)| a == *b).count();
+    let room = max_same.min(new.len()) - same_start;
     let same_end = chars.iter().rev().zip(new.iter().rev()).take(room).take_while(|((_, a, _), b)| a == *b).count();
     let changed = &chars[same_start..chars.len() - same_end];
     let inserted: String = new[same_start..new.len() - same_end].iter().collect();

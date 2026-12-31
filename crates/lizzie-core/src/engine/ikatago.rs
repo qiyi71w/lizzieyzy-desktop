@@ -67,7 +67,7 @@ const SHELL_OPERATORS: [char; 6] = [';', '&', '|', '<', '>', '`'];
 
 /// Whether `line` is one simple command as a shell reads it: outside the quotes the tokenizer
 /// knows (`'…'`, `"…"`), no whitespace but spaces, no [`SHELL_OPERATORS`] and no `$(`.
-fn simple_command(line: &str) -> bool {
+pub(crate) fn simple_command(line: &str) -> bool {
     let mut quote = None;
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
@@ -145,16 +145,54 @@ impl IkatagoCommand<'_> {
         self.passwords().all(|t| t.value == PLACEHOLDER)
     }
 
+    /// Ensure removing this one flag leaves no other sensitive argument. In particular,
+    /// an overlapping --username/--password pair must never make a password the account.
+    pub(crate) fn separable(&self, remote: bool) -> bool {
+        // Java's local tokenizer does not interpret escapes or expansions. For an SSH
+        // launch accept only words whose literal value is identical in the remote shell.
+        if remote && !self.tokens.iter().all(|token| {
+            let raw = &self.line[token.span.clone()];
+            let value = token.value.as_str();
+            if raw == value {
+                value == PLACEHOLDER || !value.contains(['\\', '$', '`', '*', '?', '[', '#', '~', '{', '}', '(', ')'])
+            } else if raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) == Some(value) {
+                !value.contains('\'')
+            } else {
+                raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) == Some(value)
+                    && !value.contains(['\\', '$', '`', '"'])
+            }
+        }) { return false; }
+        let Some(user) = self.user_name() else { return false };
+        if user.trim().is_empty() || user.trim() != user || user.starts_with('-') || user.contains(char::is_control)
+            || self.values().filter(|&v| v == USER_NAME).count() != 1 { return false; }
+        let mut rest = self.line.to_string();
+        let Some(pair) = self.tokens.windows(2).find(|w| w[0].value == PASSWORD) else { return false };
+        rest.replace_range(pair[0].span.start..pair[1].span.end, "");
+        let tokens = gtp::command_tokens(&rest);
+        last_value(tokens.iter().map(|t| t.value.as_str()), USER_NAME) == Some(user)
+            && crate::sanitize::sanitize(&rest) == rest
+    }
     /// The command with its `--password` value written as `"{saved-password}"`, the rest as it
     /// was (without the spaces and line breaks around it, as [`parse`] reads it).
     pub fn saved(&self) -> String {
-        let mut line = self.line.to_string();
-        let spans: Vec<_> = self.passwords().map(|t| t.span.clone()).collect();
-        for span in spans.into_iter().rev() {
-            line.replace_range(span, &format!("\"{PLACEHOLDER}\""));
-        }
-        line
+        with_placeholders(self.line, &self.tokens)
     }
+}
+
+fn with_placeholders(line: &str, tokens: &[CommandToken]) -> String {
+    let mut line = line.to_string();
+    for pair in tokens.windows(2).rev().filter(|w| w[0].value == PASSWORD) {
+        line.replace_range(pair[1].span.clone(), &format!("\"{PLACEHOLDER}\""));
+    }
+    line
+}
+
+/// `command` in its saved form when it carries a password after `--password`, whatever its program
+/// is called: a copy can change the name.
+pub(crate) fn login(command: &str) -> Option<String> {
+    let line = command.trim();
+    let tokens = gtp::command_tokens(line);
+    tokens.windows(2).any(|w| w[0].value == PASSWORD && !w[1].value.is_empty()).then(|| with_placeholders(line, &tokens))
 }
 
 /// The scan form's command for the iKataGo client at `exe`: the saved form, the password kept
@@ -264,6 +302,37 @@ pub fn launch_spec<'a>(
     let mut launch = spec.clone();
     launch.args[at] = password;
     Ok(Cow::Owned(launch))
+}
+
+/// Whether a local start of `command` gets its saved password from [`launch_spec`], with nothing
+/// else in the command to keep apart.
+pub(crate) fn takes_saved_password(command: &str, roots: &[std::path::PathBuf]) -> bool {
+    parse(command).is_some_and(|c| c.is_saved() && c.separable(false))
+        && gtp::prepare_launch(command, roots).is_some_and(|spec| launch_spec(&spec, None).is_err())
+}
+
+/// Why the credential store cannot take a password over from a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PasswordLoss {
+    /// The command names no user to keep it by.
+    UserName,
+    /// The start would not put the saved password in place of its placeholder.
+    Launch,
+}
+
+/// Whether an import that saves `before` as `after` (both from [`login`]) would lose the password:
+/// one of the two is an iKataGo command, and yet `after` cannot use a saved one. An SSH host
+/// (`remote`) runs the command as it is saved.
+pub(crate) fn password_loss(before: &str, after: &str, remote: bool, roots: &[std::path::PathBuf]) -> Option<PasswordLoss> {
+    let client = parse(after);
+    let user = match &client {
+        Some(client) => client.user_name().map(str::to_owned),
+        None => parse(before)?.user_name().map(str::to_owned),
+    };
+    if user.is_none_or(|user| user.trim().is_empty()) { return Some(PasswordLoss::UserName); }
+    let starts = client.is_some() && (remote
+        || gtp::prepare_launch(after, roots).is_some_and(|spec| launch_spec(&spec, None).is_err()));
+    (!starts).then_some(PasswordLoss::Launch)
 }
 
 /// The passwords in an iKataGo client's started command, as its output may print them. The client

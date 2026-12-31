@@ -170,6 +170,7 @@ mod tests {
             let mut report = ImportReportView {
                 config_file: String::new(), items: candidate.items.clone(), engines: Vec::new(),
                 analysis_java_files: lizzie_core::api::JavaEngineFiles::Elsewhere,
+                analysis_files: Vec::new(),
                 restart_required: false, recovery: Vec::new(),
             };
             settle(&adapter, staged, true, Some(&mut report)).unwrap();

@@ -6,7 +6,7 @@
 // keep what was saved; reopened, 关闭 ends it at once. The core keeps the progress (SetOnboarding).
 import { registerViewHandler, run, state } from "../app";
 import { COMMANDS } from "../commands";
-import type { ImportTarget, Onboarding, OnboardingStep } from "../contract/generated";
+import type { Onboarding, OnboardingSource, OnboardingStep } from "../contract/generated";
 import { icon } from "../design/icons";
 import { closeBox, dialogOpen, isTab, openModalLayer, options, trapTab } from "../dialogs";
 import { openSettingsAt } from "../engine/settingsTargets";
@@ -56,11 +56,10 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   if (!view || open) return;
   const saved = view.settings.onboarding;
   const first: OnboardingStep = reopen ? at ?? "Engine" : saved.state === "InProgress" ? saved.step : "Welcome";
-  let importChoice: boolean | null = saved.state === "InProgress" ? saved.import : null;
-  let importedNow = !reopen && importChoice === true && STEP_ORDER.indexOf(first) > STEP_ORDER.indexOf("Import");
-  /** The targets this guide's import took over; null when its report is not known (imported
-   *  before a restart, or not at all): then nothing is marked 已导入. */
-  let importedTargets: Set<ImportTarget> | null = null;
+  let importChoice: OnboardingSource | null = saved.state === "InProgress" ? saved.import : null;
+  // The report can be revisited while this window owns it. A restart after commit
+  // resumes at Engine or later, without creating a second preview of the same import.
+  let imported = !reopen && (importChoice === "Full" || importChoice === "Engines") && STEP_ORDER.indexOf(first) > STEP_ORDER.indexOf("Import");
   const title = t("Menu.initSettings");
   const overlay = el("div", "modal ob-modal");
   const frame = el("section", "auto-setup-window ob-window");
@@ -93,19 +92,31 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   let reached = STEP_ORDER.indexOf(first);
   let busy = false;
 
-  const shown = (): OnboardingStep[] => STEP_ORDER.filter((id) => reopen ? id !== "Welcome" && id !== "Import" : id !== "Import" || importChoice !== false);
+  const shown = (): OnboardingStep[] => STEP_ORDER.filter((id) => {
+    if (id === "Welcome") return !reopen && !imported;
+    if (id === "Import") return !reopen && importChoice !== "Fresh" && (!imported || pages.has("Import"));
+    return true;
+  });
   const ctx: GuideContext = {
     reopen,
     importChoice: () => importChoice,
-    setImportChoice(importing) {
-      importChoice = importing;
+    setImportChoice(source) {
+      if (source === importChoice) return;
+      const changed = importChoice !== null;
+      importChoice = source;
+      pages.get("Import")?.dispose?.();
+      pages.delete("Import");
+      reached = STEP_ORDER.indexOf("Welcome");
       drawNav();
+      if (changed) void save({ state: "InProgress", step: "Welcome", import: source });
     },
-    imported: () => importedNow,
-    importedTo: (target) => importedTargets?.has(target) ?? false,
-    markImported(report) {
-      importedNow = true;
-      importedTargets = new Set(report.items.flatMap((i) => i.status === "Imported" && i.target ? [i.target] : []));
+    importedRules: () => imported && importChoice === "Full" ? state.view?.java_import.guide?.rules ?? null : false,
+    importedTo(target) {
+      const markers = state.view?.java_import.guide;
+      return !!markers && (target === "WinrateGraph" ? markers.graph : target === "WinrateAlwaysBlack" && markers.perspective);
+    },
+    markImported() {
+      imported = true;
       // The pages after 导入设置 show the imported settings.
       for (const [id, page] of pages) if (STEP_ORDER.indexOf(id) > STEP_ORDER.indexOf("Import")) { page.dispose?.(); pages.delete(id); }
       drawFoot();
@@ -215,14 +226,15 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   function drawFoot() {
     const ids = shown();
     skip.hidden = current === "Done";
-    place(start, [...(skip.hidden ? [] : [skip]), task]);
+    const main = page(current).primary();
+    place(start, [...(skip.hidden ? [] : [skip]), ...(main.status ?? []), task]);
     drawTask();
     back.hidden = ids.indexOf(current) <= 0;
-    const main = page(current).primary();
+    back.disabled = busy;
     // Written only when it changed: drawn on every view, setting the same text would replace the
     // button's text node, and WebKit drops a click whose press landed on a node gone by its release.
     if (primary.textContent !== main.label) primary.textContent = main.label;
-    primary.disabled = busy || !main.enabled;
+    primary.disabled = (busy && !main.stop) || !main.enabled;
     place(end, [...(back.hidden ? [] : [back]), primary]);
     regainFocus();
   }
@@ -258,14 +270,15 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
     drawNav();
     drawFoot();
     p.shown?.();
-    if (!reopen) await save({ state: "InProgress", step: id, import: importChoice });
+    if (!reopen && !(id === "Import" && imported)) await save({ state: "InProgress", step: id, import: importChoice });
   }
   const save = (onboarding: Onboarding) => run({ type: "SetOnboarding", onboarding });
 
   /** The main button: the page saves, then the next page shows (完成 ends the guide). */
   async function forward() {
-    if (busy) return;
+    if (busy) { page(current).primary().stop?.(); return; }
     const pressed = document.activeElement;
+    const action = page(current).primary();
     busy = true;
     drawFoot();
     drawNav();
@@ -276,7 +289,15 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
       busy = false;
     }
     if (!open) return;
-    if (!next) { drawNav(); drawFoot(); regainFocus(pressed, true); return; }
+    if (!next) {
+      drawNav();
+      drawFoot();
+      // A nested confirmation closed while the main button was disabled. Return to
+      // its opener only if the form still offers the very same action, not a new page.
+      if (pressed === primary && page(current).primary() === action) primary.focus();
+      else regainFocus(pressed, true);
+      return;
+    }
     if (current === "Done") {
       if (!reopen) await save({ state: "Completed" });
       end_();

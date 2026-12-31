@@ -322,10 +322,7 @@ fn usable_local(spec: &crate::engine::gtp::LaunchSpec) -> bool {
     };
     let mut args = spec.args.iter();
     while let Some(arg) = args.next() {
-        let (option, inline) = arg.split_once('=').map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
-        let file_option = crate::engine::gtp::FILE_PATH_OPTIONS.iter()
-            .chain(["-weights", "--weights"].iter()).any(|key| option.eq_ignore_ascii_case(key));
-        if file_option || (inline.is_none() && option.eq_ignore_ascii_case("-jar")) {
+        if let Some((_, inline)) = crate::engine::command_line::launch_file_option(&spec.program, arg) {
             let Some(value) = inline.or_else(|| args.next().map(String::as_str)) else { return false };
             if !exists(value) { return false; }
         }

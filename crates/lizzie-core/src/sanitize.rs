@@ -175,6 +175,12 @@ fn compile(pattern: &str) -> Regex {
     Regex::new(&expanded).expect("static Java credential pattern must compile")
 }
 
+/// A structured private field masks the entire value, including nested settings.
+pub(crate) fn private_field(name: &str) -> bool {
+    let name = name.trim();
+    PATTERNS.credential_name.is_match(name).unwrap_or(true) || PATTERNS.header_name.is_match(name).unwrap_or(true)
+}
+
 /// Masks credentials before text is persisted, retaining non-secret context as written.
 ///
 /// Empty input remains empty. Encoded structural syntax is canonicalized only

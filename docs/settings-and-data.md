@@ -4,9 +4,90 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
 
 ## Importing LizzieYzy Next (Java) settings
 
-- Importing LizzieYzy Next (Java) settings: the guide's **Import settings** (导入设置) step at the first
-  start (no settings of this client yet) and **Help** (帮助) > **Import settings from LizzieYzy Next (Java)**
-  (从 LizzieYzy Next（Java 版）导入设置). Choose the Java settings folder (the one with
+- To add engines without replacing settings, choose **Help** (帮助) > **Import settings from
+  LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置) > **Engines only** (仅导入引擎).
+  You can also choose **Engines only** in the [first-use guide](installing.md#moving-over-from-lizzieyzy-next-java)
+  or **Add** (新增) > **Import engines from Java** (从 Java 版导入引擎) in the
+  [engine list](engines.md#engine-list-and-engine-options).
+  Browse to the folder with `config.txt`. If the engines use paths relative to the Java program,
+  also choose its program folder. In the preview, click a name to check the command and paths.
+  Possible duplicates stay unchecked, even when you select all. Expand one to compare settings,
+  then check it to add a separate entry under the name shown. To replace an idle entry instead,
+  select the target in that row and check the row. Review all replacements together before
+  confirming. Each keeps its position, category and default or last-used status. To replace an
+  engine in use, first end the task and preview again. The report lists the results and lets
+  you start an imported engine.
+
+  **Imported from this source** (曾从此处导入) marks an engine that came from this very entry,
+  through either kind of import. A full import leaves no such mark on an engine whose entry holds
+  a credential. If the entry has changed in Java since, the preview lists the
+  differences. When Java has or had several entries with the same name and command and it is not
+  certain which one an engine came from, the mark is left out; the engine is still listed as a
+  possible duplicate. Of each entry the settings keep only one-way fingerprints for this, never
+  made from a password or another recognized credential. That Java listed several such entries
+  stays recorded after the imported engines are deleted or replaced.
+
+  SSH and iKataGo entries normally bring only their connection details. To copy a password,
+  expand a checked entry and tick **Copy password for** (复制密码) beside the account. For an
+  iKataGo client running over SSH, choose each password separately. Selecting all engines
+  copies no passwords by itself. An entry that needs a cloud account or whose credentials
+  cannot be safely separated is skipped.
+
+  Review the listed entries before approving a shared password change. All entries with the
+  same SSH user, host and port or the same iKataGo user name use that account's password.
+  Choose just one password if the source has different ones for an account. Unchecking an entry,
+  changing its replacement target or opening a new preview clears its permission. If the system
+  credential store cannot save the change, retry without copying passwords. The report tells
+  you which passwords to enter or check in **Engine settings** (引擎设置).
+  After repairing local paths, check the password selections again. A selection carries over
+  only if the entry, account, affected engines and stored password are unchanged.
+
+  If files moved, expand an entry to choose its program, weights or individual configs.
+  If other entries use the same file, even unchecked ones, the preview lists them and asks
+  whether to change them too: **Change all** (一起换) or only this entry, such as
+  **Change only #1** (只换 #1). To resolve relative paths again, change the Java program
+  folder. For a moved directory, choose **Repair paths in bulk** (批量修复路径), enter the
+  old and new full folder paths, then choose **Update preview** (更新预览). The subfolder
+  structure stays the same. Repeat for other folders. These changes affect only local paths
+  in this preview, not remote commands, existing entries or the Java files. Check the file
+  destinations and select the entries to import.
+  For an iKataGo entry with a password, choose a client whose file name starts with `ikatago`;
+  other programs cannot use a [saved password](engines.md#ikatago), and the entry is skipped.
+  If a repair means the existing entry you chose can no longer be replaced, choose again
+  between keeping both and another entry before importing.
+
+  Entries with missing files start unchecked. To keep one for later, check it yourself and
+  confirm the missing files before import. The report lists entries that still need repair.
+  Fix their commands in the engine list before starting them. If a file disappears during
+  copying, the whole batch fails instead. Restore the file or update the path and retry.
+
+  **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) is on by default
+  for this choice. Only the selected entries bring over files, including dependencies from
+  their program folders. The estimate changes with your selection. Turn copying off to use
+  the originals. Files outside the Java folders stay in place either way, and so does a CA
+  certificate file named in a command, even if its program folder is copied. Keep any files still
+  used in place: moving or deleting them can prevent an engine from starting. The report
+  identifies engines that still use the Java folders and shows added space and files reused,
+  counting shared files once under their first selected entry.
+
+  A copied program keeps the file name its command uses, also when that is a link to a file
+  with another name. If a different file in the copied folder has that name, the engine keeps
+  using the original program and still needs the Java folder. The same goes for a program,
+  weight or config whose copy would have both `'` and `"` in its path, which a command cannot
+  hold: it is not copied. If copying would stop an iKataGo
+  engine from using its saved password, the preview names the engine and the import waits until
+  you turn copying off.
+
+  During copying, choose **Stop import** (停止导入) to return to your selection. Stopping,
+  closing during copying or a failed save leaves the batch unapplied. If the source changes,
+  check the refreshed preview before retrying. Unchanged entries keep their selection.
+  If the Java settings cannot be read, restore them and choose **Preview** (预览) again;
+  the selection and repaired paths are kept.
+  If another window has saved different settings, this window stops saving settings
+  to protect those changes. Reopen the app before importing again.
+- For **Full import** (完整导入), use the guide's **Import settings** (导入设置) step at the first
+  start (no settings of this client yet) and **Help** > **Import settings from LizzieYzy Next (Java)**.
+  Choose the Java settings folder (the one with
   `config.txt`; Java's per-user folders such as `~/.lizzieyzy-next` and, on Windows, the shared
   `LizzieYzyNext` folders are suggested when they exist). The preview shows how many settings come
   over and the engine list, and under **Needs attention** (需要留意) only what may need the user:
@@ -122,10 +203,11 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   it) is not used as the Java program folder, and the preview says so.
   When engines, or a customized local command of **Deep analysis settings**, use files
   inside the Java folder or the given Java program folder, the preview
-  offers **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next), off by
-  default, with the total size; when an engine that needs **Copy credentials** (复制凭据) is among
-  them, the size is the most the copy takes, since that engine's files are copied only with its
-  credentials; when every file is already here, it says no extra space is needed. Whether a file
+  offers **Copy the engine files into LizzieYzy Next**, off by default for a full import,
+  with an estimate of the space needed for your current selection. For engines that require
+  **Copy credentials** (复制凭据), the estimate includes their files only when you grant permission.
+  It updates when you change that choice. If every file is already here, the preview says no
+  extra space is needed. Whether a file
   is inside those folders is decided by where it really is, with links and `..` resolved: a file
   that really lies elsewhere, also when a command reaches it through a link or a `..` path, or a
   link deep in a copied program folder points out of the Java folders, is never copied, and the
@@ -134,31 +216,54 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   **Stop copying** (停止复制) button; stopping or a failed copy leaves the settings and the
   resources folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
   folder) is copied whole, once however many
-  engines use it, to `java-import/engines/<folder name>-<hash>/` in the resources folder. A
-  KataGo config that is unchanged from the one LizzieYzy Next (Java) ships is replaced by this
-  client's `configs/gtp.cfg` or `configs/analysis.cfg` (created when missing: the GTP one from
-  Java's unchanged file, the analysis one from this client's template; an existing one is never
-  written over), and all the copied engines that use Java's unchanged config share that one file;
-  a changed config is copied to `java-import/configs/<engine entry id>/` (an id
-  that is not a plain file name is replaced by a hash of it; two configs of one name become
-  `name.cfg` and `name-2.cfg`). Within one import no two of these folders share a name, even
-  ignoring letter case: an engine whose id differs from an earlier one's only by case (`KataGo`
-  and `katago`) gets the hash-named folder instead, so each keeps its own config on Windows,
-  macOS and case-insensitive drives (exFAT, NTFS) as well; the engine ids stay as in Java's
-  settings. A re-import still replaces a folder of the same name an earlier import left. A weight that several commands name by different paths leading
-  to the same file is copied once, and every command names that copy; a weight inside a program
-  folder that is copied whole comes only with the folder, and the commands name it there. A weight
-  that is one of the engine catalog's uses this client's copy of it (copied in under the
-  catalog's file name when missing); any other weight is added to `weights/` as **Import custom
-  weight** (导入自定义权重) does. Files an earlier import copied are used again. A config that
-  changes in the Java folder after the preview is judged by its new content; a config taken for
-  the shipped one, or a weight taken for one this client has, that is no longer that file when
-  it is copied makes the copy fail, and the import is previewed again. Only one import
+  engines use it, under `java-import/engines/` in the resources folder. For a program directly
+  in a Java root only the program and adjacent libraries come over. A copied program keeps the
+  file name its command uses, as described for **Engines only**; the one exception is a command
+  with a password that starts an iKataGo client through a link not named `ikatago…`: its copy
+  takes the client's own name, so that the password can be kept out of the settings.
+  Select an engine name in
+  the preview or report to see the original files, where each will be copied or reused and
+  which other entries use it. Files left in place, including CA certificate files named in a
+  command, are still needed: moving or deleting them can stop the engine from starting.
+
+  Entries using the same configuration file share one copy. Editing that copy affects all
+  those entries. Separate files stay separate even if they have identical names and contents
+  or both contain factory settings. Multiple configurations keep their order. Standalone
+  configs go under `java-import/configs/`; existing client configs are neither substituted
+  nor overwritten. A weight in a copied program folder stays there without another copy.
+  Standalone weights are reused by content; new catalog weights use the catalog name and
+  other supported weights go into `weights/` as **Import custom weight** (导入自定义权重) does.
+
+  A successful copy keeps source and entry identifiers, relative destinations and content
+  fingerprints under `java-import/history/`, not commands or passwords. Keep these records
+  with the resources. Without a matching record the importer does not assume an earlier
+  program or config is the same source. If a program or one of its dependencies changes,
+  the new version goes in a separate folder.
+
+  Both import modes recognize a shared config after you reopen the client. Check the
+  file details, or the choices below the list when a version has to be chosen, to see
+  which entries use each local copy. If neither side changed, the new entry shares that
+  copy. If only the Java file changed, the preview selects a separate copy of the new
+  version. If you edited the local copy, choose whether the imported engines use the one
+  **From LizzieYzy Next** (LizzieYzy Next 里的) or the one **From Java** (Java 版的), saved
+  as a new file. You must choose when the two edits differ.
+  Choosing a version for a new entry does not rewrite other entries or overwrite files.
+
+  If you deleted a local copy, you can restore it from Java. Check the listed entries
+  before confirming: they will use the restored file too. To leave them alone, copy
+  the Java file separately. If the Java file is also missing, locate it before copying.
+  If a program also reads the config under another name, restoring the missing copy
+  reconnects both names. If the other file changed or the link cannot be verified,
+  choose a separate copy instead. If the local file changes during import, check the
+  refreshed choices before retrying. After import, the file details list the entries
+  that now use the copy, including those that regained access to a restored file.
+  Only one import
   at a time, of any running copy of this client, puts its files in place; another one meanwhile
   is refused until it is tried again. On a drive without hard links (exFAT or FAT, as on many USB
   sticks, for example under the portable program), the files are copied into place instead of
-  linked, and the import completes; a file already at the destination is never written over. The
-  commands then
+  linked. If a program also needs the same config under a second name beside the program,
+  choose a drive with hard links: the import stops rather than creating two independent
+  files. A file already at the destination is never written over. The commands then
   name the copies, saved relative to the resources folder. Copied engines are not engine
   packages: the report notes they are not managed here and can be replaced with this client's
   package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, a local engine
@@ -167,8 +272,10 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   instead. Remote (SSH) engines keep their command as written (their files
   are on the host) and need a key file that exists when they log in with a key; a default or
   last engine choice that points to a left-out engine is left out too. An engine whose command
-  holds a credential, or a remote engine with a saved password, is imported only after ticking
-  **Copy credentials**; **Deep analysis settings**'s remote password has its own box.
+  or name holds a credential, or a remote engine with a saved password, is imported only after
+  ticking **Copy credentials**; **Deep analysis settings**'s remote password has its own box.
+  Private fields among an engine's GTP or thread parameters are not imported; the other
+  parameters are.
   Java's encrypted passwords go to the credential store described under [remote
   engines](engines.md#remote-engines), and credential values never appear in the preview, report
   or logs. Java writes an iKataGo password into the engine command in plain text; with **Copy
@@ -177,7 +284,11 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   [iKataGo](engines.md#ikatago)): the settings are then never written with it, and the command and
   the **Engine game** sides that name it keep `--password "{saved-password}"`. Otherwise (no
   credential store, the store does not take it, or another kind of command) the command keeps the
-  password as Java wrote it, in `config.json`.
+  password as Java wrote it, in `config.json`. Folder names with characters such as `&` or `;`
+  do not prevent the move: the import quotes such paths in the command. If an iKataGo command
+  could still not use its saved password, or names no user (`--username`) to keep it for, the
+  preview names the engine and what to do, and the import waits. What counts is where the files
+  will be used from, so turning copying on or off can be the way out.
   Cloud provider settings, launch arguments, cached model catalog and custom links also migrate.
   Remembered cloud token and password each have a separate, initially unchecked consent box.
   On Windows they are looked up where and in the order Java reads them: first Java's system

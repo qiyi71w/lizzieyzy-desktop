@@ -87,6 +87,41 @@ pub enum OnboardingStep {
     Done,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum OnboardingSource {
+    Full,
+    Engines,
+    Fresh,
+}
+
+// Earlier versions saved a boolean: importing meant replacing the settings.
+fn onboarding_source<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<OnboardingSource>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Choice {
+        Source(OnboardingSource),
+        Legacy(bool),
+    }
+    Ok(Option::<Choice>::deserialize(d)?.map(|choice| match choice {
+        Choice::Source(source) => source,
+        Choice::Legacy(true) => OnboardingSource::Full,
+        Choice::Legacy(false) => OnboardingSource::Fresh,
+    }))
+}
+
+/// Only the markers displayed on later guide pages. Cleared when the guide ends.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+pub struct GuideImport {
+    pub engine_ids: Vec<String>,
+    pub rules: bool,
+    /// An explicit startup choice, even after the user changes it to 不指定. Never
+    /// replace it with the language's initial suggestion when the guide resumes.
+    #[serde(default)]
+    pub rules_configured: bool,
+    pub graph: bool,
+    pub perspective: bool,
+}
+
 /// The first-use guide's progress. Settings written by a version without the guide hold none and
 /// read as [`Onboarding::Completed`]; a first use (no settings file) starts it at
 /// [`OnboardingStep::Welcome`]. Importing the LizzieYzy Next settings keeps it.
@@ -96,9 +131,12 @@ pub enum Onboarding {
     /// Finished, skipped or closed: the guide does not open at start.
     #[default]
     Completed,
-    /// The guide opens at `step` at start. `import` is the choice of 开始's 设置从哪里来 (import
-    /// from LizzieYzy Next, or start afresh), none before it was made.
-    InProgress { step: OnboardingStep, import: Option<bool> },
+    /// Resume at `step` with the source chosen on 开始, if already known.
+    InProgress {
+        step: OnboardingStep,
+        #[serde(default, deserialize_with = "onboarding_source")]
+        import: Option<OnboardingSource>,
+    },
 }
 
 impl Onboarding {
@@ -2236,6 +2274,8 @@ pub struct Config {
     /// The first-use guide's progress.
     #[serde(deserialize_with = "lenient")]
     pub onboarding: Onboarding,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub guide_import: Option<GuideImport>,
     /// The step the reopened guide (设置 > 初始化设置) opens at on the next start, once: set by
     /// its language change before the restart, cleared when the guide opens. The guide's
     /// progress (`onboarding`) stays as it is.
@@ -2502,6 +2542,24 @@ impl Default for WebBoardSettings {
 }
 
 impl Config {
+    /// Commit the guide checkpoint in the same write as the import. The report is still
+    /// available in the open guide, but restarting goes straight to the engine list.
+    pub(crate) fn imported_in_guide(&mut self, source: OnboardingSource, markers: impl FnOnce(&Self) -> GuideImport) {
+        if let Onboarding::InProgress { step: OnboardingStep::Import, .. } = self.onboarding {
+            self.guide_import = Some(markers(self));
+            self.onboarding = Onboarding::InProgress { step: OnboardingStep::Engine, import: Some(source) };
+        }
+    }
+
+    /// Keep provenance for unchanged controls when a page saves the whole display draft.
+    pub(crate) fn set_display(&mut self, display: DisplaySettings) {
+        if let Some(guide) = &mut self.guide_import {
+            guide.graph &= self.display.winrate_line == display.winrate_line && self.display.score_lead_line == display.score_lead_line;
+            guide.perspective &= self.display.winrate_always_black == display.winrate_always_black;
+        }
+        self.display = display;
+    }
+
     /// `Config.saveRecentFilePaths`: an existing entry moves to the newest position.
     pub fn remember_recent(&mut self, path: &str) {
         self.recent_files.retain(|p| p != path);
@@ -2721,6 +2779,8 @@ impl Storage {
 
 /// The settings file as start-up found it ([`load_config`]).
 pub struct LoadedConfig {
+    /// The exact file we read, before startup normalizes paths, groups or legacy layouts.
+    pub(crate) bytes: Option<Vec<u8>>,
     pub config: Config,
     pub file: SettingsFile,
     /// What became of a file that could not be used, for the log.
@@ -2755,6 +2815,7 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
         config: Config::default(),
         notice: Some(crate::diagnostics::journal::Notice::SettingsUnreadable),
         file: SettingsFile::LeftAsItIs(cause),
+        bytes: None,
         legacy: None,
     };
     let bytes = match std::fs::read(path) {
@@ -2762,7 +2823,7 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
         Err(e) if e.kind() == NotFound => {
             return match path.symlink_metadata() {
                 Err(e) if e.kind() == NotFound => {
-                    LoadedConfig { config: Config::default(), file: SettingsFile::Missing, notice: None, legacy: None }
+                    LoadedConfig { config: Config::default(), file: SettingsFile::Missing, notice: None, legacy: None, bytes: None }
                 }
                 _ => left("it is a link to a file that was not there when the program started".into()),
             };
@@ -2771,17 +2832,18 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
     };
     if let Ok(mut config) = serde_json::from_slice::<Config>(&bytes) {
         config.convert_resource_paths(resources_dir, PathForm::Actual);
+        config.engine.note_earlier_families();
         let legacy = serde_json::from_slice(&bytes).ok().and_then(|raw| crate::layout::LegacyConfig::read(&raw));
-        return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy };
+        return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy, bytes: Some(bytes) };
     }
     match keep_unusable(path, &bytes) {
         Ok(_) => {
             let config = Config::default();
             // The content is safe in the backup. A failed rebuild loses nothing: the next save
             // writes the file.
-            let _ = save_json(path, &config);
+            let bytes = write_json(path, &config).ok();
             let notice = crate::diagnostics::journal::Notice::SettingsBackup;
-            LoadedConfig { config, file: SettingsFile::Usable, notice: Some(notice), legacy: None }
+            LoadedConfig { config, file: SettingsFile::Usable, notice: Some(notice), legacy: None, bytes }
         }
         Err(e) => left(format!(
             "it did not hold settings and could not be kept as a backup when the program started ({})",
@@ -2839,15 +2901,25 @@ pub fn load_json<T: Default + for<'de> Deserialize<'de>>(path: &Path) -> T {
 
 /// Writes through a staged file and rename so a crash never leaves a partial file.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
-    write_atomic(path, &serde_json::to_vec_pretty(value)?)
+    write_json(path, value).map(drop)
+}
+
+fn write_json(path: &Path, value: &impl Serialize) -> std::io::Result<Vec<u8>> {
+    let bytes = serde_json::to_vec_pretty(value)?;
+    write_atomic(path, &bytes)?;
+    Ok(bytes)
 }
 
 /// Writes the settings file ([`save_json`]) with paths into the resources directory
 /// `resources_dir` in their stored form ([`resource_paths`]); `config` itself keeps actual paths.
 pub fn save_config(path: &Path, config: &Config, resources_dir: &Path) -> std::io::Result<()> {
+    write_config(path, config, resources_dir).map(drop)
+}
+
+pub(crate) fn write_config(path: &Path, config: &Config, resources_dir: &Path) -> std::io::Result<Vec<u8>> {
     let mut stored = config.clone();
     stored.convert_resource_paths(resources_dir, PathForm::Stored);
-    save_json(path, &stored)
+    write_json(path, &stored)
 }
 
 /// Rewrites the settings file at `path` so that its paths into the resources directory
@@ -2941,11 +3013,17 @@ pub fn put_back(path: &Path, previous: Option<&[u8]>, failure: std::io::Error) -
 /// that cannot be read (and so could not be put back) is not replaced at all.
 pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>) -> std::io::Result<()> {
     let previous = read_previous(&storage.config_file)?;
-    save_config(&storage.config_file, config, &storage.resources_dir)?;
+    write_both(storage, config, persisted, previous.as_deref()).map(drop)
+}
+
+/// Return the bytes already serialized for the successful write. Never re-read after
+/// publishing: that could adopt a different window's later settings as our own.
+pub(crate) fn write_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>, previous: Option<&[u8]>) -> std::io::Result<Vec<u8>> {
+    let bytes = write_config(&storage.config_file, config, &storage.resources_dir)?;
     if let Some(p) = persisted {
         if let Err(e) = save_json(&storage.persist_file, p) {
-            return Err(put_back(&storage.config_file, previous.as_deref(), e));
+            return Err(put_back(&storage.config_file, previous, e));
         }
     }
-    Ok(())
+    Ok(bytes)
 }

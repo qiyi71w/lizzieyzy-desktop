@@ -36,6 +36,15 @@ scenario("first use guide sets the language and does not open again", { blankHom
   await s.waitFor("the first-use guide open at its first step", (o) =>
     o.ui.onboarding?.step === "Welcome" && o.view.settings.onboarding.state === "InProgress" && o.view.settings.active_language !== "EnUs");
 
+  // With no Java folder, Fresh is the default. The most recent choice (not the
+  // previous full import) must survive a language restart on this same page.
+  const source = (o: Observation, key: string) => o.ui.targets.some(t => t.key === `guide.source.${key}` && t.checked);
+  await s.waitFor("fresh start by default without a Java folder", o => source(o, "fresh"));
+  await s.input.click("guide.source.import");
+  await s.waitFor("full import selected", o => source(o, "import"));
+  await s.input.click("guide.source.engines");
+  await s.waitFor("only engines selected", o => source(o, "engines"));
+
   // The language list, opened by a click, then English chosen with the keyboard.
   await s.input.openSelect("guide.language");
   for (let i = 0; i < ENGLISH_DOWN; i++) await s.input.key("Down");
@@ -44,6 +53,16 @@ scenario("first use guide sets the language and does not open again", { blankHom
   await s.input.click("guide.language.restart");
   await s.followRestart("restart in English");
   await s.waitFor("restarted in English, the guide back at its first step", (o) => o.ui.onboarding?.step === "Welcome" && menuShowsEnglish(o));
+  await s.waitFor("only engines still selected after restart", o => source(o, "engines"));
+  await s.input.click("guide.primary");
+  await s.waitFor("the Java folder can be chosen manually", o => o.ui.onboarding?.step === "Import" &&
+    o.ui.onboarding.primary.disabled && o.ui.targets.some(t => t.key === "import-browse"));
+  await s.input.click("guide.back");
+  await s.waitFor("back to the chosen source", o => source(o, "engines"));
+  await s.input.click("guide.source.fresh");
+  await s.waitFor("fresh start removes the import step", o => source(o, "fresh") && !o.ui.targets.some(t => t.key === "guide.step.Import"));
+  await s.input.click("guide.primary");
+  await s.waitFor("fresh start goes directly to engine setup", o => o.ui.onboarding?.step === "Engine");
 
   for (let step = 0; ; step++) {
     const o = await s.observe();

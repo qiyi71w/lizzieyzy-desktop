@@ -10,6 +10,7 @@
 import { isApiError } from "./contract/client";
 import { diagnosisText, nvidiaRuntimeMissingText } from "./engine/diagnosis";
 import { product, registerProduct, t } from "./i18n";
+import { passwordRefusal } from "./javaImportCopy";
 
 registerProduct({
   ZhCn: {
@@ -74,11 +75,15 @@ export function messageText(message: string, other: (message: string) => string 
     // Settings-file writes (with the cause as detail).
     "product.settingsSaveFailed": product("settingsSaveFailed"),
     "product.settingsFileKept": product("settingsFileKept"),
+    "product.jei_reopen": product("jei_reopen"),
     "product.windowStateSaveFailed": product("windowStateSaveFailed"),
     "product.windowStateResetFailed": product("windowStateResetFailed"),
     // 落子声 / 读秒声: a file chosen in 综合设置 that could not be kept when it was saved (the path as detail).
     "product.stoneSoundSaveFailed": product("stoneSoundSaveFailed"),
     "product.byoyomiSoundSaveFailed": product("byoyomiSoundSaveFailed"),
+    "product.jei_store": product("jei_store"),
+    "product.jei_restore": product("jei_restore"),
+    "product.importStale": product("importStale"),
     // Engine and board commands while Fox direct connection, a whole-game analysis, Web 试下,
     // a ReadBoard GMA lease or 跑谱贡献 holds the engine.
     "Fox.conflict": t("Fox.conflict"),
@@ -100,6 +105,9 @@ export function messageText(message: string, other: (message: string) => string 
   };
   const cut = message.indexOf("\n");
   const key = cut < 0 ? message : message.slice(0, cut);
+  if (key === "product.importCopyError") return product("importCopyError", message.slice(cut + 1));
+  const refusal = passwordRefusal(message);
+  if (refusal !== null) return refusal;
   // The GTP configuration of an iKataGo command without its saved password: the explanation an
   // engine start refused for it gives, with the user name (the detail) in its sentence.
   if (key === "product.ikatagoPasswordMissing" || key === "product.ikatagoUserNameMissing") {

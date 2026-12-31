@@ -171,6 +171,9 @@ impl Workbench {
         }
         Ok(())
     }
+    pub(super) fn benchmarking_entry(&self, id: &str) -> bool {
+        self.tuning.active.as_ref().is_some_and(|task| task.view.engine_id == id)
+    }
     pub fn benchmark_running(&self) -> bool {
         self.tuning.active.is_some()
     }

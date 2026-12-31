@@ -19,6 +19,8 @@ mod window_frame;
 #[cfg(windows)]
 mod window_frame_snap;
 mod ikatago;
+mod java_passwords;
+mod java_submission;
 mod independent;
 mod interfaces;
 mod kifu_web;
@@ -106,7 +108,28 @@ const BATCH_WINDOW: &str = "batch-table";
 /// A 超级鹰眼 window was closed by its own close box; the main window toggles it off.
 pub const HAWKEYE_CLOSED_EVENT: &str = "hawkeye-closed";
 
+/// A second submission must not consume the first one's staged files or credentials.
+struct JavaSubmission<'a> {
+    app: &'a AppHandle,
+    shared: &'a Shared,
+    preview: u64,
+}
+
+impl Drop for JavaSubmission<'_> {
+    fn drop(&mut self) {
+        let closing = {
+            let mut wb = self.shared.workbench.lock().unwrap();
+            wb.discard_java_engine_copy(self.preview);
+            self.shared.java_imports.finish()
+        };
+        if closing {
+            if let Some(window) = self.app.get_webview_window("main") { let _ = window.close(); }
+        }
+    }
+}
+
 pub struct Shared {
+    java_imports: java_submission::Imports,
     pub workbench: Mutex<Workbench>,
     pub log: Arc<logging::Log>,
     /// Engine-caused view change, console lines, and a timer the refresher must re-read.
@@ -725,6 +748,13 @@ async fn dispatch_at(
     position: Option<ToolPosition>,
     receipt: &mut ViewReceipt,
 ) -> Result<CommandReply, ApiError> {
+    // A selected-engine stop is plan-scoped, not record-scoped. Signal it before
+    // the workbench gate: the credential store may be waiting for the OS there.
+    if let Command::CancelJavaEngineCopy { plan } = &command {
+        if shared.java_imports.stop(*plan) {
+            return Ok(CommandReply { result: CommandResult::Unchanged, replaced: None, other_record: false });
+        }
+    }
     // 粘贴 reads the clipboard once, before the gates. Text that does not read as a record opens
     // nothing and, during 死活分析, asks nothing (outside a session a damaged record still opens to
     // report why it could not be read).
@@ -1271,6 +1301,100 @@ async fn run_command(
                 None => CommandResult::Unchanged,
             })
         }
+        Command::PreviewJavaEngines { config_dir, program_dir, previous } => {
+            let (request, source) = {
+                let mut wb = shared.workbench.lock().unwrap();
+                let requested = JavaSource::new(std::path::Path::new(&config_dir), program_dir.as_deref().map(std::path::Path::new))
+                    .without_own_program(&own_program_dirs(&app));
+                match previous {
+                    Some(id) => {
+                        let Some(reread) = wb.begin_java_engine_reread(id, &requested) else { return Ok(stale_import()) };
+                        reread
+                    }
+                    None => (wb.begin_java_preview(), requested),
+                }
+            };
+            match read_java_engines(source).await? {
+                Ok(batch) => {
+                    let mut wb = shared.workbench.lock().unwrap();
+                    if !wb.java_preview_current(request) { return Ok(stale_import()); }
+                    let preview = wb.refresh_java_engines(batch, previous);
+                    Ok(CommandResult::JavaEnginesPreview { preview })
+                }
+                Err(failure) => Ok(CommandResult::JavaImportFailed { failure }),
+            }
+        }
+        Command::RepairJavaEngines { preview, repair } => {
+            let Some(prepare) = shared.workbench.lock().unwrap().java_engine_repair(preview, repair, own_program_dirs(&app)) else {
+                return Ok(stale_import());
+            };
+            let worker = shared.clone();
+            tauri::async_runtime::spawn_blocking(move || match prepare() {
+                Ok(repair) => worker.workbench.lock().unwrap().finish_java_engine_repair(repair),
+                Err(failure) => CommandResult::JavaImportFailed { failure },
+            }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))
+        }
+        Command::PlanJavaEngines { preview, selected, configs } => {
+            let Some(plan) = shared.workbench.lock().unwrap().java_engine_selection(preview, &selected, configs) else {
+                return Ok(stale_import());
+            };
+            let prepared = tauri::async_runtime::spawn_blocking(plan).await
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))?;
+            Ok(shared.workbench.lock().unwrap().finish_java_engine_selection(prepared))
+        }
+        Command::CancelJavaEngineCopy { plan } => {
+            if shared.workbench.lock().unwrap().cancel_selected_engine_copy(plan) { publish(&app, &shared); }
+            Ok(CommandResult::Unchanged)
+        }
+        Command::CheckJavaCredential { preview, choice, kind } => {
+            let worker = shared.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || worker.workbench.lock().unwrap().check_java_credential(preview, choice, kind))
+                .await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "product.jei_store"))?;
+            Ok(result.unwrap_or_else(|e| CommandResult::Refused { message_key: e.message }))
+        }
+        Command::RevokeJavaCredential { preview, token } => {
+            shared.workbench.lock().unwrap().revoke_java_credential(preview, token);
+            Ok(CommandResult::Unchanged)
+        }
+        Command::AppendJavaEngines { preview, selected, confirmed, plan, copy_files, credentials } => {
+            if !shared.java_imports.begin() {
+                return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
+            }
+            let _submission = JavaSubmission { app: &app, shared: &shared, preview };
+            let source = {
+                let mut wb = shared.workbench.lock().unwrap();
+                let Some(stop) = wb.begin_selected_engine_import(preview, plan, &selected) else { return Ok(stale_import()) };
+                shared.java_imports.select(plan, stop);
+                wb.java_engine_source(preview).expect("reserved preview").clone()
+            };
+            let copy_plan = copy_files.then_some(plan);
+            if copy_files {
+                let indices: Vec<_> = selected.iter().map(|choice| choice.index).collect();
+                let Some(job) = shared.workbench.lock().unwrap().selected_engine_copy(preview, plan, &indices) else {
+                    return Ok(stale_import());
+                };
+                if !copy_java_files(&app, &shared, job, copy_plan).await? {
+                    return Ok(CommandResult::Refused { message_key: IMPORT_COPY_STOPPED.into() });
+                }
+            }
+            let batch = match read_java_engines(source).await? {
+                Ok(batch) => batch,
+                Err(failure) => return Ok(CommandResult::JavaImportFailed { failure }),
+            };
+            let worker = shared.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                worker.java_imports.publish(&worker.workbench, |wb| {
+                    wb.apply_java_engines_with_credentials(preview, &selected, confirmed, copy_plan, batch, &credentials)
+                }).unwrap_or(Ok(Err(IMPORT_COPY_STOPPED)))
+            }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))??;
+            match result {
+                Ok(rows) => {
+                    publish(&app, &shared);
+                    Ok(CommandResult::JavaEnginesAppended { rows })
+                }
+                Err(key) => Ok(CommandResult::Refused { message_key: key.into() }),
+            }
+        }
         Command::PreviewJavaImport {
             config_dir,
             program_dir,
@@ -1282,15 +1406,21 @@ async fn run_command(
             .without_own_program(&own_program_dirs(&app));
             // Reading stays off the workbench lock and the UI thread.
             let read_app = app.clone();
+            let (request, store, inputs) = {
+                let mut wb = shared.workbench.lock().unwrap();
+                (wb.begin_java_preview(), wb.resource_store(), wb.initial_java_configs())
+            };
             let read = tauri::async_runtime::spawn_blocking(move || {
                 let mut candidate = java_import::read(&source)?;
                 commentary::discover_java_credential(&read_app, &mut candidate);
                 cloud_import::discover_java_credentials(&read_app, &mut candidate);
-                Ok::<_, lizzie_core::api::ImportFailure>(candidate)
+                Ok::<_, lizzie_core::api::ImportFailure>(Workbench::prepare_java_import(candidate, &store, inputs))
             }).await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))?;
             match read {
                 Ok(candidate) => {
-                    let preview = shared.workbench.lock().unwrap().preview_java_import(candidate);
+                    let mut wb = shared.workbench.lock().unwrap();
+                    if !wb.java_preview_current(request) { return Ok(stale_import()); }
+                    let preview = wb.preview_prepared_java_import(candidate);
                     Ok(CommandResult::JavaImportPreview { preview })
                 }
                 Err(failure) => {
@@ -1298,6 +1428,14 @@ async fn run_command(
                     Ok(CommandResult::JavaImportFailed { failure })
                 }
             }
+        }
+        Command::PlanJavaImportFiles { preview, copy_credentials, configs } => {
+            let Some(plan) = shared.workbench.lock().unwrap().java_file_selection(preview, copy_credentials, configs) else {
+                return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
+            };
+            let plan = tauri::async_runtime::spawn_blocking(plan).await
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))?;
+            Ok(shared.workbench.lock().unwrap().finish_java_file_selection(plan))
         }
         Command::ApplyJavaImport {
             preview,
@@ -1311,51 +1449,40 @@ async fn run_command(
             replace,
             recovery,
             copy_engines,
+            file_revision,
         } => {
+            if !shared.java_imports.begin() {
+                return Ok(CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() });
+            }
+            let _submission = JavaSubmission { app: &app, shared: &shared, preview };
             // The engine files are copied first, off the workbench, with progress and a stop;
             // nothing is imported when the copy stops or fails.
-            let job = if copy_engines { shared.workbench.lock().unwrap().java_engine_copy(preview, &copy_credentials)? } else { None };
+            let job = if copy_engines {
+                let mut wb = shared.workbench.lock().unwrap();
+                if !wb.java_files_current(preview, file_revision, &copy_credentials) { return Ok(stale_import()); }
+                wb.java_engine_copy(preview, &copy_credentials)?
+            } else { None };
             if let Some(job) = job {
-                publish(&app, &shared);
-                let (copy_app, copy_shared) = (app.clone(), shared.clone());
-                let staged = tauri::async_runtime::spawn_blocking(move || {
-                    let mut last = Instant::now();
-                    job.run(|done, total| {
-                        if last.elapsed() >= Duration::from_millis(120) || done == total {
-                            if copy_shared.workbench.lock().unwrap().java_engine_copy_progress(done) {
-                                publish(&copy_app, &copy_shared);
-                            }
-                            last = Instant::now();
-                        }
-                    })
-                })
-                .await
-                .unwrap_or_else(|_| Err(lizzie_core::resources::ResourceError::Invalid("Java engine copy worker stopped.".into())));
-                let finished = shared.workbench.lock().unwrap().finish_java_engine_copy(preview, staged);
-                publish(&app, &shared);
-                if !finished? {
+                if !copy_java_files(&app, &shared, job, None).await? {
                     return Ok(CommandResult::Refused { message_key: IMPORT_COPY_STOPPED.into() });
                 }
             }
-            let (commentary_plan, previous_commentary, ssh_passwords, contribution_credentials) = {
+            let (commentary_plan, previous_commentary) = {
                 let wb = shared.workbench.lock().unwrap();
-                (
-                    wb.java_commentary_import(preview),
-                    wb.config().commentary.clone(),
-                    wb.java_ssh_passwords(preview, &copy_credentials, copy_analysis_ssh_password, copy_contribution_credentials),
-                    wb.java_contribution_credentials(preview, copy_contribution_credentials),
-                )
+                (wb.java_commentary_import(preview), wb.config().commentary.clone())
             };
             // Confirmed SSH and 跑谱贡献 passwords are in place before the imported engines start.
             let ssh_adapter = app.state::<Arc<ssh::Adapter>>().inner().clone();
             let contribution_adapter = app.state::<Arc<contribution::Adapter>>().inner().clone();
             let (staged, contribution_staged) = {
-                let (ssh, contribution) = (ssh_adapter.clone(), contribution_adapter.clone());
+                let (shared, ssh, contribution) = (shared.clone(), ssh_adapter.clone(), contribution_adapter.clone());
+                let engines = copy_credentials.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    (ssh.stage_import(ssh_passwords), contribution.stage_import(contribution_credentials))
+                    java_passwords::stage_full_import(&shared.workbench, &ssh, &contribution, preview, &engines,
+                        copy_analysis_ssh_password, copy_contribution_credentials)
                 })
                 .await
-                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java credential import worker stopped."))?
+                .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java credential import worker stopped."))??
             };
             let import_app = app.clone();
             let import_shared = shared.clone();
@@ -1584,7 +1711,7 @@ async fn run_command(
             tauri::async_runtime::spawn_blocking(move || commentary::dispatch(&app, &shared, op))
                 .await.map_err(|_| ApiError::new(ErrorKind::Unavailable, "Teacher.error.generic"))?
         }
-        Command::SshCredential { op: SshCredentialCommand::ChooseKeyFile { title } } => {
+        Command::ChooseJavaFile { title } | Command::SshCredential { op: SshCredentialCommand::ChooseKeyFile { title } } => {
             let dialog = app.dialog().clone();
             let picked = tauri::async_runtime::spawn_blocking(move || dialog.file().set_title(title).blocking_pick_file())
                 .await
@@ -1930,6 +2057,37 @@ async fn export_table(app: &AppHandle, rows: Vec<Vec<String>>) -> Result<Command
 fn changed_refused(app: &AppHandle, shared: &State, message_key: String) -> CommandResult {
     changed(app, shared, true);
     CommandResult::Refused { message_key }
+}
+
+fn stale_import() -> CommandResult {
+    CommandResult::Refused { message_key: lizzie_core::workbench::IMPORT_STALE.into() }
+}
+
+async fn copy_java_files(app: &AppHandle, shared: &State, job: lizzie_core::workbench::EngineCopyJob, plan: Option<u64>) -> Result<bool, ApiError> {
+    publish(app, shared);
+    let preview = job.preview;
+    let (copy_app, copy_shared) = (app.clone(), shared.clone());
+    let staged = tauri::async_runtime::spawn_blocking(move || {
+        let mut last = None;
+        job.run_named(|object, done, total| {
+            if last.is_none_or(|time: Instant| time.elapsed() >= Duration::from_millis(120)) || done == total {
+                if copy_shared.workbench.lock().unwrap().java_engine_copy_progress(preview, plan, object, done) {
+                    publish(&copy_app, &copy_shared);
+                }
+                last = Some(Instant::now());
+            }
+        })
+    }).await.unwrap_or_else(|_| Err(lizzie_core::resources::ResourceError::Invalid("Java engine copy worker stopped.".into())));
+    let finished = match plan {
+        Some(id) => shared.workbench.lock().unwrap().finish_selected_engine_copy(id, staged),
+        None => shared.workbench.lock().unwrap().finish_java_engine_copy(preview, staged),
+    };
+    publish(app, shared);
+    finished
+}
+async fn read_java_engines(source: JavaSource) -> Result<Result<java_import::EngineBatch, lizzie_core::api::ImportFailure>, ApiError> {
+    tauri::async_runtime::spawn_blocking(move || java_import::read_engines(&source)).await
+        .map_err(|_| ApiError::new(ErrorKind::Unavailable, "Java import worker stopped."))
 }
 
 /// Java's conventional work directories on this system (`WorkDirectoryResolver`; `user.home` is
@@ -2310,6 +2468,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     if app.get_webview_window("main").is_none() {
         return true;
     }
+    if !shared.java_imports.begin_exit() { return false; }
     let mut wb = shared.workbench.lock().unwrap();
     if wb.has_pending_saves() {
         shared.close_after_saves.store(true, Ordering::SeqCst);
@@ -2318,6 +2477,19 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     }
     if !output::exit_saved(app, shared, &wb) {
         return false;
+    }
+    // Do not block the window thread: progress and the automatic-save decision use it.
+    // Submission drop requests the close again only after its worker and stage are gone.
+    match shared.java_imports.approved_exit() {
+        java_submission::ExitStep::WaitForImport => {
+            wb.stop_java_import_for_exit();
+            return false;
+        }
+        java_submission::ExitStep::ImportDrained if wb.layout_upgrade_pending() => {
+            wb.shutdown_strength();
+            return true;
+        }
+        _ => {}
     }
     if let Some(frame) = app.get_webview_window(SUGGESTIONS_WINDOW) {
         shared.tables.lock().unwrap().capture_frame(&frame);
@@ -3049,6 +3221,7 @@ fn start(
     // A Windows engine run from WSL names its files as Windows does.
     #[cfg(not(windows))]
     workbench.set_windows_path_converter(Box::new(lizzie_core::engine::analysis_command::wslpath));
+    workbench.set_java_password_store(Arc::new(java_passwords::Accounts::new(ssh_adapter, ikatago_adapter.clone())));
     workbench.set_ikatago_passwords(ikatago_adapter);
     if let Ok(reply) = cloud_adapter.dispatch(&workbench.config().cloud, &workbench.config().network,
         lizzie_core::cloud::CloudCommand::State) {
@@ -3092,6 +3265,7 @@ fn start(
     let placement = workbench.persisted().window;
     let tables = TableLayout::new(workbench.persisted());
     let shared: State = Arc::new(Shared {
+        java_imports: java_submission::Imports::default(),
         workbench: Mutex::new(workbench),
         log,
         refresh: Mutex::new((false, false, false)),
