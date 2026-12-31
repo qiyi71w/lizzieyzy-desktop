@@ -29,7 +29,7 @@ test("history labels distinguish both sides, missing and converged versions in e
         { change, path: "/previous copy/engine.cfg", users: ["#1 Alpha", "#3 Beta"], choice: "old" },
       ] };
       const file = { ...weight, kind: "Config" as const, config };
-      const lines = fileLines(file, [], true, false);
+      const lines = fileLines(file, [], true, true);
       assert.equal(lines.at(-1), "/previous copy/engine.cfg");
       assert.match(lines.at(-2)!, /#1 Alpha.*#3 Beta/);
       assert.doesNotMatch(fileLines(file, [], false, false).join(" "), /Alpha|previous copy/);

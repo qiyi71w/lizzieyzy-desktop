@@ -43,13 +43,14 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   only if the entry, account, affected engines and stored password are unchanged.
 
   If files moved, expand an entry to choose its program, weights or individual configs.
-  The preview lists other entries using the same file. Choosing a replacement updates them
-  too, even unchecked entries, unless you select **Only this entry** (仅此条目). To resolve
-  relative paths again, change the Java program folder. For a moved directory, choose
-  **Repair paths in bulk** (批量修复路径), enter the old and new full folder paths, then
-  choose **Update preview** (更新预览). The subfolder structure stays the same. Repeat for
-  other folders. These changes affect only local paths in this preview, not remote commands,
-  existing entries or the Java files. Check the file destinations and select the entries to import.
+  If other entries use the same file, even unchecked ones, the preview lists them and asks
+  whether to change them too: **Change all** (一起换) or only this entry, such as
+  **Change only #1** (只换 #1). To resolve relative paths again, change the Java program
+  folder. For a moved directory, choose **Repair paths in bulk** (批量修复路径), enter the
+  old and new full folder paths, then choose **Update preview** (更新预览). The subfolder
+  structure stays the same. Repeat for other folders. These changes affect only local paths
+  in this preview, not remote commands, existing entries or the Java files. Check the file
+  destinations and select the entries to import.
   For an iKataGo entry with a password, choose a client whose file name starts with `ikatago`;
   other programs cannot use a [saved password](engines.md#ikatago), and the entry is skipped.
   If a repair means the existing entry you chose can no longer be replaced, choose again
@@ -240,10 +241,12 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   the new version goes in a separate folder.
 
   Both import modes recognize a shared config after you reopen the client. Check the
-  file details to see which entries use each local copy. If neither side changed, the
-  new entry shares that copy. If only the Java file changed, the preview selects a
-  separate copy of the new version. If you edited the local copy, choose whether to
-  share it or copy the Java file separately. You must choose when the two edits differ.
+  file details, or the choices below the list when a version has to be chosen, to see
+  which entries use each local copy. If neither side changed, the new entry shares that
+  copy. If only the Java file changed, the preview selects a separate copy of the new
+  version. If you edited the local copy, choose whether the imported engines use the one
+  **From LizzieYzy Next** (LizzieYzy Next 里的) or the one **From Java** (Java 版的), saved
+  as a new file. You must choose when the two edits differ.
   Choosing a version for a new entry does not rewrite other entries or overwrite files.
 
   If you deleted a local copy, you can restore it from Java. Check the listed entries

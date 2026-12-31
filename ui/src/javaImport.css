@@ -121,6 +121,9 @@
 .java-import-engines td:nth-child(4) {
   overflow-wrap: normal;
 }
+.java-import-engines :is(th, td):nth-child(5) {
+  text-align: start;
+}
 .java-import-engines th:nth-child(1) {
   width: calc(var(--ds-size) * 3.5);
 }
@@ -235,109 +238,161 @@
 }
 .java-selection + .ds-footer .ds-footer-start { flex-basis: 18em; }
 .java-selection + .ds-footer .ds-footer-end { max-width: 100%; }
-.java-selection-tools { margin: 16px 0 8px; }
-.java-selection-tools > span { margin-right: auto; font-weight: 600; }
-.java-selection-row { gap: 6px 10px; }
-.java-root-repair:not([hidden]), .java-file-repair {
+/* The entries' group title (dialog.css .ds-group-title) with the list's actions on its line. */
+.java-selection-tools { margin: 22px 0 8px; }
+.java-selection-tools > span { margin: 0 auto 0 4px; color: var(--ds-text-2); font-weight: 600; }
+.java-selection-list + .ds-row,
+.java-config-choices + .ds-row { margin-top: 12px; }
+/* An entry: check box, number, name with its notes, outcome, 启动引擎 and the chevron, all on the
+   name's line, and under the name what the entry opens to. */
+.java-selection-row {
+  --java-line: calc(var(--ds-size) * 1.5);
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+  align-items: start;
+  gap: 0;
+}
+/* A closed entry answers the pointer as the engine list's do; an open one is read, not pressed. */
+.java-selection-row:has(> .ds-row-text > [aria-expanded="false"]):hover {
+  background-image: linear-gradient(var(--ds-hover), var(--ds-hover));
+}
+.java-selection-row > input { grid-column: 1; margin: calc((var(--java-line) - 14px) / 2) 8px 0 0; }
+.java-selection-index { grid-column: 2; min-width: 1.4em; line-height: var(--java-line); text-align: end; }
+.java-selection-row > .ds-row-text { grid-column: 3; margin-inline: 8px 12px; }
+.java-selection-row > .setup-tag { grid-column: 4; margin-top: calc((var(--java-line) - 18px) / 2); white-space: nowrap; }
+.java-selection-row > button { grid-column: 5; margin: calc((var(--java-line) - 26px) / 2) 0 0 8px; }
+.java-selection-chevron { grid-column: 6; display: grid; place-items: center; height: var(--java-line); margin-left: 8px; color: var(--ds-text-2); }
+.java-selection-chevron .icon { width: 14px; height: 14px; }
+.java-selection-row:has(> .ds-row-text > [aria-expanded="true"]) > .java-selection-chevron .icon { transform: rotate(180deg); }
+.java-selection-details { grid-column: 3 / -1; margin: 12px 0 4px 8px; }
+.java-selection-details:not([hidden]), .java-selection-files, .java-comparison-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  user-select: text;
+}
+.java-comparison-entry { gap: 6px; }
+.java-selection-files:empty { display: none; }
+/* Sections and files of an opened entry are set apart by hairlines, not boxes. */
+.java-file, .java-comparison-entry {
+  padding-top: 12px;
+  border-top: 1px solid var(--ds-line);
+}
+.java-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 12px;
+}
+.java-file .java-comparison-note { white-space: pre-wrap; }
+.java-selection-alert { color: var(--ds-warning-text); white-space: pre-wrap; }
+.java-selection-row .ds-row-sub:empty { display: none; }
+@media (max-width: 640px) {
+  .java-selection-details { grid-column: 1 / -1; margin-left: 0; }
+}
+.java-selection-head { display: grid; gap: 4px; margin-bottom: 12px; }
+.java-root-repair:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px 12px;
-  padding: 8px 0;
-  border-top: 1px solid var(--ds-line);
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-menu);
+  background: var(--ds-raised);
 }
-.java-root-repair label { display: grid; gap: 4px; }
+/* The button stands beside the field, not beside the name over it or the error under it. */
+.java-root-repair label { display: grid; gap: 4px; line-height: 1.4; }
+.java-root-repair > button { align-self: start; justify-self: end; margin-top: calc(var(--ds-size) * 1.4 + 4px); }
 .java-root-repair input { min-width: 0; width: 100%; }
+.java-root-repair > :is(span, .engine-actions) { grid-column: 1 / -1; }
+.java-root-repair > .engine-actions { justify-content: flex-end; margin-top: 0; }
 .java-root-error { color: var(--ds-danger-text); font-size: var(--ds-size-s); }
-.java-root-repair > span, .java-file-repair > span { font-size: var(--ds-size-s); user-select: text; }
-.java-file-repair > label { grid-column: 1 / -1; }
-.java-file-repair > .java-comparison-note { grid-column: 1 / -1; }
-.java-file-repair > button { justify-self: end; }
+.java-root-repair > span { color: var(--ds-text-3); font-size: var(--ds-size-s); user-select: text; }
 .java-selection-index, .java-selection-prompt, .java-selection-empty {
   font-size: var(--ds-size-s);
   color: var(--ds-text-2);
   font-variant-numeric: tabular-nums;
 }
-.java-selection-empty, .java-selection > .java-import-error { display: block; margin: 10px 0; }
+.java-selection-index { color: var(--ds-text-3); }
+.java-selection-empty.java-selection-alert { color: var(--ds-warning-text); }
+.java-selection-empty, .java-selection > .java-import-error { display: block; margin: 8px 0; }
 .java-selection-empty:empty, .java-selection .java-import-error:empty { display: none; }
 .java-selection-prompt { min-width: 0; overflow-wrap: anywhere; }
-.java-selection-row .ds-row-text { min-width: min(12em, 45%); }
 .java-selection-name {
   align-self: flex-start;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 4px;
+  padding: 0;
   max-width: 100%;
   height: auto;
+  min-height: 0;
   border: 0;
-  background: transparent;
+  background-color: transparent;
+  line-height: var(--java-line);
   font-weight: 600;
   white-space: normal;
   text-align: start;
   overflow-wrap: anywhere;
 }
-.java-selection-name .icon { width: 14px; height: 14px; flex: none; }
-.java-selection-name[aria-expanded="true"] .icon { transform: rotate(90deg); }
-.java-selection-row .ds-row-sub { padding-left: 22px; }
-.java-comparison:not([hidden]), .java-replacement-impact {
+.java-selection-name:is(:hover, :active) { background-image: none; }
+.java-comparison, .java-replacement-impact {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  flex: 1 1 100%;
+  gap: 12px;
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
-.java-comparison label:not([hidden]), .java-config-choices label { display: flex; gap: 8px; align-items: baseline; }
+.java-comparison-entry > label:not([hidden]) { display: flex; gap: 8px; align-items: flex-start; }
+.java-comparison-entry > label > input { flex: none; margin: 3px 0 0; }
 .java-config-choices fieldset {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  margin: 14px 0;
-  padding: 6px 14px;
+  margin: 16px 0 0;
+  padding: 0;
   border: 0;
   min-width: 0;
   overflow-wrap: anywhere;
-  line-height: 1.45;
 }
 .java-config-choices legend {
-  padding: 0;
+  padding: 0 4px 8px;
   max-width: 100%;
+  color: var(--ds-text-2);
   font-weight: 600;
   user-select: text;
 }
-.java-config-choices label { padding-block: 3px; }
-.java-config-choices label input { flex: none; }
 .java-config-choices [role="status"] { color: var(--ds-warning-text); }
 .java-config-impact { white-space: pre-wrap; overflow-wrap: anywhere; }
 .java-import-replaces[hidden] { display: none; }
 .java-comparison-values {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 12px;
-  padding: 8px;
-  border-radius: var(--ds-radius);
-  background: var(--ds-sunken);
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.java-comparison-values :is(th, td) {
+  height: 24px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--ds-line);
+  font-weight: 400;
+  text-align: start;
+  vertical-align: top;
   white-space: pre-wrap;
 }
-.java-comparison-values > span:nth-child(-n+2) { font-weight: 600; }
-.java-comparison-field { grid-column: 1 / -1; color: var(--ds-text-2); }
-.java-comparison-name, .java-replacement-impact > span + span {
+.java-comparison-values tbody tr:last-child > * { border-bottom: 0; }
+.java-comparison-values th { color: var(--ds-text-2); }
+.java-comparison-values thead { background: var(--ds-sunken); }
+.java-comparison-values tr > :first-child { width: 24%; }
+.java-replacement-impact > span + span {
   padding-top: 8px;
   border-top: 1px solid var(--ds-line);
 }
 .java-comparison-name { font-weight: 600; }
-.java-comparison-note { color: var(--ds-text-2); }
+.java-comparison-note { color: var(--ds-text-3); font-size: var(--ds-size-s); }
 .java-selection-command {
-  user-select: text;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  padding: 6px 8px;
-  border-radius: var(--ds-radius);
-  background: var(--ds-sunken);
+  display: grid;
+  gap: 2px;
   font-size: var(--ds-size-s);
-  line-height: 1.45;
 }
 .java-selection-command > code {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  white-space: pre-wrap;
 }

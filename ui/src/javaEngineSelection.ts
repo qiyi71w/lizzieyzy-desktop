@@ -1,17 +1,17 @@
 // Preview and report share ordered, expandable rows. Checking and choosing an action are independent.
-import type { CommandResult, EngineProblem, JavaEngineChoice, JavaEngineConflict, JavaEngineReference, JavaEngineRow, JavaEnginesPreview } from "./contract/generated";
-import type { JavaCredentialConsent } from "./contract/generated";
+import type { CommandResult, EngineProblem, JavaEngineChoice, JavaEngineConflict, JavaEngineRow, JavaEnginesPreview } from "./contract/generated";
+import type { JavaCredentialConsent, JavaCredentialResult } from "./contract/generated";
 import { credentialChoice, type RenewedConsent } from "./javaCredential";
 import { credentialName } from "./javaEngineText";
 import { ask } from "./dialogs";
-import { fileRepairs, programFolder, rootRepair, type Repair } from "./javaEngineRepair";
+import { fileList, programFolder, rootRepair, type DrawFiles, type Repair } from "./javaEngineRepair";
 import { configChoices } from "./javaConfigChoices";
 import { categoryName } from "./engine/category";
-import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "./engine/controls";
+import { button, footer, input, primaryButton, row, switchRow } from "./engine/controls";
 import { registerViewHandler, run } from "./app";
 import { dispatch } from "./contract/client";
 import { failureText } from "./javaImport";
-import { copyErrorText, fileLines, IMPORT_COPY_STOPPED } from "./javaImportCopy";
+import { copyErrorText, IMPORT_COPY_STOPPED } from "./javaImportCopy";
 import { icon } from "./design/icons";
 import { product, t } from "./i18n";
 import { engineCopyProgress, engineCopyTotals, engineImportCounts } from "./javaEngineText";
@@ -45,6 +45,14 @@ function content(body: HTMLElement): HTMLElement {
   return pane;
 }
 
+/** The entries' own group, apart from the rows before and after it. */
+function entryList(pane: HTMLElement): HTMLElement {
+  const list = document.createElement("div");
+  list.className = "java-selection-list";
+  pane.append(list);
+  return list;
+}
+
 function targetLabel(c: JavaEngineConflict): string {
   return product(c.target_id === null ? "jei_batch" : "jei_local", c.position, c.name || c.command);
 }
@@ -53,15 +61,35 @@ function categoryEffect(e: JavaEngineRow, c: JavaEngineConflict): string {
   return e.category === c.category ? "" : product("jei_retain", categoryName(e.category), categoryName(c.category));
 }
 
-function settingsLabel(e: JavaEngineRow | JavaEngineConflict, category = e.category): string {
-  const komi = e.komi === "followRules" ? product("engineKomiFollow") : e.komi.fixed;
-  return `${categoryName(category)} · ${e.board.join("×")} · ${product("jei_Komi")}: ${komi}`;
+function komiText(e: JavaEngineRow | JavaEngineConflict): string {
+  return e.komi === "followRules" ? product("engineKomiFollow") : String(e.komi.fixed);
 }
 
-function comparisonValues(c: JavaEngineConflict): HTMLElement {
-  const table = document.createElement("div");
+function commandText(command: string): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "java-selection-command";
+  const code = document.createElement("code");
+  code.textContent = command;
+  el.append(span(product("jei_Command"), "java-comparison-note"), code);
+  return el;
+}
+
+/** What differs, a setting a line: its name, the incoming value, the value of the entry `c`. */
+function comparisonTable(e: JavaEngineRow, c: JavaEngineConflict): HTMLTableElement | null {
+  const table = document.createElement("table");
   table.className = "java-comparison-values";
-  table.append(span(product("jei_source")), span(product("jei_compared")));
+  const line = (name: string, source: string, target: string) => {
+    const tr = table.insertRow();
+    const th = document.createElement("th");
+    th.scope = "row";
+    th.textContent = name;
+    tr.append(th);
+    tr.insertCell().textContent = source;
+    tr.insertCell().textContent = target;
+  };
+  if (c.source_category !== c.category) line(product("jei_Category"), categoryName(c.source_category), categoryName(c.category));
+  if (c.differences.includes("Board")) line(product("jei_Board"), e.board.join("×"), c.board.join("×"));
+  if (c.differences.includes("Komi")) line(product("jei_Komi"), komiText(e), komiText(c));
   for (const [field, source, target] of c.values) {
     const value = (text: string) => {
       if (!text) return product("jei_unset");
@@ -73,8 +101,14 @@ function comparisonValues(c: JavaEngineConflict): HTMLElement {
       }
       return text;
     };
-    table.append(span(product(field === "Command" ? "jei_cwd" : `jei_${field}`), "java-comparison-field"),
-      span(value(source)), span(value(target)));
+    line(product(field === "Command" ? "jei_cwd" : `jei_${field}`), value(source), value(target));
+  }
+  if (!table.rows.length) return null;
+  const head = table.createTHead().insertRow();
+  for (const title of ["", product("jei_source"), product("jei_compared")]) {
+    const th = document.createElement(title ? "th" : "td");
+    th.textContent = title;
+    head.append(th);
   }
   return table;
 }
@@ -84,6 +118,13 @@ function comparisonValues(c: JavaEngineConflict): HTMLElement {
 type Target = JavaEngineConflict | null | undefined;
 
 function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: JavaEngineConflict) => void, initial?: Target) {
+  const block = (...parts: HTMLElement[]) => {
+    const el = document.createElement("div");
+    el.className = "java-comparison-entry";
+    el.append(...parts);
+    details.append(el);
+    return el;
+  };
   const radio = (text: string, c?: JavaEngineConflict) => {
     const label = document.createElement("label");
     const control = input("", "radio");
@@ -94,58 +135,64 @@ function compare(details: HTMLElement, e: JavaEngineRow, choose?: (target?: Java
     control.dataset.key = c ? `import-replace-${e.index}-${c.position}` : `import-keep-${e.index}`;
     control.onchange = () => choose?.(c);
     label.append(control, span(text));
-    details.append(label);
+    return label;
   };
   const source = e.conflicts[0];
   const label = product("jei_batch", e.index + 1, source.source_name || e.name || e.summary);
   if (choose) {
     details.setAttribute("role", "radiogroup");
     details.setAttribute("aria-label", label);
-  } else {
-    details.append(span(label, "java-comparison-name"));
   }
-  details.append(span(settingsLabel(e, source.source_category)));
-  if (choose) radio(product("jei_both", e.append_name || e.summary));
+  block(choose ? radio(product("jei_both", e.append_name || e.summary)) : span(label, "java-comparison-name"),
+    span(`${categoryName(source.source_category)} · ${e.board.join("×")} · ${product("jei_Komi")}: ${komiText(e)}`, "java-comparison-note"));
   for (const c of e.conflicts) {
-    const differences = c.differences.map(field => product(`jei_${field}`));
-    details.append(span(targetLabel(c), "java-comparison-name"),
-      span([c.previous_import ? product("jei_previous") : "", differences.length ? product("jei_diff", differences.join(", ")) : product("jei_same")].filter(Boolean).join(" · ")));
-    if (c.command !== e.command) {
-      const old = span("", "java-selection-command");
-      const code = document.createElement("code");
-      code.textContent = c.command;
-      old.append(code);
-      details.append(old);
-    }
-    if (c.differences.some(d => d === "Board" || d === "Komi" || d === "Category")) details.append(span(settingsLabel(c)));
-    if (c.values?.length) details.append(comparisonValues(c));
+    const table = comparisonTable(e, c);
+    // Only what the command and the table below do not show themselves.
+    const shown = new Set([...table?.tBodies[0].rows ?? []].map(r => r.cells[0].textContent));
+    if (c.command !== e.command) shown.add(product("jei_Command"));
+    const differences = c.differences.map(field => product(`jei_${field}`)).filter(name => !shown.has(name));
+    // The choice stands before its evidence, so the choices read as one list.
+    const other = block(span(targetLabel(c), "java-comparison-name"));
     if (choose && c.target_id !== null) {
-      radio(product("jei_swap", c.replacement_name || e.summary), c);
-      if (c.occupied) details.append(span(product("jei_busy"), "java-comparison-note"));
-      else if (e.category !== c.category) details.append(span(categoryEffect(e, c), "java-comparison-note"));
+      other.append(radio(product("jei_swap", c.replacement_name || e.summary), c));
+      if (c.occupied) other.append(span(product("jei_busy"), "java-comparison-note"));
+      else if (e.category !== c.category) other.append(span(categoryEffect(e, c), "java-comparison-note"));
     }
+    const facts = [c.previous_import ? product("jei_previous") : "",
+      differences.length ? product("jei_diff", differences.join(", ")) : c.differences.length ? "" : product("jei_same")].filter(Boolean);
+    if (facts.length) other.append(span(facts.join(" · "), "java-comparison-note"));
+    if (c.command !== e.command) other.append(commandText(c.command));
+    if (table) other.append(table);
   }
 }
 
-function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, explain: Explain, check?: HTMLInputElement, start?: HTMLButtonElement,
-  changed?: () => void, initial?: Target, preview?: number, repair?: { edit: Repair; single: Set<JavaEngineReference> }) {
+/** Password outcomes the user still has to do something about. */
+const PASSWORD_TODO: Partial<Record<JavaCredentialResult, true>> = { SessionOnly: true, SessionUnverified: true, Missing: true, Unavailable: true };
+
+function entry(list: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, explain: Explain, check?: HTMLInputElement, start?: HTMLButtonElement,
+  changed?: () => void, initial?: Target, preview?: number, repair?: Repair) {
   const line = document.createElement("div");
   line.className = "ds-row java-selection-row";
   const name = e.name || e.summary || product("importEngines");
   const details = document.createElement("div");
-  details.className = "java-comparison";
+  details.className = "java-selection-details";
   details.hidden = true;
-  const command = document.createElement("code");
-  command.textContent = e.command;
-  const explanation = document.createTextNode("");
-  const files = span("", "java-selection-command");
-  files.append(command, explanation);
+  if (e.command) details.append(commandText(e.command));
+  // A missing file is said by its own row below, where it can be repaired.
+  const listed = repair && e.references.length > 0;
+  const problems = e.problems.filter(p => !(listed && "path" in p && p.path));
+  if (problems.length) details.append(span(problems.map(explain).join("\n"), "java-selection-alert"));
+  const files = document.createElement("div");
+  files.className = "java-selection-files";
   details.append(files);
+  // Built when the row is first opened; until then only what it would show is kept.
+  let drawFiles: DrawFiles | undefined;
+  let shownFiles: Parameters<DrawFiles> = [[], true];
   const title = button(name, () => {
     details.hidden = !details.hidden;
-    if (repair && !details.hidden) {
-      fileRepairs(details, e, rows, repair.edit, repair.single);
-      repair = undefined;
+    if (!drawFiles) {
+      drawFiles = fileList(files, e, rows, repair);
+      drawFiles(...shownFiles);
     }
     title.setAttribute("aria-expanded", String(!details.hidden));
     passwordHint.hidden = !details.hidden;
@@ -153,11 +200,11 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   title.className = "java-selection-name";
   title.dataset.key = `import-name-${e.index}`;
   title.setAttribute("aria-expanded", "false");
-  title.prepend(icon("chevron-right"));
   const main = span("", "ds-row-text");
   main.append(title);
   const note = span("", "ds-row-sub");
-  main.append(note);
+  const alert = span("", "ds-row-sub java-selection-alert");
+  main.append(note, alert);
   const passwordHint = span("", "ds-row-sub");
   const action = span("");
   let target = initial;
@@ -182,46 +229,55 @@ function entry(pane: HTMLElement, rows: JavaEngineRow[], e: JavaEngineRow, expla
   if (grants.length) main.append(passwordHint);
   line.append(span(String(e.index + 1), "java-selection-index"), main, action);
   if (start) line.append(start);
-  line.append(details);
-  pane.append(line);
+  // The name is the control; the rest of its line and the chevron at the end press it too.
+  const chevron = span("", "java-selection-chevron");
+  chevron.append(icon("chevron-down"));
+  for (const part of [main, action, chevron]) {
+    part.addEventListener("click", event => { if (!title.contains(event.target as Node)) title.click(); });
+  }
+  line.append(chevron, details);
+  list.append(line);
   const update = (projected = e, copying = true) => {
     const chosen = check ? check.checked : !!(e.added_id || e.replaced_id);
     const notes = [e.summary];
+    // What the user has to settle stands apart; a skipped entry of the report asks for nothing.
+    const alerts: string[] = [];
+    const todo = check || chosen ? alerts : notes;
     if (grants.length) {
       grants.forEach(g => g.update());
       passwordHint.textContent = grants.map(g => g.summary()).join(" · ");
     }
     for (const view of e.credentials) {
-      if (view.result) notes.push(product(`jei_${view.result}`, credentialName(view)));
+      if (view.result) (PASSWORD_TODO[view.result] ? alerts : notes).push(product(`jei_${view.result}`, credentialName(view)));
       else if (!view.available && check && !check.disabled) notes.push(product("jei_noSource", credentialName(view)));
     }
     const users = new Set(projected.files.flatMap(f => copying ? f.users : f.original_users));
     const shared = projected.files.length ? [...users] : e.shared_with;
     if (shared.length) notes.push(product("jei_shared", shared.map(i => i + 1).join(", ")));
-    if (chosen && copying) {
-      for (const f of projected.files) {
-        if (!f.config) continue;
-        const selected = f.config.versions.find(v => v.choice === f.config!.selected);
+    // The preview asks about configs once, below the list; the report says what became of them.
+    if (!check && chosen && copying) {
+      for (const { config } of projected.files) {
+        const selected = config?.versions.find(v => v.choice === config.selected);
         if (selected) notes.push(product(`jeiConfig${selected.change}`));
-        else if (!f.config.selected) notes.push(product("jeiConfigChoose"));
-        else notes.push(product("jeiConfigSeparate"));
       }
     }
     if (chosen && (copying ? projected : e).depends_on_java) notes.push(product("jei_dependency"));
-    if (e.skip === "Conflict" && e.conflicts.some(c => !c.differences.length)) notes.push(product("jei_same"));
-    else if (e.skip) notes.push(product(`jei_${e.skip}`));
-    if (e.can_keep_missing) notes.push(product("jei_pending"));
-    if (!check && chosen) notes.push(engineCopyTotals([e]));
+    if (e.skip === "Conflict") {
+      (check && !chosen ? alerts : notes).push(product(e.conflicts.some(c => !c.differences.length) ? "jei_same" : "jei_Conflict"));
+    } else if (e.can_keep_missing) todo.push(product("jei_pending"));
+    else if (e.skip) (e.skip === "Repair" ? todo : notes).push(product(`jei_${e.skip}`));
+    if (check && chosen && target === null) alerts.push(product("jei_targetGone"));
+    if (!check && chosen && (e.copied_bytes || e.reused_files)) notes.push(engineCopyTotals([e]));
     note.textContent = notes.filter(Boolean).join(" · ");
-    const files = chosen ? projected.files.flatMap(f => fileLines(f, rows, copying, !check)) : [];
-    const text = [...e.problems.map(explain), ...files].filter(Boolean).join("\n");
-    explanation.data = text && e.command ? `\n${text}` : text;
-    tagged(action, chosen && !e.can_keep_missing && target !== null ? "ready" : "neutral");
+    alert.textContent = [...new Set(alerts)].join(" · ");
+    shownFiles = [chosen ? projected.files : [], copying];
+    drawFiles?.(...shownFiles);
+    tagged(action, !chosen ? "neutral" : e.can_keep_missing || target === null ? "missing" : "ready");
     if (check) {
       action.textContent = product(!chosen ? "jei_skip" : target ? "jei_replacing" : target === null ? "jei_undecided" : "jei_add");
       if (e.conflicts.length) {
-        decision.textContent = target ? targetLabel(target)
-          : target === null ? product("jei_targetGone") : product("jei_both", e.append_name || e.summary);
+        decision.textContent = !chosen || target === null ? ""
+          : target ? targetLabel(target) : product("jei_both", e.append_name || e.summary);
       }
     } else {
       action.textContent = product(!chosen ? "jei_skipped" : e.replaced_id ? "jei_replaced" : "jei_added");
@@ -237,7 +293,7 @@ export function engineSelection(
   body: HTMLElement, preview: JavaEnginesPreview, folder: string, program: string | null,
   back: (program: string | null) => void, nav: ImportNavigation, explain: Explain, signal: AbortSignal,
   apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, plan: number, copyFiles: boolean, credentials: JavaCredentialConsent[]) => Promise<CommandResult | null>,
-  draft?: { selected: Set<number>; targets: Map<number, string>; single: Set<JavaEngineReference>; copy: boolean; expanded: Set<number>; scroll: number; notice: string; focus?: string;
+  draft?: { selected: Set<number>; targets: Map<number, string>; copy: boolean; expanded: Set<number>; scroll: number; notice: string; focus?: string;
     approvals: Map<string, RenewedConsent>; configs: Map<string, number> },
 ): void {
   const pane = content(body);
@@ -279,7 +335,7 @@ export function engineSelection(
   if (rows.length) pane.append(tools);
   else pane.append(span(product("jei_empty"), "java-selection-empty"));
   const move = local ? rootRepair(tools, repair) : null;
-  const single = draft?.single ?? new Set<JavaEngineReference>();
+  const list = entryList(pane);
   const entries = rows.map((e, i) => {
     const previous = e.previous_index === null ? undefined : draft?.targets.get(e.previous_index);
     let target: Target = previous ? e.conflicts.find(c => c.target_id === previous && !c.occupied) : undefined;
@@ -288,7 +344,7 @@ export function engineSelection(
       if (!draft?.focus) checks[i].checked = false;
       else if (e.conflicts.length) target = null;
     }
-    const update = entry(pane, rows, e, explain, checks[i], undefined, () => render(), target, preview.id, { edit: repair, single });
+    const update = entry(list, rows, e, explain, checks[i], undefined, () => render(), target, preview.id, repair);
     checks[i].onchange = () => void refresh();
     if ((target === null && checks[i].checked) || (e.previous_index !== null && draft?.expanded.has(e.previous_index))) {
       pane.querySelector<HTMLButtonElement>(`[data-key="import-name-${e.index}"]`)!.click();
@@ -306,9 +362,10 @@ export function engineSelection(
     credentials.forEach(g => g.reset());
   };
   if (credentials.length) signal.addEventListener("abort", clearGrants, { once: true });
-  const configs = configChoices(pane, () => void refresh(), draft?.configs);
   const copy = switchRow(pane, product("importCopyEngines"), product("importCopying"), draft?.copy ?? true);
   copy.input.dataset.key = "import-copy-engines";
+  // Which config the copies use is asked only while the files are copied, so under that switch.
+  const configs = configChoices(pane, () => void refresh(), draft?.configs);
   const note = span("", "java-selection-empty");
   const error = span("", "java-import-error");
   const retry = button(product("importPreview"), () => reload(""));
@@ -425,22 +482,12 @@ export function engineSelection(
     }));
     clearGrants();
     const next = change?.edit.type === "Program" ? change.edit.path : program;
-    // Carry scope only along the core's source mapping and an unchanged operand.
-    const retained = new Set<JavaEngineReference>();
-    if (single.size) for (const e of result.preview.rows) {
-      if (e.previous_index === null) continue;
-      const previous = rows[e.previous_index].references;
-      e.references.forEach((file, i) => {
-        const old = previous[i];
-        if (file.users.length && old && single.has(old) && old.kind === file.kind && old.path === file.path) retained.add(file);
-      });
-    }
     engineSelection(body, result.preview, folder, next, back, nav, explain, signal, apply,
       { approvals, selected: new Set(selected().map(c => c.index)),
         targets: new Map(entries.flatMap((entry, i) => {
           const id = entry.wanted();
           return id ? [[rows[i].index, id] as const] : [];
-        })), single: retained, copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, focus: change?.focus, configs: configs.draft });
+        })), copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, focus: change?.focus, configs: configs.draft });
   };
   copy.input.onchange = () => { notice = ""; render(); };
   let stopping = false;
@@ -550,16 +597,20 @@ export function engineSelection(
 export function engineResults(body: HTMLElement, rows: JavaEngineRow[], nav: ImportNavigation, explain: Explain,
   launch: (id: string) => void, settings: () => void, resources: () => void, logs: () => void): void {
   const pane = content(body);
-  groupTitle(pane, product("importDone"), engineImportCounts(rows));
   const added = rows.filter(e => e.added_id || e.replaced_id);
   const dependencies = added.filter(e => e.depends_on_java).map(e => e.name || e.index + 1);
-  pane.append(span(engineCopyTotals(added), "java-selection-empty"));
+  const head = document.createElement("div");
+  head.className = "java-selection-head";
+  head.append(span(product("importDone"), "java-import-section"), span(engineImportCounts(rows), "java-import-counts"),
+    span(engineCopyTotals(added), "java-comparison-note"));
+  pane.append(head);
   const pending = added.filter(e => e.can_keep_missing);
-  if (pending.length) pane.append(span(product("jei_toRepair", pending.map(e => e.name || e.index + 1).join(", ")), "java-selection-empty"));
+  if (pending.length) pane.append(span(product("jei_toRepair", pending.map(e => e.name || e.index + 1).join(", ")), "java-selection-empty java-selection-alert"));
   if (dependencies.length) pane.append(span(product("jei_depends", dependencies.join(", ")), "java-selection-empty"));
   if (dependencies.length || added.some(e => e.files.some(f => !f.destination))) {
     pane.append(span(product("jei_references"), "java-selection-empty"));
   }
+  const list = entryList(pane);
   for (const e of rows) {
     const id = e.added_id ?? e.replaced_id;
     const start = id && !e.can_keep_missing ? button(product("jei_start"), () => launch(id)) : undefined;
@@ -567,7 +618,7 @@ export function engineResults(body: HTMLElement, rows: JavaEngineRow[], nav: Imp
       start.dataset.key = `import-start-${e.index}`;
       start.setAttribute("aria-label", `${start.textContent} · ${e.name || e.index + 1}`);
     }
-    entry(pane, rows, e, explain, undefined, start);
+    entry(list, rows, e, explain, undefined, start);
   }
   const actions = [button(t("Menu.engineSettings"), settings), button(product("jei_resources"), resources), button(t("Menu.diagnosticsAndLogs"), logs)];
   actions.forEach((b, i) => { b.dataset.key = ["import-settings", "import-resources", "import-log"][i]; });

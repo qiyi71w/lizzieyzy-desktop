@@ -52,7 +52,9 @@ export async function openJavaImport(editor: EditorActions & { settleEngineDraft
   body.className = "java-import";
   try {
     if (!(await editor.settleEngineDraft())) return;
-    const dialog = formPanel(product(enginesOnly ? "jei_menu" : "importTitle"), body, async () => !body.inert);
+    // The menu item's "…" says it opens a dialog; the dialog's own title does not.
+    const title = enginesOnly ? product("jei_menu").replace(/(…|\.\.\.)$/, "") : product("importTitle");
+    const dialog = formPanel(title, body, async () => !body.inert);
     const closing = new AbortController();
     showSource({ body, close: dialog.close, editor, enginesOnly, signal: closing.signal });
     await dialog.closed;
@@ -132,12 +134,6 @@ function showSource(dialog: ImportForm, folder = "", program: string | null = nu
   });
   browse.dataset.key = "import-browse";
   wideRow(body, product("importFolder"), "", path, browse);
-  const programPath = input(program ?? "");
-  programPath.dataset.key = "import-program";
-  const programRow = wideRow(body, product("importProgramFolder"), product("jei_optional"), programPath, button(product("browse"), async () => {
-    const r = await run({ type: "ChooseJavaFolder", program: true });
-    if (r?.type === "FolderChosen") { programPath.value = r.path; update(); }
-  }));
   const candidates = state.view?.java_import.candidates ?? [];
   if (candidates.length) {
     const found = document.createElement("div");
@@ -149,6 +145,12 @@ function showSource(dialog: ImportForm, folder = "", program: string | null = nu
     });
     wideRow(body, product("importFound").replace(/\s*[:：]\s*$/, ""), "", found);
   }
+  const programPath = input(program ?? "");
+  programPath.dataset.key = "import-program";
+  const programRow = wideRow(body, product("importProgramFolder"), product("jei_optional"), programPath, button(product("browse"), async () => {
+    const r = await run({ type: "ChooseJavaFolder", program: true });
+    if (r?.type === "FolderChosen") { programPath.value = r.path; update(); }
+  }));
   const error = text("p", "", "java-import-error");
   error.setAttribute("role", "alert");
   body.append(error);

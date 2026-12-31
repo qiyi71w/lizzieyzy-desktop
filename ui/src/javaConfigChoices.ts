@@ -1,6 +1,6 @@
 import type { ConfigHistoryView, ImportFileView } from "./contract/generated";
 import { product } from "./i18n/index.ts";
-import { configChange, configUsers } from "./javaImportCopy.ts";
+import { asksConfig, configChange, configQuestion, configUsers } from "./javaImportCopy.ts";
 
 // One decision per physical source across all checked commands. The draft remembers
 // the radio, never a path. A refreshed preview issues its own option tokens.
@@ -34,44 +34,55 @@ export function configChoices(host: HTMLElement, refresh: () => void, draft = ne
       const g = file.config;
       if (!g || groups.has(g.identity)) continue;
       groups.set(g.identity, g);
-      if (g.versions.length === 1 && ["Equal", "Unchanged"].includes(g.versions[0].change)) continue;
+      if (!asksConfig(g)) continue;
       const field = document.createElement("fieldset");
       const legend = document.createElement("legend");
       const group = `import-config-${groups.size}`;
       legend.id = `${group}-title`;
-      legend.textContent = product("jeiConfigBatch", file.source);
+      legend.textContent = configQuestion(file.source, g.versions);
       field.setAttribute("role", "radiogroup");
       field.setAttribute("aria-labelledby", legend.id);
       field.append(legend);
-      const option = (n: number, token: string, text: string, description?: string) => {
+      // Each choice says what it does: the guide's whole-row choices (onboarding.css .ob-choice).
+      const line = (tag: "label" | "div", text: HTMLElement[], radio?: HTMLInputElement) => {
+        const el = document.createElement(tag);
+        el.className = "ds-row ob-choice";
+        const main = document.createElement("span");
+        main.className = "ds-row-text";
+        main.append(...text);
+        if (radio) el.append(radio);
+        el.append(main);
+        field.append(el);
+      };
+      const part = (text: string, className: string) => {
+        const el = document.createElement("span");
+        el.className = className;
+        el.textContent = text;
+        return el;
+      };
+      const option = (n: number, token: string, text: string, effect: string, path: string) => {
         const radio = document.createElement("input");
         radio.type = "radio";
         radio.name = group;
         radio.value = token;
-        if (description) {
-          radio.setAttribute("aria-label", text + " · " + g.versions[n - 1].path);
-          radio.setAttribute("aria-describedby", description);
-        }
+        const description = part(effect, "ds-row-sub");
+        description.id = `${group}-effect-${n}`;
+        radio.setAttribute("aria-label", text + " · " + path);
+        radio.setAttribute("aria-describedby", description.id);
         radio.dataset.key = `${radio.name}-${n}`;
         radio.checked = token === g.selected;
         radio.onchange = () => { draft.set(g.identity, n); refresh(); };
-        const label = document.createElement("label");
-        label.append(radio, text);
-        field.append(label);
+        line("label", [part(text, "ds-row-title"), description, part(path, "ds-row-sub")], radio);
       };
       g.versions.forEach((v, i) => {
-        const state = document.createElement("span");
-        state.id = group + "-state-" + i;
-        state.textContent = configChange(v);
-        const path = document.createElement("span");
-        path.className = "java-selection-command";
-        path.textContent = v.path;
-        field.append(state, path);
-        if (v.change !== "Unavailable") {
-          option(i + 1, v.choice, product(v.change === "Missing" ? "jeiConfigRestore" : "jeiConfigShare"), state.id);
-        }
+        if (v.change === "Unavailable") return line("div", [part(configChange(v), "ds-row-sub"), part(v.path, "ds-row-sub")]);
+        const missing = v.change === "Missing";
+        const key = missing ? "jeiConfigRestore" : "jeiConfigShare";
+        const effect = product(key + "Sub", configUsers(v));
+        // The question tells the state of a single version; several each tell their own.
+        option(i + 1, v.choice, product(key), g.versions.length > 1 && !missing ? product(`jeiConfig${v.change}`) + " · " + effect : effect, v.path);
       });
-      option(0, g.source_choice, product("jeiConfigSeparate"));
+      option(0, g.source_choice, product("jeiConfigJava"), product("jeiConfigJavaSub"), file.source);
       if (!g.selected) legend.setAttribute("role", "status");
       section.append(field);
     }

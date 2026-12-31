@@ -11,6 +11,9 @@ export function credentialChoice(details: HTMLElement, preview: number, row: Jav
   rows: JavaEngineRow[], choice: () => JavaEngineChoice | null, changed: () => void) {
   const name = credentialName(view);
   const key = `${row.index}-${view.kind}`;
+  const block = document.createElement("div");
+  block.className = "java-comparison-entry";
+  details.append(block);
   const checkbox = (label: string, id: string) => {
     const box = input("", "checkbox");
     box.dataset.key = `import-${id}-${key}`;
@@ -18,14 +21,14 @@ export function credentialChoice(details: HTMLElement, preview: number, row: Jav
     const text = document.createElement("span");
     text.textContent = label;
     line.append(box, text);
-    details.append(line);
+    block.append(line);
     return { line, box };
   };
   const copy = checkbox(product("jei_copyPassword", name), "password");
   const note = document.createElement("span");
   note.className = "java-comparison-note";
   note.setAttribute("role", "status");
-  details.append(note);
+  block.append(note);
   const consent = checkbox(product("jei_overwrite", name), "overwrite");
   const impact = credentialImpact(view, rows);
   let revision = 0;

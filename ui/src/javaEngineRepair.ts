@@ -1,11 +1,15 @@
 // Draft actions only. Rust decides which local operands refer to the same file and
 // re-resolves the command, conflicts and copy plan before we display the next preview.
 import { run } from "./app";
-import type { JavaEngineReference, JavaEngineRepair, JavaEngineRow } from "./contract/generated";
-import { button, checkbox, input, row } from "./engine/controls";
+import type { ImportFileView, JavaEngineRepair, JavaEngineRow } from "./contract/generated";
+import { options } from "./dialogs";
+import { button, input, row } from "./engine/controls";
 import { product } from "./i18n";
+import { fileLines } from "./javaImportCopy";
 
 export type Repair = (repair: JavaEngineRepair, focus: string) => void;
+/** Writes what the current plan does with an entry's files. */
+export type DrawFiles = (files: ImportFileView[], copying: boolean) => void;
 
 async function folder(from: HTMLButtonElement): Promise<string | null> {
   const result = await run({ type: "ChooseJavaFolder", program: true });
@@ -97,34 +101,70 @@ export function rootRepair(tools: HTMLElement, repair: Repair) {
   } };
 }
 
-export function fileRepairs(details: HTMLElement, e: JavaEngineRow, rows: JavaEngineRow[], repair: Repair, single: Set<JavaEngineReference>) {
-  e.references.forEach((file, reference) => {
-    const line = document.createElement("div");
-    line.className = "java-file-repair";
-    const name = document.createElement("span");
+function fileRow(text: string) {
+  const line = document.createElement("div");
+  line.className = "java-file";
+  const main = document.createElement("div");
+  const name = document.createElement("span");
+  name.textContent = text;
+  const notes = document.createElement("div");
+  notes.className = "java-comparison-note";
+  main.append(name, notes);
+  line.append(main);
+  return { line, name, note: (lines: string[]) => { notes.textContent = lines.join("\n"); } };
+}
+
+/** The files `e` names, a row each: its path, where it goes and who shares it, and in the preview
+ *  (`repair`) the button that chooses another file. The returned function writes what the current
+ *  plan does with them; the buttons stay, and with them the focus. */
+export function fileList(host: HTMLElement, e: JavaEngineRow, rows: JavaEngineRow[], repair?: Repair): DrawFiles {
+  const named = repair ? references(host, e, rows, repair) : [];
+  let others: HTMLElement[] = [];
+  return (files, copying) => {
+    const left = new Set(files);
+    for (const { file, note } of named) {
+      const planned = files.find(f => f.kind === file.kind && f.source === file.path);
+      if (planned) left.delete(planned);
+      note(planned ? fileLines(planned, rows, copying, !repair).slice(1) : []);
+    }
+    for (const line of others) line.remove();
+    others = [...left].map(f => {
+      const [text, ...lines] = fileLines(f, rows, copying, !repair);
+      const { line, note } = fileRow(text);
+      note(lines);
+      return line;
+    });
+    host.append(...others);
+  };
+}
+
+function references(host: HTMLElement, e: JavaEngineRow, rows: JavaEngineRow[], repair: Repair) {
+  return e.references.map((file, reference) => {
     const fileText = product(`importFile${file.kind}`, file.path);
-    name.textContent = file.missing ? product("jei_missing", fileText) : fileText;
-    const only = checkbox(product("jei_this"), single.has(file));
+    const { line, name, note } = fileRow(file.missing ? product("jei_missing", fileText) : fileText);
+    if (file.missing) name.className = "java-selection-alert";
     const key = `import-repair-${e.index}-${reference}`;
     const browse = button(product("browse"), async () => {
       const result = await run({ type: "ChooseJavaFile", title: fileText });
       if (!browse.isConnected) return;
       browse.focus();
-      if (result?.type === "FileChosen") repair({ type: "File", index: e.index, reference, path: result.path, only: only.input.checked }, key);
+      if (result?.type !== "FileChosen") return;
+      let only = false;
+      if (file.users.length) {
+        // Unchecked entries count too: they keep naming the old file unless it changes for them.
+        const users = file.users.map(i => `#${i + 1} ${rows[i].name || rows[i].summary}`).join("\n");
+        const choice = await options(product("jei_alsoTitle"), product("jei_alsoUses", users), [
+          [product("jei_changeAll"), `${key}-all`], [product("jei_changeOne", e.index + 1), `${key}-only`], [product("cancel"), `${key}-cancel`],
+        ], 0, "info");
+        if (choice !== 0 && choice !== 1) return;
+        only = choice === 1;
+      }
+      repair({ type: "File", index: e.index, reference, path: result.path, only }, key);
     });
     browse.dataset.key = key;
     browse.setAttribute("aria-label", `${browse.textContent} · ${name.textContent}`);
-    line.append(name, browse);
-    if (file.users.length) {
-      const others = document.createElement("span");
-      others.className = "java-comparison-note";
-      const names = file.users.map(i => `${i + 1}. ${rows[i].name || rows[i].summary}`);
-      others.textContent = product("jei_together", names.join(", "));
-      only.input.dataset.key = key + "-only";
-      only.input.onchange = () => { if (only.input.checked) single.add(file); else single.delete(file); };
-      only.input.setAttribute("aria-label", `${only.label.textContent} · ${fileText}`);
-      line.append(others, only.label);
-    }
-    details.append(line);
+    line.append(browse);
+    host.append(line);
+    return { file, note };
   });
 }
