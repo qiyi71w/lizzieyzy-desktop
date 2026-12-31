@@ -671,6 +671,58 @@ fn local_client_repair_preserves_only_the_password_placeholder_and_options() {
     assert!(command.ends_with("--username Alice --password \"{saved-password}\" --platform local"));
 }
 
+/// Only a program named like the iKataGo client is started with the saved password, so a repair
+/// must not save the placeholder for any other. Choosing the client again brings the entry back.
+#[test]
+fn a_repair_to_a_program_that_takes_no_saved_password_is_skipped_until_the_client_is_chosen() {
+    use lizzie_core::api::{JavaEngineRepair::File, JavaEngineSkip};
+    let tmp = tempfile::tempdir().unwrap();
+    let java = java_dir(tmp.path());
+    for name in ["newclient", "my-ikatago", "iKataGo-new"] {
+        std::fs::write(java.join("engines").join(name), "client").unwrap();
+    }
+    let client = |user: &str| format!("old/ikatago --username {user} --password \"OMIT-{user}\" --platform local");
+    std::fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Client", "command":client("Alice")}, {"name":"Shared", "command":client("Bob")},
+        {"name":"Other", "command":"old/other --username Carol gtp"}
+    ]}}).to_string()).unwrap();
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let mut p = wb.preview_java_engines(java_import::read_engines(&JavaSource::new(&java, None)).unwrap());
+    assert!(p.rows.iter().all(|r| r.can_keep_missing));
+    let choose = |wb: &mut Workbench, id, name: &str| repair(wb, id, File {
+        index: 0, reference: 0, path: java.join("engines").join(name).display().to_string(), only: false,
+    });
+    for name in ["newclient", "my-ikatago"] {
+        p = choose(&mut wb, p.id, name);
+        // Both entries used the old client.
+        for row in &p.rows[..2] {
+            assert_eq!((row.skip, row.can_keep_missing), (Some(JavaEngineSkip::Client), false), "{name}");
+            assert!(row.credentials.is_empty() && row.references.len() == 1 && !row.references[0].missing);
+        }
+        assert_eq!(p.rows[0].references[0].users, [1]);
+        assert!(p.rows[2].can_keep_missing);
+        assert!(wb.java_engine_selection(p.id, &[0], vec![]).is_none());
+        assert!(!serde_json::to_string(&p).unwrap().contains("OMIT-"));
+    }
+    p = choose(&mut wb, p.id, "iKataGo-new");
+    assert!(p.rows[..2].iter().all(|r| r.skip.is_none() && r.credentials[0].available));
+    let current = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
+    wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, current).unwrap().unwrap();
+    let logs: String = wb.take_logs().into_iter().map(|l| l.text).collect();
+    let disk = std::fs::read_to_string(storage(&product).config_file).unwrap();
+    assert!(!logs.contains("OMIT-") && !disk.contains("OMIT-"));
+    for (entry, user) in saved_config(&product).engine.engines.iter().zip(["Alice", "Bob"]) {
+        assert!(entry.command.contains("iKataGo-new"));
+        let spec = lizzie_core::engine::gtp::prepare_launch(&entry.command, &[]).unwrap();
+        // Ready for that account's password; none is kept in this test.
+        match lizzie_core::engine::ikatago::launch_spec(&spec, None) {
+            Err(lizzie_core::engine::diagnosis::StartupDiagnosis::IkatagoPasswordMissing { user_name }) => assert_eq!(user_name.as_deref(), Some(user)),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
 #[test]
 fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments() {
     use lizzie_core::api::JavaEngineSkip;

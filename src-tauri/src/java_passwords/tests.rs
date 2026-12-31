@@ -134,6 +134,49 @@ fn repairing_local_files_renews_only_unchanged_remote_approvals() {
 }
 
 #[test]
+fn a_password_approved_for_the_client_is_not_kept_for_a_program_that_cannot_use_it() {
+    use lizzie_core::api::{JavaEngineRepair, JavaEngineSkip};
+    use lizzie_core::engine::{gtp::prepare_launch, ikatago::launch_spec};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let (java, vault) = (root.join("java"), root.join("vault"));
+    fs::create_dir(&java).unwrap();
+    fs::create_dir(&vault).unwrap();
+    let other = Store::test_file(&vault, "ikatago-password", &case_kept_account("Bob"));
+    fs::write(&other, "unrelated").unwrap();
+    for name in ["ikatago", "renamed", "ikatago-2"] { fs::write(java.join(name), "client").unwrap(); }
+    fs::write(java.join("config.txt"), json!({"leelaz":{"engine-settings-list":[
+        {"name":"Client", "command":"ikatago --username Alice --password \"offline value\" --platform all"}
+    ]}}).to_string()).unwrap();
+    let mut wb = open(root);
+    wb.set_java_password_store(Arc::new(accounts(&vault)));
+    let mut id = wb.preview_java_engines(read_engines(&JavaSource::new(&java, None)).unwrap()).id;
+    let first = check(&mut wb, id, 0, Kind::Ikatago, false);
+    for (name, skip) in [("renamed", Some(JavaEngineSkip::Client)), ("ikatago-2", None)] {
+        let edit = JavaEngineRepair::File { index: 0, reference: 0, path: java.join(name).display().to_string(), only: true };
+        let prepared = wb.java_engine_repair(id, edit, vec![]).unwrap()().unwrap();
+        let CommandResult::JavaEnginesPreview { preview } = wb.finish_java_engine_repair(prepared) else { panic!() };
+        id = preview.id;
+        assert_eq!(preview.rows[0].skip, skip);
+        assert!(preview.renewed.is_empty());
+        assert_eq!(wb.check_java_credential(id, choice(0), Kind::Ikatago).is_ok(), skip.is_none());
+    }
+    let source = wb.java_engine_source(id).unwrap().clone();
+    let read = || read_engines(&source).unwrap();
+    assert_eq!(wb.apply_java_engines_with_credentials(id, &[choice(0)], false, None, read(), &[first]).unwrap(), Err(IMPORT_STALE));
+    let grant = check(&mut wb, id, 0, Kind::Ikatago, false);
+    wb.apply_java_engines_with_credentials(id, &[choice(0)], false, None, read(), &[grant]).unwrap().unwrap();
+    drop(wb);
+    let reopened = accounts(&vault);
+    let command = open(root).config().engine.engines[0].command.clone();
+    assert!(command.contains("ikatago-2") && !command.contains("offline value"));
+    let spec = prepare_launch(&command, &[]).unwrap();
+    let launch = launch_spec(&spec, Some(&*reopened.ika)).unwrap();
+    assert!(launch.args.iter().any(|a| a == "offline value"));
+    assert_eq!(fs::read_to_string(other).unwrap(), "unrelated");
+}
+
+#[test]
 fn repaired_entry_restores_shared_history_and_credentials_as_one_batch() {
     use lizzie_core::api::{ConfigChange, ConfigHistoryView, JavaEngineRepair, JavaEngineRow};
     use lizzie_core::workbench::IMPORT_NEEDS_REPLACE;

@@ -2568,6 +2568,8 @@ pub struct ImportEngineView {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
 pub enum JavaEngineSkip {
     Credentials,
+    /// The program chosen in a repair is not one that is started with a saved iKataGo password.
+    Client,
     Repair,
     Conflict,
     Unselected,

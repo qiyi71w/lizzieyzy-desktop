@@ -1375,7 +1375,7 @@ export type JavaEngineRow = { credentials: Array<JavaCredentialView>, references
  */
 added_id: string | null, replaced_id: string | null, };
 
-export type JavaEngineSkip = "Credentials" | "Repair" | "Conflict" | "Unselected";
+export type JavaEngineSkip = "Credentials" | "Client" | "Repair" | "Conflict" | "Unselected";
 
 export type JavaEngineChoice = { index: number, 
 /**

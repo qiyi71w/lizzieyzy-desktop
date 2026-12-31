@@ -41,6 +41,8 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   choose **Update preview** (更新预览). The subfolder structure stays the same. Repeat for
   other folders. These changes affect only local paths in this preview, not remote commands,
   existing entries or the Java files. Check the file destinations and select the entries to import.
+  For an iKataGo entry with a password, choose a client whose file name starts with `ikatago`;
+  other programs cannot use a [saved password](engines.md#ikatago), and the entry is skipped.
   If a repair means the existing entry you chose can no longer be replaced, choose again
   between keeping both and another entry before importing.
 

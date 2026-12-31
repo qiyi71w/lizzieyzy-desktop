@@ -3,6 +3,7 @@ use super::*;
 use crate::api::{ImportFileKind, JavaEngineReference, JavaCredentialKind, JavaCredentialView, JavaEngineRow, JavaEngineSkip};
 use crate::engine::command_line::{launch_file_option, replace_values};
 use crate::engine::gtp::prepare_launch_parts;
+use crate::engine::ikatago;
 use crate::engine::ssh::is_external_ssh;
 use std::collections::HashMap;
 
@@ -100,6 +101,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
                 kind, account, available, local: vec![], batch: vec![], analysis: false, contribution: false, result: None,
             });
         };
+        let mut other_client = false;
         let mut unsafe_command = profile.cloud.is_some() || profile.name != sanitize(&profile.name)
             || sensitive(&profile.initial_command) || uses_password_wrapper(&profile.command);
         if let Some(ssh) = &mut profile.ssh {
@@ -110,7 +112,7 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
                 offer(JavaCredentialKind::Ssh, ssh.account(), entry.ssh_password.and_then(|p| p.decrypt()));
             }
         }
-        if let Some(ika) = crate::engine::ikatago::parse(&profile.command) {
+        if let Some(ika) = ikatago::parse(&profile.command) {
             if !unsafe_command && ika.separable(profile.ssh.is_some()) {
                 offer(JavaCredentialKind::Ikatago, ika.user_name().unwrap().to_owned(),
                     (!ika.is_saved()).then(|| ika.typed_password().to_owned()));
@@ -142,7 +144,12 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
             let summary = local_files(&mut profile.command, &launch_roots, edit.as_ref(), Some((&mut files, &mut draft.operands)), &mut problems);
             if let Some(edit) = edit { batch.source.repairs.insert(&batch.directory, draft.original, edit); }
             command = sanitize(&profile.command);
-            unsafe_command = command != profile.command && !credentials.iter().any(|c| c.kind == JavaCredentialKind::Ikatago);
+            let saved = credentials.iter().any(|c| c.kind == JavaCredentialKind::Ikatago);
+            // A repair may name another program. Only the client is started with the password
+            // in place of its placeholder; the files stay listed so another can be chosen.
+            other_client = saved && !ikatago::takes_saved_password(&profile.command, &launch_roots);
+            if other_client { credentials.clear(); }
+            unsafe_command = command != profile.command && !saved;
             if !unsafe_command {
                 for operand in &mut draft.operands {
                     operand.group = users.register(view.index, &operand.path);
@@ -157,10 +164,12 @@ pub fn read_engines(source: &JavaSource) -> Result<EngineBatch, ImportFailure> {
         };
         let skip = if unsafe_command {
             Some(JavaEngineSkip::Credentials)
+        } else if other_client {
+            Some(JavaEngineSkip::Client)
         } else if !problems.is_empty() || profile.ssh.as_ref().is_some_and(|s| s.host.trim().is_empty() || s.user.trim().is_empty()) {
             Some(JavaEngineSkip::Repair)
         } else { None };
-        let can_keep_missing = local.is_some() && !problems.is_empty() && problems.iter().all(|p| match p {
+        let can_keep_missing = local.is_some() && !other_client && !problems.is_empty() && problems.iter().all(|p| match p {
             EngineProblem::FileNotFound { path, .. } | EngineProblem::ProgramNotFound { path } => !path.is_empty(),
             _ => false,
         });

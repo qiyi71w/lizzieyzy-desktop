@@ -293,6 +293,13 @@ pub fn launch_spec<'a>(
     Ok(Cow::Owned(launch))
 }
 
+/// Whether a local start of `command` gets its saved password from [`launch_spec`], with nothing
+/// else in the command to keep apart.
+pub(crate) fn takes_saved_password(command: &str, roots: &[std::path::PathBuf]) -> bool {
+    parse(command).is_some_and(|c| c.is_saved() && c.separable(false))
+        && gtp::prepare_launch(command, roots).is_some_and(|spec| launch_spec(&spec, None).is_err())
+}
+
 /// The passwords in an iKataGo client's started command, as its output may print them. The client
 /// names the password when its login fails (`failed to connect to … with password: …`), so what
 /// it prints is shown and kept only through [`Self::mask`]. Empty for every other program.
