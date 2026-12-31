@@ -836,8 +836,8 @@ fn repairs_preserve_argument_order_alias_scope_and_the_source_after_reopening() 
     let reopened = workbench(&product, recorder.clone());
     assert_eq!(reopened.config().engine.engines.len(), 1);
     assert_eq!(reopened.config().engine.engines[0].command, format!(
-        r#""{}/bin/tool"  gtp --weights="{}/weights/model.bin.gz" -config '{}' '--config={}' -config "{}/more.cfg" -note "{}/more.cfg""#,
-        program.display(), java.display(), second.display(), second.display(), old.display(), old.display()));
+        r#""{0}"  gtp --weights="{1}" -config '{2}' '--config={2}' -config "{3}/more.cfg" -note "{3}/more.cfg""#,
+        program.join("bin/tool").display(), java.join("weights/model.bin.gz").display(), second.display(), old.display()));
     assert!(recorder.0.lock().unwrap().is_empty());
 }
 
