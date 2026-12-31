@@ -295,20 +295,6 @@ pub fn safe_host(url: &str) -> String {
     }
 }
 
-/// Safe URL for diagnostic logs: removes any embedded userinfo, query or fragment.
-pub fn safe_log_url(raw: &str) -> String {
-    match url::Url::parse(raw) {
-        Ok(mut u) => {
-            let _ = u.set_username("");
-            let _ = u.set_password(None);
-            u.set_query(None);
-            u.set_fragment(None);
-            u.into()
-        }
-        Err(_) => crate::sanitize::sanitize(raw),
-    }
-}
-
 /// Diagnostic and lifecycle events emitted by [`download_adaptive`] for logging and route tracking.
 #[derive(Clone, Debug)]
 pub enum DownloadEvent {

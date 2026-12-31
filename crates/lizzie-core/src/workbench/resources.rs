@@ -335,16 +335,12 @@ pub struct ResourceRun {
     /// Package commits survive a later failure or cancellation of the same repair.
     pub replaced: Vec<PathBuf>,
     pub acceleration: Option<Vec<ResourceAccelerationView>>,
-    /// Every download address the task tried, with why it was given up (`None`: it delivered),
-    /// for the log.
-    pub sources: Vec<(String, Option<String>)>,
     /// The addresses of the download (or NVIDIA manifest read) the task failed in, when it failed
     /// while downloading: only such a failure is told as the addresses' or this computer's, and
     /// only a GitHub file's follows the download source. `None` for a failure after the files
     /// arrived (installing, checking) or in a task that downloads nothing.
     pub failed_download: Option<Vec<String>>,
-    /// Structured sanitized probe and source-switch events for diagnostics logs.
-    pub events: Vec<String>,
+    pub events: Vec<crate::diagnostics::journal::Notice>,
     /// Pure route observations from adaptive downloads in this job, committed only if the
     /// network/proxy environment has not changed since the job started.
     pub route_observations: Vec<r::RouteObservation>,
@@ -355,7 +351,6 @@ impl From<r::ResourceResult<ResourceCompletion>> for ResourceRun {
             result,
             replaced: Vec::new(),
             acceleration: None,
-            sources: Vec::new(),
             failed_download: None,
             events: Vec::new(),
             route_observations: Vec::new(),
@@ -423,10 +418,7 @@ impl Workbench {
         let had_entries = !self.resources.route_memory.is_empty();
         let changed = self.resources.route_memory.sync_environment(env);
         if changed && had_entries {
-            self.log(
-                false,
-                "download route cache and cooldowns cleared: network or proxy environment changed".into(),
-            );
+            self.log(false, crate::diagnostics::journal::Notice::NetworkChanged);
         }
         changed
     }
@@ -434,10 +426,7 @@ impl Workbench {
         let had_entries = !self.resources.route_memory.is_empty();
         let changed = self.resources.route_memory.sync_proxy(&self.config.network);
         if changed && had_entries {
-            self.log(
-                false,
-                "download route cache and cooldowns cleared: proxy settings changed".into(),
-            );
+            self.log(false, crate::diagnostics::journal::Notice::ProxyChanged);
         }
         changed
     }
@@ -553,16 +542,7 @@ impl Workbench {
             entries,
         });
         self.resources.revision += 1;
-        let destinations: Vec<&str> = candidates.iter().map(|c| c.destination.as_str()).collect();
-        self.log(
-            false,
-            format!(
-                "download speed test {id} started ({}, max {} bytes): {}",
-                target.file_name,
-                r::MANUAL_PROBE_BYTES,
-                destinations.join(", ")
-            ),
-        );
+        self.log(false, crate::diagnostics::journal::Notice::SpeedTestStarted);
         Ok(SpeedTestJob {
             id,
             cancel,
@@ -591,7 +571,7 @@ impl Workbench {
         run: u64,
         index: usize,
         entry: r::SpeedTestEntry,
-        detail: Option<&str>,
+        _detail: Option<&str>,
     ) -> bool {
         let Some(active) = self.resources.speed_test_active.as_ref().filter(|a| a.id == run) else {
             return false;
@@ -615,30 +595,10 @@ impl Workbench {
         } else {
             false
         };
-        let cleared_dest = cleared_cooldown.then(|| entry.destination.clone());
+        use crate::diagnostics::journal::Notice;
         let log_line = match entry.status {
-            r::SpeedTestEntryStatus::Done => Some((
-                false,
-                format!(
-                    "download speed test {run} [{}] ok: ttfb={}ms speed={}B/s read={}B",
-                    entry.destination,
-                    entry.ttfb_ms.unwrap_or(0),
-                    entry.bytes_per_sec.unwrap_or(0),
-                    entry.bytes_read
-                ),
-            )),
-            r::SpeedTestEntryStatus::Failed => {
-                let extra = detail
-                    .map(|d| safe_detail(d, &self.resources.store))
-                    .unwrap_or_default();
-                Some((
-                    true,
-                    format!(
-                        "download speed test {run} [{}] failed: {:?} {}",
-                        entry.destination, entry.failure, extra
-                    ),
-                ))
-            }
+            r::SpeedTestEntryStatus::Done => Some((false, Notice::SpeedTestSucceeded)),
+            r::SpeedTestEntryStatus::Failed => Some((true, Notice::SpeedTestFailed)),
             _ => None,
         };
         *slot = entry;
@@ -646,12 +606,7 @@ impl Workbench {
         if let Some((is_err, line)) = log_line {
             self.log(is_err, line);
         }
-        if let Some(dest) = cleared_dest {
-            self.log(
-                false,
-                format!("download source cooldown cleared by manual speed test: {dest}"),
-            );
-        }
+        if cleared_cooldown { self.log(false, Notice::CooldownCleared); }
         true
     }
     /// Finishes speed test `run`. If `fail_all` is given (for example an invalid manual proxy
@@ -677,19 +632,10 @@ impl Workbench {
             }
         }
         self.resources.revision += 1;
-        self.log(
-            fail_all.is_some(),
-            format!(
-                "download speed test {run} {}",
-                if fail_all.is_some() {
-                    "failed"
-                } else if cancelled {
-                    "cancelled"
-                } else {
-                    "done"
-                }
-            ),
-        );
+        use crate::diagnostics::journal::Notice;
+        self.log(fail_all.is_some(), if fail_all.is_some() { Notice::SpeedTestFailed } else if cancelled {
+            Notice::SpeedTestCancelled
+        } else { Notice::SpeedTestFinished });
         true
     }
     /// Starts one off-lock operation. Refusal never creates a task or changes settings.
@@ -893,7 +839,7 @@ impl Workbench {
                 let exe = split_command(&p.command).into_iter().next()?;
                 Some((exe, self.engines.identity(id).map(|(_, v, _)| v).unwrap_or_default()))
             });
-        let view = self.resources_view();
+        let view = self.resource_snapshot();
         let current_weight = view.current_setup.weight.filter(|path| !view.gomoku_weights.contains(path));
         *excluded.lock().unwrap() = view.gomoku_weights.into_iter().map(PathBuf::from).collect();
         Ok(ResourceJob {
@@ -983,7 +929,7 @@ impl Workbench {
             }
             Err(e) => {
                 let detail = safe_detail(&e.to_string(), &self.resources.store);
-                self.log(true, format!("official weight list {id} failed: {detail}"));
+                self.log(true, crate::diagnostics::journal::Notice::WeightListFailed);
                 self.resources.view.remote_status = if self.resources.online.is_empty() {
                     "AutoSetup.remoteUnavailable"
                 } else {
@@ -1011,7 +957,6 @@ impl Workbench {
             result,
             replaced,
             acceleration,
-            sources,
             failed_download,
             events,
             route_observations,
@@ -1063,8 +1008,6 @@ impl Workbench {
         // passed check does not point to 使用此配置….
         let installs_package = matches!(task.view.kind.as_str(), "download" | "import");
         let program_in_use = self.setup_profile().and_then(|(p, _)| split_command(&p.command).into_iter().next());
-        // The failure the log keeps when the message shown is the whole explanation.
-        let mut logged = None;
         // A download that failed on every address, or that this computer could not write: the
         // interface offers the way out of each (retry or change the download source; free the disk
         // or fix the folder) instead of the core's English.
@@ -1162,21 +1105,16 @@ impl Workbench {
                 if done.runtime_present {
                     self.engines.set_library_dirs(vec![self.resources.store.runtime_dir()]);
                 }
-                // A failed check has a key of its own: what the engine printed goes to the log.
                 if stopped_import {
                     ("cancelled", "AutoSetup.downloadCancelled", String::new())
                 } else if terminal.0 == "failed" {
-                    logged = Some(terminal_detail);
                     (terminal.0, terminal.1, String::new())
                 } else {
                     (terminal.0, terminal.1, terminal_detail)
                 }
             }
             Err(r::ResourceError::Cancelled) => ("cancelled", "AutoSetup.downloadCancelled", String::new()),
-            // The message names the location in the interface's language: the whole location is
-            // the detail it shows, the log keeps its file name.
             Err(r::ResourceError::ConfigBlocked(path)) => {
-                logged = path.file_name().map(|name| name.to_string_lossy().into_owned());
                 ("failed", "AutoSetup.packageConfigBlocked", path.to_string_lossy().into_owned())
             }
             Err(e) => {
@@ -1217,13 +1155,9 @@ impl Workbench {
                     _ if local_failure.is_some() => "AutoSetup.downloadLocalFailed",
                     _ => "AutoSetup.failed",
                 };
-                let text = safe_detail(&e.to_string(), &self.resources.store);
-                // A key of its own says why in the interface's language: the core's English goes
-                // to the log. Only the general failure shows it.
                 if key == "AutoSetup.failed" {
-                    ("failed", key, text)
+                    ("failed", key, safe_detail(&e.to_string(), &self.resources.store))
                 } else {
-                    logged = Some(text);
                     ("failed", key, String::new())
                 }
             }
@@ -1236,7 +1170,7 @@ impl Workbench {
             status: status.into(),
             message_key: key.into(),
             operation: task.operation,
-            detail: detail.clone(),
+            detail,
             kept_configs,
             diagnosis,
             source_failure,
@@ -1244,20 +1178,22 @@ impl Workbench {
                 && failed_download.iter().flatten().any(|url| url.contains("https://github.com/")),
             local_failure,
         });
-        for (url, failure) in &sources {
-            let safe = r::safe_log_url(url);
-            match failure {
-                None => self.log(false, format!("resource task {id} downloaded from {safe}")),
-                Some(why) => self.log(true, format!("resource task {id} gave up {safe}: {why}")),
-            }
+        use crate::diagnostics::journal::Notice;
+        for kind in events {
+            self.log(matches!(kind, Notice::SourceFailed | Notice::ProbeFailed), kind);
         }
-        for line in &events {
-            self.log(false, format!("resource task {id}: {line}"));
-        }
-        self.log(
-            status == "failed",
-            format!("resource task {id} {status}: {key} {}", logged.as_deref().unwrap_or(&detail)),
-        );
+        let kind = match (status, key) {
+            ("done", _) => Notice::ResourceCompleted,
+            ("cancelled", _) => Notice::ResourceCancelled,
+            (_, "AutoSetup.downloadSourcesFailed" | "AutoSetup.httpsIntercepted") => Notice::ResourceDownloadFailed,
+            (_, "AutoSetup.downloadLocalFailed") => Notice::ResourceWriteFailed,
+            (_, "AutoSetup.packageConfigBlocked") => Notice::ResourceConfigBlocked,
+            (_, "AutoSetup.importPackageExperimental") => Notice::ResourceExperimental,
+            (_, k) if k.ends_with("ChecksumFailed") => Notice::ResourceChecksumFailed,
+            (_, k) if k.starts_with("AutoSetup.validation") || k == "AutoSetup.packageInstalledCheckFailed" => Notice::ResourceValidationFailed,
+            _ => Notice::ResourceFailed,
+        };
+        self.log(status == "failed", kind);
         self.resources.revision += 1;
         true
     }
@@ -1463,16 +1399,16 @@ impl Workbench {
     /// Saved profiles' weights, and those of the current setup and the engine status, whose model
     /// header has not been read yet (read off-lock by the shell).
     pub fn unread_weight_headers(&self) -> Vec<String> {
-        let view = self.resources_view();
+        let setup = self.setup_profile().and_then(|(p, _)| self.profile_files(p).weight);
         let mut unread: Vec<String> = self
             .tuning_view()
             .profiles
             .into_iter()
             .map(|p| p.model)
-            .chain(self.used_weights().into_iter().map(|u| u.path))
-            .chain(view.current_setup.weight)
-            .chain(view.engine_status.and_then(|s| s.weight))
+            .chain(setup)
+            .chain(self.engine_status().and_then(|s| s.weight))
             .filter(|m| !m.is_empty() && self.weight_model_name(m).is_none())
+            .chain(self.profile_weights().filter_map(|(_, path, name)| (name.is_none() && !path.is_empty()).then_some(path)))
             .collect();
         unread.sort_unstable();
         unread.dedup();
@@ -1598,9 +1534,15 @@ impl Workbench {
         })
     }
     pub fn resource_snapshot(&self) -> ResourcesView {
-        self.resources_view()
+        self.resource_projection().0
     }
-    pub(super) fn resources_view(&self) -> ResourcesView {
+    pub(super) fn inspect_resources(&self) -> (ResourcesView, Vec<OfficialWeightView>) {
+        let (view, mut used) = self.resource_projection();
+        let official = self.official_weights_view(&view, &mut used, None);
+        (view, official)
+    }
+    /// Keep the profile weights observed for the cards with the view until the table is decided.
+    fn resource_projection(&self) -> (ResourcesView, WeightUsage) {
         let mut v = self.resources.view.clone();
         // Installation and repair refresh acceleration independently of machine detection.
         if let Some(recommendation) = &mut v.recommendation {
@@ -1641,15 +1583,23 @@ impl Workbench {
             };
         }
         v.engine_status = self.engine_status();
-        let used = self.used_weights();
-        for u in &used {
-            v.weight_users.entry(u.path.clone()).or_default().push(u.profile_id.clone());
+        let mut used = WeightUsage::default();
+        for (p, path, model_name) in self.profile_weights() {
+            let users = v.weight_users.entry(path.clone()).or_default();
+            let exists = if users.is_empty() { Path::new(&path).is_file() } else { used.file_exists(Path::new(&path)) };
+            users.push(p.id.clone());
+            used.profiles.push(UsedWeight {
+                gomoku: crate::engine::tuning::is_gomoku_profile(p),
+                profile_id: p.id.clone(),
+                exists,
+                path,
+                model_name,
+            });
         }
-        v.model_presence = v
-            .models
-            .iter()
-            .map(|m| (m.id.clone(), presence(&v, &used, m.model_name(), Some(&m.sha256))))
-            .collect();
+        for m in &v.models {
+            let presence = presence(&v.inventory.weights, &mut used, m.model_name(), Some(&m.sha256), None);
+            v.model_presence.insert(m.id.clone(), presence);
+        }
         v.setup_targets = self
             .config
             .engine
@@ -1666,9 +1616,9 @@ impl Workbench {
                 })
             })
             .collect();
-        self.project_weight_choices(&mut v, &used);
+        self.project_weight_choices(&mut v, &used.profiles);
         v.verifications = self.resources.verified.clone();
-        v
+        (v, used)
     }
     /// A local Go setup is a suggestion for package operations, never a write target.
     fn setup_profile(&self) -> Option<(&EngineProfile, bool)> {
@@ -1722,27 +1672,13 @@ impl Workbench {
     pub fn gomoku_weight(&self, weight: &Path) -> bool {
         WeightFiles::new(self.gomoku_paths()).contains(weight)
     }
-    /// Each local engine profile's weight, in list order: the file it opens, that file's header
-    /// when read, and whether it is there. A remote engine's files (SSH, 远程算力, an `ssh` or
-    /// `plink` command) are on its host.
-    fn used_weights(&self) -> Vec<UsedWeight> {
-        self.config
-            .engine
-            .engines
-            .iter()
-            .filter(|p| !p.is_remote_managed())
-            .filter_map(|p| {
-                let files = self.profile_files(p);
-                let path = files.weight?;
-                Some(UsedWeight {
-                    gomoku: crate::engine::tuning::is_gomoku_profile(p),
-                    profile_id: p.id.clone(),
-                    exists: Path::new(&path).is_file(),
-                    path,
-                    model_name: files.model_name,
-                })
-            })
-            .collect()
+    /// Local profiles in list order, with the file each opens and its header when known.
+    /// A remote engine's files (SSH, 远程算力, an `ssh` or `plink` command) are on its host.
+    fn profile_weights(&self) -> impl Iterator<Item = (&EngineProfile, String, Option<String>)> {
+        self.config.engine.engines.iter().filter(|p| !p.is_remote_managed()).filter_map(|p| {
+            let files = self.profile_files(p);
+            Some((p, files.weight?, files.model_name))
+        })
     }
     /// The files `p`'s command names, as Java `inspectSavedEngine` reads them: aliases count, the
     /// first config and the last model win; the weight is the file the engine opens.
@@ -1821,17 +1757,21 @@ impl Workbench {
             config: files.config,
         })
     }
-    /// The official table of `view` (a [`Workbench::resources_view`]): the loaded list without the
+    /// The official table for this projection: the loaded list without the
     /// recommendation cards' weights, each with its presence. katagotraining's strongest and latest
     /// networks stay even when a card offers them, so the table always shows its two markers.
-    pub(super) fn official_weights_view(&self, view: &ResourcesView) -> Vec<OfficialWeightView> {
+    fn official_weights_view(
+        &self,
+        view: &ResourcesView,
+        used: &mut WeightUsage,
+        mut row_files: Option<&mut RowFiles>,
+    ) -> Vec<OfficialWeightView> {
         let cards: Vec<&r::Model> = view
             .recommendation
             .iter()
             .flat_map(|rec| &rec.models)
             .filter_map(|card| self.resources.catalog.models.get(&card.id))
             .collect();
-        let used = self.used_weights();
         self.resources
             .online
             .iter()
@@ -1845,7 +1785,7 @@ impl Workbench {
             })
             .map(|w| OfficialWeightView {
                 weight: w.clone(),
-                presence: presence(view, &used, &w.name, w.sha256.as_deref()),
+                presence: presence(&view.inventory.weights, used, &w.name, w.sha256.as_deref(), row_files.as_deref_mut()),
             })
             .collect()
     }
@@ -1879,24 +1819,48 @@ impl Workbench {
             return (None, None);
         }
         self.resources.sent = Some(self.resources.revision);
-        let v = self.resources_view();
+        let (v, mut used) = self.resource_projection();
         self.resources.view.last_outcome = None;
         // Task progress changes the resources view several times a second; the table (about a
         // thousand rows) goes again only when the list or what decides its presence changed.
-        let key = OfficialKey {
-            list: self.resources.online_revision,
+        let list = self.resources.online_revision;
+        if !full && self.resources.official_sent.as_ref().is_some_and(|sent| sent.matches(list, &v, &mut used)) {
+            return (Some(v), None);
+        }
+        let mut row_files = RowFiles::default();
+        let official = self.official_weights_view(&v, &mut used, Some(&mut row_files));
+        self.resources.official_sent = Some(OfficialKey {
+            list,
             weights: v.inventory.weights.clone(),
-            used: self.used_weights(),
+            profiles: used.profiles,
             cards: v.recommendation.iter().flat_map(|rec| rec.models.iter().map(|m| m.id.clone())).collect(),
-        };
-        let official = (full || self.resources.official_sent.as_ref() != Some(&key)).then(|| self.official_weights_view(&v));
-        self.resources.official_sent = Some(key);
-        (Some(v), official)
+            row_files,
+        });
+        (Some(v), Some(official))
+    }
+}
+/// Cards, the incremental check and table rows share one observation per inventory copy.
+#[derive(Default)]
+struct WeightUsage {
+    profiles: Vec<UsedWeight>,
+    files: BTreeMap<usize, bool>,
+}
+impl WeightUsage {
+    fn file_exists(&self, path: &Path) -> bool {
+        // Path equality ignores a trailing separator, but opening a regular file does not.
+        self.profiles.iter().find(|u| path.as_os_str() == u.path.as_str()).map_or_else(|| path.is_file(), |u| u.exists)
+    }
+    fn available(&mut self, index: usize, path: &Path) -> bool {
+        if let Some(&exists) = self.files.get(&index) {
+            return exists;
+        }
+        let exists = self.file_exists(path);
+        self.files.insert(index, exists);
+        exists
     }
 }
 /// A local engine profile's weight: the file it opens, that file's model header when read, and
 /// whether the file is there.
-#[derive(Clone, PartialEq)]
 struct UsedWeight {
     gomoku: bool,
     profile_id: String,
@@ -1904,34 +1868,75 @@ struct UsedWeight {
     model_name: Option<String>,
     exists: bool,
 }
+impl UsedWeight {
+    fn reference(&self) -> (&str, &str, Option<&str>) {
+        (&self.profile_id, &self.path, self.model_name.as_deref())
+    }
+}
+/// Each row depends on the copies it skipped and the first one it found. A card can stop
+/// at a different copy. Profiles after a hit still count as users, but not as fallbacks.
+#[derive(Default)]
+struct RowFiles {
+    inventory: BTreeMap<usize, bool>,
+    fallbacks: std::collections::BTreeSet<usize>,
+}
 /// Where the weight `name` (digest `sha256` when the listing has one) is, by model identity, and
 /// the profiles of `used` whose weight it is: a matching file in the weights folder that is still
 /// there, else a profile's weight that is there, wherever it is. A profile naming a file that is
 /// gone still uses the weight, but its path is no file of it.
-fn presence(view: &ResourcesView, used: &[UsedWeight], name: &str, sha256: Option<&str>) -> WeightPresence {
-    let weights = &view.inventory.weights;
+fn presence(
+    weights: &[r::InstalledWeight],
+    used: &mut WeightUsage,
+    name: &str,
+    sha256: Option<&str>,
+    mut row_files: Option<&mut RowFiles>,
+) -> WeightPresence {
     let digest = |path: &str| weights.iter().find(|w| w.path == Path::new(path)).and_then(|w| w.sha256.as_deref());
-    let users: Vec<&UsedWeight> = used
+    let mut path = weights
         .iter()
-        .filter(|u| r::is_same_weight(name, sha256, Path::new(&u.path), u.model_name.as_deref(), digest(&u.path)))
-        .collect();
-    let path = weights
-        .iter()
-        .find(|w| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()) && w.path.is_file())
-        .map(|w| w.path.to_string_lossy().into_owned())
-        .or_else(|| users.iter().find(|u| u.exists).map(|u| u.path.clone()));
-    WeightPresence {
-        path,
-        used_by: users.into_iter().map(|u| u.profile_id.clone()).collect(),
+        .enumerate()
+        .filter(|(_, w)| r::is_same_weight(name, sha256, &w.path, w.model_name.as_deref(), w.sha256.as_deref()))
+        .find(|(i, w)| {
+            let exists = used.available(*i, &w.path);
+            if let Some(files) = &mut row_files {
+                files.inventory.insert(*i, exists);
+            }
+            exists
+        })
+        .map(|(_, w)| w.path.to_string_lossy().into_owned());
+    let mut used_by = Vec::new();
+    for (i, u) in used.profiles.iter().enumerate() {
+        if r::is_same_weight(name, sha256, Path::new(&u.path), u.model_name.as_deref(), digest(&u.path)) {
+            used_by.push(u.profile_id.clone());
+            if path.is_none() {
+                if let Some(files) = &mut row_files {
+                    files.fallbacks.insert(i);
+                }
+                if u.exists {
+                    path = Some(u.path.clone());
+                }
+            }
+        }
     }
+    WeightPresence { path, used_by }
 }
 /// What the official table last sent was made from: the list load and the presence inputs.
-#[derive(PartialEq)]
 struct OfficialKey {
     list: u64,
     weights: Vec<r::InstalledWeight>,
-    used: Vec<UsedWeight>,
+    profiles: Vec<UsedWeight>,
     cards: Vec<String>,
+    row_files: RowFiles,
+}
+impl OfficialKey {
+    fn matches(&self, list: u64, view: &ResourcesView, used: &mut WeightUsage) -> bool {
+        self.list == list
+            && self.weights == view.inventory.weights
+            && self.profiles.iter().map(UsedWeight::reference).eq(used.profiles.iter().map(UsedWeight::reference))
+            && self.cards.iter().eq(view.recommendation.iter().flat_map(|rec| rec.models.iter().map(|m| &m.id)))
+            && self.row_files.fallbacks.iter().all(|&i| self.profiles[i].exists == used.profiles[i].exists)
+            && self.row_files.inventory.iter().all(|(&i, &exists)| used.available(i, &self.weights[i].path) == exists)
+    }
 }
 /// Reads user-selected paths outside the workbench lock before pure profile planning. `version`
 /// is the chosen executable's (None when it has not been checked; planning then refuses a setup
@@ -2089,7 +2094,6 @@ pub fn run_resource_job_adaptive(
     probe: &dyn r::Probe,
     progress: impl FnMut(&str, r::DownloadProgress),
 ) -> ResourceRun {
-    let mut sources = Vec::new();
     let mut events = Vec::new();
     let mut route_observations = Vec::new();
     let failed_download = RefCell::new(None);
@@ -2101,7 +2105,6 @@ pub fn run_resource_job_adaptive(
         policy,
         probe,
         progress,
-        &mut sources,
         &failed_download,
         &mut events,
         &mut route_observations,
@@ -2115,52 +2118,9 @@ pub fn run_resource_job_adaptive(
         result,
         replaced: installed_packages.into_iter().map(|package| package.executable).collect(),
         acceleration,
-        sources,
         failed_download: failed_download.into_inner(),
         events,
         route_observations,
-    }
-}
-
-pub(crate) fn format_download_event(ev: &r::DownloadEvent) -> Option<String> {
-    match ev {
-        r::DownloadEvent::CacheReused { source, age_secs, .. } => Some(format!(
-            "route cache reused {} (age {}s)",
-            source.destination, age_secs
-        )),
-        r::DownloadEvent::SourceSkippedCooldown { source, .. } => Some(format!(
-            "skipped cooled-down source {}",
-            source.destination
-        )),
-        r::DownloadEvent::ProbeSucceeded { source, sample, .. } => Some(format!(
-            "probe ok {} ({} B/s, ttfb {} ms, {} B)",
-            source.destination, sample.bytes_per_sec, sample.ttfb_ms, sample.bytes_read
-        )),
-        r::DownloadEvent::ProbeFailed {
-            source,
-            failure,
-            detail,
-            ..
-        } => Some(format!(
-            "probe failed {} ({failure:?}: {})",
-            source.destination,
-            crate::sanitize::sanitize(detail)
-        )),
-        r::DownloadEvent::Switched {
-            notice,
-            from_bps,
-            to_bps,
-        } => {
-            let from = notice
-                .from
-                .as_ref()
-                .map_or("initial", |s| s.destination.as_str());
-            Some(format!(
-                "switch #{} {} -> {} (reason={:?}, from_bps={:?}, to_bps={:?})",
-                notice.seq, from, notice.to.destination, notice.reason, from_bps, to_bps
-            ))
-        }
-        r::DownloadEvent::SourceAttemptEnded { .. } => None,
     }
 }
 
@@ -2172,9 +2132,8 @@ fn run_job(
     policy: &r::AdaptivePolicy,
     probe: &dyn r::Probe,
     mut progress: impl FnMut(&str, r::DownloadProgress),
-    sources: &mut Vec<(String, Option<String>)>,
     failed_download: &RefCell<Option<Vec<String>>>,
-    events: &mut Vec<String>,
+    events: &mut Vec<crate::diagnostics::journal::Notice>,
     route_observations: &mut Vec<r::RouteObservation>,
     installed_packages: &mut Vec<r::InstalledPackage>,
 ) -> r::ResourceResult<ResourceCompletion> {
@@ -2184,12 +2143,16 @@ fn run_job(
     let manifest_fetch = r::RetryingFetch::new(fetch, &job.cancel);
     let mut route_memory = job.route_memory.clone();
     let mut record_event = |ev: r::DownloadEvent| {
-        if let Some(line) = format_download_event(&ev) {
-            events.push(line);
-        }
-        if let r::DownloadEvent::SourceAttemptEnded { url, error, .. } = ev {
-            sources.push((url, error));
-        }
+        use crate::diagnostics::journal::Notice;
+        events.push(match ev {
+            r::DownloadEvent::CacheReused { .. } => Notice::RouteReused,
+            r::DownloadEvent::SourceSkippedCooldown { .. } => Notice::RouteSkipped,
+            r::DownloadEvent::ProbeSucceeded { .. } => Notice::ProbeSucceeded,
+            r::DownloadEvent::ProbeFailed { .. } => Notice::ProbeFailed,
+            r::DownloadEvent::Switched { .. } => Notice::SourceSwitched,
+            r::DownloadEvent::SourceAttemptEnded { error: Some(_), .. } => Notice::SourceFailed,
+            r::DownloadEvent::SourceAttemptEnded { .. } => Notice::SourceSucceeded,
+        });
     };
     let mut run_download = |dir: &Path,
                             spec: &r::DownloadSpec,

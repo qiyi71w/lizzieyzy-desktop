@@ -12,6 +12,9 @@
 //! reported back to it as local moves.
 
 mod gma;
+mod capture;
+pub use capture::CaptureSave;
+pub(super) use capture::CapturePreferences;
 
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
@@ -20,9 +23,13 @@ use crate::api::{
     Command, CommandResult, EditCommand, FloatBoardView, FloatSceneView, GameCommand, HelperLoggingView, HumanSlCommand,
     MatchCommand, ReadBoardCommand, ReadBoardNotice, ReadBoardView, TuningCommand,
 };
-use crate::diagnostics::{DiagnosticModule, TraceScope};
+use crate::diagnostics::journal::{Event, FrameOutcome, SyncStep};
+use crate::readboard::timeline::Timeline;
+use crate::readboard::history::{History, Mode};
+use crate::settings::{CaptureConsent, BoardCaptureSettings};
+use crate::api::{CaptureAction, CaptureView};
 use crate::engine::runtime::{InstanceId, Phase};
-use crate::readboard::diagnostics::{self, ReadBoardDiagnostics, SyncDiagnostics, SyncState};
+use crate::readboard::session::RecoveryOutcome;
 use crate::readboard::launch::{self, LaunchParams};
 use crate::readboard::simplified;
 use crate::readboard::logging::{self, LoggingControl, LoggingLaunch, LoggingSnapshot};
@@ -45,6 +52,8 @@ struct Helper {
     id: HelperId,
     session: ReadBoardSession,
     logging: LoggingControl,
+    timeline: Timeline,
+    history: History,
     /// What the process printed before its first protocol line, which is the runtime's own error
     /// when it never becomes the tool. `None` once the protocol began.
     start_output: Option<Vec<String>>,
@@ -52,15 +61,15 @@ struct Helper {
     waiting_board: Option<GameRecord>,
 }
 
-/// How many lines of [`Helper::start_output`] are kept (a runtime's start error is a few lines).
-const START_OUTPUT_LINES: usize = 20;
+/// Only the first two lines appear in the local launch-failure notice.
+const START_OUTPUT_LINES: usize = 2;
 /// How much of one such line is kept.
 const START_OUTPUT_LINE_CHARS: usize = 300;
 
 impl Helper {
-    fn note_start_output(&mut self, line: &str) {
+    fn note_start_output(&mut self, line: &str, inbound: &Inbound) {
         let Some(output) = self.start_output.as_mut() else { return };
-        if protocol::parse_line(line) != Inbound::Other {
+        if *inbound != Inbound::Other {
             self.start_output = None;
         } else if output.len() < START_OUTPUT_LINES && !line.trim().is_empty() {
             output.push(line.trim().chars().take(START_OUTPUT_LINE_CHARS).collect());
@@ -158,8 +167,6 @@ pub(super) struct ReadBoardState {
     /// The analysis was stopped because the helper asked for it (not the user's own pause).
     stopped_analysis: bool,
     notices: Vec<ReadBoardNotice>,
-    /// Recent protocol lines and sync decisions of this run's helpers, for the diagnostics package.
-    diagnostics: SyncDiagnostics,
 }
 
 fn refused(key: &str) -> CommandResult {
@@ -191,6 +198,7 @@ fn helper_language(language: Language) -> &'static str {
 struct SyncTarget<'a> {
     wb: &'a mut Workbench,
     waiting_board: &'a mut Option<GameRecord>,
+    rebuild_failed: bool,
 }
 
 impl SyncTarget<'_> {
@@ -257,6 +265,8 @@ impl SyncBoard for SyncTarget<'_> {
         };
         if self.wb.apply_edit(edit).is_ok() {
             self.wb.land(ROOT);
+        } else {
+            self.rebuild_failed = true;
         }
         ROOT
     }
@@ -293,8 +303,8 @@ impl SyncBoard for SyncTarget<'_> {
         if self.read_only() {
             return;
         }
-        if let Err(e) = self.wb.run_edit(EditCommand::ChangeTurn) {
-            self.wb.log(true, format!("readboard: changing the side to play failed: {}", e.message));
+        if self.wb.run_edit(EditCommand::ChangeTurn).is_err() {
+            self.wb.log(true, crate::diagnostics::journal::Notice::TurnFailed);
         }
     }
 }
@@ -328,40 +338,71 @@ impl Workbench {
     /// no longer the current one is dropped (a stopped helper's exit arrives through
     /// [`Workbench::readboard_exited`] instead).
     pub fn readboard_input(&mut self, helper: HelperId, input: HelperInput) -> bool {
-        if self.readboard.helper.as_ref().is_none_or(|h| h.id != helper) {
-            return false;
-        }
-        let ended = matches!(input, HelperInput::Ended { .. });
+        self.readboard_received(helper, input, Instant::now())
+    }
+
+    /// `received` is sampled on the reader thread, before waiting for the workbench.
+    pub fn readboard_received(&mut self, helper: HelperId, input: HelperInput, received: Instant) -> bool {
+        let Some(h) = self.readboard.helper.as_mut().filter(|h| h.id == helper) else { return false };
+        let start = Instant::now();
         if let HelperInput::Line(line) = &input {
-            if let Some(h) = self.readboard.helper.as_mut() {
-                h.note_start_output(line);
-            }
-            let summary = self.readboard.diagnostics.record_line(line, SystemTime::now());
-            // Java `SyncDiagnosticsRecorder.recordProtocolLine` → `traceProtocol`.
-            self.diagnostics.trace(TraceScope::ReadBoardYike, || format!("readboard raw protocol={summary}"));
-            if logging::is_control_line(line) {
-                if let Some(h) = self.readboard.helper.as_mut() {
-                    h.logging.on_line(line, SystemTime::now());
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            self.diagnostics.helper_line(line.len());
+            if line.starts_with("readboardJournal") || line.starts_with("readboardHistory") || logging::is_control_line(line) {
+                if let Some(helper_frame) = h.timeline.interrupt() {
+                    self.diagnostics.board_event(helper, 0, Event::BoardInterrupted { helper_frame });
                 }
-                return true;
+                return self.readboard_control(line, start);
             }
-        }
-        if let HelperInput::Ended { error: Some(e) } = &input {
-            self.log(true, format!("readboard: reading the helper failed: {e}"));
-        }
-        let now = Instant::now();
-        self.with_session(|session, board, ctx| session.input(board, &input, ctx, now));
-        if ended {
-            // The process ended by itself: it is reaped (and killed if its output closed early).
-            // A start asked for before it is gone waits for it, and its exit status tells whether
-            // it failed.
-            if self.readboard.host.as_mut().is_some_and(|host| host.stop(helper)) {
-                let start_output =
-                    self.readboard.helper.as_mut().and_then(|h| h.start_output.take()).unwrap_or_default();
-                self.readboard.exiting = Some(Exiting { id: helper, start_output });
+            let inbound = protocol::parse_line(line);
+            h.note_start_output(line, &inbound);
+            let header = h.timeline.observe(&inbound);
+            let number = if matches!(inbound, Inbound::End) { h.timeline.number } else { 0 };
+            let mut result = None;
+            self.with_frame(number, |session, board, ctx| {
+                let source = session.source();
+                if number != 0 {
+                    let complete = session.complete_frame(board.record().size);
+                    if let Some(helper_frame) = header.filter(|_| !complete) {
+                        board.wb.diagnostics.board_event(helper, 0, Event::BoardInterrupted { helper_frame });
+                    }
+                    board.wb.diagnostics.board_event(helper, number, Event::BoardReceived {
+                        helper_frame: header.filter(|_| complete).unwrap_or_default(),
+                        wait_us: start.saturating_duration_since(received).as_micros() as u64,
+                    });
+                } else if let Some(helper_frame) = header {
+                    board.wb.diagnostics.board_event(helper, 0, Event::BoardInterrupted { helper_frame });
+                }
+                let events = session.parsed_line(board, line, inbound, ctx, start);
+                if number != 0 {
+                    let outcome = if board.read_only() {
+                        FrameOutcome::ReadOnly
+                    } else if board.rebuild_failed {
+                        FrameOutcome::RebuildFailed
+                    } else {
+                        session.disposition
+                    };
+                    result = Some((source, outcome, session.changes));
+                }
+                events
+            });
+            if let Some((source, outcome, changes)) = result {
+                self.diagnostics.board_event(helper, number, Event::BoardConsumed {
+                    outcome, changes, source, duration_us: start.elapsed().as_micros() as u64,
+                });
             }
-            self.readboard_ended(helper);
+            return true;
         }
+        if let HelperInput::Ended { error: Some(_) } = &input {
+            self.log(true, crate::diagnostics::journal::Notice::HelperReadFailed);
+        }
+        self.with_session(|session, board, ctx| session.input(board, &input, ctx, start));
+        // Reap this process before launching a successor.
+        if self.readboard.host.as_mut().is_some_and(|host| host.stop(helper)) {
+            let start_output = self.readboard.helper.as_mut().and_then(|h| h.start_output.take()).unwrap_or_default();
+            self.readboard.exiting = Some(Exiting { id: helper, start_output });
+        }
+        self.readboard_ended(helper);
         true
     }
 
@@ -374,7 +415,7 @@ impl Workbench {
         let by_itself = self.readboard.exiting.take_if(|e| e.id == helper);
         let failed = match (by_itself, exit) {
             (Some(ended), HelperExit::Failed(status)) => {
-                self.readboard_failed(helper, &status, &ended.start_output);
+                self.readboard_failed(&status, &ended.start_output);
                 true
             }
             _ => false,
@@ -387,20 +428,10 @@ impl Workbench {
         true
     }
 
-    /// The tool's process left by itself with `status`: the log has the status and everything the
-    /// runtime printed instead of starting the tool, the notice the status and the first of it.
-    fn readboard_failed(&mut self, helper: HelperId, status: &str, start_output: &[String]) {
+    /// Keep runtime output local to the failure notice. Only the failure category is logged.
+    fn readboard_failed(&mut self, status: &str, start_output: &[String]) {
         let kind = self.readboard.kind.unwrap_or(HelperKind::Native);
-        let tool = match kind {
-            HelperKind::Native => "the board synchronization tool",
-            HelperKind::Simplified => "the simplified board synchronization tool",
-        };
-        let printed =
-            if start_output.is_empty() { String::new() } else { format!("; it printed: {}", start_output.join(" | ")) };
-        self.log(
-            true,
-            format!("readboard: {tool} (helper {helper}) ended unsuccessfully: {status}{printed}"),
-        );
+        self.log(true, crate::diagnostics::journal::Notice::HelperExitedUnexpectedly);
         let detail = match start_output {
             [] => status.to_string(),
             [first, rest @ ..] => {
@@ -424,8 +455,8 @@ impl Workbench {
     /// app is exiting ([`Workbench::readboard_shutdown`] dropped the restart).
     pub fn finish_readboard_install(&mut self, install: ReadBoardInstall, result: Result<(), String>) -> bool {
         let version = install.request.version_tag().to_string();
-        if let Err(detail) = &result {
-            self.log(true, format!("readboard: installing {version} failed: {detail}"));
+        if result.is_err() {
+            self.log(true, crate::diagnostics::journal::Notice::HelperInstallFailed);
         }
         if self.readboard.pending != Some(PendingStart::AfterInstall) {
             return false;
@@ -525,8 +556,17 @@ impl Workbench {
                 }
                 Ok(CommandResult::Done)
             }
-            ReadBoardCommand::SetHelperLogging { diagnostics, capture, trace } => {
-                Ok(if self.readboard_request_logging(diagnostics, capture, trace) {
+            ReadBoardCommand::Capture { connection, process_session_id, generation, session, action } => {
+                self.capture_command(connection, process_session_id, generation, session, action)
+            }
+            ReadBoardCommand::SetHelperLogging { connection, process_session_id, diagnostics, trace } => {
+                if !self.readboard.helper.as_ref().is_some_and(|h| {
+                    connection.parse::<HelperId>() == Ok(h.id)
+                        && h.logging.process_session_id() == Some(process_session_id.as_str())
+                }) {
+                    return Ok(CommandResult::Unchanged);
+                }
+                Ok(if self.readboard_request_logging(diagnostics, trace) {
                     CommandResult::Done
                 } else {
                     CommandResult::Unchanged
@@ -608,7 +648,7 @@ impl Workbench {
         }
         let mut helper = self.readboard.helper.take()?;
         self.readboard.session_syncing = helper.session.sync_board();
-        let board = SyncTarget { wb: self, waiting_board: &mut helper.waiting_board };
+        let board = SyncTarget { wb: self, waiting_board: &mut helper.waiting_board, rebuild_failed: false };
         let gate = helper.session.place_gate(&board, point, color, Instant::now());
         self.readboard.session_syncing = false;
         self.readboard.helper = Some(helper);
@@ -677,6 +717,7 @@ impl Workbench {
             self.readboard.gma.deadline(),
             helper.and_then(|h| h.session.next_deadline()),
             helper.and_then(|h| h.logging.next_deadline()),
+            helper.and_then(|h| h.history.deadline),
         ]
         .into_iter()
         .flatten()
@@ -687,6 +728,11 @@ impl Workbench {
         let mut changed = self.gma_tick(now);
         if let Some(h) = self.readboard.helper.as_mut() {
             changed |= h.logging.tick(now);
+            let previous = h.history.view.state;
+            if let Some(query) = h.history.tick(now) {
+                changed |= previous != h.history.view.state;
+                self.readboard_send(&query);
+            }
         }
         if self.readboard.helper.as_ref().and_then(|h| h.session.next_deadline()).is_some_and(|d| d <= now) {
             changed |= self.with_session(|session, board, ctx| session.tick(board, ctx, now));
@@ -722,25 +768,6 @@ impl Workbench {
 
     // -------------------------------------------------------------------- view
 
-    /// The 棋盘同步 part of the diagnostics package (导出诊断包): the sync snapshots, the current
-    /// helper's logging state and the version it reported.
-    pub fn readboard_diagnostics(&self, app_version: &str) -> ReadBoardDiagnostics {
-        let helper = self.readboard.helper.as_ref();
-        let session = helper.map(|h| &h.session);
-        let state = SyncState {
-            attached: helper.is_some(),
-            syncing: session.is_some_and(|s| s.sync_board()),
-            awaiting_first_sync_frame: session.is_some_and(|s| s.awaiting_first_sync_frame()),
-            has_resolved_node: session.is_some_and(|s| s.resolved_node().is_some()),
-        };
-        let d = &self.readboard.diagnostics;
-        ReadBoardDiagnostics {
-            helper_version: d.helper_version().map(str::to_string),
-            snapshots: d.snapshot_entries(state, app_version, SystemTime::now()),
-            observed: diagnostics::observed_json(&helper.map_or_else(LoggingSnapshot::detached, |h| h.logging.snapshot())),
-        }
-    }
-
     pub(super) fn readboard_view(&self) -> ReadBoardView {
         let helper = self.readboard.helper.as_ref();
         let both_sync = helper.is_some_and(|h| h.session.both_sync());
@@ -770,7 +797,14 @@ impl Workbench {
             float_hide_request: f.hide_request.filter(|_| helper.is_some()),
             update_offer: self.readboard.update.as_ref().map(|u| u.request.version_tag().to_string()),
             pondering_notice: self.readboard.gma.pondering_notice(),
-            logging: helper.map(|h| logging_view(h.logging.snapshot())),
+            logging: helper.map(|h| logging_view(h.id, h.logging.snapshot(), h.timeline.peer.is_some())),
+            capture: (self.readboard.kind == Some(HelperKind::Native)).then(|| CaptureView {
+                settings: self.capture.settings,
+                saving: self.capture.saving(),
+                failed: self.capture.failed,
+                unsaved_denial: self.capture.unsaved_denial,
+                ..helper.map(|h| h.history.view).unwrap_or_default()
+            }),
             always_sync_board_stat: self.config.read_board.always_sync_board_stat,
             get_focus: self.config.read_board.get_focus,
             no_sound_in_sync: self.config.read_board.no_sound_in_sync,
@@ -797,21 +831,11 @@ impl Workbench {
         }
     }
 
-    /// The tool is not there: the notice naming it, and for 棋盘同步工具(简易版) where it was looked
-    /// for in the log.
+    /// The tool is not there: show the notice for that edition.
     fn readboard_unavailable(&mut self) {
         match self.readboard.kind {
             Some(HelperKind::Simplified) => {
-                let looked = simplified::candidates(&self.readboard.base_dirs);
-                let looked: Vec<String> = looked.iter().map(|d| d.display().to_string()).collect();
-                self.log(
-                    true,
-                    format!(
-                        "readboard: the simplified board synchronization tool is missing ({} with runtime/ not found in: {})",
-                        simplified::JAR,
-                        looked.join(", ")
-                    ),
-                );
+                self.log(true, crate::diagnostics::journal::Notice::HelperMissing);
                 self.readboard.notices.push(ReadBoardNotice::SimplifiedMissing);
             }
             _ => self.readboard.notices.push(message("FunctionSearch.unavailable.readBoard", Vec::new())),
@@ -834,7 +858,7 @@ impl Workbench {
             HelperKind::Simplified => match self.readboard_simplified_launch(&dir) {
                 Ok(spec) => (spec, None),
                 Err(e) => {
-                    self.readboard_start_failed(kind, &self.storage.readboard_java_dir.clone(), &e);
+                    self.readboard_start_failed(kind, &e);
                     return false;
                 }
             },
@@ -844,27 +868,29 @@ impl Workbench {
         let Some(host) = self.readboard.host.as_mut() else { return false };
         match host.launch(id, &spec) {
             Ok(()) => {
-                self.log(false, format!("readboard: helper {id} started from {}", dir.display()));
+                self.log(false, crate::diagnostics::journal::Notice::HelperStarted);
                 self.readboard.float = FloatBoard::default();
                 self.readboard.helper = Some(Helper {
                     id,
                     session: ReadBoardSession::new(self.readboard_settings(), kind),
                     logging: LoggingControl::for_launch(logging.as_ref()),
+                    timeline: Timeline::default(),
+                    history: History::default(),
                     start_output: Some(Vec::new()),
                     waiting_board: None,
                 });
                 true
             }
             Err(e) => {
-                self.readboard_start_failed(kind, &spec.program, &e);
+                self.readboard_start_failed(kind, &e);
                 false
             }
         }
     }
 
     /// The tool could not be started: logged, and the notice of that tool.
-    fn readboard_start_failed(&mut self, kind: HelperKind, what: &std::path::Path, e: &std::io::Error) {
-        self.log(true, format!("readboard: starting {} failed: {e}", what.display()));
+    fn readboard_start_failed(&mut self, kind: HelperKind, e: &std::io::Error) {
+        self.log(true, crate::diagnostics::journal::Notice::HelperStartFailed);
         self.readboard.notices.push(match kind {
             HelperKind::Native => message("ReadBoard.loadFailed", Vec::new()),
             HelperKind::Simplified => ReadBoardNotice::SimplifiedLoadFailed { detail: e.to_string() },
@@ -880,10 +906,9 @@ impl Workbench {
             self.readboard.host_session_id = format!("lizzieyzy-{millis}-{}", std::process::id());
         }
         let logging = LoggingLaunch {
-            log_dir: logging::readboard_log_directory(&self.storage.logs_dir),
+            log_dir: logging::readboard_log_directory(&self.storage.logs_dir).to_string_lossy().into_owned(),
             host_session_id: self.readboard.host_session_id.clone(),
-            // Java `ReadBoard` launch: the helper follows 诊断记录.
-            diagnostics: self.config.logging.diagnostics_enabled,
+            diagnostics: self.config.logging.records(crate::diagnostics::DiagnosticModule::ReadBoardYike),
         };
         let params = LaunchParams {
             time: field(a.time_enabled, a.time_seconds),
@@ -900,8 +925,8 @@ impl Workbench {
     /// board is the open record's.
     fn readboard_simplified_launch(&mut self, dir: &std::path::Path) -> std::io::Result<crate::readboard::HelperLaunch> {
         let work_dir = self.storage.readboard_java_dir.clone();
-        for failure in simplified::prepare_work_dir(dir, &work_dir)? {
-            self.log(true, format!("readboard: copying a help document failed: {failure}"));
+        for _ in simplified::prepare_work_dir(dir, &work_dir)? {
+            self.log(true, crate::diagnostics::journal::Notice::HelpCopyFailed);
         }
         let scale = if self.readboard.display_scale > 0.0 { self.readboard.display_scale } else { 1.0 };
         let size = self.doc.record.size;
@@ -931,8 +956,11 @@ impl Workbench {
     /// Helper `id` is gone: nothing of it is used any more.
     fn readboard_ended(&mut self, id: HelperId) {
         let Some(mut helper) = self.readboard.helper.take_if(|h| h.id == id) else { return };
+        if let Some(helper_frame) = helper.timeline.interrupt() {
+            self.diagnostics.board_event(id, 0, Event::BoardInterrupted { helper_frame });
+        }
         helper.logging.disconnect();
-        self.log(false, format!("readboard: helper {id} ended"));
+        self.log(false, crate::diagnostics::journal::Notice::HelperExited);
         self.readboard.float.visible = false;
         self.readboard.float.hide_request = None;
         self.readboard.update.take_if(|u| u.helper == id);
@@ -943,8 +971,8 @@ impl Workbench {
     fn readboard_send(&mut self, line: &str) {
         let Some(id) = self.readboard.helper.as_ref().map(|h| h.id) else { return };
         let Some(host) = self.readboard.host.as_mut() else { return };
-        if let Err(e) = host.send(id, line) {
-            self.log(true, format!("readboard: sending to the helper failed: {e}"));
+        if host.send(id, line).is_err() {
+            self.log(true, crate::diagnostics::journal::Notice::HelperSendFailed);
         }
     }
 
@@ -1000,18 +1028,26 @@ impl Workbench {
     /// Returns whether a helper was there.
     fn with_session(
         &mut self,
-        f: impl FnOnce(&mut ReadBoardSession, &mut dyn SyncBoard, &HostContext) -> Vec<SessionEvent>,
+        f: impl FnOnce(&mut ReadBoardSession, &mut SyncTarget<'_>, &HostContext) -> Vec<SessionEvent>,
+    ) -> bool {
+        self.with_frame(0, f)
+    }
+
+    fn with_frame(
+        &mut self,
+        frame: u64,
+        f: impl FnOnce(&mut ReadBoardSession, &mut SyncTarget<'_>, &HostContext) -> Vec<SessionEvent>,
     ) -> bool {
         let Some(mut helper) = self.readboard.helper.take() else { return false };
         self.readboard.session_syncing = helper.session.sync_board();
         let ctx = self.readboard_context();
         self.readboard.applying = true;
-        let mut board = SyncTarget { wb: self, waiting_board: &mut helper.waiting_board };
+        let mut board = SyncTarget { wb: self, waiting_board: &mut helper.waiting_board, rebuild_failed: false };
         let events = f(&mut helper.session, &mut board, &ctx);
         self.readboard.session_syncing = false;
         self.readboard.applying = false;
         self.readboard.helper = Some(helper);
-        self.readboard_effects(events);
+        self.readboard_frame_effects(events, frame);
         self.readboard_yike_sync(Instant::now());
         true
     }
@@ -1139,14 +1175,19 @@ impl Workbench {
 
     /// What the session asked for, in its order.
     fn readboard_effects(&mut self, events: Vec<SessionEvent>) {
+        self.readboard_frame_effects(events, 0);
+    }
+
+    fn readboard_frame_effects(&mut self, events: Vec<SessionEvent>, frame: u64) {
+        let connection = self.readboard.helper.as_ref().map_or(0, |h| h.id);
         for event in events {
             match event {
                 SessionEvent::Send(line) => self.readboard_send(&line),
                 SessionEvent::StartAnalysis | SessionEvent::ResumeAnalysis { .. } => self.readboard_resume_analysis(),
                 SessionEvent::StopAnalysis => self.readboard_stop_analysis(),
                 SessionEvent::ToggleAnalysisManual => {
-                    if let Err(e) = self.toggle_analysis() {
-                        self.log(true, format!("readboard: resuming the analysis failed: {}", e.message));
+                    if self.toggle_analysis().is_err() {
+                        self.log(true, crate::diagnostics::journal::Notice::ResumeAnalysisFailed);
                     }
                 }
                 SessionEvent::ResumeCancelled => self.readboard.normal_intent = false,
@@ -1208,7 +1249,7 @@ impl Workbench {
                 SessionEvent::VersionTooOld => {
                     self.readboard.notices.push(message("ReadBoard.versionCheckFaied", Vec::new()));
                 }
-                SessionEvent::ConsoleLine(line) => self.log(false, format!("readboard: {line}")),
+                SessionEvent::Observation(step) => self.diagnostics.board_event(connection, frame, Event::Sync(step)),
                 SessionEvent::UpdateReady(line) => self.readboard_update_ready(&line),
                 SessionEvent::LoggingLine(line) => {
                     if let Some(h) = self.readboard.helper.as_mut() {
@@ -1227,28 +1268,14 @@ impl Workbench {
                 SessionEvent::YikeSyncStop => {
                     self.online_end_browser_sync();
                 }
-                SessionEvent::LocalMoveConfirmed { .. } => {
-                    self.diagnostics.debug(DiagnosticModule::ReadBoardYike, || {
-                        "readboard event=local-move outcome=confirmed".to_owned()
-                    });
-                }
-                SessionEvent::LocalMoveFailed { reason, .. } => {
-                    // Java `ReadBoardObservation.recordLocalMove("failed", reason)`.
-                    self.diagnostics.debug(DiagnosticModule::ReadBoardYike, || {
-                        format!("readboard event=local-move outcome=failed reason={reason}")
-                    });
-                }
-                SessionEvent::Decision(d) => {
-                    self.readboard.diagnostics.record_decision(d, SystemTime::now());
-                    // Java `ReadBoardObservation.recordDecision`.
-                    let result = diagnostics::outcome_name(d.outcome);
-                    self.diagnostics.debug(DiagnosticModule::ReadBoardYike, || {
-                        format!("readboard event=decision result={result} reason={}", d.reason)
-                    });
-                    self.diagnostics.trace(TraceScope::ReadBoardYike, || {
-                        format!("readboard raw decision result={result} reason={}", d.reason)
-                    });
-                }
+                SessionEvent::LocalMoveConfirmed { .. } => self.diagnostics.board_event(connection, frame, Event::Sync(SyncStep::Confirmed)),
+                SessionEvent::LocalMoveFailed { .. } => self.diagnostics.board_event(connection, frame, Event::Sync(SyncStep::MoveFailed)),
+                SessionEvent::Decision(d) => self.diagnostics.board_event(connection, frame, Event::Sync(match d.outcome {
+                    RecoveryOutcome::NoChange => SyncStep::NoChange,
+                    RecoveryOutcome::SingleMoveRecovery => SyncStep::SingleMove,
+                    RecoveryOutcome::Hold => SyncStep::Hold,
+                    RecoveryOutcome::ForceRebuild => SyncStep::Rebuild,
+                })),
             }
         }
     }
@@ -1323,16 +1350,112 @@ impl Workbench {
         CommandResult::Done
     }
 
+    fn send_capture(&mut self, mode: Mode, settings: BoardCaptureSettings) {
+        if let Some(h) = self.readboard.helper.as_mut().filter(|h| h.history.view.generation != 0) {
+            let line = h.history.set(mode, settings, Instant::now());
+            self.readboard_send(&line);
+        }
+    }
+
     // -------------------------------------------------------------------- logging
 
-    fn readboard_request_logging(&mut self, diagnostics: bool, capture: bool, trace: bool) -> bool {
-        let mut id = [0u8; 12];
+    fn readboard_control(&mut self, line: &str, now: Instant) -> bool {
+        if line.starts_with("readboardHistory") {
+            let settings = self.capture.settings;
+            let Some(h) = self.readboard.helper.as_mut() else { return false };
+            let previous = h.history.view;
+            let Some(reply) = h.history.receive(line, settings, now) else { return false };
+            let changed = previous != h.history.view;
+            if let Some(set) = reply { self.readboard_send(&set); }
+            return changed;
+        }
+        let Some(h) = self.readboard.helper.as_mut() else { return false };
+        if line.starts_with("readboardJournalFrame") {
+            // An invalid start resets context but can leave rows in the session.
+            if h.timeline.header(line).is_none() || h.session.has_buffered_rows() {
+                h.timeline.interrupt();
+                self.diagnostics.board_event(h.id, 0, Event::BoardInterrupted { helper_frame: 0 });
+            }
+            return false;
+        }
+        if line.starts_with("readboardJournalReady") {
+            let Some(process) = h.logging.process_session_id() else { return false };
+            let Some((accept, peer)) = h.timeline.ready(process, line, now) else { return false };
+            if self.readboard.host.as_mut().is_some_and(|host| host.send(h.id, &accept).is_ok()) {
+                h.timeline.peer = Some(peer);
+                if self.readboard.kind == Some(HelperKind::Native) {
+                    let probe = h.history.open(process, peer, now);
+                    self.readboard_send(&probe);
+                }
+                self.readboard_link();
+                return true;
+            }
+            return false;
+        }
+        let expired = h.logging.tick(now);
+        if !h.logging.on_line(line, SystemTime::now()) { return expired; }
+        if h.logging.status() == logging::LoggingStatus::CapabilityReady {
+            let Some(process) = h.logging.process_session_id() else { return false };
+            let request = format!("j{}", u128::from_le_bytes(Self::readboard_request_id()));
+            let open = h.timeline.open(process, request, now);
+            if !self.readboard.host.as_mut().is_some_and(|host| host.send(h.id, &open).is_ok()) {
+                h.timeline.open_failed();
+            }
+            let desired = h.logging.desired();
+            self.readboard_request_logging(desired.diagnostics, desired.trace);
+        } else if !h.timeline.recording_confirmed && h.logging.confirmed().is_some_and(|o| {
+            o.diagnostics == logging::Toggle::On || o.trace == logging::Toggle::On
+        }) {
+            h.timeline.recording_confirmed = true;
+            if !self.diagnostics.records(crate::diagnostics::DiagnosticModule::ReadBoardYike) {
+                self.readboard_link();
+            }
+        }
+        true
+    }
+
+    pub fn helper_writer(&self) -> crate::diagnostics::journal::HelperWriter {
+        use crate::diagnostics::journal::HelperWriter;
+        match &self.readboard.helper {
+            None => HelperWriter::Idle,
+            Some(h) => h.timeline.peer.map_or(HelperWriter::Unconfirmed, |p| HelperWriter::Active(p.run)),
+        }
+    }
+
+    /// A new recording interval may start after the handshake.
+    pub(super) fn readboard_link(&self) {
+        let Some(h) = self.readboard.helper.as_ref() else { return };
+        if let Some(peer) = h.timeline.peer {
+            self.diagnostics.board_link(h.id, peer.run, peer.connection, h.timeline.recording_confirmed);
+        }
+    }
+
+    pub(super) fn readboard_policy(&mut self) {
+        let Some(h) = self.readboard.helper.as_mut() else { return };
+        let daily = self.config.logging.records(crate::diagnostics::DiagnosticModule::ReadBoardYike);
+        if h.logging.process_session_id().is_none() {
+            h.logging.set_daily_policy(daily);
+            return;
+        }
+        let desired = h.logging.desired();
+        if daily { self.readboard_link(); }
+        self.readboard_request_logging(daily, desired.trace);
+    }
+
+    fn readboard_request_id() -> [u8; 16] {
+        let mut id = [0u8; 16];
         for (i, chunk) in id.chunks_mut(8).enumerate() {
             let n = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), i);
             chunk.copy_from_slice(&n.to_le_bytes()[..chunk.len()]);
         }
+        id
+    }
+
+    fn readboard_request_logging(&mut self, diagnostics: bool, trace: bool) -> bool {
         let Some(h) = self.readboard.helper.as_mut() else { return false };
-        let Some(line) = h.logging.request_set(diagnostics, capture, trace, id, Instant::now()) else { return false };
+        let mut id = [0; 12];
+        id.copy_from_slice(&Self::readboard_request_id()[..12]);
+        let Some(line) = h.logging.request_set(diagnostics, trace, id, Instant::now()) else { return false };
         let helper = h.id;
         let sent = self.readboard.host.as_mut().map(|host| host.send(helper, &line));
         if !matches!(sent, Some(Ok(()))) {
@@ -1344,18 +1467,18 @@ impl Workbench {
     }
 }
 
-fn logging_view(s: LoggingSnapshot) -> HelperLoggingView {
+fn logging_view(id: HelperId, s: LoggingSnapshot, journal_connected: bool) -> HelperLoggingView {
     HelperLoggingView {
+        connection: id.to_string(),
         status: s.status,
         process_session_id: s.process_session_id,
         persistence: s.persistence,
         drop_count: s.drop_count,
         desired_diagnostics: s.desired.diagnostics,
-        desired_capture: s.desired.capture,
+        journal_connected,
         desired_trace: s.desired.trace,
         diagnostics: s.diagnostics_presentation,
         capture: s.capture_presentation,
         trace: s.trace_presentation,
-        capture_summary: s.capture_summary,
     }
 }

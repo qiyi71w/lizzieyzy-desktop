@@ -305,8 +305,30 @@ available again. Board synchronization and **Web Viewer** stay available.
   continuously, they use the main board's six levels and colours, so a move looks the same on both.
   Output of a helper that was replaced or has ended is ignored, and exit stops only the helpers this
   program started. When the helper ends by itself with an error, a message gives the reason it
-  printed before starting, if any, and its exit status; `logs/app.log` has the same with everything
-  it printed before starting. Java shows nothing. **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
+  printed before starting, if any, and its exit status. Java shows nothing. Diagnostics record
+  the outcome, not the helper's output. **Full Logs** (完整日志) can add byte counts; starting
+  them does not turn on screenshots. When **Diagnostics and Logs** (诊断与日志) shows that sync frames
+  are linked, the exported ZIP can trace a board from capture and recognition through
+  delivery to the desktop app. A sent board may never arrive. The app records receipt
+  separately from the outcome, such as no change, a move played, a conflict held for
+  another look or a rebuild. For automatic moves, an attempted click and a stone seen
+  on the board are separate events. A move rolled back after a missing confirmation
+  is recorded as a failure. Older helpers can still sync without linking frames.
+  For linked boards, match the desktop run and connection in the ZIP, then compare
+  `helper_frame` on receipt with the helper's sent frame number. A screenshot's `elapsedUs` and
+  the helper journal's `us` have different starting points. Match the host, connection and
+  frame number rather than subtracting these timestamps. A missing send record
+  can mean it fell outside the chosen period. It does not mean the board was never sent.
+  If only the linked helper records diagnostics, its entries can still be exported after
+  restarting the app. The desktop app keeps the connection reference but skips its own
+  board events. For a helper that recorded only Full Logs, select **Include protocol details
+  this time** (仅本次附加协议细节) when exporting. Changes to the helper's switches apply
+  only to the instance shown when you changed them.
+  A compatible Windows helper negotiates [local screenshots](interface.md) separately
+  on the linked connection. Only an explicit permission can enable saving. The older
+  screenshot switch stays off. A new connection needs a fresh confirmation, and only
+  a matching reply for the current settings can confirm that saving is active.
+  **Board synchronization tool settings** (棋盘同步工具选项) keeps Java's **Always keep
   board state synchronized** (总是保持棋盘一致) and **Take focus when the mouse wheel is used on candidates**
   (滚轮控制变化图时自动获取焦点); **Do not play sounds during sync** (同步时不播放落子声) mutes stone sounds while syncing.
 - **Board synchronization tool(Simplified)** (macOS and Linux): starts Java's simplified
@@ -322,8 +344,8 @@ available again. Board synchronization and **Web Viewer** stay available.
   played here. The tool reads only what is visible on the screen: it has no float board, platform
   choice, background reading, logging or update of its own. It keeps its settings (**Two-Way Sync**
   among them, saved when its window closes) in `readboard_java/` of the data directory, where its
-  help documents are copied. When its files are missing the menu says so and names the folders
-  it looked in in `logs/app.log`; when it cannot be started the message gives the reason. See
+  help documents are copied. When its files are missing the menu says so; when it cannot be
+  started the message gives the reason. See
   [platform verification](platform-status.md) for where it has been verified.
 - **Board synchronization tool(Simplified)** in a Linux Wayland session: the tool is an X11
   program and runs through XWayland. When the program runs in a Wayland session

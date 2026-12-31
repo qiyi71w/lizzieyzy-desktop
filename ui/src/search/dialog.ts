@@ -352,7 +352,7 @@ export function openSearchDialog(): SearchDialog {
         matches = await searchFunctions(query, state.view?.settings.active_language ?? "ZhCn");
       } catch (e) {
         if (mine !== generation || closed) return;
-        console.error("function search failed", e);
+        console.error("function search failed");
         model = [];
         selected = -1;
         failure = errorText(e);

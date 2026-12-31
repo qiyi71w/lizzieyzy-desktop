@@ -446,41 +446,16 @@ impl Workbench {
             files.complete_configs(&next);
             files.describe_selected(&mut rows);
             files.keep();
-            self.log_java_configs(rows.iter().flat_map(|row| &row.files));
         }
         self.config = next;
         if untied { self.clear_analysis_judgment(); }
         self.refresh_probe_exclusions();
         self.java_engines = None;
-        let bytes = rows.iter().map(|r| r.copied_bytes).sum::<u64>();
-        let reused = rows.iter().map(|r| r.reused_files).sum::<u32>();
-        let dependent = rows.iter().filter(|r| r.skip.is_none() && r.depends_on_java).count();
-        self.log(false, format!("Java engines: {} added, {} replaced, {} skipped; {bytes} bytes, {reused} reused, {dependent} require Java folders",
-            selected.len() - replaced.len(), replaced.len(), rows.len() - selected.len()));
-        for row in &rows {
-            let result = match row.skip {
-                Some(reason) => format!("skipped: {reason:?}"),
-                None => {
-                    let action = if row.replaced_id.is_some() { "replaced" } else { "added" };
-                    let note = if row.depends_on_java { "; requires Java folders; moving or deleting the originals may prevent startup" } else { "" };
-                    let repair = if row.can_keep_missing { "; missing files, repair before starting" } else { "" };
-                    format!("{action}{note}{repair}")
-                }
-            };
-            self.log(false, format!("Java engine {} {:?}: {result}; {} bytes, {} reused", row.index + 1, row.name, row.copied_bytes, row.reused_files));
-            for credential in &row.credentials {
-                if let Some(outcome) = credential.result {
-                    let lifetime = match outcome {
-                        crate::api::JavaCredentialResult::SessionOnly => "; enter it again after restarting",
-                        crate::api::JavaCredentialResult::SessionOverride => "; the saved value will be used after restarting",
-                        crate::api::JavaCredentialResult::SessionUnverified => "; session ends on exit; check storage and re-enter if needed",
-                        _ => "",
-                    };
-                    self.log(false, format!("Java engine {}: {:?} credential result: {outcome:?}{lifetime}", row.index + 1, credential.kind));
-                }
-            }
-            self.log_java_files(&format!("Java engine {}", row.index + 1), &row.files);
-        }
+        // Names, commands and paths can be user input: the report has them, the log a count.
+        self.diagnostics.daily(crate::diagnostics::journal::Event::Import {
+            imported: 0, incompatible: 0, skipped: 0,
+            engines: selected.len().try_into().unwrap_or(u32::MAX), games: 0,
+        });
         Ok(Ok(rows))
     }
 }

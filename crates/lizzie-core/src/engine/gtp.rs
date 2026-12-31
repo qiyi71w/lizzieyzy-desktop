@@ -368,6 +368,10 @@ pub struct Framer {
 }
 
 impl Framer {
+    pub(super) fn owner(&self) -> Option<u64> {
+        self.inner.as_ref().map(|r| r.0).or_else(|| self.current.map(|r| r.0))
+    }
+
     pub fn feed(&mut self, line: &str, out: &mut Vec<Frame>) {
         let line = line.trim_end_matches('\r');
         if line.trim().is_empty() {

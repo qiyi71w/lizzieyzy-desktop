@@ -288,7 +288,7 @@ impl Workbench {
             Err(ResourceError::Cancelled) => Ok(false),
             Err(e) => {
                 let detail = sanitize(&e.to_string());
-                self.log(true, format!("java import: copying the engine files failed: {detail}"));
+                self.log(true, crate::diagnostics::journal::Notice::CopyEnginesFailed);
                 if plan.is_some() {
                     self.settings_before_write(false)?;
                     return Err(ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{detail}")));
@@ -725,76 +725,17 @@ impl Workbench {
         }))
     }
 
-    pub(super) fn log_java_configs<'a>(&mut self, files: impl Iterator<Item = &'a crate::api::ImportFileView>) {
-        let mut logged = std::collections::BTreeSet::new();
-        for history in files.filter_map(|file| file.config.as_ref()) {
-            if !logged.insert(&history.identity) { continue; }
-            for version in &history.versions {
-                let users: Vec<_> = version.users.iter().map(|u| if u.is_empty() { "analysis" } else { u.as_str() }).collect();
-                self.log(false, format!("Java config {:?}: {}; users {}", version.change, version.path, users.join(", ")));
-            }
-        }
-    }
-
-    /// Where each file of an imported command is used from now on.
-    pub(super) fn log_java_files(&mut self, prefix: &str, files: &[crate::api::ImportFileView]) {
-        for file in files {
-            self.log(false, format!("{prefix}: {:?} {} -> {}", file.kind, file.source, file.destination.as_deref().unwrap_or("original")));
-        }
-    }
-
-    /// Writes an import's report to the log (帮助 > 诊断与日志): the totals, then what happened to
-    /// each Java setting, engine and saved game; the report window shows only what needs the
-    /// user's attention. The adapter calls it with the report as the user gets it, once the
-    /// credentials it copies are settled, so the log and the report say the same.
+    /// Count final outcomes after credential settlement. Keys and details can be user input.
     pub fn log_java_import(&mut self, report: &ImportReportView) {
         let ImportReportView { items, engines, recovery, .. } = report;
         let count = |s: ImportStatus| items.iter().filter(|i| i.status == s).count();
-        self.log(
-            false,
-            format!(
-                "java import from {}: {} imported, {} incompatible, {} not migrated; engines {} of {}; saved games {} of {}",
-                std::path::Path::new(&report.config_file).parent().unwrap_or(std::path::Path::new("")).display(),
-                count(ImportStatus::Imported),
-                count(ImportStatus::Incompatible),
-                count(ImportStatus::NotMigrated),
-                engines.iter().filter(|e| e.status == ImportStatus::Imported).count(),
-                engines.len(),
-                recovery.iter().filter(|s| s.status == ImportStatus::Imported).count(),
-                recovery.len(),
-            ),
-        );
-        for i in items {
-            let mut line = format!("java import item {}: {:?}", i.key, i.status);
-            if let Some(target) = i.target { line += &format!(", target {target:?}"); }
-            if let Some(reason) = i.reason { line += &format!(", reason {reason:?}"); }
-            if let Some(value) = &i.value { line += &format!(", value {value}"); }
-            if let Some(detail) = &i.detail { line += &format!(", detail {detail}"); }
-            self.log(false, line);
-        }
-        for e in engines {
-            let prefix = format!("java import engine {}", e.index + 1);
-            let mut line = format!("{prefix} {}: {:?}", e.name, e.status);
-            if e.java_files != JavaEngineFiles::Elsewhere { line += &format!(", files {:?}", e.java_files); }
-            if e.java_app_missing { line += ", missing from a LizzieYzy Next (Java) app"; }
-            if let Some(reason) = e.reason { line += &format!(", reason {reason:?}"); }
-            if !e.problems.is_empty() { line += &format!(", problems {:?}", e.problems); }
-            if !e.unmigrated_fields.is_empty() { line += &format!(", not migrated {}", e.unmigrated_fields.join(" ")); }
-            if !e.incompatible_fields.is_empty() { line += &format!(", incompatible {}", e.incompatible_fields.join(" ")); }
-            self.log(false, line);
-            self.log_java_files(&prefix, &e.files);
-        }
-        self.log_java_configs(engines.iter().flat_map(|engine| &engine.files).chain(&report.analysis_files));
-        if report.analysis_java_files != JavaEngineFiles::Elsewhere {
-            self.log(false, format!("java import analysis command: files {:?}", report.analysis_java_files));
-        }
-        self.log_java_files("java import analysis command", &report.analysis_files);
-        for s in recovery {
-            let mut line = format!("java import saved game {} {} {}: {:?}", s.key, s.name, s.time, s.status);
-            if let Some(reason) = s.reason { line += &format!(", reason {reason:?}"); }
-            if let Some(detail) = &s.detail { line += &format!(", detail {detail}"); }
-            self.log(false, line);
-        }
+        self.diagnostics.daily(crate::diagnostics::journal::Event::Import {
+            imported: count(ImportStatus::Imported) as u64,
+            incompatible: count(ImportStatus::Incompatible) as u64,
+            skipped: count(ImportStatus::NotMigrated) as u64,
+            engines: engines.iter().filter(|e| e.status == ImportStatus::Imported).count().try_into().unwrap_or(u32::MAX),
+            games: recovery.iter().filter(|s| s.status == ImportStatus::Imported).count().try_into().unwrap_or(u32::MAX),
+        });
     }
 
     /// Settings of this product the candidate would change with the credentials in

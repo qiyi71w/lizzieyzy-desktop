@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use lizzie_core::api::{EditCommand, FlashTarget, ZhiziConnection};
+use lizzie_core::api::{BatchMode, EditCommand, FlashTarget, LeaseAvailabilityView, OpenSource, ZhiziConnection};
 use lizzie_core::cloud::{Catalog, CloudSettings, Provider};
 use lizzie_core::engine::cloud::{CloudConnector, CloudStartFailure, SocketCredentials};
 use lizzie_core::engine::runtime::DownReason;
@@ -427,6 +427,37 @@ fn a_weight_not_for_the_record_pauses_and_an_unknown_weight_never_does() {
     assert_eq!(b.wb.view(false).engine.mismatch, None);
     let entry = zhizi_entry(&b.wb);
     assert_eq!((entry.width, entry.height), (17, 17));
+    b.finish();
+}
+
+#[test]
+fn a_borrowed_flash_batch_checks_the_queued_rule_and_size_against_the_zhizi_weight() {
+    let s = service();
+    let mut b = s.bench();
+    b.open(RENJU_15);
+    activate(&mut b, "renju");
+    settled(&mut b, &s, |_, s| analysing(s));
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("freestyle.sgf", "(;GM[4]RU[Gomoku Freestyle]SZ[15];B[hh])"),
+        ("large.sgf", "(;GM[4]RU[Gomoku Renju]SZ[17];B[ii])"),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let wb = &mut b.wb;
+        wb.open_batch(BatchMode::Flash, vec![path.to_string_lossy().into_owned()], OpenSource::Chooser).unwrap();
+        for (ticket, file) in wb.take_batch_reads() {
+            wb.complete_batch_read(ticket, lizzie_core::formats::read_file(&file));
+        }
+        assert_eq!(wb.start_batch_flash(-1, -1, 2, false).unwrap(), Ok(true));
+        let v = wb.view(false);
+        assert_eq!(v.batch.notice.unwrap().message_key, "product.zhiziWeightMismatchPaused");
+        assert_eq!(v.batch.items[0].name, name);
+        assert!(v.batch.running.is_none() && wb.take_background_saves().is_empty());
+        assert_eq!(v.engine.lease, LeaseAvailabilityView::Available);
+        assert!(v.engine.analysing && v.engine.mismatch.is_none());
+    }
+    assert!(!s.latest().iter().any(|c| c.starts_with("kata-analyze") && c.contains("maxmoves")));
     b.finish();
 }
 

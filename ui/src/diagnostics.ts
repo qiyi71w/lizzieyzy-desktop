@@ -3,11 +3,13 @@
 // grouped rows (engine/controls.ts) in one column; its footer holds 应用 (the main button, with its
 // result at the footer's start) and 关闭, which closes it as the close box does.
 import { registerViewHandler, run, state } from "./app";
-import { logsStatus } from "./contract/client";
-import type { DiagnosticModule, HelperLoggingView, LoggingSettings, Persistence, Presentation, TraceScope } from "./contract/generated";
+import { captureControls } from "./boardCapture";
+import { logsStatus, logWritesFailed } from "./contract/client";
+import type { DiagnosticModule, LoggingSettings, Persistence, Presentation, TraceScope } from "./contract/generated";
 import { confirm, formPanel } from "./dialogs";
-import { actions, button, footer, groupNote, groupTitle, primaryButton, row, switchRow } from "./engine/controls";
-import { format, product, t } from "./i18n";
+import { button, footer, groupNote, groupTitle, primaryButton, row, switchRow } from "./engine/controls";
+import { textExport } from "./textExport";
+import { product, registerProduct, t } from "./i18n";
 import "./diagnostics.css";
 
 // Labels resolve in the active language when the dialog opens.
@@ -67,14 +69,88 @@ function persistenceText(p: Persistence | null): string {
   }
 }
 
-/** DiagnosticsDialog.formatCaptureSummary (DiagnosticsDialog.java:1311-1324). The observed capture
- *  toggle is read from the core's `processSession=… desired=… observed=<on|off|unknown> …`. */
-function captureSummary(l: HelperLoggingView | null): string {
-  if (!l?.process_session_id) return t("DiagnosticsDialog.captureSummary.none");
-  const observed = /\bobserved=(\w+)/.exec(l.capture_summary)?.[1];
-  const toggle = observed === "on" ? t("DiagnosticsDialog.presentation.on") : observed === "off" ? t("DiagnosticsDialog.presentation.off") : t("DiagnosticsDialog.presentation.unknown");
-  const desired = l.desired_capture ? t("DiagnosticsDialog.presentation.on") : t("DiagnosticsDialog.presentation.off");
-  return format(t("DiagnosticsDialog.captureSummaryDetail"), l.process_session_id, desired, toggle, persistenceText(l.persistence));
+registerProduct({
+  ZhCn: {
+    syncLocal: "简易版只能记录桌面端收到和处理的棋盘，不能保存同步截图。",
+    syncPending: "等待助手确认", syncLinked: "已关联同步帧", syncUnlinked: "未关联同步帧",
+  },
+  ZhTw: {
+    syncLocal: "簡易版只能記錄桌面端收到和處理的棋盤，無法儲存同步截圖。",
+    syncPending: "等待助手確認", syncLinked: "已連結同步畫面", syncUnlinked: "未連結同步畫面",
+  },
+  EnUs: {
+    syncLocal: "With the simplified tool, only the desktop app can log the boards it receives and processes. Screenshots are unavailable.",
+    syncPending: "Waiting for ReadBoard", syncLinked: "Sync frames linked", syncUnlinked: "Sync frames not linked",
+  },
+  JaJp: {
+    syncLocal: "簡易版では、デスクトップ側で盤面の受信と処理のみを記録できます。スクリーンショットは保存できません。",
+    syncPending: "ReadBoard の確認待ち", syncLinked: "同期フレームを関連付け済み", syncUnlinked: "同期フレームの関連付けなし",
+  },
+  KoKr: {
+    syncLocal: "간편 버전에서는 데스크톱 앱이 바둑판을 수신하고 처리한 내역만 기록합니다. 스크린샷은 저장할 수 없습니다.",
+    syncPending: "ReadBoard 확인 대기 중", syncLinked: "동기화 프레임 연결됨", syncUnlinked: "동기화 프레임 연결 안 됨",
+  },
+  ThTh: {
+    syncLocal: "เครื่องมือแบบย่อบันทึกได้เฉพาะการรับและประมวลผลกระดานในแอปเดสก์ท็อป และไม่สามารถเก็บภาพหน้าจอได้",
+    syncPending: "กำลังรอ ReadBoard ยืนยัน", syncLinked: "เชื่อมโยงเฟรมการซิงค์แล้ว", syncUnlinked: "ยังไม่ได้เชื่อมโยงเฟรมการซิงค์",
+  },
+});
+
+function helperControls(body: HTMLElement, block: (host: HTMLElement) => HTMLElement, signal: AbortSignal): (() => void) | null {
+  if (state.view?.readboard.kind !== "Native") {
+    groupNote(body, product("syncLocal"));
+    return null;
+  }
+  const values = block(body);
+  const value = (label: string) => {
+    const span = document.createElement("span");
+    span.className = "diag-value";
+    row(values, label, "", span);
+    return span;
+  };
+  const capability = value(t("DiagnosticsDialog.helperCapability"));
+  const persistence = value(t("DiagnosticsDialog.helperPersistence"));
+  const drops = value(t("DiagnosticsDialog.helperDropCount"));
+  const session = value(t("DiagnosticsDialog.helperProcessSession"));
+  const legacy = value(t("DiagnosticsDialog.helperCapture"));
+  const writers = block(body);
+  const helperRow = (label: string) => {
+    const observed = document.createElement("span");
+    return { observed, box: switchRow(writers, label, "", false, observed).input };
+  };
+  const diagnostics = helperRow(t("DiagnosticsDialog.helperDiagnostics"));
+  const trace = helperRow(t("DiagnosticsDialog.helperFullTrace"));
+  const refreshCapture = captureControls(body, signal);
+  const update = () => {
+    const l = state.view?.readboard.logging;
+    const pending = l?.status === "Starting" || l?.status === "Applying";
+    capability.textContent = pending ? product("syncPending")
+      : l?.status === "LegacyUnconfirmed" ? t("DiagnosticsDialog.presentation.legacy")
+      : l?.drop_count != null ? product(l.journal_connected ? "syncLinked" : "syncUnlinked")
+      : l ? t("DiagnosticsDialog.presentation.unknown") : t("DiagnosticsDialog.capability.none");
+    persistence.textContent = persistenceText(l?.persistence ?? null);
+    drops.textContent = l?.drop_count == null ? "—" : String(l.drop_count);
+    session.textContent = l?.process_session_id || t("DiagnosticsDialog.capability.none");
+    legacy.closest<HTMLElement>(".ds-row")!.hidden = !!state.view?.readboard.capture?.generation;
+    legacy.textContent = presentationText(l?.capture ?? "Unknown");
+    refreshCapture();
+    diagnostics.box.disabled = trace.box.disabled = !l?.process_session_id;
+    diagnostics.box.checked = l?.desired_diagnostics ?? false;
+    trace.box.checked = l?.desired_trace ?? false;
+    diagnostics.observed.textContent = presentationText(l?.diagnostics ?? "Unknown");
+    trace.observed.textContent = presentationText(l?.trace ?? "Unknown");
+  };
+  diagnostics.box.onchange = trace.box.onchange = async () => {
+    const target = state.view?.readboard.logging;
+    if (!target?.process_session_id) return update();
+    await run({ type: "ReadBoard", op: {
+      type: "SetHelperLogging", connection: target.connection, process_session_id: target.process_session_id,
+      diagnostics: diagnostics.box.checked, trace: trace.box.checked,
+    } });
+    update();
+  };
+  update();
+  return update;
 }
 
 /** Refreshes the open dialog's ReadBoard section from the newest view. */
@@ -82,7 +158,7 @@ let refreshReadBoard: (() => void) | null = null;
 registerViewHandler(() => refreshReadBoard?.());
 
 export async function openDiagnostics(): Promise<void> {
-  const status = await logsStatus();
+  let writesFailed = await logWritesFailed();
   // One column of groups: LizzieYzy, ReadBoard, then the logs' health with the actions.
   const body = document.createElement("div");
   body.className = "diagnostics";
@@ -114,17 +190,18 @@ export async function openDiagnostics(): Promise<void> {
   const scopes = scopeRows().map(([s, label]) => [s, check(trace, label, `diagnostics.scope.${s}`, true)] as const);
   const scopeNote = groupNote(body, "");
   groupNote(body, t("DiagnosticsDialog.gtpMigrationNote"));
-  // A 完整日志 start or stop shows once the view after it arrives.
-  let refreshPending = false;
+  // A command reply can precede the view with the new session. Older engine views
+  // must not consume the transition or undo the user's next selection.
+  let wasRunning = false;
 
   const active = () => state.view?.full_trace ?? [];
   /** setModulesEnabled (DiagnosticsDialog.java:1097-1102). */
   const modulesEnabled = () => { for (const [, box] of modules) box.disabled = !enabled.checked; };
   /** refreshScopeControls (DiagnosticsDialog.java:1007-1027): a running session's scopes are
-   *  shown and locked while 完整日志 stays checked. */
+   *  shown and locked until the session stops. */
   const refreshScopes = () => {
     const running = active();
-    const locked = running.length > 0 && fullLogs.checked;
+    const locked = running.length > 0;
     if (locked) for (const [s, box] of scopes) box.checked = running.includes(s);
     for (const [, box] of scopes) box.disabled = locked;
     scopeNote.textContent = running.length
@@ -139,7 +216,8 @@ export async function openDiagnostics(): Promise<void> {
     enabled.checked = s.diagnosticsEnabled;
     for (const [m, box] of modules) box.checked = s.diagnosticModules.includes(m);
     const running = active();
-    fullLogs.checked = running.length > 0;
+    wasRunning = running.length > 0;
+    fullLogs.checked = wasRunning;
     const shown = running.length ? running : s.preferredFullTraceScopes;
     for (const [sc, box] of scopes) box.checked = shown.includes(sc);
     refreshScopes();
@@ -176,114 +254,45 @@ export async function openDiagnostics(): Promise<void> {
             applyStatus.textContent = t("DiagnosticsDialog.applyFailed");
           }
         }
-        refreshPending = true;
         refreshHost();
       } else {
         applyStatus.textContent = t("DiagnosticsDialog.activeScopesUnchanged");
       }
     } else if (active().length) {
-      await run({ type: "SetFullTrace", enabled: false });
-      refreshPending = true;
+      if ((await run({ type: "SetFullTrace", enabled: false })) === null) {
+        applyStatus.textContent = t("DiagnosticsDialog.applyFailed");
+      }
       refreshHost();
     }
   };
   refreshHost();
 
-  // ReadBoard (DiagnosticsDialog.java:354-388): the helper's capability, persistence, dropped
-  // events and process session, then the desired writers beside what the helper confirmed, then
-  // the capture session. Without a helper the values are Java's detached snapshot; a toggle there
-  // is refused and the boxes go back (requestSet false, refreshHelperFromSnapshot).
   groupTitle(body, t("DiagnosticsDialog.readBoardPane"));
-  const values = block(body);
-  const value = (label: string) => {
-    const span = document.createElement("span");
-    span.className = "diag-value";
-    row(values, label, "", span);
-    return span;
-  };
-  const capability = value(t("DiagnosticsDialog.helperCapability"));
-  const persistence = value(t("DiagnosticsDialog.helperPersistence"));
-  const drops = value(t("DiagnosticsDialog.helperDropCount"));
-  const session = value(t("DiagnosticsDialog.helperProcessSession"));
-  // Each writer's switch is the desired state; what the helper confirmed stands before it.
-  const writers = block(body);
-  const helperRow = (label: string) => {
-    const observed = document.createElement("span");
-    return { observed, box: switchRow(writers, label, "", false, observed).input };
-  };
-  const helperDiagnostics = helperRow(t("DiagnosticsDialog.helperDiagnostics"));
-  const helperTrace = helperRow(t("DiagnosticsDialog.helperFullTrace"));
-  const helperCapture = helperRow(t("DiagnosticsDialog.helperCapture"));
-  const summary = groupNote(body, "");
-  const updateReadBoard = () => {
-    const l = state.view?.readboard.logging ?? null;
-    capability.textContent = l?.status === "LegacyUnconfirmed" || l?.diagnostics === "LegacyUnconfirmed"
-      ? t("DiagnosticsDialog.presentation.legacy")
-      : l?.drop_count != null ? t("DiagnosticsDialog.capability.ready") : t("DiagnosticsDialog.capability.none");
-    persistence.textContent = persistenceText(l?.persistence ?? null);
-    drops.textContent = l?.drop_count == null ? "—" : String(l.drop_count);
-    session.textContent = l?.process_session_id || t("DiagnosticsDialog.capability.none");
-    helperDiagnostics.box.checked = l?.desired_diagnostics ?? false;
-    helperTrace.box.checked = l?.desired_trace ?? false;
-    helperCapture.box.checked = l?.desired_capture ?? false;
-    helperDiagnostics.observed.textContent = presentationText(l?.diagnostics ?? "Unknown");
-    helperTrace.observed.textContent = presentationText(l?.trace ?? "Unknown");
-    helperCapture.observed.textContent = presentationText(l?.capture ?? "Unknown");
-    summary.textContent = `${t("DiagnosticsDialog.captureSummary")}: ${captureSummary(l)}`;
-  };
-  /** requestHelperToggle (DiagnosticsDialog.java:705-721): all three wishes go together; turning
-   *  capture on asks first (OK_CANCEL, warning). */
-  const requestHelper = async (capture: boolean) => {
-    if (capture && helperCapture.box.checked && !state.view?.readboard.logging?.desired_capture) {
-      if (!(await confirm(t("DiagnosticsDialog.captureConfirmTitle"), t("DiagnosticsDialog.captureConfirmMessage")))) {
-        helperCapture.box.checked = false;
-        return;
-      }
-    }
-    await run({ type: "ReadBoard", op: { type: "SetHelperLogging", diagnostics: helperDiagnostics.box.checked, capture: helperCapture.box.checked, trace: helperTrace.box.checked } });
-    updateReadBoard();
-  };
-  helperDiagnostics.box.onchange = () => void requestHelper(false);
-  helperTrace.box.onchange = () => void requestHelper(false);
-  helperCapture.box.onchange = () => void requestHelper(true);
-  updateReadBoard();
+  const captureLifetime = new AbortController();
+  const updateReadBoard = helperControls(body, block, captureLifetime.signal);
 
   // 日志健康状态: the log sizes, the folder on a line of its own under its name, the actions and
   // the status area under them.
   groupTitle(body, t("DiagnosticsDialog.health"));
   const health = block(body);
-  row(health, product("diagnosticsLogs", bytes(status.app_log_bytes), bytes(status.crash_log_bytes)), "");
+  const sizes = document.createElement("span");
+  row(health, sizes, "");
   const path = document.createElement("code");
   path.className = "diag-path";
-  path.textContent = status.directory;
-  row(health, t("DiagnosticsDialog.logsFolder"), "").firstElementChild!.append(path);
-  const openLogs = button(t("DiagnosticsDialog.openLogs"), () => run({ type: "OpenLogFolder" }));
-  openLogs.dataset.key = "diagnostics.openLogs";
-  /** The export's state under the buttons; the content scrolls to its end (the note is the last
-   *  row) so a result that adds lines is not left under the footer. */
-  const exportShows = (text: string) => {
-    exportStatus.textContent = text;
-    body.scrollTop = body.scrollHeight;
-  };
-  const exportPackage = button(t("DiagnosticsDialog.exportDefault"), async () => {
-    exportShows(t("DiagnosticsDialog.exporting"));
-    const r = await run({ type: "ExportDiagnostics" });
-    exportShows(r?.type === "Exported" ? `${t("DiagnosticsDialog.exportSuccess")}${r.path}` : r ? "" : t("DiagnosticsDialog.exportFailure"));
+  const refreshSize = () => logsStatus().then(status => {
+    sizes.textContent = product("diagnosticsLogs", bytes(status.app_log_bytes), bytes(status.crash_log_bytes));
+    path.textContent = status.directory;
   });
-  exportPackage.dataset.key = "diagnostics.export";
-  actions(body, openLogs, exportPackage);
-  // The export's result under the log buttons; 应用's at the footer's start, beside 应用.
-  const exportStatus = groupNote(body, "");
-  exportStatus.setAttribute("role", "status");
-  exportStatus.dataset.key = "diagnostics.exportStatus";
+  row(health, t("DiagnosticsDialog.logsFolder"), "").firstElementChild!.append(path);
+  void refreshSize();
+  const text = textExport(body, refreshSize);
   const applyStatus = document.createElement("span");
   applyStatus.className = "diag-status";
   applyStatus.dataset.key = "diagnostics.applyStatus";
   applyStatus.setAttribute("role", "status");
   const refresh = () => {
-    updateReadBoard();
-    if (refreshPending) {
-      refreshPending = false;
+    updateReadBoard?.();
+    if (wasRunning !== (active().length > 0)) {
       refreshHost();
     } else {
       refreshScopes();
@@ -295,10 +304,32 @@ export async function openDiagnostics(): Promise<void> {
   close.dataset.key = "diagnostics.close";
   const applyButton = primaryButton(t("DiagnosticsDialog.apply"), () => void apply());
   applyButton.dataset.key = "diagnostics.apply";
-  footer(body, { start: [applyStatus], primary: applyButton, cancel: close });
+  const writeStatus = document.createElement("span");
+  writeStatus.className = "diag-status";
+  writeStatus.setAttribute("role", "alert");
+  const showWrites = () => {
+    writeStatus.textContent = writesFailed ? product("diagnosticsWriteFailed") : "";
+    applyStatus.hidden = writesFailed;
+  };
+  showWrites();
+  footer(body, { start: [writeStatus, applyStatus], primary: applyButton, cancel: close });
+  // Read only the writer flag while open; never rescan the directory to refresh it.
+  const refreshWrites = async () => {
+    const failed = await logWritesFailed();
+    if (refreshReadBoard !== refresh) return;
+    if (failed !== writesFailed) {
+      writesFailed = failed;
+      showWrites();
+    }
+    timer = window.setTimeout(refreshWrites, 1000);
+  };
+  let timer = window.setTimeout(refreshWrites, 1000);
   try {
     await dialog.closed;
   } finally {
+    clearTimeout(timer);
+    captureLifetime.abort();
+    text.dispose();
     if (refreshReadBoard === refresh) refreshReadBoard = null;
   }
 }

@@ -6,6 +6,10 @@
 // The Java `config.txt` fixture is one large `json!` literal.
 #![recursion_limit = "256"]
 
+#[path = "support/journal.rs"]
+mod journal;
+use lizzie_core::diagnostics::journal::Event as LogEvent;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -40,7 +44,10 @@ fn storage(dir: &Path) -> Storage {
 }
 
 fn workbench(dir: &Path, launcher: Recorder) -> Workbench {
-    Workbench::new(storage(dir), Some("zh-CN"), Box::new(launcher), Vec::new())
+    let wb = Workbench::new(storage(dir), Some("zh-CN"), Box::new(launcher), Vec::new());
+    // The log's thread has made the data folder: no snapshot meets it halfway.
+    assert!(wb.diagnostics().flush());
+    wb
 }
 
 const SECRETS: [&str; 3] = ["UPLOAD-SECRET", "SSH-SECRET", "TOKEN-SECRET"];
@@ -173,13 +180,15 @@ fn java_dir(root: &Path) -> PathBuf {
     dir
 }
 
-/// Every file under `dir` with its bytes, to show the Java folder is untouched.
+/// Every file under `dir` with its bytes, to show the Java folder is untouched. The product's
+/// daily log is left out: its own thread writes it at any time.
 fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).unwrap() {
             let p = e.unwrap().path();
+            if p.ends_with("data/logs") { continue; }
             if p.is_dir() {
                 out.push((p.clone(), Vec::new()));
                 stack.push(p);
@@ -253,9 +262,9 @@ fn engine_selection_appends_only_the_checked_profiles_and_keeps_the_session() {
     assert_eq!(prior.engine.analyze_white, after.engine.analyze_white);
     assert_eq!(wb.persisted(), &persisted);
     assert_eq!(snapshot(&data), data_before);
-    let logs = wb.take_logs().into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
-    assert!(logs.contains("1 added, 0 replaced, 3 skipped") && logs.contains("requires Java folders"));
-    assert!(logs.contains("Repair") && logs.contains("Credentials"));
+    let logs = journal::daily(&wb);
+    assert!(matches!(logs.last(), Some(LogEvent::Import { engines: 1, .. })), "{logs:?}");
+    let logs = format!("{logs:?}");
     assert!(SECRETS.iter().all(|s| !logs.contains(s)));
     assert!(recorder.0.lock().unwrap().is_empty());
     let reopened = workbench(&product, recorder.clone());
@@ -631,8 +640,7 @@ fn connection_only_import_keeps_ssh_and_ikatago_parameters_and_skips_ambiguous_c
     let report = wb.apply_java_engines(preview.id, &additions(&[0, 1, 6, 7]), false, None, read()).unwrap().unwrap();
     assert_eq!(report[0].credentials[0].result, Some(JavaCredentialResult::Unavailable));
     let disk = std::fs::read_to_string(storage(&product).config_file).unwrap();
-    let logs = wb.take_logs().into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
-    assert!(lizzie_core::sanitize::sanitize_log(&logs).contains("Ssh credential result: Unavailable"));
+    let logs = format!("{:?}", journal::daily(&wb));
     let mut reopened = workbench(&product, Recorder::default());
     let profiles = &reopened.config().engine.engines;
     assert_eq!(profiles[0].ssh.as_ref().unwrap().account(), "go@offline.invalid:2200");
@@ -709,7 +717,7 @@ fn a_repair_to_a_program_that_takes_no_saved_password_is_skipped_until_the_clien
     assert!(p.rows[..2].iter().all(|r| r.skip.is_none() && r.credentials[0].available));
     let current = java_import::read_engines(wb.java_engine_source(p.id).unwrap()).unwrap();
     wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, current).unwrap().unwrap();
-    let logs: String = wb.take_logs().into_iter().map(|l| l.text).collect();
+    let logs = format!("{:?}", journal::daily(&wb));
     let disk = std::fs::read_to_string(storage(&product).config_file).unwrap();
     assert!(!logs.contains("OMIT-") && !disk.contains("OMIT-"));
     for (entry, user) in saved_config(&product).engine.engines.iter().zip(["Alice", "Bob"]) {
@@ -759,7 +767,7 @@ fn engine_selection_preserves_external_ssh_and_never_discloses_sshpass_arguments
     let report = wb.apply_java_engines(p.id, &additions(&[0, 1]), false, None, read()).unwrap().unwrap();
     assert_eq!(report[2].skip, Some(JavaEngineSkip::Credentials));
     assert!(!serde_json::to_string(&report).unwrap().contains(password));
-    assert!(wb.take_logs().iter().all(|line| !line.text.contains(password)));
+    assert!(!format!("{:?}", journal::daily(&wb)).contains(password));
     assert!(!std::fs::read_to_string(storage(&product).config_file).unwrap().contains(password));
     let reopened = workbench(&product, recorder.clone());
     let engines = &reopened.config().engine.engines;
@@ -1488,7 +1496,7 @@ fn a_full_import_leaves_private_parameters_out_and_asks_for_a_name_with_a_creden
             let report = wb.apply_java_import(p.id, allowed, false, false, true, None).unwrap().unwrap();
             assert!(!serde_json::to_string(&report).unwrap().contains("OMIT"), "the report");
             wb.log_java_import(&report);
-            assert!(wb.take_logs().iter().all(|l| !l.text.contains("OMIT")), "the log");
+            assert!(!format!("{:?}", journal::daily(&wb)).contains("OMIT"), "the log");
             drop(wb);
             let saved = std::fs::read_to_string(storage(&product).config_file).unwrap();
             assert!(!saved.contains("OMIT-GTP") && !saved.contains("OMIT-THREAD"));
@@ -2949,25 +2957,20 @@ fn keys_earlier_java_versions_wrote_are_no_longer_used() {
 }
 
 #[test]
-fn the_import_writes_what_happened_to_each_setting_to_the_log() {
+fn import_records_counts_without_setting_keys_or_values() {
     let tmp = tempfile::tempdir().unwrap();
     let java = java_dir(tmp.path());
     let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
     let p = preview(&mut wb, &java);
-    wb.take_logs();
     let report = wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
     wb.log_java_import(&report);
-    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    for i in &report.items {
-        let line = format!("java import item {}: {:?}", i.key, i.status);
-        assert!(logs.iter().any(|l| l.starts_with(&line)), "{line}");
-    }
-    for e in &report.engines {
-        assert!(logs.iter().any(|l| l.starts_with(&format!("java import engine {} {}:", e.index + 1, e.name))), "{}", e.name);
-    }
-    for secret in SECRETS {
-        assert!(logs.iter().all(|l| !l.contains(secret)), "{secret} logged");
-    }
+    let logs = journal::daily(&wb);
+    let log = format!("{logs:?}");
+    let [.., LogEvent::Import { imported, incompatible, skipped, engines, games }] = logs.as_slice() else { panic!("{log}") };
+    assert_eq!(imported + incompatible + skipped, report.items.len() as u64);
+    assert_eq!(*engines, report.engines.iter().filter(|e| e.status == ImportStatus::Imported).count() as u32);
+    assert_eq!(*games, report.recovery.iter().filter(|s| s.status == ImportStatus::Imported).count() as u32);
+    for secret in SECRETS { assert!(!log.contains(secret), "{secret} logged"); }
 }
 
 /// A Java work directory that remembered both 智子 credentials.
@@ -2980,7 +2983,7 @@ fn java_with_cloud_account(work: &Path) {
 }
 
 /// The adapter settles the credentials it copies after the settings are written and only then
-/// has the report logged: each entry and the totals in the log are the report's.
+/// has the report totals logged.
 #[test]
 fn the_import_log_agrees_with_the_report_once_the_credentials_are_settled() {
     let tmp = tempfile::tempdir().unwrap();
@@ -2988,27 +2991,18 @@ fn the_import_log_agrees_with_the_report_once_the_credentials_are_settled() {
     java_with_cloud_account(&java);
     let mut wb = workbench(&tmp.path().join("product"), Recorder::default());
     let p = preview(&mut wb, &java);
-    wb.take_logs();
     let mut report = wb.apply_java_import(p.id, &[], false, false, false, None).unwrap().unwrap();
-    let early: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    assert!(early.iter().all(|l| !l.starts_with("java import")), "nothing is logged before the settlement: {early:?}");
+    assert!(!journal::daily(&wb).iter().any(|e| matches!(e, LogEvent::Import { .. })));
     // What the adapter's settlement does to the entry of a token its store kept.
     let token = report.items.iter_mut().find(|i| i.key == "credential:cloud-token").unwrap();
     assert_eq!(token.status, ImportStatus::NotMigrated);
     (token.status, token.reason, token.detail) = (ImportStatus::Imported, None, Some("system credential store".into()));
     wb.log_java_import(&report);
-    let logs: Vec<String> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    let count = |status| report.items.iter().filter(|i| i.status == status).count();
-    let totals = format!(
-        ": {} imported, {} incompatible, {} not migrated;",
-        count(ImportStatus::Imported), count(ImportStatus::Incompatible), count(ImportStatus::NotMigrated)
-    );
-    assert!(logs[0].starts_with("java import from ") && logs[0].contains(&totals), "{}", logs[0]);
-    for i in &report.items {
-        let said: Vec<&String> = logs.iter().filter(|l| l.starts_with(&format!("java import item {}:", i.key))).collect();
-        assert_eq!(said.len(), 1, "{}", i.key);
-        assert!(said[0].starts_with(&format!("java import item {}: {:?}", i.key, i.status)), "{}", said[0]);
-    }
+    let logs = journal::daily(&wb);
+    let count = |status| report.items.iter().filter(|i| i.status == status).count() as u64;
+    let [.., LogEvent::Import { imported, incompatible, skipped, .. }] = logs.as_slice() else { panic!("{logs:?}") };
+    assert_eq!((*imported, *incompatible, *skipped),
+        (count(ImportStatus::Imported), count(ImportStatus::Incompatible), count(ImportStatus::NotMigrated)));
 }
 
 /// Windows: Java started with its work directory outside its portable package still finds the

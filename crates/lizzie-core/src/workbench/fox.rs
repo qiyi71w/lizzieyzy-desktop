@@ -85,7 +85,8 @@ impl Workbench {
             | Command::SetDisplaySettings { .. } | Command::SetFrameFontSize { .. } | Command::SetBigWinrate { .. }
             | Command::RestoreBuiltInLayout { .. }
             | Command::ToggleIndependentBoard { .. } | Command::CloseIndependentBoard { .. }
-            | Command::OpenLogFolder | Command::ExportDiagnostics | Command::SetReplaceFileHint { .. }
+            | Command::OpenLogFolder | Command::ExportDiagnostics { .. } | Command::ClearDiagnosticHistory
+            | Command::SetReplaceFileHint { .. }
             | Command::SetConsoleVisible { .. } | Command::SetQuickLinks { .. } | Command::LaunchQuickLink { .. }
             | Command::ChooseQuickLinkProgram { .. } => None,
             // Layouts apply while Fox holds the engine unless 双引擎 would start or stop the

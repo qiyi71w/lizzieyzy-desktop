@@ -135,6 +135,7 @@ enum Attempt {
 
 /// What a dedicated query, or a borrowed engine's search, was asked for.
 pub(super) struct Query {
+    pub(super) request: Option<crate::engine::runtime::WorkerRequest>,
     pub(super) node: NodeId,
     pub(super) stamp: u64,
     pub(super) komi: f64,
@@ -143,6 +144,14 @@ pub(super) struct Query {
     pub(super) draw_bias: Option<i8>,
     pub(super) rules_rev: u64,
     pub(super) to_play: Stone,
+}
+
+impl Query {
+    pub(super) fn answered(&mut self, diagnostics: &crate::diagnostics::Diagnostics, bytes: usize, result: Option<&InfoLine>) {
+        if let Some(request) = self.request.take() {
+            request.answer(diagnostics, bytes, result.map(|line| line.root_visits.unwrap_or_else(|| line.candidates.iter().map(|c| c.visits).sum())));
+        }
+    }
 }
 
 enum Readiness {
@@ -385,7 +394,7 @@ impl Workbench {
     /// Starts the analysis engine process for `command`, on the SSH host when 远程引擎 is on.
     fn start_analysis_worker(&mut self, command: &str, light: bool) -> Result<InstanceId, LaunchError> {
         let ssh = self.analysis_ssh().cloned();
-        let worker = self.engines.start_worker_on(command, "AnalysisEngine", ssh.as_ref())?;
+        let worker = self.engines.start_worker_on(command, ssh.as_ref())?;
         let source = if light {
             self.engines.foreground().and_then(|f| self.engines.profile_of(f)).map(|p| p.id.as_str())
         } else { self.analysis_entry_id() };
@@ -975,11 +984,7 @@ impl Workbench {
         if borrow {
             if reason == Some(Borrow::MissingEngine) && !self.quick.missing_engine_logged {
                 self.quick.missing_engine_logged = true;
-                let command = self.analysis_command_base(false);
-                self.log(
-                    true,
-                    format!("The analysis engine in the settings does not exist, so automatic analysis uses the main engine: {command}"),
-                );
+                self.log(true, crate::diagnostics::journal::Notice::AnalysisFallback);
             }
             // `shouldReplaceAutomaticQuickAnalysisEngine`: borrowing the foreground ends the idle
             // analysis process.
@@ -1005,8 +1010,8 @@ impl Workbench {
         let command = self.tuned_analysis_command(&base);
         let instance = match self.take_analysis_process_for(&command, light) {
             Ok(id) => id,
-            Err(message) => {
-                self.log(true, format!("quick analysis engine failed to start: {message}"));
+            Err(_) => {
+                self.log(true, crate::diagnostics::journal::Notice::AnalysisStartFailed);
                 return self.quick_released(true, false, now);
             }
         };
@@ -1064,13 +1069,13 @@ impl Workbench {
         let mut sent = true;
         for &node in nodes {
             let id = format!("{prefix}-{node}");
-            sent &= self
-                .engines
-                .worker_send(instance, &kata_analysis::query(&id, rec, node, &options));
+            let request = self.engines.worker_query(instance, &kata_analysis::query(&id, rec, node, &options));
+            sent &= request.is_some();
             let n = rec.node(node);
             queries.insert(
                 id,
                 Query {
+                    request,
                     node,
                     stamp: n.stamp,
                     komi,
@@ -1299,6 +1304,7 @@ impl Workbench {
             } if ours(lease) => {
                 if current_lease == Some((lease, false)) {
                     let q = Query {
+                        request: None,
                         node,
                         stamp,
                         komi,
@@ -1317,8 +1323,8 @@ impl Workbench {
             }
             RuntimeEvent::LeaseEnded { lease, failure } if ours(lease) || self.quick.releasing == Some(lease) => {
                 let restore_failed = failure.is_some_and(LeaseFailure::unrestores);
-                if let Some(f) = failure {
-                    self.log(true, format!("foreground engine lease {lease} ended: {f:?}"));
+                if failure.is_some() {
+                    self.log(true, crate::diagnostics::journal::Notice::LeaseFailed);
                 }
                 if self.quick.releasing == Some(lease) {
                     self.quick.releasing = None;
@@ -1343,28 +1349,15 @@ impl Workbench {
             RuntimeEvent::WorkerLine { instance, line } if current_process == Some(instance) => {
                 self.quick_worker_line(instance, &line, now)
             }
-            RuntimeEvent::WorkerExited {
-                instance,
-                message,
-                output,
-                ..
-            } if current_process == Some(instance)
+            RuntimeEvent::WorkerExited { instance, .. } if current_process == Some(instance)
                 || self.quick.warm.as_ref().is_some_and(|(id, _)| *id == instance) =>
             {
                 if self.quick.warm.take_if(|(id, _)| *id == instance).is_some() {
                     // An idle (preloaded) process that ends is only logged (`isPreLoad`).
-                    self.log(true, format!("idle analysis engine exited: {message}"));
+                    self.log(true, crate::diagnostics::journal::Notice::IdleAnalysisExited);
                 }
                 if current_process == Some(instance) {
-                    let tail = output
-                        .iter()
-                        .rev()
-                        .take(5)
-                        .rev()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(" / ");
-                    self.log(true, format!("quick analysis engine exited: {message} | {tail}"));
+                    self.log(true, crate::diagnostics::journal::Notice::AnalysisExited);
                     if let Some(t) = self.quick.task.as_mut() {
                         t.attempt = None; // already gone
                         t.watchdog = None;
@@ -1398,23 +1391,26 @@ impl Workbench {
             return;
         }
         let doc = *doc;
+        let bytes = line.len();
         match kata_analysis::parse(line, size) {
             Response::Result { id, line } => {
                 self.engines.worker_answered(instance);
-                if let Some(q) = queries.remove(&id) {
+                if let Some(mut q) = queries.remove(&id) {
+                    q.answered(&self.diagnostics, bytes, Some(&line));
                     *watchdog = Some(now + WATCHDOG);
                     self.quick_store(doc, &q, line, false);
                 }
             }
-            Response::Error { id, message, rules } => {
-                let known = id.as_ref().is_some_and(|id| queries.remove(id).is_some());
+            Response::Error { id, rules, .. } => {
+                let mut known = id.as_ref().and_then(|id| queries.remove(id));
+                if let Some(q) = &mut known { q.answered(&self.diagnostics, bytes, None); }
                 *failed = true;
-                self.log(true, format!("quick analysis error: {message}"));
+                self.log(true, crate::diagnostics::journal::Notice::AnalysisFailed);
                 if self.analysis_rules_refused(true, rules) {
                     self.analysis_refusal_noted(doc, true);
                     return self.quick_finish_attempt(true, now);
                 }
-                if !known {
+                if known.is_none() {
                     return self.quick_finish_attempt(true, now);
                 }
             }
@@ -1449,7 +1445,7 @@ impl Workbench {
         let command = self.tuned_analysis_command(&self.analysis_command_base(false));
         match self.start_analysis_worker(&command, false) {
             Ok(id) => self.quick.warm = Some((id, command)),
-            Err(message) => self.log(true, format!("analysis engine preload failed: {message}")),
+            Err(_) => self.log(true, crate::diagnostics::journal::Notice::AnalysisPreloadFailed),
         }
     }
 

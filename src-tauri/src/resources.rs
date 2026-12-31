@@ -892,10 +892,7 @@ fn launch_speed_test(app: AppHandle, shared: State, job: SpeedTestJob) {
         let fetch = match CancelHttpFetch::new(&job.network, job.cancel.clone()) {
             Ok(fetch) => fetch,
             Err(e) => {
-                shared.log.warn(&format!(
-                    "download speed test: client setup failed: {}",
-                    lizzie_core::sanitize::sanitize(&e.to_string())
-                ));
+                shared.log.warn(lizzie_core::diagnostics::journal::Notice::SpeedTestFailed);
                 let failure = match e {
                     r::ResourceError::InvalidProxy(_) => r::SpeedTestFailure::InvalidProxy,
                     _ => r::SpeedTestFailure::Other,

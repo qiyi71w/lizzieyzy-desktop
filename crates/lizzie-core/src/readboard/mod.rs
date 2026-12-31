@@ -7,12 +7,13 @@
 //! updates and the helper's logging negotiation. The process itself is owned by the app shell
 //! through [`HelperHost`].
 
-pub mod diagnostics;
+pub(crate) mod history;
 pub mod launch;
 pub mod logging;
 pub mod protocol;
 pub mod session;
 pub mod simplified;
+pub(crate) mod timeline;
 pub mod update;
 
 use std::path::PathBuf;

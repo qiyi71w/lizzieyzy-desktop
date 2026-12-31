@@ -21,12 +21,14 @@ fn state(a: &Accounts, kind: Kind, user: &str) -> (Option<String>, Option<String
     (s.stored, s.session)
 }
 
+/// Every file but the daily log's, which its own thread writes at any time.
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files = Vec::new();
     let mut stack = vec![dir.to_owned()];
     while let Some(path) = stack.pop() {
         for entry in fs::read_dir(path).unwrap() {
             let path = entry.unwrap().path();
+            if path.ends_with("data/logs") { continue; }
             if path.is_dir() { stack.push(path); }
             else { files.push((path.clone(), fs::read(path).unwrap())); }
         }

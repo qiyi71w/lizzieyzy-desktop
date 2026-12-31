@@ -12,6 +12,7 @@
 //! program keeps running; it restarts through its normal exit once the new version is installed.
 use crate::resources::{adaptive_policy, CancelHttpFetch, HttpFetch};
 use crate::{publish, State};
+use lizzie_core::diagnostics::journal::Notice;
 use lizzie_core::api::{ApiError, CommandResult, LocalFailure, SourceFailure, UpdateCommand, UpdateError};
 use lizzie_core::resources as r;
 use lizzie_core::settings::NetworkSettings;
@@ -22,7 +23,7 @@ use lizzie_core::workbench::{
     DownloadFailure, UpdateCheckJob, UpdateDownloadJob, UpdateInstallJob, UpdateNote, UpdateStep, UpdateTask,
 };
 use std::ffi::{OsStr, OsString};
-use std::io::Write;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::Ordering;
@@ -141,23 +142,12 @@ fn installation(app: &AppHandle) -> InstalledApp {
     }
 }
 
-/// Start-up: records the installation and this run's automatic policy.
+/// Start-up: establish the update policy and resolve interrupted installations.
 pub fn setup(app: &AppHandle, shared: &State) {
     let _ = PUBKEY.set(configured_pubkey(app));
     let installed = installation(app);
     let staging = app.state::<lizzie_core::storage::StorageRoots>().update_cache.clone();
-    shared.log.info(&format!(
-        "update: version {} {}-{} {:?}, signing {}",
-        installed.version,
-        installed.os,
-        installed.arch,
-        installed.form,
-        if installed.signing_configured {
-            "configured"
-        } else {
-            "not configured"
-        }
-    ));
+    shared.log.info(Notice::UpdateStarted);
     let marker = HANDOVER_FAILED.get_or_init(|| staging.join("handover-failed"));
     // A deb handover the previous run left with the system package manager, still under way:
     // its result is read at a later start.
@@ -177,25 +167,17 @@ pub fn setup(app: &AppHandle, shared: &State) {
     });
     if !pending {
         let _ = std::fs::remove_file(marker);
-        // What the package manager printed for a handover the previous run did not see end.
-        log_package_manager(shared, &staging.join(PACKAGE_MANAGER_LOG));
-    }
-    if let Ok(notes) = std::fs::read_to_string(staging.join(HELPER_LOG)) {
-        for line in notes.lines() {
-            shared.log.info(&format!("update helper: {line}"));
-        }
-        let _ = std::fs::remove_file(staging.join(HELPER_LOG));
     }
     let portable_folder = || std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
     if let Some(folder) = (installed.form == InstallForm::PortableZip).then(portable_folder).flatten() {
         match portable::recover(&folder) {
-            Recovery::Completed => shared.log.info("update: finished an interrupted portable update"),
+            Recovery::Completed => shared.log.info(Notice::UpdateRecovered),
             Recovery::RolledBack => {
-                shared.log.warn("update: undid an interrupted portable update; the program is unchanged");
+                shared.log.warn(Notice::UpdateRolledBack);
                 failure = failure.or(Some((UpdateError::Interrupted, None)));
             }
-            Recovery::Failed { detail, link } => {
-                shared.log.warn(&format!("update: an interrupted portable update could not be undone: {detail}"));
+            Recovery::Failed { link, .. } => {
+                shared.log.warn(Notice::UpdateRecoveryFailed);
                 let error = unrecovered_error(&folder, link.as_deref());
                 failure = Some((error, link.map(|l| l.display().to_string())));
             }
@@ -206,9 +188,7 @@ pub fn setup(app: &AppHandle, shared: &State) {
     let mut wb = shared.workbench.lock().unwrap();
     wb.set_update_installation(installed, staging);
     if let Some((error, location)) = failure {
-        shared
-            .log
-            .warn(&format!("update: the previous run's update did not happen ({error:?})"));
+        shared.log.warn(Notice::UpdateHandoverFailed);
         wb.update_handover_failed_last_run(error, location);
     }
 }
@@ -259,7 +239,7 @@ pub fn dispatch(app: &AppHandle, shared: &State, op: UpdateCommand) -> Result<Co
 }
 
 fn run(app: &AppHandle, shared: &State, step: UpdateStep) {
-    for note in &step.notes {
+    for note in step.notes {
         match note {
             UpdateNote::Info(line) => shared.log.info(line),
             UpdateNote::Warning(line) => shared.log.warn(line),
@@ -277,8 +257,8 @@ fn run(app: &AppHandle, shared: &State, step: UpdateStep) {
             UpdateTask::Download(job) => download(&app, &worker, job),
             UpdateTask::Install(job) => install(&app, &worker, job),
         });
-    if let Err(e) = spawned {
-        shared.log.warn(&format!("update: the worker could not start: {e}"));
+    if spawned.is_err() {
+        shared.log.warn(Notice::UpdateWorkerFailed);
     }
 }
 
@@ -326,15 +306,14 @@ fn manifest_url(url: &str) -> Option<String> {
 fn check(app: &AppHandle, shared: &State, job: UpdateCheckJob) {
     let network = shared.workbench.lock().unwrap().resource_network();
     let (found, client_failure) = discover(&job.check, pubkey(), &network);
-    if let Some(e) = client_failure {
-        shared.log.warn(&format!("update check: {e}"));
+    if client_failure.is_some() {
+        shared.log.warn(Notice::UpdateCheckFailed);
     }
     for read in &found.reads {
-        let line = format!("update check: {read}");
         if read.result.is_ok() {
-            shared.log.info(&line);
+            shared.log.info(Notice::UpdateChecked);
         } else {
-            shared.log.warn(&line);
+            shared.log.warn(Notice::UpdateCheckFailed);
         }
     }
     let step = shared.workbench.lock().unwrap().complete_update_check(job.id, found);
@@ -448,11 +427,8 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
     let policy = adaptive_policy();
     let mut route_obs: Option<r::RouteObservation> = None;
     let result = CancelHttpFetch::for_download(&download_network, job.cancel.clone())
-        .map_err(|e| {
-            shared.log.warn(&format!(
-                "update download client setup failed: {}",
-                lizzie_core::sanitize::sanitize(&e.to_string())
-            ));
+        .map_err(|_| {
+            shared.log.warn(Notice::UpdateDownloadFailed);
             UpdateError::Sources.into()
         })
         .and_then(|fetch| {
@@ -466,47 +442,14 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
                     publish(app, shared);
                 }
             };
-            let on_event = |ev: r::DownloadEvent| match &ev {
-                r::DownloadEvent::CacheReused { source, age_secs, .. } => shared.log.info(&format!(
-                    "update download route cache reused {} (age {}s)",
-                    source.destination, age_secs
-                )),
-                r::DownloadEvent::SourceSkippedCooldown { source, .. } => shared.log.info(&format!(
-                    "update download skipped cooled-down source {}",
-                    source.destination
-                )),
-                r::DownloadEvent::ProbeSucceeded { source, sample, .. } => shared.log.info(&format!(
-                    "update download probe ok {} ({} B/s, ttfb {} ms, {} B)",
-                    source.destination, sample.bytes_per_sec, sample.ttfb_ms, sample.bytes_read
-                )),
-                r::DownloadEvent::ProbeFailed {
-                    source,
-                    failure,
-                    detail,
-                    ..
-                } => shared.log.warn(&format!(
-                    "update download probe failed {} ({failure:?}: {})",
-                    source.destination,
-                    lizzie_core::sanitize::sanitize(detail)
-                )),
-                r::DownloadEvent::Switched {
-                    notice,
-                    from_bps,
-                    to_bps,
-                } => {
-                    let from = notice.from.as_ref().map_or("initial", |s| s.destination.as_str());
-                    shared.log.info(&format!(
-                        "update download switch #{} {} -> {} (reason={:?}, from_bps={:?}, to_bps={:?})",
-                        notice.seq, from, notice.to.destination, notice.reason, from_bps, to_bps
-                    ));
-                }
-                r::DownloadEvent::SourceAttemptEnded { url, error, .. } => {
-                    let safe = r::safe_log_url(url);
-                    match error {
-                        None => shared.log.info(&format!("update download from {safe}")),
-                        Some(why) => shared.log.warn(&format!("update download gave up {safe}: {why}")),
-                    }
-                }
+            let on_event = |ev: r::DownloadEvent| match ev {
+                r::DownloadEvent::CacheReused { .. } => shared.log.info(Notice::RouteReused),
+                r::DownloadEvent::SourceSkippedCooldown { .. } => shared.log.info(Notice::RouteSkipped),
+                r::DownloadEvent::ProbeSucceeded { .. } => shared.log.info(Notice::ProbeSucceeded),
+                r::DownloadEvent::ProbeFailed { .. } => shared.log.warn(Notice::ProbeFailed),
+                r::DownloadEvent::Switched { .. } => shared.log.info(Notice::SourceSwitched),
+                r::DownloadEvent::SourceAttemptEnded { error: None, .. } => shared.log.info(Notice::SourceSucceeded),
+                r::DownloadEvent::SourceAttemptEnded { error: Some(_), .. } => shared.log.warn(Notice::SourceFailed),
             };
             let (res, obs) = prepare_adaptive_with_route(
                 &fetch,
@@ -531,8 +474,8 @@ fn download(app: &AppHandle, shared: &State, job: UpdateDownloadJob) {
         Err(_) if job.cancel.load(Ordering::Acquire) => Err(None),
         other => other.map_err(Some),
     };
-    if let Err(Some(error)) = &result {
-        shared.log.warn(&format!("update download failed: {error:?}"));
+    if matches!(result, Err(Some(_))) {
+        shared.log.warn(Notice::UpdateDownloadFailed);
     }
     let final_network = shared.workbench.lock().unwrap().resource_network();
     let final_env = crate::network_env::capture(&final_network);
@@ -681,23 +624,20 @@ pub fn open_update_release(app: AppHandle, shared: tauri::State<'_, State>) -> R
 }
 
 fn install(app: &AppHandle, shared: &State, job: UpdateInstallJob) {
-    let failed = |error: UpdateError, reason: String| install_failed(app, shared, error, None, &reason);
+    let failed = |error| install_failed(app, shared, error, None);
     let update = match tauri_update(app, &job.offer) {
         Ok(update) => update,
-        Err(e) => return failed(UpdateError::Generic, e),
+        Err(_) => return failed(UpdateError::Generic),
     };
     let bytes = match std::fs::read(&job.path) {
         Ok(bytes) => bytes,
-        Err(e) => return failed(UpdateError::Generic, e.to_string()),
+        Err(_) => return failed(UpdateError::Generic),
     };
-    if let Err(e) = update.verify(&bytes) {
+    if update.verify(&bytes).is_err() {
         let _ = std::fs::remove_file(&job.path);
-        return failed(UpdateError::Integrity, e.to_string());
+        return failed(UpdateError::Integrity);
     }
-    shared.log.info(&format!(
-        "update: installing {} ({})",
-        job.offer.release.version, job.offer.key
-    ));
+    shared.log.info(Notice::UpdateInstallStarted);
     if job.form == InstallForm::Nsis {
         // The installer starts after the normal exit and reopens the program.
         *PENDING.lock().unwrap() = Some((update, bytes));
@@ -712,7 +652,7 @@ fn install(app: &AppHandle, shared: &State, job: UpdateInstallJob) {
                 *PORTABLE.lock().unwrap() = Some(handover);
                 app.exit(0);
             }
-            Err((error, reason)) => failed(error, reason),
+            Err(error) => failed(error),
         }
         return;
     }
@@ -720,15 +660,15 @@ fn install(app: &AppHandle, shared: &State, job: UpdateInstallJob) {
         drop(bytes);
         return install_deb(app, shared, &job);
     }
-    if let Err(e) = update.install(&bytes) {
-        return failed(UpdateError::Install, e.to_string());
+    if update.install(&bytes).is_err() {
+        return failed(UpdateError::Install);
     }
-    shared.log.info("update: installed; restarting");
+    shared.log.info(Notice::UpdateInstalled);
     app.request_restart();
 }
 
-fn install_failed(app: &AppHandle, shared: &State, error: UpdateError, detail: Option<String>, reason: &str) {
-    shared.log.warn(&format!("update install failed: {reason}"));
+fn install_failed(app: &AppHandle, shared: &State, error: UpdateError, detail: Option<String>) {
+    shared.log.warn(Notice::UpdateInstallFailed);
     if shared.workbench.lock().unwrap().update_install_failed(error, detail) {
         publish(app, shared);
     }
@@ -744,8 +684,7 @@ pub fn finish_on_exit(app: &AppHandle, shared: &State) {
         // An installation already running as the administrator finishes on its own, and the
         // next start reads what it did.
         if matches!(child.try_wait(), Ok(None)) && child.kill().is_ok() {
-            // (The log's credential filter blanks whatever follows the word "authorization".)
-            shared.log.info("update: withdrew the request to authorize the installation");
+            shared.log.info(Notice::UpdateCancelled);
             let _ = child.wait();
             if let Some(marker) = HANDOVER_FAILED.get() {
                 let _ = std::fs::remove_file(marker);
@@ -759,11 +698,11 @@ pub fn finish_on_exit(app: &AppHandle, shared: &State) {
     let Some((update, bytes)) = PENDING.lock().unwrap().take() else {
         return;
     };
-    shared.log.info("update: starting the installer");
-    let Err(e) = update.install(&bytes) else {
+    shared.log.info(Notice::InstallerStarted);
+    if update.install(&bytes).is_ok() {
         return;
     };
-    shared.log.warn(&format!("update installer did not start: {e}"));
+    shared.log.warn(Notice::InstallerFailed);
     handover_failed(app, shared, "install");
 }
 
@@ -778,8 +717,8 @@ fn handover_failed(app: &AppHandle, shared: &State, reason: &str) {
             .args(env.args_os.iter().skip(1))
             .spawn()
     });
-    if let Err(e) = reopened {
-        shared.log.warn(&format!("update: the program could not reopen: {e}"));
+    if reopened.is_err() {
+        shared.log.warn(Notice::ReopenFailed);
     }
 }
 
@@ -790,8 +729,6 @@ static DEB: Mutex<Option<Child>> = Mutex::new(None);
 /// The handover marker of a deb handover whose result has not been seen yet, followed by the
 /// offered version and the handover's process id.
 const DEB_MARKER: &str = "deb ";
-/// What `pkexec` and `apt-get` print, in the update staging folder until it is copied to the log.
-const PACKAGE_MANAGER_LOG: &str = "package-manager.log";
 
 /// The output of a dpkg query, in dpkg's own untranslated words.
 fn dpkg(command: &mut Command) -> Option<String> {
@@ -802,16 +739,21 @@ fn dpkg(command: &mut Command) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Copies what the package manager printed into the log, removes its file and returns the text.
-fn log_package_manager(shared: &State, file: &Path) -> String {
-    let said = std::fs::read_to_string(file).unwrap_or_default();
-    let _ = std::fs::remove_file(file);
-    for line in said.lines() {
-        shared.log.info(&format!("update package manager: {line}"));
-    }
-    said
+/// Keep apt's live UI explanation in anonymous memory, never in a staging log. Unlike a
+/// pipe this keeps accepting output if a privileged installation outlives the desktop.
+#[cfg(target_os = "linux")]
+fn package_output() -> std::io::Result<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: the name is NUL terminated. On success the descriptor is new and owned here.
+    let fd = unsafe { libc::memfd_create(c"apt".as_ptr(), libc::MFD_CLOEXEC) };
+    if fd == -1 { return Err(std::io::Error::last_os_error()); }
+    Ok(unsafe { std::fs::File::from_raw_fd(fd) })
 }
 
+#[cfg(not(target_os = "linux"))]
+fn package_output() -> std::io::Result<std::fs::File> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
 fn package_record(name: &str) -> Option<Package> {
     Package::parse(&dpkg(Command::new("dpkg-query").arg("--status").arg(name))?)
 }
@@ -849,16 +791,10 @@ fn deb_left_unobserved(installed: &InstalledApp, offered: &str) -> Option<Update
 /// this program's (signed) reckoning replace one dpkg orders after it, such as a test release.
 /// The program keeps running and restarts only when dpkg records the new version as installed.
 fn install_deb(app: &AppHandle, shared: &State, job: &UpdateInstallJob) {
-    let failed = |error: UpdateError, detail: Option<String>, reason: String| {
-        install_failed(app, shared, error, detail, &reason)
-    };
+    let failed = |error, detail| install_failed(app, shared, error, detail);
     let version = job.offer.release.version.to_string();
     let Some(installed) = installed_package() else {
-        return failed(
-            UpdateError::Install,
-            None,
-            "this program does not belong to an installed package".into(),
-        );
+        return failed(UpdateError::Install, None);
     };
     let package = dpkg(Command::new("dpkg-deb").arg("--field").arg(&job.path).args([
         "Package",
@@ -868,25 +804,14 @@ fn install_deb(app: &AppHandle, shared: &State, job: &UpdateInstallJob) {
     .and_then(|fields| Package::parse(&fields));
     if !package.as_ref().is_some_and(|p| p.updates(&installed, &version)) {
         let _ = std::fs::remove_file(&job.path);
-        return failed(
-            UpdateError::Integrity,
-            None,
-            format!("the package is {package:?}, not {version} of {installed:?}"),
-        );
+        return failed(UpdateError::Integrity, None);
     }
     let Some(marker) = HANDOVER_FAILED.get() else {
-        return failed(UpdateError::Generic, None, "no update staging folder".into());
+        return failed(UpdateError::Generic, None);
     };
-    let log = marker.with_file_name(PACKAGE_MANAGER_LOG);
-    // Appended: output a start has not copied to the log yet is kept.
-    let output = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log)
-        .and_then(|file| Ok((file.try_clone()?, file)));
-    let (stdout, stderr) = match output {
-        Ok(pair) => pair,
-        Err(e) => return failed(UpdateError::Generic, None, e.to_string()),
+    let Ok(mut output) = package_output() else { return failed(UpdateError::Generic, None) };
+    let (Ok(stdout), Ok(stderr)) = (output.try_clone(), output.try_clone()) else {
+        return failed(UpdateError::Generic, None);
     };
     let spawned = Command::new("pkexec")
         .args(["/usr/bin/apt-get", "install", "--yes", "--no-remove", "--allow-downgrades"])
@@ -901,15 +826,9 @@ fn install_deb(app: &AppHandle, shared: &State, job: &UpdateInstallJob) {
             let _ = std::fs::write(marker, format!("{DEB_MARKER}{version} {}", child.id()));
             *DEB.lock().unwrap() = Some(child);
         }
-        Err(e) => {
-            return failed(
-                UpdateError::Unauthorized,
-                Some(by_hand(&job.path)),
-                format!("pkexec did not start: {e}"),
-            );
-        }
+        Err(_) => return failed(UpdateError::Unauthorized, Some(by_hand(&job.path))),
     }
-    shared.log.info("update: asked the system to authorize the package manager");
+    shared.log.info(Notice::PackageAuthorization);
     let exit = loop {
         thread::sleep(Duration::from_millis(200));
         let mut handover = DEB.lock().unwrap();
@@ -927,38 +846,24 @@ fn install_deb(app: &AppHandle, shared: &State, job: &UpdateInstallJob) {
             }
         }
     };
-    let said = log_package_manager(shared, &log);
     let now = package_record(&installed.name);
     let handover = deb::settle(exit, now.as_ref(), &version);
     let _ = std::fs::remove_file(marker);
-    shared
-        .log
-        .info(&format!("update: the package manager ended with {exit:?}: {handover:?}"));
+    shared.log.info(Notice::PackageExit);
     match handover {
         Handover::Installed => {
-            shared.log.info("update: installed; restarting");
+            shared.log.info(Notice::UpdateInstalled);
             app.request_restart();
         }
-        Handover::Dismissed => failed(
-            UpdateError::AuthorizationDismissed,
-            None,
-            "the system's prompt was dismissed".into(),
-        ),
-        Handover::Unauthorized => failed(
-            UpdateError::Unauthorized,
-            Some(by_hand(&job.path)),
-            "the system did not authorize the installation".into(),
-        ),
-        Handover::NotInstalled => failed(
-            UpdateError::PackageManager,
-            deb::reasons(&said),
-            "the package manager did not install the package".into(),
-        ),
-        Handover::Unfinished => failed(
-            UpdateError::PackageUnfinished,
-            None,
-            format!("the package is left as {now:?}"),
-        ),
+        Handover::Dismissed => failed(UpdateError::AuthorizationDismissed, None),
+        Handover::Unauthorized => failed(UpdateError::Unauthorized, Some(by_hand(&job.path))),
+        Handover::NotInstalled => {
+            let mut said = String::new();
+            let detail = output.rewind().and_then(|_| output.read_to_string(&mut said)).ok()
+                .and_then(|_| deb::reasons(&said));
+            failed(UpdateError::PackageManager, detail);
+        }
+        Handover::Unfinished => failed(UpdateError::PackageUnfinished, None),
     }
 }
 
@@ -966,8 +871,6 @@ fn install_deb(app: &AppHandle, shared: &State, job: &UpdateInstallJob) {
 
 /// The command-line flag that makes this program the portable update's helper.
 const HELPER_FLAG: &str = "--lizzieyzy-portable-update";
-/// The helper's notes for the next start's log, in the update staging folder.
-const HELPER_LOG: &str = "portable-helper.log";
 /// How long the helper waits for the program to close (Java `waitForProcessExit`).
 const EXIT_WAIT: Duration = Duration::from_secs(30);
 
@@ -1026,10 +929,10 @@ fn marker_error(marker: &str) -> (UpdateError, Option<String>) {
 /// 立即更新 on the portable zip, while the program runs: unpacks the verified package into the
 /// program folder's work folder and copies this program as the helper. Nothing in the folder
 /// changes yet; a folder that cannot be written fails here.
-fn prepare_portable(app: &AppHandle, job: &UpdateInstallJob) -> Result<PortableHandover, (UpdateError, String)> {
-    let program = std::env::current_exe().map_err(|e| (UpdateError::Install, e.to_string()))?;
+fn prepare_portable(app: &AppHandle, job: &UpdateInstallJob) -> Result<PortableHandover, UpdateError> {
+    let program = std::env::current_exe().map_err(|_| UpdateError::Install)?;
     let (Some(folder), Some(name)) = (program.parent(), program.file_name()) else {
-        return Err((UpdateError::Install, format!("no program folder for {}", program.display())));
+        return Err(UpdateError::Install);
     };
     let binary = format!(
         "{}{}",
@@ -1046,13 +949,13 @@ fn prepare_portable(app: &AppHandle, job: &UpdateInstallJob) -> Result<PortableH
         &binary,
         &job.offer.release.version.to_string(),
     )
-    .map_err(|e| (portable_error(e.failure), e.to_string()))?;
+    .map_err(|e| portable_error(e.failure))?;
     let helper = job
         .path
         .with_file_name(format!("lizzieyzy-update-helper{}", std::env::consts::EXE_SUFFIX));
-    if let Err(e) = std::fs::copy(&program, &helper) {
+    if std::fs::copy(&program, &helper).is_err() {
         portable::discard(folder);
-        return Err((UpdateError::Install, format!("the helper could not be copied: {e}")));
+        return Err(UpdateError::Install);
     }
     Ok(PortableHandover {
         helper,
@@ -1067,7 +970,7 @@ fn start_helper(app: &AppHandle, shared: &State, handover: PortableHandover) {
     let Some(staging) = HANDOVER_FAILED.get().and_then(|m| m.parent()) else {
         return;
     };
-    shared.log.info("update: starting the portable update helper");
+    shared.log.info(Notice::UpdateHelperStarted);
     let mut command = Command::new(&handover.helper);
     command
         .arg(HELPER_FLAG)
@@ -1082,8 +985,8 @@ fn start_helper(app: &AppHandle, shared: &State, handover: PortableHandover) {
         // DETACHED_PROCESS: no console of its own.
         command.creation_flags(0x0000_0008);
     }
-    if let Err(e) = command.spawn() {
-        shared.log.warn(&format!("update: the portable update helper did not start: {e}"));
+    if command.spawn().is_err() {
+        shared.log.warn(Notice::UpdateHelperFailed);
         portable::discard(&handover.folder);
         handover_failed(app, shared, "install");
     }
@@ -1108,57 +1011,43 @@ pub fn helper() -> Option<i32> {
 }
 
 fn run_helper(folder: &Path, program: &OsStr, parent: u32, staging: &Path) -> i32 {
-    let mut log = std::fs::File::create(staging.join(HELPER_LOG)).ok();
-    let mut note = |text: &str| {
-        if let Some(file) = log.as_mut() {
-            let _ = writeln!(file, "{text}");
-        }
-    };
-    let failed = |note: &mut dyn FnMut(&str), failure: PortableFailure, detail: &str, link: Option<&Path>| {
-        note(&format!("failed ({failure:?}): {detail}"));
+    let failed = |failure: PortableFailure, link: Option<&Path>| {
         let _ = std::fs::write(staging.join("handover-failed"), marker(failure, link));
     };
-    // The log names no install path.
-    note(&format!("helper for {}", program.to_string_lossy()));
     let claim = match portable::claim(folder) {
         Ok(claim) => claim,
         Err(e) => {
-            failed(&mut note, e.failure, &e.detail, e.link.as_deref());
-            reopen(folder, program, &mut note);
+            failed(e.failure, e.link.as_deref());
+            reopen(folder, program);
             return 1;
         }
     };
-    note(&format!("version {}", claim.version()));
     if !wait_for_exit(parent, EXIT_WAIT) {
         // The program is still open: nothing was changed, and it is not opened a second time.
-        failed(&mut note, PortableFailure::InUse, "the program did not close", None);
+        failed(PortableFailure::InUse, None);
         return 1;
     }
     #[cfg(feature = "acceptance")]
     let stop_after = std::env::var("LIZZIEYZY_TAURI_UPDATE_HELPER_STOP_AFTER")
         .ok()
         .and_then(|n| n.parse::<usize>().ok());
+    #[cfg(feature = "acceptance")]
     let mut count = 0usize;
-    let result = claim.apply(&mut |file| {
-        count += 1;
-        note(&format!("replaced {file}"));
-        // Acceptance builds only: the helper stops as if the computer had, mid-way.
+    let result = claim.apply(&mut |_| {
         #[cfg(feature = "acceptance")]
-        if stop_after == Some(count) {
-            std::process::exit(9);
+        {
+            count += 1;
+            if stop_after == Some(count) { std::process::exit(9); }
         }
     });
-    match result {
-        Ok(()) => note(&format!("done: {count} files")),
-        Err(e) => failed(&mut note, e.failure, &e.detail, e.link.as_deref()),
-    }
-    reopen(folder, program, &mut note);
+    if let Err(e) = result { failed(e.failure, e.link.as_deref()); }
+    reopen(folder, program);
     0
 }
 
-fn reopen(folder: &Path, program: &OsStr, note: &mut dyn FnMut(&str)) {
-    if let Err(e) = Command::new(folder.join(program)).current_dir(folder).spawn() {
-        note(&format!("the program could not open: {e}"));
+fn reopen(folder: &Path, program: &OsStr) {
+    if Command::new(folder.join(program)).current_dir(folder).spawn().is_err() {
+        eprintln!("LizzieYzy Next: reopen failed");
     }
 }
 
@@ -1675,19 +1564,18 @@ mod tests {
         assert!(server.requests().is_empty(), "{:?}", server.requests());
     }
 
-    /// The portable update helper's first note, which the next start writes to app.log, names the
-    /// helper and its program but not the folder the program is installed in.
     #[test]
-    fn the_helper_names_itself_without_the_program_folder() {
+    fn the_helper_reports_failure_without_staging_a_copy_of_untrusted_text() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("Users").join("someone").join("LizzieYzy Next");
         let staging = dir.path().join("staging");
         std::fs::create_dir_all(&staging).unwrap();
-        assert_eq!(run_helper(&folder, OsStr::new("lizzieyzy-next.exe"), std::process::id(), &staging), 1);
-        let notes = std::fs::read_to_string(staging.join(HELPER_LOG)).unwrap();
-        let banner = notes.lines().next().unwrap();
-        assert!(banner.starts_with("helper for lizzieyzy-next.exe"), "{notes}");
-        assert!(!banner.contains("someone") && !banner.contains("LizzieYzy Next"), "{notes}");
+        let old = staging.join("portable-helper.log");
+        std::fs::write(&old, "earlier run").unwrap();
+        assert_eq!(run_helper(&folder, OsStr::new("token=secret.exe"), std::process::id(), &staging), 1);
+        assert_eq!(std::fs::read_to_string(old).unwrap(), "earlier run");
+        let result = std::fs::read_to_string(staging.join("handover-failed")).unwrap();
+        assert!(!result.contains("secret") && !result.contains("someone"), "{result}");
     }
 
     /// An update that could not be undone at a link: the work folder itself as the link has its

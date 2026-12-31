@@ -4,6 +4,7 @@
 //! wants when its thread starts sends nothing (its `Cancel` may have come before it was
 //! registered), a cancelled request sends no further GET, and the core drops whatever it still
 //! delivers. Addresses carry the searched username, so only the host reaches the log.
+use lizzie_core::diagnostics::journal::{Operation, ResultCode};
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,7 +29,7 @@ pub struct Adapter {
 /// to publish when a reply changed something.
 trait Host: Clone + Send + 'static {
     fn workbench(&self) -> &Mutex<Workbench>;
-    fn warn(&self, message: &str);
+    fn warn(&self);
     fn changed(&self);
 }
 
@@ -42,8 +43,8 @@ impl Host for AppHost {
     fn workbench(&self) -> &Mutex<Workbench> {
         &self.shared.workbench
     }
-    fn warn(&self, message: &str) {
-        self.shared.log.warn(message);
+    fn warn(&self) {
+        self.shared.log.warn(lizzie_core::diagnostics::journal::Notice::OgsRequestFailed);
     }
     fn changed(&self) {
         publish(&self.app, &self.shared);
@@ -82,8 +83,8 @@ impl Adapter {
                         let Some(reply) = reply else {
                             return;
                         };
-                        if let Reply::Failed(failure) = &reply {
-                            host.warn(&format!("ogs kifu request failed: {failure:?}"));
+                        if matches!(reply, Reply::Failed(_)) {
+                            host.warn();
                         }
                         if cancelled.load(Ordering::Acquire) {
                             return;
@@ -166,15 +167,7 @@ impl Http for Transport {
         }
         let started = Instant::now();
         let observe = |status: Option<u16>| {
-            crate::logging::network(&lizzie_core::diagnostics::NetworkExchange {
-                remote: false,
-                method: "GET",
-                host: url,
-                category: lizzie_core::diagnostics::EndpointCategory::Other,
-                status,
-                latency_ms: started.elapsed().as_millis() as u64,
-                outcome: if status == Some(200) { "ok" } else { "failed" },
-            })
+            crate::logging::network(Operation::Ogs, ResultCode::http(status, status == Some(200)), started)
         };
         let reply = self
             .client
@@ -352,7 +345,7 @@ mod tests {
         fn workbench(&self) -> &Mutex<Workbench> {
             &self.workbench
         }
-        fn warn(&self, _: &str) {}
+        fn warn(&self) {}
         fn changed(&self) {
             self.changed.fetch_add(1, Ordering::SeqCst);
         }

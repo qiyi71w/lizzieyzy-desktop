@@ -4,6 +4,9 @@
 //! the platform adapter does: the source owns only the main line, user branches and comments
 //! stay, browsing follows only from the live end, stale replies are dropped.
 
+#[path = "support/seal.rs"]
+mod seal;
+
 use std::time::{Duration, Instant};
 
 use lizzie_core::api::{CommandResult, EditCommand, LiveCategory, LiveStatus, LiveWinrate, OnlineCommand, OnlineJob, PageReport};
@@ -923,4 +926,36 @@ fn yike_web_window_without_known_bounds_keeps_nothing() {
     wb.record_yike_browser(true);
     drop(wb);
     assert_eq!(workbench(dir.path()).persisted().yike_browser, None, "the next opening uses Java's default place");
+}
+
+#[test]
+fn yike_diagnostics_report_failures_and_progress_without_room_contents() {
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, SyncStep};
+    use lizzie_core::diagnostics::TraceScope;
+    let dir = tempfile::tempdir().unwrap();
+    let mut wb = workbench(dir.path());
+    wb.set_full_trace(true, Some(vec![TraceScope::ReadBoardYike])).unwrap();
+    wb.online(OnlineCommand::Open {
+        url: "https://home.yikeweiqi.com/#/unite/631958".into(), refresh_seconds: 5,
+    }).unwrap();
+    for (tag, body) in [
+        ("error", ""),
+        ("resp", "Cookie: marker-cookie\n{\"key\":\"marker-truncated"),
+        ("resp", r#"{"code":0,"data":{"sgf":"(;GM[1]SZ[19]PB[marker-player];B[aa]C[marker-chat])","hands_count":1}}"#),
+    ] {
+        assert!(wb.online_page(PageReport::Unite {
+            room: 631958, tag: tag.into(), status: 200, body: body.into(),
+            message: "Authorization: Bearer marker-token\npassword=\"marker-password;".into(),
+        }));
+    }
+    seal::journal(wb.diagnostics());
+    for channel in [Channel::Daily, Channel::BoardTrace] {
+        let events: Vec<_> = read(&wb.storage().logs_dir, channel).unwrap()
+            .flat_map(|s| s.unwrap().records).map(|r| r.event).collect();
+        let text = serde_json::to_string(&events).unwrap();
+        assert!(!text.contains("marker-") && !text.contains("631958"));
+        assert!(events.contains(&Event::Sync(SyncStep::YikeFailed)));
+        assert!(events.contains(&Event::Sync(SyncStep::YikeInvalid)));
+        assert!(events.contains(&Event::Sync(SyncStep::YikeResponse)));
+    }
 }

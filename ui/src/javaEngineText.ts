@@ -142,7 +142,6 @@ registerProduct({
     jei_dependency: "依赖 Java 版目录",
     jei_start: "启动引擎",
     jei_resources: "打开资源目录",
-    jei_reportLog: "查看详细日志",
   },
   ZhTw: {
     jei_same: "項目相同",
@@ -256,7 +255,6 @@ registerProduct({
     jei_dependency: "依賴 Java 版目錄",
     jei_start: "啟動引擎",
     jei_resources: "開啟資源目錄",
-    jei_reportLog: "檢視詳細記錄",
   },
   EnUs: {
     jei_same: "Identical entry",
@@ -370,7 +368,6 @@ registerProduct({
     jei_dependency: "Uses Java folders",
     jei_start: "Start engine",
     jei_resources: "Open resource folder",
-    jei_reportLog: "View detailed log",
   },
   JaJp: {
     jei_same: "同じ項目",
@@ -484,7 +481,6 @@ registerProduct({
     jei_dependency: "Java 版フォルダーを使用",
     jei_start: "エンジンを起動",
     jei_resources: "リソースフォルダーを開く",
-    jei_reportLog: "詳細ログを表示",
   },
   KoKr: {
     jei_same: "동일한 항목",
@@ -598,7 +594,6 @@ registerProduct({
     jei_dependency: "Java 버전 폴더 사용",
     jei_start: "엔진 시작",
     jei_resources: "리소스 폴더 열기",
-    jei_reportLog: "상세 로그 보기",
   },
   ThTh: {
     jei_same: "รายการเหมือนกัน",
@@ -712,7 +707,6 @@ registerProduct({
     jei_dependency: "ใช้โฟลเดอร์เวอร์ชัน Java",
     jei_start: "เริ่มเอนจิน",
     jei_resources: "เปิดโฟลเดอร์ทรัพยากร",
-    jei_reportLog: "ดูบันทึกโดยละเอียด",
   },
 });
 

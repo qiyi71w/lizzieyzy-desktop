@@ -225,7 +225,7 @@ impl Workbench {
             // 远程引擎: measured scenes describe this machine, not the SSH host
             // (`MeasuredKataGoTuning` refuses remote analysis).
             let started = match self.analysis_ssh().cloned() {
-                Some(ssh) => self.engines.start_worker_on(&command, "WholeGameAnalysis", Some(&ssh)),
+                Some(ssh) => self.engines.start_worker_on(&command, Some(&ssh)),
                 None => self.engines.start_whole_game_worker(&command, &base, saved),
             };
             started.ok().map(|instance| Engine::Process { instance, queries: HashMap::new() })
@@ -271,9 +271,10 @@ impl Workbench {
                         moves_ownership: ownership && self.config.display.use_moves_ownership };
                     for n in missing {
                         let id = format!("whole{}-{}-{}-{n}", s.id, s.deep as u8, s.attempts);
-                        sent &= self.engines.worker_send(*instance, &kata_analysis::query(&id, &s.record, n, &options));
+                        let request = self.engines.worker_query(*instance, &kata_analysis::query(&id, &s.record, n, &options));
+                        sent &= request.is_some();
                         let node = s.record.node(n);
-                        queries.insert(id, Query { node: n, stamp: node.stamp, komi: s.komi, draw_bias: None, rules_rev: s.rules_rev, to_play: node.to_play });
+                        queries.insert(id, Query { request, node: n, stamp: node.stamp, komi: s.komi, draw_bias: None, rules_rev: s.rules_rev, to_play: node.to_play });
                     }
                 }
                 Engine::Lease { queue, .. } => *queue = missing.into(),
@@ -410,7 +411,8 @@ impl Workbench {
                 };
                 let s = self.whole_game.session.as_mut()?;
                 let Some(Engine::Process { queries, .. }) = s.engine.as_mut() else { return None };
-                let q = queries.remove(&id)?;
+                let mut q = queries.remove(&id)?;
+                q.answered(&self.diagnostics, line.len(), result.as_ref());
                 let done = queries.is_empty(); s.answered += 1; s.pass_clean &= result.is_some();
                 if let Some(line) = result { self.whole_game_store(&q, line, false); }
                 if done { self.whole_game_pass_done(); }
@@ -424,7 +426,7 @@ impl Workbench {
             }
             RuntimeEvent::LeaseResult { lease: l, doc, node, stamp, komi, draw_bias, rules_rev, to_play, line, .. } if lease == Some(l) => {
                 if self.whole_game.session.as_ref().is_some_and(|s| s.doc == doc) {
-                    self.whole_game_store(&Query { node, stamp, komi, draw_bias: Some(draw_bias), rules_rev, to_play }, line, true);
+                    self.whole_game_store(&Query { request: None, node, stamp, komi, draw_bias: Some(draw_bias), rules_rev, to_play }, line, true);
                     if let Some(s) = self.whole_game.session.as_mut() { s.answered += 1; }
                 }
                 self.whole_game_lease_next();

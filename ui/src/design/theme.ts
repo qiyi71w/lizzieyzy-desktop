@@ -162,7 +162,7 @@ function report(): void {
   const key = JSON.stringify([r, g, b, theme]);
   if (key === reported) return;
   reported = key;
-  void invoke("set_window_appearance", { ground: [r, g, b], theme }).catch((e: unknown) => console.error("window appearance", e));
+  void invoke("set_window_appearance", { ground: [r, g, b], theme }).catch(() => console.error("window appearance"));
 }
 
 function changed(): void {

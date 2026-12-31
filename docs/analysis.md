@@ -511,7 +511,11 @@ record's saved analysis is unchanged.
   continues from it and asks only for the positions still below the requested visits (all of them
   with **Always overwrite existing analysis results**). A borrowed engine searches a record that
   declares no rules with the rules it had when it was taken over, not with those of the record
-  before. The **Batch analysis progress table** lists the current record and the ones still to analyse
+  before. When borrowing, **Batch deep analysis** checks each queued record against the foreground
+  engine's game type and the selected Zhizi model's supported rules and board sizes. On a known
+  mismatch the batch stops, explains why and returns the engine. Earlier copies are kept. The
+  incompatible record stays first in the queue and gets no copy, even if no moves need analysis.
+  The **Batch analysis progress table** lists the current record and the ones still to analyse
   (finished ones leave the list), with the current record's progress, **Add Files** (增加棋谱),
   **Clear** (清空) (which stops a running batch first), and per-row **Prior** (优先) / **Up** (上移) /
   **Down** (下移) / **Delete** (删除); it opens by itself when **Batch analyze** of several records
@@ -558,7 +562,7 @@ record's saved analysis is unchanged.
   (measured tuning describes this computer and is not applied). The chosen depth is saved on start
   in `wholeGame.deepVisits`; invalid stored values fall back to 1,000, matching Java.
 - <a id="analysis-engine-game-type"></a>An analysis engine for another game type: when the
-  analysis engine of **Deep analysis settings** is not for the open record's game type (a Go
+  analysis engine of **Deep analysis settings** is not for the game type of the record being analysed (a Go
   KataGo and a Gomoku record, a KataGomo and a Go record), automatic quick analysis, **Flash
   analysis** and **Batch deep analysis** do not analyse and say why.
   - A command made with **Choose Engine** and not edited since belongs to that engine entry,

@@ -1074,7 +1074,7 @@ impl Workbench {
             // sent to it.
             if let Some(stop) = self.category_stop(id) {
                 let stop = CategoryStopView { engine: p.entry_name.clone(), ..stop };
-                self.log(true, format!("an engine game participant is of another category: {stop:?}"));
+                self.log(true, crate::diagnostics::journal::Notice::EngineCategoryMismatch);
                 self.matches.run.as_mut().unwrap().category_stop = Some((n as u8 + 1, stop));
                 self.match_end(MatchEnd::CategoryMismatch, None);
                 return;
@@ -1401,7 +1401,7 @@ impl Workbench {
                 if let Some(at) = self.matches.awaiting_exit.iter().position(|id| *id == f.instance) {
                     self.matches.awaiting_exit.swap_remove(at);
                     if !self.matches.run.as_ref().is_some_and(|r| r.sides.iter().any(|p| p.instance == f.instance)) {
-                        self.log(true, format!("match participant {} exited after release", f.instance));
+                        self.log(true, crate::diagnostics::journal::Notice::MatchParticipantExited);
                         return None;
                     }
                 }
@@ -1416,7 +1416,7 @@ impl Workbench {
                     p.start_failure = Some(reason);
                 }
                 r.failed.push((f.profile_id, f.foreground));
-                self.log(true, format!("match participant {} failed: {reason}", f.instance));
+                self.log(true, crate::diagnostics::journal::Notice::MatchParticipantFailed);
                 None
             }
             event => Some(event),
@@ -1531,10 +1531,7 @@ impl Workbench {
             return;
         }
         if snapshot_failed {
-            self.log(
-                true,
-                "engine does not report the match comment parameter; omitting its unknown value".into(),
-            );
+            self.log(true, crate::diagnostics::journal::Notice::MatchParameterMissing);
         }
         if ending {
             self.match_release();
@@ -1622,7 +1619,7 @@ impl Workbench {
         // The black engine chose a 禁手点 (its rules are not the record's): nothing is played and
         // the game ends without a result.
         if let Some(forbidden) = point.and_then(|p| self.forbidden_move(side, p)) {
-            self.log(true, format!("the black engine chose a forbidden point: {forbidden:?}"));
+            self.log(true, crate::diagnostics::journal::Notice::ForbiddenMove);
             self.matches.run.as_mut().unwrap().forbidden = Some(forbidden);
             self.match_end(MatchEnd::ForbiddenMove, None);
             return;

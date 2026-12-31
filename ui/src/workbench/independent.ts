@@ -79,8 +79,8 @@ async function openWindow(board: IndependentBoard): Promise<void> {
     w.open = true;
     w.lastSent = "";
     w.onTop = null;
-  } catch (e) {
-    console.error(`opening the floating ${board} board failed`, e);
+  } catch {
+    console.error("opening the floating board failed");
   } finally {
     w.opening = false;
     repaint();

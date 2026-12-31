@@ -4,7 +4,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandReply, CommandResult, ConsoleLineView, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, RecordReplaced, ResourceEngineChoice, SlotRef, SlotThumbnail, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
+import type { ApiError, AppearanceCatalog, AppearanceSettings, Command, CommandFile, CommandReading, CommandReply, CommandResult, ConsoleLineView, DiagnosticHistory, DiagnosticSelection, EngineProfile, FunctionMatch, GomokuRule, Language, LogsStatus, RecordReplaced, ResourceEngineChoice, SlotRef, SlotThumbnail, ThemeImages, ThemeSettings, WorkbenchView } from "./generated";
 
 /** Called just before a request that can show a native modal dialog (a file or folder chooser)
  *  goes to the Rust side, so what a modal dialog ends (布局编辑模式) ends before it shows. */
@@ -68,16 +68,22 @@ export function lastReplaced(): RecordReplaced | null {
  *  its answer with this one (`===`) and closes without a word, undoing what its opening did. */
 export const OTHER_RECORD: CommandResult = Object.freeze({ type: "Unchanged" });
 
+/** The first published view known to include the capture decision, not a save receipt. */
+export type DesktopResult = CommandResult & { captureView?: number };
+
 /** Sends `command` for the record `document`: the one a dialog was opened on, or the one the
  *  page shows (app.ts shownRecord). A command that acts on the open record does nothing, and
  *  answers `OTHER_RECORD`, when the core has another record open by then; commands of no record
  *  (settings, engines, layouts) run whatever is open. Null names no record. */
-export async function dispatch(command: Command, document: number | null, toolPosition?: { revision: number; node: number; numberView?: number }): Promise<CommandResult> {
+export async function dispatch(command: Command, document: number | null, toolPosition?: { revision: number; node: number; numberView?: number }): Promise<DesktopResult> {
   if (chooses(command)) nativeDialog();
-  const reply = await invoke<CommandReply & { numberView?: number }>("dispatch_command", { command, document, toolPosition });
+  const reply = await invoke<CommandReply & { numberView?: number; captureView?: number }>("dispatch_command", { command, document, toolPosition });
   if (toolPosition && reply.numberView !== undefined) toolPosition.numberView = reply.numberView;
   if (reply.replaced) replaced = reply.replaced;
-  return reply.other_record ? OTHER_RECORD : reply.result;
+  if (reply.other_record) return OTHER_RECORD;
+  const result: DesktopResult = reply.result;
+  if (reply.captureView !== undefined) result.captureView = reply.captureView;
+  return result;
 }
 
 export function searchFunctions(query: string, language: Language): Promise<FunctionMatch[]> {
@@ -119,6 +125,24 @@ export function snapshot(): Promise<WorkbenchView> {
  *  not a release date). */
 export function appVersion(): Promise<string> {
   return invoke<string>("app_version");
+}
+
+export function logWritesFailed(): Promise<boolean> {
+  return invoke<boolean>("log_writes_failed");
+}
+
+export interface ImageInventory { id: string; times: number[]; offset: number; total: number; limit: number; gaps: boolean }
+
+export function diagnosticImages(selection: DiagnosticSelection, continuation: [string, number, number[]] | null = null): Promise<ImageInventory> {
+  return invoke("diagnostic_images", { selection, continuation });
+}
+
+export function diagnosticImage(id: string, index: number | null): Promise<ArrayBuffer> {
+  return invoke("diagnostic_image", { id, index });
+}
+
+export function diagnosticHistory(selection: DiagnosticSelection | null): Promise<DiagnosticHistory> {
+  return invoke<DiagnosticHistory>("diagnostic_history", { selection });
 }
 
 export function logsStatus(): Promise<LogsStatus> {

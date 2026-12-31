@@ -6,14 +6,6 @@ use crate::api::{ApiError, ErrorKind};
 use crate::diagnostics::{Diagnostics, LoggingSettings, TraceScope};
 
 impl Workbench {
-    /// Records through `diagnostics`, the application's recorder that the network adapters
-    /// share, with the saved switches.
-    pub fn set_diagnostics(&mut self, diagnostics: Diagnostics) {
-        diagnostics.apply(&self.config.logging);
-        self.engines.set_diagnostics(diagnostics.clone());
-        self.diagnostics = diagnostics;
-    }
-
     pub fn diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
     }
@@ -25,14 +17,20 @@ impl Workbench {
         if settings == self.config.logging {
             return Ok(false);
         }
+        let module = crate::diagnostics::DiagnosticModule::ReadBoardYike;
+        let changed = settings.records(module) != self.config.logging.records(module);
         self.commit_config(|c| c.logging = settings.clone())?;
-        self.diagnostics.apply(&settings);
+        self.engines.split_diagnostics();
+        self.diagnostics.apply_and_record(&settings);
+        if changed { self.readboard_policy(); }
         Ok(true)
     }
 
     /// The saved switches changed elsewhere (a Java import).
     pub(super) fn logging_replaced(&mut self) {
-        self.diagnostics.apply(&self.config.logging);
+        self.engines.split_diagnostics();
+        self.diagnostics.apply_and_record(&self.config.logging);
+        self.readboard_policy();
     }
 
     /// 完整日志 on or off. Turning it on starts a session for `scopes` (none chosen means all,
@@ -41,9 +39,12 @@ impl Workbench {
     /// stops. Off ends the session (停止完整日志).
     pub fn set_full_trace(&mut self, enabled: bool, scopes: Option<Vec<TraceScope>>) -> Result<bool, ApiError> {
         if !enabled {
+            if self.diagnostics.full_trace().contains(&TraceScope::EngineGtp) {
+                self.engines.split_diagnostics();
+            }
             let stopped = self.diagnostics.stop_full_trace();
             if stopped {
-                self.log(false, "full trace stopped".into());
+                self.log(false, crate::diagnostics::journal::Notice::TraceStopped);
             }
             return Ok(stopped);
         }
@@ -59,11 +60,16 @@ impl Workbench {
             }
             None => self.config.logging.preferred_full_trace_scopes.clone(),
         };
+        if scopes.is_empty() || scopes.contains(&TraceScope::EngineGtp) {
+            self.engines.split_diagnostics();
+        }
         self.diagnostics
             .start_full_trace(&scopes)
             .map_err(|e| ApiError::new(ErrorKind::Io, format!("full trace: {e}")))?;
-        let names: Vec<&str> = self.diagnostics.full_trace().into_iter().map(TraceScope::wire_name).collect();
-        self.log(false, format!("full trace started ({})", names.join(", ")));
+        if scopes.is_empty() || scopes.contains(&TraceScope::ReadBoardYike) {
+            self.readboard_link();
+        }
+        self.log(false, crate::diagnostics::journal::Notice::TraceStarted);
         Ok(true)
     }
 }

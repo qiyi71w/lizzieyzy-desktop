@@ -50,7 +50,7 @@ pub(super) fn close(app: &AppHandle, shared: &Shared, board: IndependentBoard) -
                     let bar = match toolbar { lizzie_core::settings::BottomToolbar::Hidden => 0.0,
                         lizzie_core::settings::BottomToolbar::Simple => 26.0 };
                     p.width = ((f64::from(p.height) - bar * scale) * 1.65).max(1.0) as u32;
-                    if let Err(error) = set_outer(&window, p, true) { shared.log.warn(&error.message); }
+                    if set_outer(&window, p, true).is_err() { shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed); }
                 }
             }
         }
@@ -60,8 +60,8 @@ pub(super) fn close(app: &AppHandle, shared: &Shared, board: IndependentBoard) -
 
 /// Asks the main window to close `board` as the board's own close button does (btnClose).
 pub(super) fn request_close(app: &AppHandle, board: IndependentBoard) {
-    if let Err(error) = app.emit_to("main", INPUT_EVENT, serde_json::json!({ "board": board, "type": "close" })) {
-        app.state::<State>().log.warn(&error.to_string());
+    if app.emit_to("main", INPUT_EVENT, serde_json::json!({ "board": board, "type": "close" })).is_err() {
+        app.state::<State>().log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
     }
 }
 
@@ -162,8 +162,8 @@ pub(super) fn restore(app: &AppHandle, shared: &Shared) {
         layouts.custom_layout(layouts.current).filter(|c| c.restore_window).cloned()
     };
     let Some(layout) = layout else { return; };
-    if let Err(error) = place(app, &layout) {
-        shared.log.warn(&error.message);
+    if place(app, &layout).is_err() {
+        shared.log.warn(lizzie_core::diagnostics::journal::Notice::WindowFailed);
         let _ = app.emit_to("main", PLACEMENT_FAILED_EVENT, &layout.name);
     }
 }

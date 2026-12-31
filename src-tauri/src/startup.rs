@@ -2,7 +2,8 @@
 //! runs, so without this a missing system web view (the WebView2 Runtime on Windows) would end a
 //! windowless release build with no message and no log line.
 
-use std::borrow::Cow;
+use crate::logging::record_crash;
+use lizzie_core::diagnostics::journal::Crash;
 use std::path::{Path, PathBuf};
 
 use lizzie_core::storage::portable::ExistingData;
@@ -19,20 +20,6 @@ pub enum Failure {
     ConfigFolderUnavailable(Option<PathBuf>),
     /// Any other error while creating the application or its window.
     Other(String),
-}
-
-impl Failure {
-    fn detail(&self) -> Cow<'_, str> {
-        match self {
-            #[cfg(windows)]
-            Failure::MissingWebView(e) => e.into(),
-            Failure::ConfigFolderUnavailable(Some(folder)) => {
-                format!("configuration folder unavailable: {}", folder.display()).into()
-            }
-            Failure::ConfigFolderUnavailable(None) => "configuration folder unavailable".into(),
-            Failure::Other(e) => e.into(),
-        }
-    }
 }
 
 /// The storage roots of the running identity ([`StorageRoots::resolve`]): the program folder's
@@ -91,13 +78,20 @@ fn roaming_unverified() -> Option<PathBuf> {
     }
 }
 
-/// Records the failure in `crash.log` under `logs`, writes it to stderr and, on Windows (no
-/// console), shows it in a message box.
+/// Only the local Windows dialog receives details needed to fix a startup failure.
 pub fn report(logs: Option<&Path>, failure: &Failure) {
-    let entry = format!("STARTUP {}", failure.detail());
-    let crash = logs.and_then(|logs| crate::logging::append_crash(logs, &entry));
+    let kind = match failure {
+        #[cfg(windows)]
+        Failure::MissingWebView(_) => Crash::MissingRuntime,
+        Failure::ConfigFolderUnavailable(_) => Crash::ConfigUnavailable,
+        Failure::Other(_detail) => Crash::Startup,
+    };
+    let crash = logs.and_then(|logs| record_crash(logs, kind).ok());
+    eprintln!("LizzieYzy Next: {kind:?}");
+    #[cfg(not(windows))]
+    let _ = crash;
+    #[cfg(windows)]
     let text = message(failure, crash.as_deref(), chinese());
-    eprintln!("{text}");
     #[cfg(windows)]
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
@@ -107,10 +101,12 @@ pub fn report(logs: Option<&Path>, failure: &Failure) {
         .show();
 }
 
+#[cfg(windows)]
 fn chinese() -> bool {
     sys_locale::get_locale().is_some_and(|l| l.starts_with("zh"))
 }
 
+#[cfg(any(windows, test))]
 fn message(failure: &Failure, crash: Option<&Path>, chinese: bool) -> String {
     let mut text = match (failure, chinese) {
         #[cfg(windows)]
@@ -151,9 +147,9 @@ fn message(failure: &Failure, crash: Option<&Path>, chinese: bool) -> String {
     };
     if let Some(path) = crash {
         text.push_str(&if chinese {
-            format!("\n\n详细信息已写入：{}", path.display())
+            format!("\n\n错误类别已记录在：{}", path.display())
         } else {
-            format!("\n\nDetails were written to: {}", path.display())
+            format!("\n\nError category recorded in: {}", path.display())
         });
     }
     text

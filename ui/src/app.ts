@@ -1,7 +1,7 @@
-// UI controller: holds the latest projection from Rust and sends commands. Commands are sent one
-// at a time in the order the user issued them (like Swing's event queue), so a quick Down/Up pair
-// can never be applied in the opposite order.
-import { dispatch, lastReplaced, nativeDialog, OTHER_RECORD } from "./contract/client";
+// UI controller: holds the latest projection from Rust and sends workbench commands in order,
+// so a quick Down/Up pair can never be applied in the opposite order.
+import { dispatch, lastReplaced, nativeDialog, OTHER_RECORD, type DesktopResult } from "./contract/client";
+import { CommandQueue } from "./commandQueue";
 import type { CoachLevelView, Command, CommandResult, CommentLabels, ExportKind, Navigation, StoneSound, TreeNodeView, WorkbenchView } from "./contract/generated";
 import { ask, confirm, message, timedMessage } from "./dialogs";
 import { product, registerProduct, t } from "./i18n";
@@ -119,7 +119,7 @@ export function apply(view: WorkbenchView): void {
   listeners.forEach((l) => l());
 }
 
-let queue: Promise<unknown> = Promise.resolve();
+const queue = new CommandQueue();
 
 /** Refusals Java says in a 3 s message rather than a dialog: a desktop move during Web 试下
  *  (LizzieFrame.showTrialBlockedHint) and a delete during an AI 陪练 game
@@ -186,22 +186,22 @@ export function anotherRecordShown(record: number | null): Promise<void> {
 // Only synchronous requests from this control activation carry its displayed position.
 let toolPosition: { revision: number; node: number; numberView?: number } | undefined;
 export function fromTool(view: WorkbenchView, activate: () => void) {
-  const before = queue;
+  const before = queue.pending;
   const previous = toolPosition;
   const position: NonNullable<typeof toolPosition> = { revision: view.document.revision, node: view.position.node };
   toolPosition = position;
   try { activate(); } finally { toolPosition = previous; }
   // A subsequent number must bind to the view produced by this activation.
-  return queue === before ? undefined : queue.then(() => position.numberView);
+  return queue.pending === before ? undefined : queue.pending.then(() => position.numberView);
 }
 
-/** Sends a command after the previously issued ones, for `record` (the record shown now unless
+/** Sends a command for `record` (the record shown now unless
  *  the caller took it earlier, as a dialog does when it opens). Errors are shown, not thrown. A
  *  refusal is shown too, unless `presented` returns true for its message key: the caller then
  *  shows it. */
-export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<CommandResult | null> {
+export function run(command: Command, record: number | null = shownRecord(), presented?: (key: string) => boolean): Promise<DesktopResult | null> {
   const position = toolPosition;
-  const next = queue.then(async () => {
+  return queue.run(command, async () => {
     try {
       const result = position && command.type === "Tsumego"
         ? await dispatch(command, record, position)
@@ -219,6 +219,9 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "product.jei_unsafeShared": product("jei_unsafeShared"),
           "product.importNeedsReplace": product("importNeedsReplace"),
           "product.quickLinkFailed": product("quickLinkFailed"),
+          "product.textSave": `${t("DiagnosticsDialog.exportFailure")} ${product("textSave")}`,
+          "product.textFailed": product("textFailed"),
+          "product.textInUse": product("textInUse"),
           "LizzieFrame.setupEditRequiresRootOnly": t("LizzieFrame.setupEditRequiresRootOnly"),
           "LizzieFrame.setupModeRequiresRootOnly": t("LizzieFrame.setupModeRequiresRootOnly"),
           "EngineManager.setupModeActive": t("EngineManager.setupModeActive"),
@@ -288,13 +291,11 @@ export function run(command: Command, record: number | null = shownRecord(), pre
       const text = command.type === "Tuning" ? errorText(e, tuningText) : errorText(e);
       // Only the command kind: arguments may hold credentials (ikatago scan, proxy settings).
       const op = "op" in command ? `.${"type" in command.op ? command.op.type : command.op.op}` : "";
-      console.error("command failed", `${command.type}${op}`, e);
+      console.error("command failed", `${command.type}${op}`);
       await message(t("Message.title"), text, "error");
       return null;
     }
   });
-  queue = next;
-  return next;
 }
 
 export function navigate(nav: Navigation): void {

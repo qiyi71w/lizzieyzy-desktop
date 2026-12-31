@@ -31,10 +31,8 @@
 //!   opens its first overlay and holds back the others until disabled, as a window system slow to
 //!   create windows would.
 //!
-//! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, every board synchronization line in and out
-//! (and each launch, stop, end and exit) is appended to it as
-//! `<ms since epoch>\t<helper>\t<kind>\t<text>`; a launch's text is its program, its arguments and
-//! its working directory.
+//! When `LIZZIEYZY_TAURI_READBOARD_WIRE` names a file, board synchronization traffic is
+//! recorded as `<epoch ms>\t<helper>\t<direction>\t<category>\t<bytes>`, one row per event.
 //! `LIZZIEYZY_TAURI_READBOARD_KIND` (`native` or `simplified`) chooses the tool this run offers
 //! (`crate::readboard::kind`).
 
@@ -60,28 +58,40 @@ static WIRE: LazyLock<Option<Mutex<File>>> = LazyLock::new(|| {
     OpenOptions::new().create(true).append(true).open(path).ok().map(Mutex::new)
 });
 
-fn wire(helper: HelperId, kind: &str, text: &str) {
+fn wire(helper: HelperId, direction: &'static str, category: &'static str, bytes: usize) {
     let Some(file) = WIRE.as_ref() else { return };
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let _ = writeln!(file.lock().unwrap(), "{ms}\t{helper}\t{kind}\t{text}");
+    let _ = writeln!(file.lock().unwrap(), "{ms}\t{helper}\t{direction}\t{category}\t{bytes}");
 }
 
 /// A helper's output as it reaches the workbench.
 pub fn wire_input(helper: HelperId, input: &HelperInput) {
+    use lizzie_core::readboard::protocol::{parse_line, Inbound};
+    if WIRE.is_none() { return; }
     match input {
-        HelperInput::Line(line) => wire(helper, "IN", line),
-        HelperInput::Ended { error } => wire(helper, "END", error.as_deref().unwrap_or("")),
+        HelperInput::Line(line) => {
+            let category = match parse_line(line) {
+                Inbound::Start(_) => "start",
+                Inbound::Sync | Inbound::BothSync | Inbound::YikeSyncStart => "sync",
+                Inbound::Row(_) => "row",
+                Inbound::End => "end",
+                Inbound::Other => "unknown",
+                _ => "control",
+            };
+            wire(helper, "IN", category, line.len());
+        }
+        HelperInput::Ended { error } => wire(helper, "END", if error.is_some() { "failed" } else { "closed" }, 0),
     }
 }
 
 /// A stopped helper's process exit, and how it ended, as it reaches the workbench.
 pub fn wire_exit(helper: HelperId, exit: &HelperExit) {
-    let text = match exit {
+    let category = match exit {
         HelperExit::Success => "success",
-        HelperExit::Failed(status) => status,
+        HelperExit::Failed(_) => "failed",
         HelperExit::Killed => "killed",
     };
-    wire(helper, "EXIT", text);
+    wire(helper, "EXIT", category, 0);
 }
 
 /// The helper host with its writes, launches and stops in the transcript.
@@ -89,17 +99,17 @@ pub struct WireHost<H>(pub H);
 
 impl<H: HelperHost> HelperHost for WireHost<H> {
     fn launch(&mut self, helper: HelperId, spec: &HelperLaunch) -> io::Result<()> {
-        wire(helper, "LAUNCH", &format!("{} {:?} in {}", spec.program.display(), spec.args, spec.dir.display()));
+        wire(helper, "LAUNCH", "start", 0);
         self.0.launch(helper, spec)
     }
 
     fn send(&mut self, helper: HelperId, line: &str) -> io::Result<()> {
-        wire(helper, "OUT", line);
+        wire(helper, "OUT", "control", line.len());
         self.0.send(helper, line)
     }
 
     fn stop(&mut self, helper: HelperId) -> bool {
-        wire(helper, "STOP", "");
+        wire(helper, "STOP", "stop", 0);
         self.0.stop(helper)
     }
 }
@@ -166,10 +176,22 @@ fn frame_event(window: &tauri::Window, page: Option<&Value>) {
         "frame": crate::window_frame::policy(label, cfg!(target_os = "macos")),
     });
     if let Some(page) = page {
-        event["page"] = page.clone();
+        let controls = |key: &str| page[key].as_array().map(|keys| keys.iter().map(|key| {
+            key.as_str().filter(|key| matches!(*key, "window.minimize" | "window.maximize" | "window.close"
+                | "tsumego.close" | "tsumego.minimize"))
+        }).collect::<Vec<_>>());
+        event["page"] = json!({
+            "bars": page["bars"].as_u64(), "barHeight": page["barHeight"].as_f64(),
+            "maximize": page["maximize"].as_bool(), "edges": page["edges"].as_bool(),
+            "leading": controls("leading"), "trailing": controls("trailing"),
+        });
         event["decorated"] = json!(window.is_decorated().ok());
         event["resizable"] = json!(window.is_resizable().ok());
-        event["layout"] = json!(crate::window_button_layout());
+        let layout = crate::window_button_layout();
+        let sides = layout.split(':').take(2).map(|side| side.split(',').map(str::trim)
+            .filter(|name| matches!(*name, "minimize" | "maximize" | "close"))
+            .collect::<Vec<_>>().join(",")).collect::<Vec<_>>();
+        event["layout"] = json!(sides.join(":"));
         // tao's GTK is_maximizable always returns true, including for fixed windows.
         #[cfg(not(target_os = "linux"))]
         { event["maximizable"] = json!(window.is_maximizable().ok()); }
@@ -297,14 +319,12 @@ pub fn start(app: AppHandle, shared: State) {
     };
     let listener = match TcpListener::bind(("127.0.0.1", port.parse::<u16>().unwrap_or(0))) {
         Ok(l) => l,
-        Err(e) => {
-            shared.log.warn(&format!("acceptance channel not started: {e}"));
+        Err(_) => {
+            shared.log.warn(lizzie_core::diagnostics::journal::Notice::AcceptanceFailed);
             return;
         }
     };
-    shared
-        .log
-        .info(&format!("acceptance channel on {:?}", listener.local_addr().ok()));
+    shared.log.info(lizzie_core::diagnostics::journal::Notice::AcceptanceStarted);
     std::thread::spawn(move || {
         // The page's `ui` report searches the function catalog, whose index is built on first use.
         // In an unoptimised build that takes a good part of the report's 5 s on a busy machine, so

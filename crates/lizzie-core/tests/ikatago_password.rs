@@ -15,6 +15,9 @@
 //! the next start.
 #![cfg(unix)]
 
+#[path = "support/seal.rs"]
+mod seal;
+
 #[path = "support/permissions.rs"]
 mod permissions;
 
@@ -25,7 +28,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lizzie_core::api::{EngineFailureView, SshPasswordState};
-use lizzie_core::diagnostics::Diagnostics;
 use lizzie_core::engine::diagnosis::StartupDiagnosis;
 use lizzie_core::engine::ikatago::{self, PasswordPort, StoreUnavailable, PLACEHOLDER};
 use lizzie_core::engine::process::ProcessLauncher;
@@ -106,7 +108,7 @@ fn fake_program(dir: &Path, folder: &str, name: &str) -> PathBuf {
     let program = folder.join(name);
     std::fs::write(
         &program,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/args.txt\"\necho 'login refused' >&2\nexit 3\n",
+        "#!/bin/sh\nfile=$(dirname \"$0\")/args.txt\nprintf '%s\\n' \"$@\" > \"$file.tmp\" && mv \"$file.tmp\" \"$file\"\necho 'login refused' >&2\nexit 3\n",
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -142,7 +144,6 @@ fn command(program: &Path, user: Option<&str>, password: &str) -> String {
 struct Bench {
     wb: Workbench,
     inputs: Arc<Mutex<Vec<(InstanceId, EngineInput)>>>,
-    log: Arc<Mutex<String>>,
 }
 
 fn bench(dir: &Path, port: Arc<Port>) -> Bench {
@@ -150,19 +151,10 @@ fn bench(dir: &Path, port: Arc<Port>) -> Bench {
     let sink = inputs.clone();
     let launcher = ProcessLauncher::new(Arc::new(move |id, input| sink.lock().unwrap().push((id, input))));
     let storage = Storage::in_dirs(&dir.join("config"), &dir.join("data"));
-    let diagnostics = Diagnostics::new(storage.logs_dir.clone());
-    let log: Arc<Mutex<String>> = Arc::default();
-    let lines = log.clone();
-    diagnostics.set_sink(Arc::new(move |_, text| {
-        let mut log = lines.lock().unwrap();
-        log.push_str(text);
-        log.push('\n');
-    }));
     let mut wb = Workbench::new(storage, None, Box::new(launcher), Vec::new());
-    wb.set_diagnostics(diagnostics);
     wb.set_auto_quick_analyze(false).unwrap();
     wb.set_ikatago_passwords(port);
-    Bench { wb, inputs, log }
+    Bench { wb, inputs }
 }
 
 impl Bench {
@@ -277,9 +269,10 @@ fn the_launched_client_gets_the_saved_password_while_the_failure_logs_and_settin
     let shown = format!("{failure:?}");
     assert!(!shown.contains(secret), "{shown}");
     assert!(shown.contains("login refused"), "the client's output is shown: {shown}");
-    let log = bench.log.lock().unwrap().clone();
-    assert!(!log.is_empty(), "the failure was logged");
-    assert!(!log.contains(secret), "{log}");
+    seal::journal(bench.wb.diagnostics());
+    let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, Stage};
+    assert!(read(&logs, Channel::Daily).unwrap().any(|s| s.unwrap().records.iter().any(|r| r.event == Event::Engine(Stage::Failed))));
     assert_eq!(files_holding(dir.path(), secret, &[&program]), Vec::<PathBuf>::new());
 }
 
@@ -314,10 +307,10 @@ fn a_password_the_client_prints_is_masked_whole_in_the_failure_the_console_and_t
             assert!(shown.contains(if answer { "refused" } else { "unable to authenticate" }), "{shown}");
             let console: Vec<_> = bench.wb.console_since(0).into_iter().map(|l| l.text).collect();
             assert!(!console.is_empty());
-            let log = bench.log.lock().unwrap().clone();
-            for text in [&shown, &console.join("\n"), &log] {
+            for text in [&shown, &console.join("\n")] {
                 assert!(!text.contains("tailZ"), "{secret}: {text}");
             }
+            seal::journal(bench.wb.diagnostics());
             let files = files_holding(&dir.path().join("data"), "tailZ", &[]);
             assert!(files.is_empty(), "{secret}: {files:?}");
         }
@@ -543,10 +536,13 @@ fn a_password_in_a_successful_answer_reaches_no_log() {
     bench.save(&[command(&program, Some("Alice"), PLACEHOLDER)]);
     bench.wb.start_engines();
     bench.failure();
-    let mut log: Vec<_> = bench.wb.take_logs().into_iter().map(|l| l.text).collect();
-    log.push(bench.log.lock().unwrap().clone());
-    let log = log.join("\n");
-    assert!(log.contains("engine ready: KataGo 1.16.4") && !log.contains("tailZ"), "{log}");
+    seal::journal(bench.wb.diagnostics());
+    use lizzie_core::diagnostics::journal::{read, Channel, Command, Event, Outcome};
+    let logs = Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")).logs_dir;
+    assert!(read(&logs, Channel::Daily).unwrap().any(|segment| segment.unwrap().records.iter().any(|row| {
+        matches!(row.event, Event::Command { kind: Command::Version, outcome: Outcome::Ok, .. })
+    })));
+    assert!(files_holding(&dir.path().join("data"), "tailZ", &[]).is_empty());
 }
 
 /// Settings as an earlier version (or a hand edit) left them, written before the workbench starts:

@@ -3,6 +3,7 @@
 //! manual speed-test recovery.
 use lizzie_core::{
     api::{ResourceCommand, ResourceItem, ResourceResult},
+    diagnostics::journal::Notice,
     engine::{
         gtp::LaunchSpec,
         runtime::{EngineIo, InstanceId, Launcher},
@@ -1254,7 +1255,7 @@ fn workbench_reuses_route_clears_on_proxy_lifts_cooldown_via_manual_speed_test_a
     });
     let run2 = run_resource_job_adaptive(&job2, &fetch2, clock.as_ref(), &fast_policy(), &EmptyProbe, |_, _| {});
     assert!(run2.result.is_ok());
-    assert!(run2.events.iter().any(|e| e.contains("route cache reused")));
+    assert!(run2.events.contains(&Notice::RouteReused));
     assert_eq!(fetch2.requests().len(), 1);
     assert!(wb.complete_resource_task(job2.id, run2));
 
@@ -1339,7 +1340,7 @@ fn workbench_reuses_route_clears_on_proxy_lifts_cooldown_via_manual_speed_test_a
         Err(ResourceError::Http(503))
     });
     let run_skip = run_resource_job_adaptive(&job_skipped, &fetch_skip, clock.as_ref(), &fast_policy(), &EmptyProbe, |_, _| {});
-    assert!(run_skip.events.iter().any(|e| e.contains("skipped cooled-down source")));
+    assert!(run_skip.events.contains(&Notice::RouteSkipped));
     assert!(wb.complete_resource_task(job_skipped.id, run_skip));
 
     // Manual speed test failure must NOT count or change cooldown; manual speed test SUCCESS lifts it!

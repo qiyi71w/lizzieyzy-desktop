@@ -1,3 +1,4 @@
+use lizzie_core::diagnostics::journal::{Operation, ResultCode};
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, mpsc, Arc};
 use std::time::Duration;
 use lizzie_core::{cloud::CloudFailure, settings::{NetworkSettings, ProxyMode}};
@@ -97,15 +98,8 @@ impl Http {
             };
             // Java `ZhiziApiClient` `recordRemote`; a cancelled request is not an exchange.
             if result.as_ref().is_ok() || result.as_ref().is_err_and(|e| e.key != CloudFailure::cancelled().key) {
-                crate::logging::network(&lizzie_core::diagnostics::NetworkExchange {
-                    remote: true,
-                    method: if write { "POST" } else { "GET" },
-                    host: url,
-                    category: category(parsed.path()),
-                    status: result.as_ref().err().map(|e| e.status).filter(|s| *s != 0),
-                    latency_ms: started.elapsed().as_millis() as u64,
-                    outcome: if result.is_ok() { "ok" } else { "failed" },
-                });
+                let status = result.as_ref().err().map(|e| e.status).filter(|s| *s != 0);
+                crate::logging::network(category(parsed.path()), ResultCode::http(status, result.is_ok()), started);
             }
             if attempt == 0 && !write && result.as_ref().is_err_and(|e| e.key == "network_error") {
                 for _ in 0..26 { self.current()?; std::thread::sleep(Duration::from_millis(25)); }
@@ -120,20 +114,19 @@ fn network_failure(write: bool) -> CloudFailure {
     CloudFailure { retryable: !write, uncertain: write, ..CloudFailure::new("network_error") }
 }
 /// Java `ZhiziApiClient.category`, from the endpoint the operation calls.
-fn category(path: &str) -> lizzie_core::diagnostics::EndpointCategory {
-    use lizzie_core::diagnostics::EndpointCategory as C;
+fn category(path: &str) -> Operation {
     let path = path.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| path.contains(w));
     if has(&["login", "register", "password", "code"]) {
-        C::Authentication
+        Operation::Authentication
     } else if has(&["token", "connect"]) {
-        C::Credential
+        Operation::Credential
     } else if has(&["product", "order", "pay"]) {
-        C::Payment
+        Operation::Payment
     } else if has(&["account", "balance", "usage", "credit", "user"]) {
-        C::Account
+        Operation::Account
     } else {
-        C::Other
+        Operation::Cloud
     }
 }
 fn parse_retry_after(value: &str) -> u32 {

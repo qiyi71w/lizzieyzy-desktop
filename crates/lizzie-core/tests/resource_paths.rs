@@ -2,6 +2,9 @@
 //! `config.json`, actual paths in memory and at launch, wherever the resources directory is when
 //! the settings are read.
 
+#[path = "support/seal.rs"]
+mod seal;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -90,6 +93,8 @@ fn an_engine_from_downloaded_resources_starts_after_the_data_folder_moves() {
     assert_eq!(entry["managed"]["command"], relative);
     assert_eq!(entry["managed"]["weightPath"], format!("{res}weights/b18 c384.bin.gz"));
     assert_eq!(entry["managed"]["configPath"], format!("{res}configs/gtp.cfg"));
+    // The writer holds a handle inside the data folder until sealing completes.
+    seal::journal(wb.diagnostics());
     drop(wb);
 
     let after = storage(&config_dir, &d.path().join("new place").join("data"));

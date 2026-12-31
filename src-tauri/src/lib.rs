@@ -63,6 +63,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use lizzie_core::diagnostics::journal::Notice;
 use lizzie_core::api::{
     ApiError, BatchCommand, BatchMode, Command, CommandReply, CommandResult, ConsoleLineView, ContributionCommand,
     ErrorKind, LogsStatus, OpenSource, SshCredentialCommand, TsumegoCommand, WebBoardCommand, WorkbenchView,
@@ -272,8 +273,8 @@ impl ViewSink {
         self.webview.with_webview(move |platform| {
             let posted = unsafe { platform.controller().CoreWebView2().and_then(|core| core.PostWebMessageAsString(&message)) };
             // The view is lost (with any tree or one-shot part it carried); the log says so.
-            if let Err(e) = posted {
-                app.state::<State>().log.warn(&format!("workbench view not delivered: {e}"));
+            if posted.is_err() {
+                app.state::<State>().log.warn(Notice::ViewFailed);
             }
         })
     }
@@ -285,16 +286,6 @@ impl ViewSink {
 }
 
 pub type State = Arc<Shared>;
-
-fn write_logs(shared: &Shared, logs: Vec<lizzie_core::workbench::LogLine>) {
-    for l in logs {
-        if l.warn {
-            shared.log.warn(&l.text);
-        } else {
-            shared.log.info(&l.text);
-        }
-    }
-}
 
 fn run_proof(app: &AppHandle, job: lizzie_core::workbench::ProofJob) {
     let app = app.clone();
@@ -338,7 +329,6 @@ fn publish_view(app: &AppHandle, shared: &Shared) -> Option<u64> {
         }
     }
     drop(views);
-    let logs = wb.take_logs();
     let checks = wb.take_launch_checks();
     let lookups = wb.take_model_lookups();
     let auto_saves = wb.take_background_saves();
@@ -353,7 +343,6 @@ fn publish_view(app: &AppHandle, shared: &Shared) -> Option<u64> {
     drop(wb);
     if let Some(job) = proof { run_proof(app, job); }
     shared.web_board.changed();
-    write_logs(shared, logs);
     run_launch_checks(app, checks);
     run_model_lookups(app, lookups);
     commentary::spawn_jobs(app, shared, commentary_jobs);
@@ -373,8 +362,8 @@ fn publish_view(app: &AppHandle, shared: &Shared) -> Option<u64> {
         let app = app.clone();
         let shared = app.state::<State>().inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = tauri::async_runtime::block_on(dispatch(app, shared.clone(), command, None, None)) {
-                shared.log.warn(&error.message);
+            if tauri::async_runtime::block_on(dispatch(app, shared.clone(), command, None, None)).is_err() {
+                shared.log.warn(Notice::AnalysisFailed);
             }
         });
     }
@@ -544,20 +533,14 @@ pub(crate) fn read_record(app: &AppHandle, shared: &State, ticket: u64, path: Pa
     let shared = shared.clone();
     std::thread::spawn(move || {
         let result = formats::read_file(&path);
-        if let Err(e) = &result {
-            shared.log.warn(&format!(
-                "open failed ({}): {}",
-                logging::file_label(&path.to_string_lossy()),
-                logging::read_error(e)
-            ));
+        if result.is_err() {
+            shared.log.warn(Notice::OpenFailed);
         }
         let adopted = shared.workbench.lock().unwrap().complete_open(ticket, result);
         if adopted {
             publish(&app, &shared);
         } else {
-            shared
-                .log
-                .info(&format!("open ticket {ticket} superseded; result dropped"));
+            shared.log.info(Notice::OpenSuperseded);
         }
     });
 }
@@ -568,12 +551,8 @@ fn read_batch_record(app: &AppHandle, ticket: u64, path: PathBuf) {
     std::thread::spawn(move || {
         let shared = app.state::<State>().inner().clone();
         let result = formats::read_file(&path);
-        if let Err(e) = &result {
-            shared.log.warn(&format!(
-                "batch read failed ({}): {}",
-                logging::file_label(&path.to_string_lossy()),
-                logging::read_error(e)
-            ));
+        if result.is_err() {
+            shared.log.warn(Notice::BatchReadFailed);
         }
         if shared.workbench.lock().unwrap().complete_batch_read(ticket, result) {
             publish(&app, &shared);
@@ -630,10 +609,7 @@ fn start_save(app: &AppHandle, shared: &State, selected: &str, record: Option<u6
 /// Hands a captured save or export to the serial writer.
 pub(crate) fn queue_write(app: &AppHandle, shared: &State, job: SaveJob) -> CommandResult {
     let ticket = job.ticket;
-    shared.log.info(&format!(
-        "save {ticket} started ({})",
-        logging::file_label(&job.path.to_string_lossy())
-    ));
+    shared.log.info(Notice::SaveStarted);
     if let Err(mpsc::SendError(job)) = shared.saves.lock().unwrap().send(job) {
         finish_save(app, shared, job.ticket, Err("save worker stopped".into()));
     }
@@ -642,8 +618,8 @@ pub(crate) fn queue_write(app: &AppHandle, shared: &State, job: SaveJob) -> Comm
 
 fn finish_save(app: &AppHandle, shared: &Shared, ticket: u64, result: Result<(), String>) {
     match &result {
-        Ok(()) => shared.log.info(&format!("save {ticket} written")),
-        Err(e) => shared.log.warn(&format!("save {ticket} failed: {e}")),
+        Ok(()) => shared.log.info(Notice::Saved),
+        Err(_) => shared.log.warn(Notice::SaveFailed),
     }
     let idle = {
         let mut wb = shared.workbench.lock().unwrap();
@@ -748,7 +724,7 @@ pub async fn dispatch(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
 ) -> Result<CommandReply, ApiError> {
-    dispatch_at(app, shared, command, document, chooser_owner, None, &mut None).await
+    dispatch_at(app, shared, command, document, chooser_owner, None, &mut ViewReceipt::default()).await
 }
 
 #[derive(Clone, Copy, serde::Deserialize)]
@@ -770,7 +746,7 @@ async fn dispatch_at(
     document: Option<u64>,
     chooser_owner: Option<tauri::Window>,
     position: Option<ToolPosition>,
-    number_view: &mut Option<u64>,
+    receipt: &mut ViewReceipt,
 ) -> Result<CommandReply, ApiError> {
     // A selected-engine stop is plan-scoped, not record-scoped. Signal it before
     // the workbench gate: the credential store may be waiting for the OS there.
@@ -811,7 +787,7 @@ async fn dispatch_at(
             result
         }
         None => {
-            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, position, pasted, number_view).await;
+            let result = run_command(app.clone(), shared.clone(), command, record, chooser_owner, position, pasted, receipt).await;
             // A command may start an engine without changing the view.
             check_launches(&app, &shared);
             result?
@@ -840,7 +816,7 @@ async fn run_command(
     chooser_owner: Option<tauri::Window>,
     position: Option<ToolPosition>,
     pasted: Option<Pasted>,
-    number_view: &mut Option<u64>,
+    receipt: &mut ViewReceipt,
 ) -> Result<CommandResult, ApiError> {
     match command {
         Command::CloudAccount { op, owner } => cloud_dispatch::account_scoped(app, shared, op, owner).await,
@@ -905,10 +881,8 @@ async fn run_command(
                 Ok(ticket) => ticket,
                 Err(answer) => return Ok(answer),
             };
-            if let Err(e) = &result {
-                shared
-                    .log
-                    .warn(&format!("clipboard record failed: {}", logging::read_error(e)));
+            if result.is_err() {
+                shared.log.warn(Notice::PasteFailed);
             }
             shared.workbench.lock().unwrap().complete_open(ticket, result);
             publish(&app, &shared);
@@ -977,7 +951,7 @@ async fn run_command(
         // windows' placement) and starts again at the end of that exit. Tauri's own restart
         // request would skip the barrier: it ignores `prevent_exit` for its restart exit code.
         Command::Restart => {
-            shared.log.info("restart requested");
+            shared.log.info(Notice::Restart);
             shared.restart_after_exit.store(true, Ordering::SeqCst);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.close();
@@ -1006,12 +980,12 @@ async fn run_command(
         }
         Command::ClearPersonalData => {
             let done = shared.workbench.lock().unwrap().clear_personal_data()?;
-            shared.log.info("personal data cleared");
+            shared.log.info(Notice::DataCleared);
             Ok(changed(&app, &shared, done))
         }
         Command::ResetUiPosition => {
             shared.workbench.lock().unwrap().reset_ui_position()?;
-            shared.log.info("ui position reset");
+            shared.log.info(Notice::PositionReset);
             // The re-enabled prompts show in the settings menu.
             Ok(changed(&app, &shared, true))
         }
@@ -1023,28 +997,52 @@ async fn run_command(
                 .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
             Ok(CommandResult::Done)
         }
-        Command::ExportDiagnostics => {
+        Command::ClearDiagnosticHistory => {
+            let (package, helper) = {
+                let wb = shared.workbench.lock().unwrap();
+                (diagnostics::Package::collect(&wb), wb.helper_writer())
+            };
+            Ok(match tauri::async_runtime::spawn_blocking(move || package.clear_previous(helper)).await {
+                Ok(Ok(true)) => CommandResult::Done,
+                Ok(Ok(false)) => CommandResult::Refused { message_key: "product.textInUse".into() },
+                _ => CommandResult::Refused { message_key: "product.textFailed".into() },
+            })
+        }
+        Command::ExportDiagnostics { selection, images } => {
+            let unavailable = || CommandResult::Refused { message_key: "product.imageUnavailable".into() };
+            // Consume preview rights before opening Save As, even if cancelled.
+            let frames = if let Some((id, indices)) = images {
+                let Ok(Ok(frames)) = tauri::async_runtime::spawn_blocking(move ||
+                    diagnostics::images::take(&id, selection, &indices)).await else { return Ok(unavailable()) };
+                if frames.is_empty() { return Ok(unavailable()); }
+                frames
+            } else { vec![] };
             let dialog = app.dialog().clone();
-            let picked = tauri::async_runtime::spawn_blocking(move || {
+            let failed = || CommandResult::Refused { message_key: "product.textSave".into() };
+            let path = match tauri::async_runtime::spawn_blocking(move || {
                 dialog
                     .file()
                     .add_filter("ZIP", &["zip"])
                     .set_file_name(diagnostics::default_file_name())
                     .blocking_save_file()
-            })
-            .await
-            .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
-            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
-                return Ok(CommandResult::Unchanged);
+            }).await {
+                Ok(Some(file)) => match file.into_path() {
+                    Ok(path) => path,
+                    Err(_) => return Ok(failed()),
+                },
+                Ok(None) => return Ok(CommandResult::Unchanged),
+                Err(_) => return Ok(failed()),
             };
-            let package = {
-                let wb = shared.workbench.lock().unwrap();
-                diagnostics::Package::collect(&wb, &lizzie_core::version::display_version(&app.package_info().version))
-            };
-            package
-                .write(&path)
-                .map_err(|e| ApiError::new(ErrorKind::Io, e.to_string()))?;
-            shared.log.info("diagnostics package exported");
+            let package = diagnostics::Package::collect(&shared.workbench.lock().unwrap());
+            let version = lizzie_core::version::display_version(&app.package_info().version);
+            let destination = path.clone();
+            let attached = !frames.is_empty();
+            match tauri::async_runtime::spawn_blocking(move || package.write(&destination, selection, &version, &frames)).await {
+                Ok(Ok(())) => (),
+                Ok(Err(e)) if attached && e.kind() == std::io::ErrorKind::InvalidData => return Ok(unavailable()),
+                _ => return Ok(failed()),
+            }
+            shared.log.info(Notice::Exported);
             Ok(CommandResult::Exported {
                 path: path.to_string_lossy().into_owned(),
             })
@@ -1426,7 +1424,7 @@ async fn run_command(
                     Ok(CommandResult::JavaImportPreview { preview })
                 }
                 Err(failure) => {
-                    shared.log.warn(&format!("java import: cannot read {failure:?}"));
+                    shared.log.warn(Notice::ImportReadFailed);
                     Ok(CommandResult::JavaImportFailed { failure })
                 }
             }
@@ -1531,7 +1529,7 @@ async fn run_command(
                     .await;
                     return match failed {
                         Err(e) => {
-                            shared.log.warn(&format!("java import failed: {}", e.message));
+                            shared.log.warn(Notice::ImportFailed);
                             Err(e)
                         }
                         Ok(Err(key)) => {
@@ -1617,7 +1615,7 @@ async fn run_command(
             };
             let published = publish_view(&app, &shared);
             if number && matches!(result, CommandResult::Done | CommandResult::TsumegoFrameApplied { .. }) {
-                *number_view = published;
+                receipt.number_view = published;
             }
             Ok(result)
         }
@@ -1629,18 +1627,35 @@ async fn run_command(
             } else {
                 None
             };
-            let (result, install) = {
+            let capture = matches!(op, lizzie_core::api::ReadBoardCommand::Capture { .. });
+            let (result, install, save) = {
                 let mut wb = shared.workbench.lock().unwrap();
                 if let Some(scale) = scale {
                     wb.set_readboard_display_scale(scale);
                 }
                 let result = wb.readboard(op)?;
-                (result, wb.take_readboard_install())
+                let save = if capture && matches!(result, CommandResult::Done) { wb.capture_save() } else { None };
+                (result, wb.take_readboard_install(), save)
             };
+            if let Some(save) = save {
+                let shared = shared.clone();
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let mut next = Some(save);
+                    while let Some(job) = next {
+                        let saved = job.write().is_ok();
+                        next = shared.workbench.lock().unwrap().finish_capture_save(job, saved);
+                    }
+                    publish(&app, &shared);
+                });
+            }
             if let Some(install) = install {
                 readboard::install_update(app.clone(), shared.clone(), install);
             }
-            publish(&app, &shared);
+            let published = publish_view(&app, &shared);
+            if capture && matches!(result, CommandResult::Done) {
+                receipt.capture_view = published;
+            }
             Ok(result)
         }
         Command::Strength { op } => {
@@ -2177,18 +2192,30 @@ fn engine_roots() -> Vec<PathBuf> {
 struct DesktopReply {
     #[serde(flatten)]
     reply: CommandReply,
+    #[serde(flatten)]
+    receipt: ViewReceipt,
+}
+
+#[derive(Default, serde::Serialize)]
+struct ViewReceipt {
     #[serde(rename = "numberView", skip_serializing_if = "Option::is_none")]
     number_view: Option<u64>,
+    #[serde(rename = "captureView", skip_serializing_if = "Option::is_none")]
+    capture_view: Option<u64>,
 }
 
 #[test]
-fn number_view_receipt_is_optional_and_leaves_the_command_reply_flat() {
+fn desktop_view_receipts_are_optional_and_leave_the_command_reply_flat() {
     let reply = CommandReply { result: CommandResult::Done, replaced: None, other_record: false };
     let mut expected = serde_json::to_value(&reply).unwrap();
-    let mut desktop = DesktopReply { reply, number_view: None };
+    let mut desktop = DesktopReply { reply, receipt: ViewReceipt::default() };
     assert_eq!(serde_json::to_value(&desktop).unwrap(), expected);
-    desktop.number_view = Some(42);
+    desktop.receipt.number_view = Some(42);
     expected["numberView"] = serde_json::json!(42);
+    assert_eq!(serde_json::to_value(&desktop).unwrap(), expected);
+    desktop.receipt = ViewReceipt { capture_view: Some(43), ..Default::default() };
+    expected = serde_json::to_value(&desktop.reply).unwrap();
+    expected["captureView"] = serde_json::json!(43);
     assert_eq!(serde_json::to_value(&desktop).unwrap(), expected);
 }
 
@@ -2202,9 +2229,9 @@ async fn dispatch_command(
     document: Option<u64>,
     tool_position: Option<ToolPosition>,
 ) -> Result<DesktopReply, ApiError> {
-    let mut number_view = None;
-    let reply = dispatch_at(app, state.inner().clone(), command, document, Some(window), tool_position, &mut number_view).await?;
-    Ok(DesktopReply { reply, number_view })
+    let mut receipt = ViewReceipt::default();
+    let reply = dispatch_at(app, state.inner().clone(), command, document, Some(window), tool_position, &mut receipt).await?;
+    Ok(DesktopReply { reply, receipt })
 }
 
 /// Full view including the variation tree (UI start, reload).
@@ -2242,8 +2269,51 @@ fn app_version(app: AppHandle) -> String {
 }
 
 #[tauri::command]
-fn logs_directory(state: tauri::State<'_, State>) -> LogsStatus {
-    state.workbench.lock().unwrap().logs_status()
+async fn logs_directory(state: tauri::State<'_, State>) -> Result<LogsStatus, ApiError> {
+    let dir = state.workbench.lock().unwrap().storage().logs_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || LogsStatus::read(&dir))
+        .await
+        .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))
+}
+
+#[tauri::command]
+async fn diagnostic_history(
+    state: tauri::State<'_, State>, selection: Option<lizzie_core::api::DiagnosticSelection>,
+) -> Result<lizzie_core::api::DiagnosticHistory, ApiError> {
+    let package = diagnostics::Package::collect(&state.workbench.lock().unwrap());
+    tauri::async_runtime::spawn_blocking(move || package.history(selection))
+        .await
+        .map_err(|_| ApiError::new(ErrorKind::Unavailable, "diagnostics worker stopped"))
+}
+
+#[tauri::command]
+async fn diagnostic_images(
+    state: tauri::State<'_, State>, window: tauri::WebviewWindow, selection: lizzie_core::api::DiagnosticSelection,
+    continuation: Option<(String, usize, Vec<u32>)>,
+) -> Result<diagnostics::images::Inventory, ()> {
+    if !cfg!(windows) || window.label() != "main" { return Err(()); }
+    let logs = state.workbench.lock().unwrap().storage().logs_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || match continuation {
+        None => diagnostics::images::scan(&logs, selection),
+        Some((id, target, checked)) => diagnostics::images::turn(&logs, selection, &id, target, &checked),
+    }).await.map_err(|_| ())?.map_err(|_| ())
+}
+
+#[tauri::command]
+async fn diagnostic_image(
+    state: tauri::State<'_, State>, window: tauri::WebviewWindow, id: String, index: Option<usize>,
+) -> Result<tauri::ipc::Response, ()> {
+    if !cfg!(windows) || window.label() != "main" { return Err(()); }
+    let logs = state.workbench.lock().unwrap().storage().logs_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || match index {
+        Some(index) => diagnostics::images::preview(&logs,&id,index),
+        None => diagnostics::images::take(&id,None,&[]).map(|_| vec![]),
+    }).await.map_err(|_| ())?.map(tauri::ipc::Response::new).map_err(|_| ())
+}
+
+#[tauri::command]
+fn log_writes_failed(state: tauri::State<'_, State>) -> bool {
+    state.log.0.journal_failed()
 }
 
 /// Java Overview's full-release action; no caller-provided URL is accepted.
@@ -2402,7 +2472,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     let mut wb = shared.workbench.lock().unwrap();
     if wb.has_pending_saves() {
         shared.close_after_saves.store(true, Ordering::SeqCst);
-        shared.log.info("exit waits for running saves");
+        shared.log.info(Notice::WaitingForSaves);
         return false;
     }
     if !output::exit_saved(app, shared, &wb) {
@@ -2427,7 +2497,7 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     if let Some(hawkeye) = app.get_webview_window(HAWKEYE_WINDOW) {
         record_hawkeye(shared, &mut wb, &hawkeye);
     }
-    if let Err(error) = independent::capture(app, &mut wb) { shared.log.warn(&error.message); }
+    if independent::capture(app, &mut wb).is_err() { shared.log.warn(Notice::WindowFailed); }
     control_panel::capture(app, shared, &mut wb);
     gtp_console::capture(app, shared, &mut wb);
     tsumego_tool::capture(app, shared, &mut wb);
@@ -2448,8 +2518,8 @@ fn persist_ui(app: &AppHandle, shared: &Shared, wb: &mut Workbench) {
         let tables = shared.tables.lock().unwrap();
         (tables.frame_last.clone(), tables.main_list.clone())
     };
-    if let Err(e) = wb.persist_ui(placement, frame, main_list) {
-        shared.log.warn(&e.message);
+    if wb.persist_ui(placement, frame, main_list).is_err() {
+        shared.log.warn(Notice::WindowFailed);
     }
 }
 
@@ -2693,8 +2763,8 @@ fn record_hawkeye(shared: &Shared, wb: &mut Workbench, window: &tauri::WebviewWi
     if let (Some(normal), Ok(scale)) = (normal_bounds::settled(&native), native.scale_factor()) {
         wb.track_hawkeye(hawkeye_logical(normal, scale), scale);
     }
-    if let Err(e) = wb.record_hawkeye(window.is_maximized().unwrap_or(false), sort, columns) {
-        shared.log.warn(&e.message);
+    if wb.record_hawkeye(window.is_maximized().unwrap_or(false), sort, columns).is_err() {
+        shared.log.warn(Notice::WindowFailed);
     }
 }
 
@@ -2740,8 +2810,8 @@ async fn open_hawkeye(
     // The builder's logical position can name another screen where they are scaled differently. The
     // move onto the right one keeps the logical size.
     #[cfg(target_os = "windows")]
-    if let Err(e) = quiet_show::place(&window, bounds.x, bounds.y) {
-        state.log.warn(&format!("placing the hawk eye failed: {e}"));
+    if quiet_show::place(&window, bounds.x, bounds.y).is_err() {
+        state.log.warn(Notice::WindowFailed);
     }
     if !sub {
         // Its normal bounds until it is moved or resized, also when it opens maximized.
@@ -3020,7 +3090,7 @@ fn macos_paste(app: &AppHandle) {
     let owner = window.clone();
     // WKWebView calls back on the main thread. A cancelled event means either a
     // product action or a blocked workbench; only a field leaves it uncancelled.
-    if let Err(error) = window.eval_with_callback(
+    if window.eval_with_callback(
         "document.dispatchEvent(new Event('workbench-paste', {cancelable: true}))",
         move |answer| {
             if answer == "true" && owner.is_focused().unwrap_or(false) {
@@ -3029,14 +3099,15 @@ fn macos_paste(app: &AppHandle) {
                 }
             }
         },
-    ) {
-        eprintln!("Edit > Paste: {error}");
+    ).is_err() {
+        app.state::<State>().log.warn(Notice::PasteFailed);
     }
 }
 
 /// When this process was started as the portable update's helper, applies the update and
 /// returns the exit code; the program does not start.
 pub fn update_helper() -> Option<i32> {
+    logging::install_panic_hook(None);
     update::helper()
 }
 
@@ -3047,26 +3118,20 @@ fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bo
         Outcome::NotNeeded => return false,
         Outcome::Finished { moved, kept } => {
             if !moved.is_empty() {
-                log.info(&format!("moved the data of version 0.1.0 to the local data folder: {}", moved.join(", ")));
+                log.info(Notice::DataMoved);
             }
             kept
         }
-        Outcome::Unfinished { error, kept } => {
-            log.warn(&format!("the data of version 0.1.0 is not moved yet; the next start tries again: {error}"));
+        Outcome::Unfinished { kept, .. } => {
+            log.warn(Notice::MigrationPending);
             kept
         }
     };
-    // Entries relative to the data folders: the log names no full paths. Each entry the move has
-    // left in place so far is named, those of an earlier, interrupted start included.
     for kept in kept {
-        let why = match kept.why {
-            storage_migration::Why::Different => "the local data folder already has a different one of that name",
-            storage_migration::Why::Link => "it is a link, and links are not copied to another drive",
-            storage_migration::Why::HoldsLink => {
-                "it holds a link, which is not copied to another drive, and the saves move only as a whole"
-            }
-        };
-        log.warn(&format!("{} stays in the Roaming folder: {why}", kept.entry.display()));
+        log.warn(match kept.why {
+            storage_migration::Why::Different => Notice::KeptConflict,
+            storage_migration::Why::Link | storage_migration::Why::HoldsLink => Notice::KeptLink,
+        });
     }
     matches!(outcome, Outcome::Unfinished { .. })
 }
@@ -3094,44 +3159,17 @@ fn start(
     let cloud_adapter = Arc::new(cloud::Adapter::new(store, ssh_adapter.known_hosts()));
     app.manage(cloud_adapter.clone());
     app.manage(cloud_dispatch::Requests::default());
-    let log = Arc::new(logging::Log::start(&storage.logs_dir));
-    log.info(&format!(
-        "start {} {} on {}/{}",
-        app.package_info().name,
-        app.package_info().version,
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    ));
-    let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
-    // Entries relative to the installed program's folders: the log names no full paths.
-    for entry in not_copied {
-        let folder = match entry.folder {
-            portable::Folder::Config => "the installed configuration folder",
-            portable::Folder::LocalData => "the installed local data folder",
-        };
-        let why = match entry.why {
-            portable::Why::Link => "it is a link, and links are not copied",
-            portable::Why::KeptByMove => {
-                "the 0.1.0 data migration left it in the Roaming folder, and the copy took that name from the local data folder"
-            }
-        };
-        let name = entry.entry.display();
-        log.warn(&format!("{name} in {folder} is not copied into the portable folder; it stays where it is: {why}"));
-    }
-    if let Err(e) = earlier_known_hosts {
-        log.warn(&format!(
-            "the SSH host keys trusted in user-data/ssh-known-hosts.json are not taken in yet; the next start tries again: {e}"
-        ));
-    }
-    // 诊断与日志: one recorder for the workbench, the engines and the network adapters;
-    // its records go to app.log.
     let diagnostics = lizzie_core::diagnostics::Diagnostics::new(storage.logs_dir.clone());
-    let diagnostics_log = log.clone();
-    diagnostics.set_sink(Arc::new(move |level, text| match level {
-        lizzie_core::diagnostics::LogLevel::Debug => diagnostics_log.debug(text),
-        lizzie_core::diagnostics::LogLevel::Warn => diagnostics_log.warn(text),
-    }));
     logging::install_diagnostics(diagnostics.clone());
+    let log = Arc::new(logging::Log(diagnostics.clone()));
+    log.info(Notice::Startup);
+    let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
+    for _ in not_copied {
+        log.warn(Notice::PortableSkipped);
+    }
+    if earlier_known_hosts.is_err() {
+        log.warn(Notice::HostKeyMigrationFailed);
+    }
     let locale = sys_locale::get_locale();
     // Engine output reaches the workbench through the shared state, which exists only
     // after the workbench: the sink looks it up once it is set.
@@ -3170,8 +3208,7 @@ fn start(
     .with_ssh(ssh_adapter.connector())
     .with_cloud(cloud_connector.with_diagnostics(diagnostics.clone()));
     let processes = launcher.waiter();
-    let mut workbench = Workbench::new(storage, locale.as_deref(), Box::new(launcher), engine_roots());
-    workbench.set_diagnostics(diagnostics);
+    let mut workbench = Workbench::with_diagnostics(storage, locale.as_deref(), Box::new(launcher), engine_roots(), diagnostics);
     workbench.set_host_system(host_system());
     #[cfg(feature = "acceptance")]
     if let Some(sites) = resources::test_download_sites() {
@@ -3203,10 +3240,11 @@ fn start(
     let exit_cell = cell.clone();
     let helper_host = readboard::ProcessHelperHost::new(
         Arc::new(move |helper, input| {
+            let received = std::time::Instant::now();
             #[cfg(feature = "acceptance")]
             acceptance::wire_input(helper, &input);
             let Some(shared) = helper_cell.get() else { return };
-            if shared.workbench.lock().unwrap().readboard_input(helper, input) {
+            if shared.workbench.lock().unwrap().readboard_received(helper, input, received) {
                 shared.request_refresh(true, false);
             }
         }),
@@ -3295,7 +3333,7 @@ fn start(
     } else {
         let resume = shared.workbench.lock().unwrap().begin_resume();
         if let Some((ticket, path)) = resume {
-            shared.log.info("resuming the automatic slot");
+            shared.log.info(Notice::ResumeSave);
             read_record(app, &shared, ticket, path);
         }
     }
@@ -3318,9 +3356,7 @@ pub fn run() {
     let context = tauri::generate_context!();
     let (roots, existing) = startup::storage_roots(&context.config().identifier).map_or((None, None), |(roots, existing)| (Some(roots), existing));
     let logs = roots.as_ref().map(|roots| roots.storage().logs_dir);
-    if let Some(dir) = &logs {
-        logging::install_panic_hook(dir.clone());
-    }
+    logging::install_panic_hook(logs.clone());
     // Version 0.1.0's data goes to the local data root before the log, the settings or an engine
     // are touched (Windows installations only; never a portable program).
     let moved = roots.as_ref().map(|roots| storage_migration::run(roots, &storage_migration::SystemFiles));
@@ -3548,7 +3584,14 @@ pub fn run() {
                 shared.workbench.lock().unwrap().flush_engine_settings();
                 // Only this run's own helper is asked to quit and stopped; the target window is
                 // left as it is.
-                shared.workbench.lock().unwrap().readboard_shutdown();
+                let save = {
+                    let mut wb = shared.workbench.lock().unwrap();
+                    wb.readboard_shutdown();
+                    wb.close_capture()
+                };
+                if let Some(job) = save {
+                    if let Err(error) = job.write() { eprintln!("Could not save screenshot settings: {error}"); }
+                }
                 shared.workbench.lock().unwrap().end_engines();
                 web_board::stop(app, &shared);
                 shared.workbench.lock().unwrap().stop_benchmark();
@@ -3563,14 +3606,14 @@ pub fn run() {
                 online::shutdown();
                 shared.processes.wait(Duration::from_secs(4));
                 shared.helpers.wait(Duration::from_secs(2));
-                let logs = shared.workbench.lock().unwrap().take_logs();
-                write_logs(&shared, logs);
-                shared.log.info("engines ended");
-                shared.log.info("exit");
+                shared.log.info(Notice::EnginesEnded);
+                shared.log.info(Notice::Exit);
                 // A Windows update installs once the program has ended its work.
                 update::finish_on_exit(app, &shared);
-                if shared.restart_after_exit.load(Ordering::SeqCst) {
-                    shared.log.info("restarting");
+                let restart = shared.restart_after_exit.load(Ordering::SeqCst);
+                if restart { shared.log.info(Notice::Restart); }
+                shared.log.0.close();
+                if restart {
                     app.cleanup_before_exit();
                     tauri::process::restart(&app.env());
                 }
@@ -3611,6 +3654,10 @@ macro_rules! command_handler {
             subscribe_workbench,
             unsubscribe_workbench,
             logs_directory,
+            diagnostic_history,
+            diagnostic_images,
+            diagnostic_image,
+            log_writes_failed,
             engine_console,
             rule_set_of,
             read_engine_command,

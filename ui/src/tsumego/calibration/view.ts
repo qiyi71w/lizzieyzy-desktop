@@ -346,7 +346,7 @@ export async function calibrate(
         if (open && sameGrid(drawnGrid(), grid)) stones = read;
         else if (open) readAgain = true;
       })
-      .catch((e) => console.error("calibration preview", e))
+      .catch(() => console.error("calibration preview"))
       .finally(() => {
         reading = false;
         repaint();
@@ -682,8 +682,8 @@ export async function calibrate(
     try {
       const problem = await source.problem(state.grid, { ...draft });
       finish({ problem, sensitivity: draft.sensitivity });
-    } catch (e) {
-      console.error("calibration problem", e);
+    } catch {
+      console.error("calibration problem");
       options.notify(product("tsumegoPictureFailed"));
       closing = false;
     }

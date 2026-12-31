@@ -25,7 +25,7 @@ test("each entry left behind is named with why, in every language", () => {
     setLanguage(language);
     const notice = notCopiedNotice(ENTRIES);
     assert.ok(notice, language);
-    assert.ok(notice.title && notice.intro.includes("app.log"), `${language}: ${notice.intro}`);
+    assert.ok(notice.title && notice.intro.includes("user-data"), `${language}: ${notice.intro}`);
     assert.equal(notice.lines.length, ENTRIES.length);
     for (const [i, line] of notice.lines.entries()) {
       assert.ok(line.includes(ENTRIES[i].path) && !line.includes("{"), `${language}: ${line}`);

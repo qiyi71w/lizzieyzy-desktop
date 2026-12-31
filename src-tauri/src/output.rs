@@ -11,7 +11,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{application, chooser_start, logging, publish, queue_write, read_record, Shared, State};
+use lizzie_core::diagnostics::journal::Notice;
+use crate::{application, chooser_start, publish, queue_write, read_record, Shared, State};
 
 /// Without an answer the automatic slot is written without a picture after this long.
 const EXIT_AUTOSAVE_WAIT: Duration = Duration::from_secs(2);
@@ -257,15 +258,11 @@ async fn write_picture(shared: &State, path: String, png: Vec<u8>) -> CommandRes
     .unwrap_or_else(|e| Err(e.to_string()));
     match result {
         Ok(()) => {
-            shared
-                .log
-                .info(&format!("picture written ({})", logging::file_label(&path)));
+            shared.log.info(Notice::PictureWritten);
             CommandResult::Exported { path }
         }
         Err(detail) => {
-            shared
-                .log
-                .warn(&format!("picture failed ({}): {detail}", logging::file_label(&path)));
+            shared.log.warn(Notice::PictureFailed);
             CommandResult::ExportFailed { path, detail }
         }
     }
@@ -278,7 +275,7 @@ pub fn copy_image(app: &AppHandle, shared: &State, png: &str) -> Result<CommandR
     app.clipboard()
         .write_image(&tauri::image::Image::new_owned(rgba, width, height))
         .map_err(|e| {
-            shared.log.warn(&format!("clipboard picture failed: {e}"));
+            shared.log.warn(Notice::ClipboardFailed);
             unavailable(e)
         })?;
     Ok(CommandResult::Done)
@@ -305,7 +302,7 @@ pub fn recovery(app: &AppHandle, shared: &State, op: RecoveryCommand, record: Op
     let step = match step {
         Ok(s) => s,
         Err(e) => {
-            shared.log.warn(&format!("save and load: {}", e.message));
+            shared.log.warn(Notice::SlotFailed);
             return if automatic { Ok(CommandResult::Unchanged) } else { Err(e) };
         }
     };
@@ -380,11 +377,11 @@ fn write_exit(app: &AppHandle, shared: &Shared, request: u64, thumbnail: Option<
     drop(wb);
     match result {
         Ok(_) => {
-            shared.log.info("exit automatic save written");
+            shared.log.info(Notice::AutoSaved);
             close_main(app);
         }
-        Err(e) => {
-            shared.log.warn(&format!("exit automatic save failed: {}", e.message));
+        Err(_) => {
+            shared.log.warn(Notice::AutoSaveFailed);
             let _ = app.emit_to("main", "exit-save-failed", request);
         }
     }

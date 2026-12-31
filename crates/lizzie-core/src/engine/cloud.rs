@@ -20,7 +20,8 @@ use url::{form_urlencoded, Url};
 use super::process::Sink;
 use super::runtime::{EngineInput, EngineIo, InstanceId};
 
-use crate::diagnostics::{Diagnostics, EndpointCategory, NetworkExchange};
+use crate::diagnostics::Diagnostics;
+use crate::diagnostics::journal::{Operation, ResultCode};
 use crate::settings::NetworkSettings;
 mod custom;
 mod network;
@@ -324,6 +325,7 @@ async fn run(
         .and_then(|settings| network::client(&settings)) {
         Ok(client) => client,
         Err(_) => {
+            connector.diagnostics.network(Operation::SocketConnect, ResultCode::Invalid, 0);
             output.failure(false, "Cloud network configuration failed");
             return;
         }
@@ -634,11 +636,15 @@ async fn send(socket: &mut Socket, message: Message, cancel: &mut watch::Receive
 }
 
 /// A failed startup attempt; `fatal` ends the startup without another attempt.
-struct Attempt { fatal: bool, reason: CloudStartFailure }
+struct Attempt {
+    fatal: bool,
+    reason: CloudStartFailure,
+    socket_failure: Option<ResultCode>,
+}
 
 impl Attempt {
     fn retry(reason: CloudStartFailure) -> Self {
-        Self { fatal: false, reason }
+        Self { fatal: false, reason, socket_failure: Some(ResultCode::Transport) }
     }
 }
 
@@ -675,10 +681,11 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
     let mut socket = match socket {
         Ok(Ok(socket)) => socket,
         // Turned away by the service (401, 403 to the upgrade).
-        Ok(Err(error)) if error.refused => return Err(Attempt { fatal: true, reason: CloudStartFailure::Refused { detail: String::new() } }),
+        Ok(Err(error)) if error.refused => return Err(Attempt { fatal: true, socket_failure: Some(ResultCode::Denied), reason: CloudStartFailure::Refused { detail: String::new() } }),
         // A proxy that refuses (407) or an address this connection cannot use: not 智子's answer.
-        Ok(Err(error)) if error.fatal => return Err(Attempt { fatal: true, reason: CloudStartFailure::Unreachable }),
-        _ => return Err(Attempt::retry(CloudStartFailure::Unreachable)),
+        Ok(Err(error)) if error.fatal => return Err(Attempt { fatal: true, socket_failure: Some(ResultCode::Transport), reason: CloudStartFailure::Unreachable }),
+        Ok(Err(_)) => return Err(Attempt::retry(CloudStartFailure::Unreachable)),
+        Err(_) => return Err(Attempt { fatal: false, socket_failure: Some(ResultCode::Timeout), reason: CloudStartFailure::Unreachable }),
     };
     let mut protocol = SocketIo::new(namespace, secrets);
     // socket.io-client holds a namespace's events until its CONNECT is answered: `ready` counts
@@ -691,7 +698,8 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
             biased;
             _ = cancel.changed() => return Err(Attempt::retry(CloudStartFailure::Disconnected)),
             _ = tokio::time::sleep_until(limit) => {
-                return Err(Attempt::retry(if opened { CloudStartFailure::NotReady } else { CloudStartFailure::Unreachable }));
+                let reason = if opened { CloudStartFailure::NotReady } else { CloudStartFailure::Unreachable };
+                return Err(Attempt { fatal: false, socket_failure: Some(ResultCode::Timeout), reason });
             }
             message = socket.next() => message,
         };
@@ -717,19 +725,19 @@ async fn zhizi_ready(client: &reqwest::Client, url: String, namespace: String, s
             // Startup diagnostics are intentionally not forwarded: remote errors may echo tokens.
             Packet::Stdout(bytes) => {
                 if missing.seen(true, &bytes) {
-                    return Err(Attempt { fatal: true, reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
+                    return Err(Attempt { fatal: true, socket_failure: Some(ResultCode::Invalid), reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
                 }
                 continue;
             }
             Packet::Stderr(bytes) => {
                 if missing.seen(false, &bytes) {
-                    return Err(Attempt { fatal: true, reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
+                    return Err(Attempt { fatal: true, socket_failure: Some(ResultCode::Invalid), reason: CloudStartFailure::MissingWeight { weight: weight.into() } });
                 }
                 output.emit(EngineInput::Stderr("Cloud engine is preparing".into()));
                 continue;
             }
             Packet::Closed => return Err(Attempt::retry(CloudStartFailure::Disconnected)),
-            Packet::Refused { fatal, detail } => return Err(Attempt { fatal, reason: CloudStartFailure::Refused { detail } }),
+            Packet::Refused { fatal, detail } => return Err(Attempt { fatal, socket_failure: Some(ResultCode::Denied), reason: CloudStartFailure::Refused { detail } }),
             _ => continue,
         };
         if send(&mut socket, Message::Text(answer.into()), cancel).await.is_err() {
@@ -791,18 +799,27 @@ async fn run_zhizi(
                     let encoded: Vec<String> = secrets.iter().map(|secret| form_urlencoded::byte_serialize(secret.as_bytes()).collect::<String>())
                         .filter(|encoded| !secrets.contains(encoded)).collect();
                     secrets.extend(encoded);
-                    zhizi_ready(client, url, namespace, secrets, &weight, output, cancel).await
+                    let started = Instant::now();
+                    let result = zhizi_ready(client, url, namespace, secrets, &weight, output, cancel).await;
+                    if *cancel.borrow() { return None; }
+                    let code = result.as_ref().map_or_else(|error| error.socket_failure, |_| Some(ResultCode::Ok));
+                    if let Some(code) = code {
+                        connector.diagnostics.network(Operation::SocketConnect, code, started.elapsed().as_millis() as u64);
+                    }
+                    result
                 }
                 // The service gave an address this transport cannot use.
-                None => Err(Attempt { fatal: true, reason: CloudStartFailure::Token { key: "invalid_response".into() } }),
+                None => Err(Attempt { fatal: true, socket_failure: None, reason: CloudStartFailure::Token { key: "invalid_response".into() } }),
             },
             // Resolver messages are not trusted to omit arbitrary service response bodies.
             Err(error) => Err(Attempt {
                 fatal: error.fatal || fatal_startup(&error.message),
+                socket_failure: None,
                 reason: CloudStartFailure::Token { key: error.key },
             }),
         };
         if *cancel.borrow() { return None; }
+
         match result {
             Ok(session) => { ready = Some(session); break; }
             Err(failure) if failure.fatal || attempt == 2 => return Some(Ending::NotStarted(failure.reason)),
@@ -817,6 +834,11 @@ async fn run_zhizi(
         }
     }
     let (mut socket, mut protocol) = ready?;
+    let connected = Instant::now();
+    let lost = |result, message| {
+        connector.diagnostics.network(Operation::SocketClosed, result, connected.elapsed().as_millis() as u64);
+        Some(Ending::Lost(message))
+    };
     let mut watchdog = Watchdog::default();
     let mut missing = MissingWeight::default();
     loop {
@@ -834,16 +856,18 @@ async fn run_zhizi(
                             return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
                         }
                         if *cancel.borrow() { return None; }
-                        return Some(Ending::Lost("Cloud engine connection failed; rebuilding the current position"));
+                        return lost(ResultCode::Transport, "Cloud engine connection failed; rebuilding the current position");
                     }
+                    connector.diagnostics.socket_frame(true);
                 }
                 Some(Write::Progress(total)) => watchdog.progress(total),
                 None => return None,
             },
             _ = tokio::time::sleep_until(deadline), if watchdog.deadline.is_some() => {
-                return Some(Ending::Lost("Cloud analysis made no accepted progress for 20 seconds; rebuilding the current position"));
+                return lost(ResultCode::Timeout, "Cloud analysis made no accepted progress for 20 seconds; rebuilding the current position");
             }
             message = socket.next() => {
+                if message.as_ref().is_some_and(Result::is_ok) { connector.diagnostics.socket_frame(false); }
                 let packet = message.and_then(Result::ok).and_then(|message| protocol.packet(message));
                 match packet {
                     Some(Packet::Ping(payload)) => {
@@ -853,7 +877,7 @@ async fn run_zhizi(
                                 return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
                             }
                             if *cancel.borrow() { return None; }
-                            return Some(Ending::Lost("Cloud engine heartbeat connection failed"));
+                            return lost(ResultCode::Transport, "Cloud engine heartbeat connection failed");
                         }
                     }
                     Some(Packet::Stdout(bytes)) => {
@@ -866,7 +890,7 @@ async fn run_zhizi(
                             return Some(Ending::NotStarted(CloudStartFailure::MissingWeight { weight }));
                         }
                     }
-                    Some(Packet::Closed | Packet::Refused { .. }) | None => return Some(Ending::Lost("Cloud engine disconnected; rebuilding the current position")),
+                    Some(Packet::Closed | Packet::Refused { .. }) | None => return lost(ResultCode::Transport, "Cloud engine disconnected; rebuilding the current position"),
                     _ => {},
                 }
             }
@@ -918,8 +942,14 @@ async fn run_custom(
     cancel: &mut watch::Receiver<bool>,
     diagnostics: &Diagnostics,
 ) -> Option<&'static str> {
-    let Ok(url) = Url::parse(launch.url.trim()) else { return Some("Invalid custom cloud WebSocket URL"); };
-    if !matches!(url.scheme(), "ws" | "wss") { return Some("Custom cloud URL requires ws or wss"); }
+    let Ok(url) = Url::parse(launch.url.trim()) else {
+        diagnostics.network(Operation::SocketConnect, ResultCode::Invalid, 0);
+        return Some("Invalid custom cloud WebSocket URL");
+    };
+    if !matches!(url.scheme(), "ws" | "wss") {
+        diagnostics.network(Operation::SocketConnect, ResultCode::Invalid, 0);
+        return Some("Custom cloud URL requires ws or wss");
+    }
     let started = Instant::now();
     let connection = tokio::select! {
         biased;
@@ -927,19 +957,21 @@ async fn run_custom(
         result = tokio::time::timeout(Duration::from_secs(20), network::connect(client, url.as_str())) => result,
     };
     // Java `KataGoAnalysisWebSocketTransport.recordConnect`.
-    let connected = matches!(connection, Ok(Ok(_)));
-    diagnostics.network(&NetworkExchange {
-        remote: false,
-        method: "WS",
-        host: url.host_str().unwrap_or_default(),
-        category: EndpointCategory::Protocol,
-        status: None,
-        latency_ms: started.elapsed().as_millis() as u64,
-        outcome: if connected { "connected" } else { "failed" },
-    });
+    let result = match &connection {
+        Ok(Ok(_)) => ResultCode::Ok,
+        Ok(Err(error)) if error.refused => ResultCode::Denied,
+        Ok(Err(_)) => ResultCode::Transport,
+        Err(_) => ResultCode::Timeout,
+    };
+    diagnostics.network(Operation::SocketConnect, result, started.elapsed().as_millis() as u64);
     let mut socket = match connection {
         Ok(Ok(socket)) => socket,
         _ => return Some("Custom cloud WebSocket connection failed"),
+    };
+    let connected = Instant::now();
+    let failed = |result, message| {
+        diagnostics.network(Operation::SocketClosed, result, connected.elapsed().as_millis() as u64);
+        Some(message)
     };
     let mut adapter = custom::Adapter::default();
     // A server that never tells its version leaves the restricted query, and with it the engine,
@@ -954,10 +986,10 @@ async fn run_custom(
                 Some(Write::Line(line)) => match adapter.command(&line, output) {
                     Ok(custom::Action::Send(payloads)) => {
                         for payload in payloads {
-                            diagnostics.trace_payload(EndpointCategory::Protocol, "send", &payload);
+                            diagnostics.socket_frame(true);
                             if send(&mut socket, Message::Text(payload.into()), cancel).await.is_err() {
                                 if *cancel.borrow() { return None; }
-                                return Some("Custom cloud request failed; rebuilding the current position");
+                                return failed(ResultCode::Transport, "Custom cloud request failed; rebuilding the current position");
                             }
                         }
                         // Do not publish an analysis stream until the complete query was written.
@@ -965,7 +997,7 @@ async fn run_custom(
                     }
                     Ok(custom::Action::Quit) => return None,
                     Ok(custom::Action::None) => {},
-                    Err(message) => return Some(message),
+                    Err(message) => return failed(ResultCode::Invalid, message),
                 },
                 Some(Write::Progress(_)) => {},
                 None => return None,
@@ -975,24 +1007,24 @@ async fn run_custom(
             }
             message = socket.next() => match message {
                 Some(Ok(Message::Text(text))) => {
-                    diagnostics.trace_payload(EndpointCategory::Protocol, "recv", &text);
+                    diagnostics.socket_frame(false);
                     for line in text.lines().filter(|line| !line.trim().is_empty()) {
                         let Ok(next) = adapter.response(line, output) else {
-                            return Some("Custom cloud returned an invalid analysis response");
+                            return failed(ResultCode::Invalid, "Custom cloud returned an invalid analysis response");
                         };
                         // The query held back until the server said it can restrict a search.
                         if let Some(payload) = next {
-                            diagnostics.trace_payload(EndpointCategory::Protocol, "send", &payload);
+                            diagnostics.socket_frame(true);
                             if send(&mut socket, Message::Text(payload.into()), cancel).await.is_err() {
                                 if *cancel.borrow() { return None; }
-                                return Some("Custom cloud request failed; rebuilding the current position");
+                                return failed(ResultCode::Transport, "Custom cloud request failed; rebuilding the current position");
                             }
                             adapter.sent(output);
                         }
                     }
                 }
-                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return Some("Custom cloud disconnected; rebuilding the current position"),
-                Some(Ok(Message::Binary(_))) => return Some("Custom cloud returned an unsupported binary response"),
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return failed(ResultCode::Transport, "Custom cloud disconnected; rebuilding the current position"),
+                Some(Ok(Message::Binary(_))) => return failed(ResultCode::Invalid, "Custom cloud returned an unsupported binary response"),
                 _ => {},
             }
         }

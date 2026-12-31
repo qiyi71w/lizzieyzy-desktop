@@ -633,8 +633,8 @@ impl Workbench {
     fn batch_show_setup(&mut self, mode: BatchMode) {
         self.batch.setup = Some(mode);
         if !self.config.auto_analysis.auto_save {
-            if let Err(e) = self.commit_config(|c| c.auto_analysis.auto_save = true) {
-                self.log(true, format!("batch: auto-save setting not written: {}", e.message));
+            if self.commit_config(|c| c.auto_analysis.auto_save = true).is_err() {
+                self.log(true, crate::diagnostics::journal::Notice::BatchSettingsFailed);
             }
         }
     }
@@ -882,8 +882,16 @@ impl Workbench {
                 end_move: p.end_move,
             }
         };
+        let run = self.batch.run.as_ref().unwrap();
+        let borrow = run.borrow;
         let (nodes, rec, komi, rules) = {
-            let d = self.batch_doc().expect("a read batch record");
+            let d = run.doc.as_ref().expect("a read batch record");
+            // Check each record before either reusing the lease or saving an empty request.
+            if borrow {
+                if let Some(key) = self.foreground_mismatch_key(&d.record) {
+                    return self.batch_flash_failed(key);
+                }
+            }
             let nodes = flash_nodes_of(
                 &d.record,
                 &d.store,
@@ -901,7 +909,7 @@ impl Workbench {
         if nodes.is_empty() {
             return self.batch_flash_record_done();
         }
-        if self.batch.run.as_ref().unwrap().borrow {
+        if borrow {
             match self.batch.run.as_mut().unwrap().engine.as_mut() {
                 Some(FlashEngine::Lease { queue, ready, .. }) => {
                     *queue = nodes.into();
@@ -1272,6 +1280,7 @@ impl Workbench {
                     self.batch.run.as_mut().unwrap().done += 1;
                     self.batch_absorb(
                         &Query {
+                            request: None,
                             node,
                             stamp,
                             komi,
@@ -1289,8 +1298,8 @@ impl Workbench {
                 self.batch_flash_failed(REQUEST_DISPATCH_FAILED)
             }
             RuntimeEvent::LeaseEnded { lease: l, failure } if lease == Some(l) || releasing == Some(l) => {
-                if let Some(f) = failure {
-                    self.log(true, format!("batch foreground engine lease {l} ended: {f:?}"));
+                if failure.is_some() {
+                    self.log(true, crate::diagnostics::journal::Notice::BatchLeaseFailed);
                 }
                 let restore_failed = failure.is_some_and(|f| f.unrestores() && f != LeaseFailure::TransportClosed);
                 if releasing == Some(l) {
@@ -1354,17 +1363,24 @@ impl Workbench {
         else {
             return;
         };
+        let bytes = line.len();
         let (query, line) = match kata_analysis::parse(line, size) {
             Response::Result { id, line } => {
                 self.engines.worker_answered(*instance);
                 match queries.remove(&id) {
-                    Some(q) => (q, line),
+                    Some(mut q) => {
+                        q.answered(&self.diagnostics, bytes, Some(&line));
+                        (q, line)
+                    }
                     None => return,
                 }
             }
-            Response::Error { id, message, rules } => {
-                let ours = id.is_some_and(|id| queries.contains_key(&id));
-                self.log(true, format!("batch analysis error: {message}"));
+            Response::Error { id, rules, .. } => {
+                let ours = id.and_then(|id| queries.get_mut(&id)).is_some_and(|q| {
+                    q.answered(&self.diagnostics, bytes, None);
+                    true
+                });
+                self.log(true, crate::diagnostics::journal::Notice::BatchFailed);
                 if ours {
                     // A process that refused the record's rules as an engine of another 棋类 may
                     // is not kept for the next analysis.

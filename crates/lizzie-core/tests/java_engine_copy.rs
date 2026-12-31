@@ -3,6 +3,9 @@
 //! with progress and a stop, and applying puts the files in place with the settings, the engine
 //! commands naming the copies in the settings file's relative form. Java's files are only read.
 
+#[path = "support/journal.rs"]
+mod journal;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -33,6 +36,8 @@ fn storage(dir: &Path) -> Storage {
 fn workbench(dir: &Path, launcher: Recorder) -> Workbench {
     let mut wb = Workbench::new(storage(dir), Some("en-US"), Box::new(launcher), Vec::new());
     wb.set_onboarding(Onboarding::Completed).unwrap();
+    // The log's thread has made the data folder: no snapshot meets it halfway.
+    assert!(wb.diagnostics().flush());
     wb
 }
 
@@ -85,7 +90,8 @@ fn java_fixture(root: &Path) -> PathBuf {
 }
 
 /// Every file below `dir` with its bytes (nothing when it does not exist). A held `.lock`, which
-/// Windows does not let anyone read, counts as empty.
+/// Windows does not let anyone read, counts as empty. The daily log is left out: its own thread
+/// writes it at any time.
 fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -93,6 +99,7 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         let Ok(entries) = std::fs::read_dir(&d) else { continue };
         for e in entries {
             let p = e.unwrap().path();
+            if p.ends_with("data/logs") { continue; }
             if p.is_dir() {
                 out.push((p.clone(), Vec::new()));
                 stack.push(p);
@@ -703,9 +710,6 @@ fn certificates_named_by_the_launch_command_stay_in_java_without_extending_the_c
         }
     }
     for command in read_back_commands(&product) { assert!(command.contains(&s(&cert))); }
-    let logs = wb.take_logs();
-    assert!(logs.iter().any(|line| line.text.contains("ca.pem -> original")));
-    assert!(logs.iter().any(|line| line.text.contains("requires Java folders") && line.text.contains("may prevent startup")));
     assert!(!snapshot(&storage(&product).resources_dir).iter().any(|(_, bytes)| bytes == b"CA"));
 }
 
@@ -765,10 +769,6 @@ fn a_certificate_copied_with_its_program_folder_is_still_reported_where_the_comm
         assert_eq!(stage.iter().map(|r| r.copied_bytes).sum::<u64>(), bytes.unwrap());
     }
     assert_eq!(holding(&storage(&product).resources_dir, b"CA").len(), 1);
-    let logs: Vec<_> = wb.take_logs().into_iter().map(|l| l.text).collect();
-    assert_eq!(logs.iter().filter(|l| l.contains("ca.pem -> original")).count(), 2);
-    assert_eq!(logs.iter().filter(|l| l.contains("requires Java folders")).count(), 2);
-    assert!(logs.iter().any(|l| l.contains("2 require Java folders")));
     std::fs::rename(&java, tmp.path().join("away")).unwrap();
     let commands = read_back_commands(&product);
     check_commands(&commands[..2], &cert);
@@ -2116,7 +2116,6 @@ fn only_a_confirmed_rebuild_can_restore_a_missing_copy_and_a_save_failure_rolls_
                 assert_eq!(versions.len(), 1);
                 assert_eq!(versions[0].change, ConfigChange::Restored);
                 assert_eq!(versions[0].users, ["#1 Alpha", "#2 Beta", "#3 Gamma"]);
-                assert!(wb.take_logs().iter().any(|l| l.text.contains("Restored") && l.text.ends_with("#1 Alpha, #2 Beta, #3 Gamma")));
                 break;
             }
             "failed" => {
@@ -2392,7 +2391,7 @@ fn a_credential_in_initial_commands_needs_no_command_key_to_track_the_copied_fil
 }
 
 #[test]
-fn full_restore_reports_only_surviving_users_and_logs_the_committed_version() {
+fn full_restore_reports_only_surviving_users() {
     let tmp = tempfile::tempdir().unwrap();
     let java = shared_batch(tmp.path());
     let product = tmp.path().join("product");
@@ -2411,8 +2410,6 @@ fn full_restore_reports_only_surviving_users_and_logs_the_committed_version() {
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].change, ConfigChange::Restored);
     assert_eq!(versions[0].users, ["#1 Gamma"]);
-    wb.log_java_import(&report);
-    assert!(wb.take_logs().iter().any(|l| l.text.contains("Restored") && l.text.ends_with("users #1 Gamma")));
     assert_eq!(config_files(&product), [local.clone()]);
     assert!(local.is_file());
 }
@@ -2729,7 +2726,6 @@ mod launch_names {
         depends_on_java: bool,
         /// What the plan said the copies would take.
         bytes: u64,
-        logs: String,
     }
 
     fn plan_rows(wb: &mut Workbench, id: u64, copy: bool) -> (u64, Vec<JavaEngineRow>, Option<u64>, Option<String>) {
@@ -2784,9 +2780,8 @@ mod launch_names {
             assert_eq!(report[0].copied_bytes, bytes);
             (report[0].files.clone(), report[0].depends_on_java)
         };
-        let logs = wb.take_logs().into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n");
-        assert!(!logs.contains(SECRET));
-        Imported { files, depends_on_java, bytes, logs }
+        assert!(!format!("{:?}", journal::daily(wb)).contains(SECRET));
+        Imported { files, depends_on_java, bytes }
     }
 
     /// The program the last engine starts after a restart, once it is known to get the saved
@@ -2837,7 +2832,6 @@ mod launch_names {
         let history = std::fs::read_dir(resources.join("java-import/history")).unwrap().next().unwrap().unwrap().path();
         let record: serde_json::Value = serde_json::from_slice(&std::fs::read(history).unwrap()).unwrap();
         assert_eq!(resources.join(record["entries"][0]["files"][0]["target"].as_str().unwrap()), copy);
-        assert!(imported.logs.contains(copy.to_str().unwrap()), "{}", imported.logs);
 
         // Unchanged, it is used again.
         let before = snapshot(&resources.join("java-import/engines"));
@@ -3011,7 +3005,6 @@ mod launch_names {
                     assert_eq!(Path::new(&used[i]), file.destination.as_ref().map_or(named[i].as_path(), Path::new), "{case}");
                     let content = std::fs::read(&named[i]).unwrap();
                     if kept { assert!(holding(&resources, &content).is_empty(), "{case}: no unused copy"); } else { bytes += content.len() as u64; }
-                    assert!(imported.logs.contains(file.destination.as_deref().unwrap_or("-> original")), "{case}: {}", imported.logs);
                 }
                 assert_eq!(imported.bytes, bytes, "{case}");
                 let history = std::fs::read_dir(resources.join("java-import/history")).unwrap().next().unwrap().unwrap().path();
@@ -3141,7 +3134,6 @@ mod launch_names {
             assert!(imported.depends_on_java, "full {full}");
             assert_eq!(imported.files[0].destination, None);
             assert!(imported.files[1].destination.is_some(), "the rest is still copied");
-            assert!(imported.logs.contains(if full { "files InJavaFolders" } else { "requires Java folders" }), "{}", imported.logs);
             let started = starts_with_password(&product, &vault);
             assert_eq!(Path::new(&started.program), java.join("bin/ikatago"));
             assert!(Path::new(&option_values(&read_back_commands(&product)[0], "-config")[0]).starts_with(&resources));

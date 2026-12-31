@@ -569,7 +569,7 @@ export function engineResults(body: HTMLElement, rows: JavaEngineRow[], nav: Imp
     }
     entry(pane, rows, e, explain, undefined, start);
   }
-  const actions = [button(t("Menu.engineSettings"), settings), button(product("jei_resources"), resources), button(product("jei_reportLog"), logs)];
+  const actions = [button(t("Menu.engineSettings"), settings), button(product("jei_resources"), resources), button(t("Menu.diagnosticsAndLogs"), logs)];
   actions.forEach((b, i) => { b.dataset.key = ["import-settings", "import-resources", "import-log"][i]; });
   if ("guide" in nav) {
     const tools = document.createElement("div");

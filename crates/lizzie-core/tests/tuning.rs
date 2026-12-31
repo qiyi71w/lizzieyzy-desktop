@@ -1,4 +1,7 @@
 //! Java benchmark observations and application lifecycle through consumer interfaces.
+#[path = "support/seal.rs"]
+mod seal;
+
 use lizzie_core::engine::{
     benchmark::{self, Observation, Progress},
     gtp::LaunchSpec,
@@ -585,11 +588,13 @@ fn benchmark_target_reads_java_option_spellings() {
 }
 
 type Lines = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
-struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<LaunchSpec>>>, Lines);
-struct Written(Lines);
+struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<LaunchSpec>>>, Lines, Option<usize>);
+struct Written(Lines, Option<usize>);
 impl EngineIo for Written {
     fn send(&mut self, line: &str) -> std::io::Result<()> {
-        self.0.lock().unwrap().push(line.to_string());
+        let mut lines = self.0.lock().unwrap();
+        lines.push(line.to_string());
+        if self.1 == Some(lines.len()) { return Err(std::io::ErrorKind::BrokenPipe.into()); }
         Ok(())
     }
     fn terminate(self: Box<Self>) {}
@@ -597,12 +602,17 @@ impl EngineIo for Written {
 impl Launcher for Recorder {
     fn launch(&self, _: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
         self.0.lock().unwrap().push(spec.clone());
-        Ok(Box::new(Written(self.1.clone())))
+        Ok(Box::new(Written(self.1.clone(), self.2)))
     }
 }
 
 #[test]
 fn fingerprinted_launch_is_checked_off_the_workbench_and_keeps_queued_commands() {
+    deferred_handshake(None);
+    deferred_handshake(Some(2));
+}
+
+fn deferred_handshake(fail_at: Option<usize>) {
     // Java MeasuredKataGoTuning.verifyFingerprint requires a worker thread: the workbench queues
     // the launch, the shell hashes, and only the current instance is then started.
     let (dir, probe, id) = fixture();
@@ -614,7 +624,7 @@ fn fingerprinted_launch_is_checked_off_the_workbench_and_keeps_queued_commands()
     let mut wb = Workbench::new(
         Storage::in_dirs(&dir.path().join("config2"), &dir.path().join("data2")),
         None,
-        Box::new(Recorder(launched.clone(), lines.clone())),
+        Box::new(Recorder(launched.clone(), lines.clone(), fail_at)),
         vec![dir.path().into()],
     );
     let mut profile = probe.config().engine.engines[0].clone();
@@ -649,9 +659,20 @@ fn fingerprinted_launch_is_checked_off_the_workbench_and_keeps_queued_commands()
     assert_eq!(tuning::overrides(&launched[0].args)["numsearchthreads"], "8");
     let lines = lines.lock().unwrap();
     let words: Vec<&str> = lines.iter().filter_map(|l| l.split_whitespace().nth(1)).collect();
-    assert_eq!(words, ["name", "version", "list_commands"]);
+    assert_eq!(words, ["name", "version", "list_commands"][..fail_at.unwrap_or(3)]);
+    use lizzie_core::diagnostics::journal::{read, Channel, Event, Outcome};
+    seal::journal(wb.diagnostics());
+    let rows = read(&Storage::in_dirs(&dir.path().join("config2"), &dir.path().join("data2")).logs_dir, Channel::Daily).unwrap().next().unwrap().unwrap().records;
+    let attempts: Vec<_> = rows.iter().filter_map(|r| match r.event {
+        Event::Command { outcome, .. } => Some((r.frame, outcome)),
+        _ => None,
+    }).collect();
+    if fail_at.is_some() {
+        assert_eq!(attempts, [(1, Outcome::Sent), (2, Outcome::WriteFailed)]);
+    } else {
+        assert_eq!(attempts, [(1, Outcome::Sent), (2, Outcome::Sent), (3, Outcome::Sent)]);
+    }
 }
-
 #[test]
 fn whole_game_measured_worker_checks_off_lock_and_ignores_late_cancelled_launches() {
     use lizzie_core::engine::{analysis_command, gtp, runtime::Engines};
@@ -676,7 +697,7 @@ fn whole_game_measured_worker_checks_off_lock_and_ignores_late_cancelled_launche
     profile.thread_policy = Some(ThreadPolicy { measured_scenes:Some(serde_json::json!({"whole-game":{"schemaVersion":1,"command":command,"report":measured}})), ..Default::default() });
     let launched = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let lines: Lines = Default::default();
-    let mut engines = Engines::new(Box::new(Recorder(launched.clone(),lines.clone())),vec![dir.path().into()]);
+    let mut engines = Engines::new(Box::new(Recorder(launched.clone(),lines.clone(),None)),vec![dir.path().into()]);
     engines.set_measured_hardware(Some(("GPU".into(),"driver".into(),8000)));
     let tuned = analysis_command::whole_game(&command,15,4);
     let old = engines.start_whole_game_worker(&tuned,&command,Some(&profile)).unwrap();

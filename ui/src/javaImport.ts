@@ -1,8 +1,7 @@
 // Import of LizzieYzy Next (Java) settings: choose the Java settings folder, preview what is taken
 // over and what needs attention, confirm credentials and replacements, then read the report.
 // Java has no counterpart; each step is grouped rows (engine/controls.ts) with the engine table as
-// full-width content, and a footer: 预览 or 导入 with 取消, then 关闭 under the report. What
-// happened to each Java setting is not listed here but written to the log by the core.
+// full-width content, and a footer: 预览 or 导入 with 取消, then 关闭 under the report.
 // The preview's and the report's content (previewParts, reportParts) are also the guide's 导入设置
 // step (onboarding/importStep.ts). The core reads and writes; this dialog only holds the user's
 // choices until "导入".
@@ -366,7 +365,7 @@ function gamesLine(slots: ImportSlotView[]): string {
   return product("importGameOne", s.name || (s.auto ? t("LizzieFrame.saveAndLoad.exitRecord") : product("importGameUnnamed")), s.time);
 }
 
-/** Where every setting's own result is written (帮助 > 诊断与日志). */
+/** Where the counts by outcome are written (帮助 > 诊断与日志). */
 function logNote(host: HTMLElement, report: boolean): void {
   host.append(text("p", product(report ? "importLogged" : "importWillLog", `${t("Menu.help")} > ${t("Menu.diagnosticsAndLogs")}`), "ds-note"));
 }

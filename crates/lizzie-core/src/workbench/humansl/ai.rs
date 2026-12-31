@@ -76,6 +76,7 @@ impl Workbench {
             _ => s.settings.level.play().move_budget(),
         };
         s.request = Some(Request {
+            receipt: None,
             id: Self::human_sl_request_id(s, &phase),
             generation: s.generation,
             node: s.live,
@@ -100,7 +101,7 @@ impl Workbench {
         if let Some(worker) = s.worker.filter(|&worker| self.engines.worker_alive(worker)) {
             return Some(worker);
         }
-        let worker = self.engines.start_worker(&s.command, "HumanSL").ok()?;
+        let worker = self.engines.start_worker(&s.command).ok()?;
         self.engines.report_worker_diagnostics(worker);
         self.human_sl.session.as_mut()?.worker = Some(worker);
         Some(worker)
@@ -110,10 +111,8 @@ impl Workbench {
             self.human_sl_request_failed(now);
             return;
         };
-        let Some(s) = self.human_sl.session.as_ref() else {
-            return;
-        };
-        let Some(r) = s.request.as_ref() else { return };
+        let Some(s) = self.human_sl.session.as_mut() else { return };
+        let Some(r) = s.request.as_mut() else { return };
         let at = protocol::Position {
             record: &self.doc.record,
             node: r.node,
@@ -130,7 +129,8 @@ impl Workbench {
             Search::Count => protocol::count_query(&r.id, at),
             Search::Pacing | Search::Held => return,
         };
-        if !self.engines.worker_send(worker, &line) {
+        r.receipt = self.engines.worker_query(worker, &line);
+        if r.receipt.is_none() {
             self.human_sl_request_failed(now);
         }
     }
@@ -450,7 +450,7 @@ impl Workbench {
             return;
         };
         // A review's answer goes to the reviewer, whatever the AI's turn is doing.
-        if self.human_sl_review_line(&response, now) {
+        if self.human_sl_review_line(&response, text.len(), now) {
             return;
         }
         let Some(s) = self.human_sl.session.as_ref() else {
@@ -463,6 +463,11 @@ impl Workbench {
         if !self.human_sl_request_current() {
             self.human_sl_lost_game();
             return;
+        }
+        let r = self.human_sl.session.as_mut().unwrap().request.as_mut().unwrap();
+        if let Some(receipt) = r.receipt.take() {
+            let visits = response.get("error").is_none().then(|| response["rootInfo"]["visits"].as_u64().unwrap_or(0));
+            receipt.answer(&self.diagnostics, text.len(), visits);
         }
         if let Some(error) = response.get("error") {
             if r.phase == Search::Ready {
