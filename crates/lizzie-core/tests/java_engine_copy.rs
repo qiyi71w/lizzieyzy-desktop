@@ -1100,7 +1100,8 @@ fn a_stopped_or_failed_copy_leaves_the_settings_and_the_resources_folder_as_they
     let lib = java.join("engines/katago/linux-x64/libz.so.1");
     std::fs::rename(&lib, tmp.path().join("lib aside")).unwrap();
     let staged = job.run(|_, _| {});
-    assert!(wb.finish_java_engine_copy(p.id, staged).is_err());
+    let failed = wb.finish_java_engine_copy(p.id, staged).unwrap_err();
+    assert!(failed.message.starts_with("product.importCopyError\n"), "{failed:?}");
     assert_eq!(product_files(&product), before);
     std::fs::rename(tmp.path().join("lib aside"), &lib).unwrap();
     let p = preview(&mut wb, &java);
@@ -3302,7 +3303,8 @@ fn a_config_alias_cannot_redirect_a_preview_to_an_outside_file() {
     assert!(wb.finish_java_engine_copy(p.id, job.run(|_, _| {})).unwrap());
     std::fs::remove_file(&alias).unwrap();
     symlink(&outside, &alias).unwrap();
-    assert!(wb.apply_java_import(p.id, &[], false, false, true, None).is_err());
+    let failed = wb.apply_java_import(p.id, &[], false, false, true, None).unwrap_err();
+    assert!(failed.message.starts_with("product.importCopyError\n"), "{failed:?}");
     assert_eq!(product_files(&product), before);
     assert_eq!(std::fs::read(outside).unwrap(), b"outside");
 }

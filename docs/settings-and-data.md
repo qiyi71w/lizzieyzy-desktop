@@ -203,8 +203,9 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   it) is not used as the Java program folder, and the preview says so.
   When engines, or a customized local command of **Deep analysis settings**, use files
   inside the Java folder or the given Java program folder, the preview
-  offers **Copy the engine files into LizzieYzy Next**, off by default for a full import,
-  with an estimate of the space needed for your current selection. For engines that require
+  offers **Copy the engine files into LizzieYzy Next**, on by default,
+  with an estimate of the space needed for your current selection. Turn it off to keep using
+  the originals in the Java folders. For engines that require
   **Copy credentials** (复制凭据), the estimate includes their files only when you grant permission.
   It updates when you change that choice. If every file is already here, the preview says no
   extra space is needed. Whether a file

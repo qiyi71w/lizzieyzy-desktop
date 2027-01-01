@@ -289,9 +289,7 @@ impl Workbench {
     }
 
     pub(super) fn lock_java_settings(&self) -> Result<ImportLock, ApiError> {
-        ImportLock::for_settings(self.resources.store()).map_err(|e| {
-            ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{}", sanitize(&e.to_string())))
-        })
+        ImportLock::for_settings(self.resources.store()).map_err(|e| super::importing::copy_failed(&e))
     }
 
     pub fn apply_java_engines(
@@ -400,8 +398,7 @@ impl Workbench {
             self.settings_file_fault = Some(error);
             return Ok(Err(OTHER_SETTINGS));
         }
-        let copied = copied.transpose()
-            .map_err(|e| ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{}", sanitize(&e.to_string()))))?;
+        let copied = copied.transpose().map_err(|e| super::importing::copy_failed(&e))?;
         if let Some(placed) = &copied {
             let mut added = preview.targets.len();
             for row in rows.iter_mut().filter(|r| r.skip.is_none()) {

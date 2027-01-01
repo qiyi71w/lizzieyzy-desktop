@@ -112,10 +112,10 @@ export function importStep(ctx: GuideContext): Step {
     path.textContent = folder || product("obImportNoFolder");
     change.textContent = folder ? product("obImportChange") : product("obImportChoose");
   };
-  const show = (p: ImportPreviewView) => {
+  const show = (p: ImportPreviewView, copy = true) => {
     body.replaceChildren();
     summary(body, p);
-    parts = previewParts(body, p, folder, show, () => ctx.refresh(), true);
+    parts = previewParts(body, p, folder, show, () => ctx.refresh(), true, copy);
     ctx.refresh();
   };
   // Clears the page and previews `folder`. It does not redraw the footer itself: it first runs while
