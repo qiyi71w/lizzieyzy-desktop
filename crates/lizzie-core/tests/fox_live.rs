@@ -81,27 +81,33 @@ impl Harness {
         let peer=TcpStream::connect(("127.0.0.1",port)).unwrap(); peer.set_nonblocking(true).unwrap(); peer.set_nodelay(true).unwrap(); self.peer=Some(peer);
         self.wait_for(|h| h.wb.inspect().fox.connection != 0);
     }
-    fn send(&mut self, bodies: &[&str]) {
+    fn write(&mut self, bodies: &[&str]) {
         let mut bytes=Vec::new(); for body in bodies { bytes.extend(encode(body).unwrap()); }
-        self.peer.as_mut().unwrap().write_all(&bytes).unwrap(); self.pump();
+        self.peer.as_mut().unwrap().write_all(&bytes).unwrap();
     }
+    fn send(&mut self, bodies: &[&str]) { self.write(bodies); self.pump(); }
+    fn tick(&mut self) {
+        self.wb.engine_tick(Instant::now()); self.serve(None);
+        let mut bytes=[0;8192];
+        if let Some(peer)=&mut self.peer { match peer.read(&mut bytes) {
+            Ok(n) if n>0 => self.framer.push(&bytes[..n], |body| self.received.push(body)).unwrap(),
+            Ok(_) => {}, Err(e) if e.kind()==std::io::ErrorKind::WouldBlock => {}, Err(e)=>panic!("peer read: {e}"),
+        } }
+        std::thread::yield_now();
+    }
+    /// Ticks until the peer hears from Fox or our search waits for a choice, or long enough to see
+    /// that neither happens. Both answers have real-time limits (5 s for the peer, the turn's for
+    /// the choice), which a slow machine must not use up on idle ticks before the test answers.
     fn pump(&mut self) {
-        for _ in 0..64 {
-            self.wb.engine_tick(Instant::now()); self.serve(None);
-            let mut bytes=[0;8192];
-            if let Some(peer)=&mut self.peer { match peer.read(&mut bytes) {
-                Ok(n) if n>0 => self.framer.push(&bytes[..n], |body| self.received.push(body)).unwrap(),
-                Ok(_) => {}, Err(e) if e.kind()==std::io::ErrorKind::WouldBlock => {}, Err(e)=>panic!("peer read: {e}"),
-            } }
-            std::thread::yield_now();
-        }
+        let (heard,held)=(self.received.len(),self.held.len());
+        for _ in 0..64 { self.tick(); if self.received.len()>heard || self.held.len()>held { return; } }
     }
+    /// The limit only ends a hung test; `ready` is checked before each tick, as in `pump`.
     fn wait_for(&mut self, ready: impl Fn(&mut Self) -> bool) {
-        let until = Instant::now() + Duration::from_secs(2);
-        loop {
-            self.pump();
-            if ready(self) { return; }
+        let until = Instant::now() + Duration::from_secs(30);
+        while !ready(self) {
             assert!(Instant::now() < until, "Fox transition timed out: {:?}", self.wb.inspect().fox);
+            self.tick();
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -123,7 +129,10 @@ fn choice_is_pending_until_official_confirmation_and_browsing_never_changes_live
     assert_eq!(h.wb.cursor(),ROOT); assert!(!h.wb.document().record.has_actions());
     assert!(h.received.iter().any(|s|s=="AFPLAY,B,1^16^3^B"));
     let view=h.wb.inspect().fox; assert!(view.pending.as_ref().unwrap().written); assert_eq!(view.submissions[0].outcome,"Pending");
-    h.send(&["FASTATUS,1,B"]); assert!(!h.wb.document().record.has_actions());
+    // The clock after the status shows when the status was read; the move still awaits its confirmation.
+    h.write(&["FASTATUS,1,B","FATIMELEFT,58,30,3"]);
+    h.wait_for(|h| h.wb.inspect().fox.clock.is_some_and(|c| c.main_seconds==58.0));
+    assert!(!h.wb.document().record.has_actions());
     h.send(&["FAMOVE,0,B,1^16^3^B"]);
     h.wait_for(|h| h.wb.inspect().fox.live_node != Some(ROOT));
     let live=h.wb.inspect().fox.live_node.unwrap(); assert_ne!(live,ROOT); assert_eq!(h.wb.cursor(),live);
