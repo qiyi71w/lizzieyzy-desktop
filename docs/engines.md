@@ -22,8 +22,8 @@ In the preview you can repair shared paths together or choose a file for one ent
 If you confirm an import with missing files, edit that entry’s launch command before starting it.
 
 - When [importing Java settings](settings-and-data.md#importing-lizzieyzy-next-java-settings),
-  **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) defaults to on for
-  **Engines only** and off for **Full import** (完整导入). The space estimate counts shared files
+  **Copy the engine files into LizzieYzy Next** (把引擎文件复制到 LizzieYzy Next) is on by default,
+  for **Engines only** and **Full import** (完整导入) alike. The space estimate counts shared files
   once. Select an engine name in the preview or report to check file locations and shared
   references. Editing a shared config affects every entry using it. Separate source configs
   remain independent, even with identical contents. On a later import, check which entries

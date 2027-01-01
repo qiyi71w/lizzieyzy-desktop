@@ -611,9 +611,10 @@ pub enum Command {
         copy_quick_link_credentials: bool,
         replace: bool,
         recovery: Option<RecoveryImport>,
-        /// Unchecked by default: copy the engine programs, weights and changed engine configs the
-        /// engines use from the Java folders into this product first (the preview's
-        /// `engine_copy_bytes`), with progress in [`JavaImportView::copy`].
+        /// Copy the engine programs, weights and engine configs the engines use from the Java
+        /// folders into this product first (the preview's `engine_copy_bytes`), with progress in
+        /// [`JavaImportView::copy`]. The interface's switch starts on; a command without this
+        /// field copies nothing.
         #[serde(default)]
         copy_engines: bool,
         file_revision: Option<u64>,

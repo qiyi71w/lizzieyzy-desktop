@@ -89,7 +89,13 @@ impl EngineCopyJob {
 fn copy_refused(error: &std::io::Error) -> ApiError {
     let message = error.to_string();
     if message.starts_with("product.") { return ApiError::new(ErrorKind::InvalidArgument, message); }
-    ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {message}"))
+    copy_failed(error)
+}
+
+/// The engine files could not be copied or put in place: the interface's text, which also says the
+/// import can go on without them, with the cause as detail.
+pub(super) fn copy_failed(error: &impl std::fmt::Display) -> ApiError {
+    ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{}", sanitize(&error.to_string())))
 }
 
 impl Workbench {
@@ -287,13 +293,9 @@ impl Workbench {
             }
             Err(ResourceError::Cancelled) => Ok(false),
             Err(e) => {
-                let detail = sanitize(&e.to_string());
                 self.log(true, crate::diagnostics::journal::Notice::CopyEnginesFailed);
-                if plan.is_some() {
-                    self.settings_before_write(false)?;
-                    return Err(ApiError::new(ErrorKind::Io, format!("product.importCopyError\n{detail}")));
-                }
-                Err(ApiError::new(ErrorKind::Io, format!("copying the engine files failed: {detail}")))
+                if plan.is_some() { self.settings_before_write(false)?; }
+                Err(copy_failed(&e))
             }
         }
     }
@@ -504,7 +506,7 @@ impl Workbench {
             Ok(copied) => copied,
             Err(e) => {
                 self.java_preview = Some((id, candidate));
-                return Err(ApiError::new(ErrorKind::Io, format!("putting the copied engine files in place failed: {e}")));
+                return Err(copy_failed(&e));
             }
         };
         let mapped = match &copied {

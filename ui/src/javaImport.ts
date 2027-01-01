@@ -388,11 +388,11 @@ function packagesPage(): string {
 }
 
 /** Keep the user's switch while the workbench updates destinations for a new credential selection. */
-function copyChoice(host: HTMLElement, p: ImportPreviewView) {
+function copyChoice(host: HTMLElement, p: ImportPreviewView, copy: boolean) {
   const error = text("p", "", "java-import-error");
   error.setAttribute("role", "alert");
   host.append(error);
-  const { input, row } = switchRow(host, product("importCopyEngines"), product("importCopyEnginesCopied"), false);
+  const { input, row } = switchRow(host, product("importCopyEngines"), product("importCopyEnginesCopied"), copy);
   input.dataset.key = "import-copy-engines";
   const selected = p.engines.some((e) => e.credential && e.status === "Imported" && e.java_files === "InJavaFolders");
   let failure: string | null = null;
@@ -635,7 +635,8 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials
 
 /** A preview's content, added to `host`: how much comes over, the engines with their credential
  *  choices, the other credentials, the program folder, the replacements to confirm, the saved
- *  games and what needs attention. `reshow` takes the preview again with another program folder.
+ *  games and what needs attention. `reshow` takes the preview again with another program folder,
+ *  and `copy`, whether the engine files are copied, as the user left it.
  *  `changed` runs when whether it can be imported changes; `ready()` says whether it can (a
  *  replacement not yet confirmed holds it); `apply()` imports it with the choices made and
  *  resolves to the report, or null when refused or failed (`run` says why). `guide` (初始化设置's
@@ -646,7 +647,7 @@ export interface PreviewParts {
   ready: () => boolean;
   apply: () => Promise<ImportReportView | null>;
 }
-export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView) => void, changed: () => void, guide = false): PreviewParts {
+export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView, copy: boolean) => void, changed: () => void, guide = false, copy = true): PreviewParts {
   /** The guide folds the engine table away: its 将导入 already names the engines. */
   const details = guide ? document.createElement("details") : null;
   const credentialEngines = p.engines.filter((e) => e.credential && e.status === "Imported");
@@ -654,7 +655,8 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   const programNeeded = programFolder.shown;
   const recoverable = p.recovery.some((s) => s.status === "Imported");
   const asks = credentialEngines.length > 0 || !!p.commentary_credential || !!p.analysis_ssh_credential || !!p.cloud_credentials?.token || !!p.cloud_credentials?.password
-    || p.contribution_credential || p.quick_link_credential || p.replaces.length > 0 || recoverable || programNeeded || p.engine_copy_bytes != null;
+    || p.contribution_credential || p.quick_link_credential || p.replaces.length > 0 || recoverable || programNeeded || p.engine_copy_bytes != null
+    || (copy && p.engine_copy_error != null);
   if (guide) attention(host, p.items, p.engines, p.recovery, false);
   if (guide && asks) groupTitle(host, product("obImportConfirm"));
   const credentials = new Map<number, HTMLInputElement>();
@@ -678,7 +680,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   }
   // The engines' files in the Java folders come over only when this switch is on.
   const showAnalysis = analysisDetails(details ?? choices, p.analysis_files, p.engines, false);
-  const copyEngines = copyChoice(choices, p);
+  const copyEngines = copyChoice(choices, p, copy);
   let fileRevision: number | null = null;
   const configs = configChoices(choices, () => void replan());
   let analysisFiles = p.analysis_files;
@@ -760,7 +762,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
       if (r?.type === "FolderChosen") program.value = r.path;
     }), button(product("importRepreview"), async () => {
       const r = await run({ type: "PreviewJavaImport", config_dir: folder, program_dir: program.value.trim() || null });
-      if (r?.type === "JavaImportPreview") reshow(r.preview);
+      if (r?.type === "JavaImportPreview") reshow(r.preview, copyEngines.input.checked);
       else if (r?.type === "JavaImportFailed") void message(product("importTitle"), failureText(r.failure), "warning");
     }));
     refusedProgramNote(host, p);
@@ -845,10 +847,10 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
 }
 
 /** Step 2: what would be imported. */
-function showPreview(dialog: ImportDialog, p: ImportPreviewView, folder: string): void {
+function showPreview(dialog: ImportDialog, p: ImportPreviewView, folder: string, copy = true): void {
   const { body, close } = dialog;
   body.replaceChildren();
-  const parts = previewParts(body, p, folder, (next) => showPreview(dialog, next, folder), () => updateApply());
+  const parts = previewParts(body, p, folder, (next, kept) => showPreview(dialog, next, folder, kept), () => updateApply(), false, copy);
   const apply = primaryButton(product("importDo"), async () => {
     // While it runs (copying the engine files can take a while) the dialog neither imports again
     // nor goes back; the copy's own 停止复制 stops it.
