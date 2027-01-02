@@ -1009,13 +1009,18 @@ fn the_portable_program_keeps_its_place() {
         arrangement_unfinished: false,
     });
     let new = marked(home.at("disk/engines"));
-    // The log's thread makes its files: no snapshot meets it halfway.
-    assert!(wb.diagnostics().flush());
-    let before = tree(&home.at(""));
+    // Everything but the log, which its own thread writes at any time.
+    let logs = roots.storage().logs_dir;
+    let all = || {
+        let mut found = tree(&home.at(""));
+        found.retain(|path, _| !home.at("").join(path).starts_with(&logs));
+        found
+    };
+    let before = all();
     for choice in [existing(&new), FolderChoice::New { path: text(&home.at("free")) }, FolderChoice::Default] {
         assert_eq!(plan(&mut wb, choice), Err(FolderRefusal::Portable));
     }
-    assert_eq!(tree(&home.at("")), before);
+    assert_eq!(all(), before);
 }
 
 /// The program running the script `quits` as the engine of its folder, which touches `up` at its
