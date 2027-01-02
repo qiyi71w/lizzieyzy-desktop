@@ -451,7 +451,7 @@ fn a_game_whose_automatic_save_failed_is_saved_elsewhere_while_the_next_one_runs
     assert!(before.save_outcome.is_none(), "not taken for the open record's own save");
     let [failed] = &before.failed_game_saves[..] else { panic!("{:?}", before.failed_game_saves) };
     assert_eq!((failed.path.as_str(), failed.reason.as_str(), failed.saving), (job.path.to_str().unwrap(), "disk full", false));
-    assert!(g.wb.has_unsaved_games());
+    assert_eq!(g.wb.unsaved_games(), [failed.id]);
 
     // The running game's gate admits it.
     let target = g._dir.path().join("elsewhere").join("kept.sgf");
@@ -474,7 +474,7 @@ fn a_game_whose_automatic_save_failed_is_saved_elsewhere_while_the_next_one_runs
     assert_eq!((&save.path, &save.text), (&target, &job.text), "the finished game, not the running one");
     g.wb.complete_save(save.ticket, Ok(()));
     let after = g.wb.view(false);
-    assert!(after.failed_game_saves.is_empty() && after.save_outcome.is_none() && !g.wb.has_unsaved_games());
+    assert!(after.failed_game_saves.is_empty() && after.save_outcome.is_none() && g.wb.unsaved_games().is_empty());
     assert_eq!(after.document.id, before.document.id);
     let file = |v: &lizzie_core::api::WorkbenchView| (v.document.path.clone(), v.document.revision, v.document.saved_revision, v.document.unsaved);
     assert_eq!(file(&after), file(&before));

@@ -4,7 +4,7 @@
 import { copyRecord, exportRecord, run, state } from "../app";
 import { COMMANDS, type CommandEntry } from "../commands";
 import { barNotice } from "../chrome/barNotice";
-import { onExitAutoSaveRequest, onExitSaveFailed, onPeriodicSave, resolveExitSave, sendExitPicture } from "../contract/client";
+import { onExitAutoSaveRequest, onExitSaveFailed, onExitUnsavedGames, onPeriodicSave, resolveExitGames, resolveExitSave, sendExitPicture } from "../contract/client";
 import { options } from "../dialogs";
 import { product, registerProduct } from "../i18n";
 import { copyMainBoardPicture, copySubBoardPicture, saveMainBoardPicture, saveSubBoardPicture, saveWinratePicture, slotThumbnail } from "./capture";
@@ -36,36 +36,48 @@ registerProduct({
     exitSaveFailed: "自动存档失败",
     exitSaveRisk: "现在退出可能会丢失未保存的更改。您可以留在应用中，另存棋谱后再退出。",
     stayOpen: "留在应用中", leaveAnyway: "仍然退出",
+    exitGamesTitle: "有棋谱还没有保存",
+    exitGamesRisk: "有 {0} 局下完的人机对局没有保存。现在退出会丢失这些棋谱。",
   },
   ZhTw: {
     autoSaveMissed: "自動存檔失敗。請另存棋譜。",
     exitSaveFailed: "自動存檔失敗",
     exitSaveRisk: "現在結束可能會遺失未儲存的變更。您可以留在應用程式中，另存棋譜後再結束。",
     stayOpen: "留在應用程式中", leaveAnyway: "仍要結束",
+    exitGamesTitle: "有棋譜還沒有儲存",
+    exitGamesRisk: "有 {0} 局下完的人機對局沒有儲存。現在結束會遺失這些棋譜。",
   },
   EnUs: {
     autoSaveMissed: "Auto Save failed. Use Save As to keep your changes.",
     exitSaveFailed: "Auto Save failed",
     exitSaveRisk: "If you exit now, you may lose unsaved changes. You can stay and use Save As before exiting.",
     stayOpen: "Stay", leaveAnyway: "Exit anyway",
+    exitGamesTitle: "Some games are not saved",
+    exitGamesRisk: "Finished games against the engine that are not saved: {0}. If you exit now, they will be lost.",
   },
   JaJp: {
     autoSaveMissed: "自動保存に失敗しました。棋譜に名前を付けて保存してください。",
     exitSaveFailed: "自動保存に失敗しました",
     exitSaveRisk: "今終了すると、未保存の変更が失われる可能性があります。終了せずに棋譜に名前を付けて保存できます。",
     stayOpen: "終了しない", leaveAnyway: "このまま終了",
+    exitGamesTitle: "保存されていない棋譜があります",
+    exitGamesRisk: "終局したエンジンとの対局のうち {0} 局が保存されていません。今終了すると、これらの棋譜は失われます。",
   },
   KoKr: {
     autoSaveMissed: "자동 저장에 실패했습니다. 기보를 다른 이름으로 저장하세요.",
     exitSaveFailed: "자동 저장에 실패했습니다",
     exitSaveRisk: "지금 종료하면 저장하지 않은 변경 사항을 잃을 수 있습니다. 종료하기 전에 기보를 다른 이름으로 저장할 수 있습니다.",
     stayOpen: "계속 사용", leaveAnyway: "그래도 종료",
+    exitGamesTitle: "저장되지 않은 기보가 있습니다",
+    exitGamesRisk: "끝난 엔진과의 대국 중 {0}국이 저장되지 않았습니다. 지금 종료하면 이 기보를 잃게 됩니다.",
   },
   ThTh: {
     autoSaveMissed: "บันทึกอัตโนมัติไม่สำเร็จ โปรดเลือกบันทึกเป็นเพื่อเก็บการเปลี่ยนแปลง",
     exitSaveFailed: "บันทึกอัตโนมัติไม่สำเร็จ",
     exitSaveRisk: "หากออกตอนนี้ การเปลี่ยนแปลงที่ยังไม่ได้บันทึกอาจสูญหาย คุณสามารถอยู่ในแอปแล้วเลือกบันทึกเป็นก่อนออกได้",
     stayOpen: "อยู่ในแอป", leaveAnyway: "ออกต่อไป",
+    exitGamesTitle: "มีเกมที่ยังไม่ได้บันทึก",
+    exitGamesRisk: "มีเกมกับเอนจินที่จบแล้ว {0} เกมที่ยังไม่ได้บันทึก หากออกตอนนี้ เกมเหล่านี้จะสูญหาย",
   },
 });
 
@@ -85,6 +97,15 @@ export async function startAutoSave(): Promise<void> {
       [product("stayOpen"), "recovery.stay"], [product("leaveAnyway"), "recovery.exit"],
     ], 0);
     await resolveExitSave(request, choice === 1);
+  });
+  let lastGames = 0;
+  await onExitUnsavedGames(async (request, games) => {
+    if (request <= lastGames) return;
+    lastGames = request;
+    const choice = await options(product("exitGamesTitle"), product("exitGamesRisk", String(games)), [
+      [product("stayOpen"), "exitGames.stay"], [product("leaveAnyway"), "exitGames.exit"],
+    ], 0);
+    await resolveExitGames(request, choice === 1);
   });
   // Answer directly, outside the command queue. The timeout competes for this same request.
   await onExitAutoSaveRequest(async (request) => {

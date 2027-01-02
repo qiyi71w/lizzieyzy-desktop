@@ -143,7 +143,6 @@ registerProduct({
     jei_references: "请保留仍在原位置使用的文件。移动或删除后，引擎可能无法启动。",
     jei_dependency: "仍使用 Java 版文件夹中的文件",
     jei_start: "启动引擎",
-    jei_resources: "打开资源目录",
   },
   ZhTw: {
     jei_same: "項目相同",
@@ -258,7 +257,6 @@ registerProduct({
     jei_references: "請保留仍在原位置使用的檔案。移動或刪除後，引擎可能無法啟動。",
     jei_dependency: "仍使用 Java 版資料夾中的檔案",
     jei_start: "啟動引擎",
-    jei_resources: "開啟資源目錄",
   },
   EnUs: {
     jei_same: "Identical entry",
@@ -373,7 +371,6 @@ registerProduct({
     jei_references: "Keep files still used in place. Moving or deleting them can prevent engines from starting.",
     jei_dependency: "Uses Java folders",
     jei_start: "Start engine",
-    jei_resources: "Open resource folder",
   },
   JaJp: {
     jei_same: "同じ項目",
@@ -488,7 +485,6 @@ registerProduct({
     jei_references: "元の場所で使用するファイルは残してください。移動または削除するとエンジンが起動できなくなる場合があります。",
     jei_dependency: "Java 版フォルダーを使用",
     jei_start: "エンジンを起動",
-    jei_resources: "リソースフォルダーを開く",
   },
   KoKr: {
     jei_same: "동일한 항목",
@@ -603,7 +599,6 @@ registerProduct({
     jei_references: "원래 위치에서 사용하는 파일을 보관하세요. 이동하거나 삭제하면 엔진이 시작되지 않을 수 있습니다.",
     jei_dependency: "Java 버전 폴더 사용",
     jei_start: "엔진 시작",
-    jei_resources: "리소스 폴더 열기",
   },
   ThTh: {
     jei_same: "รายการเหมือนกัน",
@@ -718,7 +713,6 @@ registerProduct({
     jei_references: "เก็บไฟล์ที่ยังใช้ในตำแหน่งเดิมไว้ หากย้ายหรือลบไฟล์เหล่านี้ เอนจินอาจเริ่มทำงานไม่ได้",
     jei_dependency: "ใช้โฟลเดอร์เวอร์ชัน Java",
     jei_start: "เริ่มเอนจิน",
-    jei_resources: "เปิดโฟลเดอร์ทรัพยากร",
   },
 });
 

@@ -17,6 +17,7 @@ import { product, t } from "./i18n";
 import { engineCopyProgress, engineCopyTotals, engineImportCounts } from "./javaEngineText";
 import { formatBytes } from "./bytes";
 import { tagged } from "./setup/card";
+import "./setup/setupText";
 
 type Explain = (problem: EngineProblem) => string;
 
@@ -620,7 +621,7 @@ export function engineResults(body: HTMLElement, rows: JavaEngineRow[], nav: Imp
     }
     entry(list, rows, e, explain, undefined, start);
   }
-  const actions = [button(t("Menu.engineSettings"), settings), button(product("jei_resources"), resources), button(t("Menu.diagnosticsAndLogs"), logs)];
+  const actions = [button(t("Menu.engineSettings"), settings), button(product("setupOpenFolder"), resources), button(t("Menu.diagnosticsAndLogs"), logs)];
   actions.forEach((b, i) => { b.dataset.key = ["import-settings", "import-resources", "import-log"][i]; });
   if ("guide" in nav) {
     const tools = document.createElement("div");

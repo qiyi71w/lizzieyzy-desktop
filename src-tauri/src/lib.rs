@@ -148,6 +148,7 @@ pub struct Shared {
     restart_after_exit: AtomicBool,
     /// The exit automatic save (自动存档) of the window being closed.
     exit_save: Mutex<output::ExitSave>,
+    exit_games: Mutex<output::ExitGames>,
     views: Mutex<ViewSubscription>,
     tables: Mutex<TableLayout>,
     /// Web 旁观's page and board stream while they run.
@@ -622,18 +623,12 @@ fn finish_save(app: &AppHandle, shared: &Shared, ticket: u64, result: Result<(),
         Ok(()) => shared.log.info(Notice::Saved),
         Err(_) => shared.log.warn(Notice::SaveFailed),
     }
-    let (idle, unsaved_game) = {
+    let idle = {
         let mut wb = shared.workbench.lock().unwrap();
         wb.complete_save(ticket, result);
-        (!wb.has_pending_saves(), wb.has_unsaved_games())
+        !wb.has_pending_saves()
     };
     publish(app, shared);
-    // A close waiting for the saves would take a game whose save just failed with it: the window
-    // stays with the notice of it.
-    if idle && unsaved_game && shared.close_after_saves.load(Ordering::SeqCst) {
-        output::cancel_exit(shared);
-        return;
-    }
     if idle && shared.close_after_saves.swap(false, Ordering::SeqCst) {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.close();
@@ -2480,8 +2475,8 @@ pub(crate) fn work_areas(monitors: &[tauri::Monitor]) -> Vec<[i32; 4]> {
         .collect()
 }
 
-/// Window close and application Quit share the same save barrier, the exit automatic save and
-/// window persistence (`Lizzie.shutdown`: running saves first, then `saveAutoGame(1)`).
+/// Window close and application Quit share the same save barrier, the question about finished games
+/// that are in no file, the exit automatic save and window persistence (`Lizzie.shutdown`: running saves first, then `saveAutoGame(1)`).
 /// Capture placement before the window is destroyed, not in the final RunEvent::Exit.
 fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     // Force exit destroys the window first (Java `System.exit`, no automatic save). It must not
@@ -2495,6 +2490,9 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     if wb.has_pending_saves() {
         shared.close_after_saves.store(true, Ordering::SeqCst);
         shared.log.info(Notice::WaitingForSaves);
+        return false;
+    }
+    if !output::exit_games(app, shared, &wb) {
         return false;
     }
     if !output::exit_saved(app, shared, &wb) {
@@ -3322,6 +3320,7 @@ fn start(
         close_after_saves: AtomicBool::new(false),
         restart_after_exit: AtomicBool::new(false),
         exit_save: Mutex::new(output::ExitSave::default()),
+        exit_games: Mutex::new(output::ExitGames::default()),
         views: Mutex::new(ViewSubscription::default()),
         tables: Mutex::new(tables),
         web_board: web_board::WebBoard::default(),
@@ -3682,6 +3681,7 @@ macro_rules! command_handler {
             dispatch_command,
             output::exit_picture,
             output::resolve_exit_save,
+            output::resolve_exit_games,
             matches::open_match_openings,
             matches::write_match_winrate,
             openings::opening_library_choose,

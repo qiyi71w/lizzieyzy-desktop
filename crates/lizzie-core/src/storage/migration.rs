@@ -50,7 +50,8 @@ use crate::settings::{self, Storage};
 /// The journal of the move, in the local data root: one JSON value per line.
 pub const JOURNAL: &str = "migration-0.1.0.jsonl";
 
-/// What the name of a copy across volumes ends with until it is checked and in place.
+/// What the name of a copy across volumes has after its destination's name until it is checked and
+/// in place.
 pub const PARTIAL: &str = ".move-0.1.0";
 
 /// What a directory entry is. A link (a symbolic link, or a directory junction on Windows) is
@@ -337,6 +338,7 @@ pub fn run(roots: &StorageRoots, files: &dyn Files) -> Outcome {
     let relative = |dir: &Path| dir.strip_prefix(from).map(Path::to_path_buf).unwrap_or_default();
     let mut mover = Mover::new(files, from, &roots.local_data, path, journal);
     mover.save = Some(relative(&old.save_dir));
+    mover.unclaimed_copies = true;
     let result = mover.all(&roots.storage().config_file, &relative(&old.resources_dir));
     let kept = mover.journal.into_kept();
     match result {
@@ -387,6 +389,11 @@ enum Line {
     /// The checked copy of the entry is being renamed into place: when its [`PARTIAL`] copy is
     /// gone, what is at the destination came from the source.
     Placing(String),
+    /// The copy about to be made at this path, relative to the destination, where nothing is: what
+    /// is there from now on is the mover's own, until [`Line::Released`].
+    Copying(String),
+    /// Nothing of the mover's is at the path of that [`Line::Copying`] any more.
+    Released(String),
     /// The source entry stays: the destination had a different one of that name.
     Kept(String),
     /// The source entry stays: it is a link ([`Why::Link`]).
@@ -409,6 +416,8 @@ enum Line {
 pub(super) struct Journal {
     started: bool,
     placing: std::collections::HashSet<String>,
+    /// The unfinished copies that are the mover's own ([`Line::Copying`]).
+    copying: BTreeSet<String>,
     /// The source entries that stay, in the order they were recorded.
     pub(super) kept: Vec<(String, Why)>,
     moved: std::collections::HashSet<String>,
@@ -432,6 +441,12 @@ impl Journal {
                 Ok(Line::Start { .. }) => journal.start(),
                 Ok(Line::Placing(path)) => {
                     journal.placing.insert(path);
+                }
+                Ok(Line::Copying(path)) => {
+                    journal.copying.insert(path);
+                }
+                Ok(Line::Released(path)) => {
+                    journal.copying.remove(&path);
                 }
                 Ok(Line::Kept(path)) => journal.keep(path, Why::Different),
                 Ok(Line::KeptLink(path)) => journal.keep(path, Why::Link),
@@ -515,6 +530,10 @@ pub(super) struct Mover<'a> {
     pub(super) into: PathBuf,
     /// The save folder, relative to both folders: it moves only as a whole.
     save: Option<PathBuf>,
+    /// Whatever has the name of an unfinished copy is taken for one. Only the `0.1.0` move does so:
+    /// the journal a released version left may tell of none. Every other move removes only what its
+    /// journal claims ([`Line::Copying`]), and copies under a free name.
+    unclaimed_copies: bool,
     /// The arrangement ([`super::arrangement`]) moves, not the `0.1.0` move: a link that names its
     /// target relative to its own folder stays, the rest of its folder moves around it; the journal
     /// gets a [`Line::Start`] only with the first change; names are not checked beforehand, as two
@@ -553,6 +572,7 @@ impl<'a> Mover<'a> {
             to,
             into: to.to_path_buf(),
             save: None,
+            unclaimed_copies: false,
             arranging: false,
             both_records: false,
             path,
@@ -697,10 +717,34 @@ impl<'a> Mover<'a> {
         self.emptied.clear();
         self.unnamed.clear();
         if let Some(partial) = self.under_way.take() {
-            if let Ok(Some(kind)) = self.files.kind(&partial) {
-                let _ = self.remove(&partial, kind);
-            }
+            let _ = self.discard(&partial);
         }
+    }
+
+    /// Removes the copies an earlier start left unfinished, by the journal's claims.
+    pub(super) fn take_back(&mut self) -> io::Result<()> {
+        for copy in self.journal.copying.clone() {
+            self.discard(&self.to.join(copy))?;
+        }
+        Ok(())
+    }
+
+    /// Removes the unfinished copy `partial`, if it is there, and gives up the claim to its name.
+    fn discard(&mut self, partial: &Path) -> io::Result<()> {
+        if let Some(kind) = self.files.kind(partial)? {
+            self.remove(partial, kind)?;
+        }
+        self.release(partial)
+    }
+
+    /// The unfinished copy `partial` is gone: what gets its name from now on is not the mover's.
+    fn release(&mut self, partial: &Path) -> io::Result<()> {
+        let name = key(partial.strip_prefix(self.to).unwrap_or(partial));
+        if self.journal.copying.contains(&name) {
+            self.record(&Line::Released(name.clone()))?;
+            self.journal.copying.remove(&name);
+        }
+        Ok(())
     }
 
     fn target(&self, relative: &Path) -> PathBuf {
@@ -709,15 +753,16 @@ impl<'a> Mover<'a> {
 
     /// Moves the source entry `relative` (a path relative to both folders) of kind `kind`.
     fn entry(&mut self, relative: &Path, kind: Kind) -> io::Result<()> {
-        let (source, target, partial) = (self.from.join(relative), self.target(relative), self.partial(relative));
-        // A copy left by an earlier start that had not reached its place is taken again.
-        let placed = match self.files.kind(&partial)? {
-            Some(partial_kind) => {
+        let (source, target) = (self.from.join(relative), self.target(relative));
+        let mut placed = self.journal.placing.contains(&key(relative));
+        if self.unclaimed_copies {
+            // A copy left by an earlier start that had not reached its place is taken again.
+            let partial = self.partial(relative);
+            if let Some(partial_kind) = self.files.kind(&partial)? {
                 self.remove(&partial, partial_kind)?;
-                false
+                placed = false;
             }
-            None => self.journal.placing.contains(&key(relative)),
-        };
+        }
         let mut present = self.files.kind(&target)?;
         if let (true, Some(placed_kind)) = (placed, present) {
             // Placed at an earlier start, maybe not yet durable: its folders' names are made so
@@ -847,11 +892,33 @@ impl<'a> Mover<'a> {
         Ok(())
     }
 
-    /// Where the copy of `relative` across volumes is made.
+    /// Where the copy of `relative` across volumes is made, when that name is free.
     fn partial(&self, relative: &Path) -> PathBuf {
         let mut name = self.target(relative).into_os_string();
         name.push(PARTIAL);
         PathBuf::from(name)
+    }
+
+    /// Takes a name for the copy of `relative` across volumes: [`Mover::partial`], or, as something
+    /// that is not the mover's may have it, the first free one of `… (2)`, `… (3)`, …; the journal
+    /// claims it before anything is there.
+    fn claim(&mut self, relative: &Path) -> io::Result<PathBuf> {
+        let first = self.partial(relative);
+        if self.unclaimed_copies {
+            return Ok(first);
+        }
+        let mut partial = first.clone();
+        let mut n = 2_u32;
+        while self.files.kind(&partial)?.is_some() {
+            let mut name = first.clone().into_os_string();
+            name.push(format!(" ({n})"));
+            partial = PathBuf::from(name);
+            n += 1;
+        }
+        let name = key(partial.strip_prefix(self.to).unwrap_or(&partial));
+        self.record(&Line::Copying(name.clone()))?;
+        self.journal.copying.insert(name);
+        Ok(partial)
     }
 
     /// Copies the source entry `relative` across volumes beside its destination `to`, checks it,
@@ -863,7 +930,7 @@ impl<'a> Mover<'a> {
         if self.is_save(relative) && kind == Kind::Dir && self.holds_link(&self.from.join(relative))? {
             return self.keep(relative, Why::HoldsLink);
         }
-        let partial = self.partial(to);
+        let partial = self.claim(to)?;
         self.under_way = Some(partial.clone());
         let (copied, emptied) = (self.copied.len(), self.emptied.len());
         let held = match self.copy(relative, &partial, kind) {
@@ -873,9 +940,8 @@ impl<'a> Mover<'a> {
             Err(e) => return Err(e),
         };
         if !held {
-            if let Some(left) = self.files.kind(&partial)? {
-                self.remove(&partial, left)?;
-            }
+            self.discard(&partial)?;
+            self.under_way = None;
             self.copied.truncate(copied);
             self.emptied.truncate(emptied);
             return Err(io::Error::other(Unholdable));
@@ -886,7 +952,7 @@ impl<'a> Mover<'a> {
         self.files.rename(&partial, &target)?;
         self.under_way = None;
         self.reach(&target);
-        Ok(())
+        self.release(&partial)
     }
 
     /// Whether the copy `copy` of the source folder `source` holds each of its names (but its

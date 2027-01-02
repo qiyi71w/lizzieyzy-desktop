@@ -18,8 +18,9 @@
 //!
 //! The recent records and the folders the choosers start in follow the files to where they are,
 //! also those of a move that was cut off or that left some files behind: the journal
-//! ([`JOURNAL`]) holds the new names of renamed records, and says whether the settings still have
-//! to follow.
+//! ([`JOURNAL`]) holds the new names of renamed records. Every start looks at them, whether or not
+//! it moves anything, so that each one in the folder is kept in the stored form
+//! ([`crate::settings::resource_paths`]) and moves with it.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use super::folder::{ResourcesFolder, FROM_LOCAL_DATA, GAME_FOLDERS, MARKER_TEXT};
 use super::migration::{self, key, Files, Journal, Kept, Mover, Why};
 use super::{same_folder, Platform, StorageRoots};
-use crate::settings::resource_paths::{dir_prefix, is_separator, PathForm};
+use crate::settings::resource_paths::{dir_prefix, is_separator, PathForm, Paths};
 use crate::settings::{self, Config, Persisted};
 
 /// The journal of the arrangement, in the local data root: one JSON value per line.
@@ -88,6 +89,9 @@ pub fn run(roots: &StorageRoots, migrated: &migration::Outcome, files: &dyn File
     let known = journal.kept.len();
     let mut mover = Mover::new(files, &roots.local_data, folder.root(), path, journal);
     mover.arranging = true;
+    if let Err(e) = mover.take_back() {
+        done.error.get_or_insert(e);
+    }
     let mut failed: Vec<&'static str> = Vec::new();
     for (names, into, games) in [
         (&FROM_LOCAL_DATA[..], folder.root().to_path_buf(), false),
@@ -129,7 +133,9 @@ pub fn run(roots: &StorageRoots, migrated: &migration::Outcome, files: &dyn File
             }
         }
     }
-    if mover.journal.open() {
+    // Without the journal the new names of renamed records are not known.
+    if readable {
+        let open = mover.journal.open();
         let places = Places {
             roots,
             folder,
@@ -138,7 +144,8 @@ pub fn run(roots: &StorageRoots, migrated: &migration::Outcome, files: &dyn File
             kept: &mover.kept,
             failed: &failed,
         };
-        if let Err(e) = places.settings_follow().and_then(|()| mover.settings_follow()) {
+        let followed = places.settings_follow();
+        if let Err(e) = followed.and_then(|()| if open { mover.settings_follow() } else { Ok(()) }) {
             done.error.get_or_insert(e);
         }
     }
@@ -186,29 +193,21 @@ struct Places<'a> {
 
 impl Places<'_> {
     /// Rewrites the recent records and the remembered folders that name an old place to where the
-    /// files are now, in their stored form ([`crate::settings::resource_paths`]). Everything else
-    /// in the two files stays as it was written.
+    /// files are now, and gives those in the folder their stored form. Everything else in the two
+    /// files stays as it was written; a file with nothing to change is not written.
     fn settings_follow(&self) -> io::Result<()> {
         let storage = self.roots.storage();
-        let resources = self.folder.root();
         self.rewrite::<Config>(&storage.config_file, |config| {
-            config.convert_resource_paths(resources, PathForm::Actual);
-            for record in &mut config.recent_files {
-                self.follow(record, false)?;
-            }
-            config.convert_resource_paths(resources, PathForm::Stored);
-            Ok(())
+            config
+                .recent_files
+                .iter_mut()
+                .try_for_each(|record| self.follow(record, false))
         })?;
         self.rewrite::<Persisted>(&storage.persist_file, |persisted| {
-            persisted.convert_resource_paths(resources, PathForm::Actual);
-            for folder in [&mut persisted.last_folder, &mut persisted.last_image_folder]
+            [&mut persisted.last_folder, &mut persisted.last_image_folder]
                 .into_iter()
                 .flatten()
-            {
-                self.follow(folder, true)?;
-            }
-            persisted.convert_resource_paths(resources, PathForm::Stored);
-            Ok(())
+                .try_for_each(|folder| self.follow(folder, true))
         })
     }
 
@@ -226,16 +225,21 @@ impl Places<'_> {
         }
     }
 
-    /// Makes `path` name the place its file (with `folder`, its folder) is at now.
+    /// Makes `path` name the place its file (with `folder`, its folder) is at now, in the stored
+    /// form.
     fn follow(&self, path: &mut String, folder: bool) -> io::Result<()> {
+        let resources = self.folder.root();
+        Paths::new(resources, PathForm::Actual).path(path);
         if let Some(now) = self.place(path, folder)? {
             *path = now.to_string_lossy().into_owned();
         }
+        Paths::new(resources, PathForm::Stored).path(path);
         Ok(())
     }
 
     /// Where the file or folder `path` in an old place is now; `None` when it is in no old place,
-    /// is still there, or is nowhere.
+    /// is still there, or is nowhere. Version 0.1.0's `resources/` in Roaming is an old place too:
+    /// the migration brought its content to the folder.
     fn place(&self, path: &str, folder: bool) -> io::Result<Option<PathBuf>> {
         let local = &self.roots.local_data;
         // Before the local data root, version 0.1.0 had these folders in Roaming.
@@ -252,6 +256,10 @@ impl Places<'_> {
             self.folder.games()
         } else if named(&FROM_LOCAL_DATA) {
             self.folder.root().to_path_buf()
+        } else if from_earlier && named(&["resources"]) {
+            let now = self.folder.root().join(relative.iter().skip(1).collect::<PathBuf>());
+            let brought = self.files.kind(Path::new(path))?.is_none() && self.files.kind(&now)?.is_some();
+            return Ok(brought.then_some(now));
         } else {
             return Ok(None);
         };

@@ -48,7 +48,8 @@ available again.
   fails, `Game not saved automatically` says why and where at once, and **Save as…** (另存为…)
   there saves that very game, even when the next one is already running; the open record and its
   unsaved changes stay as they are. The notice stays until the game is saved or you choose
-  **Don't save** (不保存). While a game runs or gives its engine back, opening records,
+  **Don't save** (不保存). Closing the program with such games asks once for all of them: **Stay**
+  (留在应用中) goes back to the notices, **Exit anyway** (仍然退出) loses the games. While a game runs or gives its engine back, opening records,
   browsing, engine switching (also a resource plan's **Switch to this engine now** (立即切换引擎); saving
   the plan without switching stays available), komi/rules changes and the other analysis modes are
   refused; the engine is given back only after it answered the game's setup and confirmed the
@@ -557,7 +558,7 @@ available again.
   **Download source** (下载源) says: the faster of the two is used, and a copy that does not match the
   size and SHA-256 gives way to katagotraining.org. No accelerator is put before either address.
   **Import HumanSL model** (导入 HumanSL 模型) copies another `.bin.gz` / `.txt.gz` HumanSL model
-  (larger than 1 MB) into `human-sl-models/` of the resource directory. The model is not an analysis
+  (larger than 1 MB) into `human-sl-models/` of the engines and games folder. The model is not an analysis
   weight and is not offered as one. Its block on **Weights** has no switch (a HumanSL feature loads
   the model when it needs it): **Not downloaded** (未下载) with **Download on demand** (按需下载) and
   **Import HumanSL model**, or **Downloaded** (已下载) with **Import HumanSL model**.

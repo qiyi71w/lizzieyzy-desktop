@@ -78,6 +78,45 @@ impl ExitSave {
     }
 }
 
+/// The close and the finished games whose automatic save failed: they are in no file, so the user
+/// is asked once for all of them before they go. Lock it after the workbench and [`ExitSave`].
+#[derive(Default)]
+pub struct ExitGames {
+    request: u64,
+    /// The games the open question is about.
+    asked: Option<Vec<u64>>,
+    /// The games this close may lose, until the user stays.
+    given_up: Vec<u64>,
+}
+
+impl ExitGames {
+    /// Whether the window may close with the games `unsaved` in no file; otherwise the question to
+    /// show, as its request and the number of its games. A game that fails while a question is open
+    /// gets one of its own after the answer.
+    fn admit(&mut self, unsaved: &[u64]) -> Result<(), (u64, usize)> {
+        if unsaved.iter().all(|game| self.given_up.contains(game)) {
+            return Ok(());
+        }
+        if self.asked.is_none() {
+            self.request += 1;
+        }
+        let asked = self.asked.get_or_insert_with(|| unsaved.to_vec());
+        Err((self.request, asked.len()))
+    }
+
+    /// The answer to the question `request`; `None` when that one is not open.
+    fn answer(&mut self, request: u64, leave: bool) -> Option<bool> {
+        if request != self.request {
+            return None;
+        }
+        let asked = self.asked.take()?;
+        if leave {
+            self.given_up = asked;
+        }
+        Some(leave)
+    }
+}
+
 fn unavailable(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorKind::Unavailable, e.to_string())
 }
@@ -340,11 +379,34 @@ pub fn recovery_thumbnail(state: tauri::State<'_, State>, slot: SlotRef) -> taur
     tauri::ipc::Response::new(bytes)
 }
 
-pub(crate) fn cancel_exit(shared: &Shared) {
+/// Called with the workbench locked: whether no finished game would be lost, or the user lets
+/// them go. Otherwise the page asks (again, when a close during startup preceded its listener).
+pub fn exit_games(app: &AppHandle, shared: &Shared, wb: &Workbench) -> bool {
+    match shared.exit_games.lock().unwrap().admit(&wb.unsaved_games()) {
+        Ok(()) => true,
+        Err(question) => {
+            let _ = app.emit_to("main", "exit-unsaved-games", question);
+            false
+        }
+    }
+}
+
+#[tauri::command]
+pub fn resolve_exit_games(app: AppHandle, state: tauri::State<'_, State>, request: u64, leave: bool) {
+    let answer = state.exit_games.lock().unwrap().answer(request, leave);
+    match answer {
+        Some(true) => close_main(&app),
+        Some(false) => cancel_exit(&state),
+        None => {}
+    }
+}
+
+fn cancel_exit(shared: &Shared) {
     use std::sync::atomic::Ordering;
     shared.restart_after_exit.store(false, Ordering::SeqCst);
     shared.close_after_saves.store(false, Ordering::SeqCst);
     shared.java_imports.stay();
+    shared.exit_games.lock().unwrap().given_up.clear();
 }
 
 #[tauri::command]
@@ -439,6 +501,27 @@ pub fn exit_saved(app: &AppHandle, shared: &Shared, wb: &Workbench) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_close_asks_once_for_all_unsaved_games_and_loses_only_those() {
+        let mut exit = ExitGames::default();
+        assert_eq!(exit.admit(&[]), Ok(()));
+        // Two games, one question; closing again meanwhile shows no second one.
+        assert_eq!(exit.admit(&[4, 7]), Err((1, 2)));
+        assert_eq!(exit.admit(&[4, 7]), Err((1, 2)));
+        // Going back: the next close asks again, and the old answer counts no more.
+        assert_eq!(exit.answer(1, false), Some(false));
+        assert_eq!(exit.answer(1, true), None);
+        assert_eq!(exit.admit(&[4, 7]), Err((2, 2)));
+        // One more save fails while the question is open: the answer does not cover that game.
+        assert_eq!(exit.admit(&[4, 7, 9]), Err((2, 2)));
+        assert_eq!(exit.answer(2, true), Some(true));
+        assert_eq!(exit.admit(&[4, 7, 9]), Err((3, 3)));
+        assert_eq!(exit.answer(3, true), Some(true));
+        assert_eq!(exit.admit(&[4, 7, 9]), Ok(()));
+        // The close goes on over several events; a game saved meanwhile changes nothing.
+        assert_eq!(exit.admit(&[9]), Ok(()));
+    }
 
     #[test]
     fn failed_exit_consent_expires_on_stay_retry_and_record_change() {

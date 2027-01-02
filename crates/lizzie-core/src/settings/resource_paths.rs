@@ -223,7 +223,7 @@ impl Paths {
     /// A whole path. On Windows a verbatim path (`\\?\C:\…`, as a benchmark records the files it
     /// measured) inside the resources directory is kept in its plain form, when that names the
     /// same file ([`crate::engine::tuning::display_path`]).
-    fn path(&self, path: &mut String) {
+    pub(crate) fn path(&self, path: &mut String) {
         if let Some(converted) = self.converted(path, false) {
             *path = converted;
         } else if cfg!(windows) && self.form == PathForm::Stored {

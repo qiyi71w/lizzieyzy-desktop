@@ -3,6 +3,7 @@
 // game (Rust keeps its text); the open record is not touched. The window stays until the game is
 // saved or given up, one window for each.
 import { registerViewHandler, run } from "../app";
+import { cancelFirst } from "../design/theme";
 import type { FailedGameCommand, FailedGameSaveView } from "../contract/generated";
 import { ask, confirm, dragBy, focusFreeWindow } from "../dialogs";
 import { button, primaryButton } from "../engine/controls";
@@ -100,6 +101,10 @@ function open(id: number): Notice {
   const box = toolWindow("match-notice game-failed-save", product("failedGameTitle"), "game.failedClose", () => void giveUp());
   box.style.translate = `${(shown.size % 5) * -16}px ${(shown.size % 5) * -16}px`;
   dragBy(box.querySelector<HTMLElement>(".modal-title")!, box);
+  // Return and Space press the focused button; the workbench's keys would take them.
+  box.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement) e.stopPropagation();
+  });
   const body = document.createElement("div");
   body.className = "modal-body";
   const intro = document.createElement("p");
@@ -111,7 +116,7 @@ function open(id: number): Notice {
   body.append(intro, path, reason);
   const buttons = document.createElement("div");
   buttons.className = "modal-buttons";
-  buttons.append(saveAs, discard);
+  buttons.append(...(cancelFirst ? [discard, saveAs] : [saveAs, discard]));
   box.append(body, buttons);
   document.body.append(box);
   focusFreeWindow(box, () => saveAs.focus());

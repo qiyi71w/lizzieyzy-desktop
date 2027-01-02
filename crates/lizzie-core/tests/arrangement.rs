@@ -533,6 +533,81 @@ fn a_renamed_game_is_found_after_a_stop_at_any_step() {
     }
 }
 
+/// Something of the user's has the name an unfinished copy would take, for a whole folder and for a
+/// single game: it is never removed or written over, wherever the arrangement stops, and the
+/// arrangement finishes beside it.
+#[test]
+fn what_only_has_the_name_of_an_unfinished_copy_is_left_alone() {
+    let fixture = || {
+        let s = old_layout(false);
+        let users = [
+            (
+                s.place("MyGames").with_file_name("MyGames.move-0.1.0").join("only.sgf"),
+                &b"(;C[only])"[..],
+            ),
+            (s.place("EngineGames/batch/1.sgf.move-0.1.0"), b"(;C[named so])"),
+            (s.roots.resources.join("contribution.move-0.1.0 (2)"), b"a file"),
+        ];
+        for (path, content) in &users {
+            write(path, content);
+        }
+        (s, users)
+    };
+    let intact = |users: &[(PathBuf, &[u8])], context: &str| {
+        for (path, content) in users {
+            assert_eq!(
+                std::fs::read(path).ok().as_deref(),
+                Some(*content),
+                "{context}: {}",
+                path.display()
+            );
+        }
+    };
+    for other_volume in [false, true] {
+        let steps = {
+            let (s, users) = fixture();
+            let files = s.files(other_volume);
+            finished(&s.arrange(&files));
+            intact(&users, "a whole run");
+            files.changes.get()
+        };
+        for at in 1..=steps {
+            for ends in [true, false] {
+                let (s, users) = fixture();
+                let files = Fake {
+                    end_at: ends.then_some(at),
+                    fail_at: (!ends).then_some(at),
+                    ..s.files(other_volume)
+                };
+                s.arrange(&files);
+                let context = format!("{other_volume} {at} {ends} {:?}", files.log.borrow().last());
+                intact(&users, &context);
+                finished(&s.arrange(&s.files(other_volume)));
+                intact(&users, &context);
+                for (path, _) in &users {
+                    std::fs::remove_file(path).unwrap();
+                }
+                s.assert_arranged(&context);
+            }
+        }
+    }
+}
+
+/// The name of a copy that was taken back is the user's again at the next start.
+#[test]
+fn a_name_given_back_after_a_failure_is_not_the_arrangements_any_more() {
+    let s = old_layout(false);
+    let failed = s.arrange(&Fake {
+        corrupt: true,
+        ..s.across()
+    });
+    assert!(failed.error.is_some());
+    let only = s.place("MyGames").with_file_name("MyGames.move-0.1.0").join("only.sgf");
+    write(&only, b"(;C[only])");
+    finished(&s.arrange(&s.across()));
+    assert_eq!(std::fs::read(&only).unwrap(), b"(;C[only])");
+}
+
 /// While the 0.1.0 migration is unfinished nothing is arranged or marked; the start that finishes
 /// it arranges what it brought, and the records 0.1.0 remembered in Roaming are found.
 #[test]
@@ -604,6 +679,86 @@ fn recent_records_follow_a_portable_folder_that_moves() {
         let raw = std::fs::read_to_string(file).unwrap();
         assert!(raw.contains("{resources}") && !raw.contains("moved"), "{raw}");
     }
+}
+
+/// Nothing is moved, and what the settings remember in the folder still gets the stored form, so it
+/// is found after the portable folder moved. A start with nothing to convert writes neither file.
+#[test]
+fn remembered_paths_in_the_folder_become_relative_when_nothing_is_moved() {
+    let s = empty(true);
+    let mine = s.local("resources/records/mine.sgf");
+    write(&mine, b"(;C[mine])");
+    let elsewhere = s.dir.path().join("elsewhere.sgf");
+    s.remember(&[elsewhere.clone(), mine.clone()], mine.parent().unwrap());
+    let done = s.arrange(&Fake::default());
+    finished(&done);
+    assert!(done.moved.is_empty());
+    let storage = s.roots.storage();
+    for (file, other) in [
+        (&storage.config_file, text(&elsewhere)),
+        (&storage.persist_file, text(s.dir.path())),
+    ] {
+        let raw = std::fs::read_to_string(file).unwrap();
+        assert!(raw.contains("{resources}") && raw.contains(&other), "{raw}");
+    }
+    assert_eq!(s.recent(), [elsewhere, mine]);
+    let again = Fake::default();
+    finished(&s.arrange(&again));
+    assert_eq!(again.changes.get(), 0, "{:?}", again.log);
+
+    let moved = s.dir.path().join("moved");
+    std::fs::rename(s.dir.path().join("program"), &moved).unwrap();
+    let system = SystemDirs {
+        config: s.dir.path().into(),
+        local_data: s.dir.path().into(),
+        cache: s.dir.path().into(),
+    };
+    let storage = StorageRoots::resolve(Platform::current(), ID, &system, Some(&moved)).storage();
+    let config = settings::load_config(&storage.config_file, &storage.resources_dir).config;
+    assert_eq!(std::fs::read(&config.recent_files[1]).unwrap(), b"(;C[mine])");
+    assert_eq!(
+        settings::load_persisted(&storage).last_folder,
+        Some(text(&storage.resources_dir.join("records")))
+    );
+}
+
+/// A record 0.1.0 remembered in its own `resources/` in Roaming is found where the migration put
+/// it; one the migration left there is still named there.
+#[test]
+fn records_in_the_resources_of_0_1_0_are_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = |name: &str| dir.path().join(name);
+    let system = SystemDirs {
+        config: base("Roaming"),
+        local_data: base("Local"),
+        cache: base("Local"),
+    };
+    let s = Setup {
+        roots: StorageRoots::installed(Platform::Windows, ID, &system),
+        dir,
+    };
+    let roaming = s.roots.previous.clone().unwrap().join("resources");
+    write(&roaming.join("records/mine.sgf"), b"(;C[mine])");
+    write(&roaming.join("kept/other.sgf"), b"(;C[old])");
+    write(&s.roots.resources.join("kept/other.sgf"), b"(;C[new])");
+    s.remember(
+        &[roaming.join("records/mine.sgf"), roaming.join("kept/other.sgf")],
+        &roaming.join("records"),
+    );
+    finished(&s.arrange(&Fake::default()));
+    assert_eq!(
+        s.recent(),
+        [
+            s.roots.resources.join("records/mine.sgf"),
+            roaming.join("kept/other.sgf")
+        ]
+    );
+    assert_eq!(
+        s.persisted().last_folder,
+        Some(text(&s.roots.resources.join("records")))
+    );
+    let raw = std::fs::read_to_string(s.roots.storage().config_file).unwrap();
+    assert!(raw.contains("{resources}"), "{raw}");
 }
 
 /// The folder is a link to another volume: its content goes there as across volumes, copied and

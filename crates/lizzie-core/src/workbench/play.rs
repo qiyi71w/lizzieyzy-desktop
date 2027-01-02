@@ -1072,9 +1072,10 @@ impl Workbench {
             .collect()
     }
 
-    /// Whether a finished game is in no file yet and the user has not given it up.
-    pub fn has_unsaved_games(&self) -> bool {
-        !self.play.unsaved.is_empty()
+    /// The finished games that are in no file and that the user has not given up, by their
+    /// [`FailedGameSaveView::id`].
+    pub fn unsaved_games(&self) -> Vec<u64> {
+        self.play.unsaved.iter().map(|game| game.id).collect()
     }
 
     /// The file name the last save of the unsaved game `id` had, without its ending as every

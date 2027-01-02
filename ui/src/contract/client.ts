@@ -305,6 +305,15 @@ export function onExitSaveFailed(handler: (request: number) => void): Promise<Un
   return listen<number>("exit-save-failed", ({ payload }) => handler(payload));
 }
 
+/** The window is to close with `games` finished games in no file. */
+export function onExitUnsavedGames(handler: (request: number, games: number) => void): Promise<UnlistenFn> {
+  return listen<[number, number]>("exit-unsaved-games", ({ payload: [request, games] }) => handler(request, games));
+}
+
+export function resolveExitGames(request: number, leave: boolean): Promise<void> {
+  return invoke("resolve_exit_games", { request, leave });
+}
+
 export function resolveExitSave(request: number, leave: boolean): Promise<void> {
   return invoke("resolve_exit_save", { request, leave });
 }
