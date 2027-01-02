@@ -297,7 +297,7 @@ pub(super) fn arranges(name: &str, platform: Platform) -> bool {
 }
 
 /// The path of `path` relative to `dir`, when it is below it.
-pub(super) fn inside(path: &str, dir: &Path) -> Option<PathBuf> {
+pub(crate) fn inside(path: &str, dir: &Path) -> Option<PathBuf> {
     let dir = dir.to_string_lossy();
     let rest = &path[dir_prefix(path, dir.trim_end_matches(is_separator))?..];
     if !rest.starts_with(is_separator) {

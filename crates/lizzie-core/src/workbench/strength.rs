@@ -581,6 +581,14 @@ impl Workbench {
             }
         }
     }
+    /// The calculation the user started runs.
+    pub(super) fn strength_manual_running(&self) -> bool {
+        self.strength.task.as_ref().is_some_and(|task| task.manual)
+    }
+    /// Ends the background calculation; it begins again when its turn comes.
+    pub(super) fn strength_stop(&mut self) {
+        self.strength_cancel(false);
+    }
     fn strength_invalidate(&mut self) {
         self.strength_cancel(false);
         self.strength.root = None;
@@ -653,7 +661,7 @@ impl Workbench {
                     self.strength
                         .update("HumanSL40.backgroundIdle", self.strength.status.completed, total);
                 }
-                if foreground && self.strength.attempted != self.strength.game_key {
+                if foreground && self.folder_usable() && self.strength.attempted != self.strength.game_key {
                     self.strength_start(snapshot.game, false);
                 }
             }

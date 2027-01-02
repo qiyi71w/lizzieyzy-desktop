@@ -10,6 +10,9 @@
 #[path = "support/seal.rs"]
 mod seal;
 
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
+
 #[path = "support/journal.rs"]
 mod journal;
 use lizzie_core::diagnostics::journal::Event as LogEvent;
@@ -729,6 +732,7 @@ fn a_web_trial_and_a_gma_hand_do_not_take_the_engine_from_each_other() {
     let (mut r, _h) = gma_rig();
     r.serve(&|_| None);
     assert!(!r.held.is_empty(), "the hand waits for its move");
+    assert_eq!(folder_tasks::in_the_way(&mut r.wb), [lizzie_core::api::FolderTask::BoardSync]);
     r.wb.web_board_started(7, "http://127.0.0.1:9998".into());
     let denied = enter_trial(&mut r.wb).expect("the hand holds the engine");
     assert!(denied.contains(r#""reason":"engine_busy""#), "{denied}");
@@ -737,6 +741,7 @@ fn a_web_trial_and_a_gma_hand_do_not_take_the_engine_from_each_other() {
     let mut r = Rig::new();
     r.wb.web_board_started(7, "http://127.0.0.1:9998".into());
     assert_eq!(enter_trial(&mut r.wb), None);
+    assert_eq!(folder_tasks::in_the_way(&mut r.wb), [lizzie_core::api::FolderTask::WebTrial]);
     let h = r.open();
     r.lines(h, &["ready", "start 19 19", "sync", "bothSync", "play>black>5 100 0 gma"]);
     r.frame(h, &[]);

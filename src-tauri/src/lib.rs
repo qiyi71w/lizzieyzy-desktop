@@ -13,6 +13,7 @@ mod contribution;
 mod control_panel;
 mod diagnostics;
 mod floatboard;
+mod folder;
 mod fox_kifu;
 mod gtp_console;
 mod window_frame;
@@ -75,8 +76,11 @@ use lizzie_core::settings::{FramePlacement, Persisted, WindowPlacement};
 use lizzie_core::storage::migration as storage_migration;
 use lizzie_core::storage::portable;
 use lizzie_core::storage::arrangement::{self, Arrangement};
+use lizzie_core::storage::location;
+use lizzie_core::storage::place::Surroundings;
+use lizzie_core::storage::process_lock::{self, ProcessLock};
 use lizzie_core::storage::StorageRoots;
-use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
+use lizzie_core::workbench::{FolderStart, OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewWindowBuilder,
@@ -143,6 +147,8 @@ pub struct Shared {
     saves: Mutex<Sender<SaveJob>>,
     /// An exit was requested during a save; close the main window after all writes finish.
     close_after_saves: AtomicBool,
+    /// The same while the 引擎与棋谱文件夹's location changes: that change is taken back first.
+    close_after_folder: AtomicBool,
     /// 立即重启 (the language just saved takes effect): the exit that follows starts the program
     /// again once it has ended its work.
     restart_after_exit: AtomicBool,
@@ -642,13 +648,9 @@ fn spawn_save_lane(app: AppHandle) -> Sender<SaveJob> {
         .name("lizzie-sgf-save".into())
         .spawn(move || {
             for job in rx {
-                let result = (|| {
-                    if job.create_parent {
-                        if let Some(parent) = job.path.parent() { std::fs::create_dir_all(parent)?; }
-                    }
-                    formats::write_record_file(&job.path, &job.text)
-                })().map_err(|e: std::io::Error| e.to_string());
                 let shared = app.state::<State>().inner().clone();
+                let folder = shared.workbench.lock().unwrap().folder_guard();
+                let result = job.write(&folder);
                 finish_save(&app, &shared, job.ticket, result);
             }
         })
@@ -924,6 +926,7 @@ async fn run_command(
             let dir = shared.workbench.lock().unwrap().storage().resources().games();
             open_folder(&app, dir)
         }
+        Command::Folder { op } => folder::dispatch(app, shared, op).await,
         Command::SetReplaceFileHint { enabled } => {
             let done = shared.workbench.lock().unwrap().set_replace_file_hint(enabled)?;
             Ok(changed(&app, &shared, done))
@@ -2487,6 +2490,11 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     }
     if !shared.java_imports.begin_exit() { return false; }
     let mut wb = shared.workbench.lock().unwrap();
+    // A change of the 引擎与棋谱文件夹's location is taken back first; its end closes the window.
+    if wb.cancel_folder_switch() {
+        shared.close_after_folder.store(true, Ordering::SeqCst);
+        return false;
+    }
     if wb.has_pending_saves() {
         shared.close_after_saves.store(true, Ordering::SeqCst);
         shared.log.info(Notice::WaitingForSaves);
@@ -3173,16 +3181,25 @@ fn log_arrangement(log: &logging::Log, arranged: &Arrangement) {
 
 /// The program itself: the credential storage, the log, the workbench, its engines and helpers,
 /// and the main window, with its files in `roots`; `moved` is what the move of version 0.1.0's
-/// data did, `not_copied` what the portable program's first-start copy did not bring.
+/// data did, `not_copied` what the portable program's first-start copy did not bring. `lock` is
+/// this process's hold of the data, `around` where the 引擎与棋谱文件夹 cannot be put.
 fn start(
     app: &AppHandle,
     roots: StorageRoots,
+    lock: ProcessLock,
+    around: Surroundings,
     moved: Option<storage_migration::Outcome>,
     not_copied: &[portable::NotCopied],
 ) -> Result<(), Box<dyn std::error::Error>> {
     // After the question of a portable program's first start, which needs its folder untouched, and
     // before anything reads the settings.
-    let arranged = moved.as_ref().and_then(|moved| arrangement::run(&roots, moved, &storage_migration::SystemFiles));
+    let location = location::locate(&roots);
+    let roots = roots.with_location(&location);
+    // Nothing is made where the 引擎与棋谱文件夹 cannot be reached: a later start arranges.
+    let arranged = moved
+        .as_ref()
+        .filter(|_| location.problem().is_none())
+        .and_then(|moved| arrangement::run(&roots, moved, &storage_migration::SystemFiles));
     let storage = roots.storage();
     // One credential storage for every owner of passwords and keys.
     let store = secrets::Store::new(app.config().identifier.clone(), &roots.credentials);
@@ -3276,6 +3293,13 @@ fn start(
     if let Some(arranged) = &arranged {
         workbench.report_arrangement(&arranged.left);
     }
+    workbench.set_folder(FolderStart {
+        location,
+        around,
+        lock,
+        data_move_unfinished,
+        arrangement_unfinished: arranged.is_some_and(|arranged| arranged.error.is_some()),
+    });
     // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
     // Linux (readboard::kind). The helper's output reaches the workbench like engine
     // output, and so does a stopped helper's exit (a successor waits for it, and a tool
@@ -3318,6 +3342,7 @@ fn start(
         helpers,
         saves: Mutex::new(spawn_save_lane(app.clone())),
         close_after_saves: AtomicBool::new(false),
+        close_after_folder: AtomicBool::new(false),
         restart_after_exit: AtomicBool::new(false),
         exit_save: Mutex::new(output::ExitSave::default()),
         exit_games: Mutex::new(output::ExitGames::default()),
@@ -3399,12 +3424,19 @@ fn start(
 
 pub fn run() {
     let context = tauri::generate_context!();
-    let (roots, existing) = startup::storage_roots(&context.config().identifier).map_or((None, None), |(roots, existing)| (Some(roots), existing));
+    let (roots, existing, around) = startup::storage_roots(&context.config().identifier)
+        .map_or((None, None, Surroundings::default()), |(roots, existing, around)| (Some(roots), existing, around));
     let logs = roots.as_ref().map(|roots| roots.storage().logs_dir);
     logging::install_panic_hook(logs.clone());
+    // While another process changes the 引擎与棋谱文件夹's location, this one touches none of the data.
+    let hold = roots.as_ref().map(|roots| ProcessLock::start(&roots.local_data));
+    let switching = matches!(hold, Some(process_lock::Start::Switching));
     // Version 0.1.0's data goes to the local data root before the log, the settings or an engine
     // are touched (Windows installations only; never a portable program).
-    let moved = roots.as_ref().map(|roots| storage_migration::run(roots, &storage_migration::SystemFiles));
+    let moved = roots
+        .as_ref()
+        .filter(|_| !switching)
+        .map(|roots| storage_migration::run(roots, &storage_migration::SystemFiles));
     // The installer brings WebView2 along; the portable build relies on the system copy.
     #[cfg(windows)]
     if let Err(e) = tauri::webview_version() {
@@ -3431,6 +3463,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
             let roots = roots.ok_or("the system names no folders for the program's settings and data")?;
+            let Some(process_lock::Start::Go(lock)) = hold else {
+                folder::end_during_switch(app.handle());
+                return Ok(());
+            };
             #[cfg(target_os = "linux")]
             app.manage(normal_bounds::SeenBounds::default());
             app.manage(roots.clone());
@@ -3440,9 +3476,9 @@ pub fn run() {
                 Some(existing) => portable_start::open(
                     app.handle(),
                     existing,
-                    Box::new(move |app, not_copied| start(app, roots, moved, &not_copied)),
+                    Box::new(move |app, not_copied| start(app, roots, lock, around, moved, &not_copied)),
                 )?,
-                None => start(app.handle(), roots, moved, &[])?,
+                None => start(app.handle(), roots, lock, around, moved, &[])?,
             }
             Ok(())
         })

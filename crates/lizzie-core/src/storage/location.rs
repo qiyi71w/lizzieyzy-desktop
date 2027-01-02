@@ -1,0 +1,194 @@
+//! 位置记录: where the 引擎与棋谱文件夹 is.
+//!
+//! The folder is `resources/` in the local data root unless the record ([`RECORD`], in the local
+//! data root, which never roams) names another one. [`locate`] reads the record at start-up; it
+//! creates nothing and takes no window, so the uninstaller asks the same way. A record that cannot
+//! be read, or that says something this version does not know, is no default: the folder is then
+//! unknown ([`FolderPlace::Unknown`]) and the record stays as it is until the user chooses a place
+//! ([`write`] keeps its bytes beside it). The portable program has its folder in `user-data/` and
+//! neither reads nor writes a record.
+//!
+//! [`problem`] says why the folder cannot be used now. Only a folder the record names is asked for
+//! its marker: the default one is made, and marked, by the start-up arrangement.
+
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::folder::ResourcesFolder;
+use super::migration::Files;
+use super::StorageRoots;
+use crate::settings::resource_paths::RESOURCES;
+use crate::settings::Storage;
+
+/// The record's file name in the local data root.
+pub const RECORD: &str = "engines-and-games-folder.json";
+
+const VERSION: u32 = 1;
+
+/// How the folder's location is decided.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub enum FolderPlace {
+    /// `resources/` in the local data root.
+    #[default]
+    Default,
+    /// The portable program's own: it moves with the program folder.
+    Portable,
+    /// The folder the record names.
+    Chosen,
+    /// The record cannot be read: nobody knows where the folder is.
+    Unknown,
+}
+
+/// The record. Another field than these makes it one of a later version, which is not guessed at.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Record {
+    version: u32,
+    /// The folder; none is the default one.
+    folder: Option<PathBuf>,
+    /// The folders used before that were not removed, latest first.
+    left: Vec<PathBuf>,
+}
+
+/// Where the folder is, and the earlier ones that are still somewhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Location {
+    pub place: FolderPlace,
+    /// The folder. For [`FolderPlace::Unknown`] the settings file's `{resources}` itself, which is
+    /// no path: every stored path then stays as it is written.
+    pub folder: PathBuf,
+    /// The folders used before, latest first. They only tell the user where they are: no one
+    /// reads, writes or removes anything in them.
+    pub left: Vec<PathBuf>,
+    /// Why the record cannot be read.
+    pub unreadable: Option<String>,
+}
+
+/// Why the folder cannot be used.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(tag = "type")]
+pub enum FolderProblem {
+    /// The record cannot be read.
+    Record { detail: String },
+    /// Nothing is there: moved, deleted, or its drive is not connected.
+    Missing,
+    /// It has no marker ([`super::folder::MARKER`]), so it is not this program's.
+    NotMarked,
+    Unreadable { detail: String },
+}
+
+/// The record's path in the local data root `local_data`.
+pub fn record_file(local_data: &Path) -> PathBuf {
+    local_data.join(RECORD)
+}
+
+/// Reads where the folder of `roots` is.
+pub fn locate(roots: &StorageRoots) -> Location {
+    read(&roots.local_data, roots.place)
+}
+
+/// Reads where the folder of the local data root `local_data` is; `place` only says whether it is a
+/// portable program's.
+pub fn read(local_data: &Path, place: FolderPlace) -> Location {
+    let default = Storage::in_dirs(local_data, local_data).default_resources();
+    let at = |place, folder, left| Location {
+        place,
+        folder,
+        left,
+        unreadable: None,
+    };
+    if place == FolderPlace::Portable {
+        return at(FolderPlace::Portable, default, Vec::new());
+    }
+    match read_record(&record_file(local_data)) {
+        Ok(None) => at(FolderPlace::Default, default, Vec::new()),
+        Ok(Some(Record { folder: None, left, .. })) => at(FolderPlace::Default, default, left),
+        Ok(Some(Record {
+            folder: Some(folder),
+            left,
+            ..
+        })) => at(FolderPlace::Chosen, folder, left),
+        Err(e) => Location {
+            unreadable: Some(e.to_string()),
+            ..at(FolderPlace::Unknown, PathBuf::from(RESOURCES), Vec::new())
+        },
+    }
+}
+
+impl Location {
+    /// Why the folder cannot be used at this moment.
+    pub fn problem(&self) -> Option<FolderProblem> {
+        match &self.unreadable {
+            Some(detail) => Some(FolderProblem::Record { detail: detail.clone() }),
+            None => problem(self.place, &self.folder),
+        }
+    }
+}
+
+fn read_record(file: &Path) -> io::Result<Option<Record>> {
+    let bytes = match std::fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let record: Record = serde_json::from_slice(&bytes)?;
+    if record.version != VERSION || record.folder.as_ref().is_some_and(|folder| !folder.is_absolute()) {
+        return Err(io::Error::new(ErrorKind::InvalidData, "not a record of this version"));
+    }
+    Ok(Some(record))
+}
+
+/// Records `folder` (`None`: the default one) and the earlier folders `left`: from then on the
+/// program uses it. The record is replaced as a whole and on disk when this returns; on an error
+/// it is as it was. With `keep_unreadable` the record in place says nothing this version can use,
+/// and its bytes are kept beside it first; a record whose bytes cannot be read stays, as an error.
+pub fn write(
+    local_data: &Path,
+    folder: Option<&Path>,
+    left: &[PathBuf],
+    keep_unreadable: bool,
+    files: &dyn Files,
+) -> io::Result<()> {
+    let file = record_file(local_data);
+    let record = Record {
+        version: VERSION,
+        folder: folder.map(Path::to_path_buf),
+        left: left.to_vec(),
+    };
+    let bytes = serde_json::to_vec_pretty(&record)?;
+    if keep_unreadable {
+        let old = std::fs::read(&file)?;
+        crate::settings::keep_unusable(&file, &old)?;
+    }
+    files.replace(&file, &bytes)?;
+    // The new name; the record is in force either way.
+    let _ = files.sync(local_data);
+    Ok(())
+}
+
+/// Why the folder `folder` of `place` cannot be used at this moment.
+pub fn problem(place: FolderPlace, folder: &Path) -> Option<FolderProblem> {
+    match place {
+        FolderPlace::Default | FolderPlace::Portable => None,
+        FolderPlace::Unknown => Some(FolderProblem::Record { detail: String::new() }),
+        FolderPlace::Chosen => marked(folder).err(),
+    }
+}
+
+/// Whether `folder` is an engines-and-games folder this program can read.
+pub fn marked(folder: &Path) -> Result<(), FolderProblem> {
+    let unreadable = |e: io::Error| FolderProblem::Unreadable { detail: e.to_string() };
+    match std::fs::read_dir(folder) {
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err(FolderProblem::Missing),
+        Err(e) => return Err(unreadable(e)),
+    }
+    match std::fs::File::open(ResourcesFolder::new(folder).marker()).and_then(|file| file.metadata()) {
+        Ok(meta) if meta.is_file() => Ok(()),
+        Ok(_) => Err(FolderProblem::NotMarked),
+        Err(e) if e.kind() == ErrorKind::NotFound => Err(FolderProblem::NotMarked),
+        Err(e) => Err(unreadable(e)),
+    }
+}

@@ -6,6 +6,7 @@ use crate::logging::record_crash;
 use lizzie_core::diagnostics::journal::Crash;
 use std::path::{Path, PathBuf};
 
+use lizzie_core::storage::place::Surroundings;
 use lizzie_core::storage::portable::ExistingData;
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 
@@ -30,7 +31,9 @@ pub enum Failure {
 /// failure is reported and the program ends. On Windows, when the system names no Roaming folder,
 /// the configuration folder cannot be reached: that is reported and the program ends, without a
 /// crash log, whose location is not known yet. `None` when the system names no other such folder.
-pub fn storage_roots(identifier: &str) -> Option<(StorageRoots, Option<ExistingData>)> {
+///
+/// The last part are the folders the 引擎与棋谱文件夹 cannot be put in.
+pub fn storage_roots(identifier: &str) -> Option<(StorageRoots, Option<ExistingData>, Surroundings)> {
     let local_data = dirs::data_local_dir()?;
     let config = match dirs::config_dir() {
         Some(config) => config,
@@ -52,9 +55,18 @@ pub fn storage_roots(identifier: &str) -> Option<(StorageRoots, Option<ExistingD
     };
     let platform = Platform::current();
     let program = std::env::current_exe().ok();
-    let roots = StorageRoots::resolve(platform, identifier, &system, program.as_deref().and_then(Path::parent));
-    match ExistingData::find(&roots, &StorageRoots::installed(platform, identifier, &system), platform) {
-        Ok(existing) => Some((roots, existing)),
+    let program = program.as_deref().and_then(Path::parent);
+    let roots = StorageRoots::resolve(platform, identifier, &system, program);
+    let installed = StorageRoots::installed(platform, identifier, &system);
+    let around = Surroundings {
+        // On macOS the program is the whole bundle.
+        program: program.map(|dir| {
+            dir.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).unwrap_or(dir).to_path_buf()
+        }),
+        system: vec![system.config, system.local_data, system.cache],
+    };
+    match ExistingData::find(&roots, &installed, platform) {
+        Ok(existing) => Some((roots, existing, around)),
         Err(e) => {
             report(None, &Failure::Other(format!("{} ({e})", roots.config.display())));
             std::process::exit(1);

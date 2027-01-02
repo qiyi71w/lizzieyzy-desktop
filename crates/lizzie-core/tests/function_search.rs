@@ -41,11 +41,11 @@ fn browse_preserves_java_id_order_and_unique_words_results() {
     // choices, and this product's 编辑面板布局…, 黑白胜率大字, 断开智子引擎, 对局参数 and 界面主题,
     // the newer Java's three 自定义内容 items, this product's eight 自定义内容 items for controls Java
     // gave no switch, the later upstream's 棋盘坐标 row, the newer Java commit's OGS棋谱, this
-    // product's eight settings found inside their dialogs and windows, the 引擎设置 window's 引擎包
-    // and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, 对局与操作's 开局库,
+    // product's eight settings found inside their dialogs and windows, the 引擎设置 window's 存放位置,
+    // 引擎包 and 性能优化 pages, 窗口 > 布局's 恢复初始设置, 另存为新布局… and 布局设置…, 对局与操作's 开局库,
     // 设置's 达到分析限制时提示, the restored 同步 > 棋盘同步工具(简易版), 分析 > 局部研究, and 分析's
     // 打开图片, 粘贴图片识图 and 回到上一题.
-    assert_eq!(browse.len(), 384);
+    assert_eq!(browse.len(), 385);
     let ids: Vec<&str> = browse.iter().map(|m| m.id.as_str()).collect();
     assert!(ids.windows(2).all(|w| w[0] < w[1]), "in id order, each once");
     for id in ["game.local-study", "menu.openTsumegoImage", "menu.pasteTsumegoImage", "menu.previousTsumego"] {
@@ -136,7 +136,7 @@ fn engine_settings_pages_are_found_by_their_names() {
     let browse = function_search::search("", Language::EnUs);
     let strings = java_strings();
     for (id, nav) in [
-        ("engine.setup", "AutoSetup.navOverview"), ("engine.packages", "AutoSetup.navPackages"),
+        ("engine.setup", "AutoSetup.navOverview"), ("engine.location", "AutoSetup.navLocation"), ("engine.packages", "AutoSetup.navPackages"),
         ("weights.download", "AutoSetup.navWeights"), ("engine.acceleration", "AutoSetup.navAcceleration"),
         ("engine.performance", "AutoSetup.navBenchmark"), ("engine.remote", "Menu.remoteCompute"),
     ] {

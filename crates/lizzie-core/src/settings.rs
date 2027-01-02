@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use crate::humansl::{CoachLevel, Pace};
 use crate::storage::folder::ResourcesFolder;
+use crate::storage::location::FolderPlace;
 use crate::storage::Platform;
 
 use serde::{Deserialize, Serialize};
@@ -2726,6 +2727,8 @@ pub struct Storage {
     /// 引擎与棋谱文件夹: the engine resources, the strength-estimate models and the automatically
     /// saved games. What is where in it: [`Storage::resources`].
     pub resources_dir: PathBuf,
+    /// How that folder's location is decided ([`crate::storage::location`]).
+    pub folder_place: FolderPlace,
     /// 存档与读档 slots (Java `save/`).
     pub save_dir: PathBuf,
     /// 棋盘同步工具(简易版)'s working directory: its own settings and its help documents.
@@ -2743,9 +2746,15 @@ impl Storage {
             persist_file: config_dir.join("persist.json"),
             logs_dir: data_dir.join("logs"),
             resources_dir: data_dir.join("resources"),
+            folder_place: FolderPlace::Default,
             save_dir: data_dir.join("save"),
             readboard_java_dir: data_dir.join("readboard_java"),
         }
+    }
+
+    /// The default 引擎与棋谱文件夹, wherever the one in use is.
+    pub fn default_resources(&self) -> PathBuf {
+        self.data_dir.join("resources")
     }
 
     /// The places in the 引擎与棋谱文件夹.
@@ -2870,10 +2879,10 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
     }
 }
 
-/// Keeps `bytes`, the content of the unusable settings file `path`, beside it under the first
+/// Keeps `bytes`, the content of the unusable settings or record file `path`, beside it under the first
 /// free name of `<name>.unreadable-backup`, `<name>.unreadable-backup.1`, …: an earlier backup is
 /// never replaced. On Unix the copy is for its owner only, as the settings may hold a credential.
-fn keep_unusable(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+pub(crate) fn keep_unusable(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use std::io::Write;
     let base = format!("{}.unreadable-backup", path.file_name().unwrap_or_default().to_string_lossy());
     let mut name = base.clone();

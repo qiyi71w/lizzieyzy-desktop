@@ -7,6 +7,7 @@ mod saving;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use super::folder::folder_stopped;
 use super::{SaveJob, Workbench};
 use crate::api::*;
 use crate::engine::profile::EngineProfile;
@@ -783,8 +784,9 @@ impl Workbench {
                 r.image_pending = false;
                 self.matches.image_write = None;
                 self.matches.image = None;
-                if error.is_some() {
+                if let Some(error) = error {
                     r.save_failures.unsaved_images += 1;
+                    r.save_failures.folder_unavailable |= folder_stopped(&error);
                 }
                 self.match_retirement();
                 Ok(CommandResult::Done)
@@ -2384,8 +2386,9 @@ impl Workbench {
     pub(super) fn take_match_saves(&mut self) -> Vec<SaveJob> {
         std::mem::take(&mut self.matches.jobs)
     }
-    pub(super) fn match_save_finished(&mut self, ticket: u64, path: &str, written: bool) -> bool {
+    pub(super) fn match_save_finished(&mut self, ticket: u64, path: &str, result: &Result<(), String>) -> bool {
         let Some(r) = &mut self.matches.run else { return false };
+        let written = result.is_ok();
         if r.sgf_ticket == Some(ticket) {
             r.sgf_ticket = None;
             if written {
@@ -2403,6 +2406,7 @@ impl Workbench {
         } else {
             return false;
         }
+        r.save_failures.folder_unavailable |= result.as_ref().is_err_and(|detail| folder_stopped(detail));
         self.match_retirement();
         true
     }

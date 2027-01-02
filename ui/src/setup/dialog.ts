@@ -11,6 +11,8 @@ import { tuningText } from "../engine/tuningText";
 import { messageText } from "../errorText";
 import type { SetupCard, SetupContext } from "./card";
 import { overviewCard } from "./overview";
+import { locationCard } from "./location";
+import { phaseText as folderPhaseText } from "./locationText";
 import { backendLabel, packagesCard, packageTitle } from "./packages";
 import { weightsCard } from "./weights";
 import { modelName } from "./weightText";
@@ -38,6 +40,8 @@ export function importJavaSettings(enginesOnly: boolean): Promise<void> {
   }, enginesOnly);
 }
 let footerStatus = "";
+/** The status stays when the computer's check, which follows by itself, is done. */
+let statusKept = false;
 const seenOutcomes = new Set<string>();
 
 /** A task's 停止 names what it stops: 停止下载, 停止检查, 停止导入, 停止修复 or 停止清理. */
@@ -106,8 +110,8 @@ export function officialWeightRows(): OfficialWeightView[] { return officialWeig
 export function resourceShape(r: ResourcesView): string {
   return JSON.stringify({ ...r, task: r.task && { ...r.task, bytes: 0, total: 0, bytesPerSec: null, etaSecs: null, source: null, switched: null } });
 }
-export function setupBusy(): boolean { return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting; }
-export function setupStatus(text: string): void { footerStatus = text; refreshWindow?.(); }
+export function setupBusy(): boolean { return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting || !!state.view?.folder.task; }
+export function setupStatus(text: string, kept = false): void { footerStatus = text; statusKept = kept; refreshWindow?.(); }
 /** A page's own footer state changed (引擎列表's draft). */
 export function refreshEngineSettings(): void { refreshWindow?.(); }
 /** Rust task phases; the downloaded item is a catalog/asset identifier and stays as is. */
@@ -141,7 +145,8 @@ registerViewHandler((view) => {
     if (!seenOutcomes.has(id)) {
       seenOutcomes.add(id);
       // A finished check leaves a failed download's message and actions where they were.
-      const keep = recovery && outcome.operation === "Inspect" && outcome.status === "done";
+      const keep = (recovery || statusKept) && outcome.operation === "Inspect" && outcome.status === "done";
+      statusKept = false;
       if (!keep) {
         footerStatus = outcomeText(outcome);
         recovery = outcome.sourceFailure ? { origin: origin?.op ? origin : undefined, changeSource: outcome.followsDownloadSource } : null;
@@ -215,7 +220,7 @@ export async function resourceCommand(op: ResourceCommand, from?: string, spot?:
 async function send(op: ResourceCommand): Promise<ResourceResult | null> {
   const result = await run({ type: "Resource", op });
   if (!result) { setupStatus(t("AutoSetup.failed")); return null; }
-  if (result.type === "Refused") { setupStatus(resourceText(result.message_key)); return null; }
+  if (result.type === "Refused") { setupStatus(messageText(result.message_key, resourceText)); return null; }
   if (result.type !== "Resource") return null;
   const r = result.result;
   if (r.type === "Refused") {
@@ -546,6 +551,7 @@ registerProduct({
 const NAV = [
   { group: "engines", page: "overview", title: () => t("AutoSetup.navOverview"), card: overviewCard },
   { group: "engines", page: "engines", title: () => t("AutoSetup.navEngineList"), card: engineListCard },
+  { group: "resources", page: "location", title: () => t("AutoSetup.navLocation"), card: locationCard },
   { group: "resources", page: "packages", title: () => t("AutoSetup.navPackages"), card: packagesCard },
   { group: "resources", page: "weights", title: () => t("AutoSetup.navWeights"), card: weightsCard },
   { group: "resources", page: "acceleration", title: () => t("AutoSetup.navAcceleration"), card: accelerationCard },
@@ -568,7 +574,11 @@ const FREE_PAGES: Partial<Record<EngineSettingsPage, true>> = { engines: true, r
  *  before. */
 interface TaskLine { name: string; object: string; count: string; rate: string; source: string; fraction: number | null; full: string; page: EngineSettingsPage }
 function taskLine(): TaskLine | null {
-  const r = resourceView(), task = r?.task, benchmark = tuning?.task;
+  const r = resourceView(), task = r?.task, benchmark = tuning?.task, folder = state.view?.folder.task;
+  if (folder) {
+    const name = product("folderTaskName"), object = folderPhaseText(folder);
+    return { name, object, count: "", rate: "", source: "", fraction: folder.total ? folder.done / folder.total : null, full: `${name} · ${object}`, page: "location" };
+  }
   if (task) {
     const name = phaseText(task);
     // A package by the hardware it is for, as its row names it; a weight by its model.
@@ -829,7 +839,7 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     },
     focus(key, nextContext) {
       frame.focus();
-      if (!setupBusy() || FREE_PAGES[key]) show(key, nextContext);
+      if (!setupBusy() || FREE_PAGES[key] || state.view?.folder.task && key === "location") show(key, nextContext);
       return active === key;
     },
   };

@@ -37,6 +37,24 @@ pub(in crate::workbench) struct Aside {
     engine_rules: Option<(InstanceId, KataRules)>,
 }
 
+impl Workbench {
+    /// The files of the records 死活分析 has set aside.
+    pub(in crate::workbench) fn tsumego_paths_aside(&mut self) -> impl Iterator<Item = &mut String> {
+        let aside = self.tsumego_aside.as_mut().map(|aside| {
+            let Aside { session, record, .. } = &mut **aside;
+            (&mut session.origin, record.as_mut())
+        });
+        let (kept, record) = aside.unzip();
+        self.tsumego_session
+            .as_mut()
+            .map(|session| &mut session.origin)
+            .into_iter()
+            .chain(kept)
+            .chain(record.flatten())
+            .filter_map(|origin| origin.doc.path.as_mut())
+    }
+}
+
 /// 上一题.
 pub(in crate::workbench) struct PreviousProblem {
     /// What was shown: the 试下, or 原题面 in 改题.

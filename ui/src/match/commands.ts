@@ -100,6 +100,7 @@ function saveFailureText(s: MatchSaveFailures): string {
   if (s.unsaved_records) lines.push(`${product("matchUnsavedRecords")}: ${s.unsaved_records}`);
   if (s.unsaved_images) lines.push(`${product("matchUnsavedImages")}: ${s.unsaved_images}`);
   if (s.summary_failed) lines.push(product("matchSummaryFailed"));
+  if (s.folder_unavailable) lines.push(product("folderUnavailable"));
   return lines.join("\n");
 }
 

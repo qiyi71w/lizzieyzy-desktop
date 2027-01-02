@@ -1222,6 +1222,8 @@ pub struct Engines {
     launcher: Box<dyn Launcher>,
     roots: Vec<PathBuf>,
     library_dirs: Vec<PathBuf>,
+    /// The message key of why no process starts on this computer ([`Engines::set_local_off`]).
+    local_off: Option<&'static str>,
     /// The system processes start on and the catalog of what packaged engines need of it.
     host: Option<(HostSystem, Catalog)>,
     /// Where the passwords of iKataGo commands are kept ([`super::ikatago`]).
@@ -1424,6 +1426,7 @@ impl Engines {
             launcher,
             roots,
             library_dirs: Vec::new(),
+            local_off: None,
             host: None,
             ikatago_passwords: None,
             measured_hardware: None,
@@ -1721,6 +1724,26 @@ impl Engines {
     /// Java `KataGoRuntimeHelper`: Windows NVIDIA DLL lookup for subsequent starts.
     pub fn set_library_dirs(&mut self, dirs: Vec<PathBuf>) {
         self.library_dirs = dirs;
+    }
+
+    /// From now on an engine or analysis process on this computer does not start, and its failure
+    /// carries the message key `why`; `None` lets them start again. Running ones go on, and so do
+    /// the engines on other hosts.
+    pub fn set_local_off(&mut self, why: Option<&'static str>) {
+        self.local_off = why;
+    }
+
+    pub fn local_off(&self) -> Option<&'static str> {
+        self.local_off
+    }
+
+    pub fn has_local_workers(&self) -> bool {
+        self.workers.iter().any(|w| w.remote.is_none())
+    }
+
+    pub fn terminate_local_workers(&mut self) {
+        let local: Vec<InstanceId> = self.workers.iter().filter(|w| w.remote.is_none()).map(|w| w.id).collect();
+        local.into_iter().for_each(|id| self.terminate(id));
     }
     /// The system engine processes start on, and the resource catalog that records what the
     /// packaged engines need of it: every later start of a packaged engine is checked against it.
@@ -2041,6 +2064,9 @@ impl Engines {
                 cloud_recovery: false,
             }
         };
+        if let Some(why) = self.local_off.filter(|_| !profile.is_remote_managed()) {
+            return Err(Box::new(fail(why.into())));
+        }
         // A remote engine's command runs on its host as written: no local paths, thread policy
         // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`). A cloud engine
         // starts as an engine of the entry's 引擎类别.
@@ -4980,6 +5006,9 @@ impl Engines {
         ssh: Option<&SshSettings>,
         working_dir: Option<&std::path::Path>,
     ) -> Result<InstanceId, LaunchError> {
+        if let Some(why) = self.local_off.filter(|_| ssh.is_none() && !super::ssh::is_external_ssh(command)) {
+            return Err(LaunchError::failed(why));
+        }
         let spec = match ssh {
             Some(_) if command.trim().is_empty() => return Err(LaunchError::failed("empty command")),
             Some(ssh) => gtp::LaunchSpec::remote(command, ssh),

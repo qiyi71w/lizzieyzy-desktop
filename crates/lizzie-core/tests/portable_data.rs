@@ -9,6 +9,9 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::settings::{self, ByoyomiSoundSettings, CustomStoneSound, StoneSoundSettings};
 use lizzie_core::api::PortableNotCopiedWhy;
+use lizzie_core::storage::migration::SystemFiles;
+use lizzie_core::storage::process_lock::{self, ProcessLock};
+use lizzie_core::storage::{folder, location};
 use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData, Folder, NotCopied as PortableNotCopied, Why};
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 use lizzie_core::workbench::Workbench;
@@ -230,6 +233,65 @@ fn copying_brings_the_data_and_leaves_the_original_unchanged() {
     }
     assert_engine_in_user_data(&s);
     assert!(question(&s).is_none(), "asked once");
+}
+
+/// An installed program that uses an engines-and-games folder elsewhere: the copy comes from
+/// there, waits while it is away, and brings neither the location record, the process locks nor
+/// the earlier folder at the default place.
+#[test]
+fn the_copy_comes_from_the_folder_the_installed_program_uses() {
+    let s = installed();
+    let storage = s.installed.storage();
+    let (disk, away) = (s.dir.path().join("disk"), s.dir.path().join("away"));
+    let used = disk.join("lizzieyzy-next-data");
+    resources(&used);
+    write(&used.join(folder::MARKER), b"");
+    write(&used.join("games/MyGames/new.sgf"), b"(;C[new])");
+    write(&storage.resources_dir.join("games/MyGames/old.sgf"), b"(;C[old])");
+    // Chosen by a link's path, where links are.
+    #[cfg(unix)]
+    let used = {
+        let link = s.dir.path().join("link");
+        std::os::unix::fs::symlink(&used, &link).unwrap();
+        link
+    };
+    location::write(&storage.data_dir, Some(&used), std::slice::from_ref(&storage.resources_dir), false, &SystemFiles).unwrap();
+    drop(ProcessLock::start(&storage.data_dir));
+    let before = originals(&s);
+
+    std::fs::rename(&disk, &away).unwrap();
+    let existing = question(&s).unwrap();
+    assert_eq!(existing.folder_unavailable(), Some(used.to_str().unwrap()));
+    let asked = top(&s);
+    let refused = existing.copy(&mut |_| panic!("nothing is copied")).unwrap_err();
+    assert!(refused.folder_unavailable && !refused.left);
+    assert_eq!(top(&s), asked);
+    assert!(!disk.exists());
+
+    std::fs::rename(&away, &disk).unwrap();
+    let existing = existing.look_again().unwrap().expect("still asked");
+    assert_eq!(existing.folder_unavailable(), None);
+    assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_eq!(originals(&s), before);
+    assert_engine_in_user_data(&s);
+    let games = tree(&s.roots.resources.join("games/MyGames"));
+    assert_eq!(games.keys().collect::<Vec<_>>(), [Path::new("new.sgf")]);
+    let names = top(&s);
+    for left_out in [location::RECORD, process_lock::IN_USE, process_lock::SWITCH] {
+        assert!(!names.iter().any(|name| name == left_out), "{left_out} in {names:?}");
+    }
+}
+
+#[test]
+fn nothing_is_copied_while_the_installed_location_record_cannot_be_read() {
+    let s = installed();
+    let record = location::record_file(&s.installed.local_data);
+    write(&record, b"damaged");
+    let existing = question(&s).unwrap();
+    assert_eq!(existing.folder_unavailable(), Some(record.to_str().unwrap()));
+    assert!(existing.copy(&mut |_| true).unwrap_err().folder_unavailable);
+    existing.start_empty().unwrap();
+    assert!(question(&s).is_none());
 }
 
 /// The recent records and the choosers' folders among what is copied name the copies; the

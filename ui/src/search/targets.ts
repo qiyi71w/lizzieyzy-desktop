@@ -72,6 +72,7 @@ const OPENERS: Record<string, true> = {
   "weights.download": true, // openKataGoWeightDownload
   "engine.acceleration": true, // openKataGoAcceleration
   "engine.setup": true, // 引擎设置's 总览 page (the engine menu has no 引擎一键设置)
+  "engine.location": true, // 引擎设置's 存放位置 page
   "engine.packages": true, // 引擎设置's 引擎包 page
   "engine.performance": true, // 引擎设置's 性能优化 page
   "engine.remote": true, // 引擎设置's 远程算力 page (the engine menu has no 远程算力)

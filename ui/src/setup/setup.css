@@ -858,3 +858,17 @@ body:has(> .auto-setup-window) #menubar .dropdown { z-index: 26; }
 .setup-startup-banner:focus-visible {
   outline-offset: -2px;
 }
+
+/* ---- 存放位置 */
+/* An earlier folder: its path, its size at the end, and 打开. */
+.setup-folder-left {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+.setup-folder-plan > p:not(:first-child),
+.setup-folder-plan > .not-copied {
+  margin-top: 12px;
+}

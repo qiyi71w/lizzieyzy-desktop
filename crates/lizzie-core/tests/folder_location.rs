@@ -1,0 +1,884 @@
+//! 存放位置: where the 引擎与棋谱文件夹 is recorded, which places it can have, and changing it while
+//! the program runs or working without it, through the public storage and `Workbench` operations.
+
+#[path = "support/move_files.rs"]
+mod move_files;
+#[path = "support/remote.rs"]
+mod remote;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command as Process, Stdio};
+use std::sync::{Arc, Mutex};
+
+use lizzie_core::api::*;
+use lizzie_core::engine::gtp::LaunchSpec;
+use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
+use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::formats::sgf;
+use lizzie_core::record::RecordFormat;
+use lizzie_core::resources::ANALYSIS_EXAMPLE;
+use lizzie_core::settings::{Onboarding, Storage};
+use lizzie_core::storage::folder::{ResourcesFolder, MARKER};
+use lizzie_core::storage::location::{self, FolderPlace, FolderProblem};
+use lizzie_core::storage::migration::{Files, SystemFiles};
+use lizzie_core::storage::place::{self, PlaceRefusal, Surroundings, FOLDER_NAME};
+use lizzie_core::storage::process_lock::{NotAlone, ProcessLock, Start};
+use lizzie_core::storage::{games, Platform, StorageRoots, SystemDirs};
+use lizzie_core::workbench::{FolderStart, FolderStep, OpenOrigin, Workbench, FOLDER_UNAVAILABLE};
+use move_files::Fake;
+
+const ID: &str = "cn.test";
+
+fn put(path: impl AsRef<Path>, text: &str) {
+    let path = path.as_ref();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// A folder of this program at `dir`.
+fn marked(dir: PathBuf) -> PathBuf {
+    put(dir.join(MARKER), "");
+    dir
+}
+
+/// Every file and folder below `dir`, with the files' content.
+fn tree(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut found = BTreeMap::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(at) = dirs.pop() {
+        for entry in fs::read_dir(&at).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let name = path.strip_prefix(dir).unwrap().to_path_buf();
+            if entry.file_type().unwrap().is_dir() {
+                found.insert(name, None);
+                dirs.push(path);
+            } else {
+                found.insert(name, Some(fs::read(&path).unwrap_or_default()));
+            }
+        }
+    }
+    found
+}
+
+struct Home {
+    dir: tempfile::TempDir,
+}
+
+impl Home {
+    fn new() -> Home {
+        Home { dir: tempfile::tempdir().unwrap() }
+    }
+    fn at(&self, path: &str) -> PathBuf {
+        // The form `canonicalize` gives, so paths compare with what the program finds.
+        self.dir.path().canonicalize().unwrap().join(path)
+    }
+    fn roots(&self) -> StorageRoots {
+        let system = SystemDirs { config: self.at("system/config"), local_data: self.at("system/local"), cache: self.at("system/cache") };
+        StorageRoots::installed(Platform::Linux, ID, &system)
+    }
+    fn around(&self) -> Surroundings {
+        Surroundings {
+            program: Some(self.at("program")),
+            system: vec![self.at("system/config"), self.at("system/local"), self.at("system/cache")],
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------- the record
+
+#[test]
+fn the_record_names_the_folder_and_an_unreadable_one_is_no_default() {
+    let home = Home::new();
+    let roots = home.roots();
+    let found = location::locate(&roots);
+    assert_eq!((found.place, found.folder.clone()), (FolderPlace::Default, roots.default_resources()));
+    assert!(!roots.local_data.exists(), "looking creates nothing");
+
+    let (folder, left) = (home.at("disk/data"), vec![home.at("disk/before")]);
+    location::write(&roots.local_data, Some(&folder), &left, false, &SystemFiles).unwrap();
+    let found = location::locate(&roots);
+    assert_eq!((found.place, &found.folder, &found.left), (FolderPlace::Chosen, &folder, &left));
+    assert_eq!(found.problem(), Some(FolderProblem::Missing));
+    fs::create_dir_all(&folder).unwrap();
+    assert_eq!(found.problem(), Some(FolderProblem::NotMarked));
+    marked(folder.clone());
+    assert_eq!(found.problem(), None);
+
+    // A write that fails leaves the record in force.
+    let refused = Fake { fail_at: Some(1), ..Fake::default() };
+    location::write(&roots.local_data, None, &[], false, &refused).unwrap_err();
+    assert_eq!(location::locate(&roots), found);
+
+    // A later version's record, damage, and a record naming no whole path.
+    let record = location::record_file(&roots.local_data);
+    let good = fs::read_to_string(&record).unwrap();
+    for bad in [good.replacen('{', "{\"moving\": {},", 1), good[..good.len() / 2].into(), r#"{"version":1,"folder":"data","left":[]}"#.into()] {
+        fs::write(&record, &bad).unwrap();
+        let found = location::locate(&roots);
+        assert_eq!(found.place, FolderPlace::Unknown, "{bad}");
+        assert!(matches!(found.problem(), Some(FolderProblem::Record { .. })));
+        assert_eq!(fs::read_to_string(&record).unwrap(), bad);
+        // Another place chosen over it keeps its bytes.
+        location::write(&roots.local_data, None, &[], true, &SystemFiles).unwrap();
+        assert_eq!(location::locate(&roots).place, FolderPlace::Default);
+        assert!(tree(&roots.local_data).values().flatten().any(|bytes| *bytes == bad.as_bytes()));
+    }
+
+    // The portable program reads none.
+    fs::write(&record, "damaged").unwrap();
+    let portable = StorageRoots { place: FolderPlace::Portable, ..roots };
+    assert_eq!(location::locate(&portable).problem(), None);
+}
+
+// ---------------------------------------------------------------------------- places
+
+#[test]
+fn only_what_the_program_made_itself_leaves_the_folder_empty() {
+    let home = Home::new();
+    let folder = home.at("data");
+    let empty = || place::is_empty(&folder, &SystemFiles).unwrap();
+    assert!(empty(), "a folder that is not there");
+    marked(folder.clone());
+    fs::create_dir_all(folder.join("games/MyGames")).unwrap();
+    put(folder.join("configs/analysis.cfg"), std::str::from_utf8(ANALYSIS_EXAMPLE).unwrap());
+    assert!(empty());
+    for file in [
+        "engines/katago/katago",
+        "weights/net.bin.gz",
+        "human-sl-models/human.bin.gz",
+        "quick-analysis-models/small.bin.gz",
+        "runtime/nvidia/cudart.dll",
+        "downloads/engine.zip.part",
+        "java-import/engines/1/katago",
+        "contribution/katago_contribute/log.txt",
+        "strength-models/model.json",
+        "games/EngineGames/a.sgf",
+        "configs/gtp.cfg",
+        "notes.txt",
+    ] {
+        put(folder.join(file), "x");
+        assert!(!empty(), "{file}");
+        fs::remove_file(folder.join(file)).unwrap();
+        assert!(empty(), "{file}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(home.at("elsewhere"), folder.join("weights/link")).unwrap();
+        assert!(!empty(), "a link");
+        fs::remove_file(folder.join("weights/link")).unwrap();
+    }
+    put(folder.join("configs/analysis.cfg"), "mine");
+    assert!(!empty(), "a changed configuration");
+}
+
+#[test]
+fn a_chosen_folder_offers_its_own_data_a_free_place_or_neither() {
+    let home = Home::new();
+    let disk = home.at("disk");
+    fs::create_dir_all(&disk).unwrap();
+    let inside = disk.join(FOLDER_NAME);
+    let found = |chosen: &Path, existing| place::find(chosen, existing).map(|found| (found.folder, found.existing));
+    assert_eq!(found(&disk, false), Ok((inside.clone(), false)));
+    assert_eq!(found(&disk, true), Err(PlaceRefusal::NotMarked));
+    fs::create_dir(&inside).unwrap();
+    assert_eq!(found(&disk, false), Ok((inside.clone(), false)));
+    assert_eq!(found(&inside, false), Ok((inside.clone(), false)), "the empty folder itself");
+    put(inside.join("notes.txt"), "mine");
+    assert_eq!(found(&disk, false), Err(PlaceRefusal::Taken { path: inside.to_string_lossy().into_owned() }));
+    marked(inside.clone());
+    for existing in [false, true] {
+        assert_eq!(found(&disk, existing), Ok((inside.clone(), true)));
+        assert_eq!(found(&inside, existing), Ok((inside.clone(), true)));
+    }
+}
+
+#[test]
+fn places_that_would_go_with_something_else_are_refused() {
+    let home = Home::new();
+    let roots = home.roots();
+    let default = roots.default_resources();
+    let current = marked(home.at("disk/data"));
+    for dir in ["program/plugins", "system/local/other", "stick/portable/user-data", "free"] {
+        fs::create_dir_all(home.at(dir)).unwrap();
+    }
+    put(home.at("stick/portable/.lizzieyzy-next-portable"), "");
+    let refusal = |folder: &Path| place::refusal(folder, Some(&current), &default, &home.around());
+    let text = |path: &str| home.at(path).to_string_lossy().into_owned();
+    assert_eq!(refusal(&current), Some(PlaceRefusal::Current));
+    assert_eq!(refusal(&current.join("games/new")), Some(PlaceRefusal::InsideCurrent));
+    assert_eq!(refusal(&home.at("disk")), Some(PlaceRefusal::HoldsCurrent));
+    assert_eq!(refusal(&home.at("program/plugins/x")), Some(PlaceRefusal::InsideProgram { folder: text("program") }));
+    assert_eq!(refusal(&home.at("stick/portable/user-data/x")), Some(PlaceRefusal::InsideProgram { folder: text("stick/portable") }));
+    assert_eq!(refusal(&home.at("system/local/other/x")), Some(PlaceRefusal::InsideSystem { folder: text("system/local") }));
+    assert_eq!(refusal(&default), None, "the program's own default place");
+    assert_eq!(refusal(&home.at("free/引擎 与棋谱")), None);
+    for (name, character) in [("a,b", ','), ("a\"b", '"'), ("a\nb", '\n')] {
+        assert_eq!(refusal(&home.at("free").join(name)), Some(PlaceRefusal::Character { character: Some(character) }));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::os::unix::fs::symlink(current.join("games"), home.at("free/link")).unwrap();
+        fs::create_dir_all(current.join("games")).unwrap();
+        assert_eq!(refusal(&home.at("free/link/x")), Some(PlaceRefusal::InsideCurrent), "through a link");
+        if !root_user() {
+            fs::create_dir(home.at("locked")).unwrap();
+            fs::set_permissions(home.at("locked"), fs::Permissions::from_mode(0o555)).unwrap();
+            assert!(matches!(refusal(&home.at("locked/x")), Some(PlaceRefusal::NotWritable { .. })));
+        }
+    }
+    assert!(tree(&home.at("free")).keys().all(|path| path.ends_with("link")), "trying leaves nothing");
+}
+
+#[cfg(unix)]
+fn root_user() -> bool {
+    fs::write("/proc/self/oom_score_adj", "-1").is_ok()
+}
+
+// ---------------------------------------------------------------------------- the saved games
+
+/// A folder's games and another one's with the same, a different and a second different game.
+fn two_collections(home: &Home) -> (PathBuf, PathBuf) {
+    let (from, into) = (home.at("old/games"), home.at("new/games"));
+    for (file, text) in [("MyGames/a.sgf", "a"), ("MyGames/b.sgf", "b"), ("MyGames/c.sgf", "c"), ("EngineGames/7/d.sgf", "d")] {
+        put(from.join(file), text);
+    }
+    for (file, text) in [("MyGames/b.sgf", "b"), ("MyGames/c.sgf", "other"), ("MyGames/c (2).sgf", "third")] {
+        put(into.join(file), text);
+    }
+    (from, into)
+}
+
+#[test]
+fn games_are_copied_once_each_and_different_ones_of_a_name_both_stay() {
+    let home = Home::new();
+    let (from, into) = two_collections(&home);
+    let old = tree(&from);
+    let copied = games::copy(&from, &into, &SystemFiles, &mut |_, _| true).unwrap();
+    assert_eq!(tree(&from), old);
+    let now = tree(&into);
+    for (file, text) in [
+        ("MyGames/a.sgf", "a"), ("MyGames/b.sgf", "b"), ("MyGames/c.sgf", "other"), ("MyGames/c (2).sgf", "third"),
+        ("MyGames/c (3).sgf", "c"), ("EngineGames/7/d.sgf", "d"),
+    ] {
+        assert_eq!(now[Path::new(file)].as_deref(), Some(text.as_bytes()), "{file}");
+    }
+    assert_eq!(now.values().flatten().count(), 6);
+    assert_eq!(copied.places[&from.join("MyGames/c.sgf")], into.join("MyGames/c (3).sgf"));
+    assert_eq!(copied.places[&from.join("MyGames/b.sgf")], into.join("MyGames/b.sgf"));
+    // Again: everything is there.
+    let again = games::copy(&from, &into, &SystemFiles, &mut |_, _| true).unwrap();
+    assert!(again.made.is_empty());
+    assert_eq!(again.places, copied.places);
+}
+
+#[test]
+fn a_copy_that_stops_anywhere_takes_back_only_its_own() {
+    for stop_at in 1.. {
+        let home = Home::new();
+        let (from, into) = two_collections(&home);
+        let (old, before) = (tree(&from), tree(&into));
+        let files = Fake { fail_at: Some(stop_at), ..Fake::default() };
+        let ended = games::copy(&from, &into, &files, &mut |_, _| true);
+        assert_eq!(tree(&from), old);
+        match ended {
+            Err((games::CopyEnd::Failed { .. }, left)) => {
+                assert!(left.is_empty(), "{left:?}");
+                assert_eq!(tree(&into), before, "after {:?}", files.refused);
+            }
+            Ok(_) => {
+                assert!(stop_at > 10);
+                break;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    for stop_at in 0..4 {
+        let home = Home::new();
+        let (from, into) = two_collections(&home);
+        let before = tree(&into);
+        let ended = games::copy(&from, &into, &SystemFiles, &mut |done, total| {
+            assert_eq!(total, 4);
+            done < stop_at
+        });
+        assert!(matches!(ended, Err((games::CopyEnd::Cancelled, left)) if left.is_empty()));
+        assert_eq!(tree(&into), before);
+    }
+    // A copy that came out different is none.
+    let home = Home::new();
+    let (from, into) = two_collections(&home);
+    let before = tree(&into);
+    let files = Fake { corrupt: true, ..Fake::default() };
+    assert!(games::copy(&from, &into, &files, &mut |_, _| true).is_err());
+    assert_eq!(tree(&into), before);
+}
+
+// ---------------------------------------------------------------------------- other processes
+
+/// What [`holds_the_data`] does as another process: nothing without this variable.
+const CHILD: &str = "LIZZIE_TEST_HOLD";
+
+#[test]
+fn holds_the_data() {
+    let Some(dir) = std::env::var_os(CHILD) else { return };
+    let started = ProcessLock::start(Path::new(&dir));
+    println!("\nstarted {}", matches!(started, Start::Go(_)));
+    let _ = std::io::stdin().lines().next();
+}
+
+/// Another process of the program in the local data root `dir`, and whether it may go on.
+struct Other(Child, #[allow(dead_code)] std::process::ChildStdout, bool);
+
+impl Other {
+    fn start(dir: &Path) -> Other {
+        let mut child = Process::new(std::env::current_exe().unwrap())
+            .args(["--exact", "holds_the_data", "--nocapture"])
+            .env(CHILD, dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Kept open: the test harness still writes to it at the end.
+        let mut output = child.stdout.take().unwrap();
+        let started = BufReader::new(&mut output)
+            .lines()
+            .map_while(Result::ok)
+            .find_map(|line| line.strip_prefix("started ").map(|goes| goes == "true"))
+            .expect("the other process says how it started");
+        Other(child, output, started)
+    }
+    fn end(mut self) {
+        let _ = self.0.stdin.take().unwrap().write_all(b"\n");
+        self.0.wait().unwrap();
+    }
+}
+
+fn hold(dir: &Path) -> ProcessLock {
+    match ProcessLock::start(dir) {
+        Start::Go(lock) => lock,
+        Start::Switching => panic!("nothing is being changed"),
+    }
+}
+
+#[test]
+fn the_data_is_taken_alone_only_while_no_other_process_runs() {
+    let home = Home::new();
+    let dir = home.at("local");
+    let mut lock = hold(&dir);
+    let other = Other::start(&dir);
+    assert!(other.2);
+    assert_eq!(lock.alone(), Err(NotAlone::OtherProcess));
+    let third = Other::start(&dir);
+    assert!(third.2, "the refused attempt lets others start");
+    third.end();
+    other.end();
+    lock.alone().unwrap();
+    let late = Other::start(&dir);
+    assert!(!late.2, "a process that starts during the change must not go on");
+    late.end();
+    lock.share();
+    let after = Other::start(&dir);
+    assert!(after.2);
+    after.end();
+}
+
+#[test]
+fn without_locks_the_program_starts_and_says_why() {
+    let home = Home::new();
+    // A folder where the lock file should be.
+    fs::create_dir_all(home.at("local/in-use.lock")).unwrap();
+    let mut lock = hold(&home.at("local"));
+    assert!(lock.unsupported().is_some());
+    assert!(matches!(lock.alone(), Err(NotAlone::Unsupported(_))));
+}
+
+// ---------------------------------------------------------------------------- the workbench
+
+/// Launched processes: instance, program, lines not yet answered.
+type Processes = Vec<(InstanceId, String, Vec<String>)>;
+
+/// The launched processes and the ones that were ended.
+#[derive(Clone, Default)]
+struct World(Arc<Mutex<Processes>>, Arc<Mutex<Vec<InstanceId>>>);
+
+impl World {
+    /// The programs of the processes that run.
+    fn running(&self) -> Vec<String> {
+        let ended = self.1.lock().unwrap();
+        self.0.lock().unwrap().iter().filter(|p| !ended.contains(&p.0)).map(|p| p.1.clone()).collect()
+    }
+    /// Answers every command of the running engines; what they were sent.
+    fn serve(&self, wb: &mut Workbench) -> Vec<String> {
+        let mut sent = Vec::new();
+        loop {
+            let pending: Vec<(InstanceId, String)> =
+                self.0.lock().unwrap().iter_mut().flat_map(|p| { let id = p.0; std::mem::take(&mut p.2).into_iter().map(move |line| (id, line)) }).collect();
+            if pending.is_empty() {
+                return sent;
+            }
+            for (id, line) in pending {
+                let Some((n, command)) = line.split_once(' ') else { continue };
+                let reply = match command.split(' ').next().unwrap() {
+                    "name" => "KataGo",
+                    "version" => "1.16.4",
+                    "list_commands" => "name\nversion\nlist_commands\nkomi\nboardsize\nclear_board\nplay\nundo\nset_position\nkata-analyze\nkata-set-rules\nkata-get-rules\nstop",
+                    "kata-get-rules" => r#"{"friendlyPassOk":true,"hasButton":false,"ko":"SIMPLE","scoring":"AREA","suicide":false,"tax":"NONE","whiteHandicapBonus":"N"}"#,
+                    _ => "",
+                };
+                for text in ["".to_string(), format!("={n} {reply}")].into_iter().chain((!command.starts_with("kata-analyze")).then(String::new)) {
+                    wb.engine_input(id, EngineInput::Stdout(text));
+                }
+                sent.push(command.to_string());
+            }
+        }
+    }
+}
+
+struct Io(World, InstanceId);
+impl EngineIo for Io {
+    fn send(&mut self, line: &str) -> std::io::Result<()> {
+        self.0 .0.lock().unwrap().iter_mut().find(|p| p.0 == self.1).unwrap().2.push(line.into());
+        Ok(())
+    }
+    fn terminate(self: Box<Self>) {
+        self.0 .1.lock().unwrap().push(self.1);
+    }
+}
+struct Launch(World);
+impl Launcher for Launch {
+    fn launch(&self, id: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
+        let name = spec.remote.as_ref().map_or_else(|| spec.program.clone(), |ssh| format!("ssh:{}", ssh.host));
+        self.0 .0.lock().unwrap().push((id, name, Vec::new()));
+        Ok(Box::new(Io(self.0.clone(), id)))
+    }
+}
+
+fn engine(name: &str, program: &Path) -> EngineProfile {
+    EngineProfile {
+        id: name.into(),
+        name: name.into(),
+        command: format!("\"{}\" gtp -model \"{}\"", program.display(), program.with_file_name("net.bin.gz").display()),
+        ..EngineProfile::default()
+    }
+}
+
+/// The program started in `home` as the shell starts it, with the engines given the first time.
+fn start(home: &Home, world: &World) -> Workbench {
+    let roots = home.roots();
+    let location = location::locate(&roots);
+    let roots = roots.with_location(&location);
+    if location.place == FolderPlace::Default {
+        marked(roots.resources.clone());
+    }
+    let mut wb = Workbench::new(roots.storage(), None, Box::new(Launch(world.clone())), Vec::new());
+    wb.set_folder(FolderStart {
+        location,
+        around: home.around(),
+        lock: hold(&roots.local_data),
+        data_move_unfinished: false,
+        arrangement_unfinished: false,
+    });
+    wb.start_engines();
+    world.serve(&mut wb);
+    wb
+}
+
+/// A folder with an engine in it, in use from the default place, and the program running that
+/// engine in front.
+fn with_engine(home: &Home, world: &World) -> Workbench {
+    let storage = home.roots().storage();
+    install(&storage.resources_dir);
+    let mut wb = start(home, world);
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb.set_onboarding(Onboarding::Completed).unwrap();
+    let front = engine("front", &storage.resources_dir.join("engines/katago"));
+    wb.save_engine_settings(vec![front], EngineStartup::Default).unwrap();
+    drop(wb);
+    start(home, world)
+}
+
+fn install(folder: &Path) {
+    for file in [MARKER, "engines/katago", "engines/net.bin.gz"] {
+        put(folder.join(file), "x");
+    }
+}
+
+fn plan(wb: &mut Workbench, choice: FolderChoice) -> Result<FolderPlanView, FolderRefusal> {
+    let planned = wb.begin_folder_plan(choice)?.run();
+    wb.complete_folder_plan(planned)
+}
+
+/// Carries out `choice` with the file operations `files`.
+fn change(wb: &mut Workbench, choice: FolderChoice, files: &dyn Files) -> FolderEnd {
+    let plan = plan(wb, choice).unwrap();
+    let id = wb.begin_folder_switch(plan.id).unwrap();
+    if let FolderStep::Run(job) = wb.folder_step(id) {
+        assert!(wb.view(true).folder.task.is_some());
+        let ready = job.run(files, &mut |_, _| {});
+        if let Some(cleanup) = wb.complete_folder_switch(id, ready, files) {
+            cleanup.run(files);
+        }
+    }
+    let view = wb.view(true).folder;
+    assert!(view.task.is_none());
+    view.outcome.unwrap().end
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn existing(path: &Path) -> FolderChoice {
+    FolderChoice::Existing { path: text(path) }
+}
+
+fn command(wb: &mut Workbench, command: Command) -> Option<String> {
+    match wb.game_gate(&command)? {
+        CommandResult::Refused { message_key } => Some(message_key),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn open(wb: &mut Workbench, path: &Path) {
+    let ticket = wb.begin_open(OpenOrigin::File { path: text(path), source: OpenSource::Chooser });
+    let record = sgf::read(&fs::read_to_string(path).unwrap()).unwrap();
+    assert!(wb.complete_open(ticket, Ok((RecordFormat::Sgf, record))));
+}
+
+#[test]
+fn another_folder_takes_over_with_its_engines_and_the_games_so_far() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    let (mine, same, other) = (old.join("games/MyGames/mine.sgf"), old.join("games/MyGames/same.sgf"), home.at("own/other.sgf"));
+    for path in [&mine, &same, &other] {
+        put(path, "(;SZ[19];B[pd])");
+        open(&mut wb, path);
+    }
+    open(&mut wb, &mine);
+    world.serve(&mut wb);
+    wb.edit(EditCommand::Pass).unwrap();
+    assert!(wb.document().unsaved());
+    let moves = wb.document().record.node_count();
+    assert_eq!(world.running(), [text(&old.join("engines/katago"))]);
+
+    let new = home.at("disk/engines");
+    install(&new);
+    put(new.join("games/MyGames/mine.sgf"), "(;SZ[9])");
+    put(new.join("games/MyGames/same.sgf"), "(;SZ[19];B[pd])");
+    let before = tree(&old);
+    let planned = plan(&mut wb, existing(&new)).unwrap();
+    assert_eq!((planned.path.as_str(), planned.existing, planned.games), (text(&new).as_str(), true, 2));
+    assert!(planned.missing_engines.is_empty());
+
+    let end = change(&mut wb, existing(&new), &SystemFiles);
+    assert_eq!(end, FolderEnd::Switched { path: text(&new), left: Some(text(&old)) });
+    let sent = world.serve(&mut wb);
+    assert_eq!(world.running(), [text(&new.join("engines/katago"))]);
+    assert!(sent.iter().any(|line| line.starts_with("kata-analyze")), "analysis goes on: {sent:?}");
+
+    // The open record, unsaved as it was, now belongs to its copy.
+    let copy = new.join("games/MyGames/mine (2).sgf");
+    assert_eq!(wb.document().path.as_deref(), Some(text(&copy).as_str()));
+    assert!(wb.document().unsaved());
+    assert_eq!(wb.document().record.node_count(), moves);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "(;SZ[19];B[pd])");
+    let recent = vec![text(&copy), text(&other), text(&new.join("games/MyGames/same.sgf"))];
+    assert_eq!(wb.view(true).recent_files, recent);
+    assert_eq!(tree(&old), before, "the old folder is as it was");
+    assert_eq!(wb.view(true).resources.unwrap().inventory.weights.len(), 0);
+
+    // So does the next start.
+    drop(wb);
+    let world = World::default();
+    let mut wb = start(&home, &world);
+    assert_eq!(world.running(), [text(&new.join("engines/katago"))]);
+    assert_eq!(wb.view(true).recent_files, recent);
+    let measured = wb.begin_folder_measure().unwrap().run();
+    wb.complete_folder_measure(measured);
+    let view = wb.view(true).folder;
+    assert_eq!((view.place, view.empty), (FolderPlace::Chosen, Some(false)));
+    assert_eq!(view.left.iter().map(|left| (left.path.clone(), left.size.is_some())).collect::<Vec<_>>(), [(text(&old), true)]);
+    // Back to the default place, which is an existing folder by now.
+    assert!(matches!(change(&mut wb, FolderChoice::Default, &SystemFiles), FolderEnd::Switched { .. }));
+    assert_eq!(location::locate(&home.roots()).place, FolderPlace::Default);
+}
+
+#[test]
+fn a_change_that_fails_at_any_step_changes_nothing() {
+    for (failures, fail_at) in (1..).enumerate() {
+        let (home, world) = (Home::new(), World::default());
+        let mut wb = with_engine(&home, &world);
+        let old = home.roots().default_resources();
+        let mine = old.join("games/MyGames/mine.sgf");
+        put(&mine, "(;SZ[19];B[pd])");
+        open(&mut wb, &mine);
+        let new = marked(home.at("disk/engines"));
+        put(new.join("games/MyGames/mine.sgf"), "(;SZ[9])");
+        let (before, other) = (tree(&old), tree(&new));
+        let settings = fs::read(home.roots().storage().config_file).unwrap();
+        let files = Fake { fail_at: Some(fail_at), ..Fake::default() };
+        let end = change(&mut wb, existing(&new), &files);
+        world.serve(&mut wb);
+        assert_eq!(tree(&old), before);
+        if matches!(end, FolderEnd::Switched { .. }) {
+            assert!(failures > 5, "{failures}");
+            return;
+        }
+        let step = files.refused.borrow().clone();
+        assert!(matches!(end, FolderEnd::Refused { refusal: FolderRefusal::Failed { .. } }), "{step}");
+        assert_eq!(tree(&new), other, "{step}");
+        assert_eq!(location::locate(&home.roots()).place, FolderPlace::Default, "{step}");
+        assert_eq!(fs::read(home.roots().storage().config_file).unwrap(), settings, "{step}");
+        assert_eq!(wb.document().path.as_deref(), Some(text(&mine).as_str()));
+        assert_eq!(world.running(), [text(&old.join("engines/katago"))], "the engine is back after {step}");
+    }
+}
+
+#[test]
+fn stopping_a_change_brings_everything_back() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    wb.toggle_analysis().unwrap();
+    let old = home.roots().default_resources();
+    put(old.join("games/a.sgf"), "a");
+    let new = marked(home.at("disk/engines"));
+    let other = tree(&new);
+    let planned = plan(&mut wb, existing(&new)).unwrap();
+    let id = wb.begin_folder_switch(planned.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    assert!(world.running().is_empty(), "the local engine is stopped meanwhile");
+    assert_eq!(command(&mut wb, Command::SwitchEngine { index: 0 }).as_deref(), Some("product.folderSwitching"));
+    assert!(wb.folder_guard().refusal(&old.join("games/b.sgf")).is_some());
+    assert!(wb.cancel_folder_switch());
+    let ready = job.run(&SystemFiles, &mut |_, _| {});
+    assert!(wb.complete_folder_switch(id, ready, &SystemFiles).is_none());
+    let sent = world.serve(&mut wb);
+    assert_eq!(wb.view(true).folder.outcome.unwrap().end, FolderEnd::Cancelled);
+    assert_eq!(tree(&new), other);
+    assert_eq!(world.running(), [text(&old.join("engines/katago"))]);
+    // The start probes the engine with one request, which it stops at once.
+    let last = sent.iter().rposition(|line| line.starts_with("kata-analyze"));
+    assert!(last.is_none_or(|at| sent[at + 1..].contains(&"stop".into())), "paused as before: {sent:?}");
+}
+
+#[test]
+fn an_empty_folder_moves_by_making_a_new_one() {
+    let (home, world) = (Home::new(), World::default());
+    let old = home.roots().default_resources();
+    let mut wb = start(&home, &world);
+    let external = home.at("tools/katago");
+    let (remote, mut local) = (remote::remote("far", "host.test"), engine("local", &external));
+    local.preload = true;
+    wb.save_engine_settings(vec![remote, local], EngineStartup::Default).unwrap();
+    drop(wb);
+    let world = World::default();
+    let mut wb = start(&home, &world);
+    assert_eq!(world.running(), ["ssh:host.test".to_string(), text(&external)]);
+    put(old.join("configs/analysis.cfg"), std::str::from_utf8(ANALYSIS_EXAMPLE).unwrap());
+    fs::create_dir_all(old.join("games/MyGames")).unwrap();
+
+    fs::create_dir_all(home.at("disk")).unwrap();
+    let choice = FolderChoice::New { path: text(&home.at("disk")) };
+    let new = home.at("disk").join(FOLDER_NAME);
+    // Content that came meanwhile keeps the folder where it is.
+    put(old.join("weights/net.bin.gz"), "x");
+    assert_eq!(plan(&mut wb, choice.clone()), Err(FolderRefusal::NotEmpty));
+    fs::remove_file(old.join("weights/net.bin.gz")).unwrap();
+    let end = change(&mut wb, choice, &SystemFiles);
+    assert_eq!(end, FolderEnd::Switched { path: text(&new), left: None });
+    world.serve(&mut wb);
+    assert!(new.join(MARKER).is_file());
+    assert_eq!(fs::read(new.join("configs/analysis.cfg")).unwrap(), ANALYSIS_EXAMPLE);
+    assert_eq!(tree(&old).keys().map(|path| text(path)).collect::<Vec<_>>(), ["configs", "configs/analysis.cfg"], "only the marker and empty folders went");
+    let launched: Vec<String> = world.0.lock().unwrap().iter().map(|p| p.1.clone()).collect();
+    assert_eq!(launched, ["ssh:host.test".to_string(), text(&external), text(&external)], "the remote engine went on");
+    assert_eq!(world.running().len(), 2);
+}
+
+#[test]
+fn what_stands_in_the_way_is_named_and_waited_for() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    let new = marked(home.at("disk/engines"));
+    let other = tree(&new);
+
+    let busy = |tasks: Vec<FolderTask>| Err(FolderRefusal::Busy { tasks });
+    wb.edit(EditCommand::SetSetupMode { enabled: true, confirmed: None }).unwrap();
+    assert_eq!(plan(&mut wb, existing(&new)), busy(vec![FolderTask::SetupMode]));
+    wb.edit(EditCommand::SetSetupMode { enabled: false, confirmed: None }).unwrap();
+    let job = wb.begin_resource_task(ResourceCommand::Download { item: ResourceItem::HumanSlModel }).unwrap();
+    assert_eq!(plan(&mut wb, existing(&new)), busy(vec![FolderTask::Download]));
+    wb.complete_resource_task(job.id, Err(lizzie_core::resources::ResourceError::Cancelled));
+
+    let ready = plan(&mut wb, existing(&new)).unwrap();
+    // Another process, started while the user read the question.
+    let process = Other::start(&home.roots().local_data);
+    let id = wb.begin_folder_switch(ready.id).unwrap();
+    assert!(matches!(wb.folder_step(id), FolderStep::Ended));
+    assert_eq!(wb.view(true).folder.outcome.unwrap().end, FolderEnd::Refused { refusal: FolderRefusal::OtherProcess });
+    process.end();
+
+    // A record being saved first ends its way.
+    let ready = plan(&mut wb, existing(&new)).unwrap();
+    let save = wb.begin_save(&text(&home.at("own.sgf")), "test");
+    let id = wb.begin_folder_switch(ready.id).unwrap();
+    assert!(matches!(wb.folder_step(id), FolderStep::Wait));
+    wb.complete_save(save.ticket, save.write(&wb.folder_guard()));
+    assert!(matches!(wb.folder_step(id), FolderStep::Run(_)));
+    wb.cancel_folder_switch();
+    assert_eq!(wb.begin_folder_switch(ready.id), Err(FolderRefusal::Stale));
+
+    #[cfg(unix)]
+    {
+        let (home, world) = (Home::new(), World::default());
+        let mut wb = with_engine(&home, &world);
+        let link = home.roots().default_resources().join("games/link");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(home.at("elsewhere"), &link).unwrap();
+        let new = marked(home.at("disk/engines"));
+        assert_eq!(plan(&mut wb, existing(&new)), Err(FolderRefusal::Links { paths: vec![text(&link)] }));
+    }
+    assert_eq!(tree(&new), other);
+    assert!(old.join(MARKER).is_file());
+}
+
+#[test]
+fn entries_without_their_files_in_the_other_folder_are_named() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    let mut engines = wb.config().engine.engines.clone();
+    engines.push(engine("outside", &home.at("tools/katago")));
+    wb.save_engine_settings(engines, EngineStartup::Default).unwrap();
+    let saved = wb.save_analysis_engine_settings(
+        lizzie_core::settings::AnalysisEngineSettings {
+            command: format!("\"{}\" analysis", old.join("engines/katago").display()),
+            ..wb.config().analysis_engine.clone()
+        },
+        "",
+        true,
+    );
+    saved.unwrap().unwrap();
+    let mut config = wb.config().clone();
+    config.contribution.engine_path = text(&old.join("engines/katago"));
+    config.human_sl.model_path = Some(text(&old.join("humansl/net.bin.gz")));
+    drop(wb);
+    lizzie_core::settings::save_json(&home.roots().storage().config_file, &config).unwrap();
+    let mut wb = start(&home, &world);
+    let new = marked(home.at("disk/engines"));
+    let planned = plan(&mut wb, existing(&new)).unwrap();
+    assert_eq!(planned.missing_engines, ["front"]);
+    assert_eq!(planned.missing_settings, [FolderSetting::Analysis, FolderSetting::Contribution, FolderSetting::HumanSl]);
+    let before = wb.config().engine.engines.len();
+    assert!(matches!(change(&mut wb, existing(&new), &SystemFiles), FolderEnd::Switched { .. }));
+    assert_eq!(wb.config().engine.engines.len(), before, "the entries stay");
+}
+
+#[test]
+fn without_the_folder_only_what_needs_it_waits_for_it() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let new = home.at("disk/engines");
+    install(&new);
+    change(&mut wb, existing(&new), &SystemFiles);
+    let mut engines = wb.config().engine.engines.clone();
+    engines.push(remote::remote("far", "host.test"));
+    wb.save_engine_settings(engines, EngineStartup::Default).unwrap();
+    drop(wb);
+    let settings = fs::read(home.roots().storage().config_file).unwrap();
+
+    fs::rename(home.at("disk"), home.at("away")).unwrap();
+    let world = World::default();
+    let mut wb = start(&home, &world);
+    assert!(world.running().is_empty());
+    assert!(wb.view(true).engine_failures.is_empty());
+    assert_eq!(wb.view(true).folder.problem, Some(FolderProblem::Missing));
+    for op in [
+        Command::SwitchEngine { index: 0 },
+        Command::OpenGamesFolder,
+        Command::Contribution { op: ContributionCommand::Start },
+        Command::Resource { op: ResourceCommand::Download { item: ResourceItem::HumanSlModel } },
+        Command::Resource { op: ResourceCommand::OpenResourceFolder },
+    ] {
+        assert_eq!(command(&mut wb, op.clone()).as_deref(), Some(FOLDER_UNAVAILABLE), "{op:?}");
+    }
+    assert_eq!(command(&mut wb, Command::SwitchEngine { index: 1 }), None);
+    wb.switch_engine(1).unwrap();
+    assert_eq!(world.running(), ["ssh:host.test"]);
+    wb.shutdown_engines(EngineScope::All);
+    let save = wb.begin_save(&text(&new.join("games/MyGames/a.sgf")), "test");
+    assert_eq!(save.write(&wb.folder_guard()), Err(format!("{FOLDER_UNAVAILABLE}\n{}", new.display())));
+    wb.complete_save(save.ticket, save.write(&wb.folder_guard()));
+
+    // Still away: nothing changes.
+    let retried = wb.begin_folder_retry().unwrap().run();
+    wb.complete_folder_retry(retried);
+    assert!(world.running().is_empty());
+    assert!(!home.at("disk").exists(), "nothing was made where it should be");
+    assert_eq!(fs::read(home.roots().storage().config_file).unwrap(), settings);
+
+    fs::rename(home.at("away"), home.at("disk")).unwrap();
+    let retried = wb.begin_folder_retry().unwrap().run();
+    assert!(wb.complete_folder_retry(retried));
+    world.serve(&mut wb);
+    assert_eq!(wb.view(true).folder.problem, None);
+    assert_eq!(world.running(), [text(&new.join("engines/katago"))]);
+}
+
+#[test]
+fn another_place_or_the_default_one_can_take_over_from_a_missing_folder() {
+    for choice in [None, Some("fresh")] {
+        let (home, world) = (Home::new(), World::default());
+        let mut wb = with_engine(&home, &world);
+        let new = home.at("disk/engines");
+        install(&new);
+        change(&mut wb, existing(&new), &SystemFiles);
+        drop(wb);
+        fs::rename(home.at("disk"), home.at("away")).unwrap();
+        let world = World::default();
+        let mut wb = start(&home, &world);
+        let (choice, folder) = match choice {
+            None => (FolderChoice::Default, home.roots().default_resources()),
+            Some(name) => {
+                fs::create_dir_all(home.at(name)).unwrap();
+                (FolderChoice::New { path: text(&home.at(name)) }, home.at(name).join(FOLDER_NAME))
+            }
+        };
+        assert_eq!(change(&mut wb, choice, &SystemFiles), FolderEnd::Switched { path: text(&folder), left: Some(text(&new)) });
+        assert_eq!(wb.view(true).folder.problem, None);
+        // The entry names its file in the folder in use, there or not.
+        assert_eq!(world.running(), [text(&folder.join("engines/katago"))]);
+        assert!(!home.at("disk").exists());
+        let measured = wb.begin_folder_measure().unwrap().run();
+        wb.complete_folder_measure(measured);
+        let left = wb.view(true).folder.left;
+        assert!(left.iter().any(|left| left.path == text(&new) && left.missing), "{left:?}");
+    }
+}
+
+#[test]
+fn an_unreadable_record_waits_for_the_user_and_is_kept() {
+    let (home, world) = (Home::new(), World::default());
+    let wb = with_engine(&home, &world);
+    drop(wb);
+    let storage: Storage = home.roots().storage();
+    let settings = fs::read(&storage.config_file).unwrap();
+    let record = location::record_file(&storage.data_dir);
+    fs::write(&record, "damaged").unwrap();
+    let world = World::default();
+    let mut wb = start(&home, &world);
+    assert!(world.running().is_empty());
+    assert_eq!(wb.view(true).folder.path, None);
+    wb.set_auto_quick_analyze(false).unwrap();
+    wb.set_replace_file_hint(false).unwrap();
+    wb.set_replace_file_hint(true).unwrap();
+    assert_eq!(fs::read(&storage.config_file).unwrap(), settings, "the entries keep their stored paths");
+    assert!(matches!(change(&mut wb, FolderChoice::Default, &SystemFiles), FolderEnd::Switched { left: None, .. }));
+    assert_eq!(world.running(), [text(&ResourcesFolder::new(&storage.resources_dir).root().join("engines/katago"))]);
+    assert!(tree(&storage.data_dir).values().flatten().any(|bytes| bytes == b"damaged"));
+}

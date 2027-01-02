@@ -63,12 +63,19 @@ pub async fn write_match_winrate(
     bytes: Vec<u8>,
 ) -> Result<CommandResult, ApiError> {
     let shared = state.inner().clone();
-    let Some(path) = shared.workbench.lock().unwrap().match_winrate_path(game) else {
-        return Ok(CommandResult::Unchanged);
+    let (path, folder) = {
+        let wb = shared.workbench.lock().unwrap();
+        let Some(path) = wb.match_winrate_path(game) else {
+            return Ok(CommandResult::Unchanged);
+        };
+        (path, wb.folder_guard())
     };
     let error = tauri::async_runtime::spawn_blocking(move || {
         if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err("invalid PNG".to_string());
+        }
+        if let Some(refusal) = folder.refusal(&path) {
+            return Err(refusal);
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;

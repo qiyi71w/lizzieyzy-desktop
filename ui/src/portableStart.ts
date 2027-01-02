@@ -30,6 +30,7 @@ registerProduct({
     portableFailedLeft: "数据未能复制（{0}）。复制了一部分的数据没能删除，下次启动时会删除。",
     portableEmptyFailed: "无法写入便携文件夹（{0}）。",
     portableMoveUnfinished: "已安装的 LizzieYzy Next 还没完成 0.1.0 数据迁移，暂时不能复制。请先启动一次已安装的 LizzieYzy Next，再重新打开便携版。",
+    portableFolderUnavailable: "无法读取已安装的 LizzieYzy Next 的引擎与棋谱文件夹，没有复制任何内容。请接上它所在的磁盘，再重试：{0}",
   },
   ZhTw: {
     portableTitle: "把本機已有的資料複製到可攜資料夾？",
@@ -47,6 +48,7 @@ registerProduct({
     portableFailedLeft: "資料未能複製（{0}）。複製了一部分的資料沒能刪除，下次啟動時會刪除。",
     portableEmptyFailed: "無法寫入可攜資料夾（{0}）。",
     portableMoveUnfinished: "已安裝的 LizzieYzy Next 還沒完成 0.1.0 資料遷移，暫時無法複製。請先啟動一次已安裝的 LizzieYzy Next，再重新開啟可攜版。",
+    portableFolderUnavailable: "無法讀取已安裝的 LizzieYzy Next 的引擎與棋譜資料夾，沒有複製任何內容。請接上它所在的磁碟，再重試：{0}",
   },
   EnUs: {
     portableTitle: "Copy your existing data into this portable folder?",
@@ -64,6 +66,7 @@ registerProduct({
     portableFailedLeft: "The data could not be copied ({0}). Part of it could not be removed yet; it is removed at the next start.",
     portableEmptyFailed: "The portable folder cannot be written to ({0}).",
     portableMoveUnfinished: "The installed LizzieYzy Next has not finished its 0.1.0 data migration, so its data cannot be copied yet. Start the installed LizzieYzy Next once, then open the portable version again.",
+    portableFolderUnavailable: "The engines and games folder of the installed LizzieYzy Next cannot be read, so nothing was copied. Connect the disk it is on, then try again: {0}",
   },
   JaJp: {
     portableTitle: "既存のデータをポータブルフォルダーにコピーしますか？",
@@ -81,6 +84,7 @@ registerProduct({
     portableFailedLeft: "データをコピーできませんでした（{0}）。途中までコピーしたデータを削除できませんでした。次回の起動時に削除します。",
     portableEmptyFailed: "ポータブルフォルダーに書き込めません（{0}）。",
     portableMoveUnfinished: "インストール版の LizzieYzy Next の 0.1.0 データ移行がまだ終わっていないため、今はコピーできません。インストール版の LizzieYzy Next を一度起動してから、ポータブル版を開き直してください。",
+    portableFolderUnavailable: "インストール版の LizzieYzy Next のエンジンと棋譜のフォルダーを読み取れないため、何もコピーしていません。そのディスクを接続してから、もう一度お試しください：{0}",
   },
   KoKr: {
     portableTitle: "이 컴퓨터의 데이터를 포터블 폴더로 복사할까요?",
@@ -98,6 +102,7 @@ registerProduct({
     portableFailedLeft: "데이터를 복사하지 못했습니다({0}). 일부 복사된 데이터를 아직 삭제하지 못했습니다. 다음 시작 때 삭제합니다.",
     portableEmptyFailed: "포터블 폴더에 쓸 수 없습니다({0}).",
     portableMoveUnfinished: "설치된 LizzieYzy Next의 0.1.0 데이터 이전이 아직 끝나지 않아 지금은 복사할 수 없습니다. 설치된 LizzieYzy Next를 한 번 시작한 다음 포터블 버전을 다시 여세요.",
+    portableFolderUnavailable: "설치된 LizzieYzy Next의 엔진과 기보 폴더를 읽을 수 없어 아무것도 복사하지 않았습니다. 폴더가 있는 디스크를 연결한 다음 다시 시도하세요: {0}",
   },
   ThTh: {
     portableTitle: "คัดลอกข้อมูลที่มีอยู่ในเครื่องนี้ไปยังโฟลเดอร์เวอร์ชันพกพาไหม",
@@ -115,6 +120,7 @@ registerProduct({
     portableFailedLeft: "คัดลอกข้อมูลไม่ได้ ({0}) ยังลบข้อมูลที่คัดลอกไปบางส่วนไม่ได้ จะลบเมื่อเริ่มโปรแกรมครั้งถัดไป",
     portableEmptyFailed: "เขียนลงโฟลเดอร์เวอร์ชันพกพาไม่ได้ ({0})",
     portableMoveUnfinished: "LizzieYzy Next ที่ติดตั้งไว้ยังย้ายข้อมูล 0.1.0 ไม่เสร็จ จึงยังคัดลอกไม่ได้ ให้เปิด LizzieYzy Next ที่ติดตั้งไว้หนึ่งครั้ง แล้วเปิดเวอร์ชันพกพาอีกครั้ง",
+    portableFolderUnavailable: "อ่านโฟลเดอร์เอนจินและบันทึกเกมของ LizzieYzy Next ที่ติดตั้งไว้ไม่ได้ จึงไม่ได้คัดลอกข้อมูลใด ๆ โปรดเชื่อมต่อดิสก์ที่เก็บโฟลเดอร์แล้วลองอีกครั้ง: {0}",
   },
 });
 
@@ -123,13 +129,16 @@ interface FirstStartView {
   language: Language;
   /** The space the copy needs. */
   bytes: number;
+  /** Where the installed program's 引擎与棋谱文件夹 should be while it cannot be read; the space
+   *  needed is not known then. */
+  folder_unavailable: string | null;
 }
 
 /** src-tauri portable_start::CopyEvent. */
 type CopyEvent =
   | { kind: "progress"; copied: number; total: number }
   | { kind: "cancelled" }
-  | { kind: "failed"; detail: string; left: boolean; move_unfinished: boolean };
+  | { kind: "failed"; detail: string; left: boolean; move_unfinished: boolean; folder_unavailable: boolean };
 
 /** A note under the question: what happened to the last attempt. */
 interface Status {
@@ -145,7 +154,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 }
 
 export async function bootPortableStart(): Promise<void> {
-  const view = await invoke<FirstStartView>("portable_start_view");
+  let view = await invoke<FirstStartView>("portable_start_view");
   setLanguage(view.language);
   const heading = document.createElement("div");
   document.body.append(heading);
@@ -179,10 +188,12 @@ export async function bootPortableStart(): Promise<void> {
     said.textContent = status.text;
   };
 
-  const ask = (status: Status | null = null) => {
+  const ask = async (status: Status | null = null) => {
+    view = await invoke<FirstStartView>("portable_start_view");
+    if (view.folder_unavailable !== null) status ??= { text: product("portableFolderUnavailable", view.folder_unavailable), warning: true };
     const title = element("h1", "portable-title", product("portableTitle"));
     const body = element("p", "portable-text", product("portableBody"));
-    const size = element("p", "portable-size", product("portableSize", formatBytes(view.bytes)));
+    const size = element("p", "portable-size", view.folder_unavailable === null ? product("portableSize", formatBytes(view.bytes)) : "");
     const note = element("p", "portable-note", product("portableEmptyNote"));
     const said = statusLine();
     const copy = primaryButton(product("portableCopy"), () => void start());
@@ -231,6 +242,7 @@ export async function bootPortableStart(): Promise<void> {
           break;
         case "failed":
           if (event.move_unfinished) ask({ text: product("portableMoveUnfinished"), warning: true });
+          else if (event.folder_unavailable) ask({ text: product("portableFolderUnavailable", event.detail), warning: true });
           else ask({ text: product(event.left ? "portableFailedLeft" : "portableFailed", event.detail), warning: true });
           break;
       }
@@ -238,5 +250,5 @@ export async function bootPortableStart(): Promise<void> {
     await invoke("portable_start_copy", { events });
   };
 
-  ask();
+  await ask();
 }

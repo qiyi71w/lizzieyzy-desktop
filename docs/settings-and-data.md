@@ -342,9 +342,12 @@ keys you trusted (`ssh-known-hosts.json`). Everything else is in the local data 
 (`logs/journal-v1/`), the engines and games folder (引擎与棋谱文件夹, `resources/`, described
 below), the **Save and load** (存档与读档) slots (`save/`), the
 board synchronization tool's settings (`readboard_java/`), the **AI Commentary** (AI 解说)
-account list (`chatgpt/`), and the update releases
+account list (`chatgpt/`), the update releases
 this program has accepted (`update-releases.json` with its lock file `update-releases.lock`, see
-[Updates](updates.md#where-updates-come-from)).
+[Updates](updates.md#where-updates-come-from)), and, once you chose another location for the
+engines and games folder, the file that records it (`engines-and-games-folder.json`). The empty
+files `in-use.lock` and `folder-change.lock` there let the running windows of the program know of
+each other.
 
 | System | Configuration folder | Local data folder |
 | --- | --- | --- |
@@ -475,7 +478,8 @@ finished it never runs again. Known limitation: going back to version `0.1.0` af
 supported; it looks in the Roaming folder and finds neither the moved engines nor the logs and
 saves.
 
-The engines and games folder is `resources/` in the local data folder. It holds everything large
+The engines and games folder is `resources/` in the local data folder unless you
+[choose another location](#location-of-the-engines-and-games-folder). It holds everything large
 or growing, so it is the one folder to back up or look in: engine packages and weights, models
 and caches, what **Contribute** (跑谱贡献) downloads, and the automatically saved games. The
 file `.lizzieyzy-next-data` in it marks it as this program's; leave it there.
@@ -591,3 +595,66 @@ credential storage like the keys above
 (for the current run only where none is available) and never in `config.json`; a `password=` value
 typed into the custom command is kept there too and saved as `password=******`, which the next start
 fills back in.
+
+## Location of the engines and games folder
+
+**Engine settings** (引擎设置) > **Location** (存放位置) shows where the
+[engines and games folder](#data-folders) is, the space it takes and the free space of its disk.
+**Open engines and games folder** (打开引擎与棋谱文件夹) and **Open games folder**
+(打开棋谱文件夹) open it. Only this folder can be somewhere else; settings and logs always stay in
+the system's folders.
+
+**An engines and games folder you already have.** **Use existing folder…** (选用已有文件夹…) takes
+a folder this program has used before, for example the one of an earlier installation or one on
+another disk. Choose the folder itself or the folder that contains it; the program recognizes it by
+the file `.lizzieyzy-next-data` in it. Before anything changes, the question shows the full path and
+lists the engine entries, and the deep analysis, **Contribute** (跑谱贡献) and HumanSL settings,
+whose files are not in that folder. The entries are kept as they are. After you confirm:
+
+- the program uses that folder's engines, weights and configurations. Nothing of the two folders
+  is merged;
+- your automatically saved games are copied to it. A game that is already there is not copied
+  again; two different games with the same name are both kept, the copied one as
+  `<name> (2).sgf`. Recent files and the open record follow to the copies, and the record's unsaved
+  changes stay unsaved. Links among the games are not copied: the program lists them, and you move
+  or delete them first;
+- the folder used so far stays as it is. **Location** lists it under **Earlier folders**
+  (以前的文件夹) with its size, and the program no longer reads or writes it.
+
+**A new folder.** While the folder is still empty (no engines, weights, models, downloads or games
+yet), **Change location…** (更换位置…) creates a folder named `lizzieyzy-next-data` in the place you
+choose. If one with that name is already there, the program offers to use it when it is an engines
+and games folder, uses it when it is empty, and asks for another place otherwise. Engines and
+weights you keep in folders of your own are not moved.
+
+The program does not restart for either change: the local engines stop, and afterwards go on as
+they were; remote engines are not interrupted. **Cancel** (取消), or a failure, leaves everything as
+it was and removes the games copied so far. The change does not begin while a game, an analysis of
+several moves or games, a benchmark, **Contribute**, a download, an import or another task runs
+(the message names them), or while another window of the program is open. A program started during
+the change says so and closes.
+
+These places cannot be used: inside the current folder or around it, inside a program folder
+(a portable one included) or a system data folder, a place that cannot be written to, and a path
+with a comma, a double quote or a control character, which engine commands cannot carry. When the
+local data folder does not support file locks (some network drives), the location cannot be
+changed.
+
+**Removable disks and network shares** can be used; the program warns about them where the system
+tells what kind of disk it is. When the folder cannot be found, read or recognized as the program
+starts, the program opens without local engines, says why and creates nothing there:
+
+- **Retry** (重试) looks again. Once the disk is connected, the engines start as usual, without a
+  restart;
+- **Choose another location…** (选择其他位置…) uses another engines and games folder or creates an
+  empty one;
+- **Use default location** (改用默认位置) goes back to `resources/` in the local data folder.
+
+**Location** offers the same after the notice is closed. Until then, local engines, downloads,
+imports and **Contribute** are off and say why, and games cannot be saved automatically; remote
+engines and your own records work as usual. The program never switches to another location by
+itself. Going back to version `0.1.0` is not supported here either: it only knows `resources/` in
+its own data folder.
+
+**Portable program.** Its folder is always `user-data\resources`, and **Location** only shows it. To
+put it elsewhere, close the program and move the whole program folder.

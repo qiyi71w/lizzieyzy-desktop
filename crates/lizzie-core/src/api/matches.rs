@@ -315,6 +315,8 @@ pub struct MatchSaveFailures {
     pub unsaved_records: u32,
     pub unsaved_images: u32,
     pub summary_failed: bool,
+    /// The 引擎与棋谱文件夹 they go to was unavailable.
+    pub folder_unavailable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

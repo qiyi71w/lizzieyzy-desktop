@@ -504,11 +504,16 @@ impl Workbench {
         jobs
     }
 
-    pub(super) fn auto_analysis_save_finished(&mut self, ticket: u64, success: bool) -> bool {
+    pub(super) fn auto_analysis_save_finished(&mut self, ticket: u64, result: &Result<(), String>) -> bool {
         let Some(index) = self.auto_analysis.saves.iter().position(|s| s.0 == ticket) else { return false };
         let (_, doc, completed, directory) = self.auto_analysis.saves.remove(index);
         if doc == self.doc.id {
-            self.auto_notice(if !success { "LizzieFrame.saveFileFailed" } else if completed { "Leelaz.autoAnalyzeComplete" } else { "Leelaz.autoAnalyzeStoppedSaved" }, success.then_some(directory), false);
+            let key = match result {
+                Err(detail) => super::folder::save_failure(detail),
+                Ok(()) if completed => "Leelaz.autoAnalyzeComplete",
+                Ok(()) => "Leelaz.autoAnalyzeStoppedSaved",
+            };
+            self.auto_notice(key, result.is_ok().then_some(directory), false);
         }
         true
     }

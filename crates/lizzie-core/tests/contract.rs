@@ -51,6 +51,8 @@ fn generate() -> String {
         EngineState, EngineEntryView, ForegroundEngineView, EngineStartupView, EngineDownView, lizzie_core::engine::runtime::DownReason, EngineView, AnalysisStatus, ZhiziConnection, CandidateView, NodeAnalysisView,
         lizzie_core::api::CategoryMismatchView, lizzie_core::api::MismatchReason, lizzie_core::api::RecordFollowedView,
         PortableNotCopiedView, PortableNotCopiedWhy,
+        FolderCommand, FolderChoice, FolderResult, FolderPlanView, FolderSetting, FolderTask, FolderRefusal, FolderView, LeftFolderView,
+        FolderPhase, FolderTaskView, FolderOutcome, FolderEnd, FolderAttachment, FolderPlace, FolderProblem, PlaceRefusal,
         ArrangementLeftView, ArrangementLeftWhy, FailedGameSaveView, FailedGameCommand, GameFoldersView,
         HistoryPoint, EngineFailureView, EngineNotice, ConsoleLineKind, ConsoleLineView, RulesPromptView, RulesStatus,
         SessionRulesView,

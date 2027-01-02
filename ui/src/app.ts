@@ -7,7 +7,7 @@ import { ask, confirm, message, timedMessage } from "./dialogs";
 import { product, registerProduct, t } from "./i18n";
 import { tuningText } from "./engine/tuningText";
 import { contributionText } from "./contribution/text";
-import { errorText } from "./errorText";
+import { errorText, messageText } from "./errorText";
 import { players, type PlayerWords } from "./workbench/wording";
 import "./ogskifu/text";
 import { isUnavailableRefusal } from "./availability/table";
@@ -107,7 +107,10 @@ export function apply(view: WorkbenchView): void {
     else message(t("Message.title"), t("LizzieFrame.prompt.failedToOpenFile"), "error");
   }
   // SgfSaveCoordinator.showFailure: Utils.showMsg(saveFileFailed); a success shows nothing.
-  if (view.save_outcome?.type === "Failed") message(t("Message.title"), t("LizzieFrame.saveFileFailed"), "error");
+  if (view.save_outcome?.type === "Failed") {
+    const { detail } = view.save_outcome, folder = messageText(detail);
+    message(t("Message.title"), folder === detail ? t("LizzieFrame.saveFileFailed") : `${t("LizzieFrame.saveFileFailed")}\n${folder}`, "error");
+  }
   followStoneSounds(view.settings.stone_sounds);
   followByoyomiSounds(view.settings.byoyomi_sounds);
   for (const sound of view.sounds) {
@@ -214,6 +217,8 @@ export function run(command: Command, record: number | null = shownRecord(), pre
           "LizzieFrame.setParamsWarning": t("LizzieFrame.setParamsWarning"),
           "product.consoleBoardCommand": product("consoleBoardCommand"),
           "product.importStale": product("importStale"),
+          "product.folderUnavailable": product("folderUnavailable"),
+          "product.folderSwitching": product("folderSwitching"),
           "product.jei_sharedRequired": product("jei_sharedRequired"),
           "product.jei_different": product("jei_different"),
           "product.jei_unsafeShared": product("jei_unsafeShared"),

@@ -45,7 +45,9 @@ available again.
   automatically saved games (**File** > **Open auto-saved games** (打开自动保存的棋谱) opens their
   folder, and the dialog's **Auto Save Game Record** (自动保存棋谱) switch shows it), and analysis
   stays paused; a finished game is counted with **Game** > **Final score** (终局点目). If that save
-  fails, `Game not saved automatically` says why and where at once, and **Save as…** (另存为…)
+  fails (the
+  [engines and games folder](settings-and-data.md#location-of-the-engines-and-games-folder) may be on a disk
+  that is not connected), `Game not saved automatically` says why and where at once, and **Save as…** (另存为…)
   there saves that very game, even when the next one is already running; the open record and its
   unsaved changes stay as they are. The notice stays until the game is saved or you choose
   **Don't save** (不保存). Closing the program with such games asks once for all of them: **Stay**

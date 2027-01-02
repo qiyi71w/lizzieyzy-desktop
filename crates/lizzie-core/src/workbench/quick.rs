@@ -254,6 +254,7 @@ impl Workbench {
             && !self.whole_game_active()
             && !self.batch_engaged()
             && !self.tsumego_active()
+            && !(self.engines.local_off().is_some() && self.analysis_runs_here(AnalysisPurpose::AutoQuick))
     }
 
     fn quick_readiness(&self, borrow: bool) -> Readiness {
@@ -534,6 +535,9 @@ impl Workbench {
             .and_then(|(exe, model, backend)| {
                 let config = self.resources.store().analysis_config();
                 if !config.is_file() {
+                    if !self.folder_usable() {
+                        return None;
+                    }
                     r::create_file_once(&config, r::ANALYSIS_EXAMPLE).ok()?;
                 }
                 let mut parts = vec![
@@ -1447,6 +1451,11 @@ impl Workbench {
             Ok(id) => self.quick.warm = Some((id, command)),
             Err(_) => self.log(true, crate::diagnostics::journal::Notice::AnalysisPreloadFailed),
         }
+    }
+
+    /// A preloaded analysis process runs.
+    pub(super) fn quick_warm(&self) -> bool {
+        self.quick.warm.is_some()
     }
 
     /// The analysis engine or lightweight model settings changed: an idle preloaded process no

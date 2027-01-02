@@ -610,15 +610,10 @@ impl Workbench {
             !self.cloud_authenticated && self.config.engine.engines[index].cloud.as_ref()
                 .is_some_and(|launch| launch.provider == crate::engine::cloud::CloudProvider::Zhizi)
         }).and_then(|_| self.first_usable_local_engine());
-        let startup = fallback.or(requested);
-        let settings = &self.config.engine;
-        let preload: Vec<usize> = settings
-            .engines
-            .iter()
-            .enumerate()
-            .filter(|(i, e)| e.preload && Some(*i) != startup)
-            .map(|(i, _)| i)
-            .collect();
+        // Without the 引擎与棋谱文件夹 the start-up notice says why no local engine starts.
+        let startup = fallback
+            .or(requested)
+            .filter(|&i| self.engines.local_off().is_none() || self.config.engine.engines[i].is_remote_managed());
         if let Some(i) = startup {
             let choice = if fallback.is_some() { Selection::TEMPORARY } else { Selection::ENGINE };
             let _ = self.seat_foreground(i as u32, choice);
@@ -627,11 +622,26 @@ impl Workbench {
                 follow.2 = false;
             }
         }
-        for i in preload {
-            let profile = self.config.engine.engines[i].clone();
-            if let Err(f) = self.engines.start(&profile, self.bootstrap(&profile)) {
-                self.engine_failed(*f);
-            }
+        self.start_preloaded_engines(startup);
+    }
+
+    /// Starts the preloaded engines that do not run, but not the entry `tried` just now.
+    pub(super) fn start_preloaded_engines(&mut self, tried: Option<usize>) {
+        let entries = self.config.engine.engines.iter().enumerate();
+        let preload: Vec<String> = entries.filter(|(i, e)| e.preload && Some(*i) != tried).map(|(_, e)| e.id.clone()).collect();
+        for id in preload {
+            self.start_kept_engine(&id);
+        }
+    }
+
+    /// Starts the engine of the entry `id` for no seat, unless it runs or no local engine may start.
+    pub(super) fn start_kept_engine(&mut self, id: &str) {
+        let Some(profile) = self.config.engine.engines.iter().find(|e| e.id == id).cloned() else { return };
+        if self.engines.instance_of(id).is_some() || self.engines.local_off().is_some() && !profile.is_remote_managed() {
+            return;
+        }
+        if let Err(f) = self.engines.start(&profile, self.bootstrap(&profile)) {
+            self.engine_failed(*f);
         }
     }
 
@@ -1502,7 +1512,7 @@ impl Workbench {
     /// Makes engine `index` (a listed engine other than the foreground one) the secondary
     /// engine: a running instance is reused, a new one started; a failed start leaves the seat
     /// as it was.
-    fn seat_secondary(&mut self, index: u32) {
+    pub(super) fn seat_secondary(&mut self, index: u32) {
         let profile = self.config.engine.engines[index as usize].clone();
         let instance = match self.reusable_engine(&profile) {
             Some(i) => i,

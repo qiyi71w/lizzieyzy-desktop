@@ -20,6 +20,8 @@ use std::{
     },
     time::Duration,
 };
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
 #[path = "support/journal.rs"]
 mod journal;
 use lizzie_core::diagnostics::journal::Event as LogEvent;
@@ -171,9 +173,11 @@ fn failed_runtime_repair_invalidates_every_reinstalled_program() {
         backend: None, update_profile_id: None,
     };
     let other = wb.begin_resource_task(ResourceCommand::Verify { target, weight: None }).unwrap();
+    assert_eq!(folder_tasks::in_the_way(&mut wb), [lizzie_core::api::FolderTask::EngineCheck]);
     run(&mut wb, &other, &Fetch(Vec::new()));
     for exe in &paths { assert!(wb.resource_verified_version(exe).is_some(), "{exe}"); }
     let mut repair = wb.begin_resource_task(ResourceCommand::RepairTensorRt { confirmed: true }).unwrap();
+    assert_eq!(folder_tasks::in_the_way(&mut wb), [lizzie_core::api::FolderTask::Install]);
     for id in packages {
         let a = repair.catalog.assets.get_mut(id).unwrap();
         a.executable = "katago".into();
@@ -790,6 +794,7 @@ fn check_installed_weight_receipt(path_alias: Option<&Path>) {
     let file = d.path().join("custom.onnx");
     std::fs::write(&file, b"custom model").unwrap();
     let import = wb.begin_resource_task(ResourceCommand::ImportWeight { path: Some(file.to_string_lossy().into_owned()) }).unwrap();
+    assert_eq!(folder_tasks::in_the_way(&mut wb), [lizzie_core::api::FolderTask::Import]);
     run(&mut wb, &import, &Fetch(Vec::new()));
     let view = wb.resource_snapshot();
     assert!(view.non_onnx_programs.contains(&view.setup_targets[0].executable));

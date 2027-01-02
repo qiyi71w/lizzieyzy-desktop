@@ -75,7 +75,7 @@ pub trait Files {
     /// different volumes.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn create_dir_all(&self, dir: &Path) -> io::Result<()>;
-    /// Copies the file `from` to `to`, replacing what is there.
+    /// Copies the file `from` to `to` with its modified time, replacing what is there.
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Waits until the content of the file `path`, or the names in the folder `path`, are on disk
     /// (for a folder, where the system can tell its file system to).
@@ -168,7 +168,14 @@ impl Files for SystemFiles {
     }
 
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::copy(from, to).map(drop)
+        std::fs::copy(from, to)?;
+        // Windows copies the modified time with the content. A file system that does not keep it
+        // leaves the copy as good.
+        #[cfg(unix)]
+        let _ = std::fs::metadata(from)
+            .and_then(|meta| meta.modified())
+            .and_then(|modified| std::fs::File::open(to)?.set_modified(modified));
+        Ok(())
     }
 
     #[cfg(unix)]

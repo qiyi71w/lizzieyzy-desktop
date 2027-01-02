@@ -316,6 +316,7 @@ impl Workbench {
             ];
             return parts.into_iter().flatten().find_map(|part| self.game_gate(&part));
         }
+        if let Some(result) = self.folder_gate(command) { return Some(result); }
         if let Some(result) = self.availability_gate(command) { return Some(result); }
         if let Some(result) = self.web_trial_gate(command) { return Some(result); }
         if let Some(result) = self.readboard_gate(command) { return Some(result); }

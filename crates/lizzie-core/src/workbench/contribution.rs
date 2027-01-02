@@ -116,7 +116,7 @@ pub(super) struct ContributionFlow {
     /// 保存全部棋谱's folder, announced once its writes are done.
     saved_folder: Option<String>,
     /// A write of the running saves failed.
-    save_failed: bool,
+    save_failed: Option<&'static str>,
 }
 
 impl Default for ContributionFlow {
@@ -128,7 +128,7 @@ impl Default for ContributionFlow {
             jobs: Vec::new(),
             saves: Vec::new(),
             saved_folder: None,
-            save_failed: false,
+            save_failed: None,
         }
     }
 }
@@ -1534,8 +1534,8 @@ impl Workbench {
             return false;
         };
         let (_, game) = self.contribution.saves.remove(at);
-        if result.is_err() {
-            self.contribution.save_failed = true;
+        if let Err(detail) = result {
+            self.contribution.save_failed.get_or_insert(super::folder::save_failure(detail));
             self.log(true, crate::diagnostics::journal::Notice::ContributionSaveFailed);
             if let (Some((id, index)), Some(session)) = (game, self.contribution.session.as_mut()) {
                 if session.id == id {
@@ -1546,14 +1546,11 @@ impl Workbench {
             }
         }
         if self.contribution.saves.is_empty() {
-            let failed = std::mem::take(&mut self.contribution.save_failed);
+            let failed = self.contribution.save_failed.take();
             if let Some(folder) = self.contribution.saved_folder.take() {
-                self.contribution.notices.push(if failed {
-                    ContributionNotice::Message {
-                        key: super::SAVE_FILE_FAILED.into(),
-                    }
-                } else {
-                    ContributionNotice::Saved { folder }
+                self.contribution.notices.push(match failed {
+                    Some(key) => ContributionNotice::Message { key: key.into() },
+                    None => ContributionNotice::Saved { folder },
                 });
             }
         }
@@ -1682,6 +1679,7 @@ impl Workbench {
             | Command::SaveRecordTo { .. }
             | Command::FailedGame { .. }
             | Command::OpenGamesFolder
+            | Command::Folder { .. }
             | Command::ExportRecord { .. }
             | Command::ExportRecordTo { .. }
             | Command::CopyRecord

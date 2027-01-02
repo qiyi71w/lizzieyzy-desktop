@@ -183,6 +183,7 @@ function noticeText(key: string): string {
     "BottomToolbar.stopAutoAnaStoppedHint": t("BottomToolbar.stopAutoAnaStoppedHint"),
     "Leelaz.autoAnalyzeComplete": t("Leelaz.autoAnalyzeComplete"),
     "Leelaz.autoAnalyzeStoppedSaved": t("Leelaz.autoAnalyzeStoppedSaved"),
+    "product.folderUnavailable": `${t("LizzieFrame.saveFileFailed")}\n${product("folderUnavailable")}`,
   };
   return text[key] ?? t(key);
 }

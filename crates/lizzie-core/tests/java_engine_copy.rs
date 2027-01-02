@@ -3,6 +3,8 @@
 //! with progress and a stop, and applying puts the files in place with the settings, the engine
 //! commands naming the copies in the settings file's relative form. Java's files are only read.
 
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
 #[path = "support/journal.rs"]
 mod journal;
 
@@ -127,6 +129,7 @@ fn preview(wb: &mut Workbench, java: &Path) -> lizzie_core::api::ImportPreviewVi
 /// Copies the engine files of preview `id` and applies it; the progress reported along the way.
 fn import_with_copy(wb: &mut Workbench, id: u64) -> (ImportReportView, Vec<(u64, u64)>) {
     let job = wb.java_engine_copy(id, &[]).unwrap().expect("engines to copy");
+    assert_eq!(folder_tasks::in_the_way(wb), [lizzie_core::api::FolderTask::Import]);
     let mut progress = Vec::new();
     let staged = job.run(|done, total| progress.push((done, total)));
     assert!(wb.finish_java_engine_copy(id, staged).unwrap());

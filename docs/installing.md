@@ -75,7 +75,7 @@ at the next start before asking again.
 **Start empty** (从空白开始) starts with nothing
 copied, and the question never comes back. Closing the question, or pressing Esc at it, quits;
 the next start asks again. Engine commands and other paths in the settings that lead into the
-installed program's `resources` folder point to the copies in `user-data\resources`; a path
+installed program's engines and games folder point to the copies in `user-data\resources`; a path
 anywhere else (for example an engine kept in a folder of your own) is copied as it is and still
 leads to that place. The passwords and keys in the system credential store (iKataGo passwords
 included) are not copied, but on this computer the portable program uses the same ones, so they
@@ -85,7 +85,9 @@ again in the portable program. Links in the installed program's data (symbolic l
 directory junctions) are not copied; when the copy leaves anything behind, the main window lists
 it once after it opens, and it stays where it was. When the installed program has not finished
 moving its version `0.1.0` data, nothing is copied: start the installed program once, then open
-the portable program again. The details are in
+the portable program again. Engines and games are copied from wherever the installed program
+keeps them. If that folder cannot be read, for example because its disk is not connected,
+nothing is copied either: connect the disk and choose **Copy data** again. The details are in
 [Settings and data](settings-and-data.md#data-folders).
 
 The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and
@@ -204,7 +206,9 @@ written.
 
 The installer uses these folders; the portable zip keeps the same files in its own `user-data`
 folder instead (see [Windows](#windows)). Uninstalling or deleting the program does not delete
-these folders; deleting a portable folder deletes its `user-data` with it. **Help** > **Diagnostics
+these folders, nor an engines and games folder you put
+[in another location](settings-and-data.md#location-of-the-engines-and-games-folder); deleting a
+portable folder deletes its `user-data` with it. **Help** > **Diagnostics
 and Logs** (诊断与日志) shows the log files of the running program.
 
 If `config.json` is damaged (its content is not settings), the program keeps it in the same

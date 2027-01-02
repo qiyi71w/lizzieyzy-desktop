@@ -888,29 +888,6 @@ impl EngineFiles {
 }
 
 pub(super) fn require_space(dir: &Path, bytes: u64) -> io::Result<()> {
-    #[cfg(unix)]
-    let free = {
-        use std::os::unix::ffi::OsStrExt;
-        let path = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
-        let mut stat = std::mem::MaybeUninit::uninit();
-        // SAFETY: the path is NUL-terminated; statvfs initializes the output on success.
-        let stat = unsafe {
-            if libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) != 0 { return Err(io::Error::last_os_error()); }
-            stat.assume_init()
-        };
-        (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64)
-    };
-    #[cfg(windows)]
-    let free = {
-        use std::os::windows::ffi::OsStrExt;
-        let path: Vec<_> = dir.as_os_str().encode_wide().chain([0]).collect();
-        let mut free = 0;
-        // SAFETY: `path` is terminated and the only requested output is writable.
-        if unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(path.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        free
-    };
-    if free < bytes { return Err(io::Error::from(ErrorKind::StorageFull)); }
+    if crate::storage::disk::free_space(dir)? < bytes { return Err(io::Error::from(ErrorKind::StorageFull)); }
     Ok(())
 }

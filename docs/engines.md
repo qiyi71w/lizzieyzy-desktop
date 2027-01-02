@@ -912,13 +912,15 @@ If you confirm an import with missing files, edit that entry’s launch command 
 ## Engine resources and performance
 
 - Engine resources (the **Engine settings** window, non-modal, with the pages **Overview** (总览),
-  **Engine list** | **Engine packages**, **Weights** (权重管理), **NVIDIA GPU speed**,
+  **Engine list** | **Location** (存放位置), **Engine packages**, **Weights** (权重管理), **NVIDIA GPU speed**,
   **Performance optimization** (性能优化) | **Remote Compute**: the toolbar
   **Engine settings** button and the **AI is not ready - click to repair** (AI 未就绪 · 点击修复)
   banner shown while no engine has a command open it at **Overview**, the engine menu's **Engine
   settings** (`Alt+X`) at **Engine list**, the bottom bar **Update weights** (更新官方权重) button at
   the weights page and its **Remote Compute** button at **Remote Compute**; function search
-  reaches each page by its name): this client does not bundle an engine.
+  reaches each page by its name): this client does not bundle an engine. **Location** shows where
+  the engines and games folder is and lets you use another one, see
+  [Location of the engines and games folder](settings-and-data.md#location-of-the-engines-and-games-folder).
   Opening the window detects the computer (OS,
   CPU architecture and threads, memory, NVIDIA GPUs through `nvidia-smi` with VRAM, driver and
   compute capability, Apple chip and Rosetta through `sysctl`, CUDA/cuDNN libraries and the OpenCL

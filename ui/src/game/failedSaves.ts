@@ -7,6 +7,7 @@ import { cancelFirst } from "../design/theme";
 import type { FailedGameCommand, FailedGameSaveView } from "../contract/generated";
 import { ask, confirm, dragBy, focusFreeWindow } from "../dialogs";
 import { button, primaryButton } from "../engine/controls";
+import { messageText } from "../errorText";
 import { product, registerProduct, t } from "../i18n";
 import { toolWindow } from "../match/dialogs";
 
@@ -124,7 +125,7 @@ function open(id: number): Notice {
     box,
     sync: (game) => {
       path.textContent = game.path;
-      const text = product("failedGameReason", game.reason);
+      const text = product("failedGameReason", messageText(game.reason));
       if (reason.textContent !== text) reason.textContent = text;
       saveAs.disabled = discard.disabled = game.saving;
     },

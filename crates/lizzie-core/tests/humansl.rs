@@ -1,4 +1,7 @@
 //! HumanSL's public command/engine-input seam with controlled analysis and foreground processes.
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
+
 use lizzie_core::api::*;
 use lizzie_core::browse::Navigation;
 use lizzie_core::engine::{
@@ -151,6 +154,7 @@ fn start(f: &mut Fixture, s: HumanSlTrainingSettings, current: bool) -> Instance
         .unwrap(),
         CommandResult::Done
     );
+    assert_eq!(folder_tasks::in_the_way(&mut f.wb), [FolderTask::Coach]);
     f.world.worker()
 }
 fn out(wb: &mut Workbench, id: InstanceId, value: Value) {

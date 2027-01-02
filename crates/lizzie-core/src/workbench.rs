@@ -27,6 +27,8 @@ mod diagnostics;
 mod editing;
 mod exporting;
 mod flash;
+mod folder;
+pub use folder::*;
 mod fox;
 mod fox_kifu;
 mod hawkeye;
@@ -408,6 +410,8 @@ pub struct Workbench {
     portable_not_copied: Vec<crate::api::PortableNotCopiedView>,
     /// What the start-up arrangement left in its old place ([`Self::report_arrangement`]).
     arrangement_left: Vec<crate::api::ArrangementLeftView>,
+    /// 存放位置: the 引擎与棋谱文件夹's state and a change of its location.
+    folder: folder::FolderFlow,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
     /// Do not replace settings this session could not load or that another importer replaced.
@@ -706,6 +710,7 @@ impl Workbench {
             migration_save_error: None,
             portable_not_copied: Vec::new(),
             arrangement_left: Vec::new(),
+            folder: folder::FolderFlow::default(),
             diagnostics,
             settings_file_fault,
             saved_settings: std::cell::RefCell::new(loaded.bytes),
@@ -807,8 +812,14 @@ impl Workbench {
     }
 
     fn save_settings_files(&self, config: &Config, persisted: Option<&Persisted>) -> Result<(), ApiError> {
-        let _lock = self.guard_java_saves.then(|| self.lock_java_settings()).transpose()?;
+        let _lock = self.java_settings_lock()?;
         self.write_settings_locked(config, persisted)
+    }
+
+    /// The import lock, once an import guards the settings; it is in the 引擎与棋谱文件夹, where no
+    /// import is under way while it cannot be used.
+    fn java_settings_lock(&self) -> Result<Option<crate::java_import::engine_files::ImportLock>, ApiError> {
+        (self.guard_java_saves && self.folder_usable()).then(|| self.lock_java_settings()).transpose()
     }
 
     /// Placement already holds the import lock. Validate after acquiring it, even for a
@@ -1187,14 +1198,17 @@ impl Workbench {
             return false;
         };
         let save = self.saves.remove(at);
+        if let Err(detail) = &result {
+            self.folder_save_failed(detail);
+        }
         if self.batch_save_finished(ticket, &result)
             || self.play_save_finished(ticket, &result)
-            || self.match_save_finished(ticket, &save.path, result.is_ok())
+            || self.match_save_finished(ticket, &save.path, &result)
             || self.contribution_save_finished(ticket, &result)
         {
             return true;
         }
-        let automatic = self.auto_analysis_save_finished(ticket, result.is_ok());
+        let automatic = self.auto_analysis_save_finished(ticket, &result);
         match result {
             Err(detail) => {
                 self.save_outcome = Some(SaveOutcome::Failed {
@@ -1621,7 +1635,7 @@ impl Workbench {
         // deleted, the settings file is put back as it was (or removed if there was none), so
         // that the failed reset changes nothing, upgraded layouts not yet saved included.
         let previous = if next != self.config {
-            let lock = self.guard_java_saves.then(|| self.lock_java_settings()).transpose()?;
+            let lock = self.java_settings_lock()?;
             let previous = self.settings_before_write(true)?;
             let bytes = settings::write_config(&self.storage.config_file, &next, &self.storage.resources_dir)
                 .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
@@ -1884,6 +1898,7 @@ impl Workbench {
             migration_save_error: None,
             portable_not_copied: Vec::new(),
             arrangement_left: Vec::new(),
+            folder: self.folder_view(),
             failed_game_saves: self.failed_game_saves_view(),
             record_followed: None,
             rules_prompt: None,

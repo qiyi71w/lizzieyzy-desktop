@@ -166,6 +166,12 @@ impl Workbench {
             || self.batch.releasing.is_some()
     }
 
+    /// The files the queue names.
+    pub(super) fn batch_paths(&mut self) -> impl Iterator<Item = &mut String> {
+        let ready = self.batch.ready.as_mut().map(|(_, doc)| &mut doc.path);
+        self.batch.queue.iter_mut().map(|item| &mut item.path).chain(ready)
+    }
+
     /// 批量分析 or 批量精析 runs (not its setup, nor a borrowed engine still being given back).
     pub(super) fn batch_running(&self) -> bool {
         self.batch.run.is_some() || self.auto_analysis_batch()

@@ -1,5 +1,8 @@
 //! 人机对弈 with a controlled GTP engine: the engine reservation, the engine-move transaction and
 //! its stale answers, the end of a game and the engine's restore.
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -657,6 +660,7 @@ fn batch_analysis_is_refused_while_a_game_holds_or_gives_back_its_engine() {
     g.serve(&|_| None);
     assert_eq!(g.phase(), Some(GamePhase::Playing));
     all_refused(&mut g, "playing");
+    assert_eq!(folder_tasks::in_the_way(&mut g.wb), [lizzie_core::api::FolderTask::Game]);
 
     play(&mut g, 3, 3);
     g.serve(&|_| None);

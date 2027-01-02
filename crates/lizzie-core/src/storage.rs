@@ -14,14 +14,20 @@
 //! caller can also give its own.
 
 pub mod arrangement;
+pub mod disk;
 pub mod folder;
+pub mod games;
+pub mod location;
 pub mod migration;
+pub mod place;
 pub mod portable;
+pub mod process_lock;
 
 use std::path::{Path, PathBuf};
 
 use crate::engine::ssh::KnownHosts;
 use crate::settings::Storage;
+use location::FolderPlace;
 
 /// The desktop system the roots are for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,8 +103,11 @@ pub struct StorageRoots {
     pub config: PathBuf,
     /// 本机数据根: large and machine-specific files stay on this computer.
     pub local_data: PathBuf,
-    /// 引擎与棋谱文件夹: engines, weights, models and automatically saved games ([`folder`]).
+    /// 引擎与棋谱文件夹: engines, weights, models and automatically saved games ([`folder`]). The
+    /// default one until [`StorageRoots::with_location`] gives the one in use.
     pub resources: PathBuf,
+    /// How that folder's location is decided.
+    pub place: FolderPlace,
     /// Where a downloaded program update waits until it is installed.
     pub update_cache: PathBuf,
     /// The web views' own data (WebView2, WebKitGTK); `None` leaves it to the system web view
@@ -139,6 +148,7 @@ impl StorageRoots {
         let local_data = system.local_data.join(identifier);
         StorageRoots {
             resources: Storage::in_dirs(&config, &local_data).resources_dir,
+            place: FolderPlace::Default,
             update_cache: system.cache.join(identifier).join("updates"),
             webview_data: (platform != Platform::MacOs).then(|| local_data.clone()),
             credentials: config.join("secure-credentials"),
@@ -158,6 +168,7 @@ impl StorageRoots {
         let installed = StorageRoots::installed(platform, identifier, system);
         StorageRoots {
             resources: Storage::in_dirs(&user_data, &user_data).resources_dir,
+            place: FolderPlace::Portable,
             update_cache: user_data.join("updates"),
             webview_data: (platform != Platform::MacOs).then(|| user_data.clone()),
             credentials: installed.credentials,
@@ -168,10 +179,25 @@ impl StorageRoots {
         }
     }
 
+    /// The default 引擎与棋谱文件夹, wherever the one in use is.
+    pub fn default_resources(&self) -> PathBuf {
+        self.storage().default_resources()
+    }
+
+    /// These roots with the 引擎与棋谱文件夹 at `location` ([`location::locate`]).
+    pub fn with_location(self, location: &location::Location) -> StorageRoots {
+        StorageRoots {
+            resources: location.folder.clone(),
+            place: location.place,
+            ..self
+        }
+    }
+
     /// The program's files in these roots.
     pub fn storage(&self) -> Storage {
         Storage {
             resources_dir: self.resources.clone(),
+            folder_place: self.place,
             ..Storage::in_dirs(&self.config, &self.local_data)
         }
     }

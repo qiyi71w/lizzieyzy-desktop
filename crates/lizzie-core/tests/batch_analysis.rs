@@ -3,10 +3,13 @@
 //! source, the open record is never written, a forced stop / cancel / unreadable file / failed
 //! save keeps what finished and reports what did not.
 
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use lizzie_core::api::{BatchMode, BatchMove, FlashTarget, LeaseAvailabilityView, OpenSource, RegionCommand};
+use lizzie_core::api::{BatchMode, BatchMove, FlashTarget, FolderTask, LeaseAvailabilityView, OpenSource, RegionCommand};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
@@ -547,6 +550,7 @@ fn a_running_batch_excludes_other_analyses_and_its_rows_move_like_java() {
     deliver_reads(&mut wb);
     serve(&mut wb, &world, fg, 3);
     assert_eq!(wb.start_auto_analysis(ordinary()).unwrap(), Err("AutoAnalyze.conflict"));
+    assert_eq!(folder_tasks::in_the_way(&mut wb), [FolderTask::Batch]);
     assert_eq!(
         wb.start_whole_game_analysis(1000).unwrap(),
         Err("WholeGameAnalysis.conflict".into())

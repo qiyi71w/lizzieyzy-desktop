@@ -8,6 +8,7 @@ mod batch;
 mod contribution;
 mod editing;
 mod export;
+mod folder;
 mod fox_kifu;
 mod hawkeye;
 mod fox;
@@ -34,6 +35,7 @@ pub use contribution::*;
 pub use batch::*;
 pub use editing::*;
 pub use export::*;
+pub use folder::*;
 pub use fox_kifu::*;
 pub use hawkeye::*;
 pub use fox::*;
@@ -226,6 +228,10 @@ pub enum Command {
     },
     /// File > "打开自动保存的棋谱": the folder of automatically saved games, made when missing.
     OpenGamesFolder,
+    /// 存放位置: where the 引擎与棋谱文件夹 is.
+    Folder {
+        op: FolderCommand,
+    },
     /// Settings > "保存时显示覆盖原文件确认" and the replace prompt's "不再提示".
     SetReplaceFileHint {
         enabled: bool,
@@ -1279,7 +1285,9 @@ pub enum CommandResult {
     /// The picture name gained the chosen format's extension and that file exists
     /// (`LizzieFrame.fileExists`); ask, then send `ExportImageTo` with this path.
     NeedsImageOverwriteConfirmation { path: String },
-    /// A folder was chosen ([`Command::ChooseJavaFolder`]).
+    /// Answer to a [`Command::Folder`].
+    Folder { result: Box<FolderResult> },
+    /// A folder was chosen ([`Command::ChooseJavaFolder`], [`FolderCommand::Pick`]).
     FolderChosen { path: String },
     /// A file was chosen ([`SshCredentialCommand::ChooseKeyFile`]).
     FileChosen { path: String },
@@ -2070,6 +2078,8 @@ pub struct WorkbenchView {
     /// What start-up left in its old place instead of bringing it into the 引擎与棋谱文件夹
     /// ([`crate::storage::arrangement`]); empty when nothing new stays there. Once.
     pub arrangement_left: Vec<ArrangementLeftView>,
+    /// 存放位置 of the 引擎与棋谱文件夹.
+    pub folder: FolderView,
     /// The 人机对局 games whose automatic save failed, until each is saved elsewhere or given up.
     pub failed_game_saves: Vec<FailedGameSaveView>,
     /// The empty record followed the foreground engine into its 引擎类别, once (not at start-up).

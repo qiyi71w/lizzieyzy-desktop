@@ -193,6 +193,27 @@ impl Paths {
         (self.form == PathForm::Actual || !self.keep.iter().any(kept)).then_some((len, with))
     }
 
+    /// The file `path` relative to the resources directory, when it is in it.
+    pub(crate) fn inside(&self, path: &str) -> Option<PathBuf> {
+        let (len, _) = self.prefix(path)?;
+        Some(PathBuf::from(path[len..].trim_start_matches(is_separator)))
+    }
+
+    /// The files in the resources directory that `command` names, relative to it. The cache folder
+    /// of OpenVINO is no such file: the engine makes it where it is missing.
+    pub(crate) fn named(&self, command: &str) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        replace_values(command, |value| {
+            let starts = std::iter::once(0).chain(value.match_indices(['=', ',']).map(|(at, _)| at + 1));
+            for at in starts.filter(|&at| !value[..at].ends_with("CacheDir=")) {
+                let text = &value[at..];
+                found.extend(self.inside(&text[..text.find(',').unwrap_or(text.len())]));
+            }
+            None
+        });
+        found
+    }
+
     /// `text` with the path converted where one starts: at the start and, `within` a token, after
     /// each `=` and `,`. `None` when nothing changed.
     fn converted(&self, text: &str, within: bool) -> Option<String> {

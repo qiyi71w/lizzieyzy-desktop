@@ -177,6 +177,7 @@
   "engine.acceleration",
   "engine.configuration",
   "engine.disconnect-zhizi",
+  "engine.location",
   "engine.packages",
   "engine.parameters",
   "engine.pda",
