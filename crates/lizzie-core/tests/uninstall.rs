@@ -1035,3 +1035,22 @@ fn running_it_makes_no_files() {
     assert_eq!(empty.tree(), before);
     assert_eq!(whys(&left), [(empty.folder().as_path(), &Why::Folder(FolderProblem::Missing))]);
 }
+
+/// With the list a later start goes on with the move, and removes the other place: while it cannot
+/// be removed, the folder in use stays whole.
+#[test]
+fn unfinished_move_whose_list_cannot_be_removed_keeps_both_folders() {
+    for state in ["copying", "removing"] {
+        let end_at = (1..).find(|end_at| step_of(&moved(false, |home| cut_off(home, true, *end_at)).0) == state).unwrap();
+        let (home, _) = moved(false, |home| cut_off(home, true, end_at));
+        let roots = home.roots();
+        let (location, before) = (location::locate(&roots), home.tree());
+        let files = Fake { fail_at: Some(1), ..Fake::default() };
+        let left = home.delete_with(false, true, &files);
+        assert!(files.refused.borrow().contains(LIST), "{:?}", files.refused);
+        assert_eq!(home.tree(), before, "{state}");
+        let refused = Why::Failed("refused".into());
+        let (list, other) = (roots.local_data.join(LIST), &location.left[0]);
+        assert_eq!(whys(&left), [(list.as_path(), &refused), (&location.folder, &refused), (other, &Why::Earlier)], "{state}");
+    }
+}

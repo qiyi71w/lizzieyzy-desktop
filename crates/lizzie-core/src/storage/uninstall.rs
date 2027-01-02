@@ -16,7 +16,8 @@
 //! location record finds, and the move's other place is one of the earlier ones: listed, never
 //! deleted. Without the settings nothing is lost that the next start needs to go on with the move.
 //! Without the engines and games the move is over: its list goes first, so that no later start
-//! removes anything in the other place either, wherever the deletion stops.
+//! removes anything in the other place either, wherever the deletion stops. While the list cannot be
+//! removed, the folder in use stays whole.
 //!
 //! A link (a symbolic link or a directory junction, at any depth) is never followed. One inside a
 //! deleted folder goes as itself and what it points to is reported; a folder that is itself a link
@@ -439,7 +440,11 @@ impl Job<'_> {
         };
         let local = &self.roots.local_data;
         let gone = self.remove_all(local, local, &[], &|| program_entries(self.files, local, &[moving::LIST], Kind::File));
+        let why = gone.left.first().filter(|_| !gone.all).map(|left| left.why.clone());
         self.left.extend(gone.left);
+        if let Some(why) = why {
+            return self.leave(folder, why);
+        }
         let keep = kept_by_games(self.roots, self.location, self.files);
         let gone = self.remove_all(&real, folder, &keep, &|| program_entries(self.files, &real, &SUBFOLDERS, Kind::Dir));
         self.left.extend(gone.left);
