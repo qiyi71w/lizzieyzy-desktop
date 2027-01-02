@@ -194,11 +194,17 @@ pub struct FolderOutcome {
     /// Another one for each change.
     pub id: u64,
     pub end: FolderEnd,
-    /// What is still there: of the old folder after [`FolderEnd::Switched`], otherwise copies this
-    /// change made.
+    /// What could not be removed: of the old folder after [`FolderEnd::Switched`], otherwise
+    /// copies this change made.
     pub remaining: Vec<String>,
-    /// The next start tries again to remove it.
+    /// What was left alone, in the same place: it is not known to be this change's, or was changed
+    /// since. It may be the user's.
+    pub kept: Vec<String>,
+    /// The next start goes on.
     pub again: bool,
+    /// After [`FolderEnd::Switched`]: the folder in use is not known to be the one that was moved
+    /// (another disk may be in its place), so the old one, in `kept`, was not removed.
+    pub unconfirmed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]

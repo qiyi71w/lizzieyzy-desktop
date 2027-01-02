@@ -114,6 +114,11 @@ pub trait Files {
     fn digest_while(&self, file: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::Result<[u8; 32]> {
         hash_parts(&mut std::fs::File::open(file)?, go_on, |_| Ok(()))
     }
+    /// Renames the file `from` to `to` on the same volume; [`ErrorKind::AlreadyExists`] when
+    /// something is there, which stays.
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        rename_new(from, to)
+    }
     /// Gives the file `from` the second name `to`, where nothing is.
     fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
         std::fs::hard_link(from, to)
@@ -180,6 +185,23 @@ fn copy_new(from: &Path, to: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::R
     }
     output.sync_all()?;
     Ok(digest)
+}
+
+#[cfg(windows)]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    crate::formats::publish_new(from, to)
+}
+
+#[cfg(not(windows))]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let Err(refused) = tempfile::TempPath::try_from_path(from)?.persist_noclobber(to) else { return Ok(()) };
+    // The file stays: it is no temporary one that goes with its guard.
+    let _ = refused.path.keep();
+    if refused.error.kind() == ErrorKind::AlreadyExists || to.symlink_metadata().is_ok() {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    // A file system that has neither this rename nor second names.
+    std::fs::rename(from, to)
 }
 
 /// [`Files`] on the file system.

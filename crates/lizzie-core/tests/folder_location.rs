@@ -310,7 +310,7 @@ fn a_copy_that_stops_anywhere_takes_back_only_its_own() {
         assert_eq!(tree(&from), old);
         match ended {
             Err((games::CopyEnd::Failed { .. }, left)) => {
-                assert!(left.is_empty(), "{left:?}");
+                assert!(left.is_clean(), "{left:?}");
                 assert_eq!(tree(&into), before, "after {:?}", files.refused);
             }
             Ok(_) => {
@@ -328,7 +328,7 @@ fn a_copy_that_stops_anywhere_takes_back_only_its_own() {
             assert_eq!(total, 4);
             done < stop_at
         });
-        assert!(matches!(ended, Err((games::CopyEnd::Cancelled, left)) if left.is_empty()));
+        assert!(matches!(ended, Err((games::CopyEnd::Cancelled, left)) if left.is_clean()));
         assert_eq!(tree(&into), before);
     }
     // A copy that came out different is none.
@@ -1447,6 +1447,109 @@ fn a_move_that_fails_at_any_step_leaves_one_folder_with_its_engine() {
 fn resume(home: &Home) -> Option<moving::Resumed> {
     let roots = home.roots();
     moving::resume(&roots.local_data, &location::locate(&roots), Some(&roots.storage().config_file), &SystemFiles)
+}
+
+#[test]
+fn a_game_saved_into_the_new_place_stays_when_the_move_is_cancelled() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let source = home.roots().default_resources().join("games/mine.sgf");
+    put(&source, "(;SZ[19];B[pd])");
+    open(&mut wb, &source);
+    let before = tree(&home.roots().default_resources());
+    let planned = { let choice = new_in(&home); plan(&mut wb, choice).unwrap() };
+    let id = wb.begin_folder_switch(planned.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    wb.edit(EditCommand::Pass).unwrap();
+    let files = across(&home);
+    let ready = job.run(&files, &mut |_, _| {});
+    let copied = home.at("disk").join(FOLDER_NAME).join("games/mine.sgf");
+    let save = wb.begin_save(&text(&copied), "test");
+    let (ticket, saved) = (save.ticket, save.text.clone());
+    let result = save.write(&wb.folder_guard());
+    assert_eq!(result, Ok(()));
+    wb.complete_save(ticket, result);
+    assert!(wb.cancel_folder_switch());
+    if let Some(cleanup) = wb.complete_folder_switch(id, ready, &files) {
+        let cleaned = cleanup.run(&files, &mut |_, _| {});
+        wb.complete_folder_cleanup(cleaned);
+    }
+    assert_eq!(fs::read_to_string(&copied).ok(), Some(saved), "the save the user was told of");
+    let outcome = wb.view(true).folder.outcome.unwrap();
+    assert_eq!((outcome.end, outcome.kept, outcome.remaining, outcome.again), (FolderEnd::Cancelled, vec![text(&copied)], vec![], false));
+    let there = tree(&home.at("disk").join(FOLDER_NAME));
+    assert_eq!(there.keys().map(|path| text(path)).collect::<Vec<_>>(), ["games", "games/mine.sgf"], "nothing of the copy is left");
+    assert_eq!(tree(&home.roots().default_resources()), before);
+}
+
+/// The same where only the games are copied, into a folder that is there already.
+#[test]
+fn a_game_saved_over_its_copy_stays_when_the_change_is_cancelled() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    put(old.join("games/a/mine.sgf"), "mine");
+    put(old.join("games/b/other.sgf"), "other");
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    fs::File::options().append(true).open(old.join("games/a/mine.sgf")).unwrap().set_modified(earlier).unwrap();
+    let new = marked(home.at("disk/engines"));
+    let planned = plan(&mut wb, existing(&new)).unwrap();
+    let id = wb.begin_folder_switch(planned.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let ready = job.run(&SystemFiles, &mut |_, _| {});
+    // As long as before, like a game with one move changed.
+    put(new.join("games/a/mine.sgf"), "MINE");
+    assert!(wb.cancel_folder_switch());
+    assert!(wb.complete_folder_switch(id, ready, &SystemFiles).is_none());
+    let outcome = wb.view(true).folder.outcome.unwrap();
+    assert_eq!((outcome.end, outcome.kept, outcome.remaining), (FolderEnd::Cancelled, vec![text(&new.join("games/a/mine.sgf"))], vec![]));
+    assert_eq!(fs::read_to_string(new.join("games/a/mine.sgf")).unwrap(), "MINE");
+    assert!(!new.join("games/b").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_folder_a_link_points_to_can_be_chosen_and_then_moved() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let (old, real) = (home.roots().default_resources(), home.at("real"));
+    fs::rename(&old, &real).unwrap();
+    std::os::unix::fs::symlink(&real, &old).unwrap();
+    assert_eq!(plan(&mut wb, new_in(&home)), Err(FolderRefusal::FolderIsLink { target: text(&real) }));
+    // Nothing else of it can be chosen, and not the link again.
+    for (path, refusal) in [(&old, PlaceRefusal::Current), (&real.join("engines"), PlaceRefusal::InsideCurrent)] {
+        put(real.join("engines").join(MARKER), "");
+        assert_eq!(plan(&mut wb, existing(path)), Err(FolderRefusal::Place { refusal, path: text(path) }));
+        fs::remove_file(real.join("engines").join(MARKER)).unwrap();
+    }
+    let mine = old.join("games/MyGames/mine.sgf");
+    put(&mine, "(;SZ[19];B[pd])");
+    open(&mut wb, &mine);
+    world.serve(&mut wb);
+    let before = tree(&real);
+
+    let chosen = plan(&mut wb, existing(&real)).unwrap();
+    assert!(chosen.existing && !chosen.moves && !chosen.default, "{chosen:?}");
+    assert_eq!((chosen.games, chosen.needed, chosen.missing_engines.len()), (0, 0, 0));
+    let end = change(&mut wb, existing(&real), &SystemFiles);
+    assert_eq!(end, FolderEnd::Switched { path: text(&real), left: None });
+    assert_eq!(tree(&real), before, "no game is copied to itself");
+    assert_eq!(fs::read_link(&old).unwrap(), real);
+    assert_eq!(wb.document().path.as_deref(), Some(text(&real.join("games/MyGames/mine.sgf")).as_str()));
+    assert_eq!(wb.view(true).recent_files, [text(&real.join("games/MyGames/mine.sgf"))]);
+    world.serve(&mut wb);
+    assert_eq!(world.running(), [text(&real.join("engines/katago"))]);
+    let found = location::locate(&home.roots());
+    assert_eq!((found.place, found.folder, found.left), (FolderPlace::Chosen, real.clone(), vec![]));
+    // It is the folder in use like any other now.
+    assert_eq!(plan(&mut wb, existing(&real)), Err(FolderRefusal::Place { refusal: PlaceRefusal::Current, path: text(&real) }));
+
+    let new = home.at("disk").join(FOLDER_NAME);
+    let choice = new_in(&home);
+    assert_eq!(change(&mut wb, choice, &across(&home)), FolderEnd::Switched { path: text(&new), left: None });
+    assert!(!real.exists());
+    assert_eq!(tree(&new), before);
+    assert_eq!(fs::read_link(&old).unwrap(), real);
 }
 
 #[test]

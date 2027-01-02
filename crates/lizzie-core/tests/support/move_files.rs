@@ -190,7 +190,8 @@ impl Files for Fake {
             std::fs::write(to, bytes).unwrap();
         }
         if self.coarse_times {
-            let file = std::fs::File::options().append(true).open(to).unwrap();
+            // For its owner also when it is marked read-only.
+            let file = if cfg!(unix) { std::fs::File::open(to) } else { std::fs::File::options().append(true).open(to) }.unwrap();
             let time = from.metadata().unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
             file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(time / 2 * 2)).unwrap();
         }
@@ -199,6 +200,10 @@ impl Files for Fake {
     fn digest_while(&self, file: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::Result<[u8; 32]> {
         self.change(format!("compare {}", file.display()), || {})?;
         SystemFiles.digest_while(file, go_on)
+    }
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.change(format!("name {} -> {}", from.display(), to.display()), || {})?;
+        SystemFiles.rename_new(&self.at(from), &self.at(to))
     }
     fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.change(format!("link {} -> {}", from.display(), to.display()), || {})?;

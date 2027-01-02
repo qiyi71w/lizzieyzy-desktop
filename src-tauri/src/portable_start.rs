@@ -133,11 +133,10 @@ pub fn portable_start_copy(app: AppHandle, events: Channel<CopyEvent>) {
         let first = app.state::<FirstStart>();
         let existing = {
             let mut existing = first.existing.lock().unwrap();
-            // The disk may be connected by now, or the move finished.
-            if existing.folder_unavailable().is_some() || existing.folder_moving() {
-                if let Ok(Some(found)) = existing.look_again() {
-                    *existing = found;
-                }
+            // The installed program may have gone on meanwhile, and a disk may be connected by now:
+            // the copy takes what is there now, and so does the space shown for it.
+            if let Ok(Some(found)) = existing.look_again() {
+                *existing = found;
             }
             existing.clone()
         };

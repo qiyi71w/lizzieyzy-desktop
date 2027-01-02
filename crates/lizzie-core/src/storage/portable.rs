@@ -20,7 +20,9 @@
 //! The installed program's engines and games come from where its location record says they are
 //! ([`super::location`]) and go to the portable program's own place; the record and the process
 //! locks are that program's alone. While that folder cannot be read, or a move of it is not finished
-//! ([`super::moving`]), the copy does not begin.
+//! ([`super::moving`]), the copy does not begin. Both programs may run while the question is open,
+//! so the copy goes by what the record says when it begins, not by what it said when the user was
+//! asked, and a copy during which the folder began to move or went elsewhere is no copy of it.
 //!
 //! Copying only reads the installed program's folders. A link in them (a symbolic link or a
 //! directory junction, at any depth) is never followed or made again; the copy names it, with what
@@ -38,7 +40,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use super::location::{self, FolderPlace};
+use super::location::{self, FolderPlace, Location};
 use super::migration::{self, Recorded};
 use super::{arrangement, moving, process_lock, Platform, StorageRoots};
 use crate::settings::resource_paths::PathForm;
@@ -144,6 +146,11 @@ impl fmt::Display for CopyFailure {
     }
 }
 
+/// A copy that did not begin.
+fn refused(error: io::Error, move_unfinished: bool) -> CopyFailure {
+    CopyFailure { error, left: false, move_unfinished, folder_unavailable: false, folder_moving: false }
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Answer {
     copied: bool,
@@ -166,8 +173,9 @@ pub struct ExistingData {
     move_unfinished: bool,
     /// Why its 引擎与棋谱文件夹 cannot be read: the copy does not start.
     folder_unavailable: Option<String>,
-    /// A move of it is not finished: the copy does not start.
-    folder_moving: bool,
+    /// Where it is, and whether a move of it is not finished: the copy does not start then, and
+    /// does not count once this changes.
+    location: Location,
     /// What the 0.1.0 data migration left in the Roaming folder that the copy does not bring.
     kept: Vec<NotCopied>,
     /// What was asked: the portable program's roots, the installed program's, and how names compare.
@@ -386,7 +394,7 @@ impl ExistingData {
             unreadable,
             move_unfinished,
             folder_unavailable,
-            folder_moving: location.moving.is_some(),
+            location,
             kept,
             asked,
         }))
@@ -401,7 +409,12 @@ impl ExistingData {
     /// Whether the installed program has not finished moving that folder. [`ExistingData::copy`] is
     /// refused until it has.
     pub fn folder_moving(&self) -> bool {
-        self.folder_moving
+        self.location.moving.is_some()
+    }
+
+    /// Whether the folder is no longer where it was, or is being moved.
+    fn has_moved(&self) -> bool {
+        location::locate(&self.asked.1) != self.location
     }
 
     /// [`ExistingData::find`] again, as things are now.
@@ -415,27 +428,34 @@ impl ExistingData {
         self.bytes
     }
 
-    /// Copies the data into the `user-data/` folder. `progress` is told the bytes copied so far,
-    /// often; when it returns false the copy stops and is removed ([`CopyOutcome::Cancelled`]). The
-    /// copied settings' paths into the installed program's resources directory are stored relative
-    /// to the resources directory ([`settings::resource_paths`]), so they name the copied
-    /// resources; the recent records and remembered folders among the saved games name the copies
-    /// too. A link at any depth is not copied: it is named in the outcome with what the 0.1.0
-    /// data migration left behind ([`NotCopied`]). An entry the folder already has keeps its own
+    /// Copies the data, as it is now ([`ExistingData::look_again`]), into the `user-data/` folder.
+    /// `progress` is told the bytes copied so far, often; when it returns false the copy stops and
+    /// is removed ([`CopyOutcome::Cancelled`]). When the 引擎与棋谱文件夹 goes elsewhere or begins to
+    /// meanwhile, the copy fails ([`CopyFailure::folder_moving`]). The copied settings' paths into
+    /// the installed program's resources directory are stored relative to the resources directory
+    /// ([`settings::resource_paths`]), so they name the copied resources; the recent records and
+    /// remembered folders among the saved games name the copies too. A link at any depth is not
+    /// copied: it is named in the outcome with what the 0.1.0 data migration left behind
+    /// ([`NotCopied`]). An entry the folder already has keeps its own
     /// content. On an error the copy is removed as well; what cannot be removed is reported
     /// ([`CopyFailure::left`]) and goes at the next start or choice. Finally the answer is
     /// recorded.
     pub fn copy(&self, progress: &mut dyn FnMut(u64) -> bool) -> Result<CopyOutcome, CopyFailure> {
-        let refused = |error, move_unfinished| CopyFailure {
-            error,
-            left: false,
-            move_unfinished,
-            folder_unavailable: false,
-            folder_moving: false,
+        match self.look_again() {
+            Ok(Some(now)) => now.copy_found(progress),
+            Ok(None) => Err(refused(io::Error::other("the question is answered already"), false)),
+            Err(error) => Err(refused(error, false)),
+        }
+    }
+
+    fn copy_found(&self, progress: &mut dyn FnMut(u64) -> bool) -> Result<CopyOutcome, CopyFailure> {
+        let moving = |left| CopyFailure {
+            folder_moving: true,
+            left,
+            ..refused(io::Error::other("the engines and games folder is being moved"), false)
         };
-        if self.folder_moving {
-            let error = io::Error::other("the engines and games folder is being moved");
-            return Err(CopyFailure { folder_moving: true, ..refused(error, false) });
+        if self.folder_moving() {
+            return Err(moving(false));
         }
         if self.move_unfinished {
             let error = io::Error::other("the installed program's 0.1.0 data migration is not finished");
@@ -454,13 +474,16 @@ impl ExistingData {
             Ok(links) => links,
             Err(error) => {
                 let left = remove_tree(&staged).is_err();
-                return Err(failed(error, left));
+                return Err(if self.has_moved() { moving(left) } else { failed(error, left) });
             }
         };
         let Some(links) = links else {
             remove_tree(&staged).map_err(|error| failed(error, true))?;
             return Ok(CopyOutcome::Cancelled);
         };
+        if self.has_moved() {
+            return Err(moving(remove_tree(&staged).is_err()));
+        }
         if let Err(error) = self.place(&staged).and_then(|()| record(&self.target, true)) {
             let left = recover(&self.target).is_err();
             return Err(failed(error, left));
@@ -501,6 +524,7 @@ impl ExistingData {
             copied: 0,
             buffer: vec![0; 1 << 20],
             progress,
+            has_moved: &|| self.has_moved(),
             links: Vec::new(),
         };
         for (from, name) in &self.entries {
@@ -632,6 +656,8 @@ struct Copier<'a> {
     copied: u64,
     buffer: Vec<u8>,
     progress: &'a mut dyn FnMut(u64) -> bool,
+    /// Whether what is copied is no longer there as it was found.
+    has_moved: &'a dyn Fn() -> bool,
     /// The links passed over.
     links: Vec<PathBuf>,
 }
@@ -640,6 +666,9 @@ impl Copier<'_> {
     /// Copies `from` to `to`; false when stopped. A link (a symbolic link or a directory junction)
     /// is passed over without reading what it points at.
     fn entry(&mut self, from: &Path, to: &Path) -> io::Result<bool> {
+        if (self.has_moved)() {
+            return Err(io::Error::other("the engines and games folder moved"));
+        }
         let meta = fs::symlink_metadata(from)?;
         if meta.file_type().is_symlink() {
             self.links.push(from.to_path_buf());

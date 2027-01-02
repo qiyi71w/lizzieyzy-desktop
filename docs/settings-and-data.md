@@ -633,7 +633,8 @@ and the free space. Engines and weights you keep in folders of your own are not 
 - Engine configuration files that name a place in the folder by its full path are listed. The
   program does not rewrite them; check them after the move.
 - The move does not begin when the other disk has too little space, or when there are links in the
-  folder (they are listed). When the folder itself is a link, use the folder it points to first.
+  folder (they are listed). When the folder itself is a link, first choose the folder it points to
+  with **Use existing folder** (选用已有文件夹); nothing is copied for that, and the link stays.
 - Engines copied from LizzieYzy Next (Java) can share one configuration file. Disks formatted as
   exFAT or FAT32 do not support that, so a folder with such engines cannot move there. Without them
   it can.
@@ -643,9 +644,17 @@ and the free space. Engines and weights you keep in folders of your own are not 
 folder stays in use. Closing the program during the copy asks first and then does the same. If the
 program is ended or crashes during a move, the next start puts it in order: before the new folder
 was in use, the old one is used and the partial copy is removed; afterwards the new one is used and
-the rest of the old one is removed. Files of the old folder that cannot be removed, that changed
-during the move or that came later are listed and stay. While a move is unfinished, the
-portable program does not copy the installed program's data and says why.
+the rest of the old one is removed.
+
+Only what the move copied is removed, and only while it is unchanged. A game you saved into the new
+location during the copy stays there after **Cancel**, a failure or an interruption, and so does
+what changed in the old folder or came into it later. The program lists these files separately
+from copies or originals it could not remove. If the disk you moved to has been replaced by another
+one when the program starts again, for example under the same drive letter, the rest of the old
+folder is kept; connect the right disk and restart, and the program finishes the move.
+
+While a move is unfinished, or when one begins during the copy, the portable program does not copy
+the installed program's data and says why. Try again once the move is done.
 
 While the folder is still empty (no engines, weights, models, downloads or games yet),
 **Change location…** (更换位置…) creates a new one in the place you choose instead.

@@ -21,6 +21,8 @@ mod seal;
 
 #[path = "support/case.rs"]
 mod case;
+#[path = "support/move_files.rs"]
+mod move_files;
 
 const ID: &str = "cn.lizzieyzy.desktop.acceptance";
 
@@ -306,6 +308,73 @@ fn nothing_is_copied_while_the_installed_folder_is_being_moved() {
     assert!(!existing.folder_moving());
     assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
     assert_engine_in_user_data(&s);
+}
+
+/// What the question found may be over by the time the user answers it.
+#[test]
+fn a_move_begun_after_the_question_is_not_copied_half() {
+    use lizzie_core::storage::moving::{self, Record};
+    let s = installed();
+    let storage = s.installed.storage();
+    let (from, to) = (storage.resources_dir.clone(), s.dir.path().join("disk/lizzieyzy-next-data"));
+    write(&from.join(folder::MARKER), b"");
+    write(&from.join("games/MyGames/kept.sgf"), b"(;GM[1])");
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let existing = question(&s).unwrap();
+    assert!(!existing.folder_moving());
+    let files = move_files::Fake { other_volume: Some(s.dir.path().join("disk")), ..Default::default() };
+    let survey = moving::survey(&from, &files).unwrap();
+    let record = Record { local_data: storage.data_dir.clone(), named: None, left: Vec::new() };
+    let mut moved = moving::begin(&from, &to, &survey, record, &files, &mut |_, _| true).unwrap();
+    let removal = moved.switch(Some(to.clone()), Vec::new(), &files).unwrap().unwrap();
+    // The old folder is being removed; the user answers the question now.
+    let mut looked = 0;
+    removal.run(true, &files, &mut |_, _| { looked += 1; looked < 3 });
+    assert!(from.exists());
+    let asked = top(&s);
+    let refused = existing.copy(&mut |_| true).expect_err("a part of the folder");
+    assert!(refused.folder_moving && !refused.left);
+    assert_eq!(top(&s), asked);
+
+    // The installed program finishes it; the same question is answered again.
+    moving::resume(&storage.data_dir, &location::locate(&s.installed), None, &files);
+    assert!(!from.exists());
+    assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_eq!(tree(&s.roots.resources), tree(&to));
+}
+
+#[test]
+fn a_move_begun_during_the_copy_ends_it() {
+    use lizzie_core::storage::moving::{self, Record};
+    for other_disk in [true, false] {
+        let s = installed();
+        let storage = s.installed.storage();
+        let (from, to) = (storage.resources_dir.clone(), s.dir.path().join("disk/lizzieyzy-next-data"));
+        write(&from.join(folder::MARKER), b"");
+        write(&from.join("games/MyGames/kept.sgf"), b"(;GM[1])");
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        let existing = question(&s).unwrap();
+        let asked = top(&s);
+        let files = move_files::Fake { other_volume: other_disk.then(|| s.dir.path().join("disk")), ..Default::default() };
+        // All of it, between two files of the copy.
+        let mut moved = false;
+        let result = existing.copy(&mut |copied| {
+            if copied > 0 && !std::mem::replace(&mut moved, true) {
+                let survey = moving::survey(&from, &files).unwrap();
+                let record = Record { local_data: storage.data_dir.clone(), named: None, left: Vec::new() };
+                let mut moved = moving::begin(&from, &to, &survey, record, &files, &mut |_, _| true).unwrap();
+                if let Some(removal) = moved.switch(Some(to.clone()), Vec::new(), &files).unwrap() {
+                    removal.run(true, &files, &mut |_, _| true);
+                }
+            }
+            true
+        });
+        let refused = result.expect_err("a part of the folder");
+        assert!(moved && refused.folder_moving && !refused.left, "{refused:?}");
+        assert_eq!(top(&s), asked, "nothing of it is left");
+        assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+        assert_eq!(tree(&s.roots.resources), tree(&to));
+    }
 }
 
 #[test]

@@ -15,6 +15,9 @@ pub const MARKER: &str = ".lizzieyzy-next-data";
 /// a side of.
 pub const MOVE_MARK: &str = ".lizzieyzy-next-move";
 
+/// The file in the folder's root that a move writes each copy into before the copy gets its name.
+pub(super) const MOVE_PART: &str = ".lizzieyzy-next-move.part";
+
 /// What [`MARKER`] holds, for a user who opens it.
 pub(super) const MARKER_TEXT: &[u8] =
     b"This folder holds the engines, weights and automatically saved games of LizzieYzy Next.\n";

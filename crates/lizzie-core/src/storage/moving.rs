@@ -13,13 +13,21 @@
 //! | after the rename, before the switch | `renaming` | uses the new folder and records it |
 //! | while copying, comparing or making durable, or before the switch | `copying` | uses the old folder, removes the copy |
 //! | after the switch, while the old folder is removed | `removing` | uses the new folder, goes on removing |
+//! | the same, and the new place holds another folder now | `removing` | uses what is there, removes nothing, asks again at each start |
+//! | after the old folder is removed | - | uses the new folder, removes the move's number and list |
 //!
 //! What is removed, in either place, is what this move put there or took from there and nothing
 //! else. The list ([`LIST`], in the local data root, written before the first copy) names it, with
 //! each file's size and time; both folders carry the move's number ([`MOVE_MARK`]), so another
-//! folder that came to the same path is not taken for one of them. An original goes only while it
-//! is as it was when it was copied; anything else stays and is named to the user. Links are never
-//! followed: a folder with one in it does not move.
+//! folder that came to the same path is not taken for one of them. No original goes before the
+//! folder in use shows the number, which it keeps until the record says that the move is over: a
+//! disk that took the other one's drive letter has a marker too, but not the copy.
+//!
+//! An original goes only while it is as it was when it was copied, and a copy only while it is as
+//! this move wrote it; anything else stays and is named to the user, apart from what could not be
+//! removed. So that a copy can be told from what the user saved over it, it is written in a file
+//! of the move's own ([`MOVE_PART`]) and gets its name, where nothing may be, once it is whole and
+//! has its time. Links are never followed: a folder with one in it does not move.
 //!
 //! The copy gets its marker last, and the old folder loses its own first: neither a part of a copy
 //! nor a part of what is being removed is taken for an engines-and-games folder.
@@ -32,10 +40,11 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::arrangement::inside;
 use super::disk;
-use super::folder::{CONFIGS, JAVA_IMPORT, MARKER, MOVE_MARK, WEIGHTS};
+use super::folder::{CONFIGS, JAVA_IMPORT, MARKER, MOVE_MARK, MOVE_PART, WEIGHTS};
 use super::location::{self, marked, Location, Move};
 use super::migration::{Files, Kind};
 use super::place;
@@ -96,7 +105,7 @@ pub struct Survey {
 }
 
 /// The size and modified time of the file `path`; `None` when it is no regular file.
-fn state(path: &Path) -> io::Result<Option<(u64, u64)>> {
+pub(super) fn state(path: &Path) -> io::Result<Option<(u64, u64)>> {
     let meta = path.symlink_metadata()?;
     let modified = meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok());
     Ok(meta.is_file().then(|| (meta.len(), modified.map_or(0, |time| time.as_nanos() as u64))))
@@ -243,8 +252,8 @@ struct List {
     id: String,
     dirs: Vec<Name>,
     files: Vec<Listed>,
-    /// What the copy has besides: written by this move.
-    added: Vec<Name>,
+    /// The files of the copy this move wrote itself, with the SHA-256 of what it wrote.
+    written: Vec<(Name, [u8; 32])>,
     /// Given once the copy is whole.
     follow: Follow,
 }
@@ -288,14 +297,23 @@ impl Record {
         Ok(list)
     }
 
-    /// The move is over.
-    fn forget(&self, files: &dyn Files) -> io::Result<()> {
+    /// The move is over, with the folder `used` in use.
+    fn forget(&self, used: &Path, files: &dyn Files) -> io::Result<()> {
         self.say(None, files)?;
-        if files.kind(&self.list())?.is_some() {
-            // A list no record asks for is read by no one.
-            let _ = files.remove_file(&self.list());
-        }
+        tidy(&self.local_data, used, files);
         Ok(())
+    }
+}
+
+/// Removes what a move that is over leaves: its number in the folder `used`, then its list. What
+/// stays goes at the next start.
+fn tidy(local_data: &Path, used: &Path, files: &dyn Files) {
+    let (list, mark) = (local_data.join(LIST), used.join(MOVE_MARK));
+    let Ok(Some(bytes)) = files.read(&list) else { return };
+    let id = serde_json::from_slice::<List>(&bytes).ok().map(|list| list.id.into_bytes());
+    let Ok(number) = files.read(&mark) else { return };
+    if id.is_none() || number != id || files.remove_file(&mark).is_ok() {
+        let _ = files.remove_file(&list);
     }
 }
 
@@ -308,6 +326,8 @@ pub struct Moved {
     moving: Move,
     record: Record,
     pub follow: Follow,
+    /// The copies that have their names, each with its size and time there.
+    placed: HashMap<PathBuf, (u64, u64)>,
 }
 
 /// Why a move ended before the switch.
@@ -319,13 +339,32 @@ pub enum End {
     Failed { path: PathBuf, error: io::Error },
 }
 
-/// A move that ended before the switch, or that was finished or taken back.
+/// What a change that was finished or taken back leaves.
 #[derive(Debug, Default)]
 pub struct Ended {
-    /// What could not be removed, or is not this move's.
+    /// What it made or took over and could not remove.
     pub remaining: Vec<PathBuf>,
+    /// What is not known to be its own, or was changed since: nobody tried to remove it.
+    pub kept: Vec<PathBuf>,
     /// The record still says so; the next start goes on.
     pub pending: Option<Move>,
+    /// The folder in use is not the one this move brought there: another disk may be in its
+    /// place. Nothing was removed.
+    pub unconfirmed: bool,
+}
+
+impl Ended {
+    /// Nothing is left.
+    pub fn is_clean(&self) -> bool {
+        self.remaining.is_empty() && self.kept.is_empty() && self.pending.is_none()
+    }
+
+    /// With what `other` leaves too.
+    pub(crate) fn and(mut self, other: Ended) -> Ended {
+        self.remaining.extend(other.remaining);
+        self.kept.extend(other.kept);
+        self
+    }
 }
 
 fn failed(path: &Path) -> impl FnOnce(io::Error) -> End + '_ {
@@ -352,6 +391,7 @@ pub fn begin(
         moving: Move::Renaming { to: to.to_path_buf() },
         record,
         follow: Follow::default(),
+        placed: HashMap::new(),
     };
     if !go_on(0, survey.bytes(true)) {
         return Err((End::Cancelled, Ended::default()));
@@ -380,7 +420,7 @@ pub fn begin(
         id,
         dirs: survey.dirs.clone(),
         files: survey.files.clone(),
-        added: Vec::new(),
+        written: Vec::new(),
         follow: Follow::default(),
     };
     match moved.copy(list, made, hard_links, files, go_on) {
@@ -446,11 +486,15 @@ impl Moved {
         let marker = Path::new(MARKER);
         for file in list.files.iter().filter(|file| file.path.path() != marker) {
             let path = file.path.path();
-            match file.same_as.filter(|_| hard_links) {
-                Some(first) => files.hard_link(&to.join(list.files[first].path.path()), &to.join(path)),
+            let state = match file.same_as.filter(|_| hard_links) {
+                Some(first) => {
+                    let first = list.files[first].path.path();
+                    files.hard_link(&to.join(first), &to.join(path)).map(|()| self.placed[first])
+                }
                 None => copy_file(file, from, to, files, &mut tick),
             }
             .map_err(failed(&from.join(path)))?;
+            self.placed.insert(path.to_path_buf(), state);
         }
         self.adapt(&mut list, files).map_err(failed(to))?;
         for dir in list.dirs.iter().rev() {
@@ -460,7 +504,8 @@ impl Moved {
         }
         // The copy is whole: from here on it can be taken for an engines-and-games folder.
         for file in list.files.iter().filter(|file| file.path.path() == marker) {
-            copy_file(file, from, to, files, &mut tick).map_err(failed(&from.join(marker)))?;
+            let state = copy_file(file, from, to, files, &mut tick).map_err(failed(&from.join(marker)))?;
+            self.placed.insert(marker.to_path_buf(), state);
         }
         (|| {
             keep_dir(from, to);
@@ -486,34 +531,37 @@ impl Moved {
     fn adapt(&mut self, list: &mut List, files: &dyn Files) -> io::Result<()> {
         let (from, to) = (&self.from, &self.to);
         for file in &list.files {
-            let path = file.path.path();
-            if path == Path::new(MARKER) {
-                continue;
-            }
-            if let Some((_, modified)) = state(&to.join(path))?.filter(|(_, modified)| *modified != file.modified) {
-                self.follow.times.push((file.path.clone(), file.size, file.modified, modified));
+            if let Some((_, modified)) = self.placed.get(file.path.path()).filter(|(_, modified)| *modified != file.modified) {
+                self.follow.times.push((file.path.clone(), file.size, file.modified, *modified));
             }
         }
         let receipts = receipts_after_copy(from, to)?;
         let receipt = |id: &str| Path::new(JAVA_IMPORT).join("history").join(format!("{id}.json"));
-        for (before, now, _) in &receipts {
-            list.added.push(Name::new(&receipt(now)));
-            self.follow.receipts.insert(before.clone(), now.clone());
-        }
-        list.follow = self.follow.clone();
-        write_list(&self.record, list, files)?;
+        let mut writes = Vec::new();
         for (name, size, before, now) in &self.follow.times {
             if name.path().parent() != Some(Path::new(WEIGHTS)) {
                 continue;
             }
-            let receipt = crate::resources::weight_receipt_path(&to.join(name.path()));
-            if let Some(bytes) = files.read(&receipt)?.and_then(|bytes| crate::resources::weight_receipt_at(&bytes, *size, *before, *now)) {
-                files.replace(&receipt, &bytes)?;
+            let receipt = crate::resources::weight_receipt_path(name.path());
+            let bytes = files.read(&to.join(&receipt))?;
+            if let Some(bytes) = bytes.and_then(|bytes| crate::resources::weight_receipt_at(&bytes, *size, *before, *now)) {
+                writes.push((receipt, bytes));
             }
         }
+        let mut replaced = Vec::new();
         for (before, now, bytes) in receipts {
-            files.replace(&to.join(receipt(&now)), &bytes)?;
-            files.remove_file(&to.join(receipt(&before)))?;
+            writes.push((receipt(&now), bytes));
+            replaced.push(receipt(&before));
+            self.follow.receipts.insert(before, now);
+        }
+        list.follow = self.follow.clone();
+        list.written = writes.iter().map(|(path, bytes)| (Name::new(path), Sha256::digest(bytes).into())).collect();
+        write_list(&self.record, list, files)?;
+        for (path, bytes) in writes {
+            files.replace(&to.join(path), &bytes)?;
+        }
+        for path in replaced {
+            files.remove_file(&to.join(path))?;
         }
         Ok(())
     }
@@ -536,10 +584,10 @@ impl Moved {
     pub fn undo(&self, files: &dyn Files) -> Ended {
         // Whatever failed, the record names the old folder while the new one goes.
         let result = self.record.say(Some(&self.moving), files).map(|()| match &self.moving {
-            Move::Copying { to, id, made } => undo_copy(&self.record, &self.from, to, id, *made, files),
+            Move::Copying { to, id, made } => undo_copy(&self.record, &self.from, to, id, *made, Some(&self.placed), files),
             _ => self.undo_rename(files),
         });
-        result.unwrap_or_else(|_| Ended { remaining: Vec::new(), pending: Some(self.moving.clone()) })
+        result.unwrap_or_else(|_| Ended { pending: Some(self.moving.clone()), ..Ended::default() })
     }
 
     fn undo_rename(&self, files: &dyn Files) -> Ended {
@@ -549,9 +597,9 @@ impl Moved {
                 sync_parent(&self.from, files)?;
                 sync_parent(&self.to, files)?;
             }
-            self.record.forget(files)
+            self.record.forget(&self.from, files)
         })();
-        Ended { remaining: Vec::new(), pending: back.err().map(|_| self.moving.clone()) }
+        Ended { pending: back.err().map(|_| self.moving.clone()), ..Ended::default() }
     }
 
     /// The earlier folders once [`Moved::undo`] `ended` so.
@@ -569,21 +617,24 @@ fn sync_parent(path: &Path, files: &dyn Files) -> io::Result<()> {
     path.parent().map_or(Ok(()), |parent| files.sync(parent))
 }
 
-/// Copies the listed file and compares the copy, read from the disk, with what was read.
-fn copy_file(file: &Listed, from: &Path, to: &Path, files: &dyn Files, tick: &mut dyn FnMut(u64) -> bool) -> io::Result<()> {
-    let (from, to) = (from.join(file.path.path()), to.join(file.path.path()));
+/// Copies the listed file and compares the copy, read from the disk, with what was read; then the
+/// copy gets its name, unless something came there. Its size and time.
+fn copy_file(file: &Listed, from: &Path, to: &Path, files: &dyn Files, tick: &mut dyn FnMut(u64) -> bool) -> io::Result<(u64, u64)> {
+    let (from, part, to) = (from.join(file.path.path()), to.join(MOVE_PART), to.join(file.path.path()));
     let unchanged = || match state(&from)? {
         Some(now) if now == (file.size, file.modified) => Ok(()),
         _ => Err(io::Error::other("it changed while it was copied")),
     };
     unchanged()?;
-    let content = files.copy_new(&from, &to, tick)?;
+    let content = files.copy_new(&from, &part, tick)?;
     unchanged()?;
-    let same = state(&to)?.is_some_and(|(size, _)| size == file.size) && files.digest_while(&to, tick)? == content;
-    if !same {
-        return Err(io::Error::new(ErrorKind::InvalidData, "the copy differs from it"));
+    let different = || io::Error::new(ErrorKind::InvalidData, "the copy differs from it");
+    let copy = state(&part)?.filter(|(size, _)| *size == file.size).ok_or_else(different)?;
+    if files.digest_while(&part, tick)? != content {
+        return Err(different());
     }
-    Ok(())
+    files.rename_new(&part, &to)?;
+    Ok(copy)
 }
 
 /// Gives the folder `to` the permissions and modified time of `from`, where the disk keeps them.
@@ -616,44 +667,52 @@ impl Removal {
     pub fn to(&self) -> &Path {
         &self.to
     }
-    /// Removes what was copied from the old folder. `go_on` is told the files looked at and all of
-    /// them; stopped, or where a file cannot be removed, the next start goes on. With `settled`
+    /// Removes what was copied from the old folder, once the folder in use is known to be the copy.
+    /// `go_on` is told the files looked at and all of them; stopped, or where a file cannot be
+    /// removed, or while another folder is at the new place, the next start goes on. With `settled`
     /// false the settings do not say yet what the new place changed, and the next start sees to it.
     /// The earlier folders the record names then.
     pub fn run(self, settled: bool, files: &dyn Files, go_on: &mut dyn FnMut(u64, u64) -> bool) -> (Ended, Vec<PathBuf>) {
         let Move::Removing { id, .. } = &self.moving else { return (Ended::default(), self.record.left) };
         let mut record = self.record;
-        let pending = |remaining| Ended { remaining, pending: Some(self.moving.clone()) };
+        let pending = Some(self.moving.clone());
         // No original goes unless the record that names the copy is on disk.
         let list = files.sync(&record.local_data).and_then(|()| record.read_list(id, files));
         let list = match list {
-            Ok(list) if marked(&self.to).is_ok() => list,
-            Err(e) if is_lost(&e) => {
+            Ok(list) => list,
+            Err(e) => {
                 record.left = with(record.left, &self.from);
-                let over = record.forget(files).is_ok();
-                let remaining = vec![self.from.clone()];
-                return (if over { Ended { remaining, pending: None } } else { pending(remaining) }, record.left);
+                let from = vec![self.from.clone()];
+                let ended = if !is_lost(&e) {
+                    Ended { remaining: from, pending, ..Ended::default() }
+                } else {
+                    let pending = record.forget(&self.to, files).err().and(pending);
+                    Ended { kept: from, pending, ..Ended::default() }
+                };
+                return (ended, record.left);
             }
-            _ => return (pending(vec![self.from.clone()]), with(record.left, &self.from)),
         };
-        let mark = self.to.join(MOVE_MARK);
-        let unmarked = files.read(&mark).and_then(|found| {
-            if found.as_deref() == Some(id.as_bytes()) { files.remove_file(&mark) } else { Ok(()) }
-        });
+        if !is_side(&self.to, id, files) {
+            let ended = Ended { kept: vec![self.from.clone()], pending, unconfirmed: true, ..Ended::default() };
+            return (ended, with(record.left, &self.from));
+        }
         let cleaned = clean(&self.from, id, &list, Side::Old, files, go_on);
-        let whole = cleaned.whole() && unmarked.is_ok();
-        let remaining = cleaned.remaining();
+        let whole = cleaned.whole();
+        let ended = cleaned.ended();
         let left = if whole && !self.from.exists() { record.left.clone() } else { with(record.left.clone(), &self.from) };
         if !whole || !settled {
-            return (pending(remaining), left);
+            return (Ended { pending, ..ended }, left);
         }
         record.left = left;
-        let ended = match record.forget(files) {
-            Ok(()) => Ended { remaining, pending: None },
-            Err(_) => pending(remaining),
-        };
-        (ended, record.left)
+        let pending = record.forget(&self.to, files).err().and(pending);
+        (Ended { pending, ..ended }, record.left)
     }
+}
+
+/// Whether the engines-and-games folder `folder` is a side of the move `id`. One that cannot be
+/// read is not known to be.
+fn is_side(folder: &Path, id: &str, files: &dyn Files) -> bool {
+    marked(folder).is_ok() && files.read(&folder.join(MOVE_MARK)).is_ok_and(|found| found.as_deref() == Some(id.as_bytes()))
 }
 
 fn with(mut left: Vec<PathBuf>, folder: &Path) -> Vec<PathBuf> {
@@ -663,30 +722,32 @@ fn with(mut left: Vec<PathBuf>, folder: &Path) -> Vec<PathBuf> {
     left
 }
 
-/// Removes the copy in `to`, which the switch never named.
-fn undo_copy(record: &Record, from: &Path, to: &Path, id: &str, made: bool, files: &dyn Files) -> Ended {
-    let pending = || Some(Move::Copying { to: to.to_path_buf(), id: id.into(), made });
+/// Removes the copy in `to`, which the switch never named. `placed` names the copies when this
+/// process made them.
+fn undo_copy(
+    record: &Record,
+    from: &Path,
+    to: &Path,
+    id: &str,
+    made: bool,
+    placed: Option<&HashMap<PathBuf, (u64, u64)>>,
+    files: &dyn Files,
+) -> Ended {
+    let pending = Some(Move::Copying { to: to.to_path_buf(), id: id.into(), made });
     let list = match record.read_list(id, files) {
         Ok(list) => list,
         Err(e) => {
-            let there = made && !matches!(files.kind(to), Ok(None));
-            let pending = if is_lost(&e) { record.forget(files).err().and_then(|_| pending()) } else { pending() };
-            return Ended { remaining: if there { vec![to.to_path_buf()] } else { Vec::new() }, pending };
+            let there = if made && !matches!(files.kind(to), Ok(None)) { vec![to.to_path_buf()] } else { Vec::new() };
+            if !is_lost(&e) {
+                return Ended { remaining: there, pending, ..Ended::default() };
+            }
+            let pending = record.forget(from, files).err().and(pending);
+            return Ended { kept: there, pending, ..Ended::default() };
         }
     };
-    let cleaned = clean(to, id, &list, Side::New { made }, files, &mut |_, _| true);
-    let whole = cleaned.whole();
-    let remaining = cleaned.remaining();
-    let over = whole
-        && (|| {
-            let mark = from.join(MOVE_MARK);
-            if files.read(&mark)?.as_deref() == Some(id.as_bytes()) {
-                files.remove_file(&mark)?;
-            }
-            record.forget(files)
-        })()
-        .is_ok();
-    Ended { remaining, pending: if over { None } else { pending() } }
+    let cleaned = clean(to, id, &list, Side::New { made, from, placed }, files, &mut |_, _| true);
+    let over = cleaned.whole() && record.forget(from, files).is_ok();
+    Ended { pending: pending.filter(|_| !over), ..cleaned.ended() }
 }
 
 /// The list is not there or damaged: nobody knows what is this move's, so everything stays.
@@ -695,12 +756,13 @@ fn is_lost(e: &io::Error) -> bool {
 }
 
 /// The side of the move that is removed.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Side {
+#[derive(Clone, Copy)]
+enum Side<'a> {
     /// The originals: a file goes only as it was copied.
     Old,
-    /// The copy. Without `made` the folder itself was there before.
-    New { made: bool },
+    /// The copy of `from`: a file goes only as this move wrote it, which `placed` says when it was
+    /// this process. Without `made` the folder itself was there before.
+    New { made: bool, from: &'a Path, placed: Option<&'a HashMap<PathBuf, (u64, u64)>> },
 }
 
 #[derive(Default)]
@@ -717,19 +779,24 @@ impl Cleaned {
         self.failed.is_empty() && !self.stopped
     }
 
-    fn remaining(mut self) -> Vec<PathBuf> {
-        self.kept.append(&mut self.failed);
+    fn ended(mut self) -> Ended {
+        self.failed.sort();
         self.kept.sort();
-        self.kept
+        Ended { remaining: self.failed, kept: self.kept, ..Ended::default() }
     }
 }
 
+/// How far the time of a copy may be from its original's where a disk keeps times less exactly.
+const COARSE: u64 = 2_000_000_000;
+
 struct Cleaning<'a> {
     root: &'a Path,
-    side: Side,
+    side: Side<'a>,
     dirs: HashSet<&'a Path>,
     listed: HashMap<&'a Path, &'a Listed>,
-    added: HashSet<&'a Path>,
+    written: HashMap<&'a Path, [u8; 32]>,
+    /// The times of the copies that are not their originals'.
+    times: HashMap<&'a Path, u64>,
     files: &'a dyn Files,
     go_on: &'a mut dyn FnMut(u64, u64) -> bool,
     looked_at: u64,
@@ -740,7 +807,7 @@ struct Cleaning<'a> {
 /// once it is empty.
 fn clean(root: &Path, id: &str, list: &List, side: Side, files: &dyn Files, go_on: &mut dyn FnMut(u64, u64) -> bool) -> Cleaned {
     let mut done = Cleaned::default();
-    let removes_root = side != Side::New { made: false };
+    let removes_root = !matches!(side, Side::New { made: false, .. });
     match files.kind(root) {
         // Removed already, unless its disk is away.
         Ok(None) if root.parent().is_some_and(|parent| matches!(files.kind(parent), Ok(Some(_)))) => return done,
@@ -784,7 +851,8 @@ fn clean(root: &Path, id: &str, list: &List, side: Side, files: &dyn Files, go_o
         side,
         dirs: list.dirs.iter().map(Name::path).collect(),
         listed: list.files.iter().map(|file| (file.path.path(), file)).collect(),
-        added: list.added.iter().map(Name::path).collect(),
+        written: list.written.iter().map(|(name, content)| (name.path(), *content)).collect(),
+        times: list.follow.times.iter().map(|(name, _, _, now)| (name.path(), *now)).collect(),
         files,
         go_on,
         looked_at: 0,
@@ -851,21 +919,47 @@ impl Cleaning<'_> {
 
     fn file(&mut self, path: &Path) {
         let at = self.root.join(path);
-        let ours = match (self.listed.get(path), self.side) {
-            (Some(file), Side::Old) => state(&at).is_ok_and(|now| now == Some((file.size, file.modified))),
-            (Some(_), _) => true,
-            (None, Side::Old) => false,
-            (None, _) => self.added.contains(path) || is_staged(path),
-        };
-        if !ours {
-            self.done.kept.push(at);
-        } else if self.removed(&at, |files| files.remove_file(&at)).is_err() {
-            self.done.failed.push(at);
+        match self.is_ours(path, &at) {
+            Ok(false) => self.done.kept.push(at),
+            Ok(true) if self.removed(&at, |files| files.remove_file(&at)).is_ok() => {}
+            _ => self.done.failed.push(at),
         }
         self.looked_at += 1;
         if !(self.go_on)(self.looked_at, self.listed.len() as u64) {
             self.done.stopped = true;
         }
+    }
+
+    /// Whether the file `path` of the root, which is at `at`, is the original that was copied, or
+    /// as this move wrote it.
+    fn is_ours(&self, path: &Path, at: &Path) -> io::Result<bool> {
+        let Some(now) = state(at)? else { return Ok(false) };
+        let listed = self.listed.get(path);
+        let Side::New { from, placed, .. } = self.side else {
+            return Ok(listed.is_some_and(|file| now == (file.size, file.modified)));
+        };
+        if let Some(written) = self.written.get(path) {
+            if self.files.digest(at)?.1 == *written {
+                return Ok(true);
+            }
+        }
+        let Some(file) = listed else {
+            // What a write of this move that was cut off left beside its file.
+            let beside = || path.parent() == Some(Path::new("")) || self.written.keys().any(|written| written.parent() == path.parent());
+            return Ok(path == Path::new(MOVE_PART) || is_staged(path) && beside());
+        };
+        if let Some(placed) = placed {
+            return Ok(placed.get(path) == Some(&now));
+        }
+        let (size, modified) = now;
+        if size != file.size {
+            return Ok(false);
+        }
+        if modified == file.modified || self.times.get(path) == Some(&modified) {
+            return Ok(true);
+        }
+        // Cut off before the list said how this disk keeps the time.
+        Ok(modified.abs_diff(file.modified) <= COARSE && self.files.digest(at)? == self.files.digest(&from.join(path))?)
     }
 
     /// Carries out `remove`, which removes `path`; once more when a mark against changes kept it.
@@ -917,10 +1011,8 @@ pub enum Resumed {
 /// `None` while the folder in use cannot be reached: then nothing is touched.
 pub fn resume(local_data: &Path, found: &Location, settings: Option<&Path>, files: &dyn Files) -> Option<Resumed> {
     let Some(moving) = &found.moving else {
-        // Cut off before the record said so: a list no record asks for.
-        if files.kind(&local_data.join(LIST)).ok()?.is_some() {
-            let _ = files.remove_file(&local_data.join(LIST));
-        }
+        // Cut off before the record said so, or after it said that the move is over.
+        tidy(local_data, &found.folder, files);
         return None;
     };
     // The default folder has its marker too: the program was running in it.
@@ -936,14 +1028,16 @@ pub fn resume(local_data: &Path, found: &Location, settings: Option<&Path>, file
         Move::Renaming { to } => {
             let renamed = found.folder == *to;
             let other = if renamed { found.left.first().unwrap_or(to) } else { to };
-            let over = (if renamed { follow(other, &Follow::default()) } else { Ok(()) }).and_then(|()| record(other).forget(files));
-            let ended = Ended { remaining: Vec::new(), pending: over.err().map(|_| moving.clone()) };
+            let over = (if renamed { follow(other, &Follow::default()) } else { Ok(()) }).and_then(|()| record(other).forget(&found.folder, files));
+            let ended = Ended { pending: over.err().map(|_| moving.clone()), ..Ended::default() };
             if renamed { Resumed::Done(ended) } else { Resumed::Undone(ended) }
         }
-        Move::Copying { to, id, made } => Resumed::Undone(undo_copy(&record(to), &found.folder, to, id, *made, files)),
+        Move::Copying { to, id, made } => Resumed::Undone(undo_copy(&record(to), &found.folder, to, id, *made, None, files)),
         Move::Removing { from, id } => {
             let record = record(from);
-            let settled = record.read_list(id, files).and_then(|list| follow(from, &list.follow)).is_ok();
+            // The settings follow the copy, not another folder in its place.
+            let settled = is_side(&found.folder, id, files)
+                && record.read_list(id, files).and_then(|list| follow(from, &list.follow)).is_ok();
             let removal = Removal { from: from.clone(), to: found.folder.clone(), moving: moving.clone(), record };
             Resumed::Done(removal.run(settled, files, &mut |_, _| true).0)
         }
@@ -957,7 +1051,7 @@ pub fn settle(local_data: &Path, found: &Location, files: &dyn Files) -> io::Res
     let now = location::read(local_data, found.place);
     if now.moving.is_some() {
         let named = (now.place != location::FolderPlace::Default).then(|| now.folder.clone());
-        Record { local_data: local_data.to_path_buf(), named, left: now.left.clone() }.forget(files)?;
+        Record { local_data: local_data.to_path_buf(), named, left: now.left.clone() }.forget(&now.folder, files)?;
     }
     Ok(now.left)
 }

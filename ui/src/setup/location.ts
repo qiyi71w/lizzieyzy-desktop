@@ -9,7 +9,7 @@ import { itemList } from "../portableNotCopied";
 import { startNotice } from "../startNotices";
 import type { SetupCard } from "./card";
 import { resourceCommand, setupBusy, setupStatus } from "./dialog";
-import { endText, phaseText, problemText, refusalText, remainingText, settingName } from "./locationText";
+import { endText, leftTexts, phaseText, problemText, refusalText, settingName } from "./locationText";
 import { action, actions, node, row, section, size } from "./setupText";
 
 /** Where the user wants the folder: a new one in a place to choose (or the one found there), an
@@ -87,14 +87,17 @@ let regainFocus: (() => void) | null = null;
 
 /** Says what the user has to know of a change that ended. */
 async function tellEnd(outcome: FolderOutcome): Promise<void> {
-  const { end } = outcome, left = remainingText(outcome);
+  const { end } = outcome, left = leftTexts(outcome);
   if (end.type === "Refused") await showRefusal(end.refusal);
-  else if (end.type === "Interrupted") await message(product("folderInterruptedTitle"), [product("folderInterruptedText"), left ? "" : product("folderInterruptedGone")].filter(Boolean).join("\n"));
+  else if (end.type === "Interrupted") await message(product("folderInterruptedTitle"), [product("folderInterruptedText"), left.length ? "" : product("folderInterruptedGone")].filter(Boolean).join("\n"));
   // The window 引擎设置 has its status line for it.
-  else if (!left && !document.querySelector("[data-key='auto-setup']")) barNotice(endText(end), 8000, "success");
-  if (left) {
-    const body = itemList(left.before, left.items);
-    if (left.after) body.append(node("p", left.after));
+  else if (!left.length && !document.querySelector("[data-key='auto-setup']")) barNotice(endText(end), 8000, "success");
+  if (left.length) {
+    const body = node("div", "", "setup-plan");
+    for (const { before, items, after } of left) {
+      body.append(itemList(before, items));
+      if (after) body.append(node("p", after));
+    }
     await message(t("AutoSetup.navLocation"), body, "warning");
   }
   regainFocus?.();

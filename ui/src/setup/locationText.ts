@@ -35,7 +35,9 @@ registerProduct({
     folderSettingAnalysis: "精析设置", folderSettingContribution: "跑谱贡献", folderSettingHumanSl: "AI 陪练的 HumanSL 模型",
     folderCreate: "新建并使用", folderUse: "使用此文件夹",
     folderTaskName: "正在更换存放位置", folderSaving: "等待棋谱保存完成…", folderChecking: "正在检查…", folderCopying: "正在复制棋谱：{0} / {1}", folderCancelling: "正在取消…",
-    folderSwitched: "已改用：{0}", folderCancelled: "已取消，仍使用原来的文件夹。", folderRemaining: "以下复制出的文件未能清除，可以自行删除：",
+    folderSwitched: "已改用：{0}", folderCancelled: "已取消，仍使用原来的文件夹。", folderRemaining: "以下复制出的文件未能清除，可以自行删除：", folderRemainingAgain: "以下复制出的内容未能清除：",
+    folderKept: "新位置里的以下内容没有删除，因为程序不能确认它们是这次复制出来的。其中可能有你保存的棋谱：", folderOldFailed: "原位置的以下内容未能清除：",
+    folderUnconfirmed: "原文件夹没有删除，因为程序不能确认 {0} 就是移动过去的文件夹，那里可能换成了另一块磁盘：", folderUnconfirmedNext: "请接回移动时使用的磁盘，再重新启动程序，它会继续完成移动。",
     folderRefused: "没有更换存放位置", folderCannot: "现在不能更换位置：{0}",
     folderNoLocks: "本机的数据文件夹不支持文件锁，无法确认没有其他窗口在使用这些文件。（{0}）",
     folderBusy: "请先结束正在进行的任务：", folderOtherProcess: "本程序还有其他窗口正在运行。请先关闭它们，再重试。",
@@ -84,7 +86,9 @@ registerProduct({
     folderSettingAnalysis: "精析設定", folderSettingContribution: "跑譜貢獻", folderSettingHumanSl: "AI 陪練的 HumanSL 模型",
     folderCreate: "新建並使用", folderUse: "使用此資料夾",
     folderTaskName: "正在更換存放位置", folderSaving: "等待棋譜儲存完成…", folderChecking: "正在檢查…", folderCopying: "正在複製棋譜：{0} / {1}", folderCancelling: "正在取消…",
-    folderSwitched: "已改用：{0}", folderCancelled: "已取消，仍使用原來的資料夾。", folderRemaining: "以下複製出的檔案未能清除，可以自行刪除：",
+    folderSwitched: "已改用：{0}", folderCancelled: "已取消，仍使用原來的資料夾。", folderRemaining: "以下複製出的檔案未能清除，可以自行刪除：", folderRemainingAgain: "以下複製出的內容未能清除：",
+    folderKept: "新位置裡的以下內容沒有刪除，因為程式不能確認它們是這次複製出來的。其中可能有你儲存的棋譜：", folderOldFailed: "原位置的以下內容未能清除：",
+    folderUnconfirmed: "原資料夾沒有刪除，因為程式不能確認 {0} 就是移動過去的資料夾，那裡可能換成了另一顆磁碟：", folderUnconfirmedNext: "請接回移動時使用的磁碟，再重新啟動程式，它會繼續完成移動。",
     folderRefused: "沒有更換存放位置", folderCannot: "目前不能更換位置：{0}",
     folderNoLocks: "本機的資料資料夾不支援檔案鎖定，無法確認沒有其他視窗在使用這些檔案。（{0}）",
     folderBusy: "請先結束正在進行的工作：", folderOtherProcess: "本程式還有其他視窗正在執行。請先關閉它們，再重試。",
@@ -133,7 +137,9 @@ registerProduct({
     folderSettingAnalysis: "Deep analysis settings", folderSettingContribution: "Contribute", folderSettingHumanSl: "HumanSL model of AI Coach",
     folderCreate: "Create and use", folderUse: "Use this folder",
     folderTaskName: "Changing the location", folderSaving: "Waiting for games being saved…", folderChecking: "Checking…", folderCopying: "Copying games: {0} / {1}", folderCancelling: "Cancelling…",
-    folderSwitched: "Now using: {0}", folderCancelled: "Cancelled. The folder in use stays the same.", folderRemaining: "These copied files could not be removed. You can delete them yourself:",
+    folderSwitched: "Now using: {0}", folderCancelled: "Cancelled. The folder in use stays the same.", folderRemaining: "These copied files could not be removed. You can delete them yourself:", folderRemainingAgain: "These copies could not be removed:",
+    folderKept: "These items in the new location were not deleted, because the program cannot tell that it copied them. They may include games you saved:", folderOldFailed: "These items in the old location could not be removed:",
+    folderUnconfirmed: "The original folder was not deleted, because the program cannot tell that {0} is the folder it was moved to. Another disk may be in its place:", folderUnconfirmedNext: "Connect the disk used for the move and restart the program. It then finishes the move.",
     folderRefused: "Location not changed", folderCannot: "The location cannot be changed now: {0}",
     folderNoLocks: "This computer's data folder does not support file locks, so the program cannot make sure that no other window uses these files. ({0})",
     folderBusy: "End these tasks first:", folderOtherProcess: "Other windows of this program are running. Close them, then try again.",
@@ -182,7 +188,9 @@ registerProduct({
     folderSettingAnalysis: "詳細解析の設定", folderSettingContribution: "貢献", folderSettingHumanSl: "AI コーチの HumanSL モデル",
     folderCreate: "作成して使用", folderUse: "このフォルダーを使用",
     folderTaskName: "保存場所を変更しています", folderSaving: "棋譜の保存を待っています…", folderChecking: "確認しています…", folderCopying: "棋譜をコピーしています：{0} / {1}", folderCancelling: "キャンセルしています…",
-    folderSwitched: "使用中のフォルダー：{0}", folderCancelled: "キャンセルしました。元のフォルダーを引き続き使用します。", folderRemaining: "次のコピーしたファイルを削除できませんでした。手動で削除できます：",
+    folderSwitched: "使用中のフォルダー：{0}", folderCancelled: "キャンセルしました。元のフォルダーを引き続き使用します。", folderRemaining: "次のコピーしたファイルを削除できませんでした。手動で削除できます：", folderRemainingAgain: "コピーした次の項目を削除できませんでした：",
+    folderKept: "新しい場所の次の項目は、今回コピーしたものか確認できないため削除していません。保存した棋譜が含まれている可能性があります：", folderOldFailed: "元の場所の次の項目を削除できませんでした：",
+    folderUnconfirmed: "{0} が移動先のフォルダーか確認できないため、元のフォルダーは削除していません。別のディスクに替わっている可能性があります：", folderUnconfirmedNext: "移動に使用したディスクを接続し、プログラムを再起動してください。移動の続きを行います。",
     folderRefused: "保存場所は変更されませんでした", folderCannot: "現在、場所を変更できません：{0}",
     folderNoLocks: "このコンピューターのデータフォルダーはファイルロックに対応していないため、ほかのウィンドウがファイルを使用していないことを確認できません。（{0}）",
     folderBusy: "先に次のタスクを終了してください：", folderOtherProcess: "このプログラムの別のウィンドウが動作しています。閉じてから、もう一度お試しください。",
@@ -231,7 +239,9 @@ registerProduct({
     folderSettingAnalysis: "정밀 분석 설정", folderSettingContribution: "분산훈련기여", folderSettingHumanSl: "AI 코치의 HumanSL 모델",
     folderCreate: "만들어서 사용", folderUse: "이 폴더 사용",
     folderTaskName: "저장 위치를 변경하는 중", folderSaving: "기보 저장이 끝나기를 기다리는 중…", folderChecking: "확인하는 중…", folderCopying: "기보 복사 중: {0} / {1}", folderCancelling: "취소하는 중…",
-    folderSwitched: "사용 중인 폴더: {0}", folderCancelled: "취소했습니다. 원래 폴더를 계속 사용합니다.", folderRemaining: "복사한 다음 파일을 지우지 못했습니다. 직접 삭제해도 됩니다:",
+    folderSwitched: "사용 중인 폴더: {0}", folderCancelled: "취소했습니다. 원래 폴더를 계속 사용합니다.", folderRemaining: "복사한 다음 파일을 지우지 못했습니다. 직접 삭제해도 됩니다:", folderRemainingAgain: "복사한 다음 항목을 지우지 못했습니다:",
+    folderKept: "새 위치의 다음 항목은 이번에 복사한 것인지 확인할 수 없어 삭제하지 않았습니다. 저장한 기보가 있을 수 있습니다:", folderOldFailed: "원래 위치의 다음 항목을 지우지 못했습니다:",
+    folderUnconfirmed: "{0} 폴더가 옮겨 간 폴더인지 확인할 수 없어 원래 폴더를 삭제하지 않았습니다. 다른 디스크로 바뀌었을 수 있습니다:", folderUnconfirmedNext: "옮길 때 사용한 디스크를 연결하고 프로그램을 다시 시작하세요. 옮기기를 이어서 마칩니다.",
     folderRefused: "저장 위치를 변경하지 않았습니다", folderCannot: "지금 위치를 변경할 수 없습니다: {0}",
     folderNoLocks: "이 컴퓨터의 데이터 폴더가 파일 잠금을 지원하지 않아 다른 창이 파일을 사용하지 않는지 확인할 수 없습니다. ({0})",
     folderBusy: "먼저 다음 작업을 끝내세요:", folderOtherProcess: "이 프로그램의 다른 창이 실행 중입니다. 닫은 다음 다시 시도하세요.",
@@ -280,7 +290,9 @@ registerProduct({
     folderSettingAnalysis: "การตั้งค่าการวิเคราะห์แบบละเอียด", folderSettingContribution: "มีส่วนร่วม", folderSettingHumanSl: "โมเดล HumanSL ของโค้ช AI",
     folderCreate: "สร้างและใช้", folderUse: "ใช้โฟลเดอร์นี้",
     folderTaskName: "กำลังเปลี่ยนตำแหน่งจัดเก็บ", folderSaving: "กำลังรอให้บันทึกเกมเสร็จ…", folderChecking: "กำลังตรวจสอบ…", folderCopying: "กำลังคัดลอกบันทึกเกม: {0} / {1}", folderCancelling: "กำลังยกเลิก…",
-    folderSwitched: "โฟลเดอร์ที่ใช้อยู่: {0}", folderCancelled: "ยกเลิกแล้ว ยังใช้โฟลเดอร์เดิม", folderRemaining: "ลบไฟล์ที่คัดลอกต่อไปนี้ไม่ได้ คุณลบเองได้:",
+    folderSwitched: "โฟลเดอร์ที่ใช้อยู่: {0}", folderCancelled: "ยกเลิกแล้ว ยังใช้โฟลเดอร์เดิม", folderRemaining: "ลบไฟล์ที่คัดลอกต่อไปนี้ไม่ได้ คุณลบเองได้:", folderRemainingAgain: "ลบรายการที่คัดลอกต่อไปนี้ไม่ได้:",
+    folderKept: "ไม่ได้ลบรายการต่อไปนี้ในตำแหน่งใหม่ เพราะยืนยันไม่ได้ว่าโปรแกรมเป็นผู้คัดลอกมาในครั้งนี้ อาจมีบันทึกเกมที่คุณบันทึกไว้:", folderOldFailed: "ลบรายการต่อไปนี้ในตำแหน่งเดิมไม่ได้:",
+    folderUnconfirmed: "ไม่ได้ลบโฟลเดอร์เดิม เพราะยืนยันไม่ได้ว่า {0} คือโฟลเดอร์ที่ย้ายไป ดิสก์ที่นั่นอาจเป็นคนละตัวแล้ว:", folderUnconfirmedNext: "โปรดเชื่อมต่อดิสก์ที่ใช้ตอนย้าย แล้วเริ่มโปรแกรมใหม่ โปรแกรมจะย้ายต่อจนเสร็จ",
     folderRefused: "ไม่ได้เปลี่ยนตำแหน่งจัดเก็บ", folderCannot: "ขณะนี้เปลี่ยนตำแหน่งไม่ได้: {0}",
     folderNoLocks: "โฟลเดอร์ข้อมูลของเครื่องนี้ไม่รองรับการล็อกไฟล์ จึงยืนยันไม่ได้ว่าไม่มีหน้าต่างอื่นใช้ไฟล์เหล่านี้อยู่ ({0})",
     folderBusy: "โปรดจบงานต่อไปนี้ก่อน:", folderOtherProcess: "ยังมีหน้าต่างอื่นของโปรแกรมนี้ทำงานอยู่ โปรดปิดก่อนแล้วลองอีกครั้ง",
@@ -375,15 +387,26 @@ export function phaseText(task: FolderTaskView): string {
   }
 }
 
-/** What a change left behind: the text before the items and the one after them; none when nothing is. */
-export function remainingText({ end, remaining, again }: FolderOutcome): { before: string; items: string[]; after: string } | null {
+/** What a change left behind, by what the user can do about it: the text before the items and the
+ *  one after them. What is not known to be a copy may be the user's own, and is never said to be
+ *  one that can be deleted. */
+export function leftTexts({ end, remaining, kept, again, unconfirmed }: FolderOutcome): { before: string; items: string[]; after: string }[] {
   /** More than these fill a window without telling more. */
   const SHOWN = 100;
-  if (!remaining.length) return null;
-  const items = remaining.slice(0, SHOWN);
-  if (remaining.length > SHOWN) items.push(product("folderMore", String(remaining.length - SHOWN)));
-  const old = end.type === "Switched";
-  return { before: product(old ? "folderOldRemaining" : "folderRemaining"), items, after: again ? product("folderAgain") : old ? product("folderNotMoved") : "" };
+  const part = (paths: string[], before: string, after = "") => {
+    const items = paths.slice(0, SHOWN);
+    if (paths.length > SHOWN) items.push(product("folderMore", String(paths.length - SHOWN)));
+    return paths.length ? [{ before, items, after }] : [];
+  };
+  const next = again ? product("folderAgain") : "";
+  if (end.type !== "Switched") return [
+    ...part(kept, product("folderKept")),
+    ...part(remaining, product(again ? "folderRemainingAgain" : "folderRemaining"), next),
+  ];
+  return [
+    ...(unconfirmed ? part(kept, product("folderUnconfirmed", end.path), product("folderUnconfirmedNext")) : part(kept, product("folderOldRemaining"), product("folderNotMoved"))),
+    ...part(remaining, product(kept.length ? "folderOldFailed" : "folderOldRemaining"), next),
+  ];
 }
 
 /** The status line after a change. */

@@ -104,7 +104,11 @@ impl Home {
         let survey = moving::survey(&self.old(), &SystemFiles).unwrap();
         let mut moved = moving::begin(&self.old(), &self.new_place(), &survey, self.record(), files, go_on).map_err(|(end, _)| end)?;
         match moved.switch(Some(self.new_place()), Vec::new(), files) {
-            Ok(Some(removal)) => Ok(removal.run(true, files, &mut |_, _| true).0.remaining),
+            Ok(Some(removal)) => {
+                let ended = removal.run(true, files, &mut |_, _| true).0;
+                assert!(ended.kept.is_empty() && !ended.unconfirmed, "{ended:?}");
+                Ok(ended.remaining)
+            }
             Ok(None) => Ok(Vec::new()),
             Err(error) => {
                 moved.undo(files);
@@ -294,8 +298,8 @@ fn what_is_not_the_moves_own_stays_and_is_named() {
     fs::create_dir_all(old.join("late folder")).unwrap();
     let removal = moved.switch(Some(home.new_place()), Vec::new(), &files).unwrap().unwrap();
     let (ended, left) = removal.run(true, &files, &mut |_, _| true);
-    assert_eq!(ended.remaining, [old.join("games/MyGames/a.sgf"), old.join("games/new.sgf"), old.join("late folder")]);
-    assert!(ended.pending.is_none());
+    assert_eq!(ended.kept, [old.join("games/MyGames/a.sgf"), old.join("games/new.sgf"), old.join("late folder")]);
+    assert!(ended.remaining.is_empty() && ended.pending.is_none());
     assert_eq!(left, [old.clone()]);
     assert_eq!(home.location().left, [old.clone()]);
     assert_eq!(tree(&old).values().flatten().count(), 2, "and nothing else");
@@ -315,7 +319,7 @@ fn another_folder_at_the_same_path_is_not_taken_for_the_moves() {
     let (program, notes) = (home.old().join("engines/katago"), home.old().join("my own/notes.txt"));
     put(&program, "program");
     put(&notes, "mine");
-    assert!(matches!(home.resume(&SystemFiles), Some(Resumed::Done(ended)) if ended.remaining == [home.old()]));
+    assert!(matches!(home.resume(&SystemFiles), Some(Resumed::Done(ended)) if ended.kept == [home.old()]));
     assert!(program.is_file() && notes.is_file());
     whole(&home, &before, "the switch");
 
@@ -354,6 +358,113 @@ fn nothing_is_removed_while_the_other_side_is_out_of_reach() {
 }
 
 #[test]
+fn nothing_is_removed_while_the_new_place_holds_another_folder() {
+    for number in [None, Some("another-move")] {
+        let home = home();
+        let before = tree(&home.old());
+        let survey = moving::survey(&home.old(), &SystemFiles).unwrap();
+        let files = across(&home);
+        let mut moved = moving::begin(&home.old(), &home.new_place(), &survey, home.record(), &files, &mut |_, _| true).unwrap();
+        moved.switch(Some(home.new_place()), Vec::new(), &files).unwrap();
+        // Another disk has the path of the one the folder went to.
+        fs::rename(home.at("disk"), home.at("unplugged")).unwrap();
+        put(home.new_place().join(MARKER), "marker");
+        put(home.new_place().join("games/b.sgf"), "of another disk");
+        if let Some(number) = number {
+            put(home.new_place().join(MOVE_MARK), number);
+        }
+        for start in 1..=2 {
+            let Some(Resumed::Done(ended)) = home.resume(&SystemFiles) else { panic!("the move is not over") };
+            assert!(tree(&home.old()) == before, "{number:?}: the originals are gone");
+            assert!(ended.unconfirmed && ended.pending.is_some() && ended.remaining.is_empty(), "start {start}: {ended:?}");
+            assert_eq!(ended.kept, [home.old()]);
+            assert_eq!(home.location().left, [home.old()]);
+        }
+        assert_eq!(fs::read_to_string(home.new_place().join("games/b.sgf")).unwrap(), "of another disk");
+        // The right one is back.
+        fs::rename(home.at("disk"), home.at("other")).unwrap();
+        fs::rename(home.at("unplugged"), home.at("disk")).unwrap();
+        home.resume(&SystemFiles);
+        over(&home, &before, "the disk is back");
+    }
+}
+
+/// What the removal took already is only in the new folder: cut off in it, and with another folder
+/// there at the next start, the rest stays until the right one is back.
+#[test]
+fn a_removal_cut_off_goes_on_only_with_the_folder_it_belongs_to() {
+    for end_at in 1.. {
+        let home = home();
+        let before = tree(&home.old());
+        let survey = moving::survey(&home.old(), &SystemFiles).unwrap();
+        let mut moved = moving::begin(&home.old(), &home.new_place(), &survey, home.record(), &across(&home), &mut |_, _| true).unwrap();
+        let removal = moved.switch(Some(home.new_place()), Vec::new(), &across(&home)).unwrap().unwrap();
+        let ending = Fake { end_at: Some(end_at), ..across(&home) };
+        removal.run(true, &ending, &mut |_, _| true);
+        if !ending.ended.get() {
+            assert!(end_at > 20);
+            break;
+        }
+        let last = short(&home, ending.log.borrow().last().unwrap());
+        let (rest, unfinished) = (tree(&home.old()), home.location().moving.is_some());
+        fs::rename(home.at("disk"), home.at("unplugged")).unwrap();
+        put(home.new_place().join(MARKER), "marker");
+        home.resume(&SystemFiles);
+        assert!(tree(&home.old()) == rest, "after {last}");
+        assert_eq!(home.location().moving.is_some(), unfinished, "after {last}");
+        fs::rename(home.at("disk"), home.at("other")).unwrap();
+        fs::rename(home.at("unplugged"), home.at("disk")).unwrap();
+        home.resume(&SystemFiles);
+        whole(&home, &before, &last);
+        assert!(!home.old().exists() && home.location().moving.is_none() && home.location().left.is_empty(), "after {last}");
+    }
+}
+
+/// A game saved over its copy, one that came into the new place, and one where a copy is still to
+/// come: whoever takes the copy back, now or at the next start, leaves them and says so.
+#[test]
+fn what_the_user_put_into_the_new_place_stays_when_the_copy_goes() {
+    for (coarse_times, interrupted) in [(false, false), (false, true), (true, false), (true, true)] {
+        let home = home();
+        let before = tree(&home.old());
+        let files = Fake { coarse_times, ..across(&home) };
+        let survey = moving::survey(&home.old(), &SystemFiles).unwrap();
+        let moved = moving::begin(&home.old(), &home.new_place(), &survey, home.record(), &files, &mut |_, _| true).unwrap();
+        let (over_copy, new) = (home.new_place().join("games/MyGames/a.sgf"), home.new_place().join("engines/new.sgf"));
+        // As long as the copy.
+        assert_eq!(fs::read_to_string(&over_copy).unwrap().len(), "(;SZ[13])".len());
+        fs::write(&over_copy, "(;SZ[13])").unwrap();
+        fs::write(&new, "(;SZ[9])").unwrap();
+        let ended = if interrupted {
+            let Some(Resumed::Undone(ended)) = home.resume(&SystemFiles) else { panic!("it is taken back") };
+            ended
+        } else {
+            moved.undo(&files)
+        };
+        assert_eq!(ended.kept, [new.clone(), over_copy.clone()], "{coarse_times} {interrupted}");
+        assert!(ended.remaining.is_empty() && ended.pending.is_none());
+        assert_eq!(fs::read_to_string(&over_copy).unwrap(), "(;SZ[13])");
+        assert_eq!(tree(&home.new_place()).values().flatten().count(), 2, "nothing else is left");
+        whole(&home, &before, "the copy went");
+        assert_eq!(home.location().folder, home.old());
+    }
+
+    let home = home();
+    let before = tree(&home.old());
+    let early = home.new_place().join("my own/notes.txt");
+    let result = home.carry(&across(&home), &mut |done, _| {
+        if done > 0 && !early.exists() {
+            fs::write(&early, "the user's").unwrap();
+        }
+        true
+    });
+    assert!(matches!(result, Err(End::Failed { .. })), "{result:?}");
+    assert_eq!(fs::read_to_string(&early).unwrap(), "the user's");
+    assert_eq!(tree(&home.new_place()).values().flatten().count(), 1);
+    whole(&home, &before, "a name that was taken");
+}
+
+#[test]
 fn a_lost_list_removes_nothing() {
     let home = home();
     let survey = moving::survey(&home.old(), &SystemFiles).unwrap();
@@ -362,7 +473,7 @@ fn a_lost_list_removes_nothing() {
     moved.switch(Some(home.new_place()), Vec::new(), &files).unwrap();
     let old = tree(&home.old());
     fs::write(home.data().join(LIST), "{").unwrap();
-    assert!(matches!(home.resume(&SystemFiles), Some(Resumed::Done(ended)) if ended.remaining == [home.old()]));
+    assert!(matches!(home.resume(&SystemFiles), Some(Resumed::Done(ended)) if ended.kept == [home.old()]));
     assert!(tree(&home.old()) == old);
     assert!(home.location().moving.is_none());
     assert_eq!(home.location().left, [home.old()]);
@@ -384,7 +495,7 @@ fn links_are_named_and_never_followed() {
     fs::remove_dir_all(home.new_place().join("my own")).unwrap();
     std::os::unix::fs::symlink(home.at("disk/other program"), home.new_place().join("my own")).unwrap();
     let ended = moved.undo(&across(&home));
-    assert_eq!(ended.remaining, [home.new_place().join("my own")]);
+    assert_eq!(ended.kept, [home.new_place().join("my own")]);
     assert_eq!(fs::read_to_string(home.at("disk/other program/file")).unwrap(), "not ours");
 }
 

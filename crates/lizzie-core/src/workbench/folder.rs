@@ -45,7 +45,7 @@ use crate::storage::folder::ResourcesFolder;
 use crate::storage::games;
 use crate::storage::location::{self, Folder, FolderPlace, FolderProblem, Location};
 use crate::storage::migration::{Files, SystemFiles};
-use crate::storage::moving::{self, Moved, Removal, Resumed};
+use crate::storage::moving::{self, Ended, Moved, Removal, Resumed};
 use crate::storage::place::{self, InUse, Surroundings};
 use crate::storage::process_lock::{NotAlone, ProcessLock};
 use crate::storage::same_folder;
@@ -298,6 +298,17 @@ fn texts(paths: &[PathBuf]) -> Vec<String> {
     paths.iter().map(|path| path.to_string_lossy().into_owned()).collect()
 }
 
+fn outcome(id: u64, end: FolderEnd, ended: Ended) -> FolderOutcome {
+    FolderOutcome {
+        id,
+        end,
+        remaining: texts(&ended.remaining),
+        kept: texts(&ended.kept),
+        again: ended.pending.is_some(),
+        unconfirmed: ended.unconfirmed,
+    }
+}
+
 fn obstacle(obstacle: moving::Obstacle) -> FolderRefusal {
     match obstacle {
         moving::Obstacle::Space { needed, free } => FolderRefusal::NoSpace { needed, free },
@@ -366,10 +377,15 @@ impl Places {
         Ok((survey, costs))
     }
 
+    /// The folder in use, unless it is `folder` by way of a link.
+    fn other_than(&self, folder: &Path) -> Option<&Path> {
+        self.current.as_deref().filter(|current| !same_place(current, folder))
+    }
+
     /// The number of saved games in the folder in use, and the space their copies in `into` take.
     fn game_costs(&self, into: &Path, files: &dyn Files) -> Result<(u64, moving::Costs), FolderRefusal> {
         let free = files.free_space(place::nearest(into).map_err(failed)?).ok();
-        let Some(current) = &self.current else { return Ok((0, moving::Costs { needed: 0, free })) };
+        let Some(current) = self.other_than(into) else { return Ok((0, moving::Costs { needed: 0, free })) };
         let (from, into) = (ResourcesFolder::new(current).games(), ResourcesFolder::new(into).games());
         let (games, needed) = games::measure(&from, &into, files).map_err(failed)?;
         match free {
@@ -386,10 +402,10 @@ impl Places {
         if let Some(refusal) = place::refusal(folder, in_use, &self.default, &self.around) {
             return Err(FolderRefusal::Place { refusal, path: folder.to_string_lossy().into_owned() });
         }
-        let Some(current) = &self.current else { return Ok(()) };
         if !plan.existing {
             return if plan.moves || self.current_is_empty(files)? { Ok(()) } else { Err(FolderRefusal::NotEmpty) };
         }
+        let Some(current) = self.other_than(folder) else { return Ok(()) };
         let (from, into) = (ResourcesFolder::new(current).games(), ResourcesFolder::new(folder).games());
         let links = games::links(&from, &into, files).map_err(failed)?;
         if !links.is_empty() {
@@ -425,7 +441,7 @@ impl FolderPlanning {
                 path: found.folder.to_string_lossy().into_owned(),
                 existing: found.existing,
                 moves: found.moves,
-                default: same_place(&found.folder, &self.at.default),
+                default: is_default(&found.folder, &self.at.default),
                 attachment: disk::attachment(disk),
                 needed: costs.needed,
                 free: costs.free,
@@ -441,6 +457,11 @@ impl FolderPlanning {
 
 fn same_place(a: &Path, b: &Path) -> bool {
     a == b || same_folder(a, b).unwrap_or(false)
+}
+
+/// Whether `folder` is the default place. What a link there points to is a place of its own.
+fn is_default(folder: &Path, default: &Path) -> bool {
+    same_place(folder, default) && !place::is_target(folder, default)
 }
 
 // ------------------------------------------------------------------------ switching
@@ -496,25 +517,23 @@ impl Endings {
 pub struct FolderReady {
     /// Where the games of the old folder are in it.
     places: HashMap<PathBuf, PathBuf>,
-    made: Vec<PathBuf>,
+    made: Vec<place::Made>,
     /// The folder in use, brought there.
     moved: Option<Moved>,
     /// The earlier folders, when an earlier move had to be ended first.
     left: Option<Vec<PathBuf>>,
 }
 
-/// Why it did not get ready, and what could not be taken back.
+/// Why it did not get ready, and what of it is still there.
 pub struct FolderStopped {
     end: FolderEnd,
-    remaining: Vec<PathBuf>,
-    /// The next start takes it back.
-    again: bool,
+    ended: Ended,
     left: Option<Vec<PathBuf>>,
 }
 
 impl FolderStopped {
     fn new(end: FolderEnd) -> FolderStopped {
-        FolderStopped { end, remaining: Vec::new(), again: false, left: None }
+        FolderStopped { end, ended: Ended::default(), left: None }
     }
 
     fn refused(refusal: FolderRefusal) -> FolderStopped {
@@ -575,7 +594,7 @@ impl FolderJob {
                     moving::End::Refused(what) => FolderEnd::Refused { refusal: obstacle(what) },
                     moving::End::Failed { path, error } => FolderEnd::Refused { refusal: at.failed(&path, error) },
                 };
-                Err(FolderStopped { remaining: ended.remaining, again: ended.pending.is_some(), ..FolderStopped::new(end) })
+                Err(FolderStopped { ended, ..FolderStopped::new(end) })
             }
         }
     }
@@ -594,9 +613,9 @@ impl FolderJob {
         if !same {
             return Err(refused(FolderRefusal::Stale));
         }
-        let current = self.at.current.as_deref();
+        let current = self.at.other_than(folder);
         let mut made = place::make(folder, current.filter(|_| !existing), files)
-            .map_err(|(made, e)| FolderStopped { remaining: place::unmake(&made, files), ..refused(failed(e)) })?;
+            .map_err(|(made, e)| FolderStopped { ended: place::unmake(&made, files), ..refused(failed(e)) })?;
         let mut places = HashMap::new();
         if let Some(current) = current.filter(|_| *existing) {
             let (from, into) = (ResourcesFolder::new(current).games(), ResourcesFolder::new(folder).games());
@@ -609,21 +628,21 @@ impl FolderJob {
                     places = copied.places;
                     made.extend(copied.made);
                 }
-                Err((end, mut remaining)) => {
-                    remaining.extend(place::unmake(&made, files));
+                Err((end, ended)) => {
+                    let ended = ended.and(place::unmake(&made, files));
                     let end = match end {
                         games::CopyEnd::Cancelled => FolderEnd::Cancelled,
                         games::CopyEnd::Failed { path, error } => {
                             FolderEnd::Refused { refusal: self.at.failed(&path, error) }
                         }
                     };
-                    return Err(FolderStopped { remaining, ..FolderStopped::new(end) });
+                    return Err(FolderStopped { ended, ..FolderStopped::new(end) });
                 }
             }
         }
         // What was copied of a folder that went meanwhile is not known to be all of it.
         if let Err(refusal) = self.at.source() {
-            return Err(FolderStopped { remaining: place::unmake(&made, files), ..refused(refusal) });
+            return Err(FolderStopped { ended: place::unmake(&made, files), ..refused(refusal) });
         }
         Ok(FolderReady { places, made, ..FolderReady::default() })
     }
@@ -651,7 +670,7 @@ pub struct FolderCleaned {
     id: u64,
     /// How the change ends; none when it did already.
     end: Option<FolderEnd>,
-    ended: moving::Ended,
+    ended: Ended,
     left: Option<Vec<PathBuf>>,
 }
 
@@ -720,8 +739,7 @@ impl Workbench {
             }
         };
         self.folder.next += 1;
-        let (remaining, again) = (texts(&ended.remaining), ended.pending.is_some());
-        self.folder.outcome = Some(FolderOutcome { id: self.folder.next, end, remaining, again });
+        self.folder.outcome = Some(outcome(self.folder.next, end, ended));
     }
 
     fn folder_problem(&mut self, problem: Option<FolderProblem>) {
@@ -1050,7 +1068,7 @@ impl Workbench {
             return FolderStep::Ended;
         };
         if active.cancel.load(Ordering::Acquire) {
-            self.folder_ended(FolderEnd::Cancelled, Vec::new(), false);
+            self.folder_ended(FolderEnd::Cancelled, Ended::default());
             return FolderStep::Ended;
         }
         if self.has_pending_saves() {
@@ -1063,7 +1081,7 @@ impl Workbench {
             Some(Err(NotAlone::Unsupported(detail))) => Err(FolderRefusal::NoLocks { detail }),
         });
         if let Err(refusal) = hold {
-            self.folder_ended(FolderEnd::Refused { refusal }, Vec::new(), false);
+            self.folder_ended(FolderEnd::Refused { refusal }, Ended::default());
             return FolderStep::Ended;
         }
         let inspection = self.cancel_inspection();
@@ -1122,9 +1140,9 @@ impl Workbench {
         let cancelled = cancel.load(Ordering::Acquire);
         let mut ready = match ready {
             Ok(ready) => ready,
-            Err(FolderStopped { end, remaining, again, left }) => {
+            Err(FolderStopped { end, ended, left }) => {
                 self.folder.left = left.unwrap_or(std::mem::take(&mut self.folder.left));
-                self.folder_ended(end, remaining, again);
+                self.folder_ended(end, ended);
                 return None;
             }
         };
@@ -1141,8 +1159,7 @@ impl Workbench {
                 Some(FolderCleanup { id, cancel, what: Leftover::New(Box::new(moved), end) })
             }
             (Err(end), None) => {
-                let remaining = place::unmake(&ready.made, files);
-                self.folder_ended(end, remaining, false);
+                self.folder_ended(end, place::unmake(&ready.made, files));
                 None
             }
             (Ok(Some((removal, settled))), _) => {
@@ -1154,13 +1171,13 @@ impl Workbench {
                 Some(FolderCleanup { id, cancel, what: Leftover::Old(removal, settled) })
             }
             (Ok(None), Some(_)) => {
-                self.folder_ended(FolderEnd::Switched { path, left: None }, Vec::new(), false);
+                self.folder_ended(FolderEnd::Switched { path, left: None }, Ended::default());
                 None
             }
             (Ok(None), None) => {
                 let emptied = usable && !plan.existing;
                 let left = (known && !emptied && !same_place(&old, &plan.folder)).then(|| old.to_string_lossy().into_owned());
-                self.folder_ended(FolderEnd::Switched { path, left }, Vec::new(), false);
+                self.folder_ended(FolderEnd::Switched { path, left }, Ended::default());
                 emptied.then(|| FolderCleanup { id, cancel, what: Leftover::Empty(old) })
             }
         }
@@ -1172,22 +1189,17 @@ impl Workbench {
             return;
         };
         self.folder.left = cleaned.left.unwrap_or_default();
-        self.folder_ended(end, cleaned.ended.remaining, cleaned.ended.pending.is_some());
+        self.folder_ended(end, cleaned.ended);
     }
 
     /// The change under way is over: the other processes may start again, and so do the engines.
-    fn folder_ended(&mut self, end: FolderEnd, remaining: Vec<PathBuf>, again: bool) {
+    fn folder_ended(&mut self, end: FolderEnd, ended: Ended) {
         let Some(active) = self.folder.active.take() else { return };
         if let Some(lock) = self.folder.lock.as_mut().filter(|_| active.alone) {
             lock.share();
         }
         let switched = matches!(end, FolderEnd::Switched { .. });
-        self.folder.outcome = Some(FolderOutcome {
-            id: active.id,
-            end,
-            remaining: texts(&remaining),
-            again,
-        });
+        self.folder.outcome = Some(outcome(active.id, end, ended));
         self.folder.facts = self.folder.facts.take().filter(|_| !switched);
         self.folder.measuring = None;
         if !switched {
@@ -1221,10 +1233,11 @@ impl Workbench {
         let (places, moved) = (&ready.places, &mut ready.moved);
         let before = (self.storage.resources_dir.clone(), self.storage.folder_place);
         let (old, old_place) = (&before.0, before.1);
-        let default = same_place(&plan.folder, &self.storage.default_resources());
+        let default = is_default(&plan.folder, &self.storage.default_resources());
         let usable = self.folder.problem.is_none();
         let stays = old_place != FolderPlace::Unknown && (plan.existing || !usable);
-        let at = |path: &str| match plan.moves {
+        // Also of the folder a link was used for, every file is where it was in it.
+        let at = |path: &str| match plan.moves || same_place(old, &plan.folder) {
             true => inside(path, old).map(|path| plan.folder.join(path).to_string_lossy().into_owned()),
             false => followed(path, old, &plan.folder, places),
         };
