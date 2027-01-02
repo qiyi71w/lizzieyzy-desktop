@@ -21,7 +21,7 @@ use lizzie_core::engine::tuning::{self, ThreadPolicy};
 use lizzie_core::formats::sgf;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::record::RecordFormat;
-use lizzie_core::resources::{Catalog, Downloaded, ResourceStore, ANALYSIS_EXAMPLE};
+use lizzie_core::resources::{Catalog, Downloaded, ManagedProfile, ResourceStore, ANALYSIS_EXAMPLE};
 use lizzie_core::settings::{Onboarding, OnboardingSource, OnboardingStep, Storage};
 use lizzie_core::storage::folder::{ResourcesFolder, MARKER};
 use lizzie_core::storage::location::{self, Folder, FolderPlace, FolderProblem};
@@ -1400,6 +1400,13 @@ fn measured(home: &Home, world: &World) -> Workbench {
     let command = format!("\"{}\" gtp -model \"{}\" -config \"{}\"",
         old.join("engines/katago").display(), old.join("weights/net.bin.gz").display(), old.join("engines/gtp.cfg").display());
     let mut front = wb.config().engine.engines[0].clone();
+    // On Apple silicon only the entry of this package is measured at a start.
+    front.managed = Some(ManagedProfile {
+        command: command.clone(),
+        asset_id: "macos-arm64".into(),
+        weight_path: text(&old.join("weights/net.bin.gz")),
+        config_path: text(&old.join("engines/gtp.cfg")),
+    });
     front.command = command;
     let record = environment_of(&front);
     front.thread_policy = Some(ThreadPolicy { environment: Some(record.clone()), nn_server_threads: 2, batch_size: 8, ..ThreadPolicy::default() });
