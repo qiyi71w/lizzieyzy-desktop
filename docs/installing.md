@@ -47,7 +47,9 @@ which are independent and start unticked:
   system folders ([listed below](#where-your-data-is)): settings, themes, logs, the **Save and
   load** (存档与读档) slots, automatically recovered games, web page sign-ins and the passwords
   and keys saved on this computer, which a portable copy of the program on this computer uses too.
-  The engines and games folder stays, also at its default place in those folders.
+  The engines and games folder stays, also at its default place in those folders. If it was being
+  moved and the move is not finished, a later installation finishes or undoes the move at its first
+  start.
 - **Delete engines and games** (删除引擎与棋谱) deletes the program's subfolders of the engines
   and games folder, whose real path the page shows, **with every file in them**, including games
   and weights you put there yourself. Deleted games cannot be recovered. Files outside those
@@ -218,6 +220,9 @@ in `resources/`, saves) are kept per user, in folders named after the applicatio
 | Windows | `%APPDATA%\cn.lizzieyzy.desktop` | `%LOCALAPPDATA%\cn.lizzieyzy.desktop` |
 | macOS | `~/Library/Application Support/cn.lizzieyzy.desktop` | the same folder |
 | Linux | `~/.config/cn.lizzieyzy.desktop` | `~/.local/share/cn.lizzieyzy.desktop` |
+
+On Linux, `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME` and `$XDG_CACHE_HOME` take the place of `~/.config`,
+`~/.local/share` and `~/.cache` here and below when they are set.
 
 Version `0.1.0` kept everything in `%APPDATA%\cn.lizzieyzy.desktop` on Windows; a later version
 moves its data over at the first start (see

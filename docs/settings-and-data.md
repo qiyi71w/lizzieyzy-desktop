@@ -639,13 +639,15 @@ and the free space. Engines and weights you keep in folders of your own are not 
 - Engines copied from LizzieYzy Next (Java) can share one configuration file. Disks formatted as
   exFAT or FAT32 do not support that, so a folder with such engines cannot move there. Without them
   it can.
-- Verified weights, benchmark and optimization results stay valid.
+- Verified weights, benchmark and optimization results stay valid. One exception on macOS: the
+  optimization result of an engine whose command has more than one `-config` has to be made again.
 
 **Cancel** (取消) works until the new folder is in use; what was copied is removed, and the old
 folder stays in use. Closing the program during the copy asks first and then does the same. If the
-program is ended or crashes during a move, the next start puts it in order: before the new folder
-was in use, the old one is used and the partial copy is removed; afterwards the new one is used and
-the rest of the old one is removed.
+program is ended or crashes during a move, the next start puts it in order. To another disk: before
+the new folder was in use, the old one is used and the partial copy is removed; afterwards the new
+one is used and the rest of the old one is removed. On the same disk there is no copy: once the
+folder has been renamed, it is used in the new place.
 
 Only what the move copied is removed, and only while it is unchanged. A game you saved into the new
 location during the copy stays there after **Cancel**, a failure or an interruption, and so does
@@ -679,7 +681,7 @@ tells what kind of disk it is. When the folder cannot be found, read or recogniz
 starts, the program opens without local engines, says why and creates nothing there:
 
 - **Retry** (重试) looks again. Once the disk is connected, the engines start as usual, without a
-  restart;
+  restart; a remote engine you switched to meanwhile stays in use;
 - **Choose another location…** (选择其他位置…) uses another engines and games folder or creates an
   empty one;
 - **Use default location** (改用默认位置) goes back to `resources/` in the local data folder.
