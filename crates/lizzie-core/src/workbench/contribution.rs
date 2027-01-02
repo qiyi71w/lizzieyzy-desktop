@@ -416,7 +416,7 @@ impl Workbench {
         self.reopen_empty_board(size, false);
         let timestamp = chrono::Local::now().format("%Y-%m-%d-%H").to_string();
         let cwd = self.storage.resources().contribution();
-        let _ = std::fs::create_dir_all(&cwd);
+        let _ = self.storage.folder().make_dir(&cwd);
         let shown_command = sanitize(&contribute_command::build(&settings, password.as_ref().map(|_| "<redacted>")));
         settings.command = contribute_command::fill_passwords(&settings.command, kept_command);
         let command = contribute_command::build(&settings, password.as_deref());

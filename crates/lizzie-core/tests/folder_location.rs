@@ -22,9 +22,9 @@ use lizzie_core::record::RecordFormat;
 use lizzie_core::resources::ANALYSIS_EXAMPLE;
 use lizzie_core::settings::{Onboarding, Storage};
 use lizzie_core::storage::folder::{ResourcesFolder, MARKER};
-use lizzie_core::storage::location::{self, FolderPlace, FolderProblem};
+use lizzie_core::storage::location::{self, Folder, FolderPlace, FolderProblem};
 use lizzie_core::storage::migration::{Files, SystemFiles};
-use lizzie_core::storage::place::{self, PlaceRefusal, Surroundings, FOLDER_NAME};
+use lizzie_core::storage::place::{self, InUse, PlaceRefusal, Surroundings, FOLDER_NAME};
 use lizzie_core::storage::process_lock::{NotAlone, ProcessLock, Start};
 use lizzie_core::storage::{games, Platform, StorageRoots, SystemDirs};
 use lizzie_core::workbench::{FolderStart, FolderStep, OpenOrigin, Workbench, FOLDER_UNAVAILABLE};
@@ -133,6 +133,28 @@ fn the_record_names_the_folder_and_an_unreadable_one_is_no_default() {
     assert_eq!(location::locate(&portable).problem(), None);
 }
 
+#[test]
+fn a_chosen_folder_that_is_gone_is_not_made_again() {
+    let home = Home::new();
+    let path = home.at("disk/data");
+    let chosen = Folder { place: FolderPlace::Chosen, path: path.clone() };
+    for dir in ["games/MyGames", "configs/../weights", "../data/configs"] {
+        assert!(chosen.make_dir(&path.join(dir)).is_err());
+        assert!(!home.at("disk").exists(), "{dir}");
+    }
+    // Without its marker it is not this program's: a drive's empty mount point is one.
+    fs::create_dir_all(&path).unwrap();
+    assert!(chosen.make_dir(&path.join("games")).is_err());
+    assert!(tree(&path).is_empty());
+    chosen.make_dir(&home.at("own/configs")).unwrap();
+    assert!(home.at("own/configs").is_dir(), "any other place is made");
+    marked(path.clone());
+    chosen.make_dir(&path.join("games/MyGames")).unwrap();
+    assert!(path.join("games/MyGames").is_dir());
+    let unknown = Folder { place: FolderPlace::Unknown, path: "{resources}".into() };
+    assert!(unknown.holds(&home.at("program/{resources}/configs")) && !unknown.holds(&path));
+}
+
 // ---------------------------------------------------------------------------- places
 
 #[test]
@@ -205,7 +227,7 @@ fn places_that_would_go_with_something_else_are_refused() {
         fs::create_dir_all(home.at(dir)).unwrap();
     }
     put(home.at("stick/portable/.lizzieyzy-next-portable"), "");
-    let refusal = |folder: &Path| place::refusal(folder, Some(&current), &default, &home.around());
+    let refusal = |folder: &Path| place::refusal(folder, Some(InUse { folder: &current, usable: true }), &default, &home.around());
     let text = |path: &str| home.at(path).to_string_lossy().into_owned();
     assert_eq!(refusal(&current), Some(PlaceRefusal::Current));
     assert_eq!(refusal(&current.join("games/new")), Some(PlaceRefusal::InsideCurrent));
@@ -776,6 +798,289 @@ fn a_start_up_left_unfinished_or_without_locks_keeps_the_location() {
 }
 
 #[test]
+fn saves_accepted_before_the_change_begins_are_in_the_new_folder() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    let mine = old.join("games/MyGames/a.sgf");
+    put(&mine, "(;SZ[19];B[pd])");
+    open(&mut wb, &mine);
+    let new = marked(home.at("disk/engines"));
+    let ready = plan(&mut wb, existing(&new)).unwrap();
+    wb.edit(EditCommand::Pass).unwrap();
+    let before = wb.begin_save(&text(&mine), "test");
+    let id = wb.begin_folder_switch(ready.id).unwrap();
+    assert!(matches!(wb.folder_step(id), FolderStep::Wait));
+    assert_eq!(before.write(&wb.folder_guard()), Ok(()));
+    // One more while it waits.
+    let waiting = wb.begin_save(&text(&old.join("games/MyGames/b.sgf")), "test");
+    wb.complete_save(before.ticket, Ok(()));
+    assert!(matches!(wb.folder_step(id), FolderStep::Wait));
+    assert_eq!(waiting.write(&wb.folder_guard()), Ok(()));
+    wb.complete_save(waiting.ticket, Ok(()));
+
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("nothing is left to wait for") };
+    let late = wb.begin_save(&text(&old.join("games/MyGames/late.sgf")), "test");
+    assert!(late.write(&wb.folder_guard()).unwrap_err().starts_with("product.folderSwitching"));
+    wb.complete_save(late.ticket, Err("refused".into()));
+    let ready = job.run(&SystemFiles, &mut |_, _| {});
+    wb.complete_folder_switch(id, ready, &SystemFiles);
+    assert_eq!(fs::read_to_string(new.join("games/MyGames/a.sgf")).unwrap(), before.text);
+    assert_eq!(fs::read_to_string(new.join("games/MyGames/b.sgf")).unwrap(), waiting.text);
+    assert!(!old.join("games/MyGames/late.sgf").exists());
+}
+
+/// A chosen folder whose engine names its configuration there, and the program not running.
+fn configured(home: &Home) -> PathBuf {
+    let world = World::default();
+    let mut wb = with_engine(home, &world);
+    let new = home.at("disk/engines");
+    install(&new);
+    put(new.join("configs/gtp.cfg"), "x");
+    change(&mut wb, existing(&new), &SystemFiles);
+    let mut front = engine("front", &new.join("engines/katago"));
+    front.command = format!("{} -config \"{}\"", front.command, new.join("configs/gtp.cfg").display());
+    wb.save_engine_settings(vec![front], EngineStartup::Default).unwrap();
+    wb.set_auto_quick_analyze(true).unwrap();
+    new
+}
+
+#[test]
+fn a_record_opened_after_the_disk_went_makes_nothing_there() {
+    let home = Home::new();
+    configured(&home);
+    let world = World::default();
+    let mut wb = start(&home, &world);
+    wb.shutdown_engines(EngineScope::All);
+    fs::rename(home.at("disk"), home.at("away")).unwrap();
+    let own = home.at("own.sgf");
+    put(&own, "(;SZ[19];B[pd];W[dd];B[pp])");
+    open(&mut wb, &own);
+    world.serve(&mut wb);
+    assert_eq!(wb.document().path.as_deref(), Some(text(&own).as_str()));
+    assert!(!home.at("disk").exists());
+}
+
+#[test]
+fn an_entry_changed_without_the_disk_makes_nothing_there() {
+    use lizzie_core::engine::dialect::EngineCategory;
+    let home = Home::new();
+    configured(&home);
+    fs::rename(home.at("disk"), home.at("away")).unwrap();
+    let mut wb = start(&home, &World::default());
+    let mut engines = wb.config().engine.engines.clone();
+    let category = serde_json::json!({ "category": EngineCategory::Go, "manual": true, "source": "User", "chosen": true });
+    engines[0].category = serde_json::from_value(category).unwrap();
+    wb.save_engine_settings(engines.clone(), EngineStartup::Default).unwrap();
+    assert_eq!(wb.config().engine.engines[0].category, engines[0].category);
+    assert!(!home.at("disk").exists());
+}
+
+#[test]
+fn an_analysis_configuration_of_the_users_that_is_missing_is_named() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    put(old.join("configs/analysis.cfg"), "mine");
+    let command = format!(
+        "\"{}\" analysis -config \"{}\"",
+        old.join("engines/katago").display(),
+        old.join("configs/analysis.cfg").display()
+    );
+    let settings = lizzie_core::settings::AnalysisEngineSettings { command, ..wb.config().analysis_engine.clone() };
+    wb.save_analysis_engine_settings(settings, "", true).unwrap().unwrap();
+    assert!(wb.config().analysis_engine.command_customized);
+    let new = home.at("disk/engines");
+    install(&new);
+    assert_eq!(plan(&mut wb, existing(&new)).unwrap().missing_settings, [FolderSetting::Analysis]);
+
+    // The program's own command is made again, and that configuration with it.
+    let mut config = wb.config().clone();
+    config.analysis_engine.command_customized = false;
+    drop(wb);
+    lizzie_core::settings::save_json(&home.roots().storage().config_file, &config).unwrap();
+    let mut wb = start(&home, &world);
+    assert!(plan(&mut wb, existing(&new)).unwrap().missing_settings.is_empty());
+}
+
+/// How a change can end.
+#[derive(Clone, Copy, Debug)]
+enum Way {
+    Done,
+    Fails,
+    Cancelled,
+}
+
+/// Changes to `new`, ending that `way`; what runs while the folder is made ready.
+fn change_ending(wb: &mut Workbench, world: &World, new: &Path, way: Way) -> Vec<String> {
+    let ready = plan(wb, existing(new)).unwrap();
+    let id = wb.begin_folder_switch(ready.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let meanwhile = world.running();
+    let files = Fake { fail_at: matches!(way, Way::Fails).then_some(1), ..Fake::default() };
+    if matches!(way, Way::Cancelled) {
+        wb.cancel_folder_switch();
+    }
+    let ready = job.run(&files, &mut |_, _| {});
+    wb.complete_folder_switch(id, ready, &files);
+    world.serve(wb);
+    let end = wb.view(true).folder.outcome.unwrap().end;
+    match way {
+        Way::Done => assert!(matches!(end, FolderEnd::Switched { .. }), "{end:?}"),
+        Way::Fails => assert!(matches!(end, FolderEnd::Refused { .. }), "{end:?}"),
+        Way::Cancelled => assert_eq!(end, FolderEnd::Cancelled),
+    }
+    meanwhile
+}
+
+#[test]
+fn an_analysis_on_another_host_goes_on_through_a_change() {
+    for (preload, way) in [true, false].into_iter().flat_map(|preload| [Way::Done, Way::Fails, Way::Cancelled].map(|way| (preload, way))) {
+        let (home, world) = (Home::new(), World::default());
+        let mut wb = with_engine(&home, &world);
+        let settings = lizzie_core::settings::AnalysisEngineSettings {
+            command: "~/katago analysis -config ~/a.cfg".into(),
+            preload,
+            use_ssh: true,
+            ssh: remote::ssh("gpu"),
+            ..Default::default()
+        };
+        wb.save_analysis_engine_settings(settings, "", true).unwrap().unwrap();
+        if preload {
+            wb.preload_analysis_engine();
+        } else {
+            // A quick analysis of the open record, under way.
+            wb.set_auto_quick_analyze(true).unwrap();
+            put(home.at("own.sgf"), "(;SZ[19];B[pd];W[dd];B[pp])");
+            open(&mut wb, &home.at("own.sgf"));
+            world.serve(&mut wb);
+            wb.engine_tick(std::time::Instant::now() + std::time::Duration::from_secs(5));
+            assert!(wb.view(true).quick.running);
+        }
+        world.serve(&mut wb);
+        let launched = |world: &World| world.0.lock().unwrap().iter().filter(|p| p.1 == "ssh:gpu").count();
+        assert_eq!(launched(&world), 1, "{:?}", world.running());
+        let new = home.at("disk/engines");
+        install(&new);
+        assert_eq!(change_ending(&mut wb, &world, &new, way), ["ssh:gpu"], "{way:?}");
+        assert!(world.running().contains(&"ssh:gpu".to_string()), "{way:?}");
+        assert_eq!(launched(&world), 1, "the same process: {way:?}");
+        assert_eq!(world.running().len(), 2, "the local engine is back: {way:?}");
+        assert_eq!(wb.view(true).quick.running, !preload, "{way:?}");
+    }
+}
+
+#[test]
+fn engines_the_user_closed_stay_closed() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    wb.shutdown_engines(EngineScope::All);
+    assert!(world.running().is_empty());
+    let new = home.at("disk/engines");
+    install(&new);
+    change_ending(&mut wb, &world, &new, Way::Done);
+    assert!(world.running().is_empty(), "{:?}", world.running());
+}
+
+#[test]
+fn the_portable_program_keeps_its_place() {
+    let (home, world) = (Home::new(), World::default());
+    let roots = StorageRoots { place: FolderPlace::Portable, ..home.roots() };
+    let location = location::locate(&roots);
+    let roots = roots.with_location(&location);
+    marked(roots.resources.clone());
+    let mut wb = Workbench::new(roots.storage(), None, Box::new(Launch(world)), Vec::new());
+    wb.set_folder(FolderStart {
+        location,
+        around: home.around(),
+        lock: hold(&roots.local_data),
+        data_move_unfinished: false,
+        arrangement_unfinished: false,
+    });
+    let new = marked(home.at("disk/engines"));
+    let before = tree(&home.at(""));
+    for choice in [existing(&new), FolderChoice::New { path: text(&home.at("free")) }, FolderChoice::Default] {
+        assert_eq!(plan(&mut wb, choice), Err(FolderRefusal::Portable));
+    }
+    assert_eq!(tree(&home.at("")), before);
+}
+
+/// The program running the script `quits` as the engine of its folder, which touches `up` at its
+/// start and ends with that script once it is told to quit.
+#[cfg(unix)]
+fn with_process(home: &Home, quits: &str) -> Workbench {
+    use std::os::unix::fs::PermissionsExt;
+    drop(with_engine(home, &World::default()));
+    let script = home.roots().default_resources().join("engines/katago");
+    let up = home.at("up");
+    let reads = "while read line; do [ \"${line##* }\" = quit ] && break; done";
+    put(&script, &format!("#!/bin/sh\ntouch '{}'\n{reads}\n{quits}\n", up.display()));
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let roots = home.roots();
+    let location = location::locate(&roots);
+    let launcher = lizzie_core::engine::process::ProcessLauncher::new(Arc::new(|_, _| {}));
+    let mut wb = Workbench::new(roots.storage(), None, Box::new(launcher), Vec::new());
+    wb.set_folder(FolderStart {
+        location,
+        around: home.around(),
+        lock: hold(&roots.local_data),
+        data_move_unfinished: false,
+        arrangement_unfinished: false,
+    });
+    wb.start_engines();
+    let begun = std::time::Instant::now();
+    while !up.exists() {
+        assert!(begun.elapsed().as_secs() < 20, "the engine starts");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    wb
+}
+
+#[cfg(unix)]
+#[test]
+fn the_old_engine_is_gone_before_the_new_folder_is_made_ready() {
+    let home = Home::new();
+    let gone = home.at("gone");
+    let mut wb = with_process(&home, &format!("sleep 1\ntouch '{}'", gone.display()));
+    put(home.roots().default_resources().join("games/a.sgf"), "a");
+    let new = home.at("disk/engines");
+    install(&new);
+    let ready = plan(&mut wb, existing(&new)).unwrap();
+    let id = wb.begin_folder_switch(ready.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let mut copied = false;
+    let ready = job.run(&SystemFiles, &mut |_, _| {
+        copied = true;
+        assert!(gone.exists(), "the old folder's engine still runs");
+    });
+    assert!(copied);
+    wb.complete_folder_switch(id, ready, &SystemFiles);
+    assert!(matches!(wb.view(true).folder.outcome.unwrap().end, FolderEnd::Switched { .. }));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_can_be_stopped_while_an_engine_quits() {
+    let home = Home::new();
+    let gone = home.at("gone");
+    let mut wb = with_process(&home, &format!("sleep 2\ntouch '{}'", gone.display()));
+    let new = home.at("disk/engines");
+    install(&new);
+    let before = tree(&new);
+    let ready = plan(&mut wb, existing(&new)).unwrap();
+    let id = wb.begin_folder_switch(ready.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let waits = std::thread::spawn(move || job.run(&SystemFiles, &mut |_, _| {}));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(!waits.is_finished());
+    wb.cancel_folder_switch();
+    wb.complete_folder_switch(id, waits.join().unwrap(), &SystemFiles);
+    assert!(!gone.exists(), "it was not waited for to the end");
+    assert_eq!(wb.view(true).folder.outcome.unwrap().end, FolderEnd::Cancelled);
+    assert_eq!(tree(&new), before);
+}
+
+#[test]
 fn entries_without_their_files_in_the_other_folder_are_named() {
     let (home, world) = (Home::new(), World::default());
     let mut wb = with_engine(&home, &world);
@@ -887,6 +1192,48 @@ fn another_place_or_the_default_one_can_take_over_from_a_missing_folder() {
         let left = wb.view(true).folder.left;
         assert!(left.iter().any(|left| left.path == text(&new) && left.missing), "{left:?}");
     }
+}
+
+#[test]
+fn no_new_place_is_in_or_around_an_unavailable_folder() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let new = home.at("disk/deep/engines");
+    install(&new);
+    put(new.join("games/a.sgf"), "a");
+    change(&mut wb, existing(&new), &SystemFiles);
+    drop(wb);
+    let inside = |planned: Result<FolderPlanView, FolderRefusal>| {
+        matches!(planned, Err(FolderRefusal::Place { refusal: PlaceRefusal::InsideCurrent, .. }))
+    };
+
+    // There, but not this program's.
+    fs::remove_file(new.join(MARKER)).unwrap();
+    let mut wb = start(&home, &World::default());
+    assert_eq!(wb.view(true).folder.problem, Some(FolderProblem::NotMarked));
+    let planned = plan(&mut wb, FolderChoice::New { path: text(&new) });
+    assert!(inside(planned));
+    let around = marked(home.at("disk/deep"));
+    let planned = plan(&mut wb, existing(&around));
+    assert!(matches!(planned, Err(FolderRefusal::Place { refusal: PlaceRefusal::HoldsCurrent, .. })), "{planned:?}");
+    fs::remove_file(around.join(MARKER)).unwrap();
+    // Marked again it is chosen again, and nothing is copied onto itself.
+    marked(new.clone());
+    let before = tree(&new);
+    assert_eq!(plan(&mut wb, existing(&new)).unwrap().games, 0);
+    assert_eq!(change(&mut wb, existing(&new), &SystemFiles), FolderEnd::Switched { path: text(&new), left: None });
+    assert_eq!(wb.view(true).folder.problem, None);
+    assert_eq!(tree(&new), before);
+    drop(wb);
+
+    // Not there at all: a place that would be in it is none either.
+    fs::rename(home.at("disk"), home.at("away")).unwrap();
+    let mut wb = start(&home, &World::default());
+    assert!(inside(plan(&mut wb, FolderChoice::New { path: text(&new.join("games")) })));
+    fs::create_dir(home.at("free")).unwrap();
+    plan(&mut wb, FolderChoice::New { path: text(&home.at("free")) }).unwrap();
+    plan(&mut wb, FolderChoice::Default).unwrap();
+    assert!(!home.at("disk").exists());
 }
 
 #[test]

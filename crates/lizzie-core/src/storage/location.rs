@@ -12,10 +12,11 @@
 //! its marker: the default one is made, and marked, by the start-up arrangement.
 
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::arrangement::inside;
 use super::folder::ResourcesFolder;
 use super::migration::Files;
 use super::StorageRoots;
@@ -166,6 +167,75 @@ pub fn write(
     // The new name; the record is in force either way.
     let _ = files.sync(local_data);
     Ok(())
+}
+
+/// The 引擎与棋谱文件夹 in use, for whoever makes files in it: a chosen one that is not there is
+/// never made again.
+#[derive(Clone, Debug, Default)]
+pub struct Folder {
+    pub place: FolderPlace,
+    pub path: PathBuf,
+}
+
+impl Folder {
+    /// Why it cannot be used at this moment.
+    pub fn problem(&self) -> Option<FolderProblem> {
+        problem(self.place, &self.path)
+    }
+
+    /// Whether `path` is the folder or in it. While nobody knows where it is, that is what a
+    /// stored path still says.
+    pub fn holds(&self, path: &Path) -> bool {
+        if self.place == FolderPlace::Unknown {
+            return path.components().any(|part| part.as_os_str() == RESOURCES);
+        }
+        path.starts_with(&self.path) || self.relative(path).is_some()
+    }
+
+    /// `path` relative to the folder, when it is in it.
+    fn relative(&self, path: &Path) -> Option<PathBuf> {
+        let mut plain = PathBuf::new();
+        for part in path.components() {
+            match part {
+                Component::ParentDir => drop(plain.pop()),
+                Component::CurDir => {}
+                part => plain.push(part),
+            }
+        }
+        match plain.strip_prefix(&self.path) {
+            Ok(relative) => Some(relative.to_path_buf()),
+            Err(_) => inside(&plain.to_string_lossy(), &self.path),
+        }
+    }
+
+    /// Makes `dir` with its missing parents. In this folder only while it can be used, and a
+    /// chosen folder itself is never made, even when it goes away meanwhile.
+    pub fn make_dir(&self, dir: &Path) -> io::Result<()> {
+        if !self.holds(dir) {
+            return std::fs::create_dir_all(dir);
+        }
+        if self.problem().is_some() {
+            return Err(io::Error::new(ErrorKind::NotFound, format!("{} cannot be used", self.path.display())));
+        }
+        match self.relative(dir).filter(|_| self.place == FolderPlace::Chosen) {
+            Some(relative) => make_below(&self.path, &self.path.join(relative)),
+            None => std::fs::create_dir_all(dir),
+        }
+    }
+}
+
+/// Makes `dir` and its missing parents in the folder `base`, which has to exist.
+pub(crate) fn make_below(base: &Path, dir: &Path) -> io::Result<()> {
+    let missing: Vec<&Path> = dir.ancestors().take_while(|dir| *dir != base && !dir.is_dir()).collect();
+    missing.into_iter().rev().try_for_each(make_one)
+}
+
+/// Makes the folder `dir`, unless it is there, in its parent, which has to exist.
+pub(crate) fn make_one(dir: &Path) -> io::Result<()> {
+    match std::fs::create_dir(dir) {
+        Err(e) if e.kind() == ErrorKind::AlreadyExists && dir.is_dir() => Ok(()),
+        made => made,
+    }
 }
 
 /// Why the folder `folder` of `place` cannot be used at this moment.

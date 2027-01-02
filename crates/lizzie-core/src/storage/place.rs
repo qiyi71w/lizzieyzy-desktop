@@ -89,18 +89,26 @@ pub fn vacant(path: &Path) -> Result<bool, PlaceRefusal> {
     }
 }
 
+/// The folder in use, as a new place is checked against it.
+#[derive(Clone, Copy, Debug)]
+pub struct InUse<'a> {
+    pub folder: &'a Path,
+    /// It can be used now. One that cannot may be chosen again.
+    pub usable: bool,
+}
+
 /// Why `folder` cannot be the 引擎与棋谱文件夹 while it is at `current` (`None`: nobody knows
 /// where). The default one, `default`, is where the program itself put it.
 pub fn refusal(
     folder: &Path,
-    current: Option<&Path>,
+    current: Option<InUse>,
     default: &Path,
     around: &Surroundings,
 ) -> Option<PlaceRefusal> {
     check(folder, current, default, around).err()
 }
 
-fn check(folder: &Path, current: Option<&Path>, default: &Path, around: &Surroundings) -> Result<(), PlaceRefusal> {
+fn check(folder: &Path, current: Option<InUse>, default: &Path, around: &Surroundings) -> Result<(), PlaceRefusal> {
     // Quotes end an argument, a comma ends a value of KataGo's `-override-config`, and a command is
     // one line of text.
     let text = folder.to_str().ok_or(PlaceRefusal::Character { character: None })?;
@@ -108,15 +116,20 @@ fn check(folder: &Path, current: Option<&Path>, default: &Path, around: &Surroun
         return Err(PlaceRefusal::Character { character: Some(character) });
     }
     let real = real(folder).map_err(unreadable)?;
-    if let Some(current) = current {
-        let current = self::real(current).map_err(unreadable)?;
+    if let Some(InUse { folder: current, usable }) = current {
+        let current = match self::real(current) {
+            Ok(current) => current,
+            Err(e) if usable => return Err(unreadable(e)),
+            // Its drive is gone, and no other place is on it.
+            Err(_) => current.to_path_buf(),
+        };
         if real == current {
-            return Err(PlaceRefusal::Current);
-        }
-        if real.starts_with(&current) {
+            if usable {
+                return Err(PlaceRefusal::Current);
+            }
+        } else if real.starts_with(&current) {
             return Err(PlaceRefusal::InsideCurrent);
-        }
-        if current.starts_with(&real) {
+        } else if current.starts_with(&real) {
             return Err(PlaceRefusal::HoldsCurrent);
         }
     }

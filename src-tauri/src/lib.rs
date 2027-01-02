@@ -712,8 +712,9 @@ pub(crate) fn chooser_start(app: &AppHandle, folder: Option<String>) -> Option<P
 }
 
 /// Shows the folder `dir` in the system's file manager, making it first when it is missing.
-fn open_folder(app: &AppHandle, dir: PathBuf) -> Result<CommandResult, ApiError> {
-    std::fs::create_dir_all(&dir).map_err(|e| ApiError::new(ErrorKind::Io, format!("{}: {e}", dir.display())))?;
+fn open_folder(app: &AppHandle, shared: &Shared, dir: PathBuf) -> Result<CommandResult, ApiError> {
+    let folder = shared.workbench.lock().unwrap().folder_guard();
+    folder.make_dir(&dir).map_err(|e| ApiError::new(ErrorKind::Io, format!("{}: {e}", dir.display())))?;
     app.opener()
         .open_path(dir.to_string_lossy(), None::<&str>)
         .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
@@ -924,7 +925,7 @@ async fn run_command(
         Command::FailedGame { id, op } => output::failed_game(&app, &shared, id, op).await,
         Command::OpenGamesFolder => {
             let dir = shared.workbench.lock().unwrap().storage().resources().games();
-            open_folder(&app, dir)
+            open_folder(&app, &shared, dir)
         }
         Command::Folder { op } => folder::dispatch(app, shared, op).await,
         Command::SetReplaceFileHint { enabled } => {
@@ -1015,7 +1016,7 @@ async fn run_command(
         }
         Command::OpenLogFolder => {
             let dir = shared.workbench.lock().unwrap().storage().logs_dir.clone();
-            open_folder(&app, dir)
+            open_folder(&app, &shared, dir)
         }
         Command::ClearDiagnosticHistory => {
             let (package, helper) = {

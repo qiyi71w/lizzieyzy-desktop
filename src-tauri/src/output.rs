@@ -297,7 +297,11 @@ pub async fn export_image_to(shared: &State, path: String, png: String) -> Resul
 
 async fn write_picture(shared: &State, path: String, png: Vec<u8>) -> CommandResult {
     let target = path.clone();
+    let folder = shared.workbench.lock().unwrap().folder_guard();
     let result = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(refusal) = folder.refusal(Path::new(&target)) {
+            return Err(refusal);
+        }
         let (_, format) = picture::picture_target(&target);
         let bytes = picture::encode(&png, format)?;
         formats::write_file_atomic(Path::new(&target), &bytes).map_err(|e| e.to_string())

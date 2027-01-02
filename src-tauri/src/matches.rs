@@ -78,7 +78,7 @@ pub async fn write_match_winrate(
             return Err(refusal);
         }
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            folder.make_dir(parent).map_err(|e| e.to_string())?;
         }
         lizzie_core::formats::write_file_atomic(&path, &bytes).map_err(|e| e.to_string())
     })

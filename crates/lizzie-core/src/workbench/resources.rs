@@ -173,7 +173,7 @@ impl ResourceFlow {
             ..Default::default()
         };
         let mut view = view;
-        let store = r::ResourceStore::new(&storage.resources_dir);
+        let store = r::ResourceStore::of(storage.folder());
         view.acceleration = acceleration(&store, &catalog, None, &[]).unwrap_or_default();
         Self {
             revision: 1,
@@ -386,19 +386,22 @@ impl Workbench {
     pub(super) fn resource_operation(&self) -> Option<(ResourceOperation, &str)> {
         self.resources.active.as_ref().map(|active| (active.operation, active.view.phase.as_str()))
     }
-    /// Ends a detection under way: its answer would be about the folder used until now.
-    pub(super) fn cancel_inspection(&mut self) {
-        if let Some(active) = self.resources.active.take_if(|active| active.operation == ResourceOperation::Inspect) {
-            active.cancel.store(true, Ordering::Release);
-            self.resources.view.detecting = false;
-            self.resources.view.task = None;
-            self.resources.revision += 1;
-        }
+    /// Ends a detection under way: its answer would be about the folder used until now. What is
+    /// returned is alive until its job is over.
+    pub(super) fn cancel_inspection(&mut self) -> std::sync::Weak<AtomicBool> {
+        let Some(active) = self.resources.active.take_if(|active| active.operation == ResourceOperation::Inspect) else {
+            return Default::default();
+        };
+        active.cancel.store(true, Ordering::Release);
+        self.resources.view.detecting = false;
+        self.resources.view.task = None;
+        self.resources.revision += 1;
+        Arc::downgrade(&active.cancel)
     }
     /// The 引擎与棋谱文件夹 is another one, or is there again: what was read from the one before is
     /// read again or forgotten.
     pub(super) fn resources_follow(&mut self) {
-        let store = r::ResourceStore::new(&self.storage.resources_dir);
+        let store = r::ResourceStore::of(self.storage.folder());
         let runtime = store.runtime_dir();
         self.engines.set_library_dirs(if runtime.is_dir() { vec![runtime] } else { Vec::new() });
         let flow = &mut self.resources;
@@ -2194,6 +2197,7 @@ fn run_job(
                             plan: &r::DownloadPlan,
                             progress: &mut dyn FnMut(&str, r::DownloadProgress)|
      -> r::ResourceResult<r::Downloaded> {
+        job.store.folder().make_dir(dir)?;
         let now = clock.now();
         let (effective_plan, hints) = route_memory.prepare_plan(plan, now);
         let (res, obs) = r::download_adaptive_with_route(

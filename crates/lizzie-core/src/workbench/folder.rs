@@ -3,20 +3,23 @@
 //! A change is planned first ([`Workbench::begin_folder_plan`]); the user confirms what it would do
 //! and [`Workbench::begin_folder_switch`] begins it. The adapter then asks for its steps
 //! ([`Workbench::folder_step`]): records being saved are waited for, what stands in the way is looked
-//! at, this process takes the data for itself ([`ProcessLock`]), the local engines stop, and the new
-//! folder is made ready off the lock ([`FolderJob`]). [`Workbench::complete_folder_switch`] writes the
-//! location record — from then on the new folder is the one — and everything in memory that names
-//! the old one follows. However it ends, the engines run again as they did before, and a change that
+//! at, this process takes the data for itself ([`ProcessLock`]), the local engines stop, and off the
+//! lock ([`FolderJob`]) their processes are waited for and the new folder is made ready.
+//! [`Workbench::complete_folder_switch`] writes the location record — from then on the new folder is
+//! the one — and everything in memory that names the old one follows. However it ends, the engines
+//! run again as they did before (after an unavailable folder, as at a start), and a change that
 //! did not happen has taken back what it made.
 //!
 //! While the folder cannot be used ([`FolderProblem`]) no local engine starts and nothing that
 //! reads or writes the folder begins ([`Workbench::folder_gate`]); remote engines go on. Nothing is
-//! made where the folder should be: [`FolderGuard`] also holds the saves that were on their way.
+//! made where the folder should be, whatever asks for it: folders in it are only made through
+//! [`FolderGuard`] and [`Folder::make_dir`], which look for it at that moment.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, TryLockError, Weak};
+use std::time::Duration;
 
 use super::quick::AnalysisPurpose;
 use super::selection::Selection;
@@ -27,6 +30,7 @@ use crate::api::{
     LeftFolderView, MatchCommand, ResourceCommand, StrengthCommand, TuningCommand,
 };
 use crate::api::{BatchCommand, FoxCommand, ResourceOperation};
+use crate::engine::process::LocalEndings;
 use crate::engine::runtime::InstanceId;
 use crate::engine::ssh::is_external_ssh;
 use crate::settings::resource_paths::{PathForm, Paths};
@@ -34,9 +38,9 @@ use crate::storage::arrangement::inside;
 use crate::storage::disk;
 use crate::storage::folder::ResourcesFolder;
 use crate::storage::games;
-use crate::storage::location::{self, FolderPlace, FolderProblem, Location};
+use crate::storage::location::{self, Folder, FolderPlace, FolderProblem, Location};
 use crate::storage::migration::{Files, SystemFiles};
-use crate::storage::place::{self, Surroundings};
+use crate::storage::place::{self, InUse, Surroundings};
 use crate::storage::process_lock::{NotAlone, ProcessLock};
 use crate::storage::same_folder;
 
@@ -94,8 +98,11 @@ struct Active {
     plan: Plan,
     cancel: Arc<AtomicBool>,
     view: FolderTaskView,
-    /// The engines that were stopped for it, once it has its hold.
+    /// The engines that were stopped for it, once it has its hold: from then on the old folder
+    /// takes no files.
     stopped: Option<Stopped>,
+    /// The folder before could not be used.
+    recovers: bool,
 }
 
 /// The local engines a change stopped.
@@ -111,33 +118,41 @@ struct Stopped {
 /// Whether a file in the 引擎与棋谱文件夹 may be written, for the writers off the workbench lock.
 #[derive(Clone, Debug)]
 pub struct FolderGuard {
-    folder: PathBuf,
-    place: FolderPlace,
+    folder: Folder,
     switching: bool,
 }
 
 impl FolderGuard {
     /// Whether the folder can be used at this moment.
     pub fn is_usable(&self) -> bool {
-        !self.switching && location::problem(self.place, &self.folder).is_none()
+        !self.switching && self.folder.problem().is_none()
+    }
+
+    /// Makes `dir` with its missing parents, unless it is in the folder and that takes no files
+    /// ([`Self::refusal`]).
+    pub fn make_dir(&self, dir: &Path) -> std::io::Result<()> {
+        if let Some(refusal) = self.refusal(dir) {
+            return Err(std::io::Error::other(refusal));
+        }
+        self.folder.make_dir(dir)
     }
 
     /// Why `path` may not be written: it is in the folder, which is being changed or cannot be
     /// used at this moment. The second line names the folder.
     pub fn refusal(&self, path: &Path) -> Option<String> {
-        if !path.starts_with(&self.folder) {
+        if !self.folder.holds(path) {
             return None;
         }
         let key = if self.switching {
             FOLDER_SWITCHING
-        } else if location::problem(self.place, &self.folder).is_some() {
+        } else if self.folder.problem().is_some() {
             FOLDER_UNAVAILABLE
         } else {
             return None;
         };
-        Some(match self.place {
+        Some(match self.folder.place {
             FolderPlace::Unknown => key.into(),
-            _ => format!("{key}\n{}", self.folder.display()),
+            _ => format!("{key}\n{}", self.folder.path.display()),
         })
     }
 }
@@ -150,9 +165,9 @@ impl SaveJob {
         }
         let parent = self.path.parent().filter(|_| self.create_parent);
         parent
-            .map_or(Ok(()), std::fs::create_dir_all)
+            .map_or(Ok(()), |parent| guard.make_dir(parent))
             .and_then(|()| crate::formats::write_record_file(&self.path, &self.text))
-            .map_err(|e| e.to_string())
+            .map_err(|e| guard.refusal(&self.path).unwrap_or_else(|| e.to_string()))
     }
 }
 
@@ -240,6 +255,8 @@ pub struct FolderPlanning {
 struct Places {
     /// The folder in use, unless it cannot be used.
     current: Option<PathBuf>,
+    /// Where it should be when it cannot be used, as far as that is known.
+    missing: Option<PathBuf>,
     default: PathBuf,
     around: Surroundings,
 }
@@ -271,7 +288,9 @@ impl Places {
 
     /// What keeps `folder` from taking the current one's place.
     fn check(&self, folder: &Path, existing: bool) -> Result<(), FolderRefusal> {
-        if let Some(refusal) = place::refusal(folder, self.current.as_deref(), &self.default, &self.around) {
+        let in_use = self.current.as_deref().map(|folder| InUse { folder, usable: true });
+        let in_use = in_use.or(self.missing.as_deref().map(|folder| InUse { folder, usable: false }));
+        if let Some(refusal) = place::refusal(folder, in_use, &self.default, &self.around) {
             return Err(FolderRefusal::Place { refusal, path: folder.to_string_lossy().into_owned() });
         }
         let Some(current) = &self.current else { return Ok(()) };
@@ -341,6 +360,35 @@ pub struct FolderJob {
     plan: Plan,
     at: Places,
     cancel: Arc<AtomicBool>,
+    endings: Endings,
+}
+
+/// What was told to end and may still run in the old folder.
+struct Endings {
+    engines: LocalEndings,
+    /// The look at the installed engines, which runs their programs.
+    inspection: Weak<AtomicBool>,
+    /// Held while 棋力评估's policy engine is prepared.
+    strength: Arc<Mutex<()>>,
+}
+
+impl Endings {
+    /// Waits until all of it is over; false when `cancel` came first. An engine has a few seconds
+    /// to quit before it is killed.
+    fn wait(&self, cancel: &AtomicBool) -> bool {
+        loop {
+            if cancel.load(Ordering::Acquire) {
+                return false;
+            }
+            if self.engines.is_over()
+                && self.inspection.strong_count() == 0
+                && !matches!(self.strength.try_lock(), Err(TryLockError::WouldBlock))
+            {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 
 /// The new folder, ready for [`Workbench::complete_folder_switch`].
@@ -357,9 +405,13 @@ pub struct FolderStopped {
 }
 
 impl FolderJob {
-    /// `progress` is told the games copied and their number.
+    /// First waits for the processes that were stopped: on Windows a folder with a running program
+    /// cannot be moved or removed. `progress` is told the games copied and their number.
     pub fn run(self, files: &dyn Files, progress: &mut dyn FnMut(u64, u64)) -> Result<FolderReady, FolderStopped> {
         let refused = |refusal| FolderStopped { end: FolderEnd::Refused { refusal }, remaining: Vec::new() };
+        if !self.endings.wait(&self.cancel) {
+            return Err(FolderStopped { end: FolderEnd::Cancelled, remaining: Vec::new() });
+        }
         let Plan { folder, existing, .. } = &self.plan;
         self.at.check(folder, *existing).map_err(refused)?;
         let same = if *existing {
@@ -455,11 +507,7 @@ impl Workbench {
     }
 
     pub fn folder_guard(&self) -> FolderGuard {
-        FolderGuard {
-            folder: self.storage.resources_dir.clone(),
-            place: self.storage.folder_place,
-            switching: self.folder.active.is_some(),
-        }
+        FolderGuard { folder: self.storage.folder(), switching: self.folder_moving() }
     }
 
     /// A save ended with `detail`: one the folder's absence stopped tells that it is gone.
@@ -469,9 +517,14 @@ impl Workbench {
         }
     }
 
+    /// A change has begun: what it waited for is over, and the folder in use takes no files.
+    fn folder_moving(&self) -> bool {
+        self.folder.active.as_ref().is_some_and(|active| active.stopped.is_some())
+    }
+
     /// The folder is there and stays where it is.
     pub(super) fn folder_usable(&self) -> bool {
-        self.folder.problem.is_none() && self.folder.active.is_none()
+        self.folder.problem.is_none() && !self.folder_moving()
     }
 
     /// Refuses what needs the folder while it cannot be used, and while its location changes also
@@ -632,8 +685,11 @@ impl Workbench {
     }
 
     fn folder_places(&self) -> Places {
+        let usable = self.folder.problem.is_none();
+        let known = self.storage.folder_place != FolderPlace::Unknown;
         Places {
-            current: self.folder.problem.is_none().then(|| self.storage.resources_dir.clone()),
+            current: usable.then(|| self.storage.resources_dir.clone()),
+            missing: (!usable && known).then(|| self.storage.resources_dir.clone()),
             default: self.storage.default_resources(),
             around: self.folder.around.clone(),
         }
@@ -651,24 +707,28 @@ impl Workbench {
         if !contribution.remote {
             own.extend(local(&contribution.command));
         }
-        // The analysis configuration is made again where it is missing.
-        let generated = crate::resources::ResourceStore::new("").analysis_config();
-        let settings = [
-            (FolderSetting::Analysis, if analysis.use_ssh { Vec::new() } else { local(&analysis.command) }),
+        let mut analysed = if analysis.use_ssh { Vec::new() } else { local(&analysis.command) };
+        if !analysis.command_customized {
+            // The command is made again from an engine entry, and its configuration with it.
+            let generated = crate::resources::ResourceStore::new("").analysis_config();
+            analysed.retain(|file| *file != generated);
+        }
+        let settings = vec![
+            (FolderSetting::Analysis, analysed),
             (FolderSetting::Contribution, own),
             (FolderSetting::HumanSl, config.human_sl.model_path.as_deref().and_then(|model| paths.inside(model)).into_iter().collect()),
         ];
         Named {
             engines: engines.map(|p| (p.name.clone(), paths.named(&p.command))).collect(),
-            settings: settings
-                .into_iter()
-                .map(|(setting, files)| (setting, files.into_iter().filter(|file| *file != generated).collect()))
-                .collect(),
+            settings,
         }
     }
 
     /// What keeps the location from being changed now, apart from the place itself.
     fn folder_obstacle(&self) -> Result<(), FolderRefusal> {
+        if self.storage.folder_place == FolderPlace::Portable {
+            return Err(FolderRefusal::Portable);
+        }
         if let Some(detail) = self.folder.lock.as_ref().and_then(|lock| lock.unsupported()) {
             return Err(FolderRefusal::NoLocks { detail: detail.into() });
         }
@@ -737,6 +797,7 @@ impl Workbench {
             cancel: Arc::new(AtomicBool::new(false)),
             view: FolderTaskView { phase: FolderPhase::Saving, done: 0, total: 0 },
             stopped: None,
+            recovers: false,
         });
         Ok(self.folder.next)
     }
@@ -763,13 +824,16 @@ impl Workbench {
             self.folder_ended(FolderEnd::Refused { refusal }, Vec::new());
             return FolderStep::Ended;
         }
+        let inspection = self.cancel_inspection();
         let stopped = self.stop_local_engines();
         self.engines.set_local_off(Some(FOLDER_SWITCHING));
-        let at = self.folder_places();
+        let endings = Endings { engines: self.engines.local_endings(), inspection, strength: self.strength_preparing() };
+        let (at, recovers) = (self.folder_places(), self.folder.problem.is_some());
         let active = self.folder.active.as_mut().expect("the change under way");
         active.stopped = Some(stopped);
+        active.recovers = recovers;
         active.view.phase = FolderPhase::Checking;
-        FolderStep::Run(Box::new(FolderJob { id, plan: active.plan.clone(), at, cancel: active.cancel.clone() }))
+        FolderStep::Run(Box::new(FolderJob { id, plan: active.plan.clone(), at, cancel: active.cancel.clone(), endings }))
     }
 
     pub fn folder_progress(&mut self, id: u64, done: u64, total: u64) -> bool {
@@ -844,9 +908,8 @@ impl Workbench {
         self.folder.measuring = None;
         self.engines.set_local_off(self.folder.problem.as_ref().map(|_| FOLDER_UNAVAILABLE));
         if let Some(stopped) = active.stopped {
-            let nothing = stopped.foreground.is_none() && self.engines.foreground().is_none();
             self.start_stopped_engines(stopped);
-            if switched && nothing {
+            if switched && active.recovers {
                 self.start_engines_here();
             }
         }
@@ -989,9 +1052,6 @@ impl Workbench {
     }
 
     fn stop_local_engines(&mut self) -> Stopped {
-        self.cancel_inspection();
-        let quick = self.quick_running();
-        let warm = self.quick_warm();
         let secondary = self.engines.secondary();
         let front = self.engines.foreground();
         let local: Vec<(InstanceId, String)> = self
@@ -1002,11 +1062,8 @@ impl Workbench {
             .collect();
         let named = |id: Option<InstanceId>| local.iter().find(|(at, _)| Some(*at) == id).cloned();
         let foreground = named(front).map(|(id, profile)| (id, profile, self.take_selection(id)));
-        if foreground.is_some() || self.engines.has_local_workers() {
-            self.quick_engine_changed();
-            self.quick_drop_warm();
-            self.strength_stop();
-        }
+        let (quick, warm) = self.quick_stop_here(foreground.is_some());
+        self.strength_stop();
         for (id, _) in &local {
             self.engines.terminate(*id);
         }

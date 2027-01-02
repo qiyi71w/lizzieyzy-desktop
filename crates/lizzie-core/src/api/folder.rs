@@ -100,6 +100,8 @@ pub enum FolderTask {
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(tag = "type")]
 pub enum FolderRefusal {
+    /// A portable program's folder moves with the program folder only.
+    Portable,
     /// The local data folder takes no file locks.
     NoLocks { detail: String },
     /// These have to end first.

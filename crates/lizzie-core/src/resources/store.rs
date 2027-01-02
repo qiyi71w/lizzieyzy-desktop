@@ -5,6 +5,7 @@ use super::{
     verify_file, Asset, Catalog, ExperimentalBackend, ResourceError, ResourceResult, RuntimePackage,
 };
 use crate::storage::folder::{CONFIGS, DOWNLOADS, ENGINES, HUMAN_SL_MODELS, QUICK_MODELS, RUNTIME, WEIGHTS};
+use crate::storage::location::{make_below, make_one, Folder};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -32,9 +33,9 @@ fn epoch_millis() -> u64 {
 }
 struct Staging(PathBuf);
 impl Staging {
-    fn new(target: &Path) -> ResourceResult<Self> {
+    fn new(folder: &Folder, target: &Path) -> ResourceResult<Self> {
         let parent = target.parent().ok_or_else(|| invalid("Invalid resource destination"))?;
-        fs::create_dir_all(parent)?;
+        folder.make_dir(parent)?;
         loop {
             let path = sibling_path(target, "installing");
             match fs::create_dir(&path) {
@@ -113,7 +114,7 @@ pub struct ResourceInventory {
 
 #[derive(Clone, Debug)]
 pub struct ResourceStore {
-    root: PathBuf,
+    folder: Folder,
 }
 /// Java `uniqueWeightTarget`: preserve .bin.gz/.txt.gz and append _1, _2, ... .
 fn unique_human_sl_target(directory: &Path, name: &str) -> PathBuf {
@@ -128,39 +129,46 @@ fn unique_human_sl_target(directory: &Path, name: &str) -> PathBuf {
 }
 
 impl ResourceStore {
-    /// Pass `Storage::resources_dir`; nothing outside this root is scanned.
+    /// The store in `resources_dir`, which is made when something comes into it; nothing outside
+    /// this root is scanned. The program's own is [`Self::of`].
     pub fn new(resources_dir: impl Into<PathBuf>) -> Self {
-        Self {
-            root: resources_dir.into(),
-        }
+        Self::of(Folder { path: resources_dir.into(), ..Folder::default() })
+    }
+    /// The store in the 引擎与棋谱文件夹 `folder` (`Storage::folder`).
+    pub fn of(folder: Folder) -> Self {
+        Self { folder }
     }
     pub fn root(&self) -> &Path {
-        &self.root
+        &self.folder.path
+    }
+    /// The folder it is in, for whoever makes files there.
+    pub fn folder(&self) -> &Folder {
+        &self.folder
     }
     pub fn downloads_dir(&self) -> PathBuf {
-        self.root.join(DOWNLOADS)
+        self.folder.path.join(DOWNLOADS)
     }
     pub fn weights_dir(&self) -> PathBuf {
-        self.root.join(WEIGHTS)
+        self.folder.path.join(WEIGHTS)
     }
     pub fn human_sl_models_dir(&self) -> PathBuf {
-        self.root.join(HUMAN_SL_MODELS)
+        self.folder.path.join(HUMAN_SL_MODELS)
     }
     pub fn runtime_dir(&self) -> PathBuf {
-        self.root.join(RUNTIME).join("nvidia")
+        self.folder.path.join(RUNTIME).join("nvidia")
     }
     pub fn runtime_downloads_dir(&self) -> PathBuf {
         self.runtime_dir().join("downloads")
     }
     pub fn gtp_config(&self) -> PathBuf {
-        self.root.join(CONFIGS).join("gtp.cfg")
+        self.folder.path.join(CONFIGS).join("gtp.cfg")
     }
     pub fn analysis_config(&self) -> PathBuf {
-        self.root.join(CONFIGS).join("analysis.cfg")
+        self.folder.path.join(CONFIGS).join("analysis.cfg")
     }
     /// 快速曲线轻量模型 (Java `quick-analysis-models/`), apart from the weights list.
     pub fn quick_models_dir(&self) -> PathBuf {
-        self.root.join(QUICK_MODELS)
+        self.folder.path.join(QUICK_MODELS)
     }
     pub fn package_dir(&self, asset: &Asset, backend: Option<ExperimentalBackend>) -> ResourceResult<PathBuf> {
         safe_id(&asset.id)?;
@@ -171,11 +179,12 @@ impl ResourceStore {
                 return Err(invalid("Experimental backend does not match package"));
             }
             Ok(self
-                .root
+                .folder
+                .path
                 .join(ENGINES)
                 .join(format!("{}-{digest}", backend.install_dir())))
         } else {
-            Ok(self.root.join(ENGINES).join(format!("{}-{digest}", asset.id)))
+            Ok(self.folder.path.join(ENGINES).join(format!("{}-{digest}", asset.id)))
         }
     }
     /// The catalog identity and both archive checks are validated before extraction or replacement.
@@ -203,7 +212,7 @@ impl ResourceStore {
     ) -> ResourceResult<InstalledPackage> {
         check_cancel(cancel)?;
         let target = self.package_dir(asset, backend)?;
-        let stage = Staging::new(&target)?;
+        let stage = Staging::new(&self.folder, &target)?;
         extract_package(archive, &stage.0, cancel)?;
         for required in &asset.required_files {
             let path = stage.0.join(required);
@@ -247,7 +256,7 @@ impl ResourceStore {
         write_json(&stage.0.join("resource.json"), &receipt)?;
         // Prepare missing configuration copies before touching the installed package. Only a
         // regular file there is the user's config; anything else stays and fails the install.
-        let config_stage = Staging::new(&self.root.join(CONFIGS))?;
+        let config_stage = Staging::new(&self.folder, &self.folder.path.join(CONFIGS))?;
         let mut pending_configs = Vec::new();
         for (file, destination) in [
             ("default_gtp.cfg", self.gtp_config()),
@@ -277,7 +286,7 @@ impl ResourceStore {
         }
         let mut written_configs = Vec::new();
         let finish = (|| -> ResourceResult<()> {
-            fs::create_dir_all(self.root.join(CONFIGS))?;
+            self.folder.make_dir(&self.folder.path.join(CONFIGS))?;
             for (staged, mut undo) in pending_configs {
                 let destination = &undo.path;
                 check_cancel(cancel)?;
@@ -376,7 +385,9 @@ impl ResourceStore {
         if !self.gtp_config().is_file() {
             return Err(invalid("GTP config is missing"));
         }
-        create_file_once(&target, &self.analysis_template()?)?;
+        let template = self.analysis_template()?;
+        self.folder.make_dir(&self.folder.path.join(CONFIGS))?;
+        create_file_once(&target, &template)?;
         Ok(target)
     }
     /// What a missing `analysis.cfg` starts from: Java copies its bundled template
@@ -431,7 +442,7 @@ impl ResourceStore {
             .filter(|_| meta.is_file())
             .ok_or(ResourceError::UnsupportedWeight)?;
         let directory = self.weights_dir();
-        fs::create_dir_all(&directory)?;
+        self.folder.make_dir(&directory)?;
         let target = unique_weight_target(&directory, name, extension);
         let staged = sibling_path(&target, "importing");
         let result = (|| -> ResourceResult<InstalledWeight> {
@@ -469,7 +480,7 @@ impl ResourceStore {
         }
         let official = name.eq_ignore_ascii_case(&model.file_name);
         let directory = self.human_sl_models_dir();
-        fs::create_dir_all(&directory)?;
+        self.folder.make_dir(&directory)?;
         let target = unique_human_sl_target(&directory, name);
         let staged = sibling_path(&target, "importing");
         let result = (|| {
@@ -528,7 +539,7 @@ impl ResourceStore {
     /// Inventory never hashes large weights. A receipt is trusted only for unchanged size/mtime.
     pub fn inventory(&self) -> ResourceResult<ResourceInventory> {
         let mut inventory = ResourceInventory::default();
-        let engines = self.root.join(ENGINES);
+        let engines = self.folder.path.join(ENGINES);
         for directory in read_dirs(&engines)? {
             if !fs::symlink_metadata(&directory)?.is_dir()
                 || directory.file_name().is_some_and(|n| n.to_string_lossy().contains('.'))
@@ -593,7 +604,7 @@ impl ResourceStore {
             verify_file(path, Some(package.size), Some(&package.sha256))?;
         }
         let target = self.runtime_dir();
-        let stage = Staging::new(&target)?;
+        let stage = Staging::new(&self.folder, &target)?;
         if target.exists() {
             copy_tree(&target, &stage.0, Some("downloads"), cancel)?;
         }
@@ -620,7 +631,7 @@ impl ResourceStore {
                     None
                 };
                 if let Some(destination) = destination {
-                    fs::create_dir_all(destination.parent().expect("runtime parent"))?;
+                    make_below(&stage.0, destination.parent().expect("runtime parent"))?;
                     let mut file = File::create(&destination)?;
                     copy_stream(&mut entry, &mut file, cancel)?;
                     file.sync_all()?;
@@ -689,14 +700,14 @@ fn extract_package(archive: &Path, directory: &Path, cancel: &AtomicBool) -> Res
         reject_link(entry.unix_mode())?;
         let target = directory.join(&relative);
         if entry.is_dir() {
-            fs::create_dir_all(&target)?;
+            make_below(directory, &target)?;
             continue;
         }
         // Reject ambiguous case-colliding paths as well as duplicate executable entries.
         if !seen.insert(relative.to_string_lossy().to_lowercase()) {
             return Err(invalid("Archive has duplicate paths"));
         }
-        fs::create_dir_all(target.parent().expect("extraction parent"))?;
+        make_below(directory, target.parent().expect("extraction parent"))?;
         let mut file = OpenOptions::new().write(true).create_new(true).open(&target)?;
         copy_stream(&mut entry, &mut file, cancel)?;
         file.sync_all()?;
@@ -869,7 +880,7 @@ fn exclude_config_writers(_: &Path) -> std::io::Result<File> {
 
 
 fn copy_tree(source: &Path, destination: &Path, skip: Option<&str>, cancel: &AtomicBool) -> ResourceResult<()> {
-    fs::create_dir_all(destination)?;
+    make_one(destination)?;
     for path in read_dirs(source)? {
         check_cancel(cancel)?;
         let name = path.file_name().ok_or_else(|| invalid("Invalid tree path"))?;
@@ -892,8 +903,8 @@ fn copy_tree(source: &Path, destination: &Path, skip: Option<&str>, cancel: &Ato
 fn write_json(path: &Path, value: &impl Serialize) -> ResourceResult<()> {
     atomic_write(path, &serde_json::to_vec_pretty(value)?)
 }
+/// Writes `path` in a folder that exists.
 fn atomic_write(path: &Path, bytes: &[u8]) -> ResourceResult<()> {
-    fs::create_dir_all(path.parent().ok_or_else(|| invalid("No resource parent directory"))?)?;
     let staged = sibling_path(path, "writing");
     let result = (|| -> ResourceResult<()> {
         let mut file = OpenOptions::new().write(true).create_new(true).open(&staged)?;
@@ -908,9 +919,9 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> ResourceResult<()> {
 /// KataGo's `analysis_example.cfg`, for an `analysis.cfg` that is missing.
 pub const ANALYSIS_EXAMPLE: &[u8] = include_bytes!("analysis_example.cfg");
 
-/// Writes `path` unless it exists (config files belong to the user once created).
+/// Writes `path`, in a folder that exists, unless it exists (config files belong to the user once
+/// created).
 pub fn create_file_once(path: &Path, bytes: &[u8]) -> ResourceResult<()> {
-    fs::create_dir_all(path.parent().ok_or_else(|| invalid("No resource parent directory"))?)?;
     let staged = sibling_path(path, "writing");
     let result = (|| -> ResourceResult<()> {
         let mut file = OpenOptions::new().write(true).create_new(true).open(&staged)?;
@@ -1507,6 +1518,7 @@ mod placing_without_hard_links {
         let catalog = Catalog::embedded().unwrap();
         let plan = engine_files::plan(&candidate.engine_files, &[(0, profile.id.clone())], &store, &catalog).unwrap();
         let staged = plan.stage(&AtomicBool::new(false), |_, _| {}).unwrap();
+        store.folder().make_dir(&store.folder().path.join(CONFIGS)).unwrap();
         create_file_once(&store.gtp_config(), b"existing").unwrap();
         let copied = without_hard_links(|| staged.commit(&store, &catalog)).unwrap();
         let command = copied.rewrite(0, &profile.command).unwrap();

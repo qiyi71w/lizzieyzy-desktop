@@ -270,7 +270,7 @@ fn imported_bundle_feature_metadata_and_default_calibration() {
     archive.write_all(metadata.to_string().as_bytes()).unwrap();
     archive.finish().unwrap();
     let models = temp.path().join("models");
-    let imported = import_model(&source, &models).unwrap();
+    let imported = import_model(&source, &models, &Default::default()).unwrap();
     assert_eq!(imported.name, "Custom strength");
     assert_eq!(imported.prediction_sigma, 1.25);
     close(
@@ -286,7 +286,7 @@ fn imported_bundle_feature_metadata_and_default_calibration() {
     .unwrap();
     fs::write(temp.path().join("metadata.json"), r#"{"feature_order":["unknown"]}"#).unwrap();
     assert_eq!(
-        import_model(&bad, &models).unwrap_err().to_string(),
+        import_model(&bad, &models, &Default::default()).unwrap_err().to_string(),
         "Unknown feature in metadata feature_order: unknown"
     );
     assert_eq!(selectable_models(&models, &[]).len(), 3);

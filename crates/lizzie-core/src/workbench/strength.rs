@@ -489,7 +489,7 @@ impl Workbench {
                 Ok(CommandResult::Done)
             }
             StrengthCommand::ImportModel { path } => {
-                match s::import_model(Path::new(&path), &self.storage.resources().strength_models()) {
+                match s::import_model(Path::new(&path), &self.storage.resources().strength_models(), &self.storage.folder()) {
                     Ok(model) => {
                         self.strength.active_model = model.id;
                         self.strength_reload_models();
@@ -580,6 +580,10 @@ impl Workbench {
                 self.strength_finish_manual(StrengthManualOutcome::Cancelled);
             }
         }
+    }
+    /// Held while a calculation is being prepared, which a cancelled one still is for a moment.
+    pub(super) fn strength_preparing(&self) -> Arc<Mutex<()>> {
+        self.strength.launch_gate.clone()
     }
     /// The calculation the user started runs.
     pub(super) fn strength_manual_running(&self) -> bool {
@@ -696,7 +700,7 @@ impl Workbench {
                 return;
             }
         };
-        let cache = self.storage.resources().strength_cache();
+        let (cache, folder) = (self.storage.resources().strength_cache(), self.storage.folder());
         let cached = self
             .strength
             .fingerprints
@@ -711,7 +715,7 @@ impl Workbench {
             // Java's single-thread queue also serializes cancelled launches with their successor.
             let _guard = gate.lock().unwrap();
             let result = (|| {
-                let mut parts = s::policy_command(&path, &human, &cache).map_err(|e| e.to_string())?;
+                let mut parts = s::policy_command(&path, &human, &cache, &folder).map_err(|e| e.to_string())?;
                 // HumanSlAnalysisRunner.buildHumanSlCommand: the runner also names the network as
                 // the human model; KataGo refuses the policy config's humanSL* keys without it.
                 parts.extend(["-human-model".into(), human.to_string_lossy().into_owned()]);

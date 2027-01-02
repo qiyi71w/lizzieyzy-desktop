@@ -2757,6 +2757,11 @@ impl Storage {
         self.data_dir.join("resources")
     }
 
+    /// The 引擎与棋谱文件夹, for whoever makes files in it.
+    pub fn folder(&self) -> crate::storage::location::Folder {
+        crate::storage::location::Folder { place: self.folder_place, path: self.resources_dir.clone() }
+    }
+
     /// The places in the 引擎与棋谱文件夹.
     pub fn resources(&self) -> ResourcesFolder<'_> {
         ResourcesFolder::new(&self.resources_dir)

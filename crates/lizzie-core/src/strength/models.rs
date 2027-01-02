@@ -3,6 +3,7 @@ use super::{
     xgboost::{self, Booster, DEFAULT_FEATURE_INDICES, FULL_FEATURE_NAMES},
     StrengthModelView,
 };
+use crate::storage::location::Folder;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -334,7 +335,7 @@ fn validate_booster(path: &Path, spec: &ModelSpec, metadata: bool) -> io::Result
 /// Imports JSON plus sibling metadata/calibrator, or a ZIP bundle, into a caller-owned directory.
 /// Only the three recognized leaves are extracted; archive paths are never used as destinations.
 /// Any newly created model directory is removed when importing fails.
-pub fn import_model(source: &Path, models_dir: &Path) -> io::Result<StrengthModel> {
+pub fn import_model(source: &Path, models_dir: &Path, folder: &Folder) -> io::Result<StrengthModel> {
     if source.as_os_str().is_empty() {
         return Err(error("No model file selected."));
     }
@@ -357,7 +358,7 @@ pub fn import_model(source: &Path, models_dir: &Path) -> io::Result<StrengthMode
     if !is_zip {
         validate_booster(&source, &spec, metadata.is_some())?;
     }
-    fs::create_dir_all(models_dir)?;
+    folder.make_dir(models_dir)?;
     let name = if spec.name.is_empty() {
         stem(&source)
     } else {
@@ -365,7 +366,7 @@ pub fn import_model(source: &Path, models_dir: &Path) -> io::Result<StrengthMode
     };
     let target = unique(models_dir, &slug(&name));
     let imported = (|| {
-        fs::create_dir_all(&target)?;
+        folder.make_dir(&target)?;
         if is_zip {
             let mut zip = zip::ZipArchive::new(fs::File::open(&source)?).map_err(error)?;
             let mut found: [Option<usize>; 3] = [None, None, None];
@@ -483,7 +484,7 @@ impl Drop for ModelCopies {
 /// Copies Java's model directories into `models_dir` under their own names (numbered beside a
 /// different model of that name; a model copied before is not copied again). A renamed copy
 /// keeps the name Java showed. The Java folder is only read.
-pub fn copy_java_models(java_dir: &Path, models_dir: &Path) -> io::Result<ModelCopies> {
+pub fn copy_java_models(java_dir: &Path, models_dir: &Path, folder: &Folder) -> io::Result<ModelCopies> {
     let mut copies = ModelCopies(Vec::new());
     for source in java_models(java_dir) {
         let name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -497,7 +498,7 @@ pub fn copy_java_models(java_dir: &Path, models_dir: &Path) -> io::Result<ModelC
             continue;
         }
         let target = unique(models_dir, &name);
-        fs::create_dir_all(&target)?;
+        folder.make_dir(&target)?;
         copies.0.push(target.clone());
         for file in MODEL_FILES {
             if source.join(file).is_file() {
@@ -523,8 +524,8 @@ mod tests {
         )
         .unwrap();
         let dir = temp.path().join("models");
-        let a = import_model(&source, &dir).unwrap();
-        let b = import_model(&source, &dir).unwrap();
+        let a = import_model(&source, &dir, &Folder::default()).unwrap();
+        let b = import_model(&source, &dir, &Folder::default()).unwrap();
         assert_ne!(a.id, b.id);
         assert_eq!(selectable_models(&dir, &[]).len(), 4);
         assert_eq!(effective_model("missing", &dir).id, "bundled:xgboost20tun");
@@ -541,7 +542,7 @@ mod tests {
         z.finish().unwrap();
         let dir = temp.path().join("models");
         assert_eq!(
-            import_model(&source, &dir).unwrap_err().to_string(),
+            import_model(&source, &dir, &Folder::default()).unwrap_err().to_string(),
             "Model bundle is missing booster.json."
         );
         assert_eq!(fs::read_dir(dir).unwrap().count(), 0);

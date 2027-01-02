@@ -819,7 +819,7 @@ impl Workbench {
     /// The import lock, once an import guards the settings; it is in the 引擎与棋谱文件夹, where no
     /// import is under way while it cannot be used.
     fn java_settings_lock(&self) -> Result<Option<crate::java_import::engine_files::ImportLock>, ApiError> {
-        (self.guard_java_saves && self.folder_usable()).then(|| self.lock_java_settings()).transpose()
+        (self.guard_java_saves && self.folder_guard().is_usable()).then(|| self.lock_java_settings()).transpose()
     }
 
     /// Placement already holds the import lock. Validate after acquiring it, even for a

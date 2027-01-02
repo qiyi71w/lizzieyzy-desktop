@@ -888,7 +888,7 @@ export type FolderSetting = "Analysis" | "Contribution" | "HumanSl";
 
 export type FolderTask = "Game" | "EngineMatch" | "Coach" | "Batch" | "AutoAnalysis" | "DeepAnalysis" | "Tuning" | "Strength" | "Contribution" | "Download" | "Install" | "Import" | "EngineCheck" | "FoxAi" | "WebTrial" | "BoardSync" | "SetupMode";
 
-export type FolderRefusal = { "type": "NoLocks", detail: string, } | { "type": "Busy", tasks: Array<FolderTask>, } | { "type": "OtherProcess" } | { "type": "DataMoveUnfinished" } | { "type": "ArrangementUnfinished" } | { "type": "NotEmpty" } | { "type": "Place", refusal: PlaceRefusal, path: string, } | { "type": "Links", paths: Array<string>, } | { "type": "Stale" } | { "type": "Failed", detail: string, };
+export type FolderRefusal = { "type": "Portable" } | { "type": "NoLocks", detail: string, } | { "type": "Busy", tasks: Array<FolderTask>, } | { "type": "OtherProcess" } | { "type": "DataMoveUnfinished" } | { "type": "ArrangementUnfinished" } | { "type": "NotEmpty" } | { "type": "Place", refusal: PlaceRefusal, path: string, } | { "type": "Links", paths: Array<string>, } | { "type": "Stale" } | { "type": "Failed", detail: string, };
 
 export type FolderView = { place: FolderPlace, 
 /**

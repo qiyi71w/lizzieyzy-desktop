@@ -612,6 +612,8 @@ pub fn download_adaptive(
     .0
 }
 
+/// Makes `directory` when it is missing, but not its parents: one on a drive that is gone stays so.
+///
 /// Like [`download_adaptive`], applying pre-resolved [`RoutePlanHints`] (cached preferred route and
 /// Automatic cooldown exclusions) and returning a pure [`RouteObservation`] that callers commit to
 /// [`super::RouteMemory`] once any post-download checks (such as update signature verification)
@@ -649,7 +651,7 @@ pub fn download_adaptive_with_route(
     if let Err(e) = check_cancel(cancel) {
         return (Err(e), RouteObservation::default());
     }
-    if let Err(e) = fs::create_dir_all(directory) {
+    if let Err(e) = crate::storage::location::make_one(directory) {
         return (Err(e.into()), RouteObservation::default());
     }
     let target = directory.join(&spec.file_name);

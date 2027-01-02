@@ -280,6 +280,7 @@ const TASKS: Record<FolderTask, string> = {
 export function refusalText(refusal: FolderRefusal): Listed {
   const only = (text: string): Listed => ({ text, items: [] });
   switch (refusal.type) {
+    case "Portable": return only(product("folderPortable"));
     case "NoLocks": return only(product("folderNoLocks", refusal.detail));
     case "Busy": return { text: product("folderBusy"), items: refusal.tasks.map((task) => product(TASKS[task])) };
     case "OtherProcess": return only(product("folderOtherProcess"));

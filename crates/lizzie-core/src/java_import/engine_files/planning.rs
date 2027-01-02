@@ -205,6 +205,8 @@ fn history(root: &Path, active: &ConfigInputs) -> io::Result<History> {
 #[derive(Clone, Debug, Default)]
 pub struct CopyPlan {
     pub(super) root: PathBuf,
+    /// What is at `root`, for making files in it.
+    pub(super) folder: crate::storage::location::Folder,
     pub(super) files: EngineFiles,
     pub(crate) entries: Vec<(usize, String)>,
     pub(super) items: Vec<Item>,
@@ -630,7 +632,7 @@ fn in_real_folder(path: &Path) -> PathBuf {
 /// The plan that copies everything but the files `left`.
 fn place(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog,
     inputs: ConfigInputs, left: Vec<(PathBuf, Option<OsString>)>) -> io::Result<CopyPlan> {
-    let mut plan = CopyPlan { root: store.root().to_path_buf(), entries: engines.to_vec(), files: files.of(engines), left,
+    let mut plan = CopyPlan { root: store.root().to_path_buf(), folder: store.folder().clone(), entries: engines.to_vec(), files: files.of(engines), left,
         decisions: configs::Decisions::new(inputs), ignore_case: ignores_case(store.root()), ..Default::default() };
     plan.claim_names()?;
     let mut chosen = BTreeMap::new();
