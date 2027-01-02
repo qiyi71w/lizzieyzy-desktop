@@ -737,7 +737,7 @@ fn an_empty_folder_moves_by_making_a_new_one() {
     world.serve(&mut wb);
     assert!(new.join(MARKER).is_file());
     assert_eq!(fs::read(new.join("configs/analysis.cfg")).unwrap(), ANALYSIS_EXAMPLE);
-    assert_eq!(tree(&old).keys().map(|path| text(path)).collect::<Vec<_>>(), ["configs", "configs/analysis.cfg"], "only the marker and empty folders went");
+    assert_eq!(tree(&old).into_keys().collect::<Vec<_>>(), ["configs", "configs/analysis.cfg"].map(PathBuf::from), "only the marker and empty folders went");
     let launched: Vec<String> = world.0.lock().unwrap().iter().map(|p| p.1.clone()).collect();
     assert_eq!(launched, ["ssh:host.test".to_string(), text(&external), text(&external)], "the remote engine went on");
     assert_eq!(world.running().len(), 2);
@@ -1584,7 +1584,7 @@ fn a_game_saved_into_the_new_place_stays_when_the_move_is_cancelled() {
     let outcome = wb.view(true).folder.outcome.unwrap();
     assert_eq!((outcome.end, outcome.kept, outcome.remaining, outcome.again), (FolderEnd::Cancelled, vec![text(&copied)], vec![], false));
     let there = tree(&home.at("disk").join(FOLDER_NAME));
-    assert_eq!(there.keys().map(|path| text(path)).collect::<Vec<_>>(), ["games", "games/mine.sgf"], "nothing of the copy is left");
+    assert_eq!(there.into_keys().collect::<Vec<_>>(), ["games", "games/mine.sgf"].map(PathBuf::from), "nothing of the copy is left");
     assert_eq!(tree(&home.roots().default_resources()), before);
 }
 

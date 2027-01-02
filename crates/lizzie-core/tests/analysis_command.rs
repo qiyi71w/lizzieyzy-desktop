@@ -148,7 +148,7 @@ fn backend_settings_follow_the_engine_command() {
     let command = |backend| {
         build_gtp_command(Path::new("/engines/katago"), Path::new("/w.bin.gz"), Path::new("/c.cfg"), backend, data).unwrap()
     };
-    let cache = data.join("runtime/katago-openvino-cache");
+    let cache = data.join("runtime").join("katago-openvino-cache");
     assert_eq!(backend_overrides(&command(Some(ExperimentalBackend::DirectMl))).as_deref(), Some("onnxProvider=directml"));
     assert_eq!(
         backend_overrides(&command(Some(ExperimentalBackend::OpenVinoGpu))),

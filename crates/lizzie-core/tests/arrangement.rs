@@ -104,14 +104,15 @@ fn empty(portable: bool) -> Setup {
 
 impl Setup {
     fn local(&self, relative: &str) -> PathBuf {
-        self.roots.local_data.join(relative)
+        // With the system's separators, as the program names its files.
+        self.roots.local_data.join(relative.split('/').collect::<PathBuf>())
     }
 
     /// Where the old file `relative` belongs.
     fn place(&self, relative: &str) -> PathBuf {
         let (top, rest) = relative.split_once('/').unwrap_or((relative, ""));
         let (_, place) = PLACES.iter().find(|(old, _)| *old == top).unwrap();
-        self.roots.local_data.join(place).join(rest)
+        self.local(&format!("{place}/{rest}"))
     }
 
     fn remember(&self, recent: &[PathBuf], folder: &Path) {
@@ -387,6 +388,8 @@ fn a_copy_that_differs_keeps_every_source() {
     );
     let mut after = tree(&s.roots.local_data);
     after.remove(Path::new(JOURNAL));
+    // On Windows the 0.1.0 migration runs first.
+    after.remove(Path::new(migration::JOURNAL));
     after.remove(&Path::new("resources").join(MARKER));
     assert_eq!(after, before);
     assert_eq!(s.recent()[1], s.local(MINE), "the record is still where it was");
@@ -699,6 +702,7 @@ fn remembered_paths_in_the_folder_become_relative_when_nothing_is_moved() {
         (&storage.persist_file, text(s.dir.path())),
     ] {
         let raw = std::fs::read_to_string(file).unwrap();
+        let other = serde_json::to_string(&other).unwrap();
         assert!(raw.contains("{resources}") && raw.contains(&other), "{raw}");
     }
     assert_eq!(s.recent(), [elsewhere, mine]);
@@ -840,15 +844,22 @@ fn an_old_place_that_is_the_new_one_loses_nothing() {
 /// again, and then its name is the user's there too.
 #[test]
 fn an_arrangement_that_goes_on_in_another_folder_takes_nothing_there_for_its_copy() {
-    for at in 1.. {
+    let begun = |end_at| {
         let mut s = old_layout(false);
-        let (one, other) = (s.dir.path().join("disk/one"), s.dir.path().join("disk/other"));
-        s.roots.resources = one.clone();
-        let files = Fake { other_volume: Some(s.dir.path().join("disk")), end_at: Some(at), ..Fake::default() };
+        s.roots.resources = s.dir.path().join("disk/one");
+        let files = Fake { other_volume: Some(s.dir.path().join("disk")), end_at, ..Fake::default() };
         s.arrange(&files);
-        if !files.ended.get() {
-            break;
-        }
+        (s, files)
+    };
+    // From the claim of the name to its release.
+    let log = begun(None).1.made();
+    let names = |step: &String| step.contains("MyGames.move-0.1.0");
+    let (first, last) = (log.iter().position(names).unwrap(), log.iter().rposition(names).unwrap());
+    assert!(last - first > 5, "{log:#?}");
+    for at in first + 1..=last + 2 {
+        let (mut s, files) = begun(Some(at));
+        assert!(files.ended.get());
+        let (one, other) = (s.roots.resources.clone(), s.dir.path().join("disk/other"));
         let context = format!("{at} {:?}", files.log.borrow().last());
         let whole = || Fake { other_volume: Some(s.dir.path().join("disk")), ..Fake::default() };
         let users = [&one, &other].map(|folder| folder.join("games/MyGames.move-0.1.0/only.sgf"));
