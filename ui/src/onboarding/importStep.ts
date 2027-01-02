@@ -10,6 +10,7 @@ import { groupTitle, row } from "../engine/controls";
 import { product } from "../i18n";
 import { failureText, guideEngineImport, previewParts, reportParts, targetLabel, type PreviewParts } from "../javaImport";
 import type { ImportAction } from "../javaEngineSelection";
+import type { ImportChoices } from "../javaImportChoices";
 import { resourceCommand } from "../setup/dialog";
 import { tagged } from "../setup/card";
 import { folderBlock, folderHeld } from "./place";
@@ -66,9 +67,9 @@ function enginesStep(ctx: GuideContext): Step {
   element.append(place.element, form);
   let action: ImportAction | null = null;
   const closing = new AbortController();
-  let started = false, importing = false;
+  let started = false, importing = false, done = false;
   const update = (view: WorkbenchView) => {
-    place.update(view, importing);
+    place.update(view, done ? "imported" : importing ? "importing" : undefined);
     form.inert = !!action && folderHeld() && !importing;
   };
   if (state.view) update(state.view);
@@ -85,7 +86,9 @@ function enginesStep(ctx: GuideContext): Step {
       }, closing.signal, next => {
         action = next;
         if (!next) {
-          place.element.hidden = true;
+          done = true;
+          if (state.view) update(state.view);
+          place.shown();
           ctx.markImported();
         }
         ctx.refresh();
@@ -129,6 +132,8 @@ export function importStep(ctx: GuideContext): Step {
   form.append(error, body);
   element.append(place.element, form);
   let parts: PreviewParts | null = null;
+  /** What was chosen in the last preview of `folder`. */
+  let chosen: ImportChoices | null = null;
   let done = false, importing = false;
   /** The program folder given in the preview. */
   let program: string | null = null;
@@ -140,17 +145,19 @@ export function importStep(ctx: GuideContext): Step {
     path.textContent = folder || product("obImportNoFolder");
     change.textContent = folder ? product("obImportChange") : product("obImportChoose");
   };
-  const show = (p: ImportPreviewView, copy: boolean) => {
+  const show = (p: ImportPreviewView, before: ImportChoices | null) => {
     body.replaceChildren();
     summary(body, p);
-    parts = previewParts(body, p, folder, (next, kept) => {
+    parts = previewParts(body, p, folder, (next, choices) => {
       program = next.program_dir_refused ?? next.program_dir;
-      show(next, kept);
-    }, () => ctx.refresh(), true, copy);
+      show(next, choices);
+    }, () => ctx.refresh(), true, before);
     ctx.refresh();
   };
   const preview = async (at: string) => {
-    const copy = parts?.copying() ?? true, request = ++requests;
+    // Another location can come before this one's preview: the choices outlast a page without one.
+    if (parts) chosen = parts.choices();
+    const request = ++requests;
     previewed = at;
     error.textContent = "";
     parts = null;
@@ -160,7 +167,7 @@ export function importStep(ctx: GuideContext): Step {
       (key) => key === "product.importStale" || key === "product.folderSwitching" || key === "product.folderUnavailable");
     if (request !== requests) return;
     if (r?.type === "JavaImportFailed") error.textContent = failureText(r.failure);
-    else if (r?.type === "JavaImportPreview") show(r.preview, copy);
+    else if (r?.type === "JavaImportPreview") show(r.preview, chosen);
     // The folder went or moves meanwhile: its row says so, and the preview follows once it is there.
     else if (folderHeld()) previewed = null;
     else if (r?.type === "Refused") error.textContent = product("importStale");
@@ -175,14 +182,22 @@ export function importStep(ctx: GuideContext): Step {
     if (folder && at.path !== null && !folderHeld() && previewed !== at.path) void preview(at.path);
   };
   const update = (view: WorkbenchView) => {
-    place.update(view, importing);
+    place.update(view, done ? "imported" : importing ? "importing" : undefined);
+    change.disabled = importing;
     follow();
   };
   change.onclick = async () => {
     const r = await run({ type: "ChooseJavaFolder", program: false });
     if (r?.type !== "FolderChosen") return;
-    folder = r.path;
-    program = previewed = null;
+    if (r.path !== folder) {
+      // Other settings: nothing chosen for the last ones applies, nor does a preview still to come.
+      folder = r.path;
+      program = chosen = parts = null;
+      requests++;
+      body.replaceChildren();
+      ctx.refresh();
+    }
+    previewed = null;
     drawFolder();
     follow();
   };
@@ -210,7 +225,8 @@ export function importStep(ctx: GuideContext): Step {
       }
       if (!report) return false;
       done = true;
-      place.element.hidden = true;
+      if (state.view) update(state.view);
+      place.shown();
       // The report takes the page; the folder can no longer change.
       folderRow.hidden = true;
       element.querySelector(".ds-group-title")?.remove();

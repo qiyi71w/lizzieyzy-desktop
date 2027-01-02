@@ -659,7 +659,8 @@ its own data folder.
 **In the first-use guide.** The **Import settings** (导入设置) and **Engine** (引擎) pages offer
 **Change location** and **Use existing folder** while the folder is empty, with the same checks
 and warnings. Engine packages, weights and the files copied from LizzieYzy Next (Java) then go
-there. Once the folder has content, the guide only shows it and links to **Location**.
+there. Once the folder has content, and on the page with the import's report, the guide only shows
+it and links to **Location**.
 
 **Portable program.** Its folder is always `user-data\resources`, and **Location** only shows it. To
 put it elsewhere, close the program and move the whole program folder.

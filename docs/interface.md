@@ -522,12 +522,15 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   with a password or key, the other remembered credentials, the program folder, replacements,
   the saved games — with the engine table folded under **Engine details** (引擎明细); the report
   after the import is the Help dialog's; the page also shows the [engines and games folder](settings-and-data.md#location-of-the-engines-and-games-folder)
-  the engine files are copied to), **Engine** (the
+  the engine files are copied to, after the import only with a link to **Location** (存放位置)), **Engine** (the
   engines there are, the default one being the one **Load at startup** (程序启动时自动加载) >
   **Default engine** (默认引擎) loads; each tagged as starting correctly, failed to start or not
   checked, the last for one this
   session never started — remote engines are not started to find out — and the commands shown
-  with their credentials masked; or this computer and the ways to get one: download the
+  with their credentials masked; when the engines and games folder has a package none of them
+  runs and a weight for it, also **Use an engine package already in the folder**
+  (使用文件夹里已有的引擎包), which adds an engine beside them, while **Keep using the current
+  engines** (继续使用现有的引擎) is chosen at first; or this computer and the ways to get one: download the
   recommended package and weight, an engine package already in the engines and games folder (shown
   when there is one: **Next** asks for a weight, checks that the engine starts and then asks as
   **Use this setup** does, without a download), an existing KataGo, a downloaded package, or
@@ -562,7 +565,9 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   source** (下载源) above the guide. **Import settings** and **Engine** show where the engines and
   games folder is and the free space of its disk. While the folder is empty, **Change location**
   (更换位置) and **Use existing folder** (选用已有文件夹) work there as in **Engine settings** >
-  **Location** (存放位置); the import preview, the packages and the free space follow at once.
+  **Location**; the import preview, the packages and the free space follow at once. The new preview
+  keeps what was chosen for the same LizzieYzy Next (Java) folder, except the confirmation to
+  replace something; another folder starts with the default choices.
   A folder with content is only shown, with a link to **Location**; the portable program's is
   always only shown. While the location changes the guide stays on its page; while it changes or the folder
   cannot be used, nothing is imported or downloaded and the page says why. Engines added in

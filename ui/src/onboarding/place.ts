@@ -1,6 +1,7 @@
 // The 引擎与棋谱文件夹 on 导入设置 and 引擎, before anything is put into it: where it is and the space
 // left on its disk. While it is empty another place or an existing folder can take over here, asked
-// and checked as on 引擎设置's 存放位置 page (setup/location.ts); with content that page changes it.
+// and checked as on 引擎设置's 存放位置 page (setup/location.ts); with content, and on the import's
+// report, that page changes it.
 import { run, state } from "../app";
 import type { FolderView, WorkbenchView } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";
@@ -28,8 +29,8 @@ function inTheWay(importing: boolean): string | null {
 
 export interface FolderBlock {
   element: HTMLElement;
-  /** `importing`: the page's own import is under way. */
-  update(view: WorkbenchView, importing?: boolean): void;
+  /** `own`: the page's own import is under way, or done (the location is then only shown). */
+  update(view: WorkbenchView, own?: "importing" | "imported"): void;
   /** The page is shown: what the folder holds may have changed since. */
   shown(): void;
 }
@@ -51,7 +52,7 @@ export function folderBlock(ctx: GuideContext): FolderBlock {
     return button;
   };
 
-  function draw(folder: FolderView, waits: string | null): void {
+  function draw(folder: FolderView, waits: string | null, imported: boolean): void {
     const { problem, task } = folder, portable = folder.place === "Portable";
     const note = (text: string, page = false) => {
       const line = el("p", "ds-note", text);
@@ -72,7 +73,7 @@ export function folderBlock(ctx: GuideContext): FolderBlock {
     place.dataset.key = "guide.location.path";
     const controls: HTMLElement[] = [];
     if (task) controls.push(action("guide.location.cancel", product("cancel"), () => run({ type: "Folder", op: { type: "Cancel" } }), task.phase !== "Cancelling"));
-    else if (folder.empty && !problem && !portable && !folder.no_locks) {
+    else if (folder.empty && !problem && !portable && !folder.no_locks && !imported) {
       controls.push(change("guide.location.change", product("folderChange"), "New", waits), change("guide.location.existing", product("folderUseExisting"), "Existing", waits));
       if (folder.place === "Chosen") controls.push(change("guide.location.default", product("folderUseDefault"), "Default", waits));
     }
@@ -94,23 +95,24 @@ export function folderBlock(ctx: GuideContext): FolderBlock {
       note(product("problemEffect"), true);
     } else if (portable) note(product("folderPortable"));
     else if (folder.no_locks) note(product("folderCannot", product("folderNoLocks", folder.no_locks)));
-    else if (folder.empty) note(product("folderChangeEmpty"));
     else if (folder.empty === false) note(product("obPlaceContent"), true);
+    else if (imported) note(product("obPlaceElsewhere"), true);
+    else if (folder.empty) note(product("folderChangeEmpty"));
     if (folder.outcome && folder.outcome.id > before && folder.outcome.end.type === "Cancelled") note(endText(folder.outcome.end)).setAttribute("role", "status");
   }
 
   return {
     element,
     shown: measure,
-    update({ folder }, importing = false) {
+    update({ folder }, own) {
       const ended = resourceView()?.lastOutcome?.task;
       if (ended !== measuredAfter) {
         measuredAfter = ended;
         if (element.isConnected) measure();
       }
-      const waits = inTheWay(importing);
+      const waits = inTheWay(own === "importing"), imported = own === "imported";
       // Not on each copied file: a press on 取消 would be lost.
-      const shape = JSON.stringify([{ ...folder, used: null, left: null, task: folder.task?.phase }, waits]);
+      const shape = JSON.stringify([{ ...folder, used: null, left: null, task: folder.task?.phase }, waits, imported]);
       if (shape === drawn) {
         if (progress && folder.task) progress.textContent = phaseText(folder.task);
         return;
@@ -118,7 +120,7 @@ export function folderBlock(ctx: GuideContext): FolderBlock {
       drawn = shape;
       const at = document.activeElement as HTMLElement | null, inside = element.contains(at);
       if (inside && at?.dataset.key && at.dataset.key !== "guide.location.cancel") used = at.dataset.key;
-      draw(folder, waits);
+      draw(folder, waits, imported);
       if (!inside) return;
       // While it is measured there is no control: the block keeps the focus, which would go to the
       // main button.
