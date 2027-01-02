@@ -34,4 +34,5 @@ LangString gamesUnknown ${LANG_KOREAN} "프로그램에서 엔진과 기보의 �
 LangString deletingData ${LANG_KOREAN} "선택한 데이터를 삭제하는 중..."
 LangString dataLeftTitle ${LANG_KOREAN} "일부 데이터가 이 컴퓨터에 남아 있습니다"
 LangString dataLeftSubtitle ${LANG_KOREAN} "창을 닫기 전에 필요한 위치를 적어 두세요."
-LangString dataUnknown ${LANG_KOREAN} "선택한 데이터를 삭제하는 동안 프로그램에 오류가 발생했거나 응답이 없었습니다. 다음 위치에 데이터가 남아 있을 수 있습니다. 확인한 뒤 직접 삭제하세요."
+LangString dataUnknown ${LANG_KOREAN} "선택한 데이터를 삭제하는 동안 프로그램에 오류가 발생했거나 응답이 없었습니다. 다음 위치에 데이터가 남아 있을 수 있습니다. 확인한 뒤 선택한 항목만 직접 삭제하세요."
+LangString settingsKeep ${LANG_KOREAN} "엔진과 기보 삭제도 선택한 경우가 아니라면 이 폴더에 있는 다음 항목은 삭제하지 마세요. 이전 버전의 것을 포함한 엔진과 기보, 그리고 그 위치를 기록한 파일입니다."

@@ -34,4 +34,5 @@ LangString gamesUnknown ${LANG_TRADCHINESE} "程式沒有給出引擎與棋譜�
 LangString deletingData ${LANG_TRADCHINESE} "正在刪除所選資料..."
 LangString dataLeftTitle ${LANG_TRADCHINESE} "部分資料仍在這台電腦上"
 LangString dataLeftSubtitle ${LANG_TRADCHINESE} "關閉視窗前，請記下需要的位置。"
-LangString dataUnknown ${LANG_TRADCHINESE} "程式在刪除所選資料時出錯或沒有回應，以下位置可能還有未刪除的內容。請檢查並手動刪除。"
+LangString dataUnknown ${LANG_TRADCHINESE} "程式在刪除所選資料時出錯或沒有回應，以下位置可能還有未刪除的內容。請檢查，只手動刪除所選的部分。"
+LangString settingsKeep ${LANG_TRADCHINESE} "如果沒有同時選擇刪除引擎與棋譜，請不要刪除這些資料夾裡的以下內容。它們是引擎與棋譜（包括以前版本留下的）和記錄其位置的檔案："

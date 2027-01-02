@@ -34,4 +34,5 @@ LangString gamesUnknown ${LANG_JAPANESE} "エンジンと棋譜の場所をプ�
 LangString deletingData ${LANG_JAPANESE} "選択したデータを削除しています..."
 LangString dataLeftTitle ${LANG_JAPANESE} "一部のデータがこのコンピューターに残っています"
 LangString dataLeftSubtitle ${LANG_JAPANESE} "ウィンドウを閉じる前に、必要な場所を控えてください。"
-LangString dataUnknown ${LANG_JAPANESE} "選択したデータの削除中に、プログラムでエラーが発生したか、応答がなくなりました。次の場所にデータが残っている可能性があります。確認して手動で削除してください。"
+LangString dataUnknown ${LANG_JAPANESE} "選択したデータの削除中に、プログラムでエラーが発生したか、応答がなくなりました。次の場所にデータが残っている可能性があります。確認して、選択したものだけを手動で削除してください。"
+LangString settingsKeep ${LANG_JAPANESE} "エンジンと棋譜の削除も選択した場合を除き、これらのフォルダーにある次の項目は削除しないでください。以前のバージョンのものを含むエンジンと棋譜、およびその場所を記録したファイルです。"

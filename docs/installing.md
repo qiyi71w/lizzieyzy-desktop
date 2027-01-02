@@ -35,9 +35,10 @@ approved (see [Updates](updates.md#the-website-mirror)); it does not yet.
 **Installer.** Run the `-setup.exe`. It installs for the current user only and needs no
 administrator rights; the default folder is `%LOCALAPPDATA%\LizzieYzy Next` and you can choose
 another one. If the Microsoft Edge WebView2 Runtime is missing, the installer downloads and
-installs it. Installing a newer version over an existing one updates it in place. The installer
-and the uninstaller use the system's language: Simplified or Traditional Chinese, Japanese,
-Korean, or English for every other one.
+installs it. Installing a newer version over an existing one updates it in place. If you choose
+*Uninstall before installing* there, only the program is replaced: none of your data is deleted.
+The installer and the uninstaller use the system's language: Simplified or Traditional Chinese,
+Japanese, Korean, or English for every other one.
 
 Uninstall it from *Settings > Apps*. Your data is kept unless you tick one of the two options,
 which are independent and start unticked:
@@ -57,7 +58,8 @@ engines and games are kept when their folder cannot be found (its disk is not co
 be read or lacks the file that marks it as the program's (`.lizzieyzy-next-data`), and when the
 record of its place cannot be read. Nothing is deleted while another copy of the program is
 running. The last page lists what was not deleted and where it is, including earlier places that
-may still hold engines and games, so you can delete it by hand. A silent uninstall (`/S`) and an
+may still hold engines and games, so you can delete it by hand. Where it names a folder that also
+holds something you did not select, it says what to keep. A silent uninstall (`/S`) and an
 update never delete any of this data.
 
 **Portable zip.** Extract the zip to a folder you can write to (not under `C:\Program Files`) and
@@ -241,8 +243,22 @@ program first, then delete by hand:
   `engines-and-games-folder.json` in that same folder names it; delete this file too, so that a
   later installation uses the default place. Delete the whole folder only if nothing of your own is
   in it. Copy the games you want to keep from its `games` folder first.
-- **Settings and logs**: everything else in the folders above, except `resources` and, to keep using
-  engines and games in another location, `engines-and-games-folder.json`. Also delete
+- **Settings and logs**: everything else in the folders above. To keep your engines and games, do
+  not delete these, which are not settings or logs:
+  - `resources`, and `engines-and-games-folder.json`, which names the folder when you chose another
+    location;
+  - `strength-models`, `strength-humansl40-policy-cache`, `contribution`, `MyGames`, `EngineGames`,
+    `AnalyzedGames` and `ContributeGames`: models, contribution files and automatically saved games
+    of an earlier version that are not in `resources` (or the location you chose) yet. If you see
+    any of them directly in the folder for logs, engines and other data, they have not been brought
+    together: start the program once to do that, or keep them where they are;
+  - anything whose name is one of these followed by a dot and more, such as
+    `resources.move-0.1.0`, a copy that was cut off;
+  - any other folder with a `.lizzieyzy-next-data` file in it, which marks an engines and games
+    folder (the file is hidden: show it with Command-Shift-Period in Finder, or with `ls -a`), and
+    any folder named like one in `resources`, such as `engines`, `weights` or `games`.
+
+  Also delete
   `~/Library/Caches/cn.lizzieyzy.desktop` and `~/Library/WebKit/cn.lizzieyzy.desktop` on macOS, or
   `~/.cache/cn.lizzieyzy.desktop` on Linux. Saved passwords and keys are in the system's credential
   store: on macOS delete the entries whose names start with `cn.lizzieyzy.desktop.ai-commentary`

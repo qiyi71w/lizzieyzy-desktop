@@ -34,4 +34,5 @@ LangString gamesUnknown ${LANG_ENGLISH} "The program did not say where the engin
 LangString deletingData ${LANG_ENGLISH} "Deleting the selected data..."
 LangString dataLeftTitle ${LANG_ENGLISH} "Some data is still on this computer"
 LangString dataLeftSubtitle ${LANG_ENGLISH} "Note the locations you need before you close this window."
-LangString dataUnknown ${LANG_ENGLISH} "The program failed or stopped responding while deleting the selected data. Some of it may still be in these places. Check them and delete what is left by hand."
+LangString dataUnknown ${LANG_ENGLISH} "The program failed or stopped responding while deleting the selected data. Some of it may still be in these places. Check them and delete by hand only what you selected."
+LangString settingsKeep ${LANG_ENGLISH} "Unless you also chose to delete engines and games, do not delete the following inside these folders. They are engines and games, also from earlier versions, and the record of where they are:"

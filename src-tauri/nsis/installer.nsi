@@ -1,8 +1,9 @@
 ; The installer template of tauri-bundler 2.10.3 (Apache-2.0 OR MIT, Tauri Programme within The
 ; Commons Conservancy), the version in @tauri-apps/cli 2.12.3: src/bundle/windows/nsis/installer.nsi
 ; at commit 59b63ab500da9859f12d8888c3298bc29bba0b92 of https://github.com/tauri-apps/tauri.
-; Only what concerns the uninstaller's choice of data and its language differs, each place marked
-; with "LizzieYzy Next:". docs/development.md says how to compare it when the CLI is upgraded.
+; Only what concerns the uninstaller's choice of data and its language differs, and how the installer
+; runs an installed version's uninstaller, each place marked with "LizzieYzy Next:".
+; docs/development.md says how to compare it when the CLI is upgraded.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)
@@ -190,6 +191,10 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; 4. Custom page to ask user if he wants to reinstall/uninstall
 ;    only if a previous installation was detected
 Var ReinstallPageCheck
+; LizzieYzy Next: what PageLeaveReinstall goes by, kept from CheckIfAppIsRunning, which uses the
+; registers
+Var ReinstallVersion ; $R0: same(0)/upgrading(1)/downgrading(-1)
+Var ReinstallFirst   ; $R2: the first radio button
 Page custom PageReinstall PageLeaveReinstall
 Function PageReinstall
   ; Uninstall previous WiX installation if exists.
@@ -238,6 +243,7 @@ Function PageReinstall
 
   nsis_tauri_utils::SemverCompare "${VERSION}" $R0
   Pop $R0
+  StrCpy $ReinstallVersion $R0 ; LizzieYzy Next
   ; Reinstalling the same version
   ${If} $R0 = 0
     StrCpy $R1 "$(alreadyInstalledLong)"
@@ -282,6 +288,7 @@ Function PageReinstall
 
     ${NSD_CreateRadioButton} 30u 50u -30u 8u $R2
     Pop $R2
+    StrCpy $ReinstallFirst $R2 ; LizzieYzy Next
     ${NSD_OnClick} $R2 PageReinstallUpdateSelection
 
     ${NSD_CreateRadioButton} 30u 70u -30u 8u $R3
@@ -314,6 +321,9 @@ Function PageReinstallUpdateSelection
   ${EndIf}
 FunctionEnd
 Function PageLeaveReinstall
+  ; LizzieYzy Next: a check for the running program that was cancelled came back to this page
+  StrCpy $R0 $ReinstallVersion
+  StrCpy $R2 $ReinstallFirst
   ${NSD_GetState} $R2 $R1
 
   ; If migrating from Wix, always uninstall
@@ -351,6 +361,16 @@ Function PageLeaveReinstall
   ${EndIf}
 
   reinst_uninstall:
+    ; LizzieYzy Next: the uninstaller of a version that this one replaces runs passively (/P, below),
+    ; and would end a running program without asking: ask here
+    ${If} $WixMode <> 1
+    ${AndIf} $R0 <> 0
+      ReadRegStr $R4 SHCTX "${MANUPRODUCTKEY}" ""
+      ReadRegStr $R5 SHCTX "${UNINSTKEY}" "MainBinaryName"
+      ${IfThen} $R5 == "" ${|} StrCpy $R5 "${MAINBINARYNAME}.exe" ${|}
+      !insertmacro CheckIfAppIsRunning "$R4\$R5" "${PRODUCTNAME}"
+    ${EndIf}
+
     HideWindow
     ClearErrors
 
@@ -361,7 +381,14 @@ Function PageLeaveReinstall
       ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
       ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
-      ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
+      ; LizzieYzy Next: also when this installer goes on to replace that version. Its uninstaller then
+      ; has no page on which data could be chosen for deletion, and deletes none; that of earlier
+      ; versions, Tauri's own, is the same in this. Unlike with /UPDATE the shortcuts go with the old
+      ; program: this installation makes them again, maybe for another folder.
+      ${If} $PassiveMode = 1
+      ${OrIf} $ReinstallVersion <> 0
+        StrCpy $R1 "$R1 /P" ; append /P
+      ${EndIf}
       StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
       ExecWait '$R1' $0
     ${EndIf}
@@ -448,6 +475,8 @@ Var DataResult         ; what the program said to the deletion: its exit code, `
 
 ; The program's exit code when its text says what stays
 !define DATA_LEFT 3
+; What is not settings and logs in the system folders (`system_folder_names` in uninstall.rs)
+!define NOT_SETTINGS "resources$\r$\nstrength-models$\r$\nstrength-humansl40-policy-cache$\r$\ncontribution$\r$\nMyGames$\r$\nEngineGames$\r$\nAnalyzedGames$\r$\nContributeGames$\r$\nengines-and-games-folder.json"
 ; A text box that wraps long paths and can be scrolled and copied from
 !define TEXTBOX 'nsDialogs::CreateControl EDIT "${DEFAULT_STYLES}|${WS_TABSTOP}|${WS_VSCROLL}|${ES_MULTILINE}|${ES_AUTOVSCROLL}|${ES_READONLY}" "${WS_EX_CLIENTEDGE}"'
 
@@ -588,6 +617,8 @@ Function un.PageDataLeft
     SendMessage $0 ${EM_REPLACESEL} 0 "STR:$(dataUnknown)$\r$\n"
     ${If} $DeleteSettings = ${BST_CHECKED}
       SendMessage $0 ${EM_REPLACESEL} 0 "STR:$\r$\n$(deleteSettings)$\r$\n$APPDATA\${BUNDLEID}$\r$\n$LOCALAPPDATA\${BUNDLEID}$\r$\n"
+      SendMessage $0 ${EM_REPLACESEL} 0 "STR:$\r$\n$(settingsKeep)$\r$\n"
+      SendMessage $0 ${EM_REPLACESEL} 0 "STR:${NOT_SETTINGS}$\r$\n"
     ${EndIf}
     ${If} $DeleteGames = ${BST_CHECKED}
       SendMessage $0 ${EM_REPLACESEL} 0 "STR:$\r$\n$(deleteGames)$\r$\n"

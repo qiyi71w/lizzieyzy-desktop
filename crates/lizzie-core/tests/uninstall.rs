@@ -5,7 +5,8 @@
 //! - `user_…`: the user's own files in and beside the program's subfolders;
 //! - `link_…`, `folder_…`, `earlier_…`, `identity_…`: what is never followed or touched;
 //! - `failure_…`: every single step refused, and the process ending at every step;
-//! - `running_…`: another copy of the program.
+//! - `running_…`: another copy of the program;
+//! - `by_hand_…`: what the user is told to delete instead.
 
 #[path = "support/move_files.rs"]
 mod move_files;
@@ -497,6 +498,61 @@ fn earlier_places_are_listed_and_stay() {
     assert_eq!(left, expected.map(|path| Left { path, why: Why::Earlier }));
 }
 
+/// A volume that takes names differing in case for one.
+fn ignoring_case(home: &Home) -> Fake {
+    Fake { other_volume: Some(home.at("")), fold: Some(|name| name.to_lowercase()), ..Fake::default() }
+}
+
+#[test]
+fn earlier_place_written_in_another_case_stays_on_a_volume_that_ignores_it() {
+    for written in ["Games/Earlier", "games/earlier", "GAMES/EARLIER"] {
+        let home = Home::with(Some(CHOSEN));
+        let folder = home.folder();
+        // In two steps: on a volume that ignores case the names are one.
+        fs::rename(folder.join("games"), folder.join("moving")).unwrap();
+        fs::rename(folder.join("moving"), folder.join("Games")).unwrap();
+        let old = folder.join("Games/Earlier");
+        engines(&old);
+        let before = tree(&old);
+        let named = folder.join(written);
+        location::write(&home.roots().local_data, Some(&folder), &[named.clone()], false, &SystemFiles).unwrap();
+
+        let left = home.delete_with(false, true, &ignoring_case(&home));
+
+        assert_eq!(tree(&old), before, "{written}");
+        assert!(left.contains(&Left { path: named, why: Why::Kept }), "{written}: {left:?}");
+        assert!(!folder.join("Games/MyGames").exists() && !folder.join("engines").exists());
+    }
+}
+
+#[test]
+fn earlier_place_written_in_another_case_stays_when_the_settings_go() {
+    let home = Home::with(None);
+    let roots = home.roots();
+    let old = roots.local_data.join("save/Earlier");
+    put(old.join("games/MyGames/game.sgf"), "(;)");
+    let before = tree(&old);
+    location::write(&roots.local_data, None, &[roots.local_data.join("SAVE/earlier")], false, &SystemFiles).unwrap();
+    home.delete_with(true, false, &ignoring_case(&home));
+    assert_eq!(tree(&old), before);
+    assert!(!roots.local_data.join("save/save.json").exists() && !roots.local_data.join("logs").exists());
+}
+
+#[test]
+fn earlier_place_is_not_another_folder_where_case_matters() {
+    let home = Home::with(Some(CHOSEN));
+    let folder = home.folder();
+    let (old, other) = (folder.join("weights/old"), folder.join("weights/OLD"));
+    engines(&old);
+    if other.exists() {
+        return; // this volume ignores case
+    }
+    engines(&other);
+    location::write(&home.roots().local_data, Some(&folder), &[old.clone()], false, &SystemFiles).unwrap();
+    home.delete(false, true);
+    assert!(old.join("games").is_dir() && !other.exists());
+}
+
 #[test]
 fn earlier_place_or_system_folder_inside_a_subfolder_stays() {
     // The chosen folder holds, in one of its subfolders, an earlier place and the user's system
@@ -674,6 +730,98 @@ fn running_program_keeps_all_its_data() {
         home.delete(true, true);
         assert!(!roots.local_data.exists() && !roots.config.exists());
     }
+}
+
+// ---------------------------------------------------------------------- what to delete by hand
+
+/// Engines and games of earlier versions, and files of the user's own, beside what is ticked.
+fn mixed(chosen: Option<&str>) -> Home {
+    let home = Home::with(chosen);
+    let roots = home.roots();
+    put(home.folder().join("my engines/engine.exe"), "mine");
+    put(roots.local_data.join("MyGames/game.sgf"), "(;)");
+    put(roots.local_data.join("strength-models/model.bin.gz"), "model");
+    put(roots.local_data.join("resources.move-0.1.0/weights/half.bin.gz"), "half");
+    put(roots.config.join("resources/engines/katago.exe"), "0.1.0");
+    home
+}
+
+#[test]
+fn by_hand_goes_what_the_program_would_have_deleted() {
+    for make in [Home::with, mixed] {
+        for chosen in [None, Some(CHOSEN)] {
+            for (settings, games) in [(true, false), (false, true), (true, true)] {
+                let case = format!("settings {settings}, games {games}, at {chosen:?}");
+                let home = make(chosen);
+                let folder = home.folder();
+                let running = ProcessLock::start(&home.roots().local_data);
+                assert!(matches!(running, Start::Go(_)));
+                let left = home.delete(settings, games);
+                drop(running);
+                for Left { path, why } in &left {
+                    assert_eq!(*why, Why::Running, "{case}");
+                    assert!(games || !folder.starts_with(path), "{case}: {}", path.display());
+                    if path.is_dir() {
+                        fs::remove_dir_all(path).unwrap();
+                    } else if path.exists() {
+                        fs::remove_file(path).unwrap();
+                    }
+                }
+                let program = make(chosen);
+                program.delete(settings, games);
+                let mut expected = program.tree();
+                // The two homes differ in the paths their records hold.
+                let mut found = home.tree();
+                for tree in [&mut expected, &mut found] {
+                    tree.values_mut().for_each(|content| *content = None);
+                }
+                assert_eq!(found, expected, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn by_hand_an_earlier_place_inside_a_subfolder_is_not_named() {
+    let home = Home::with(Some(CHOSEN));
+    let folder = home.folder();
+    let old = folder.join("weights/old");
+    engines(&old);
+    location::write(&home.roots().local_data, Some(&folder), &[old.clone()], false, &SystemFiles).unwrap();
+    let running = ProcessLock::start(&home.roots().local_data);
+    let left = home.delete(false, true);
+    drop(running);
+    assert!(left.iter().all(|left| !old.starts_with(&left.path)), "{left:?}");
+    for path in [folder.join("weights/user"), folder.join("games")] {
+        assert!(left.iter().any(|left| left.path == path), "{left:?}");
+    }
+}
+
+#[test]
+fn by_hand_what_has_to_stay_in_a_folder_that_cannot_be_listed_is_told() {
+    // The local data root, holding the folder in use and what earlier versions left.
+    let home = mixed(None);
+    let roots = home.roots();
+    let files = Fake { unreadable: Some(roots.local_data.clone()), ..Fake::default() };
+    let choice = Choice { settings: true, games: None };
+    let left = uninstall::delete(&roots, &choice, &files, QUIET);
+    assert!(left.iter().any(|left| left.path == roots.local_data), "{left:?}");
+    let stays = uninstall::not_ticked_in(&roots, &choice, &left, &files);
+    for name in ["resources", "MyGames", "strength-models", RECORD] {
+        assert!(stays.contains(&roots.local_data.join(name)), "{name}: {stays:?}");
+    }
+
+    // A subfolder holding an earlier place.
+    let home = Home::with(Some(CHOSEN));
+    let (roots, folder) = (home.roots(), home.folder());
+    let old = folder.join("weights/old");
+    engines(&old);
+    location::write(&roots.local_data, Some(&folder), &[old.clone()], false, &SystemFiles).unwrap();
+    let files = Fake { unreadable: Some(folder.join("weights")), ..Fake::default() };
+    let choice = Choice { settings: false, games: Some(folder.clone()) };
+    let left = uninstall::delete(&roots, &choice, &files, QUIET);
+    assert!(left.iter().any(|left| left.path == folder.join("weights")), "{left:?}");
+    assert_eq!(uninstall::not_ticked_in(&roots, &choice, &left, &files), [old]);
 }
 
 #[cfg(unix)]

@@ -101,6 +101,8 @@ fn execute(command: &Command, roots: &StorageRoots) -> io::Result<i32> {
             let mut notes = Vec::from_iter(found.problem.clone());
             notes.extend(found.earlier.into_iter().map(|path| Left { path, why: Why::Earlier }));
             text.left(&notes, &words, found.folder.as_deref());
+            let choice = Choice { settings: false, games: found.folder };
+            text.not_ticked(&uninstall::not_ticked_in(roots, &choice, &notes, &SystemFiles), &words);
             std::fs::write(answer, text.bytes())?;
             Ok(if found.problem.is_some() { LEFT } else { DONE })
         }
@@ -126,6 +128,7 @@ fn execute(command: &Command, roots: &StorageRoots) -> io::Result<i32> {
             let left = uninstall::delete(roots, &choice, &SystemFiles, Progress { step: &alive, again: &again });
             let mut text = Text::default();
             text.left(&left, &words, None);
+            text.not_ticked(&uninstall::not_ticked_in(roots, &choice, &left, &SystemFiles), &words);
             std::fs::write(report, text.bytes())?;
             Ok(if left.is_empty() { DONE } else { LEFT })
         }
@@ -209,6 +212,19 @@ impl Text {
         }
     }
 
+    /// What has to stay when the folders above are deleted by hand.
+    fn not_ticked(&mut self, paths: &[PathBuf], words: &Words) {
+        if paths.is_empty() {
+            return;
+        }
+        self.push("\r\n");
+        self.push(&words.not_ticked);
+        self.push("\r\n");
+        for path in paths {
+            self.path(path);
+        }
+    }
+
     fn bytes(&self) -> Vec<u8> {
         self.0.iter().flat_map(|unit| unit.to_le_bytes()).collect()
     }
@@ -269,6 +285,7 @@ struct Words {
     other_files: String,
     kept: String,
     earlier: String,
+    not_ticked: String,
 }
 
 impl Words {
@@ -301,6 +318,7 @@ fn reason<'a>(why: &Why, words: &'a Words) -> &'a str {
 mod tests {
     use super::*;
     use lizzie_core::storage::folder::{MARKER, SUBFOLDERS};
+    use lizzie_core::storage::process_lock::ProcessLock;
     use lizzie_core::storage::{location, Platform, SystemDirs};
     use std::fs;
 
@@ -381,6 +399,60 @@ mod tests {
             assert_eq!(read(&report), format!("{reason}\r\n{}\r\n", folder.display()));
             assert!(folder.join("games").is_dir() && !roots.config.exists());
         }
+    }
+
+    /// The report of deleting the settings alone in `roots`, in the language `identifier`.
+    fn settings_report(dir: &Path, roots: &StorageRoots, identifier: u16) -> String {
+        let (report, language) = (dir.join("r.txt"), identifier.to_string());
+        let delete: [&OsStr; 4] =
+            ["--uninstall-delete".as_ref(), report.as_ref(), language.as_ref(), "--settings".as_ref()];
+        assert_eq!(run(roots, &delete), LEFT);
+        read(&report)
+    }
+
+    #[test]
+    fn what_to_delete_by_hand_while_the_program_runs_leaves_out_the_engines_and_games() {
+        for (identifier, _) in LANGUAGES {
+            let dir = tempfile::tempdir().unwrap();
+            let roots = home(dir.path(), &dir.path().join("unused"));
+            location::clear(&roots.local_data, &SystemFiles).unwrap();
+            let folder = roots.default_resources();
+            fs::create_dir_all(folder.join("games")).unwrap();
+            fs::write(folder.join(MARKER), "").unwrap();
+            let running = ProcessLock::start(&roots.local_data);
+            let report = settings_report(dir.path(), &roots, identifier);
+            drop(running);
+            let named: Vec<&Path> = report.lines().map(Path::new).filter(|line| line.is_absolute()).collect();
+            assert!(named.contains(&roots.local_data.join("logs").as_path()), "{report}");
+            assert!(named.contains(&roots.config.as_path()), "{report}");
+            assert!(!named.iter().any(|path| folder.starts_with(path)), "{report}");
+        }
+    }
+
+    #[test]
+    fn a_system_folder_to_delete_by_hand_is_told_with_what_has_to_stay_in_it() {
+        for (identifier, _) in LANGUAGES {
+            let dir = tempfile::tempdir().unwrap();
+            let roots = home(dir.path(), &dir.path().join("folder"));
+            // Redirected to a place that cannot be reached now.
+            fs::remove_dir_all(roots.config.parent().unwrap()).unwrap();
+            let report = settings_report(dir.path(), &roots, identifier);
+            let words = Words::of(Language::of(identifier)).unwrap();
+            let (_, stays) = report.split_once(&words.not_ticked).expect("says what has to stay");
+            for name in ["resources", "strength-models", "contribution", "MyGames", "ContributeGames", location::RECORD] {
+                let path = roots.config.join(name);
+                assert!(stays.lines().any(|line| Path::new(line) == path), "{name}: {report}");
+            }
+        }
+    }
+
+    /// The uninstaller's page for a program that failed has the names from its own script.
+    #[test]
+    fn the_script_names_everything_that_is_not_settings() {
+        let script = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("nsis/installer.nsi")).unwrap();
+        let names = script.lines().find_map(|line| line.strip_prefix("!define NOT_SETTINGS ")).unwrap();
+        let names: Vec<&str> = names.trim_matches('"').split("$\\r$\\n").collect();
+        assert_eq!(names, uninstall::system_folder_names().collect::<Vec<_>>());
     }
 
     #[test]
