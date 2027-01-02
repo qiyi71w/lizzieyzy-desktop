@@ -89,7 +89,7 @@ let regainFocus: (() => void) | null = null;
 async function tellEnd(outcome: FolderOutcome): Promise<void> {
   const { end } = outcome, left = remainingText(outcome);
   if (end.type === "Refused") await showRefusal(end.refusal);
-  else if (end.type === "Interrupted") await message(product("folderInterruptedTitle"), product("folderInterruptedText"));
+  else if (end.type === "Interrupted") await message(product("folderInterruptedTitle"), [product("folderInterruptedText"), left ? "" : product("folderInterruptedGone")].filter(Boolean).join("\n"));
   // The window 引擎设置 has its status line for it.
   else if (!left && !document.querySelector("[data-key='auto-setup']")) barNotice(endText(end), 8000, "success");
   if (left) {
