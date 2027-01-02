@@ -35,9 +35,30 @@ approved (see [Updates](updates.md#the-website-mirror)); it does not yet.
 **Installer.** Run the `-setup.exe`. It installs for the current user only and needs no
 administrator rights; the default folder is `%LOCALAPPDATA%\LizzieYzy Next` and you can choose
 another one. If the Microsoft Edge WebView2 Runtime is missing, the installer downloads and
-installs it. Installing a newer version over an existing one updates it in place. Uninstall it
-from *Settings > Apps*; your settings and logs are kept unless you tick the option to delete
-the application data.
+installs it. Installing a newer version over an existing one updates it in place. The installer
+and the uninstaller use the system's language: Simplified or Traditional Chinese, Japanese,
+Korean, or English for every other one.
+
+Uninstall it from *Settings > Apps*. Your data is kept unless you tick one of the two options,
+which are independent and start unticked:
+
+- **Delete settings and logs** (删除设置和日志) deletes everything the program keeps in its own
+  system folders ([listed below](#where-your-data-is)): settings, themes, logs, the **Save and
+  load** (存档与读档) slots, automatically recovered games, web page sign-ins and the passwords
+  and keys saved on this computer, which a portable copy of the program on this computer uses too.
+  The engines and games folder stays, also at its default place in those folders.
+- **Delete engines and games** (删除引擎与棋谱) deletes the program's subfolders of the engines
+  and games folder, whose real path the page shows, **with every file in them**, including games
+  and weights you put there yourself. Deleted games cannot be recovered. Files outside those
+  subfolders are kept, and the folder with them. A later installation uses the default place again.
+
+Links (symbolic links and directory junctions) are not followed: what they point to is kept. The
+engines and games are kept when their folder cannot be found (its disk is not connected), cannot
+be read or lacks the file that marks it as the program's (`.lizzieyzy-next-data`), and when the
+record of its place cannot be read. Nothing is deleted while another copy of the program is
+running. The last page lists what was not deleted and where it is, including earlier places that
+may still hold engines and games, so you can delete it by hand. A silent uninstall (`/S`) and an
+update never delete any of this data.
 
 **Portable zip.** Extract the zip to a folder you can write to (not under `C:\Program Files`) and
 run `lizzieyzy-next.exe` in the `LizzieYzy Next` folder. Nothing is installed, and the program
@@ -207,8 +228,27 @@ written.
 The installer uses these folders; the portable zip keeps the same files in its own `user-data`
 folder instead (see [Windows](#windows)). Uninstalling or deleting the program does not delete
 these folders, nor an engines and games folder you put
-[in another location](settings-and-data.md#location-of-the-engines-and-games-folder); deleting a
-portable folder deletes its `user-data` with it. **Help** > **Diagnostics
+[in another location](settings-and-data.md#location-of-the-engines-and-games-folder), except for
+what you tick in the [Windows uninstaller](#windows); deleting a
+portable folder deletes its `user-data` with it.
+
+On macOS and Linux, removing the program asks nothing about your data. To delete it, close the
+program first, then delete by hand:
+
+- **Engines and games**: the folder **Engine settings** (引擎设置) > **Location** (存放位置)
+  shows; look it up before you remove the program. Unless you changed it, it is `resources` in the
+  folder for logs, engines and other data above. If you chose another location, the file
+  `engines-and-games-folder.json` in that same folder names it; delete this file too, so that a
+  later installation uses the default place. Delete the whole folder only if nothing of your own is
+  in it. Copy the games you want to keep from its `games` folder first.
+- **Settings and logs**: everything else in the folders above, except `resources` and, to keep using
+  engines and games in another location, `engines-and-games-folder.json`. Also delete
+  `~/Library/Caches/cn.lizzieyzy.desktop` and `~/Library/WebKit/cn.lizzieyzy.desktop` on macOS, or
+  `~/.cache/cn.lizzieyzy.desktop` on Linux. Saved passwords and keys are in the system's credential
+  store: on macOS delete the entries whose names start with `cn.lizzieyzy.desktop.ai-commentary`
+  in *Keychain Access*; on Linux run `secret-tool clear application cn.lizzieyzy.desktop`.
+
+**Help** > **Diagnostics
 and Logs** (诊断与日志) shows the log files of the running program.
 
 If `config.json` is damaged (its content is not settings), the program keeps it in the same
