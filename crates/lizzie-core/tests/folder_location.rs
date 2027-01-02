@@ -467,6 +467,11 @@ fn engine(name: &str, program: &Path) -> EngineProfile {
 
 /// The program started in `home` as the shell starts it, with the engines given the first time.
 fn start(home: &Home, world: &World) -> Workbench {
+    start_after(home, world, false, false)
+}
+
+/// [`start`] after a start-up that did not finish moving or arranging the data.
+fn start_after(home: &Home, world: &World, data_move_unfinished: bool, arrangement_unfinished: bool) -> Workbench {
     let roots = home.roots();
     let location = location::locate(&roots);
     let roots = roots.with_location(&location);
@@ -478,8 +483,8 @@ fn start(home: &Home, world: &World) -> Workbench {
         location,
         around: home.around(),
         lock: hold(&roots.local_data),
-        data_move_unfinished: false,
-        arrangement_unfinished: false,
+        data_move_unfinished,
+        arrangement_unfinished,
     });
     wb.start_engines();
     world.serve(&mut wb);
@@ -745,6 +750,29 @@ fn what_stands_in_the_way_is_named_and_waited_for() {
     }
     assert_eq!(tree(&new), other);
     assert!(old.join(MARKER).is_file());
+}
+
+#[test]
+fn a_start_up_left_unfinished_or_without_locks_keeps_the_location() {
+    let (home, world) = (Home::new(), World::default());
+    drop(with_engine(&home, &world));
+    let engine = text(&home.roots().default_resources().join("engines/katago"));
+    let new = marked(home.at("disk/engines"));
+    for (data_move, arrangement, refusal) in [
+        (true, false, FolderRefusal::DataMoveUnfinished),
+        (false, true, FolderRefusal::ArrangementUnfinished),
+    ] {
+        let mut wb = start_after(&home, &World::default(), data_move, arrangement);
+        assert_eq!(plan(&mut wb, existing(&new)), Err(refusal));
+    }
+    let lock = home.roots().local_data.join("in-use.lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    let world = World::default();
+    let mut wb = start(&home, &world);
+    assert_eq!(world.running(), [engine], "the program works as usual");
+    assert!(matches!(plan(&mut wb, existing(&new)), Err(FolderRefusal::NoLocks { .. })));
+    assert!(wb.view(true).folder.no_locks.is_some());
 }
 
 #[test]
