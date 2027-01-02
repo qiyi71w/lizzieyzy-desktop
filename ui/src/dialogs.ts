@@ -20,6 +20,27 @@ export function focusFreeWindow(box: HTMLElement, focus: () => void): void {
   pendingWindowFocus.push(focus);
 }
 
+/** Moves the free window `target` by its title `handle`. */
+export function dragBy(handle: HTMLElement, target: HTMLElement): void {
+  handle.addEventListener("mousedown", (ev) => {
+    if (ev.button !== 0 || (ev.target as HTMLElement).closest("button")) return;
+    ev.preventDefault();
+    const dx = ev.clientX - target.offsetLeft, dy = ev.clientY - target.offsetTop;
+    const move = (e: MouseEvent) => {
+      target.style.left = `${e.clientX - dx}px`;
+      target.style.top = `${e.clientY - dy}px`;
+      // A window placed from the right or the bottom keeps its size.
+      target.style.right = target.style.bottom = "auto";
+    };
+    const up = () => {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+    };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+  });
+}
+
 /** A modal dialog or layer is open. `except` leaves out one layer (openModalLayer), so a modal
  *  asking about the others does not count itself. */
 export function dialogOpen(except?: HTMLElement): boolean {

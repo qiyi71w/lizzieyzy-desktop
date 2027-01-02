@@ -569,7 +569,7 @@ impl Workbench {
         };
         let models = match crate::strength::copy_java_models(
             &candidate.source.config_dir.join("strength-models"),
-            &self.strength_dir("strength-models"),
+            &self.storage.resources().strength_models(),
         ) {
             Ok(models) => models,
             Err(e) => {

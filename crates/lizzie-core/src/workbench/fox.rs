@@ -85,6 +85,7 @@ impl Workbench {
             | Command::SetDisplaySettings { .. } | Command::SetFrameFontSize { .. } | Command::SetBigWinrate { .. }
             | Command::RestoreBuiltInLayout { .. }
             | Command::ToggleIndependentBoard { .. } | Command::CloseIndependentBoard { .. }
+            | Command::FailedGame { .. } | Command::OpenGamesFolder
             | Command::OpenLogFolder | Command::ExportDiagnostics { .. } | Command::ClearDiagnosticHistory
             | Command::SetReplaceFileHint { .. }
             | Command::SetConsoleVisible { .. } | Command::SetQuickLinks { .. } | Command::LaunchQuickLink { .. }

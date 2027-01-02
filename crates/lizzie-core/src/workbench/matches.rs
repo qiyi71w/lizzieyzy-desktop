@@ -4,7 +4,7 @@ mod parameters;
 mod rules;
 mod saving;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::{SaveJob, Workbench};
@@ -568,12 +568,7 @@ impl Workbench {
                     .continue_position
                     .then(|| ((*self.doc.record).clone(), self.cursor));
                 let timestamp = chrono::Local::now().format("%Y%m%d%H%M%S").to_string();
-                let mut folder = self
-                    .storage
-                    .save_dir
-                    .parent()
-                    .unwrap_or(Path::new("."))
-                    .join("EngineGames");
+                let mut folder = self.storage.resources().engine_games();
                 if session.batch_enabled {
                     folder = folder.join(if session.batch_name.is_empty() {
                         safe(&format!("{}_VS_{}_{timestamp}", names[0], names[1]))
@@ -1863,14 +1858,7 @@ impl Workbench {
         r.outcome = Some(MatchOutcomeView {
             game: r.game,
             ordinal: r.ordinal,
-            games_dir: self
-                .storage
-                .save_dir
-                .parent()
-                .unwrap_or(Path::new("."))
-                .join("EngineGames")
-                .to_string_lossy()
-                .into_owned(),
+            games_dir: self.storage.resources().engine_games().to_string_lossy().into_owned(),
             batch: r.values.batch_enabled,
             end,
             started,

@@ -4,7 +4,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lizzie_core::api::{ApiError, CommandResult, CommentLabels, ErrorKind, ExportKind, RecoveryCommand, SlotRef, SlotThumbnail};
+use lizzie_core::api::{
+    ApiError, CommandResult, CommentLabels, ErrorKind, ExportKind, FailedGameCommand, RecoveryCommand, SlotRef, SlotThumbnail,
+};
 use lizzie_core::formats::{self, picture};
 use lizzie_core::workbench::{RecoveryStep, Workbench};
 use tauri::{AppHandle, Emitter, Manager};
@@ -12,7 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 use lizzie_core::diagnostics::journal::Notice;
-use crate::{application, chooser_start, publish, queue_write, read_record, Shared, State};
+use crate::{application, choose_sgf, publish, queue_write, read_record, Shared, State};
 
 /// Without an answer the automatic slot is written without a picture after this long.
 const EXIT_AUTOSAVE_WAIT: Duration = Duration::from_secs(2);
@@ -94,24 +96,9 @@ pub async fn export_record(
     record: Option<u64>,
 ) -> Result<CommandResult, ApiError> {
     let last_folder = shared.workbench.lock().unwrap().persisted().last_folder.clone();
-    let start_dir = chooser_start(app, last_folder);
-    let dialog = app.dialog().clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut builder = dialog
-            .file()
-            .add_filter("*.sgf", &["sgf", "SGF"])
-            .set_file_name(suggested_name);
-        if let Some(dir) = start_dir {
-            builder = builder.set_directory(dir);
-        }
-        builder.blocking_save_file()
-    })
-    .await
-    .map_err(unavailable)?;
-    let Some(selected) = picked.and_then(|p| p.into_path().ok()) else {
+    let Some(selected) = choose_sgf(app, last_folder, suggested_name).await? else {
         return Ok(CommandResult::Unchanged);
     };
-    let selected = selected.to_string_lossy().into_owned();
     let target = formats::save_target(&selected);
     if target != selected && Path::new(&target).exists() {
         return Ok(CommandResult::NeedsExportOverwriteConfirmation { kind, path: target });
@@ -137,6 +124,43 @@ pub fn start_export(
     queue_write(app, shared, job)
 }
 
+/// A 人机对局 game whose automatic save failed: "另存为" like the open record's (last folder,
+/// `*.sgf`, the name the automatic save had chosen), or giving it up. The open record is not
+/// touched.
+pub async fn failed_game(app: &AppHandle, shared: &State, id: u64, op: FailedGameCommand) -> Result<CommandResult, ApiError> {
+    let target = match op {
+        FailedGameCommand::Discard => {
+            let done = shared.workbench.lock().unwrap().discard_unsaved_game(id);
+            return Ok(crate::changed(app, shared, done));
+        }
+        FailedGameCommand::SaveTo { path } => path,
+        FailedGameCommand::ChooseAndSave => {
+            let (name, last_folder) = {
+                let wb = shared.workbench.lock().unwrap();
+                let Some(name) = wb.unsaved_game_name(id) else { return Ok(CommandResult::Unchanged) };
+                (name, wb.persisted().last_folder.clone())
+            };
+            let Some(selected) = choose_sgf(app, last_folder, name).await? else {
+                return Ok(CommandResult::Unchanged);
+            };
+            let target = formats::save_target(&selected);
+            if target != selected && Path::new(&target).exists() {
+                return Ok(CommandResult::NeedsOverwriteConfirmation { path: target });
+            }
+            target
+        }
+    };
+    let job = shared.workbench.lock().unwrap().begin_save_unsaved_game(id, &target);
+    Ok(match job {
+        Some(job) => {
+            let started = queue_write(app, shared, job);
+            publish(app, shared);
+            started
+        }
+        None => CommandResult::Unchanged,
+    })
+}
+
 /// 仅导出原题面 SGF: save chooser (last folder, `*.sgf`, `suggested_name`), then serial write of
 /// the pure 原题面 without wall stones or trial variations.
 pub async fn export_tsumego_problem(
@@ -154,24 +178,9 @@ pub async fn export_tsumego_problem(
         }
         wb.persisted().last_folder.clone()
     };
-    let start_dir = chooser_start(app, last_folder);
-    let dialog = app.dialog().clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut builder = dialog
-            .file()
-            .add_filter("*.sgf", &["sgf", "SGF"])
-            .set_file_name(suggested_name);
-        if let Some(dir) = start_dir {
-            builder = builder.set_directory(dir);
-        }
-        builder.blocking_save_file()
-    })
-    .await
-    .map_err(unavailable)?;
-    let Some(selected) = picked.and_then(|p| p.into_path().ok()) else {
+    let Some(selected) = choose_sgf(app, last_folder, suggested_name).await? else {
         return Ok(CommandResult::Unchanged);
     };
-    let selected = selected.to_string_lossy().into_owned();
     let target = formats::save_target(&selected);
     if target != selected && Path::new(&target).exists() {
         return Ok(CommandResult::NeedsTsumegoProblemOverwriteConfirmation { path: target });
@@ -215,7 +224,7 @@ pub fn copy_record(app: &AppHandle, shared: &State, record: Option<u64>) -> Resu
 pub async fn export_image(app: &AppHandle, shared: &State, png: String) -> Result<CommandResult, ApiError> {
     let png = picture::png_from_base64(&png).map_err(|e| ApiError::new(ErrorKind::InvalidArgument, e))?;
     let folder = shared.workbench.lock().unwrap().picture_folder();
-    let start_dir = chooser_start(app, folder);
+    let start_dir = crate::chooser_start(app, folder);
     let dialog = app.dialog().clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let mut builder = dialog.file();
@@ -331,7 +340,7 @@ pub fn recovery_thumbnail(state: tauri::State<'_, State>, slot: SlotRef) -> taur
     tauri::ipc::Response::new(bytes)
 }
 
-fn cancel_exit(shared: &Shared) {
+pub(crate) fn cancel_exit(shared: &Shared) {
     use std::sync::atomic::Ordering;
     shared.restart_after_exit.store(false, Ordering::SeqCst);
     shared.close_after_saves.store(false, Ordering::SeqCst);

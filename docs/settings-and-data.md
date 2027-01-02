@@ -215,9 +215,9 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   engine keeps naming it where it is. A file really inside is copied, also when the Java program
   folder was given through a link. With it ticked, the import copies before writing the settings, with progress and a
   **Stop copying** (停止复制) button; stopping or a failed copy leaves the settings and the
-  resources folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
+  engines and games folder unchanged. Each engine program's folder (for a `java -jar` engine, the JAR's
   folder) is copied whole, once however many
-  engines use it, under `java-import/engines/` in the resources folder. For a program directly
+  engines use it, under `java-import/engines/` in the engines and games folder. For a program directly
   in a Java root only the program and adjacent libraries come over. A copied program keeps the
   file name its command uses, as described for **Engines only**; the one exception is a command
   with a password that starts an iKataGo client through a link not named `ikatago…`: its copy
@@ -265,7 +265,7 @@ Importing LizzieYzy Next (Java) settings and where the program keeps its data.
   linked. If a program also needs the same config under a second name beside the program,
   choose a drive with hard links: the import stops rather than creating two independent
   files. A file already at the destination is never written over. The commands then
-  name the copies, saved relative to the resources folder. Copied engines are not engine
+  name the copies, saved relative to the engines and games folder. Copied engines are not engine
   packages: the report notes they are not managed here and can be replaced with this client's
   package in **Engine settings > Engine packages** (引擎设置 > 引擎包). On macOS, a local engine
   whose files were inside a LizzieYzy Next (Java) app that is no longer there (replaced by this
@@ -339,11 +339,10 @@ The program keeps its files per user in two folders named after the application 
 `hidden-themes.json`), imported opening libraries (`opening-libraries.json`), the copies of your
 stone sounds (`sounds/`), the credential store's files (`secure-credentials/`) and the SSH host
 keys you trusted (`ssh-known-hosts.json`). Everything else is in the local data folder: logs
-(`logs/journal-v1/`), the resources directory (`resources/`), the **Save and load**
-(存档与读档) slots (`save/`), the files of automatic analysis, engine games and **Contribute**
-(跑谱贡献) (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`, `contribution/`), the
+(`logs/journal-v1/`), the engines and games folder (引擎与棋谱文件夹, `resources/`, described
+below), the **Save and load** (存档与读档) slots (`save/`), the
 board synchronization tool's settings (`readboard_java/`), the **AI Commentary** (AI 解说)
-account list (`chatgpt/`), the strength-estimate models and caches, and the update releases
+account list (`chatgpt/`), and the update releases
 this program has accepted (`update-releases.json` with its lock file `update-releases.lock`, see
 [Updates](updates.md#where-updates-come-from)).
 
@@ -476,30 +475,64 @@ finished it never runs again. Known limitation: going back to version `0.1.0` af
 supported; it looks in the Roaming folder and finds neither the moved engines nor the logs and
 saves.
 
-Downloaded and imported engine resources live in the resources directory, `resources/` in the
-local data folder (`engines/<package>/` with a receipt,
+The engines and games folder is `resources/` in the local data folder. It holds everything large
+or growing, so it is the one folder to back up or look in: engine packages and weights, models
+and caches, what **Contribute** (跑谱贡献) downloads, and the automatically saved games. The
+file `.lizzieyzy-next-data` in it marks it as this program's; leave it there.
+
+Automatically saved games are in its `games/` folder, in the same place for every user. **File** >
+**Open auto-saved games** (打开自动保存的棋谱) opens it, making it first when nothing has been
+saved yet:
+
+| Folder in `games/` | What is saved there |
+| --- | --- |
+| `MyGames/` | Games against an engine |
+| `EngineGames/` | Engine games, with their summaries and winrate graphs |
+| `AnalyzedGames/` | Automatic analysis of a record that has no file of its own |
+| `ContributeGames/` | Games watched in **Contribute** |
+
+Earlier versions kept these four folders, and `strength-models/`,
+`strength-humansl40-policy-cache/` and `contribution/`, directly in the local data folder. The
+first start of this version moves them into the engines and games folder, after the move from
+version `0.1.0` above has finished and before anything reads the settings; a portable program does
+the same in its `user-data`. On one drive they are renamed; across drives (when `resources/` is a
+link to another drive) every file is copied, checked and written to the disk before its original
+is removed. Of two files with the same name and content one is kept. Of two different game records
+with the same name both are kept, the moved one as `<name> (2).sgf`; any other file that differs
+stays where it was. Links are not followed: across drives they stay, and so does a link that
+names its target relative to its own folder. Recent files and the folders the open and save
+dialogs start in follow the games. Each step is recorded in `arrangement.jsonl` in the local data
+folder, so a move that is cut off continues at the next start. When something stays behind,
+`Some items were not moved to the engines and games folder` lists each item and the reason after
+the program starts: at every start for what could not be moved, once for the rest. Known
+limitation: going back to version `0.1.0` is not supported. It does not find the strength models
+and **Contribute** files that were moved, and saves new games to the old folders; there is no
+move back.
+
+Downloaded and imported engine resources are in the same folder (`engines/<package>/` with a receipt,
 `weights/`, `configs/gtp.cfg` and `configs/analysis.cfg` (created once from the package's example
 files and never overwritten), `quick-analysis-models/` for the lightweight model, `runtime/nvidia/`
 on Windows, `downloads/` for package archives; an
 interrupted download stays next to its target as `<name>.part` and resumes from there); **Open
-app folder** (打开程序目录) opens it. Strength models imported for **Strength estimate** live in
-`strength-models/` and HumanSL 40 policy caches in `strength-humansl40-policy-cache/`, next to
-`resources/`. On a drive without hard links (exFAT or FAT), the files put into `resources/` are
+engines and games folder** (打开引擎与棋谱文件夹) in **Engine settings** (引擎设置) opens it.
+Strength models imported for **Strength estimate** are in
+`strength-models/` and HumanSL 40 policy caches in `strength-humansl40-policy-cache/`. On a drive without hard links (exFAT or FAT), the files put into `resources/` are
 copied into place rather than linked, never over an existing file (see
 [Engines](engines.md)).
 `config.json` keeps a path inside `resources/` relative to it, written as `{resources}` followed
 by the rest of the path (`{resources}/weights/…`; `{resources}\weights\…` on Windows), so engines
 made from downloaded or imported resources (for example with **New from downloaded files**
-(从已下载资源新建)) still start, unchanged, after the whole resources directory moves. This covers each
+(从已下载资源新建)) still start, unchanged, after the whole folder moves. This covers each
 engine's command and the program, `-model` and `-config` files it names (also written
 `-model=…` and `-config=…`, quoted or not, and paths in `-override-config` values), the record
 that marks an engine as set up from a package, the commands and files kept with an engine's
 benchmark and tuning results, the deep analysis command, the **Contribute** engine,
 config and command, the two engines of an engine match, the quick-launch programs, the
-lightweight model and the HumanSL model. Paths elsewhere stay absolute, and commands that run on
+lightweight model, the HumanSL model, the recent files, and the folders the open and save dialogs
+start in (kept in `persist.json`). Paths elsewhere stay absolute, and commands that run on
 another host (remote and cloud engines, a command that starts `ssh` or `plink`) are kept as
 written. When the settings are read, `{resources}` at the start of a path, including one written
-by hand, becomes the current resources directory when `/` follows it (on Windows also `\`); the
+by hand, becomes the current engines and games folder when `/` follows it (on Windows also `\`); the
 program, the engine settings and copied commands always show and use that real path. A
 `config.json` with absolute paths, as version `0.1.0` wrote it, is read as it is; its paths
 inside `resources/` become relative the next time the settings are saved. Known limitation: an
@@ -551,9 +584,9 @@ them as they are.
 local data folder: the tool keeps its own settings there (`readboard_boofcv_config.txt`, written when
 its window closes), and its help documents are copied there from the program's copy when they are
 missing or differ.
-**Contribute** runs KataGo in `contribution/` of the local data folder (its downloaded
+**Contribute** runs KataGo in `contribution/` of the engines and games folder (its downloaded
 models and finished-game SGFs stay there) and **Save all games** (保存所有棋谱) writes to
-`ContributeGames/<yyyy-MM-dd-HH>/` next to it. The training password is kept in the system
+`games/ContributeGames/<yyyy-MM-dd-HH>/` there. The training password is kept in the system
 credential storage like the keys above
 (for the current run only where none is available) and never in `config.json`; a `password=` value
 typed into the custom command is kept there too and saved as `password=******`, which the next start

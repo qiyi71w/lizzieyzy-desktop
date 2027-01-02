@@ -1,10 +1,11 @@
 //! 人机对弈 with a controlled GTP engine: the engine reservation, the engine-move transaction and
 //! its stale answers, the end of a game and the engine's restore.
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lizzie_core::api::{
-    BatchCommand, BatchMode, Command, CommandResult, EditCommand, GameCommand, GameEnd, GameKind, GamePhase,
+    BatchCommand, BatchMode, Command, CommandResult, EditCommand, FailedGameCommand, GameCommand, GameEnd, GameKind, GamePhase,
     LeaseAvailabilityView, OpenSource, ReadBoardCommand, ResourceCommand, ResourceResult, ScoreCommand,
 };
 use lizzie_core::browse::Navigation;
@@ -20,7 +21,7 @@ use lizzie_core::settings::{
     AiTimeMode, AiTimeSettings, AutoAnalysisSettings, AutoPlaySettings, GameSettings, KataTimeType, Storage,
 };
 use lizzie_core::web_board::parse_client_message;
-use lizzie_core::workbench::{OpenOrigin, Workbench};
+use lizzie_core::workbench::{OpenOrigin, SaveJob, Workbench};
 
 #[derive(Default)]
 struct Process {
@@ -400,7 +401,9 @@ fn resignations_record_the_winner_and_the_game_is_saved_to_my_games() {
     assert_eq!(g.wb.document().record.info.result, "B+R");
     let jobs = g.wb.take_background_saves();
     assert_eq!(jobs.len(), 1);
-    assert!(jobs[0].create_parent && jobs[0].path.parent().unwrap().ends_with("MyGames"), "{:?}", jobs[0].path);
+    let games = g._dir.path().join("data/resources/games/MyGames");
+    assert!(jobs[0].create_parent && jobs[0].path.parent() == Some(&games), "{:?}", jobs[0].path);
+    assert_eq!(Path::new(&g.wb.view(false).game_folders.play), games, "what the settings show");
     assert!(jobs[0].text.contains("RE[B+R]"));
     g.serve(&|_| None);
     assert_eq!(g.phase(), None);
@@ -410,6 +413,91 @@ fn resignations_record_the_winner_and_the_game_is_saved_to_my_games() {
     assert_eq!(g.game(GameCommand::Resign), CommandResult::Done);
     assert_eq!(g.wb.document().record.info.result, "W+R", "the human resigned as Black");
     assert_eq!(g.wb.view(false).game_outcome.map(|o| o.end), Some(GameEnd::HumanResigned));
+}
+
+/// Ends the running game with the human's resignation and returns its automatic save.
+fn resigned_save(g: &mut Game) -> SaveJob {
+    assert_eq!(g.game(GameCommand::Resign), CommandResult::Done);
+    g.serve(&|_| None);
+    let mut jobs = g.wb.take_background_saves();
+    assert_eq!(jobs.len(), 1);
+    jobs.remove(0)
+}
+
+fn play_white_stone_game(g: &mut Game, x: u16) -> SaveJob {
+    start(g, GameKind::Genmove, GameSettings { play_black: true, ..GameSettings::default() }, None);
+    g.serve(&|_| None);
+    play(g, x, 3);
+    g.serve(&|_| None);
+    g.answer_held("genmove W", "Q16");
+    g.serve(&|_| None);
+    resigned_save(g)
+}
+
+/// The automatic save of a game fails after the next game has begun: the failure is there at once,
+/// and 另存为 writes that very game while the running one goes on, neither its record, its file
+/// nor its unsaved state touched.
+#[test]
+fn a_game_whose_automatic_save_failed_is_saved_elsewhere_while_the_next_one_runs() {
+    let mut g = Game::new();
+    let job = play_white_stone_game(&mut g, 2);
+    assert!(g.wb.view(false).failed_game_saves.is_empty(), "nothing to say while it is being written");
+    start(&mut g, GameKind::Genmove, GameSettings { play_black: true, ..GameSettings::default() }, None);
+    g.serve(&|_| None);
+    play(&mut g, 9, 9);
+    g.serve(&|_| None);
+    assert!(g.wb.complete_save(job.ticket, Err("disk full".into())));
+    let before = g.wb.view(false);
+    assert!(before.save_outcome.is_none(), "not taken for the open record's own save");
+    let [failed] = &before.failed_game_saves[..] else { panic!("{:?}", before.failed_game_saves) };
+    assert_eq!((failed.path.as_str(), failed.reason.as_str(), failed.saving), (job.path.to_str().unwrap(), "disk full", false));
+    assert!(g.wb.has_unsaved_games());
+
+    // The running game's gate admits it.
+    let target = g._dir.path().join("elsewhere").join("kept.sgf");
+    let id = failed.id;
+    let op = FailedGameCommand::SaveTo { path: target.to_str().unwrap().into() };
+    assert_eq!(g.wb.game_gate(&Command::FailedGame { id, op }), None);
+    assert_eq!(g.wb.game_gate(&Command::OpenGamesFolder), None);
+    assert_eq!(g.wb.unsaved_game_name(id).as_deref(), job.path.file_stem().unwrap().to_str());
+
+    // The first place refuses too: the game stays, with the new reason.
+    let refused = g.wb.begin_save_unsaved_game(id, "/refused/x.sgf").unwrap();
+    assert!(g.wb.view(false).failed_game_saves[0].saving);
+    assert!(g.wb.begin_save_unsaved_game(id, "/twice.sgf").is_none(), "one attempt at a time");
+    assert!(!g.wb.discard_unsaved_game(id), "not given up while it is written");
+    g.wb.complete_save(refused.ticket, Err("no such folder".into()));
+    let again = g.wb.view(false).failed_game_saves.remove(0);
+    assert_eq!((again.path.as_str(), again.reason.as_str(), again.saving), ("/refused/x.sgf", "no such folder", false));
+
+    let save = g.wb.begin_save_unsaved_game(id, target.to_str().unwrap()).unwrap();
+    assert_eq!((&save.path, &save.text), (&target, &job.text), "the finished game, not the running one");
+    g.wb.complete_save(save.ticket, Ok(()));
+    let after = g.wb.view(false);
+    assert!(after.failed_game_saves.is_empty() && after.save_outcome.is_none() && !g.wb.has_unsaved_games());
+    assert_eq!(after.document.id, before.document.id);
+    let file = |v: &lizzie_core::api::WorkbenchView| (v.document.path.clone(), v.document.revision, v.document.saved_revision, v.document.unsaved);
+    assert_eq!(file(&after), file(&before));
+    assert!(after.document.unsaved);
+    assert_eq!(after.recent_files, before.recent_files);
+    assert_eq!(g.wb.persisted().last_folder.as_deref(), target.parent().unwrap().to_str(), "the next chooser starts there");
+    g.answer_held("genmove W", "D4");
+    assert_eq!(last_move(&g.wb), Some((Stone::White, Some(Point { x: 3, y: 15 }))), "the game goes on");
+}
+
+/// Two failures are told apart: giving one up leaves the other.
+#[test]
+fn each_failed_game_is_kept_until_it_is_saved_or_given_up() {
+    let mut g = Game::new();
+    let first = play_white_stone_game(&mut g, 2);
+    let second = play_white_stone_game(&mut g, 4);
+    g.wb.complete_save(first.ticket, Err("a".into()));
+    g.wb.complete_save(second.ticket, Err("b".into()));
+    let ids: Vec<u64> = g.wb.view(false).failed_game_saves.iter().map(|f| f.id).collect();
+    assert_eq!(ids.len(), 2);
+    assert!(g.wb.discard_unsaved_game(ids[0]));
+    assert!(g.wb.begin_save_unsaved_game(ids[0], "/x.sgf").is_none());
+    assert_eq!(g.wb.begin_save_unsaved_game(ids[1], "/x.sgf").unwrap().text, second.text);
 }
 
 #[test]

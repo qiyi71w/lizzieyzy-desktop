@@ -18,6 +18,7 @@ use resource_paths::PathForm;
 use std::path::{Path, PathBuf};
 
 use crate::humansl::{CoachLevel, Pace};
+use crate::storage::folder::ResourcesFolder;
 use crate::storage::Platform;
 
 use serde::{Deserialize, Serialize};
@@ -2568,6 +2569,19 @@ impl Config {
         }
         self.recent_files.push(path.to_string());
     }
+
+    /// Keeps the newest of recent entries that name one file: two old places of a record can have
+    /// become one ([`crate::storage::arrangement`]).
+    fn recent_once(&mut self) {
+        let mut at = 0;
+        while at < self.recent_files.len() {
+            if self.recent_files[at + 1..].contains(&self.recent_files[at]) {
+                self.recent_files.remove(at);
+            } else {
+                at += 1;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -2704,15 +2718,13 @@ pub struct Persisted {
 pub struct Storage {
     /// 配置根: the settings and what belongs with them ([`Storage::in_config_root`]).
     pub config_dir: PathBuf,
-    /// 本机数据根: everything else. It is also Java's work directory for the files 自动分析,
-    /// 人机对弈 and 跑谱贡献 write (`AnalyzedGames/`, `MyGames/`, `ContributeGames/`,
-    /// `contribution/`) and holds the strength-estimate models and caches.
+    /// 本机数据根: everything else.
     pub data_dir: PathBuf,
     pub config_file: PathBuf,
     pub persist_file: PathBuf,
     pub logs_dir: PathBuf,
-    /// 资源目录: downloaded and imported engine resources (packages, weights, runtimes, partial
-    /// downloads).
+    /// 引擎与棋谱文件夹: the engine resources, the strength-estimate models and the automatically
+    /// saved games. What is where in it: [`Storage::resources`].
     pub resources_dir: PathBuf,
     /// 存档与读档 slots (Java `save/`).
     pub save_dir: PathBuf,
@@ -2734,6 +2746,11 @@ impl Storage {
             save_dir: data_dir.join("save"),
             readboard_java_dir: data_dir.join("readboard_java"),
         }
+    }
+
+    /// The places in the 引擎与棋谱文件夹.
+    pub fn resources(&self) -> ResourcesFolder<'_> {
+        ResourcesFolder::new(&self.resources_dir)
     }
 
     /// The imported 开局库.
@@ -2832,6 +2849,7 @@ pub fn load_config(path: &Path, resources_dir: &Path) -> LoadedConfig {
     };
     if let Ok(mut config) = serde_json::from_slice::<Config>(&bytes) {
         config.convert_resource_paths(resources_dir, PathForm::Actual);
+        config.recent_once();
         config.engine.note_earlier_families();
         let legacy = serde_json::from_slice(&bytes).ok().and_then(|raw| crate::layout::LegacyConfig::read(&raw));
         return LoadedConfig { config, file: SettingsFile::Usable, notice: None, legacy, bytes: Some(bytes) };
@@ -2922,6 +2940,22 @@ pub(crate) fn write_config(path: &Path, config: &Config, resources_dir: &Path) -
     write_json(path, &stored)
 }
 
+/// Reads the window state ([`load_json`]), paths into the resources directory made actual as
+/// [`load_config`] does.
+pub fn load_persisted(storage: &Storage) -> Persisted {
+    let mut persisted: Persisted = load_json(&storage.persist_file);
+    persisted.convert_resource_paths(&storage.resources_dir, PathForm::Actual);
+    persisted
+}
+
+/// Writes the window state ([`save_json`]) with paths into the resources directory in their stored
+/// form; `persisted` itself keeps actual paths.
+pub fn save_persisted(storage: &Storage, persisted: &Persisted) -> std::io::Result<()> {
+    let mut stored = persisted.clone();
+    stored.convert_resource_paths(&storage.resources_dir, PathForm::Stored);
+    save_json(&storage.persist_file, &stored)
+}
+
 /// Rewrites the settings file at `path` so that its paths into the resources directory
 /// `resources_dir` take the stored form ([`resource_paths`]), except paths naming `keep` (paths
 /// relative to `resources_dir`, and what is below them; an empty one is `resources_dir` itself),
@@ -2930,24 +2964,35 @@ pub(crate) fn write_config(path: &Path, config: &Config, resources_dir: &Path) -
 /// included, stays as it was written. A missing file, or one that is not settings, is left as it
 /// is.
 pub fn store_resource_paths(path: &Path, resources_dir: &Path, keep: &[PathBuf]) -> std::io::Result<()> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
+    rewrite::<Config>(path, |config| {
+        config.convert_resource_paths(resources_dir, PathForm::Actual);
+        config.store_resource_paths_keeping(resources_dir, keep);
+    })
+}
+
+/// [`rewritten`] for the file at `path`; a missing file is left alone.
+pub(crate) fn rewrite<T: Clone + Serialize + for<'de> Deserialize<'de>>(path: &Path, change: impl FnOnce(&mut T)) -> std::io::Result<()> {
+    let Some(bytes) = read_previous(path)? else { return Ok(()) };
+    let changed = rewritten::<T>(&bytes, |value| {
+        change(value);
+        Ok(())
+    })?;
+    changed.map_or(Ok(()), |bytes| write_atomic(path, &bytes))
+}
+
+/// The settings or window-state file `bytes` with the strings `change` changes in it, everything
+/// else as it was written; `None` when `change` changes none or `bytes` is not such a file.
+pub(crate) fn rewritten<T: Clone + Serialize + for<'de> Deserialize<'de>>(
+    bytes: &[u8],
+    change: impl FnOnce(&mut T) -> std::io::Result<()>,
+) -> std::io::Result<Option<Vec<u8>>> {
+    let (Ok(mut raw), Ok(written)) = (serde_json::from_slice::<serde_json::Value>(bytes), serde_json::from_slice::<T>(bytes)) else {
+        return Ok(None);
     };
-    let (Ok(mut raw), Ok(written)) = (
-        serde_json::from_slice::<serde_json::Value>(&bytes),
-        serde_json::from_slice::<Config>(&bytes),
-    ) else {
-        return Ok(());
-    };
-    let mut stored = written.clone();
-    stored.convert_resource_paths(resources_dir, PathForm::Actual);
-    stored.store_resource_paths_keeping(resources_dir, keep);
-    if !patch_strings(&mut raw, &serde_json::to_value(&written)?, &serde_json::to_value(&stored)?) {
-        return Ok(());
-    }
-    save_json(path, &raw)
+    let mut changed = written.clone();
+    change(&mut changed)?;
+    let patched = patch_strings(&mut raw, &serde_json::to_value(&written)?, &serde_json::to_value(&changed)?);
+    Ok(if patched { Some(serde_json::to_vec_pretty(&raw)?) } else { None })
 }
 
 /// Puts into `raw` each string where `after` differs from `before` (both of one shape), when
@@ -3021,7 +3066,7 @@ pub fn save_both(storage: &Storage, config: &Config, persisted: Option<&Persiste
 pub(crate) fn write_both(storage: &Storage, config: &Config, persisted: Option<&Persisted>, previous: Option<&[u8]>) -> std::io::Result<Vec<u8>> {
     let bytes = write_config(&storage.config_file, config, &storage.resources_dir)?;
     if let Some(p) = persisted {
-        if let Err(e) = save_json(&storage.persist_file, p) {
+        if let Err(e) = save_persisted(storage, p) {
             return Err(put_back(&storage.config_file, previous, e));
         }
     }

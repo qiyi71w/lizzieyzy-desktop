@@ -476,8 +476,8 @@ record's saved analysis is unchanged.
   replacement ends the run without transferring it; positions deleted after the run planned them are
   skipped. Automatic saves after at least one completed position use the existing serial save lane:
   `<name>_Analyzed_<yyyyMMddHHmmss>.sgf` beside the source (`Analyzed` in the interface language),
-  or `AnalyzedGames/<timestamp>.sgf` in
-  this client's application data directory for a new record. They are copies, not a rename of
+  or `AnalyzedGames/<timestamp>.sgf` among the
+  [automatically saved games](settings-and-data.md#data-folders) for a new record. They are copies, not a rename of
   the source. The root gets Java's AI-match/top-ten-difference summaries for sides with at least
   ten evaluable moves; like Java, the open record shows them too without becoming unsaved.
 - **Batch analyze** (`Ctrl+O` on the board, **Analyze** menu or the **Auto analysis** popup; also

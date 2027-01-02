@@ -36,6 +36,8 @@ function chooses(command: Command): boolean {
       return true;
     case "Batch":
       return command.op.type === "Choose" || command.op.type === "AddFiles";
+    case "FailedGame":
+      return command.op.type === "ChooseAndSave";
     case "SshCredential":
       return command.op.type === "ChooseKeyFile";
     case "Contribution":

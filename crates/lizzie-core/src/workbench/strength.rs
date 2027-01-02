@@ -181,16 +181,13 @@ fn resolve_executable(program: &str, roots: &[PathBuf]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 impl Workbench {
-    pub(super) fn strength_dir(&self, name: &str) -> PathBuf {
-        self.storage.data_dir.join(name)
-    }
     /// Controlled-engine scenarios admit their stand-in HumanSL model by its own digest instead of
     /// the official one (the official network is not part of the test fixtures).
     pub fn set_strength_human_digest(&mut self, digest: &str) {
         self.strength.human_digest = digest.into();
     }
     pub(super) fn strength_reload_models(&mut self) {
-        self.strength.models = s::selectable_models(&self.strength_dir("strength-models"), &self.strength.models);
+        self.strength.models = s::selectable_models(&self.storage.resources().strength_models(), &self.strength.models);
     }
     /// `effectiveModel` over the cached selectable models.
     fn strength_model(&self, id: &str) -> s::StrengthModel {
@@ -492,7 +489,7 @@ impl Workbench {
                 Ok(CommandResult::Done)
             }
             StrengthCommand::ImportModel { path } => {
-                match s::import_model(Path::new(&path), &self.strength_dir("strength-models")) {
+                match s::import_model(Path::new(&path), &self.storage.resources().strength_models()) {
                     Ok(model) => {
                         self.strength.active_model = model.id;
                         self.strength_reload_models();
@@ -691,7 +688,7 @@ impl Workbench {
                 return;
             }
         };
-        let cache = self.strength_dir("strength-humansl40-policy-cache");
+        let cache = self.storage.resources().strength_cache();
         let cached = self
             .strength
             .fingerprints
@@ -844,7 +841,7 @@ impl Workbench {
         revision != self.strength.status.revision || assets_changed
     }
     fn strength_pump(&mut self, now: Instant) {
-        let cache = self.strength_dir("strength-humansl40-policy-cache");
+        let cache = self.storage.resources().strength_cache();
         let Some(mut task) = self.strength.task.take() else {
             return;
         };

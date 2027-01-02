@@ -232,6 +232,37 @@ fn copying_brings_the_data_and_leaves_the_original_unchanged() {
     assert!(question(&s).is_none(), "asked once");
 }
 
+/// The recent records and the choosers' folders among what is copied name the copies; the
+/// installed program's own, and a record elsewhere, stay as they are.
+#[test]
+fn remembered_records_and_folders_name_the_copies() {
+    let s = installed();
+    let storage = s.installed.storage();
+    let arranged = storage.resources().my_games().join("arranged.sgf");
+    write(&arranged, b"(;C[arranged])");
+    let elsewhere = s.dir.path().join("elsewhere.sgf");
+    let text = |path: &Path| path.to_str().unwrap().to_string();
+    let mut config: serde_json::Value = serde_json::from_slice(&std::fs::read(&storage.config_file).unwrap()).unwrap();
+    config["recentFiles"] = serde_json::json!([text(&elsewhere), text(&storage.data_dir.join("MyGames").join("g.sgf")), text(&arranged)]);
+    write(&storage.config_file, config.to_string().as_bytes());
+    let persist = serde_json::json!({ "lastFolder": text(arranged.parent().unwrap()), "lastImageFolder": text(s.dir.path()) });
+    write(&storage.persist_file, persist.to_string().as_bytes());
+    let before = originals(&s);
+    assert_eq!(question(&s).unwrap().copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_eq!(originals(&s), before);
+
+    let copied = s.roots.storage();
+    let recent = settings::load_config(&copied.config_file, &copied.resources_dir).config.recent_files;
+    let games = copied.resources().my_games();
+    assert_eq!(recent, [text(&elsewhere), text(&s.roots.local_data.join("MyGames").join("g.sgf")), text(&games.join("arranged.sgf"))]);
+    for path in &recent[1..] {
+        assert!(Path::new(path).is_file(), "{path}");
+    }
+    let persisted = settings::load_persisted(&copied);
+    assert_eq!(persisted.last_folder, Some(text(&games)));
+    assert_eq!(persisted.last_image_folder, Some(text(s.dir.path())));
+}
+
 #[test]
 fn starting_empty_is_never_asked_again() {
     let s = installed();

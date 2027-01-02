@@ -18,6 +18,7 @@ Object.assign(COMMANDS, {
   "menu.saveSubBoardScreen": { run: () => void saveSubBoardPicture() },
   "menu.saveWinrate": { run: () => void saveWinratePicture() },
   "menu.saveAndLoad": { run: openRecovery },
+  "menu.openAutoSavedGames": { run: () => run({ type: "OpenGamesFolder" }) },
   "menu.copyBoardScreen": { run: () => void copyMainBoardPicture() },
   "menu.copySubBoardScreen": { run: () => void copySubBoardPicture() },
   "menu.copySgf": { run: copyRecord },

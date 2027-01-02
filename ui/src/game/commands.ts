@@ -6,6 +6,7 @@ import { COMMANDS, type CommandEntry } from "../commands";
 import type { GameClockView, GameCommand, GameKind, GameNotice, Stone } from "../contract/generated";
 import { message } from "../dialogs";
 import { messageNoModal } from "../match/dialogs";
+import "./failedSaves";
 import { pdaSideButtonsShown } from "../chrome/toolbar";
 import { setCandidates } from "../display/state";
 import { plainJava } from "../engine/tuningText";

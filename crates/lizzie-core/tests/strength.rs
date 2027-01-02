@@ -516,7 +516,7 @@ fn java_import_copies_the_strength_models_once_and_leaves_java_alone() {
     std::fs::write(team.join("booster.json"), booster).unwrap();
     std::fs::write(team.join("display-name.txt"), "Team").unwrap();
     // This client already has a different model in a directory of the same name.
-    let mine = f.dir.path().join("data").join("strength-models").join("club");
+    let mine = f.dir.path().join("data/resources/strength-models/club");
     std::fs::create_dir_all(&mine).unwrap();
     std::fs::write(mine.join("booster.json"), booster).unwrap();
     std::fs::write(mine.join("display-name.txt"), "Mine").unwrap();

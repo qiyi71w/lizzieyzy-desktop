@@ -8,20 +8,24 @@ import { notCopiedNotice } from "./portableNotCopiedText";
 import { startNotice } from "./startNotices";
 import "./portableNotCopied.css";
 
-registerViewHandler((view) => {
-  const notice = notCopiedNotice(view.portable_not_copied);
-  if (!notice) return;
+/** A notice's body that names files and folders: a sentence, then one line for each. */
+export function itemList(introText: string, lines: string[]): HTMLElement {
   const body = document.createElement("div");
   body.className = "not-copied";
   const intro = document.createElement("p");
-  intro.textContent = notice.intro;
+  intro.textContent = introText;
   const list = document.createElement("ul");
   list.className = "not-copied-list";
-  for (const line of notice.lines) {
+  for (const line of lines) {
     const item = document.createElement("li");
     item.textContent = line;
     list.append(item);
   }
   body.append(intro, list);
-  startNotice(message(notice.title, body, "info"));
+  return body;
+}
+
+registerViewHandler((view) => {
+  const notice = notCopiedNotice(view.portable_not_copied);
+  if (notice) startNotice(message(notice.title, itemList(notice.intro, notice.lines), "info"));
 });

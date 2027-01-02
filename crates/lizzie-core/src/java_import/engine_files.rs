@@ -33,7 +33,7 @@ pub use planning::{plan, ConfigInputs, CopyPlan};
 pub(crate) use planning::plan_with_configs;
 use planning::{guard, Stamp};
 /// The folder of the resources directory holding what Java imports copy.
-const IMPORT_DIR: &str = "java-import";
+const IMPORT_DIR: &str = crate::storage::folder::JAVA_IMPORT;
 /// The file in [`IMPORT_DIR`] an import holds locked while it puts its files in place.
 const LOCK_FILE: &str = ".lock";
 /// Shared libraries an engine program right in a Java root loads from beside it.

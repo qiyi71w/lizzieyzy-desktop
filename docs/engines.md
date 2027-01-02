@@ -942,7 +942,7 @@ If you confirm an import with missing files, edit that entry’s launch command 
   existing KataGo** (选择已有 KataGo) (the chosen engine and weight then appear below with **Use
   this setup**) and **Technical details** (技术详情), which opens the engine, weight, GTP config
   and analysis config paths (**Not found** (未找到) when missing) with **Copy paths** (复制路径),
-  **Open app folder** (打开程序目录) (the application's resource folder) and **Repair analysis
+  **Open engines and games folder** (打开引擎与棋谱文件夹) and **Repair analysis
   config** (修复分析配置) (available once a GTP config is installed); it stays open while the
   repair it started runs. Then come this computer and the recommended package with its reasons
   and missing dependencies, marked **In use** (正在使用) while the running engine is that package
@@ -1106,7 +1106,7 @@ If you confirm an import with missing files, edit that entry’s launch command 
   the extension, and the weight is listed under **Custom weights** (自定义权重), where **Use this
   weight** writes its path into an engine entry's command line. An existing KataGo
   can also be chosen. Installing a package creates `configs/gtp.cfg` and `configs/analysis.cfg`
-  in the resources folder from the package's example files when they are missing and keeps
+  in the engines and games folder from the package's example files when they are missing and keeps
   existing ones; when one of those places holds a folder, a link or anything else that is not a
   regular file, the install fails (`The engine package was not installed: the config file location
   below holds a folder, a link or something else that is not a regular file. Move or rename it, then

@@ -6,7 +6,7 @@ import { OTHER_RECORD } from "../contract/client";
 import { setDisplay } from "../commands";
 import type { Point, ScoreView } from "../contract/generated";
 import { icon } from "../design/icons";
-import { closeBox, message } from "../dialogs";
+import { closeBox, dragBy, message } from "../dialogs";
 import { footer } from "../engine/controls";
 import { t } from "../i18n";
 import { javaDouble } from "../workbench/paint";
@@ -98,25 +98,6 @@ function build(): HTMLElement {
   footer(body, { start: [toggleRules, recalculate], primary: confirm, cancel: button(t("ScoreResult.btnClose"), leave) });
   section.append(title, body);
   return section;
-}
-
-/** The JDialog's title bar moves it. */
-function dragBy(handle: HTMLElement, target: HTMLElement) {
-  handle.addEventListener("mousedown", (ev) => {
-    if (ev.button !== 0 || (ev.target as HTMLElement).closest("button")) return;
-    ev.preventDefault();
-    const dx = ev.clientX - target.offsetLeft, dy = ev.clientY - target.offsetTop;
-    const move = (e: MouseEvent) => {
-      target.style.left = `${e.clientX - dx}px`;
-      target.style.top = `${e.clientY - dy}px`;
-    };
-    const up = () => {
-      document.removeEventListener("mousemove", move);
-      document.removeEventListener("mouseup", up);
-    };
-    document.addEventListener("mousemove", move);
-    document.addEventListener("mouseup", up);
-  });
 }
 
 /** 关闭 and the close box: hide and leave scoring (endFinalScore resumes the analysis). */

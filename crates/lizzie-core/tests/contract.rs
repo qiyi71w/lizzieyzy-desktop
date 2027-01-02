@@ -51,6 +51,7 @@ fn generate() -> String {
         EngineState, EngineEntryView, ForegroundEngineView, EngineStartupView, EngineDownView, lizzie_core::engine::runtime::DownReason, EngineView, AnalysisStatus, ZhiziConnection, CandidateView, NodeAnalysisView,
         lizzie_core::api::CategoryMismatchView, lizzie_core::api::MismatchReason, lizzie_core::api::RecordFollowedView,
         PortableNotCopiedView, PortableNotCopiedWhy,
+        ArrangementLeftView, ArrangementLeftWhy, FailedGameSaveView, FailedGameCommand, GameFoldersView,
         HistoryPoint, EngineFailureView, EngineNotice, ConsoleLineKind, ConsoleLineView, RulesPromptView, RulesStatus,
         SessionRulesView,
         WorkbenchView, LogsStatus, DiagnosticSelection, DiagnosticHistory,

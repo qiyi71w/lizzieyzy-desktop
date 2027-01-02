@@ -174,6 +174,11 @@ export const JAVA_MENUS: TopMenu[] = [
     "id": "menu.saveAndLoad"
    },
    {
+    "t": "item",
+    "key": "Menu.openAutoSavedGames",
+    "id": "menu.openAutoSavedGames"
+   },
+   {
     "t": "sep"
    },
    {

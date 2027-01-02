@@ -9,7 +9,8 @@
 //! (`config.theme.interface`, after 当前主题) added, this product's 局部研究
 //! (`game.local-study`, 分析's entry to 死活分析's 局部研究, after 死活题) and its 打开图片 and
 //! 粘贴图片识图 (`menu.openTsumegoImage`, `menu.pasteTsumegoImage`, 分析's problem pictures, after
-//! 抓取死活题) and 回到上一题 (`menu.previousTsumego`, after them) added, edited in place; their text
+//! 抓取死活题), 回到上一题 (`menu.previousTsumego`, after them) and 打开自动保存的棋谱
+//! (`menu.openAutoSavedGames`, 文件's item after 存档与读档) added, edited in place; their text
 //! matches `ui/src/i18n/productStrings.json` and the Java resource bundles. The three later 顶部工具栏 > 自定义内容
 //! items 激进度, 广度 and 候选点上限 (`menu.showPDAInMenu`, `menu.showWRNInMenu`,
 //! `menu.showSuggestionLimit`) are added the same way, titled by the newer Java resource text with

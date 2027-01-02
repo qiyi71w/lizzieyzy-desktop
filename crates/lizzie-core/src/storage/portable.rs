@@ -34,8 +34,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::migration::{self, Recorded};
-use super::{Platform, StorageRoots};
-use crate::settings::{self, Storage};
+use super::{arrangement, Platform, StorageRoots};
+use crate::settings::resource_paths::PathForm;
+use crate::settings::{self, Config, Persisted, Storage};
 
 /// The marker file next to the program: its presence makes the program portable. Java's portable
 /// package uses `.lizzie-portable`, which the Java settings import looks for, so this one differs.
@@ -353,7 +354,8 @@ impl ExistingData {
     /// often; when it returns false the copy stops and is removed ([`CopyOutcome::Cancelled`]). The
     /// copied settings' paths into the installed program's resources directory are stored relative
     /// to the resources directory ([`settings::resource_paths`]), so they name the copied
-    /// resources. A link at any depth is not copied: it is named in the outcome with what the 0.1.0
+    /// resources; the recent records and remembered folders among the saved games name the copies
+    /// too. A link at any depth is not copied: it is named in the outcome with what the 0.1.0
     /// data migration left behind ([`NotCopied`]). An entry the folder already has keeps its own
     /// content. On an error the copy is removed as well; what cannot be removed is reported
     /// ([`CopyFailure::left`]) and goes at the next start or choice. Finally the answer is
@@ -440,8 +442,36 @@ impl ExistingData {
             .iter()
             .filter_map(|link| link.strip_prefix(&self.resources).ok().map(Path::to_path_buf))
             .collect();
-        settings::store_resource_paths(&staged.join("config.json"), &self.resources, &keep)?;
+        let (config, persist) = (staged.join("config.json"), staged.join("persist.json"));
+        settings::store_resource_paths(&config, &self.resources, &keep)?;
+        settings::rewrite::<Config>(&config, |config| {
+            config.recent_files.iter_mut().for_each(|record| self.name_copy(staged, record));
+        })?;
+        settings::rewrite::<Persisted>(&persist, |persisted| {
+            persisted.convert_resource_paths(&self.resources, PathForm::Actual);
+            persisted.store_resource_paths_keeping(&self.resources, &keep);
+            for folder in [&mut persisted.last_folder, &mut persisted.last_image_folder].into_iter().flatten() {
+                self.name_copy(staged, folder);
+            }
+        })?;
         Ok(Some(copy.links))
+    }
+
+    /// Makes `path`, when it is in a folder the installed program still has beside its resources
+    /// directory and the copy in `staged` has it, name the copy where it is going: the portable
+    /// program's first start brings that folder, and the path with it, to its place
+    /// ([`arrangement`]).
+    fn name_copy(&self, staged: &Path, path: &mut String) {
+        let platform = Platform::current();
+        let copy = self.entries.iter().find_map(|from| {
+            let name = from.file_name()?.to_string_lossy();
+            let relative = arrangement::inside(path, from.parent()?)?;
+            let first = relative.iter().next()?.to_string_lossy();
+            (arrangement::arranges(&name, platform) && platform.same_name(&name, &first)).then_some(relative)
+        });
+        if let Some(relative) = copy.filter(|relative| fs::symlink_metadata(staged.join(relative)).is_ok()) {
+            *path = self.target.join(relative).to_string_lossy().into_owned();
+        }
     }
 
     /// Moves the complete copy's entries into place, the settings last, after writing down their

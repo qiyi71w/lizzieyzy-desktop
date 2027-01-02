@@ -345,7 +345,7 @@ fn autosave_is_a_captured_copy_and_settings_survive_restart() {
     drop(wb);
     let wb = Workbench::new(Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")), None, Box::new(world), vec![]);
     assert_eq!(wb.config().auto_analysis, s);
-    assert_eq!(wb.auto_analysis_output("20261022123456", "已分析"), dir.path().join("data/AnalyzedGames/20261022123456.sgf"));
+    assert_eq!(wb.auto_analysis_output("20261022123456", "已分析"), dir.path().join("data/resources/games/AnalyzedGames/20261022123456.sgf"));
 }
 
 #[test]

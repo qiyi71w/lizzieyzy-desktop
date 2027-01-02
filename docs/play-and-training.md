@@ -41,9 +41,14 @@ available again.
   **Continue** (继续), **Regret move** (back to the human's previous turn), **Resign** (认输) (no
   confirmation), **Stop game** (结束对局) (`Space`) and the engine's own resignation or the human's
   timeout end the game as Java does: the result (B+R, W+R, B+T, W+T) is recorded, the played line
-  becomes the main line, the game is saved to `MyGames/<time>(<black>_Vs_<white>).sgf` in this
-  client's application data directory, and analysis stays paused; a finished game is counted with
-  **Game** > **Final score** (终局点目). While a game runs or gives its engine back, opening records,
+  becomes the main line, the game is saved as `MyGames/<time>(<black>_Vs_<white>).sgf` among the
+  automatically saved games (**File** > **Open auto-saved games** (打开自动保存的棋谱) opens their
+  folder, and the dialog's **Auto Save Game Record** (自动保存棋谱) switch shows it), and analysis
+  stays paused; a finished game is counted with **Game** > **Final score** (终局点目). If that save
+  fails, `Game not saved automatically` says why and where at once, and **Save as…** (另存为…)
+  there saves that very game, even when the next one is already running; the open record and its
+  unsaved changes stay as they are. The notice stays until the game is saved or you choose
+  **Don't save** (不保存). While a game runs or gives its engine back, opening records,
   browsing, engine switching (also a resource plan's **Switch to this engine now** (立即切换引擎); saving
   the plan without switching stays available), komi/rules changes and the other analysis modes are
   refused; the engine is given back only after it answered the game's setup and confirmed the
@@ -111,7 +116,7 @@ available again.
   by resignation, two passes, a full board or **Max moves** (the board area × 2 when off or 0);
   two-pass and move-limit games are saved but not scored. Games are saved as Java names them under
   `EngineGames/` (a batch under `EngineGames/<batch name>/`, default `<first>_VS_<second>_<time>`)
-  in this client's application data directory, with Java's move comments, together with the batch's
+  among the automatically saved games, with Java's move comments, together with the batch's
   `result<time>.txt` summary (`result` in the interface language; score, wins as black/white, time,
   visits, Elo and confidence intervals) and, with **Auto save winrate graph** (自动保存胜率图), the winrate
   graph. The end message shows the record folder only after a successful SGF save. When a game
@@ -607,7 +612,7 @@ available again.
   **Experimental** (实验), is HumanSL 40; imported models keep their own names. Each entry has a
   one-sentence description and the technical name. The menu's last item, **Import model** (导入模型),
   adds another XGBoost rank-value booster (`.json`, with a sibling `metadata.json` / calibrator if
-  present, or a `.zip` bundle) under `strength-models/` in the data directory and selects it; the
+  present, or a `.zip` bundle) under `strength-models/` in the engines and games folder and selects it; the
   chosen model lasts for the session, as in Java. **Human style** needs a one-time calculation per
   game: until the game has one, the dialog explains it, with **Start calculation** (开始计算) and its
   progress, **Prepare automatically while analyzing** (分析棋局时自动准备) with what it costs, and, while the

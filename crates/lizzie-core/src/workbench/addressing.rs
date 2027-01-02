@@ -184,6 +184,8 @@ fn addresses_record(command: &Command) -> bool {
         | C::DeleteTheme { .. }
         | C::ChooseAndOpenRecord
         | C::OpenRecord { .. }
+        | C::FailedGame { .. }
+        | C::OpenGamesFolder
         | C::SetReplaceFileHint { .. }
         | C::ExportImage { .. }
         | C::ExportImageTo { .. }

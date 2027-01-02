@@ -2,7 +2,8 @@
 //!
 //! [`StorageRoots`] gives the configuration root (the settings and what belongs with them, see
 //! [`Storage::in_config_root`]), the local data root (everything else: logs, saves, the resources
-//! directory, …), the resources directory, the update download cache, the WebView data directory,
+//! directory, …), the resources directory (引擎与棋谱文件夹, its content in [`folder`]), the update
+//! download cache, the WebView data directory,
 //! the credential storage's own folder and the trusted SSH host keys that protect those
 //! credentials. [`Storage`] places each kind of file in them. A normal
 //! installation takes the roots from the user's system folders ([`StorageRoots::installed`]); a
@@ -12,6 +13,8 @@
 //! keys stay in the installed program's configuration folder. The roots are plain values, so a
 //! caller can also give its own.
 
+pub mod arrangement;
+pub mod folder;
 pub mod migration;
 pub mod portable;
 
@@ -94,7 +97,7 @@ pub struct StorageRoots {
     pub config: PathBuf,
     /// 本机数据根: large and machine-specific files stay on this computer.
     pub local_data: PathBuf,
-    /// 资源目录: engine packages, weights, engine configurations and downloads.
+    /// 引擎与棋谱文件夹: engines, weights, models and automatically saved games ([`folder`]).
     pub resources: PathBuf,
     /// Where a downloaded program update waits until it is installed.
     pub update_cache: PathBuf,

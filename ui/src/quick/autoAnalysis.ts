@@ -11,6 +11,7 @@ import { product, t } from "../i18n";
 import type { MenuNode } from "../chrome/javaMenus";
 import { openAnalysisEngineSettings } from "./analysisSettings";
 import { requestFlash } from "./flash";
+import { savedGamesText } from "../savedGames";
 import "./autoAnalysis.css";
 
 export const AUTO_ANALYSIS_MENU: MenuNode[] = [
@@ -36,8 +37,8 @@ function number(value: number, key: string, decimal = false): HTMLInputElement {
   return el;
 }
 /** A switch row; its switch carries `key`, and keeps the id the row's label points at. */
-function toggle(host: HTMLElement, text: string, value: boolean, key: string): HTMLInputElement {
-  const { input } = switchRow(host, text, "", value);
+function toggle(host: HTMLElement, text: string, value: boolean, key: string, sub = ""): HTMLInputElement {
+  const { input } = switchRow(host, text, sub, value);
   input.dataset.key = key;
   return input;
 }
@@ -108,7 +109,7 @@ export async function openAutoAnalysis(batch = false): Promise<void> {
   conditions.disabled = !diff.checked; diff.onchange = () => { conditions.disabled = !diff.checked; };
   row(options, t("StartAnaDialog.lblDiffAnalyze"), "", conditions, diff);
   const pause = toggle(options, t("StartAnaDialog.chkExitByPause"), draft.exitByPause, "autoAnalysis.exitByPause");
-  const save = batch ? null : toggle(options, t("StartAnaDialog.autoSaveKifu"), draft.autoSave, "autoAnalysis.autoSave");
+  const save = batch ? null : toggle(options, t("StartAnaDialog.autoSaveKifu"), draft.autoSave, "autoAnalysis.autoSave", savedGamesText("analysis"));
   const dialog = formPanel(t("StartAnaDialog.title"), body);
   let started = false;
   const begin = primaryButton(t("StartAnaDialog.startAnalyze"), async () => {

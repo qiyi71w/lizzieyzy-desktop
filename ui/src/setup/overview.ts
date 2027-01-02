@@ -155,7 +155,7 @@ export function overviewCard(_ctx: SetupContext): SetupCard {
         try { await navigator.clipboard.writeText(paths.map(([label, value]) => `${label}: ${value ?? ""}`).join("\n")); setupStatus(product("setupCopied")); }
         catch { setupStatus(product("setupCopyFailed")); }
       }),
-      action("setup.openFolder", t("AutoSetup.openAppFolder"), () => resourceCommand({ type: "OpenResourceFolder" })),
+      action("setup.openFolder", product("setupOpenFolder"), () => resourceCommand({ type: "OpenResourceFolder" })),
       starts(action("setup.repairAnalysis", t("AutoSetup.repairAnalysisConfig"), async () => {
         const started = await resourceCommand({ type: "RepairAnalysisConfig" }, "setup.repairAnalysis");
         // Held only while it still runs: an end already drawn would not draw the page again.

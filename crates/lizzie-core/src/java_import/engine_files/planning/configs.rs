@@ -3,6 +3,7 @@
 use super::*;
 use crate::api::{ConfigChange, ConfigHistoryView, ConfigVersionView};
 use crate::sanitize::sanitize;
+use crate::storage::folder::{CONFIGS, ENGINES};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Baseline {
@@ -89,7 +90,7 @@ fn located(path: &Path) -> Option<PathBuf> {
 fn managed(root: &Path, path: &Path) -> Option<PathBuf> {
     let absolute = located(path)?;
     let relative = absolute.strip_prefix(root).ok()?;
-    if relative.starts_with("configs") || relative.starts_with("engines") { Some(absolute) } else { None }
+    if relative.starts_with(CONFIGS) || relative.starts_with(ENGINES) { Some(absolute) } else { None }
 }
 
 impl ConfigInputs {

@@ -350,6 +350,8 @@ pub fn feature_of(command: &Command) -> Option<Feature> {
         | C::SaveRecord { .. }
         | C::ChooseAndSaveRecord { .. }
         | C::SaveRecordTo { .. }
+        | C::FailedGame { .. }
+        | C::OpenGamesFolder
         | C::SetReplaceFileHint { .. }
         | C::ExportRecord { .. }
         | C::ExportRecordTo { .. }

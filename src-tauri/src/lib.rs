@@ -74,6 +74,7 @@ use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::settings::{FramePlacement, Persisted, WindowPlacement};
 use lizzie_core::storage::migration as storage_migration;
 use lizzie_core::storage::portable;
+use lizzie_core::storage::arrangement::{self, Arrangement};
 use lizzie_core::storage::StorageRoots;
 use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
@@ -621,12 +622,18 @@ fn finish_save(app: &AppHandle, shared: &Shared, ticket: u64, result: Result<(),
         Ok(()) => shared.log.info(Notice::Saved),
         Err(_) => shared.log.warn(Notice::SaveFailed),
     }
-    let idle = {
+    let (idle, unsaved_game) = {
         let mut wb = shared.workbench.lock().unwrap();
         wb.complete_save(ticket, result);
-        !wb.has_pending_saves()
+        (!wb.has_pending_saves(), wb.has_unsaved_games())
     };
     publish(app, shared);
+    // A close waiting for the saves would take a game whose save just failed with it: the window
+    // stays with the notice of it.
+    if idle && unsaved_game && shared.close_after_saves.load(Ordering::SeqCst) {
+        output::cancel_exit(shared);
+        return;
+    }
     if idle && shared.close_after_saves.swap(false, Ordering::SeqCst) {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.close();
@@ -664,6 +671,19 @@ async fn choose_and_save(
     record: Option<u64>,
 ) -> Result<CommandResult, ApiError> {
     let last_folder = shared.workbench.lock().unwrap().persisted().last_folder.clone();
+    let Some(selected) = choose_sgf(app, last_folder, suggested_name).await? else {
+        return Ok(CommandResult::Unchanged);
+    };
+    let target = formats::save_target(&selected);
+    if target != selected && std::path::Path::new(&target).exists() {
+        return Ok(CommandResult::NeedsOverwriteConfirmation { path: target });
+    }
+    Ok(start_save(app, shared, &target, record))
+}
+
+/// The system save chooser for a record: starting in `last_folder` ([`chooser_start`]), with
+/// `suggested_name`; the path as it was chosen, `None` when cancelled.
+pub(crate) async fn choose_sgf(app: &AppHandle, last_folder: Option<String>, suggested_name: String) -> Result<Option<String>, ApiError> {
     let start_dir = chooser_start(app, last_folder);
     let dialog = app.dialog().clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
@@ -679,15 +699,7 @@ async fn choose_and_save(
     })
     .await
     .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
-    let Some(selected) = picked.and_then(|p| p.into_path().ok()) else {
-        return Ok(CommandResult::Unchanged);
-    };
-    let selected = selected.to_string_lossy().into_owned();
-    let target = formats::save_target(&selected);
-    if target != selected && std::path::Path::new(&target).exists() {
-        return Ok(CommandResult::NeedsOverwriteConfirmation { path: target });
-    }
-    Ok(start_save(app, shared, &target, record))
+    Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
 }
 
 /// Where a save chooser starts: `folder` when it still exists, else Java's `JFileChooser("")`
@@ -700,6 +712,15 @@ pub(crate) fn chooser_start(app: &AppHandle, folder: Option<String>) -> Option<P
             app.path().home_dir().ok()
         }
     })
+}
+
+/// Shows the folder `dir` in the system's file manager, making it first when it is missing.
+fn open_folder(app: &AppHandle, dir: PathBuf) -> Result<CommandResult, ApiError> {
+    std::fs::create_dir_all(&dir).map_err(|e| ApiError::new(ErrorKind::Io, format!("{}: {e}", dir.display())))?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
+    Ok(CommandResult::Done)
 }
 
 fn changed(app: &AppHandle, shared: &Shared, changed: bool) -> CommandResult {
@@ -903,6 +924,11 @@ async fn run_command(
         }
         Command::ChooseAndSaveRecord { suggested_name } => choose_and_save(&app, &shared, suggested_name, record).await,
         Command::SaveRecordTo { path } => Ok(start_save(&app, &shared, &path, record)),
+        Command::FailedGame { id, op } => output::failed_game(&app, &shared, id, op).await,
+        Command::OpenGamesFolder => {
+            let dir = shared.workbench.lock().unwrap().storage().resources().games();
+            open_folder(&app, dir)
+        }
         Command::SetReplaceFileHint { enabled } => {
             let done = shared.workbench.lock().unwrap().set_replace_file_hint(enabled)?;
             Ok(changed(&app, &shared, done))
@@ -991,11 +1017,7 @@ async fn run_command(
         }
         Command::OpenLogFolder => {
             let dir = shared.workbench.lock().unwrap().storage().logs_dir.clone();
-            std::fs::create_dir_all(&dir).map_err(|e| ApiError::new(ErrorKind::Io, e.to_string()))?;
-            app.opener()
-                .open_path(dir.to_string_lossy(), None::<&str>)
-                .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
-            Ok(CommandResult::Done)
+            open_folder(&app, dir)
         }
         Command::ClearDiagnosticHistory => {
             let (package, helper) = {
@@ -3127,13 +3149,28 @@ fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bo
             kept
         }
     };
+    log_kept(log, kept);
+    matches!(outcome, Outcome::Unfinished { .. })
+}
+
+fn log_kept(log: &logging::Log, kept: &[storage_migration::Kept]) {
     for kept in kept {
         log.warn(match kept.why {
             storage_migration::Why::Different => Notice::KeptConflict,
             storage_migration::Why::Link | storage_migration::Why::HoldsLink => Notice::KeptLink,
         });
     }
-    matches!(outcome, Outcome::Unfinished { .. })
+}
+
+/// Writes what the start-up arrangement did to the log.
+fn log_arrangement(log: &logging::Log, arranged: &Arrangement) {
+    if !arranged.moved.is_empty() {
+        log.info(Notice::FolderArranged);
+    }
+    if arranged.error.is_some() {
+        log.warn(Notice::ArrangementPending);
+    }
+    log_kept(log, &arranged.kept);
 }
 
 /// The program itself: the credential storage, the log, the workbench, its engines and helpers,
@@ -3145,6 +3182,9 @@ fn start(
     moved: Option<storage_migration::Outcome>,
     not_copied: &[portable::NotCopied],
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // After the question of a portable program's first start, which needs its folder untouched, and
+    // before anything reads the settings.
+    let arranged = moved.as_ref().and_then(|moved| arrangement::run(&roots, moved, &storage_migration::SystemFiles));
     let storage = roots.storage();
     // One credential storage for every owner of passwords and keys.
     let store = secrets::Store::new(app.config().identifier.clone(), &roots.credentials);
@@ -3164,6 +3204,9 @@ fn start(
     let log = Arc::new(logging::Log(diagnostics.clone()));
     log.info(Notice::Startup);
     let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
+    if let Some(arranged) = &arranged {
+        log_arrangement(&log, arranged);
+    }
     for _ in not_copied {
         log.warn(Notice::PortableSkipped);
     }
@@ -3232,6 +3275,9 @@ fn start(
         workbench.report_unfinished_data_move();
     }
     workbench.report_portable_not_copied(not_copied);
+    if let Some(arranged) = &arranged {
+        workbench.report_arrangement(&arranged.left);
+    }
     // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
     // Linux (readboard::kind). The helper's output reaches the workbench like engine
     // output, and so does a stopped helper's exit (a successor waits for it, and a tool

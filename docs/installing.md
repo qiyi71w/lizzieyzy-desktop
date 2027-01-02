@@ -181,8 +181,8 @@ the newer `.deb` with `apt`. Your settings are kept either way. See [Updates](up
 ## Where your data is
 
 Settings (`config.json`, `persist.json`, with your themes, opening libraries and credentials) and
-the rest of your data (logs in `logs/journal-v1/`, engines and weights in
-`resources/`, saves) are kept per user, in folders named after the application identifier
+the rest of your data (logs in `logs/journal-v1/`, engines, weights and automatically saved games
+in `resources/`, saves) are kept per user, in folders named after the application identifier
 `cn.lizzieyzy.desktop`:
 
 | System | Settings | Logs, engines and other data |
@@ -193,7 +193,9 @@ the rest of your data (logs in `logs/journal-v1/`, engines and weights in
 
 Version `0.1.0` kept everything in `%APPDATA%\cn.lizzieyzy.desktop` on Windows; a later version
 moves its data over at the first start (see
-[Data folders](settings-and-data.md#data-folders)).
+[Data folders](settings-and-data.md#data-folders)). Engines, models and automatically saved games
+are brought together in `resources/` at that start as well; going back to version `0.1.0`
+afterwards is not supported.
 
 The **Save and load** (存档与读档) slots (`save/save.json` with `game<N>.sgf`/`.png` and the
 automatic slot `autoGame1`/`autoGame2`) are kept in the folder that holds `logs`. Saved games of

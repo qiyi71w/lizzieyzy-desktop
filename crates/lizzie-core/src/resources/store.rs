@@ -4,6 +4,7 @@ use super::{
     check_cancel, invalid, is_runtime_license, read_weight_model_name, sha256_file, should_extract_runtime_dll,
     verify_file, Asset, Catalog, ExperimentalBackend, ResourceError, ResourceResult, RuntimePackage,
 };
+use crate::storage::folder::{CONFIGS, DOWNLOADS, ENGINES, HUMAN_SL_MODELS, QUICK_MODELS, RUNTIME, WEIGHTS};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -137,29 +138,29 @@ impl ResourceStore {
         &self.root
     }
     pub fn downloads_dir(&self) -> PathBuf {
-        self.root.join("downloads")
+        self.root.join(DOWNLOADS)
     }
     pub fn weights_dir(&self) -> PathBuf {
-        self.root.join("weights")
+        self.root.join(WEIGHTS)
     }
     pub fn human_sl_models_dir(&self) -> PathBuf {
-        self.root.join("human-sl-models")
+        self.root.join(HUMAN_SL_MODELS)
     }
     pub fn runtime_dir(&self) -> PathBuf {
-        self.root.join("runtime/nvidia")
+        self.root.join(RUNTIME).join("nvidia")
     }
     pub fn runtime_downloads_dir(&self) -> PathBuf {
         self.runtime_dir().join("downloads")
     }
     pub fn gtp_config(&self) -> PathBuf {
-        self.root.join("configs/gtp.cfg")
+        self.root.join(CONFIGS).join("gtp.cfg")
     }
     pub fn analysis_config(&self) -> PathBuf {
-        self.root.join("configs/analysis.cfg")
+        self.root.join(CONFIGS).join("analysis.cfg")
     }
     /// 快速曲线轻量模型 (Java `quick-analysis-models/`), apart from the weights list.
     pub fn quick_models_dir(&self) -> PathBuf {
-        self.root.join("quick-analysis-models")
+        self.root.join(QUICK_MODELS)
     }
     pub fn package_dir(&self, asset: &Asset, backend: Option<ExperimentalBackend>) -> ResourceResult<PathBuf> {
         safe_id(&asset.id)?;
@@ -171,10 +172,10 @@ impl ResourceStore {
             }
             Ok(self
                 .root
-                .join("engines")
+                .join(ENGINES)
                 .join(format!("{}-{digest}", backend.install_dir())))
         } else {
-            Ok(self.root.join("engines").join(format!("{}-{digest}", asset.id)))
+            Ok(self.root.join(ENGINES).join(format!("{}-{digest}", asset.id)))
         }
     }
     /// The catalog identity and both archive checks are validated before extraction or replacement.
@@ -246,7 +247,7 @@ impl ResourceStore {
         write_json(&stage.0.join("resource.json"), &receipt)?;
         // Prepare missing configuration copies before touching the installed package. Only a
         // regular file there is the user's config; anything else stays and fails the install.
-        let config_stage = Staging::new(&self.root.join("configs"))?;
+        let config_stage = Staging::new(&self.root.join(CONFIGS))?;
         let mut pending_configs = Vec::new();
         for (file, destination) in [
             ("default_gtp.cfg", self.gtp_config()),
@@ -276,7 +277,7 @@ impl ResourceStore {
         }
         let mut written_configs = Vec::new();
         let finish = (|| -> ResourceResult<()> {
-            fs::create_dir_all(self.root.join("configs"))?;
+            fs::create_dir_all(self.root.join(CONFIGS))?;
             for (staged, mut undo) in pending_configs {
                 let destination = &undo.path;
                 check_cancel(cancel)?;
@@ -527,7 +528,7 @@ impl ResourceStore {
     /// Inventory never hashes large weights. A receipt is trusted only for unchanged size/mtime.
     pub fn inventory(&self) -> ResourceResult<ResourceInventory> {
         let mut inventory = ResourceInventory::default();
-        let engines = self.root.join("engines");
+        let engines = self.root.join(ENGINES);
         for directory in read_dirs(&engines)? {
             if !fs::symlink_metadata(&directory)?.is_dir()
                 || directory.file_name().is_some_and(|n| n.to_string_lossy().contains('.'))

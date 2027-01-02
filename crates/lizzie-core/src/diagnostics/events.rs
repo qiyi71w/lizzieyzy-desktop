@@ -14,6 +14,8 @@ pub enum Notice {
     PositionReset,
     DataMoved,
     MigrationPending,
+    FolderArranged,
+    ArrangementPending,
     KeptConflict,
     KeptLink,
     PortableSkipped,

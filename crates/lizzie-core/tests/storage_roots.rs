@@ -37,7 +37,7 @@ fn local_files(storage: &Storage) -> Vec<PathBuf> {
         storage.save_dir.clone(),
         storage.readboard_java_dir.clone(),
         storage.data_dir.join("chatgpt"),
-        storage.data_dir.join("MyGames"),
+        storage.data_dir.join(lizzie_core::storage::arrangement::JOURNAL),
     ]
 }
 

@@ -337,6 +337,7 @@
   "menu.nextMoveHint",
   "menu.noRefreshOnMouse",
   "menu.notPlaySoundInSync",
+  "menu.openAutoSavedGames",
   "menu.pasteSgf",
   "menu.pauseEngineGame",
   "menu.playBestMove",

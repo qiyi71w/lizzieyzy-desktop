@@ -1578,7 +1578,7 @@ fn a_failed_import_never_removes_files_another_import_uses() {
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let product = tmp.path().join("product");
     // A model folder of the same name makes A read the display name.
-    std::fs::create_dir_all(product.join("data/strength-models/m")).unwrap();
+    std::fs::create_dir_all(product.join("data/resources/strength-models/m")).unwrap();
     let resources = storage(&product).resources_dir;
 
     let mut wb_b = workbench(&product, Recorder::default());
