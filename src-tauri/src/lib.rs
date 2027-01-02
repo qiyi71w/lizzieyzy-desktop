@@ -80,7 +80,7 @@ use lizzie_core::storage::location;
 use lizzie_core::storage::place::Surroundings;
 use lizzie_core::storage::process_lock::{self, ProcessLock};
 use lizzie_core::storage::StorageRoots;
-use lizzie_core::workbench::{FolderStart, OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
+use lizzie_core::workbench::{FolderExit, FolderStart, OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewWindowBuilder,
@@ -2491,10 +2491,18 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     }
     if !shared.java_imports.begin_exit() { return false; }
     let mut wb = shared.workbench.lock().unwrap();
-    // A change of the 引擎与棋谱文件夹's location is taken back first; its end closes the window.
-    if wb.cancel_folder_switch() {
-        shared.close_after_folder.store(true, Ordering::SeqCst);
-        return false;
+    // A change of the 引擎与棋谱文件夹's location is taken back first, a move once the user agreed
+    // ([`folder::resolve_exit_folder`]); its end closes the window.
+    match wb.folder_exit(false) {
+        FolderExit::Free => {}
+        FolderExit::Ask => {
+            let _ = app.emit_to("main", "exit-folder-move", ());
+            return false;
+        }
+        FolderExit::Wait => {
+            shared.close_after_folder.store(true, Ordering::SeqCst);
+            return false;
+        }
     }
     if wb.has_pending_saves() {
         shared.close_after_saves.store(true, Ordering::SeqCst);
@@ -3187,14 +3195,14 @@ fn log_arrangement(log: &logging::Log, arranged: &Arrangement) {
 fn start(
     app: &AppHandle,
     roots: StorageRoots,
-    lock: ProcessLock,
+    mut lock: ProcessLock,
     around: Surroundings,
     moved: Option<storage_migration::Outcome>,
     not_copied: &[portable::NotCopied],
 ) -> Result<(), Box<dyn std::error::Error>> {
     // After the question of a portable program's first start, which needs its folder untouched, and
     // before anything reads the settings.
-    let location = location::locate(&roots);
+    let (location, resumed) = folder::resume(&roots, location::locate(&roots), &mut lock);
     let roots = roots.with_location(&location);
     // Nothing is made where the 引擎与棋谱文件夹 cannot be reached: a later start arranges.
     let arranged = moved
@@ -3301,6 +3309,9 @@ fn start(
         data_move_unfinished,
         arrangement_unfinished: arranged.is_some_and(|arranged| arranged.error.is_some()),
     });
+    if let Some(resumed) = resumed {
+        workbench.report_folder_move(resumed);
+    }
     // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
     // Linux (readboard::kind). The helper's output reaches the workbench like engine
     // output, and so does a stopped helper's exit (a successor waits for it, and a tool
@@ -3719,6 +3730,7 @@ macro_rules! command_handler {
             output::exit_picture,
             output::resolve_exit_save,
             output::resolve_exit_games,
+            folder::resolve_exit_folder,
             matches::open_match_openings,
             matches::write_match_winrate,
             openings::opening_library_choose,

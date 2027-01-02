@@ -282,6 +282,32 @@ fn the_copy_comes_from_the_folder_the_installed_program_uses() {
     }
 }
 
+/// The installed program is moving its folder, or was cut off at it: no side of the move is copied.
+#[test]
+fn nothing_is_copied_while_the_installed_folder_is_being_moved() {
+    use lizzie_core::storage::moving::{self, Record};
+    let s = installed();
+    let storage = s.installed.storage();
+    let (from, to) = (storage.resources_dir.clone(), s.dir.path().join("disk/lizzieyzy-next-data"));
+    write(&from.join(folder::MARKER), b"");
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let survey = moving::survey(&from, &SystemFiles).unwrap();
+    let record = Record { local_data: storage.data_dir.clone(), named: None, left: Vec::new() };
+    let mut moved = moving::begin(&from, &to, &survey, record, &SystemFiles, &mut |_, _| true).unwrap();
+    let existing = question(&s).unwrap();
+    assert!(existing.folder_moving());
+    let asked = top(&s);
+    let refused = existing.copy(&mut |_| panic!("nothing is copied")).unwrap_err();
+    assert!(refused.folder_moving && !refused.left);
+    assert_eq!(top(&s), asked);
+
+    moved.switch(Some(to), Vec::new(), &SystemFiles).unwrap();
+    let existing = existing.look_again().unwrap().expect("still asked");
+    assert!(!existing.folder_moving());
+    assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_engine_in_user_data(&s);
+}
+
 #[test]
 fn nothing_is_copied_while_the_installed_location_record_cannot_be_read() {
     let s = installed();

@@ -55,9 +55,34 @@ pub fn links(games: &Path, into: &Path, files: &dyn Files) -> io::Result<Vec<Pat
     Ok(found)
 }
 
-/// The number of files below `games`.
-pub fn count(games: &Path, files: &dyn Files) -> io::Result<u64> {
-    Ok(list(games, files)?.len() as u64)
+/// The number of files below `games`, and the space the copies [`copy`] would make of them in
+/// `into` take.
+pub fn measure(games: &Path, into: &Path, files: &dyn Files) -> io::Result<(u64, u64)> {
+    let all = list(games, files)?;
+    let mut needed = 0;
+    for relative in &all {
+        let content = files.digest(&games.join(relative))?;
+        if !place_for(&into.join(relative), content, files)?.1 {
+            needed += content.0;
+        }
+    }
+    Ok((all.len() as u64, needed))
+}
+
+/// Where the game `content` goes that is to be at `to`, and whether it is there already.
+fn place_for(to: &Path, content: (u64, [u8; 32]), files: &dyn Files) -> io::Result<(PathBuf, bool)> {
+    let mut target = to.to_path_buf();
+    let mut number = 1;
+    while let Some(kind) = files.kind(&target)? {
+        if kind == Kind::File && files.digest(&target)? == content {
+            return Ok((target, true));
+        }
+        number += 1;
+        let stem = to.file_stem().unwrap_or_default().to_string_lossy();
+        let extension = to.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        target = to.with_file_name(format!("{stem} ({number}){extension}"));
+    }
+    Ok((target, false))
 }
 
 /// The files below `dir`, relative to it.
@@ -121,16 +146,9 @@ fn copy_one(from: &Path, to: &Path, files: &dyn Files, made: &mut Vec<PathBuf>) 
     let content = files.digest(from)?;
     let Some(dir) = to.parent() else { return Err(ErrorKind::InvalidInput.into()) };
     make_dir(dir, files, made)?;
-    let mut target = to.to_path_buf();
-    let mut number = 1;
-    while let Some(kind) = files.kind(&target)? {
-        if kind == Kind::File && files.digest(&target)? == content {
-            return Ok(target);
-        }
-        number += 1;
-        let stem = to.file_stem().unwrap_or_default().to_string_lossy();
-        let extension = to.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-        target = to.with_file_name(format!("{stem} ({number}){extension}"));
+    let (target, there) = place_for(to, content, files)?;
+    if there {
+        return Ok(target);
     }
     let mut unfinished = target.clone().into_os_string();
     unfinished.push(format!(".copying-{}", std::process::id()));

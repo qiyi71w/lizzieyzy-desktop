@@ -1238,6 +1238,14 @@ pub(crate) fn weight_receipt_path(path: &Path) -> PathBuf {
         path.file_name().unwrap_or_default().to_string_lossy()
     ))
 }
+/// The receipt `bytes` of a weight whose file is the same and now tells the modified time `now`
+/// instead of `before` (nanoseconds); `None` when it was for another file or needs no change.
+pub(crate) fn weight_receipt_at(bytes: &[u8], size: u64, before: u64, now: u64) -> Option<Vec<u8>> {
+    let mut receipt: WeightReceipt = serde_json::from_slice(bytes).ok()?;
+    let valid = receipt.size == size && receipt.modified_nanos == u128::from(before) && before != now;
+    receipt.modified_nanos = now.into();
+    valid.then(|| serde_json::to_vec_pretty(&receipt).ok()).flatten()
+}
 fn weight_entry(path: &Path, receipt: Option<WeightReceipt>) -> ResourceResult<InstalledWeight> {
     let meta = fs::metadata(path)?;
     let receipt = receipt.filter(|r| r.size == meta.len() && r.modified_nanos == modified_nanos(&meta));

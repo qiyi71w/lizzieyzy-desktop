@@ -40,6 +40,30 @@ pub fn free_space(dir: &Path) -> io::Result<u64> {
     Ok(free)
 }
 
+/// What the file `path` is, whatever its name: its volume, its number there and how many names it
+/// has.
+#[cfg(unix)]
+pub(crate) fn identity(path: &Path) -> io::Result<(u64, u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path)?;
+    Ok((meta.dev(), meta.ino(), meta.nlink()))
+}
+
+#[cfg(windows)]
+pub(crate) fn identity(path: &Path) -> io::Result<(u64, u64, u64)> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+    // Opened for nothing but its information.
+    let file = std::fs::OpenOptions::new().access_mode(0).open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle stays open and `info` is writable for this call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let number = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    Ok((info.dwVolumeSerialNumber.into(), number, info.nNumberOfLinks.into()))
+}
+
 #[cfg(windows)]
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;

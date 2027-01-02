@@ -19,6 +19,12 @@ pub struct Fake {
     /// entry there that is one with it ([`case_folding`], [`normalizing`]).
     pub fold: Option<fn(&str) -> String>,
     pub corrupt: bool,
+    /// That volume gives a file one name only.
+    pub one_name: bool,
+    /// Copies keep their modified time in steps of two seconds, as on FAT.
+    pub coarse_times: bool,
+    /// The space left everywhere, instead of what is.
+    pub free: Option<u64>,
     pub unreadable: Option<PathBuf>,
     /// The process ends during this change (1 is the first).
     pub end_at: Option<usize>,
@@ -170,6 +176,41 @@ impl Files for Fake {
     fn link_target(&self, link: &Path) -> io::Result<PathBuf> {
         self.alive()?;
         SystemFiles.link_target(&self.at(link))
+    }
+    fn copy_new(&self, from: &Path, to: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::Result<[u8; 32]> {
+        self.change(format!("copy {} -> {}", from.display(), to.display()), || {
+            let bytes = std::fs::read(from).unwrap();
+            std::fs::write(to, &bytes[..bytes.len() / 2]).unwrap();
+        })?;
+        let content = SystemFiles.copy_new(from, to, go_on)?;
+        if self.corrupt {
+            let mut bytes = std::fs::read(to).unwrap();
+            bytes[0] ^= 0xff;
+            std::fs::remove_file(to).unwrap();
+            std::fs::write(to, bytes).unwrap();
+        }
+        if self.coarse_times {
+            let file = std::fs::File::options().append(true).open(to).unwrap();
+            let time = from.metadata().unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(time / 2 * 2)).unwrap();
+        }
+        Ok(content)
+    }
+    fn digest_while(&self, file: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::Result<[u8; 32]> {
+        self.change(format!("compare {}", file.display()), || {})?;
+        SystemFiles.digest_while(file, go_on)
+    }
+    fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.change(format!("link {} -> {}", from.display(), to.display()), || {})?;
+        SystemFiles.hard_link(from, to)
+    }
+    fn takes_hard_links(&self, _: &Path) -> io::Result<bool> {
+        self.alive()?;
+        Ok(!self.one_name)
+    }
+    fn free_space(&self, dir: &Path) -> io::Result<u64> {
+        self.alive()?;
+        self.free.map_or_else(|| SystemFiles.free_space(dir), Ok)
     }
     fn volume(&self, dir: &Path) -> io::Result<u64> {
         self.alive()?;

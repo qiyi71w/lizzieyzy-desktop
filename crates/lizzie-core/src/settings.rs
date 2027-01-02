@@ -3009,8 +3009,8 @@ pub(crate) fn rewritten<T: Clone + Serialize + for<'de> Deserialize<'de>>(
     Ok(if patched { Some(serde_json::to_vec_pretty(&raw)?) } else { None })
 }
 
-/// Puts into `raw` each string where `after` differs from `before` (both of one shape), when
-/// `raw` has a string at that place; true when one changed.
+/// Puts into `raw` each string or number where `after` differs from `before` (both of one shape),
+/// when `raw` has one at that place; true when one changed.
 fn patch_strings(raw: &mut serde_json::Value, before: &serde_json::Value, after: &serde_json::Value) -> bool {
     use serde_json::Value;
     match (raw, before, after) {
@@ -3026,6 +3026,10 @@ fn patch_strings(raw: &mut serde_json::Value, before: &serde_json::Value, after:
             .fold(false, |changed, (raw, (before, after))| patch_strings(raw, before, after) | changed),
         (raw @ Value::String(_), Value::String(before), Value::String(after)) if before != after => {
             *raw = Value::String(after.clone());
+            true
+        }
+        (raw @ Value::Number(_), Value::Number(before), Value::Number(after)) if before != after => {
+            *raw = Value::Number(after.clone());
             true
         }
         _ => false,

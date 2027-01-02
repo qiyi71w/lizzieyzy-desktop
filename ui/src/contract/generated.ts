@@ -864,13 +864,21 @@ path: string,
  */
 existing: boolean, 
 /**
+ * The folder in use goes there with everything in it, and is removed where it is.
+ */
+moves: boolean, 
+/**
  * It is the default place.
  */
 default: boolean, 
 /**
  * The disk it is on may be disconnected.
  */
-attachment: Attachment | null, free: number | null, 
+attachment: Attachment | null, 
+/**
+ * The space it takes there: for the whole folder on another disk, or the saved games copied.
+ */
+needed: number, free: number | null, 
 /**
  * How many files of the saved games are copied into it.
  */
@@ -882,13 +890,18 @@ missing_engines: Array<string>,
 /**
  * The same of 精析设置, 跑谱贡献 and the HumanSL model.
  */
-missing_settings: Array<FolderSetting>, };
+missing_settings: Array<FolderSetting>, 
+/**
+ * The engine configurations that name a place in the folder in use by its whole path. They
+ * are not rewritten.
+ */
+old_paths: Array<string>, };
 
 export type FolderSetting = "Analysis" | "Contribution" | "HumanSl";
 
 export type FolderTask = "Game" | "EngineMatch" | "Coach" | "Batch" | "AutoAnalysis" | "DeepAnalysis" | "Tuning" | "Strength" | "Contribution" | "Download" | "Install" | "Import" | "EngineCheck" | "FoxAi" | "WebTrial" | "BoardSync" | "SetupMode";
 
-export type FolderRefusal = { "type": "Portable" } | { "type": "NoLocks", detail: string, } | { "type": "Busy", tasks: Array<FolderTask>, } | { "type": "OtherProcess" } | { "type": "DataMoveUnfinished" } | { "type": "ArrangementUnfinished" } | { "type": "NotEmpty" } | { "type": "Place", refusal: PlaceRefusal, path: string, } | { "type": "Links", paths: Array<string>, } | { "type": "Stale" } | { "type": "Failed", detail: string, };
+export type FolderRefusal = { "type": "Portable" } | { "type": "NoLocks", detail: string, } | { "type": "Busy", tasks: Array<FolderTask>, } | { "type": "OtherProcess" } | { "type": "DataMoveUnfinished" } | { "type": "ArrangementUnfinished" } | { "type": "NotEmpty" } | { "type": "Place", refusal: PlaceRefusal, path: string, } | { "type": "Links", paths: Array<string>, } | { "type": "LinksInside", paths: Array<string>, } | { "type": "FolderIsLink", target: string, } | { "type": "SourceGone", path: string, } | { "type": "NoSpace", needed: number, free: number, } | { "type": "NoHardLinks" } | { "type": "Stale" } | { "type": "Failed", detail: string, };
 
 export type FolderView = { place: FolderPlace, 
 /**
@@ -926,7 +939,7 @@ export type LeftFolderView = { path: string, size: number | null,
  */
 missing: boolean, };
 
-export type FolderPhase = "Saving" | "Checking" | "Copying" | "Cancelling";
+export type FolderPhase = "Saving" | "Checking" | "Copying" | "Moving" | "Cancelling" | "Removing";
 
 export type FolderTaskView = { phase: FolderPhase, done: number, total: number, };
 
@@ -936,11 +949,16 @@ export type FolderOutcome = {
  */
 id: number, end: FolderEnd, 
 /**
- * Copies this change made that could not be removed again.
+ * What is still there: of the old folder after [`FolderEnd::Switched`], otherwise copies this
+ * change made.
  */
-remaining: Array<string>, };
+remaining: Array<string>, 
+/**
+ * The next start tries again to remove it.
+ */
+again: boolean, };
 
-export type FolderEnd = { "type": "Switched", path: string, left: string | null, } | { "type": "Cancelled" } | { "type": "Refused", refusal: FolderRefusal, };
+export type FolderEnd = { "type": "Switched", path: string, left: string | null, } | { "type": "Cancelled" } | { "type": "Interrupted" } | { "type": "Refused", refusal: FolderRefusal, };
 
 export type Attachment = "Removable" | "Network";
 

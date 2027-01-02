@@ -621,18 +621,42 @@ whose files are not in that folder. The entries are kept as they are. After you 
 - the folder used so far stays as it is. **Location** lists it under **Earlier folders**
   (以前的文件夹) with its size, and the program no longer reads or writes it.
 
-**A new folder.** While the folder is still empty (no engines, weights, models, downloads or games
-yet), **Change location…** (更换位置…) creates a folder named `lizzieyzy-next-data` in the place you
-choose. If one with that name is already there, the program offers to use it when it is an engines
-and games folder, uses it when it is empty, and asks for another place otherwise. Engines and
-weights you keep in folders of your own are not moved.
+**Moving the folder.** **Move to another location…** (移到其他位置…) takes the whole folder, with
+the files you put in it yourself, to a folder named `lizzieyzy-next-data` in the place you choose;
+**Move back to default location** (移回默认位置) brings it back. If a folder with that name is
+already there, the program offers to use it when it is an engines and games folder, uses it when it
+is empty, and asks for another place otherwise. The question shows the full path, the space needed
+and the free space. Engines and weights you keep in folders of your own are not moved.
 
-The program does not restart for either change: the local engines stop, and afterwards go on as
-they were; remote engines are not interrupted. **Cancel** (取消), or a failure, leaves everything as
-it was and removes the games copied so far. The change does not begin while a game, an analysis of
-several moves or games, a benchmark, **Contribute**, a download, an import or another task runs
-(the message names them), or while another window of the program is open. A program started during
-the change says so and closes.
+- On the same disk the folder is renamed. To another disk everything is copied, each copy is
+  compared with its original, and only then the program uses the new folder and removes the old one.
+- Engine configuration files that name a place in the folder by its full path are listed. The
+  program does not rewrite them; check them after the move.
+- The move does not begin when the other disk has too little space, or when there are links in the
+  folder (they are listed). When the folder itself is a link, use the folder it points to first.
+- Engines copied from LizzieYzy Next (Java) can share one configuration file. Disks formatted as
+  exFAT or FAT32 do not support that, so a folder with such engines cannot move there. Without them
+  it can.
+- Verified weights, benchmark and optimization results stay valid.
+
+**Cancel** (取消) works until the new folder is in use; what was copied is removed, and the old
+folder stays in use. Closing the program during the copy asks first and then does the same. If the
+program is ended or crashes during a move, the next start puts it in order: before the new folder
+was in use, the old one is used and the partial copy is removed; afterwards the new one is used and
+the rest of the old one is removed. Files of the old folder that cannot be removed, that changed
+during the move or that came later are listed and stay. While a move is unfinished, the
+portable program does not copy the installed program's data and says why.
+
+While the folder is still empty (no engines, weights, models, downloads or games yet),
+**Change location…** (更换位置…) creates a new one in the place you choose instead.
+
+The program does not restart for any of these changes: the local engines stop, and afterwards go on
+as they were; remote engines are not interrupted, and you can go on viewing, editing and saving
+records. What needs the folder is off meanwhile and says why. **Cancel**, or a failure, leaves
+everything as it was and removes what was copied so far. The change does not begin while a game, an
+analysis of several moves or games, a benchmark, **Contribute**, a download, an import or another
+task runs (the message names them), or while another window of the program is open. A program
+started during the change says so and closes.
 
 These places cannot be used: inside the current folder or around it, inside a program folder
 (a portable one included) or a system data folder, a place that cannot be written to, and a path

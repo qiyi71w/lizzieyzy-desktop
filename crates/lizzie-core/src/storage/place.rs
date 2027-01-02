@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use super::folder::{ResourcesFolder, CONFIGS, MARKER, MARKER_TEXT};
 use super::location::{marked, FolderProblem};
-use super::migration::{Files, Kind};
+use super::migration::{Files, Kind, SystemFiles};
 use super::portable;
 use crate::resources::{ResourceStore, ANALYSIS_EXAMPLE};
 
@@ -79,10 +79,11 @@ pub fn find(chosen: &Path, existing: bool) -> Result<Found, PlaceRefusal> {
     Ok(Found { folder, existing: false })
 }
 
-/// Whether nothing is at `path`, or an empty folder.
+/// Whether nothing is at `path`, or an empty folder: also one where the program left only what it
+/// makes itself ([`is_empty`]).
 pub fn vacant(path: &Path) -> Result<bool, PlaceRefusal> {
     match std::fs::read_dir(path) {
-        Ok(mut entries) => Ok(entries.next().is_none()),
+        Ok(_) => Ok(!path.join(MARKER).exists() && is_empty(path, &SystemFiles).map_err(unreadable)?),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(path.symlink_metadata().is_err()),
         Err(e) if e.kind() == ErrorKind::NotADirectory => Ok(false),
         Err(e) => Err(unreadable(e)),
@@ -152,7 +153,7 @@ fn unreadable(e: io::Error) -> PlaceRefusal {
 }
 
 /// `path` with every link on the way followed, as far as it exists.
-fn real(path: &Path) -> io::Result<PathBuf> {
+pub(super) fn real(path: &Path) -> io::Result<PathBuf> {
     let at = nearest(path)?;
     Ok(std::fs::canonicalize(at)?.join(path.strip_prefix(at).unwrap_or(Path::new(""))))
 }
@@ -170,7 +171,7 @@ pub fn nearest(path: &Path) -> io::Result<&Path> {
 }
 
 /// Tries whether a file can be made where `path` is or will be. The file is gone again.
-fn writable(path: &Path) -> io::Result<()> {
+pub(crate) fn writable(path: &Path) -> io::Result<()> {
     tempfile::tempfile_in(nearest(path)?).map(drop)
 }
 
@@ -281,6 +282,21 @@ pub fn clear_empty(folder: &Path, files: &dyn Files) {
     }
     let _ = files.remove_file(&ResourcesFolder::new(folder).marker());
     clear(folder, files);
+}
+
+/// Empties the [`vacant`] folder `folder`, and removes it with `whole`.
+pub(super) fn clear_vacant(folder: &Path, whole: bool, files: &dyn Files) -> io::Result<()> {
+    let generated = ResourceStore::new(folder).analysis_config();
+    if files.read(&generated)?.as_deref() == Some(ANALYSIS_EXAMPLE) {
+        files.remove_file(&generated)?;
+    }
+    for (name, kind) in files.list(folder)? {
+        if kind == Kind::Dir {
+            clear_vacant(&folder.join(name), true, files)?;
+        }
+    }
+    // Refused while something is in it.
+    if whole { files.remove_dir(folder) } else { Ok(()) }
 }
 
 /// The size of the files below `folder`; links count for nothing. `None` when `stop` said so.

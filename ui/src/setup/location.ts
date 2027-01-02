@@ -1,13 +1,15 @@
 // 存放位置: where the 引擎与棋谱文件夹 is and how full it is, another location for it (planned by the
 // core, confirmed here, carried out while the program runs), and what to do while it cannot be used.
 import { registerViewHandler, run, state } from "../app";
-import type { FolderChoice, FolderPlanView, FolderRefusal, FolderView, WorkbenchView } from "../contract/generated";
+import { barNotice } from "../chrome/barNotice";
+import type { FolderChoice, FolderOutcome, FolderPlanView, FolderRefusal, FolderView, WorkbenchView } from "../contract/generated";
 import { ask, message } from "../dialogs";
 import { product, t } from "../i18n";
 import { itemList } from "../portableNotCopied";
+import { startNotice } from "../startNotices";
 import type { SetupCard } from "./card";
 import { resourceCommand, setupBusy, setupStatus } from "./dialog";
-import { endText, phaseText, problemText, refusalText, settingName } from "./locationText";
+import { endText, phaseText, problemText, refusalText, remainingText, settingName } from "./locationText";
 import { action, actions, node, row, section, size } from "./setupText";
 
 /** Where the user wants the folder: a new one in a place to choose (or the one found there), an
@@ -28,18 +30,21 @@ async function chosen(change: FolderChange): Promise<FolderChoice | null> {
 
 /** Shows what `plan` does, its full path first; true when the user wants it. */
 function confirmPlan(change: FolderChange, plan: FolderPlanView, unavailable: boolean): Promise<boolean> {
-  const title = plan.existing ? change === "Existing" ? "folderConfirmExisting" : "folderConfirmFound" : change === "Default" ? "folderConfirmDefault" : "folderConfirmNew";
+  const title = plan.moves ? change === "Default" ? "folderConfirmMoveDefault" : "folderConfirmMove" : plan.existing ? change === "Existing" ? "folderConfirmExisting" : "folderConfirmFound" : change === "Default" ? "folderConfirmDefault" : "folderConfirmNew";
   const body = node("div", "", "setup-plan setup-folder-plan");
   const note = (text: string, className = "") => body.append(node("p", text, className));
-  note(product(plan.existing ? "folderConfirmExistingText" : "folderConfirmNewText"));
+  note(product(plan.moves ? "folderConfirmMoveText" : plan.existing ? "folderConfirmExistingText" : "folderConfirmNewText"));
   row(body, product("folderPath"), plan.path);
+  if (plan.moves || plan.games) row(body, product("folderNeeded"), plan.moves && !plan.needed ? product("folderSameDisk") : size(plan.needed));
   row(body, product("folderFree"), size(plan.free));
+  if (plan.moves) note(product("folderConfirmMoveEngines"));
   if (plan.attachment) note(product(plan.attachment === "Network" ? "folderConfirmNetwork" : "folderConfirmRemovable"), "setup-warning");
   if (unavailable) note(product("folderConfirmUnavailable"), "setup-warning");
   else if (plan.games) note(product("folderConfirmGames", String(plan.games)));
   if (plan.missing_engines.length) body.append(itemList(product("folderMissingEngines"), plan.missing_engines));
   if (plan.missing_settings.length) body.append(itemList(product("folderMissingSettings"), plan.missing_settings.map(settingName)));
-  return ask(product(title), body, product(plan.existing ? "folderUse" : "folderCreate"), product("cancel"));
+  if (plan.old_paths.length) body.append(itemList(product("folderOldPaths"), plan.old_paths));
+  return ask(product(title), body, product(plan.moves ? "folderMoveButton" : plan.existing ? "folderUse" : "folderCreate"), product("cancel"));
 }
 
 let asking = false;
@@ -80,18 +85,32 @@ export function folderPlace(folder: FolderView): [label: string, path: string] {
  *  drawn again meanwhile, and keys would go to the workbench. */
 let regainFocus: (() => void) | null = null;
 
-// How each change ended, once: the status line, and a message for what the user has to know.
-let ended = 0;
+/** Says what the user has to know of a change that ended. */
+async function tellEnd(outcome: FolderOutcome): Promise<void> {
+  const { end } = outcome, left = remainingText(outcome);
+  if (end.type === "Refused") await showRefusal(end.refusal);
+  else if (end.type === "Interrupted") await message(product("folderInterruptedTitle"), product("folderInterruptedText"));
+  // The window 引擎设置 has its status line for it.
+  else if (!left && !document.querySelector("[data-key='auto-setup']")) barNotice(endText(end), 8000, "success");
+  if (left) {
+    const body = itemList(left.before, left.items);
+    if (left.after) body.append(node("p", left.after));
+    await message(t("AutoSetup.navLocation"), body, "warning");
+  }
+  regainFocus?.();
+}
+
+// How each change ended, once: the status line, and a message. One the program's start finished or
+// took back is there with the first view, and told before the first-use guide.
+let ended = 0, started = false;
 registerViewHandler(({ folder }) => {
-  const outcome = folder.outcome;
+  const outcome = folder.outcome, first = !started;
+  started = true;
   if (!outcome || outcome.id <= ended) return;
   ended = outcome.id;
   setupStatus(endText(outcome.end), true);
-  void (async () => {
-    if (outcome.end.type === "Refused") await showRefusal(outcome.end.refusal);
-    if (outcome.remaining.length) await message(t("AutoSetup.navLocation"), itemList(product("folderRemaining"), outcome.remaining), "warning");
-    regainFocus?.();
-  })();
+  const told = tellEnd(outcome);
+  if (first) startNotice(told);
 });
 
 export function locationCard(): SetupCard {
@@ -142,17 +161,18 @@ export function locationCard(): SetupCard {
     if (task) {
       const going = section(product("folderTaskName"));
       progress = node("p", phaseText(task)); progress.dataset.key = "setup.location.progress"; progress.setAttribute("role", "status");
-      cancel = action("setup.location.cancel", product("cancel"), () => run({ type: "Folder", op: { type: "Cancel" } }), task.phase !== "Cancelling");
-      going.append(progress); actions(going, cancel);
+      going.append(progress);
+      if (task.phase === "Removing") going.append(node("p", product("folderRemovingHint"), "setup-hint"));
+      else {
+        cancel = action("setup.location.cancel", product("cancel"), () => run({ type: "Folder", op: { type: "Cancel" } }), task.phase !== "Cancelling");
+        actions(going, cancel);
+      }
       element.append(going);
     } else if (!problem && !portable && !folder.no_locks && folder.empty !== null) {
-      // A folder with content goes nowhere yet: another existing one can take its place.
       const other = section(product("folderChangeTitle"), product(folder.empty ? "folderChangeEmpty" : "folderChangeExisting"));
-      const controls = [change("setup.location.existing", product("folderUseExisting"), "Existing")];
-      if (folder.empty) {
-        controls.unshift(change("setup.location.change", product("folderChange"), "New"));
-        if (folder.place === "Chosen") controls.push(change("setup.location.default", product("folderUseDefault"), "Default"));
-      }
+      const controls = [change("setup.location.change", product(folder.empty ? "folderChange" : "folderMove"), "New")];
+      if (folder.place === "Chosen") controls.push(change("setup.location.default", product(folder.empty ? "folderUseDefault" : "folderMoveDefault"), "Default"));
+      controls.push(change("setup.location.existing", product("folderUseExisting"), "Existing"));
       actions(other, ...controls);
       element.append(other);
     }

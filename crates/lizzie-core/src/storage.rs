@@ -19,6 +19,7 @@ pub mod folder;
 pub mod games;
 pub mod location;
 pub mod migration;
+pub mod moving;
 pub mod place;
 pub mod portable;
 pub mod process_lock;

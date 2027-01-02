@@ -41,6 +41,8 @@ pub struct FirstStartView {
     bytes: u64,
     /// Where its engines-and-games folder should be while that cannot be read.
     folder_unavailable: Option<String>,
+    /// A move of that folder is not finished.
+    folder_moving: bool,
 }
 
 /// The copy's progress and end, as the window hears it; a finished copy closes the window.
@@ -52,7 +54,8 @@ pub enum CopyEvent {
     /// `left`: part of the copy could not be removed (the next start or choice removes it).
     /// `move_unfinished`: the installed program's 0.1.0 data migration is not finished.
     /// `folder_unavailable`: its engines-and-games folder cannot be read.
-    Failed { detail: String, left: bool, move_unfinished: bool, folder_unavailable: bool },
+    /// `folder_moving`: a move of that folder is not finished.
+    Failed { detail: String, left: bool, move_unfinished: bool, folder_unavailable: bool, folder_moving: bool },
 }
 
 /// Asks the question in its window; `start` starts the program afterwards.
@@ -113,6 +116,7 @@ pub fn portable_start_view(app: AppHandle) -> FirstStartView {
         language: first.language,
         bytes: existing.bytes(),
         folder_unavailable: existing.folder_unavailable().map(str::to_owned),
+        folder_moving: existing.folder_moving(),
     }
 }
 
@@ -129,8 +133,8 @@ pub fn portable_start_copy(app: AppHandle, events: Channel<CopyEvent>) {
         let first = app.state::<FirstStart>();
         let existing = {
             let mut existing = first.existing.lock().unwrap();
-            // The disk may be connected by now.
-            if existing.folder_unavailable().is_some() {
+            // The disk may be connected by now, or the move finished.
+            if existing.folder_unavailable().is_some() || existing.folder_moving() {
                 if let Ok(Some(found)) = existing.look_again() {
                     *existing = found;
                 }
@@ -165,6 +169,7 @@ pub fn portable_start_copy(app: AppHandle, events: Channel<CopyEvent>) {
                 left: failure.left,
                 move_unfinished: failure.move_unfinished,
                 folder_unavailable: failure.folder_unavailable,
+                folder_moving: failure.folder_moving,
             }),
         };
     });

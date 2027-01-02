@@ -19,7 +19,8 @@
 //!
 //! The installed program's engines and games come from where its location record says they are
 //! ([`super::location`]) and go to the portable program's own place; the record and the process
-//! locks are that program's alone. While that folder cannot be read the copy does not begin.
+//! locks are that program's alone. While that folder cannot be read, or a move of it is not finished
+//! ([`super::moving`]), the copy does not begin.
 //!
 //! Copying only reads the installed program's folders. A link in them (a symbolic link or a
 //! directory junction, at any depth) is never followed or made again; the copy names it, with what
@@ -39,7 +40,7 @@ use std::path::{Path, PathBuf};
 
 use super::location::{self, FolderPlace};
 use super::migration::{self, Recorded};
-use super::{arrangement, process_lock, Platform, StorageRoots};
+use super::{arrangement, moving, process_lock, Platform, StorageRoots};
 use crate::settings::resource_paths::PathForm;
 use crate::settings::{self, Config, Persisted, Storage};
 
@@ -132,6 +133,9 @@ pub struct CopyFailure {
     pub move_unfinished: bool,
     /// The installed program's 引擎与棋谱文件夹 cannot be read: nothing is copied.
     pub folder_unavailable: bool,
+    /// A move of that folder began and is not finished: nothing is copied until the installed
+    /// program has finished it, or started once after an interruption.
+    pub folder_moving: bool,
 }
 
 impl fmt::Display for CopyFailure {
@@ -162,6 +166,8 @@ pub struct ExistingData {
     move_unfinished: bool,
     /// Why its 引擎与棋谱文件夹 cannot be read: the copy does not start.
     folder_unavailable: Option<String>,
+    /// A move of it is not finished: the copy does not start.
+    folder_moving: bool,
     /// What the 0.1.0 data migration left in the Roaming folder that the copy does not bring.
     kept: Vec<NotCopied>,
     /// What was asked: the portable program's roots, the installed program's, and how names compare.
@@ -201,7 +207,8 @@ impl ExistingData {
             return Ok(None);
         }
         let asked = (roots.clone(), installed.clone(), platform);
-        let installed = &installed.clone().with_location(&location::locate(installed));
+        let location = location::locate(installed);
+        let installed = &installed.clone().with_location(&location);
         let target = roots.config.clone();
         let work = target.join(WORK);
         if target.join(ANSWER).exists() {
@@ -240,6 +247,7 @@ impl ExistingData {
             installed.local_data.join(migration::JOURNAL),
             installed.local_data.join(process_lock::IN_USE),
             installed.local_data.join(process_lock::SWITCH),
+            installed.local_data.join(moving::LIST),
         ];
         // The folder is somewhere else: one of its name here is an earlier one.
         let elsewhere = installed.place != FolderPlace::Default;
@@ -378,6 +386,7 @@ impl ExistingData {
             unreadable,
             move_unfinished,
             folder_unavailable,
+            folder_moving: location.moving.is_some(),
             kept,
             asked,
         }))
@@ -387,6 +396,12 @@ impl ExistingData {
     /// record's. [`ExistingData::copy`] is refused; [`ExistingData::look_again`] once it is back.
     pub fn folder_unavailable(&self) -> Option<&str> {
         self.folder_unavailable.as_deref()
+    }
+
+    /// Whether the installed program has not finished moving that folder. [`ExistingData::copy`] is
+    /// refused until it has.
+    pub fn folder_moving(&self) -> bool {
+        self.folder_moving
     }
 
     /// [`ExistingData::find`] again, as things are now.
@@ -416,7 +431,12 @@ impl ExistingData {
             left: false,
             move_unfinished,
             folder_unavailable: false,
+            folder_moving: false,
         };
+        if self.folder_moving {
+            let error = io::Error::other("the engines and games folder is being moved");
+            return Err(CopyFailure { folder_moving: true, ..refused(error, false) });
+        }
         if self.move_unfinished {
             let error = io::Error::other("the installed program's 0.1.0 data migration is not finished");
             return Err(refused(error, true));
@@ -427,12 +447,7 @@ impl ExistingData {
         if let Some(unreadable) = &self.unreadable {
             return Err(refused(io::Error::other(format!("cannot read {unreadable}")), false));
         }
-        let failed = |error, left| CopyFailure {
-            error,
-            left,
-            move_unfinished: false,
-            folder_unavailable: false,
-        };
+        let failed = |error, left| CopyFailure { left, ..refused(error, false) };
         recover(&self.target).map_err(|error| failed(error, true))?;
         let staged = self.target.join(WORK).join(STAGED);
         let links = match self.copy_into(&staged, progress) {

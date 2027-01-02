@@ -8,6 +8,10 @@
 //! ([`write`] keeps its bytes beside it). The portable program has its folder in `user-data/` and
 //! neither reads nor writes a record.
 //!
+//! While the folder moves ([`super::moving`]) the record also says how ([`Move`]), so that whatever
+//! ends the move, [`locate`] finds the folder that is whole: the one the record names, or, in the
+//! moment after a rename, the one it became. The move's other place is among [`Location::left`].
+//!
 //! [`problem`] says why the folder cannot be used now. Only a folder the record names is asked for
 //! its marker: the default one is made, and marked, by the start-up arrangement.
 
@@ -51,6 +55,21 @@ struct Record {
     folder: Option<PathBuf>,
     /// The folders used before that were not removed, latest first.
     left: Vec<PathBuf>,
+    /// A move that is not finished.
+    #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
+    moving: Option<Move>,
+}
+
+/// An unfinished move of the folder, as its record says it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum Move {
+    /// The folder the record names is being renamed to `to`: it is at the one or the other.
+    Renaming { to: PathBuf },
+    /// It is being copied to `to`, which is not whole yet. `made`: nothing was at `to` before.
+    Copying { to: PathBuf, id: String, made: bool },
+    /// The record names the whole copy; `from`, where the folder was, is being removed.
+    Removing { from: PathBuf, id: String },
 }
 
 /// Where the folder is, and the earlier ones that are still somewhere.
@@ -60,9 +79,12 @@ pub struct Location {
     /// The folder. For [`FolderPlace::Unknown`] the settings file's `{resources}` itself, which is
     /// no path: every stored path then stays as it is written.
     pub folder: PathBuf,
-    /// The folders used before, latest first. They only tell the user where they are: no one
-    /// reads, writes or removes anything in them.
+    /// The folders used before, latest first, and the other place of an unfinished move. They only
+    /// tell the user where they are: no one reads, writes or removes anything in them, except the
+    /// move its own.
     pub left: Vec<PathBuf>,
+    /// The move that is not finished ([`super::moving::resume`] goes on with it).
+    pub moving: Option<Move>,
     /// Why the record cannot be read.
     pub unreadable: Option<String>,
 }
@@ -98,6 +120,7 @@ pub fn read(local_data: &Path, place: FolderPlace) -> Location {
         place,
         folder,
         left,
+        moving: None,
         unreadable: None,
     };
     if place == FolderPlace::Portable {
@@ -105,17 +128,47 @@ pub fn read(local_data: &Path, place: FolderPlace) -> Location {
     }
     match read_record(&record_file(local_data)) {
         Ok(None) => at(FolderPlace::Default, default, Vec::new()),
-        Ok(Some(Record { folder: None, left, .. })) => at(FolderPlace::Default, default, left),
-        Ok(Some(Record {
-            folder: Some(folder),
-            left,
-            ..
-        })) => at(FolderPlace::Chosen, folder, left),
+        Ok(Some(Record { folder, left, moving, .. })) => {
+            let named = match folder {
+                None => at(FolderPlace::Default, default.clone(), left),
+                Some(folder) => at(FolderPlace::Chosen, folder, left),
+            };
+            match moving {
+                None => named,
+                Some(moving) => during(named, moving, &default),
+            }
+        }
         Err(e) => Location {
             unreadable: Some(e.to_string()),
             ..at(FolderPlace::Unknown, PathBuf::from(RESOURCES), Vec::new())
         },
     }
+}
+
+/// The location while `moving` is not finished; `named` is what the record says without it.
+fn during(mut named: Location, moving: Move, default: &Path) -> Location {
+    let other = match &moving {
+        Move::Copying { to, .. } => to.clone(),
+        Move::Removing { from, .. } => from.clone(),
+        Move::Renaming { to } => {
+            // A rename leaves the folder whole at one of the two places. Only its absence there
+            // says that it left the first: one that cannot be read may still be there.
+            let gone = matches!(marked(&named.folder), Err(FolderProblem::Missing | FolderProblem::NotMarked));
+            // With neither in reach (their disk is away) the folder is not known to be at the
+            // default place, and nothing may be made there.
+            if gone && (marked(to).is_ok() || named.place == FolderPlace::Default) {
+                let whole = *to == default && marked(to).is_ok();
+                named.place = if whole { FolderPlace::Default } else { FolderPlace::Chosen };
+                std::mem::replace(&mut named.folder, to.clone())
+            } else {
+                to.clone()
+            }
+        }
+    };
+    named.left.retain(|left| *left != other);
+    named.left.insert(0, other);
+    named.moving = Some(moving);
+    named
 }
 
 impl Location {
@@ -135,16 +188,21 @@ fn read_record(file: &Path) -> io::Result<Option<Record>> {
         Err(e) => return Err(e),
     };
     let record: Record = serde_json::from_slice(&bytes)?;
-    if record.version != VERSION || record.folder.as_ref().is_some_and(|folder| !folder.is_absolute()) {
+    let other = record.moving.as_ref().map(|moving| match moving {
+        Move::Renaming { to } | Move::Copying { to, .. } => to,
+        Move::Removing { from, .. } => from,
+    });
+    if record.version != VERSION || record.folder.iter().chain(other).any(|folder| !folder.is_absolute()) {
         return Err(io::Error::new(ErrorKind::InvalidData, "not a record of this version"));
     }
     Ok(Some(record))
 }
 
 /// Records `folder` (`None`: the default one) and the earlier folders `left`: from then on the
-/// program uses it. The record is replaced as a whole and on disk when this returns; on an error
-/// it is as it was. With `keep_unreadable` the record in place says nothing this version can use,
-/// and its bytes are kept beside it first; a record whose bytes cannot be read stays, as an error.
+/// program uses it, and no move is unfinished. The record is replaced as a whole and on disk when
+/// this returns; on an error it is as it was. With `keep_unreadable` the record in place says
+/// nothing this version can use, and its bytes are kept beside it first; a record whose bytes
+/// cannot be read stays, as an error.
 pub fn write(
     local_data: &Path,
     folder: Option<&Path>,
@@ -152,17 +210,30 @@ pub fn write(
     keep_unreadable: bool,
     files: &dyn Files,
 ) -> io::Result<()> {
+    if keep_unreadable {
+        let file = record_file(local_data);
+        let old = std::fs::read(&file)?;
+        crate::settings::keep_unusable(&file, &old)?;
+    }
+    write_during(local_data, folder, left, None, files)
+}
+
+/// [`write`] with the unfinished move `moving`.
+pub(super) fn write_during(
+    local_data: &Path,
+    folder: Option<&Path>,
+    left: &[PathBuf],
+    moving: Option<&Move>,
+    files: &dyn Files,
+) -> io::Result<()> {
     let file = record_file(local_data);
     let record = Record {
         version: VERSION,
         folder: folder.map(Path::to_path_buf),
         left: left.to_vec(),
+        moving: moving.cloned(),
     };
     let bytes = serde_json::to_vec_pretty(&record)?;
-    if keep_unreadable {
-        let old = std::fs::read(&file)?;
-        crate::settings::keep_unusable(&file, &old)?;
-    }
     files.replace(&file, &bytes)?;
     // The new name; the record is in force either way.
     let _ = files.sync(local_data);

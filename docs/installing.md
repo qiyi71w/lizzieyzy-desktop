@@ -87,7 +87,8 @@ it once after it opens, and it stays where it was. When the installed program ha
 moving its version `0.1.0` data, nothing is copied: start the installed program once, then open
 the portable program again. Engines and games are copied from wherever the installed program
 keeps them. If that folder cannot be read, for example because its disk is not connected,
-nothing is copied either: connect the disk and choose **Copy data** again. The details are in
+nothing is copied either: connect the disk and choose **Copy data** again. The same goes while the
+installed program is moving that folder or was interrupted at it: let it finish, or start it once. The details are in
 [Settings and data](settings-and-data.md#data-folders).
 
 The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and

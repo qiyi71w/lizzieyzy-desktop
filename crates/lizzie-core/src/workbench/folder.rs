@@ -10,6 +10,10 @@
 //! run again as they did before (after an unavailable folder, as at a start), and a change that
 //! did not happen has taken back what it made.
 //!
+//! Where a folder with content gets a new place, it goes there whole ([`moving`]). What is then left
+//! to remove takes time, and is done off the lock too ([`FolderCleanup`]): the copy of a move that
+//! was taken back, before the engines run again; the old folder after the switch, while they do.
+//!
 //! While the folder cannot be used ([`FolderProblem`]) no local engine starts and nothing that
 //! reads or writes the folder begins ([`Workbench::folder_gate`]); remote engines go on. Nothing is
 //! made where the folder should be, whatever asks for it: folders in it are only made through
@@ -30,6 +34,7 @@ use crate::api::{
     LeftFolderView, MatchCommand, ResourceCommand, StrengthCommand, TuningCommand,
 };
 use crate::api::{BatchCommand, FoxCommand, ResourceOperation};
+use crate::engine::command_line::{named_file, CommandFile};
 use crate::engine::process::LocalEndings;
 use crate::engine::runtime::InstanceId;
 use crate::engine::ssh::is_external_ssh;
@@ -40,6 +45,7 @@ use crate::storage::folder::ResourcesFolder;
 use crate::storage::games;
 use crate::storage::location::{self, Folder, FolderPlace, FolderProblem, Location};
 use crate::storage::migration::{Files, SystemFiles};
+use crate::storage::moving::{self, Moved, Removal, Resumed};
 use crate::storage::place::{self, InUse, Surroundings};
 use crate::storage::process_lock::{NotAlone, ProcessLock};
 use crate::storage::same_folder;
@@ -91,6 +97,8 @@ struct Plan {
     id: u64,
     folder: PathBuf,
     existing: bool,
+    /// The folder in use goes there with everything in it.
+    moves: bool,
 }
 
 struct Active {
@@ -101,8 +109,23 @@ struct Active {
     /// The engines that were stopped for it, once it has its hold: from then on the old folder
     /// takes no files.
     stopped: Option<Stopped>,
+    /// This process is the only one that uses the data.
+    alone: bool,
+    /// The new folder is in use, and the old one is being removed.
+    removing: bool,
     /// The folder before could not be used.
     recovers: bool,
+}
+
+/// What closing the program means for a change under way ([`Workbench::folder_exit`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum FolderExit {
+    /// There is none.
+    Free,
+    /// The folder is being moved: the user says whether to stop that.
+    Ask,
+    /// It stops now; the program closes after its end.
+    Wait,
 }
 
 /// The local engines a change stopped.
@@ -224,6 +247,8 @@ impl FolderMeasure {
 struct Named {
     engines: Vec<(String, Vec<PathBuf>)>,
     settings: Vec<(FolderSetting, Vec<PathBuf>)>,
+    /// The engines' configurations, in the folder or not.
+    configs: Vec<PathBuf>,
 }
 
 impl Named {
@@ -253,6 +278,8 @@ pub struct FolderPlanning {
 /// The places a change is judged by.
 #[derive(Clone)]
 struct Places {
+    data_dir: PathBuf,
+    place: FolderPlace,
     /// The folder in use, unless it cannot be used.
     current: Option<PathBuf>,
     /// Where it should be when it cannot be used, as far as that is known.
@@ -267,8 +294,19 @@ fn failed(e: impl std::fmt::Display) -> FolderRefusal {
     FolderRefusal::Failed { detail: e.to_string() }
 }
 
+fn texts(paths: &[PathBuf]) -> Vec<String> {
+    paths.iter().map(|path| path.to_string_lossy().into_owned()).collect()
+}
+
+fn obstacle(obstacle: moving::Obstacle) -> FolderRefusal {
+    match obstacle {
+        moving::Obstacle::Space { needed, free } => FolderRefusal::NoSpace { needed, free },
+        moving::Obstacle::HardLinks => FolderRefusal::NoHardLinks,
+    }
+}
+
 impl Places {
-    fn found(&self, choice: &FolderChoice) -> Result<place::Found, FolderRefusal> {
+    fn found(&self, choice: &FolderChoice, files: &dyn Files) -> Result<Plan, FolderRefusal> {
         let refused = |path: &Path| {
             let path = path.to_string_lossy().into_owned();
             move |refusal| FolderRefusal::Place { refusal, path }
@@ -276,35 +314,86 @@ impl Places {
         let found = match choice {
             FolderChoice::New { path } => place::find(Path::new(path), false).map_err(refused(Path::new(path)))?,
             FolderChoice::Existing { path } => place::find(Path::new(path), true).map_err(refused(Path::new(path)))?,
-            // Whatever is in the default folder is this program's.
-            FolderChoice::Default => place::Found {
-                existing: !place::vacant(&self.default).map_err(refused(&self.default))?,
-                folder: self.default.clone(),
-            },
+            // Whatever is in the default folder is this program's. Without the marker it may be
+            // the rest of a folder that moved away, which cannot take over from one with content.
+            FolderChoice::Default => {
+                let existing = !place::vacant(&self.default).map_err(refused(&self.default))?;
+                if existing && location::marked(&self.default).is_err() && !self.current_is_empty(files)? {
+                    let path = self.default.to_string_lossy().into_owned();
+                    return Err(refused(&self.default)(place::PlaceRefusal::Taken { path }));
+                }
+                place::Found { existing, folder: self.default.clone() }
+            }
         };
-        self.check(&found.folder, found.existing)?;
-        Ok(found)
+        let place::Found { folder, existing } = found;
+        let plan = Plan { id: 0, moves: !existing && !self.current_is_empty(files)?, folder, existing };
+        self.check(&plan, files)?;
+        Ok(plan)
     }
 
-    /// What keeps `folder` from taking the current one's place.
-    fn check(&self, folder: &Path, existing: bool) -> Result<(), FolderRefusal> {
+    /// Whether a change leaves nothing behind in the folder in use; true without one.
+    fn current_is_empty(&self, files: &dyn Files) -> Result<bool, FolderRefusal> {
+        self.current.as_deref().map_or(Ok(true), |current| place::is_empty(current, files).map_err(failed))
+    }
+
+    /// The folder in use, which has to be there still: its disk may have gone since.
+    fn source(&self) -> Result<(), FolderRefusal> {
+        let gone = |current: &&PathBuf| location::problem(self.place, current).is_some();
+        match self.current.as_ref().filter(gone) {
+            Some(current) => Err(FolderRefusal::SourceGone { path: current.to_string_lossy().into_owned() }),
+            None => Ok(()),
+        }
+    }
+
+    /// The `error` at `path`, unless the folder in use went.
+    fn failed(&self, path: &Path, error: std::io::Error) -> FolderRefusal {
+        self.source().err().unwrap_or_else(|| failed(format_args!("{}: {error}", path.display())))
+    }
+
+    /// What a move of the folder in use to `to` takes, and everything in it.
+    fn move_costs(&self, to: &Path, files: &dyn Files) -> Result<(moving::Survey, moving::Costs), FolderRefusal> {
+        let current = self.current.as_deref().ok_or(FolderRefusal::Stale)?;
+        if current.symlink_metadata().map_err(failed)?.is_symlink() {
+            let target = std::fs::canonicalize(current).map_err(failed)?;
+            let target = crate::engine::tuning::display_path(&target.to_string_lossy());
+            return Err(FolderRefusal::FolderIsLink { target });
+        }
+        let survey = moving::survey(current, files).map_err(failed)?;
+        if !survey.links.is_empty() {
+            return Err(FolderRefusal::LinksInside { paths: texts(&survey.links) });
+        }
+        let costs = moving::costs(current, to, &survey, files).map_err(failed)?.map_err(obstacle)?;
+        Ok((survey, costs))
+    }
+
+    /// The number of saved games in the folder in use, and the space their copies in `into` take.
+    fn game_costs(&self, into: &Path, files: &dyn Files) -> Result<(u64, moving::Costs), FolderRefusal> {
+        let free = files.free_space(place::nearest(into).map_err(failed)?).ok();
+        let Some(current) = &self.current else { return Ok((0, moving::Costs { needed: 0, free })) };
+        let (from, into) = (ResourcesFolder::new(current).games(), ResourcesFolder::new(into).games());
+        let (games, needed) = games::measure(&from, &into, files).map_err(failed)?;
+        match free {
+            Some(free) if free < needed => Err(FolderRefusal::NoSpace { needed, free }),
+            _ => Ok((games, moving::Costs { needed, free })),
+        }
+    }
+
+    /// What keeps the folder of `plan` from taking the current one's place.
+    fn check(&self, plan: &Plan, files: &dyn Files) -> Result<(), FolderRefusal> {
+        let folder = plan.folder.as_path();
         let in_use = self.current.as_deref().map(|folder| InUse { folder, usable: true });
         let in_use = in_use.or(self.missing.as_deref().map(|folder| InUse { folder, usable: false }));
         if let Some(refusal) = place::refusal(folder, in_use, &self.default, &self.around) {
             return Err(FolderRefusal::Place { refusal, path: folder.to_string_lossy().into_owned() });
         }
         let Some(current) = &self.current else { return Ok(()) };
-        if !existing {
-            return match place::is_empty(current, &SystemFiles).map_err(failed)? {
-                true => Ok(()),
-                false => Err(FolderRefusal::NotEmpty),
-            };
+        if !plan.existing {
+            return if plan.moves || self.current_is_empty(files)? { Ok(()) } else { Err(FolderRefusal::NotEmpty) };
         }
         let (from, into) = (ResourcesFolder::new(current).games(), ResourcesFolder::new(folder).games());
-        let links = games::links(&from, &into, &SystemFiles).map_err(failed)?;
+        let links = games::links(&from, &into, files).map_err(failed)?;
         if !links.is_empty() {
-            let paths = links.iter().map(|link| link.to_string_lossy().into_owned()).collect();
-            return Err(FolderRefusal::Links { paths });
+            return Err(FolderRefusal::Links { paths: texts(&links) });
         }
         Ok(())
     }
@@ -312,12 +401,20 @@ impl Places {
 
 impl FolderPlanning {
     pub fn run(self) -> FolderPlanned {
-        FolderPlanned(self.at.found(&self.choice).and_then(|found| {
-            let games = match &self.at.current {
-                Some(current) if found.existing => {
-                    games::count(&ResourcesFolder::new(current).games(), &SystemFiles).map_err(failed)?
+        self.run_with(&SystemFiles)
+    }
+
+    pub fn run_with(self, files: &dyn Files) -> FolderPlanned {
+        FolderPlanned(self.at.found(&self.choice, files).and_then(|found| {
+            let mut old_paths = Vec::new();
+            let (games, costs) = if found.moves {
+                let (survey, costs) = self.at.move_costs(&found.folder, files)?;
+                if let Some(current) = &self.at.current {
+                    old_paths = texts(&survey.old_paths(current, &self.named.configs));
                 }
-                _ => 0,
+                (0, costs)
+            } else {
+                self.at.game_costs(&found.folder, files)?
             };
             // A new folder has none of them, and neither had the old one.
             let (missing_engines, missing_settings) =
@@ -327,14 +424,17 @@ impl FolderPlanning {
                 id: 0,
                 path: found.folder.to_string_lossy().into_owned(),
                 existing: found.existing,
+                moves: found.moves,
                 default: same_place(&found.folder, &self.at.default),
                 attachment: disk::attachment(disk),
-                free: disk::free_space(disk).ok(),
+                needed: costs.needed,
+                free: costs.free,
                 games,
                 missing_engines,
                 missing_settings,
+                old_paths,
             };
-            Ok((Plan { id: 0, folder: found.folder, existing: found.existing }, view))
+            Ok((found, view))
         }))
     }
 }
@@ -392,28 +492,100 @@ impl Endings {
 }
 
 /// The new folder, ready for [`Workbench::complete_folder_switch`].
+#[derive(Default)]
 pub struct FolderReady {
     /// Where the games of the old folder are in it.
     places: HashMap<PathBuf, PathBuf>,
     made: Vec<PathBuf>,
+    /// The folder in use, brought there.
+    moved: Option<Moved>,
+    /// The earlier folders, when an earlier move had to be ended first.
+    left: Option<Vec<PathBuf>>,
 }
 
 /// Why it did not get ready, and what could not be taken back.
 pub struct FolderStopped {
     end: FolderEnd,
     remaining: Vec<PathBuf>,
+    /// The next start takes it back.
+    again: bool,
+    left: Option<Vec<PathBuf>>,
+}
+
+impl FolderStopped {
+    fn new(end: FolderEnd) -> FolderStopped {
+        FolderStopped { end, remaining: Vec::new(), again: false, left: None }
+    }
+
+    fn refused(refusal: FolderRefusal) -> FolderStopped {
+        FolderStopped::new(FolderEnd::Refused { refusal })
+    }
 }
 
 impl FolderJob {
     /// First waits for the processes that were stopped: on Windows a folder with a running program
-    /// cannot be moved or removed. `progress` is told the games copied and their number.
+    /// cannot be moved or removed. `progress` is told the games copied and their number, or the
+    /// bytes of a move.
     pub fn run(self, files: &dyn Files, progress: &mut dyn FnMut(u64, u64)) -> Result<FolderReady, FolderStopped> {
-        let refused = |refusal| FolderStopped { end: FolderEnd::Refused { refusal }, remaining: Vec::new() };
         if !self.endings.wait(&self.cancel) {
-            return Err(FolderStopped { end: FolderEnd::Cancelled, remaining: Vec::new() });
+            return Err(FolderStopped::new(FolderEnd::Cancelled));
         }
+        self.at.source().map_err(FolderStopped::refused)?;
+        let found = location::read(&self.at.data_dir, self.at.place);
+        let settled = (found.moving.is_some())
+            .then(|| moving::settle(&self.at.data_dir, &found, files))
+            .transpose()
+            .map_err(|e| FolderStopped::refused(failed(e)))?;
+        let left = settled.clone().unwrap_or(found.left);
+        let moves = self.plan.moves;
+        let result = if moves { self.bring(left, files, progress) } else { self.prepare(files, progress) };
+        match result {
+            Ok(ready) => Ok(FolderReady { left: settled, ..ready }),
+            // One that could not be taken back is an earlier folder until the next start.
+            Err(stopped) if moves => {
+                Err(FolderStopped { left: Some(location::read(&self.at.data_dir, self.at.place).left), ..stopped })
+            }
+            Err(stopped) => Err(FolderStopped { left: settled, ..stopped }),
+        }
+    }
+
+    /// Moves the folder in use to the new place.
+    fn bring(&self, left: Vec<PathBuf>, files: &dyn Files, progress: &mut dyn FnMut(u64, u64)) -> Result<FolderReady, FolderStopped> {
+        let (at, to) = (&self.at, &self.plan.folder);
+        let (survey, _) = at
+            .check(&self.plan, files)
+            .and_then(|()| if place::vacant(to).unwrap_or(false) { Ok(()) } else { Err(FolderRefusal::Stale) })
+            .and_then(|()| at.move_costs(to, files))
+            .map_err(FolderStopped::refused)?;
+        let current = at.current.as_deref().ok_or_else(|| FolderStopped::refused(FolderRefusal::Stale))?;
+        let record = moving::Record {
+            local_data: at.data_dir.clone(),
+            named: (at.place == FolderPlace::Chosen).then(|| current.to_path_buf()),
+            left,
+        };
+        let moved = moving::begin(current, to, &survey, record, files, &mut |done, total| {
+            progress(done, total);
+            !self.cancel.load(Ordering::Acquire)
+        });
+        match moved {
+            Ok(moved) => Ok(FolderReady { moved: Some(moved), ..FolderReady::default() }),
+            Err((end, ended)) => {
+                let end = match end {
+                    moving::End::Cancelled => FolderEnd::Cancelled,
+                    moving::End::Refused(what) => FolderEnd::Refused { refusal: obstacle(what) },
+                    moving::End::Failed { path, error } => FolderEnd::Refused { refusal: at.failed(&path, error) },
+                };
+                Err(FolderStopped { remaining: ended.remaining, again: ended.pending.is_some(), ..FolderStopped::new(end) })
+            }
+        }
+    }
+
+    /// Makes a new folder, or takes the saved games to an existing one.
+    fn prepare(&self, files: &dyn Files, progress: &mut dyn FnMut(u64, u64)) -> Result<FolderReady, FolderStopped> {
+        let refused = FolderStopped::refused;
         let Plan { folder, existing, .. } = &self.plan;
-        self.at.check(folder, *existing).map_err(refused)?;
+        self.at.check(&self.plan, files).map_err(refused)?;
+        self.at.game_costs(folder, files).map_err(refused)?;
         let same = if *existing {
             same_place(folder, &self.at.default) || location::marked(folder).is_ok()
         } else {
@@ -442,23 +614,70 @@ impl FolderJob {
                     let end = match end {
                         games::CopyEnd::Cancelled => FolderEnd::Cancelled,
                         games::CopyEnd::Failed { path, error } => {
-                            FolderEnd::Refused { refusal: failed(format_args!("{}: {error}", path.display())) }
+                            FolderEnd::Refused { refusal: self.at.failed(&path, error) }
                         }
                     };
-                    return Err(FolderStopped { end, remaining });
+                    return Err(FolderStopped { remaining, ..FolderStopped::new(end) });
                 }
             }
         }
-        Ok(FolderReady { places, made })
+        // What was copied of a folder that went meanwhile is not known to be all of it.
+        if let Err(refusal) = self.at.source() {
+            return Err(FolderStopped { remaining: place::unmake(&made, files), ..refused(refusal) });
+        }
+        Ok(FolderReady { places, made, ..FolderReady::default() })
     }
 }
 
-/// The old folder after a change, when it held nothing: removed off the workbench lock.
-pub struct FolderCleanup(PathBuf);
+/// What a change leaves to remove, off the workbench lock; then
+/// [`Workbench::complete_folder_cleanup`].
+pub struct FolderCleanup {
+    id: u64,
+    cancel: Arc<AtomicBool>,
+    what: Leftover,
+}
+
+enum Leftover {
+    /// The old folder, which held nothing.
+    Empty(PathBuf),
+    /// What was moved, in the old folder. Whether the settings say what the new place changed.
+    Old(Removal, bool),
+    /// The new place, of a move that ended so.
+    New(Box<Moved>, FolderEnd),
+}
+
+/// How that went.
+pub struct FolderCleaned {
+    id: u64,
+    /// How the change ends; none when it did already.
+    end: Option<FolderEnd>,
+    ended: moving::Ended,
+    left: Option<Vec<PathBuf>>,
+}
 
 impl FolderCleanup {
-    pub fn run(self, files: &dyn Files) {
-        place::clear_empty(&self.0, files);
+    /// `progress` is told the files looked at in the old folder and their number.
+    pub fn run(self, files: &dyn Files, progress: &mut dyn FnMut(u64, u64)) -> FolderCleaned {
+        let id = self.id;
+        match self.what {
+            Leftover::Empty(folder) => {
+                place::clear_empty(&folder, files);
+                FolderCleaned { id, end: None, ended: Default::default(), left: None }
+            }
+            Leftover::Old(removal, settled) => {
+                let path = removal.to().to_string_lossy().into_owned();
+                let (ended, left) = removal.run(settled, files, &mut |done, total| {
+                    progress(done, total);
+                    !self.cancel.load(Ordering::Acquire)
+                });
+                FolderCleaned { id, end: Some(FolderEnd::Switched { path, left: None }), ended, left: Some(left) }
+            }
+            Leftover::New(moved, end) => {
+                let ended = moved.undo(files);
+                let left = Some(moved.left(&ended));
+                FolderCleaned { id, end: Some(end), ended, left }
+            }
+        }
     }
 }
 
@@ -489,6 +708,20 @@ impl Workbench {
         self.folder.data_move_unfinished = start.data_move_unfinished;
         self.folder.arrangement_unfinished = start.arrangement_unfinished;
         self.folder_problem(problem);
+    }
+
+    /// Tells the user how this start found a move that was not finished ([`moving::resume`]).
+    pub fn report_folder_move(&mut self, resumed: Resumed) {
+        let (end, ended) = match resumed {
+            Resumed::Undone(ended) => (FolderEnd::Interrupted, ended),
+            Resumed::Done(ended) => {
+                let path = self.storage.resources_dir.to_string_lossy().into_owned();
+                (FolderEnd::Switched { path, left: None }, ended)
+            }
+        };
+        self.folder.next += 1;
+        let (remaining, again) = (texts(&ended.remaining), ended.pending.is_some());
+        self.folder.outcome = Some(FolderOutcome { id: self.folder.next, end, remaining, again });
     }
 
     fn folder_problem(&mut self, problem: Option<FolderProblem>) {
@@ -531,7 +764,7 @@ impl Workbench {
     /// what would take an engine or begin another task. Everything else goes on.
     pub(super) fn folder_gate(&mut self, command: &Command) -> Option<CommandResult> {
         let refused = |key: &str| Some(CommandResult::Refused { message_key: key.into() });
-        if self.folder.active.is_some() {
+        if self.folder.active.as_ref().is_some_and(|active| !active.removing) {
             return (self.uses_folder(command) || begins_task(command)).then(|| refused(FOLDER_SWITCHING)).flatten();
         }
         if self.folder.problem.is_none() && self.storage.folder_place != FolderPlace::Chosen || !self.uses_folder(command) {
@@ -688,6 +921,8 @@ impl Workbench {
         let usable = self.folder.problem.is_none();
         let known = self.storage.folder_place != FolderPlace::Unknown;
         Places {
+            data_dir: self.storage.data_dir.clone(),
+            place: self.storage.folder_place,
             current: usable.then(|| self.storage.resources_dir.clone()),
             missing: (!usable && known).then(|| self.storage.resources_dir.clone()),
             default: self.storage.default_resources(),
@@ -718,9 +953,14 @@ impl Workbench {
             (FolderSetting::Contribution, own),
             (FolderSetting::HumanSl, config.human_sl.model_path.as_deref().and_then(|model| paths.inside(model)).into_iter().collect()),
         ];
+        let config = |command: &str| named_file(command, CommandFile::Config).map(|file| self.storage.resources_dir.join(file.path));
+        let others = [(&analysis.command, analysis.use_ssh), (&contribution.command, contribution.remote)];
+        let others = others.into_iter().filter(|(command, remote)| !remote && !is_external_ssh(command)).map(|(command, _)| command);
+        let configs = engines.clone().map(|p| &p.command).chain(others).filter_map(|command| config(command)).collect();
         Named {
             engines: engines.map(|p| (p.name.clone(), paths.named(&p.command))).collect(),
             settings,
+            configs,
         }
     }
 
@@ -797,6 +1037,8 @@ impl Workbench {
             cancel: Arc::new(AtomicBool::new(false)),
             view: FolderTaskView { phase: FolderPhase::Saving, done: 0, total: 0 },
             stopped: None,
+            alone: false,
+            removing: false,
             recovers: false,
         });
         Ok(self.folder.next)
@@ -808,7 +1050,7 @@ impl Workbench {
             return FolderStep::Ended;
         };
         if active.cancel.load(Ordering::Acquire) {
-            self.folder_ended(FolderEnd::Cancelled, Vec::new());
+            self.folder_ended(FolderEnd::Cancelled, Vec::new(), false);
             return FolderStep::Ended;
         }
         if self.has_pending_saves() {
@@ -821,7 +1063,7 @@ impl Workbench {
             Some(Err(NotAlone::Unsupported(detail))) => Err(FolderRefusal::NoLocks { detail }),
         });
         if let Err(refusal) = hold {
-            self.folder_ended(FolderEnd::Refused { refusal }, Vec::new());
+            self.folder_ended(FolderEnd::Refused { refusal }, Vec::new(), false);
             return FolderStep::Ended;
         }
         let inspection = self.cancel_inspection();
@@ -831,6 +1073,7 @@ impl Workbench {
         let (at, recovers) = (self.folder_places(), self.folder.problem.is_some());
         let active = self.folder.active.as_mut().expect("the change under way");
         active.stopped = Some(stopped);
+        active.alone = true;
         active.recovers = recovers;
         active.view.phase = FolderPhase::Checking;
         FolderStep::Run(Box::new(FolderJob { id, plan: active.plan.clone(), at, cancel: active.cancel.clone(), endings }))
@@ -838,19 +1081,32 @@ impl Workbench {
 
     pub fn folder_progress(&mut self, id: u64, done: u64, total: u64) -> bool {
         let Some(active) = self.folder.active.as_mut().filter(|active| active.id == id) else { return false };
-        if active.view.phase != FolderPhase::Cancelling {
-            active.view.phase = FolderPhase::Copying;
+        if active.view.phase != FolderPhase::Cancelling && !active.removing {
+            active.view.phase = if active.plan.moves { FolderPhase::Moving } else { FolderPhase::Copying };
         }
         (active.view.done, active.view.total) = (done, total);
         true
     }
 
-    /// Stops the change under way; true when there is one.
+    /// Stops the change under way; true when there is one that can be taken back.
     pub fn cancel_folder_switch(&mut self) -> bool {
-        let Some(active) = &mut self.folder.active else { return false };
+        let Some(active) = self.folder.active.as_mut().filter(|active| !active.removing) else { return false };
         active.cancel.store(true, Ordering::Release);
         active.view.phase = FolderPhase::Cancelling;
         true
+    }
+
+    /// The program is to close. A change under way is taken back first, after the user agreed when
+    /// it is a move; once the new folder is in use only the removal of the old one stops, and the
+    /// next start goes on with it.
+    pub fn folder_exit(&mut self, agreed: bool) -> FolderExit {
+        let Some(active) = &self.folder.active else { return FolderExit::Free };
+        if active.plan.moves && !active.removing && !agreed && !active.cancel.load(Ordering::Acquire) {
+            return FolderExit::Ask;
+        }
+        active.cancel.store(true, Ordering::Release);
+        self.cancel_folder_switch();
+        FolderExit::Wait
     }
 
     /// Ends the change `id`: with the new folder ready, the location record names it from now on,
@@ -862,72 +1118,116 @@ impl Workbench {
         files: &dyn Files,
     ) -> Option<FolderCleanup> {
         let active = self.folder.active.as_ref().filter(|active| active.id == id)?;
-        let (plan, cancelled) = (active.plan.clone(), active.cancel.load(Ordering::Acquire));
-        let ready = match ready {
+        let (plan, cancel) = (active.plan.clone(), active.cancel.clone());
+        let cancelled = cancel.load(Ordering::Acquire);
+        let mut ready = match ready {
             Ok(ready) => ready,
-            Err(FolderStopped { end, remaining }) => {
-                self.folder_ended(end, remaining);
+            Err(FolderStopped { end, remaining, again, left }) => {
+                self.folder.left = left.unwrap_or(std::mem::take(&mut self.folder.left));
+                self.folder_ended(end, remaining, again);
                 return None;
             }
         };
+        self.folder.left = ready.left.take().unwrap_or(std::mem::take(&mut self.folder.left));
         let usable = self.folder.problem.is_none();
         let old = self.storage.resources_dir.clone();
         let known = self.storage.folder_place != FolderPlace::Unknown;
-        let switched = if cancelled { Err(FolderEnd::Cancelled) } else { self.adopt_folder(&plan, &ready.places, files) };
-        match switched {
-            Err(end) => {
+        let switched = if cancelled { Err(FolderEnd::Cancelled) } else { self.adopt_folder(&plan, &mut ready, files) };
+        let path = plan.folder.to_string_lossy().into_owned();
+        match (switched, ready.moved) {
+            (Err(end), Some(moved)) => {
+                let active = self.folder.active.as_mut()?;
+                active.view.phase = FolderPhase::Cancelling;
+                Some(FolderCleanup { id, cancel, what: Leftover::New(Box::new(moved), end) })
+            }
+            (Err(end), None) => {
                 let remaining = place::unmake(&ready.made, files);
-                self.folder_ended(end, remaining);
+                self.folder_ended(end, remaining, false);
                 None
             }
-            Ok(()) => {
+            (Ok(Some((removal, settled))), _) => {
+                let active = self.folder.active.as_mut()?;
+                active.removing = true;
+                active.view = FolderTaskView { phase: FolderPhase::Removing, done: 0, total: 0 };
+                let stopped = active.stopped.take();
+                self.folder_engines_back(stopped, false);
+                Some(FolderCleanup { id, cancel, what: Leftover::Old(removal, settled) })
+            }
+            (Ok(None), Some(_)) => {
+                self.folder_ended(FolderEnd::Switched { path, left: None }, Vec::new(), false);
+                None
+            }
+            (Ok(None), None) => {
                 let emptied = usable && !plan.existing;
                 let left = (known && !emptied && !same_place(&old, &plan.folder)).then(|| old.to_string_lossy().into_owned());
-                let path = plan.folder.to_string_lossy().into_owned();
-                self.folder_ended(FolderEnd::Switched { path, left }, Vec::new());
-                emptied.then_some(FolderCleanup(old))
+                self.folder_ended(FolderEnd::Switched { path, left }, Vec::new(), false);
+                emptied.then(|| FolderCleanup { id, cancel, what: Leftover::Empty(old) })
             }
         }
     }
 
+    /// What a change left to remove is gone, or stays: the change ends, unless it did already.
+    pub fn complete_folder_cleanup(&mut self, cleaned: FolderCleaned) {
+        let Some(end) = cleaned.end.filter(|_| self.folder.active.as_ref().is_some_and(|active| active.id == cleaned.id)) else {
+            return;
+        };
+        self.folder.left = cleaned.left.unwrap_or_default();
+        self.folder_ended(end, cleaned.ended.remaining, cleaned.ended.pending.is_some());
+    }
+
     /// The change under way is over: the other processes may start again, and so do the engines.
-    fn folder_ended(&mut self, end: FolderEnd, remaining: Vec<PathBuf>) {
+    fn folder_ended(&mut self, end: FolderEnd, remaining: Vec<PathBuf>, again: bool) {
         let Some(active) = self.folder.active.take() else { return };
-        if let Some(lock) = &mut self.folder.lock {
-            if active.stopped.is_some() {
-                lock.share();
-            }
+        if let Some(lock) = self.folder.lock.as_mut().filter(|_| active.alone) {
+            lock.share();
         }
         let switched = matches!(end, FolderEnd::Switched { .. });
         self.folder.outcome = Some(FolderOutcome {
             id: active.id,
             end,
-            remaining: remaining.iter().map(|path| path.to_string_lossy().into_owned()).collect(),
+            remaining: texts(&remaining),
+            again,
         });
         self.folder.facts = self.folder.facts.take().filter(|_| !switched);
         self.folder.measuring = None;
+        if !switched {
+            // Its disk may be what ended it.
+            self.folder_check();
+        }
+        self.folder_engines_back(active.stopped, switched && active.recovers);
+    }
+
+    /// The engines `stopped` for a change run again, after an unavailable folder (`recovers`) those
+    /// of a start too.
+    fn folder_engines_back(&mut self, stopped: Option<Stopped>, recovers: bool) {
         self.engines.set_local_off(self.folder.problem.as_ref().map(|_| FOLDER_UNAVAILABLE));
-        if let Some(stopped) = active.stopped {
+        if let Some(stopped) = stopped {
             self.start_stopped_engines(stopped);
-            if switched && active.recovers {
+            if recovers {
                 self.start_engines_here();
             }
         }
     }
 
     /// Writes the location record for `plan` and makes everything in memory follow. On an error
-    /// nothing changed.
+    /// nothing changed. What a move has to remove then, and whether the settings are saved as the
+    /// new place changed them.
     fn adopt_folder(
         &mut self,
         plan: &Plan,
-        places: &HashMap<PathBuf, PathBuf>,
+        ready: &mut FolderReady,
         files: &dyn Files,
-    ) -> Result<(), FolderEnd> {
+    ) -> Result<Option<(Removal, bool)>, FolderEnd> {
+        let (places, moved) = (&ready.places, &mut ready.moved);
         let before = (self.storage.resources_dir.clone(), self.storage.folder_place);
         let (old, old_place) = (&before.0, before.1);
         let default = same_place(&plan.folder, &self.storage.default_resources());
         let usable = self.folder.problem.is_none();
         let stays = old_place != FolderPlace::Unknown && (plan.existing || !usable);
+        let at = |path: &str| match plan.moves {
+            true => inside(path, old).map(|path| plan.folder.join(path).to_string_lossy().into_owned()),
+            false => followed(path, old, &plan.folder, places),
+        };
         let config = {
             let mut config = self.config.clone();
             // Of a folder that cannot be reached nothing was copied: most likely it is the same
@@ -935,11 +1235,14 @@ impl Workbench {
             // that is no saved game stays too.
             let recent = (usable && plan.existing).then(|| {
                 let recent = std::mem::take(&mut config.recent_files);
-                recent.into_iter().map(|path| followed(&path, old, &plan.folder, places).unwrap_or(path)).collect()
+                recent.into_iter().map(|path| at(&path).unwrap_or(path)).collect()
             });
             config.convert_resource_paths(old, PathForm::Stored);
             config.convert_resource_paths(&plan.folder, PathForm::Actual);
             config.recent_files = recent.unwrap_or(config.recent_files);
+            if let Some(moved) = moved {
+                moved.follow.settings(&mut config, old, &plan.folder);
+            }
             config
         };
         let stored = |paths: &[String], folder: &Path| {
@@ -958,25 +1261,34 @@ impl Workbench {
         let written = if rewrite { self.write_config(&config).map_err(|e| e.message) } else { Ok(()) };
         let recorded = written.and_then(|()| {
             let folder = (!default).then_some(plan.folder.as_path());
-            location::write(&self.storage.data_dir, folder, &left, self.folder.unreadable.is_some(), files)
-                .map_err(|e| e.to_string())
-        });
-        if let Err(detail) = recorded {
-            (self.storage.resources_dir, self.storage.folder_place) = before;
-            if rewrite {
-                // The recent records are the old folder's again.
-                let _ = self.write_config(&self.config);
+            match moved {
+                Some(moved) => moved.switch(folder.map(Path::to_path_buf), left.clone(), files),
+                None => location::write(&self.storage.data_dir, folder, &left, self.folder.unreadable.is_some(), files).map(|()| None),
             }
-            return Err(FolderEnd::Refused { refusal: FolderRefusal::Failed { detail } });
-        }
+            .map_err(|e| e.to_string())
+        });
+        let removal = match recorded {
+            Ok(removal) => removal,
+            Err(detail) => {
+                (self.storage.resources_dir, self.storage.folder_place) = before;
+                if rewrite {
+                    // The recent records are the old folder's again.
+                    let _ = self.write_config(&self.config);
+                }
+                return Err(FolderEnd::Refused { refusal: FolderRefusal::Failed { detail } });
+            }
+        };
         self.folder.left = left;
         self.folder.unreadable = None;
-        self.follow_folder(config, &before.0, places);
-        Ok(())
+        self.follow_folder(config, old, &at);
+        // Settings that cannot be read are not written, and name nothing of the folder.
+        let settled = !plan.moves || self.settings_file_fault.is_some() || self.write_config(&self.config).is_ok();
+        Ok(removal.map(|removal| (removal, settled)))
     }
 
-    /// Everything in memory that named the folder `old` names the one in use.
-    fn follow_folder(&mut self, config: crate::settings::Config, old: &Path, places: &HashMap<PathBuf, PathBuf>) {
+    /// Everything in memory that named the folder `old` names the one in use. `at` tells where a
+    /// record of the old one is now.
+    fn follow_folder(&mut self, config: crate::settings::Config, old: &Path, at: &dyn Fn(&str) -> Option<String>) {
         let new = self.storage.resources_dir.clone();
         self.config = config;
         for persisted in [Some(&mut self.persisted), self.persist_reset.as_mut()].into_iter().flatten() {
@@ -984,7 +1296,7 @@ impl Workbench {
             persisted.convert_resource_paths(&new, PathForm::Actual);
         }
         let follow = |path: &mut String| {
-            if let Some(now) = followed(path, old, &new, places) {
+            if let Some(now) = at(path) {
                 *path = now;
             }
         };
@@ -1027,7 +1339,8 @@ impl Workbench {
             let mut config = self.config.clone();
             config.convert_resource_paths(&old, PathForm::Stored);
             config.convert_resource_paths(&self.storage.resources_dir, PathForm::Actual);
-            self.follow_folder(config, &old, &HashMap::new());
+            let new = self.storage.resources_dir.clone();
+            self.follow_folder(config, &old, &|path| followed(path, &old, &new, &HashMap::new()));
         }
         self.folder_problem(problem);
         if self.folder.problem.is_none() {

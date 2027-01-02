@@ -314,6 +314,16 @@ export function resolveExitGames(request: number, leave: boolean): Promise<void>
   return invoke("resolve_exit_games", { request, leave });
 }
 
+/** The window is to close while the 引擎与棋谱文件夹 is being moved. */
+export function onExitFolderMove(handler: () => void): Promise<UnlistenFn> {
+  return listen("exit-folder-move", handler);
+}
+
+/** Whether to take the move back and exit. */
+export function resolveExitFolder(leave: boolean): Promise<void> {
+  return invoke("resolve_exit_folder", { leave });
+}
+
 export function resolveExitSave(request: number, leave: boolean): Promise<void> {
   return invoke("resolve_exit_save", { request, leave });
 }

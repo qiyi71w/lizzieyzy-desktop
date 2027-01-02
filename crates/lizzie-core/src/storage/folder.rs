@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 /// The file in the folder's root that says the folder is this program's.
 pub const MARKER: &str = ".lizzieyzy-next-data";
 
+/// The file in the folder's root that says which unfinished move ([`super::moving`]) the folder is
+/// a side of.
+pub const MOVE_MARK: &str = ".lizzieyzy-next-move";
+
 /// What [`MARKER`] holds, for a user who opens it.
 pub(super) const MARKER_TEXT: &[u8] =
     b"This folder holds the engines, weights and automatically saved games of LizzieYzy Next.\n";
@@ -54,7 +58,7 @@ pub const SUBFOLDERS: [&str; 12] = [
 ];
 
 /// The program's own files directly in the folder.
-pub const ROOT_FILES: [&str; 1] = [MARKER];
+pub const ROOT_FILES: [&str; 2] = [MARKER, MOVE_MARK];
 
 /// The subfolders that were directly in the local data root before they came here.
 pub(super) const FROM_LOCAL_DATA: [&str; 3] = [STRENGTH_MODELS, STRENGTH_CACHE, CONTRIBUTION];

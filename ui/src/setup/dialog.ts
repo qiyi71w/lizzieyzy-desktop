@@ -110,7 +110,11 @@ export function officialWeightRows(): OfficialWeightView[] { return officialWeig
 export function resourceShape(r: ResourcesView): string {
   return JSON.stringify({ ...r, task: r.task && { ...r.task, bytes: 0, total: 0, bytesPerSec: null, etaSecs: null, source: null, switched: null } });
 }
-export function setupBusy(): boolean { return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting || !!state.view?.folder.task; }
+export function setupBusy(): boolean {
+  const folder = state.view?.folder.task;
+  // The new folder is in use already while the old one is removed.
+  return !!resourceView()?.task || !!tuning?.task || !!resourceView()?.detecting || !!folder && folder.phase !== "Removing";
+}
 export function setupStatus(text: string, kept = false): void { footerStatus = text; statusKept = kept; refreshWindow?.(); }
 /** A page's own footer state changed (引擎列表's draft). */
 export function refreshEngineSettings(): void { refreshWindow?.(); }
@@ -712,7 +716,8 @@ export async function openEngineSettings(page: EngineSettingsPage = "overview", 
     // rejectOverlappingBackgroundTask). FREE_PAGES are no setup task's: their own entries (Alt+X,
     // the engine menu, the bottom toolbar, function search) still show them and they stay usable.
     const busy = setupBusy(), reason = busy ? t("AutoSetup.taskAlreadyRunning") : "";
-    navButtons.forEach((b) => { b.disabled = busy; b.title = reason; });
+    // 存放位置 stays within reach while the folder moves: its 取消 is there.
+    navButtons.forEach((b, page) => { b.disabled = busy && !(page === "location" && state.view?.folder.task); b.title = b.disabled ? reason : ""; });
     paintProgress();
     // The window's last outcome gives way to the task running; a page's own status (引擎列表's
     // unsaved changes) stays beside it.
