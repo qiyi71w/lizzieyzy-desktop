@@ -8,7 +8,7 @@ import { fileList, programFolder, rootRepair, type DrawFiles, type Repair } from
 import { configChoices } from "./javaConfigChoices";
 import { categoryName } from "./engine/category";
 import { button, footer, input, primaryButton, row, switchRow } from "./engine/controls";
-import { registerViewHandler, run } from "./app";
+import { registerViewHandler, run, state } from "./app";
 import { dispatch } from "./contract/client";
 import { failureText } from "./javaImport";
 import { copyErrorText, IMPORT_COPY_STOPPED } from "./javaImportCopy";
@@ -17,6 +17,8 @@ import { product, t } from "./i18n";
 import { engineCopyProgress, engineCopyTotals, engineImportCounts } from "./javaEngineText";
 import { formatBytes } from "./bytes";
 import { tagged } from "./setup/card";
+import { folderChanging } from "./setup/dialog";
+import "./setup/setupText";
 
 type Explain = (problem: EngineProblem) => string;
 
@@ -294,7 +296,7 @@ export function engineSelection(
   back: (program: string | null) => void, nav: ImportNavigation, explain: Explain, signal: AbortSignal,
   apply: (id: number, selected: JavaEngineChoice[], confirmed: boolean, plan: number, copyFiles: boolean, credentials: JavaCredentialConsent[]) => Promise<CommandResult | null>,
   draft?: { selected: Set<number>; targets: Map<number, string>; copy: boolean; expanded: Set<number>; scroll: number; notice: string; focus?: string;
-    approvals: Map<string, RenewedConsent>; configs: Map<string, number> },
+    approvals: Map<string, RenewedConsent>; configs: Map<string, number>; keepFocus: boolean },
 ): void {
   const pane = content(body);
   let leaving = false;
@@ -442,7 +444,7 @@ export function engineSelection(
     ready?.();
     if (document.activeElement === document.body) focus()?.focus();
   };
-  const reload = async (message: string, change?: { edit: Parameters<Repair>[0]; focus: string }) => {
+  const reload = async (message: string, change?: { edit: Parameters<Repair>[0]; focus: string }, keepFocus = false) => {
     const request = ++revision;
     pane.inert = true;
     primary(product("jei_apply", selected().length), false);
@@ -487,8 +489,17 @@ export function engineSelection(
         targets: new Map(entries.flatMap((entry, i) => {
           const id = entry.wanted();
           return id ? [[rows[i].index, id] as const] : [];
-        })), copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, focus: change?.focus, configs: configs.draft });
+        })), copy: copy.input.checked, expanded, scroll: pane.scrollTop, notice: message, focus: change?.focus, configs: configs.draft, keepFocus });
   };
+  // Another 引擎与棋谱文件夹 was chosen in the guide: the files go there, and the space they need
+  // depends on what it holds.
+  const place = state.view?.folder.path;
+  const unfollow = registerViewHandler(({ folder }) => {
+    if (signal.aborted || !body.contains(pane)) { unfollow(); return; }
+    if (folder.path === place || folderChanging() || folder.problem) return;
+    unfollow();
+    void reload("", undefined, true);
+  });
   copy.input.onchange = () => { notice = ""; render(); };
   let stopping = false;
   const stop = () => {
@@ -564,6 +575,11 @@ export function engineSelection(
     }
     hold(false);
     retry.inert = false;
+    if (result?.type === "Refused" && result.message_key === "product.folderUnavailable") {
+      // Nothing was begun: the plan waits for the folder.
+      render();
+      return;
+    }
     if (result?.type === "Refused" && result.message_key === IMPORT_COPY_STOPPED) {
       return refresh(() => {
         notice = product("importCopyStopped");
@@ -586,7 +602,7 @@ export function engineSelection(
     submit.dataset.key = "import-apply";
     footer(body, { start: [previous, count, prompt], primary: submit, cancel: button(product("cancel"), nav.close) });
   }
-  change.focus();
+  if (!draft?.keepFocus) change.focus();
   if (draft) pane.scrollTop = draft.scroll;
   if (draft?.focus) pane.querySelector<HTMLElement>(`[data-key="${draft.focus}"]`)?.focus();
   void refresh(() => {
@@ -620,7 +636,7 @@ export function engineResults(body: HTMLElement, rows: JavaEngineRow[], nav: Imp
     }
     entry(list, rows, e, explain, undefined, start);
   }
-  const actions = [button(t("Menu.engineSettings"), settings), button(product("jei_resources"), resources), button(t("Menu.diagnosticsAndLogs"), logs)];
+  const actions = [button(t("Menu.engineSettings"), settings), button(product("setupOpenFolder"), resources), button(t("Menu.diagnosticsAndLogs"), logs)];
   actions.forEach((b, i) => { b.dataset.key = ["import-settings", "import-resources", "import-log"][i]; });
   if ("guide" in nav) {
     const tools = document.createElement("div");

@@ -24,7 +24,7 @@ pub const LABEL: &str = "portable-start";
 pub type Start = Box<dyn FnOnce(&AppHandle, Vec<NotCopied>) -> Result<(), Box<dyn std::error::Error>> + Send>;
 
 struct FirstStart {
-    existing: ExistingData,
+    existing: Mutex<ExistingData>,
     language: Language,
     start: Mutex<Option<Start>>,
     copying: AtomicBool,
@@ -39,6 +39,10 @@ pub struct FirstStartView {
     language: Language,
     /// The space the copy needs.
     bytes: u64,
+    /// Where its engines-and-games folder should be while that cannot be read.
+    folder_unavailable: Option<String>,
+    /// A move of that folder is not finished.
+    folder_moving: bool,
 }
 
 /// The copy's progress and end, as the window hears it; a finished copy closes the window.
@@ -49,13 +53,15 @@ pub enum CopyEvent {
     Cancelled,
     /// `left`: part of the copy could not be removed (the next start or choice removes it).
     /// `move_unfinished`: the installed program's 0.1.0 data migration is not finished.
-    Failed { detail: String, left: bool, move_unfinished: bool },
+    /// `folder_unavailable`: its engines-and-games folder cannot be read.
+    /// `folder_moving`: a move of that folder is not finished.
+    Failed { detail: String, left: bool, move_unfinished: bool, folder_unavailable: bool, folder_moving: bool },
 }
 
 /// Asks the question in its window; `start` starts the program afterwards.
 pub fn open(app: &AppHandle, existing: ExistingData, start: Start) -> tauri::Result<()> {
     app.manage(FirstStart {
-        existing,
+        existing: Mutex::new(existing),
         language: Language::from_system_locale(sys_locale::get_locale().as_deref()),
         start: Mutex::new(Some(start)),
         copying: AtomicBool::new(false),
@@ -105,9 +111,12 @@ fn proceed(app: &AppHandle, not_copied: Vec<NotCopied>) {
 #[tauri::command]
 pub fn portable_start_view(app: AppHandle) -> FirstStartView {
     let first = app.state::<FirstStart>();
+    let existing = first.existing.lock().unwrap();
     FirstStartView {
         language: first.language,
-        bytes: first.existing.bytes(),
+        bytes: existing.bytes(),
+        folder_unavailable: existing.folder_unavailable().map(str::to_owned),
+        folder_moving: existing.folder_moving(),
     }
 }
 
@@ -122,10 +131,20 @@ pub fn portable_start_copy(app: AppHandle, events: Channel<CopyEvent>) {
     let app = app.clone();
     std::thread::spawn(move || {
         let first = app.state::<FirstStart>();
-        let total = first.existing.bytes();
+        let existing = {
+            let mut existing = first.existing.lock().unwrap();
+            // The installed program may have gone on meanwhile, and a disk may be connected by now:
+            // the copy takes what is there now, and so does the space shown for it.
+            if let Ok(Some(found)) = existing.look_again() {
+                *existing = found;
+            }
+            existing.clone()
+        };
+        let total = existing.bytes();
+        let _ = events.send(CopyEvent::Progress { copied: 0, total });
         let cancel = first.cancel.clone();
         let mut sent = Instant::now();
-        let result = first.existing.copy(&mut |copied| {
+        let result = existing.copy(&mut |copied| {
             if sent.elapsed() >= Duration::from_millis(100) {
                 sent = Instant::now();
                 let _ = events.send(CopyEvent::Progress { copied, total });
@@ -148,6 +167,8 @@ pub fn portable_start_copy(app: AppHandle, events: Channel<CopyEvent>) {
                 detail: failure.error.to_string(),
                 left: failure.left,
                 move_unfinished: failure.move_unfinished,
+                folder_unavailable: failure.folder_unavailable,
+                folder_moving: failure.folder_moving,
             }),
         };
     });
@@ -169,7 +190,7 @@ pub fn portable_start_close(window: tauri::WebviewWindow) -> Result<(), String> 
 /// Windows a web view made inside the page's call would wait for that call to return, for ever.
 #[tauri::command]
 pub async fn portable_start_empty(app: AppHandle) -> Result<(), String> {
-    app.state::<FirstStart>().existing.start_empty().map_err(|e| e.to_string())?;
+    app.state::<FirstStart>().existing.lock().unwrap().start_empty().map_err(|e| e.to_string())?;
     proceed(&app, Vec::new());
     Ok(())
 }

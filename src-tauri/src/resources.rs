@@ -1125,10 +1125,10 @@ pub async fn dispatch(app: AppHandle, shared: State, mut op: ResourceCommand) ->
             return Ok(response(result));
         }
         ResourceCommand::OpenResourceFolder => {
-            let root = shared.workbench.lock().unwrap().resource_store().root().to_path_buf();
+            let folder = shared.workbench.lock().unwrap().resource_store().folder().clone();
             let path = tauri::async_runtime::spawn_blocking(move || {
-                std::fs::create_dir_all(&root)?;
-                Ok::<_, io::Error>(root.to_string_lossy().into_owned())
+                folder.make_dir(&folder.path)?;
+                Ok::<_, io::Error>(folder.path.to_string_lossy().into_owned())
             })
             .await
             .map_err(error)?

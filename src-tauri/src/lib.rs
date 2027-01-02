@@ -13,6 +13,7 @@ mod contribution;
 mod control_panel;
 mod diagnostics;
 mod floatboard;
+mod folder;
 mod fox_kifu;
 mod gtp_console;
 mod window_frame;
@@ -53,6 +54,7 @@ mod tsumego_capture;
 mod tsumego_image;
 mod tsumego_tool;
 mod tuning;
+mod uninstall;
 mod update;
 mod web_board;
 mod yike_browser;
@@ -74,8 +76,12 @@ use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::settings::{FramePlacement, Persisted, WindowPlacement};
 use lizzie_core::storage::migration as storage_migration;
 use lizzie_core::storage::portable;
+use lizzie_core::storage::arrangement::{self, Arrangement};
+use lizzie_core::storage::location;
+use lizzie_core::storage::place::Surroundings;
+use lizzie_core::storage::process_lock::{self, ProcessLock};
 use lizzie_core::storage::StorageRoots;
-use lizzie_core::workbench::{OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
+use lizzie_core::workbench::{FolderExit, FolderStart, OpenOrigin, SaveJob, SavePlan, Workbench, IMPORT_COPY_STOPPED};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, WebviewEvent, WebviewWindowBuilder,
@@ -142,11 +148,14 @@ pub struct Shared {
     saves: Mutex<Sender<SaveJob>>,
     /// An exit was requested during a save; close the main window after all writes finish.
     close_after_saves: AtomicBool,
+    /// The same while the 引擎与棋谱文件夹's location changes: that change is taken back first.
+    close_after_folder: AtomicBool,
     /// 立即重启 (the language just saved takes effect): the exit that follows starts the program
     /// again once it has ended its work.
     restart_after_exit: AtomicBool,
     /// The exit automatic save (自动存档) of the window being closed.
     exit_save: Mutex<output::ExitSave>,
+    exit_games: Mutex<output::ExitGames>,
     views: Mutex<ViewSubscription>,
     tables: Mutex<TableLayout>,
     /// Web 旁观's page and board stream while they run.
@@ -640,13 +649,9 @@ fn spawn_save_lane(app: AppHandle) -> Sender<SaveJob> {
         .name("lizzie-sgf-save".into())
         .spawn(move || {
             for job in rx {
-                let result = (|| {
-                    if job.create_parent {
-                        if let Some(parent) = job.path.parent() { std::fs::create_dir_all(parent)?; }
-                    }
-                    formats::write_record_file(&job.path, &job.text)
-                })().map_err(|e: std::io::Error| e.to_string());
                 let shared = app.state::<State>().inner().clone();
+                let folder = shared.workbench.lock().unwrap().folder_guard();
+                let result = job.write(&folder);
                 finish_save(&app, &shared, job.ticket, result);
             }
         })
@@ -664,6 +669,19 @@ async fn choose_and_save(
     record: Option<u64>,
 ) -> Result<CommandResult, ApiError> {
     let last_folder = shared.workbench.lock().unwrap().persisted().last_folder.clone();
+    let Some(selected) = choose_sgf(app, last_folder, suggested_name).await? else {
+        return Ok(CommandResult::Unchanged);
+    };
+    let target = formats::save_target(&selected);
+    if target != selected && std::path::Path::new(&target).exists() {
+        return Ok(CommandResult::NeedsOverwriteConfirmation { path: target });
+    }
+    Ok(start_save(app, shared, &target, record))
+}
+
+/// The system save chooser for a record: starting in `last_folder` ([`chooser_start`]), with
+/// `suggested_name`; the path as it was chosen, `None` when cancelled.
+pub(crate) async fn choose_sgf(app: &AppHandle, last_folder: Option<String>, suggested_name: String) -> Result<Option<String>, ApiError> {
     let start_dir = chooser_start(app, last_folder);
     let dialog = app.dialog().clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
@@ -679,15 +697,7 @@ async fn choose_and_save(
     })
     .await
     .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
-    let Some(selected) = picked.and_then(|p| p.into_path().ok()) else {
-        return Ok(CommandResult::Unchanged);
-    };
-    let selected = selected.to_string_lossy().into_owned();
-    let target = formats::save_target(&selected);
-    if target != selected && std::path::Path::new(&target).exists() {
-        return Ok(CommandResult::NeedsOverwriteConfirmation { path: target });
-    }
-    Ok(start_save(app, shared, &target, record))
+    Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
 }
 
 /// Where a save chooser starts: `folder` when it still exists, else Java's `JFileChooser("")`
@@ -700,6 +710,16 @@ pub(crate) fn chooser_start(app: &AppHandle, folder: Option<String>) -> Option<P
             app.path().home_dir().ok()
         }
     })
+}
+
+/// Shows the folder `dir` in the system's file manager, making it first when it is missing.
+fn open_folder(app: &AppHandle, shared: &Shared, dir: PathBuf) -> Result<CommandResult, ApiError> {
+    let folder = shared.workbench.lock().unwrap().folder_guard();
+    folder.make_dir(&dir).map_err(|e| ApiError::new(ErrorKind::Io, format!("{}: {e}", dir.display())))?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
+    Ok(CommandResult::Done)
 }
 
 fn changed(app: &AppHandle, shared: &Shared, changed: bool) -> CommandResult {
@@ -903,6 +923,12 @@ async fn run_command(
         }
         Command::ChooseAndSaveRecord { suggested_name } => choose_and_save(&app, &shared, suggested_name, record).await,
         Command::SaveRecordTo { path } => Ok(start_save(&app, &shared, &path, record)),
+        Command::FailedGame { id, op } => output::failed_game(&app, &shared, id, op).await,
+        Command::OpenGamesFolder => {
+            let dir = shared.workbench.lock().unwrap().storage().resources().games();
+            open_folder(&app, &shared, dir)
+        }
+        Command::Folder { op } => folder::dispatch(app, shared, op).await,
         Command::SetReplaceFileHint { enabled } => {
             let done = shared.workbench.lock().unwrap().set_replace_file_hint(enabled)?;
             Ok(changed(&app, &shared, done))
@@ -991,11 +1017,7 @@ async fn run_command(
         }
         Command::OpenLogFolder => {
             let dir = shared.workbench.lock().unwrap().storage().logs_dir.clone();
-            std::fs::create_dir_all(&dir).map_err(|e| ApiError::new(ErrorKind::Io, e.to_string()))?;
-            app.opener()
-                .open_path(dir.to_string_lossy(), None::<&str>)
-                .map_err(|e| ApiError::new(ErrorKind::Unavailable, e.to_string()))?;
-            Ok(CommandResult::Done)
+            open_folder(&app, &shared, dir)
         }
         Command::ClearDiagnosticHistory => {
             let (package, helper) = {
@@ -2458,8 +2480,8 @@ pub(crate) fn work_areas(monitors: &[tauri::Monitor]) -> Vec<[i32; 4]> {
         .collect()
 }
 
-/// Window close and application Quit share the same save barrier, the exit automatic save and
-/// window persistence (`Lizzie.shutdown`: running saves first, then `saveAutoGame(1)`).
+/// Window close and application Quit share the same save barrier, the question about finished games
+/// that are in no file, the exit automatic save and window persistence (`Lizzie.shutdown`: running saves first, then `saveAutoGame(1)`).
 /// Capture placement before the window is destroyed, not in the final RunEvent::Exit.
 fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     // Force exit destroys the window first (Java `System.exit`, no automatic save). It must not
@@ -2470,9 +2492,25 @@ fn prepare_exit(app: &AppHandle, shared: &Shared) -> bool {
     }
     if !shared.java_imports.begin_exit() { return false; }
     let mut wb = shared.workbench.lock().unwrap();
+    // A change of the 引擎与棋谱文件夹's location is taken back first, a move once the user agreed
+    // ([`folder::resolve_exit_folder`]); its end closes the window.
+    match wb.folder_exit(false) {
+        FolderExit::Free => {}
+        FolderExit::Ask => {
+            let _ = app.emit_to("main", "exit-folder-move", ());
+            return false;
+        }
+        FolderExit::Wait => {
+            shared.close_after_folder.store(true, Ordering::SeqCst);
+            return false;
+        }
+    }
     if wb.has_pending_saves() {
         shared.close_after_saves.store(true, Ordering::SeqCst);
         shared.log.info(Notice::WaitingForSaves);
+        return false;
+    }
+    if !output::exit_games(app, shared, &wb) {
         return false;
     }
     if !output::exit_saved(app, shared, &wb) {
@@ -3111,6 +3149,17 @@ pub fn update_helper() -> Option<i32> {
     update::helper()
 }
 
+/// When this process was started by the Windows uninstaller for its data, does that and returns the
+/// exit code; the program does not start.
+pub fn uninstall_command() -> Option<i32> {
+    uninstall::run(|| startup::uninstall_roots(&context().config().identifier))
+}
+
+/// The program's configuration and embedded files. The macro may be used once in a program.
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 /// Writes what the move of version 0.1.0's data did to the log; true when it is unfinished.
 fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bool {
     use storage_migration::Outcome;
@@ -3127,24 +3176,51 @@ fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bo
             kept
         }
     };
+    log_kept(log, kept);
+    matches!(outcome, Outcome::Unfinished { .. })
+}
+
+fn log_kept(log: &logging::Log, kept: &[storage_migration::Kept]) {
     for kept in kept {
         log.warn(match kept.why {
             storage_migration::Why::Different => Notice::KeptConflict,
             storage_migration::Why::Link | storage_migration::Why::HoldsLink => Notice::KeptLink,
         });
     }
-    matches!(outcome, Outcome::Unfinished { .. })
+}
+
+/// Writes what the start-up arrangement did to the log.
+fn log_arrangement(log: &logging::Log, arranged: &Arrangement) {
+    if !arranged.moved.is_empty() {
+        log.info(Notice::FolderArranged);
+    }
+    if arranged.error.is_some() {
+        log.warn(Notice::ArrangementPending);
+    }
+    log_kept(log, &arranged.kept);
 }
 
 /// The program itself: the credential storage, the log, the workbench, its engines and helpers,
 /// and the main window, with its files in `roots`; `moved` is what the move of version 0.1.0's
-/// data did, `not_copied` what the portable program's first-start copy did not bring.
+/// data did, `not_copied` what the portable program's first-start copy did not bring. `lock` is
+/// this process's hold of the data, `around` where the 引擎与棋谱文件夹 cannot be put.
 fn start(
     app: &AppHandle,
     roots: StorageRoots,
+    mut lock: ProcessLock,
+    around: Surroundings,
     moved: Option<storage_migration::Outcome>,
     not_copied: &[portable::NotCopied],
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // After the question of a portable program's first start, which needs its folder untouched, and
+    // before anything reads the settings.
+    let (location, resumed) = folder::resume(&roots, location::locate(&roots), &mut lock);
+    let roots = roots.with_location(&location);
+    // Nothing is made where the 引擎与棋谱文件夹 cannot be reached: a later start arranges.
+    let arranged = moved
+        .as_ref()
+        .filter(|_| location.problem().is_none())
+        .and_then(|moved| arrangement::run(&roots, moved, &storage_migration::SystemFiles));
     let storage = roots.storage();
     // One credential storage for every owner of passwords and keys.
     let store = secrets::Store::new(app.config().identifier.clone(), &roots.credentials);
@@ -3164,6 +3240,9 @@ fn start(
     let log = Arc::new(logging::Log(diagnostics.clone()));
     log.info(Notice::Startup);
     let data_move_unfinished = moved.as_ref().is_some_and(|outcome| log_data_move(&log, outcome));
+    if let Some(arranged) = &arranged {
+        log_arrangement(&log, arranged);
+    }
     for _ in not_copied {
         log.warn(Notice::PortableSkipped);
     }
@@ -3232,6 +3311,19 @@ fn start(
         workbench.report_unfinished_data_move();
     }
     workbench.report_portable_not_copied(not_copied);
+    if let Some(arranged) = &arranged {
+        workbench.report_arrangement(&arranged.left);
+    }
+    workbench.set_folder(FolderStart {
+        location,
+        around,
+        lock,
+        data_move_unfinished,
+        arrangement_unfinished: arranged.is_some_and(|arranged| arranged.error.is_some()),
+    });
+    if let Some(resumed) = resumed {
+        workbench.report_folder_move(resumed);
+    }
     // Board synchronization: 棋盘同步工具 on Windows, 棋盘同步工具(简易版) on macOS and
     // Linux (readboard::kind). The helper's output reaches the workbench like engine
     // output, and so does a stopped helper's exit (a successor waits for it, and a tool
@@ -3274,8 +3366,10 @@ fn start(
         helpers,
         saves: Mutex::new(spawn_save_lane(app.clone())),
         close_after_saves: AtomicBool::new(false),
+        close_after_folder: AtomicBool::new(false),
         restart_after_exit: AtomicBool::new(false),
         exit_save: Mutex::new(output::ExitSave::default()),
+        exit_games: Mutex::new(output::ExitGames::default()),
         views: Mutex::new(ViewSubscription::default()),
         tables: Mutex::new(tables),
         web_board: web_board::WebBoard::default(),
@@ -3353,13 +3447,20 @@ fn start(
 }
 
 pub fn run() {
-    let context = tauri::generate_context!();
-    let (roots, existing) = startup::storage_roots(&context.config().identifier).map_or((None, None), |(roots, existing)| (Some(roots), existing));
+    let context = context();
+    let (roots, existing, around) = startup::storage_roots(&context.config().identifier)
+        .map_or((None, None, Surroundings::default()), |(roots, existing, around)| (Some(roots), existing, around));
     let logs = roots.as_ref().map(|roots| roots.storage().logs_dir);
     logging::install_panic_hook(logs.clone());
+    // While another process changes the 引擎与棋谱文件夹's location, this one touches none of the data.
+    let hold = roots.as_ref().map(|roots| ProcessLock::start(&roots.local_data));
+    let switching = matches!(hold, Some(process_lock::Start::Switching));
     // Version 0.1.0's data goes to the local data root before the log, the settings or an engine
     // are touched (Windows installations only; never a portable program).
-    let moved = roots.as_ref().map(|roots| storage_migration::run(roots, &storage_migration::SystemFiles));
+    let moved = roots
+        .as_ref()
+        .filter(|_| !switching)
+        .map(|roots| storage_migration::run(roots, &storage_migration::SystemFiles));
     // The installer brings WebView2 along; the portable build relies on the system copy.
     #[cfg(windows)]
     if let Err(e) = tauri::webview_version() {
@@ -3386,6 +3487,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             install_macos_quit(app.handle())?;
             let roots = roots.ok_or("the system names no folders for the program's settings and data")?;
+            let Some(process_lock::Start::Go(lock)) = hold else {
+                folder::end_during_switch(app.handle());
+                return Ok(());
+            };
             #[cfg(target_os = "linux")]
             app.manage(normal_bounds::SeenBounds::default());
             app.manage(roots.clone());
@@ -3395,9 +3500,9 @@ pub fn run() {
                 Some(existing) => portable_start::open(
                     app.handle(),
                     existing,
-                    Box::new(move |app, not_copied| start(app, roots, moved, &not_copied)),
+                    Box::new(move |app, not_copied| start(app, roots, lock, around, moved, &not_copied)),
                 )?,
-                None => start(app.handle(), roots, moved, &[])?,
+                None => start(app.handle(), roots, lock, around, moved, &[])?,
             }
             Ok(())
         })
@@ -3636,6 +3741,8 @@ macro_rules! command_handler {
             dispatch_command,
             output::exit_picture,
             output::resolve_exit_save,
+            output::resolve_exit_games,
+            folder::resolve_exit_folder,
             matches::open_match_openings,
             matches::write_match_winrate,
             openings::opening_library_choose,

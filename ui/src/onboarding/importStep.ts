@@ -5,13 +5,15 @@
 // games under 需要确认, the engine table folded under 引擎明细); 导入 applies it and the report
 // (reportParts, as the dialog shows it) takes the page, the main button turning into 下一步.
 import { run, state } from "../app";
-import type { ImportPreviewView, ImportTarget } from "../contract/generated";
+import type { ImportPreviewView, ImportReportView, ImportTarget, WorkbenchView } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";
 import { product } from "../i18n";
 import { failureText, guideEngineImport, previewParts, reportParts, targetLabel, type PreviewParts } from "../javaImport";
 import type { ImportAction } from "../javaEngineSelection";
+import type { ImportChoices } from "../javaImportChoices";
 import { resourceCommand } from "../setup/dialog";
 import { tagged } from "../setup/card";
+import { folderBlock, folderHeld } from "./place";
 import { el, pageHead, type GuideContext, type Step } from "./step";
 import "../javaImport.css";
 
@@ -59,14 +61,23 @@ function summary(host: HTMLElement, p: ImportPreviewView): void {
 function enginesStep(ctx: GuideContext): Step {
   const element = el("section", "ob-page");
   pageHead(element, product("jei_only"));
-  const body = el("div", "java-import ob-import");
-  element.append(body);
+  const place = folderBlock(ctx);
+  const form = el("div"), body = el("div", "java-import ob-import");
+  form.append(body);
+  element.append(place.element, form);
   let action: ImportAction | null = null;
   const closing = new AbortController();
-  let started = false;
+  let started = false, importing = false, done = false;
+  const update = (view: WorkbenchView) => {
+    place.update(view, done ? "imported" : importing ? "importing" : undefined);
+    form.inert = !!action && folderHeld() && !importing;
+  };
+  if (state.view) update(state.view);
   return {
     element,
+    update,
     shown() {
+      place.shown();
       if (started) return;
       started = true;
       guideEngineImport(body, {
@@ -74,15 +85,28 @@ function enginesStep(ctx: GuideContext): Step {
         resources: () => resourceCommand({ type: "OpenResourceFolder" }),
       }, closing.signal, next => {
         action = next;
-        if (!next) ctx.markImported();
+        if (!next) {
+          done = true;
+          if (state.view) update(state.view);
+          place.shown();
+          ctx.markImported();
+        }
         ctx.refresh();
       });
     },
     dispose: () => closing.abort(),
-    primary: () => action ?? { label: product("obNext"), enabled: started },
+    primary: () => !action ? { label: product("obNext"), enabled: started }
+      : folderHeld() && !action.stop ? { ...action, enabled: false } : action,
     async commit() {
       if (!action) return true;
-      await action.perform();
+      importing = true;
+      if (state.view) update(state.view);
+      try {
+        await action.perform();
+      } finally {
+        importing = false;
+        if (state.view) update(state.view);
+      }
       if (!action) element.scrollIntoView({ block: "start" });
       return false;
     },
@@ -101,54 +125,108 @@ export function importStep(ctx: GuideContext): Step {
   change.dataset.key = "guide.import.folder";
   const folderRow = row(element, path, product("obImportFolderSub"), change);
   folderRow.classList.add("ob-folder");
+  const place = folderBlock(ctx);
   const error = el("p", "java-import-error");
   error.setAttribute("role", "alert");
-  const body = el("div", "java-import ob-import");
-  element.append(error, body);
+  const form = el("div"), body = el("div", "java-import ob-import");
+  form.append(error, body);
+  element.append(place.element, form);
   let parts: PreviewParts | null = null;
-  let done = false;
+  /** What was chosen in the last preview of `folder`. */
+  let chosen: ImportChoices | null = null;
+  let done = false, importing = false;
+  /** The program folder given in the preview. */
+  let program: string | null = null;
+  /** The 引擎与棋谱文件夹 the preview was asked for; null when one is still to be asked for. */
+  let previewed: string | null = null;
+  let requests = 0;
 
   const drawFolder = () => {
     path.textContent = folder || product("obImportNoFolder");
     change.textContent = folder ? product("obImportChange") : product("obImportChoose");
   };
-  const show = (p: ImportPreviewView, copy = true) => {
+  const show = (p: ImportPreviewView, before: ImportChoices | null) => {
     body.replaceChildren();
     summary(body, p);
-    parts = previewParts(body, p, folder, show, () => ctx.refresh(), true, copy);
+    parts = previewParts(body, p, folder, (next, choices) => {
+      program = next.program_dir_refused ?? next.program_dir;
+      show(next, choices);
+    }, () => ctx.refresh(), true, before);
     ctx.refresh();
   };
-  // Clears the page and previews `folder`. It does not redraw the footer itself: it first runs while
-  // the guide is still building this page, when the footer cannot ask the page yet.
-  const preview = async () => {
+  const preview = async (at: string) => {
+    // Another location can come before this one's preview: the choices outlast a page without one.
+    if (parts) chosen = parts.choices();
+    const request = ++requests;
+    previewed = at;
     error.textContent = "";
     parts = null;
     body.replaceChildren();
-    if (!folder) return;
-    const r = await run({ type: "PreviewJavaImport", config_dir: folder, program_dir: null });
+    ctx.refresh();
+    const r = await run({ type: "PreviewJavaImport", config_dir: folder, program_dir: program }, undefined,
+      (key) => key === "product.importStale" || key === "product.folderSwitching" || key === "product.folderUnavailable");
+    if (request !== requests) return;
     if (r?.type === "JavaImportFailed") error.textContent = failureText(r.failure);
-    else if (r?.type === "JavaImportPreview") show(r.preview);
+    else if (r?.type === "JavaImportPreview") show(r.preview, chosen);
+    // The folder went or moves meanwhile: its row says so, and the preview follows once it is there.
+    else if (folderHeld()) previewed = null;
+    else if (r?.type === "Refused") error.textContent = product("importStale");
+  };
+  /** Previews `folder` for the 引擎与棋谱文件夹 in use: where the files go and the space they need
+   *  depend on it. */
+  const follow = () => {
+    const at = state.view?.folder;
+    if (!at || done || importing || !element.isConnected) return;
+    form.inert = folderHeld();
+    if (at.problem) previewed = null;
+    if (folder && at.path !== null && !folderHeld() && previewed !== at.path) void preview(at.path);
+  };
+  const update = (view: WorkbenchView) => {
+    place.update(view, done ? "imported" : importing ? "importing" : undefined);
+    change.disabled = importing;
+    follow();
   };
   change.onclick = async () => {
     const r = await run({ type: "ChooseJavaFolder", program: false });
     if (r?.type !== "FolderChosen") return;
-    folder = r.path;
+    if (r.path !== folder) {
+      // Other settings: nothing chosen for the last ones applies, nor does a preview still to come.
+      folder = r.path;
+      program = chosen = parts = null;
+      requests++;
+      body.replaceChildren();
+      ctx.refresh();
+    }
+    previewed = null;
     drawFolder();
-    const previewed = preview();
-    ctx.refresh();
-    await previewed;
+    follow();
   };
   drawFolder();
-  void preview();
+  if (state.view) place.update(state.view);
 
   return {
     element,
-    primary: () => done ? { label: product("obNext"), enabled: true } : { label: product("importDo"), enabled: !!parts?.ready() },
+    update,
+    shown() {
+      place.shown();
+      follow();
+    },
+    primary: () => done ? { label: product("obNext"), enabled: true } : { label: product("importDo"), enabled: !!parts?.ready() && !folderHeld() },
     async commit() {
       if (done) return true;
-      const report = await parts?.apply();
+      importing = true;
+      if (state.view) update(state.view);
+      let report: ImportReportView | null | undefined;
+      try {
+        report = await parts?.apply();
+      } finally {
+        importing = false;
+        if (state.view) update(state.view);
+      }
       if (!report) return false;
       done = true;
+      if (state.view) update(state.view);
+      place.shown();
       // The report takes the page; the folder can no longer change.
       folderRow.hidden = true;
       element.querySelector(".ds-group-title")?.remove();

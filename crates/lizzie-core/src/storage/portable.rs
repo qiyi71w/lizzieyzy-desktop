@@ -17,6 +17,13 @@
 //! is still open. A `user-data/` folder without it holds the portable program's own data and is
 //! never asked about.
 //!
+//! The installed program's engines and games come from where its location record says they are
+//! ([`super::location`]) and go to the portable program's own place; the record and the process
+//! locks are that program's alone. While that folder cannot be read, or a move of it is not finished
+//! ([`super::moving`]), the copy does not begin. Both programs may run while the question is open,
+//! so the copy goes by what the record says when it begins, not by what it said when the user was
+//! asked, and a copy during which the folder began to move or went elsewhere is no copy of it.
+//!
 //! Copying only reads the installed program's folders. A link in them (a symbolic link or a
 //! directory junction, at any depth) is never followed or made again; the copy names it, with what
 //! the installed program's 0.1.0 data migration left in Roaming and the copy does not bring, and
@@ -33,9 +40,11 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use super::location::{self, FolderPlace, Location};
 use super::migration::{self, Recorded};
-use super::{Platform, StorageRoots};
-use crate::settings::{self, Storage};
+use super::{arrangement, moving, process_lock, Platform, StorageRoots};
+use crate::settings::resource_paths::PathForm;
+use crate::settings::{self, Config, Persisted, Storage};
 
 /// The marker file next to the program: its presence makes the program portable. Java's portable
 /// package uses `.lizzie-portable`, which the Java settings import looks for, so this one differs.
@@ -56,6 +65,9 @@ const STAGED: &str = "copy";
 
 /// The names being moved from [`STAGED`] into `user-data/`, in [`WORK`] while they move.
 const PLACING: &str = "placing.json";
+
+/// The 引擎与棋谱文件夹's name in the portable program's `user-data/`.
+pub(super) const RESOURCES: &str = "resources";
 
 /// WebView2's own folder in its data directory. The portable program's web view already has its
 /// own when the question is asked (it shows the question), and the web pages' data (sign-ins,
@@ -97,6 +109,8 @@ pub enum Folder {
     Config,
     /// The local data root.
     LocalData,
+    /// The 引擎与棋谱文件夹 somewhere else.
+    Resources,
 }
 
 /// Why an entry is not copied.
@@ -119,12 +133,22 @@ pub struct CopyFailure {
     /// The installed program's 0.1.0 data migration began and is not finished: nothing is copied
     /// until the installed program has started once and finished it.
     pub move_unfinished: bool,
+    /// The installed program's 引擎与棋谱文件夹 cannot be read: nothing is copied.
+    pub folder_unavailable: bool,
+    /// A move of that folder began and is not finished: nothing is copied until the installed
+    /// program has finished it, or started once after an interruption.
+    pub folder_moving: bool,
 }
 
 impl fmt::Display for CopyFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.error.fmt(f)
     }
+}
+
+/// A copy that did not begin.
+fn refused(error: io::Error, move_unfinished: bool) -> CopyFailure {
+    CopyFailure { error, left: false, move_unfinished, folder_unavailable: false, folder_moving: false }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -137,8 +161,8 @@ struct Answer {
 pub struct ExistingData {
     /// The portable program's `user-data/` folder.
     target: PathBuf,
-    /// The entries to copy, each to its name directly in `target`; the settings files last.
-    entries: Vec<PathBuf>,
+    /// The entries to copy and the name each gets directly in `target`; the settings files last.
+    entries: Vec<(PathBuf, OsString)>,
     /// The resources directory the copied settings' paths point into.
     resources: PathBuf,
     bytes: u64,
@@ -147,14 +171,20 @@ pub struct ExistingData {
     unreadable: Option<String>,
     /// The installed program's 0.1.0 data migration is not finished: the copy does not start.
     move_unfinished: bool,
+    /// Why its 引擎与棋谱文件夹 cannot be read: the copy does not start.
+    folder_unavailable: Option<String>,
+    /// Where it is, and whether a move of it is not finished: the copy does not start then, and
+    /// does not count once this changes.
+    location: Location,
     /// What the 0.1.0 data migration left in the Roaming folder that the copy does not bring.
     kept: Vec<NotCopied>,
-    /// The installed configuration root and local data root, which the links found are named in.
-    installed: (PathBuf, PathBuf),
+    /// What was asked: the portable program's roots, the installed program's, and how names compare.
+    asked: (StorageRoots, StorageRoots, Platform),
 }
 
 impl ExistingData {
-    /// What the program installed on this computer (`installed`) has to copy into the portable
+    /// What the program installed on this computer (`installed`; where its 引擎与棋谱文件夹 is,
+    /// its own location record says) has to copy into the portable
     /// program's roots `roots` at its first start; `None` when there is no question to ask: the
     /// roots are the installed ones, the portable program's `user-data/` folder exists without the
     /// question's work folder ([`WORK`]) or has an answer, or the installed program has no
@@ -184,6 +214,9 @@ impl ExistingData {
         if roots.config == installed.config {
             return Ok(None);
         }
+        let asked = (roots.clone(), installed.clone(), platform);
+        let location = location::locate(installed);
+        let installed = &installed.clone().with_location(&location);
         let target = roots.config.clone();
         let work = target.join(WORK);
         if target.join(ANSWER).exists() {
@@ -220,7 +253,12 @@ impl ExistingData {
             installed.known_hosts.clone(),
             installed.update_cache.clone(),
             installed.local_data.join(migration::JOURNAL),
+            installed.local_data.join(process_lock::IN_USE),
+            installed.local_data.join(process_lock::SWITCH),
+            installed.local_data.join(moving::LIST),
         ];
+        // The folder is somewhere else: one of its name here is an earlier one.
+        let elsewhere = installed.place != FolderPlace::Default;
         skipped.extend(installed.webview_data.as_ref().map(|dir| dir.join(WEBVIEW2)));
         // Each name once: from the root it belongs to when that root has it. Names in the two roots
         // compare as `platform` compares them; within one root two names are two entries. Folders
@@ -268,7 +306,9 @@ impl ExistingData {
                 let path = entry.path();
                 let name = entry.file_name();
                 let text = name.to_string_lossy();
-                if skipped_here.iter().any(|skip| platform.same_name(skip, &text)) {
+                let record = platform.name_starts_with(&text, location::RECORD);
+                let earlier = elsewhere && platform.same_name(&text, RESOURCES);
+                if record || earlier || skipped_here.iter().any(|skip| platform.same_name(skip, &text)) {
                     continue;
                 }
                 let config = Storage::in_config_root(&text, platform);
@@ -288,7 +328,7 @@ impl ExistingData {
         chosen.sort_by(|a, b| a.0.cmp(&b.0));
         let resources = chosen
             .iter()
-            .find(|(name, ..)| platform.same_name(&name.to_string_lossy(), "resources"))
+            .find(|(name, ..)| platform.same_name(&name.to_string_lossy(), RESOURCES))
             .map(|(_, path, ..)| path.clone())
             .unwrap_or_else(|| installed.resources.clone());
         // The settings go into place last.
@@ -297,10 +337,24 @@ impl ExistingData {
             Some("persist.json") => 1,
             _ => 0,
         };
-        let mut entries: Vec<PathBuf> = chosen.into_iter().map(|(_, path, ..)| path).collect();
-        entries.sort_by_key(last);
+        let mut entries: Vec<(PathBuf, OsString)> = chosen.into_iter().map(|(name, path, ..)| (path, name)).collect();
+        entries.sort_by_key(|(path, _)| last(path));
+        let folder_unavailable = location::problem(installed.place, &installed.resources).map(|_| {
+            let at = match installed.place {
+                FolderPlace::Unknown => location::record_file(&installed.local_data),
+                _ => installed.resources.clone(),
+            };
+            at.display().to_string()
+        });
+        if elsewhere && folder_unavailable.is_none() {
+            // The user may have chosen a link to it; only links in it are passed over.
+            let folder = &installed.resources;
+            let linked = fs::symlink_metadata(folder).is_ok_and(|meta| meta.is_symlink());
+            let real = linked.then(|| fs::canonicalize(folder).ok()).flatten();
+            entries.insert(0, (real.unwrap_or_else(|| folder.clone()), RESOURCES.into()));
+        }
         let mut bytes = 0;
-        for path in &entries {
+        for (path, _) in &entries {
             match size(path) {
                 Ok(size) => bytes += size,
                 Err((at, e)) => problem(&at, e),
@@ -318,7 +372,7 @@ impl ExistingData {
                         .into_iter()
                         .filter(|k| {
                             let top = k.entry.components().next().map(|c| roaming.join(c));
-                            !top.is_some_and(|top| entries.contains(&top))
+                            !top.is_some_and(|top| entries.iter().any(|(path, _)| *path == top))
                         })
                         .map(|k| NotCopied {
                             path: roaming.join(&k.entry),
@@ -339,9 +393,34 @@ impl ExistingData {
             bytes,
             unreadable,
             move_unfinished,
+            folder_unavailable,
+            location,
             kept,
-            installed: (installed.config.clone(), installed.local_data.clone()),
+            asked,
         }))
+    }
+
+    /// Why the installed program's 引擎与棋谱文件夹 cannot be read: its path, or the location
+    /// record's. [`ExistingData::copy`] is refused; [`ExistingData::look_again`] once it is back.
+    pub fn folder_unavailable(&self) -> Option<&str> {
+        self.folder_unavailable.as_deref()
+    }
+
+    /// Whether the installed program has not finished moving that folder. [`ExistingData::copy`] is
+    /// refused until it has.
+    pub fn folder_moving(&self) -> bool {
+        self.location.moving.is_some()
+    }
+
+    /// Whether the folder is no longer where it was, or is being moved.
+    fn has_moved(&self) -> bool {
+        location::locate(&self.asked.1) != self.location
+    }
+
+    /// [`ExistingData::find`] again, as things are now.
+    pub fn look_again(&self) -> io::Result<Option<ExistingData>> {
+        let (roots, installed, platform) = &self.asked;
+        ExistingData::find(roots, installed, *platform)
     }
 
     /// The space the copy needs: the size of every file it copies.
@@ -349,46 +428,62 @@ impl ExistingData {
         self.bytes
     }
 
-    /// Copies the data into the `user-data/` folder. `progress` is told the bytes copied so far,
-    /// often; when it returns false the copy stops and is removed ([`CopyOutcome::Cancelled`]). The
-    /// copied settings' paths into the installed program's resources directory are stored relative
-    /// to the resources directory ([`settings::resource_paths`]), so they name the copied
-    /// resources. A link at any depth is not copied: it is named in the outcome with what the 0.1.0
-    /// data migration left behind ([`NotCopied`]). An entry the folder already has keeps its own
+    /// Copies the data, as it is now ([`ExistingData::look_again`]), into the `user-data/` folder.
+    /// `progress` is told the bytes copied so far, often; when it returns false the copy stops and
+    /// is removed ([`CopyOutcome::Cancelled`]). When the 引擎与棋谱文件夹 goes elsewhere or begins to
+    /// meanwhile, the copy fails ([`CopyFailure::folder_moving`]). The copied settings' paths into
+    /// the installed program's resources directory are stored relative to the resources directory
+    /// ([`settings::resource_paths`]), so they name the copied resources; the recent records and
+    /// remembered folders among the saved games name the copies too. A link at any depth is not
+    /// copied: it is named in the outcome with what the 0.1.0 data migration left behind
+    /// ([`NotCopied`]). An entry the folder already has keeps its own
     /// content. On an error the copy is removed as well; what cannot be removed is reported
     /// ([`CopyFailure::left`]) and goes at the next start or choice. Finally the answer is
     /// recorded.
     pub fn copy(&self, progress: &mut dyn FnMut(u64) -> bool) -> Result<CopyOutcome, CopyFailure> {
-        let refused = |error, move_unfinished| CopyFailure {
-            error,
-            left: false,
-            move_unfinished,
+        match self.look_again() {
+            Ok(Some(now)) => now.copy_found(progress),
+            Ok(None) => Err(refused(io::Error::other("the question is answered already"), false)),
+            Err(error) => Err(refused(error, false)),
+        }
+    }
+
+    fn copy_found(&self, progress: &mut dyn FnMut(u64) -> bool) -> Result<CopyOutcome, CopyFailure> {
+        let moving = |left| CopyFailure {
+            folder_moving: true,
+            left,
+            ..refused(io::Error::other("the engines and games folder is being moved"), false)
         };
+        if self.folder_moving() {
+            return Err(moving(false));
+        }
         if self.move_unfinished {
             let error = io::Error::other("the installed program's 0.1.0 data migration is not finished");
             return Err(refused(error, true));
         }
+        if let Some(why) = &self.folder_unavailable {
+            return Err(CopyFailure { folder_unavailable: true, ..refused(io::Error::other(why.clone()), false) });
+        }
         if let Some(unreadable) = &self.unreadable {
             return Err(refused(io::Error::other(format!("cannot read {unreadable}")), false));
         }
-        let failed = |error, left| CopyFailure {
-            error,
-            left,
-            move_unfinished: false,
-        };
+        let failed = |error, left| CopyFailure { left, ..refused(error, false) };
         recover(&self.target).map_err(|error| failed(error, true))?;
         let staged = self.target.join(WORK).join(STAGED);
         let links = match self.copy_into(&staged, progress) {
             Ok(links) => links,
             Err(error) => {
                 let left = remove_tree(&staged).is_err();
-                return Err(failed(error, left));
+                return Err(if self.has_moved() { moving(left) } else { failed(error, left) });
             }
         };
         let Some(links) = links else {
             remove_tree(&staged).map_err(|error| failed(error, true))?;
             return Ok(CopyOutcome::Cancelled);
         };
+        if self.has_moved() {
+            return Err(moving(remove_tree(&staged).is_err()));
+        }
         if let Err(error) = self.place(&staged).and_then(|()| record(&self.target, true)) {
             let left = recover(&self.target).is_err();
             return Err(failed(error, left));
@@ -396,13 +491,17 @@ impl ExistingData {
         // The answer is recorded: a work folder that cannot be removed now goes at the next start.
         let _ = remove_tree(&self.target.join(WORK));
         let mut not_copied = self.kept.clone();
-        let (config, local_data) = &self.installed;
-        // Every entry copied is in one of the two folders.
+        let StorageRoots { config, local_data, .. } = &self.asked.1;
+        // Every entry copied is in one of these folders.
         not_copied.extend(links.into_iter().map(|path| {
-            let (folder, entry) = match path.strip_prefix(local_data) {
-                Ok(entry) => (Folder::LocalData, entry.to_path_buf()),
-                Err(_) => (Folder::Config, path.strip_prefix(config).unwrap_or(&path).to_path_buf()),
-            };
+            let (folder, entry) = [
+                (Folder::LocalData, local_data),
+                (Folder::Config, config),
+                (Folder::Resources, &self.resources),
+            ]
+            .into_iter()
+            .find_map(|(folder, root)| Some((folder, path.strip_prefix(root).ok()?.to_path_buf())))
+            .unwrap_or_else(|| (Folder::Config, path.clone()));
             NotCopied { path, folder, entry, why: Why::Link }
         }));
         not_copied.sort_by(|a, b| a.path.cmp(&b.path));
@@ -425,10 +524,10 @@ impl ExistingData {
             copied: 0,
             buffer: vec![0; 1 << 20],
             progress,
+            has_moved: &|| self.has_moved(),
             links: Vec::new(),
         };
-        for from in &self.entries {
-            let Some(name) = from.file_name() else { continue };
+        for (from, name) in &self.entries {
             if !copy.entry(from, &staged.join(name))? {
                 return Ok(None);
             }
@@ -440,8 +539,36 @@ impl ExistingData {
             .iter()
             .filter_map(|link| link.strip_prefix(&self.resources).ok().map(Path::to_path_buf))
             .collect();
-        settings::store_resource_paths(&staged.join("config.json"), &self.resources, &keep)?;
+        let (config, persist) = (staged.join("config.json"), staged.join("persist.json"));
+        settings::store_resource_paths(&config, &self.resources, &keep)?;
+        settings::rewrite::<Config>(&config, |config| {
+            config.recent_files.iter_mut().for_each(|record| self.name_copy(staged, record));
+        })?;
+        settings::rewrite::<Persisted>(&persist, |persisted| {
+            persisted.convert_resource_paths(&self.resources, PathForm::Actual);
+            persisted.store_resource_paths_keeping(&self.resources, &keep);
+            for folder in [&mut persisted.last_folder, &mut persisted.last_image_folder].into_iter().flatten() {
+                self.name_copy(staged, folder);
+            }
+        })?;
         Ok(Some(copy.links))
+    }
+
+    /// Makes `path`, when it is in a folder the installed program still has beside its resources
+    /// directory and the copy in `staged` has it, name the copy where it is going: the portable
+    /// program's first start brings that folder, and the path with it, to its place
+    /// ([`arrangement`]).
+    fn name_copy(&self, staged: &Path, path: &mut String) {
+        let platform = Platform::current();
+        let copy = self.entries.iter().find_map(|(from, name)| {
+            let name = name.to_string_lossy();
+            let relative = arrangement::inside(path, from.parent()?)?;
+            let first = relative.iter().next()?.to_string_lossy();
+            (arrangement::arranges(&name, platform) && platform.same_name(&name, &first)).then_some(relative)
+        });
+        if let Some(relative) = copy.filter(|relative| fs::symlink_metadata(staged.join(relative)).is_ok()) {
+            *path = self.target.join(relative).to_string_lossy().into_owned();
+        }
     }
 
     /// Moves the complete copy's entries into place, the settings last, after writing down their
@@ -450,7 +577,7 @@ impl ExistingData {
         let names: Vec<String> = self
             .entries
             .iter()
-            .filter_map(|from| from.file_name())
+            .map(|(_, name)| name)
             .filter(|name| fs::symlink_metadata(staged.join(name)).is_ok())
             .filter(|name| fs::symlink_metadata(self.target.join(name)).is_err())
             .map(|name| name.to_string_lossy().into_owned())
@@ -529,6 +656,8 @@ struct Copier<'a> {
     copied: u64,
     buffer: Vec<u8>,
     progress: &'a mut dyn FnMut(u64) -> bool,
+    /// Whether what is copied is no longer there as it was found.
+    has_moved: &'a dyn Fn() -> bool,
     /// The links passed over.
     links: Vec<PathBuf>,
 }
@@ -537,6 +666,9 @@ impl Copier<'_> {
     /// Copies `from` to `to`; false when stopped. A link (a symbolic link or a directory junction)
     /// is passed over without reading what it points at.
     fn entry(&mut self, from: &Path, to: &Path) -> io::Result<bool> {
+        if (self.has_moved)() {
+            return Err(io::Error::other("the engines and games folder moved"));
+        }
         let meta = fs::symlink_metadata(from)?;
         if meta.file_type().is_symlink() {
             self.links.push(from.to_path_buf());

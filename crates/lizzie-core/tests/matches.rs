@@ -1,12 +1,15 @@
 //! Independent expectations: Java EngineGameBatchState, EngineGameModule and Leelaz at the
 //! fixed migration baseline. Controlled processes exercise the same public Workbench interface.
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
+
 use lizzie_core::api::*;
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{CustomPdaMode, CustomPdaSettings, EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::record::{DocumentEdit, NodeKind, Point, Stone, ROOT};
 use lizzie_core::settings::{MatchOpeningParameters, MatchSettings, Storage};
-use lizzie_core::workbench::Workbench;
+use lizzie_core::workbench::{Workbench, FOLDER_UNAVAILABLE};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -4155,8 +4158,11 @@ fn interrupted_batch_reports_earlier_write_failures_once_even_without_a_final_re
         m.start(batch());
         m.serve(&|_, _| None);
         m.finish_turn("resign");
+        assert_eq!(folder_tasks::in_the_way(&mut m.wb), [FolderTask::EngineMatch]);
+        let away = interruption == "stop";
+        let detail = if away { format!("{FOLDER_UNAVAILABLE}\n/disk/folder") } else { "private".into() };
         for job in m.wb.take_background_saves() {
-            assert!(m.wb.complete_save(job.ticket, Err("private".into())));
+            assert!(m.wb.complete_save(job.ticket, Err(detail.clone())));
         }
         let first = m.wb.view(false);
         assert!(first.match_notices.is_empty());
@@ -4180,6 +4186,7 @@ fn interrupted_batch_reports_earlier_write_failures_once_even_without_a_final_re
         let (_, failures) = reports.next().unwrap();
         assert_eq!(failures.unsaved_records, 1);
         assert!(failures.summary_failed);
+        assert_eq!(failures.folder_unavailable, away);
         assert!(reports.next().is_none());
         assert!(m.wb.view(false).match_notices.is_empty());
     }

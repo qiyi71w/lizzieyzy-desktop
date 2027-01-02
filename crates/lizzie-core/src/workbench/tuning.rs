@@ -181,6 +181,9 @@ impl Workbench {
         if self.tuning.active.is_some() || self.resource_task_active() {
             return Err(error("EngineThreadPolicy.benchmarkBusy"));
         }
+        if let Some(why) = self.engines.local_off() {
+            return Err(error(why));
+        }
         if experimental && !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
             return Err(error("AutoSetup.experimentalBenchmarkUnavailable"));
         }

@@ -35,9 +35,36 @@ approved (see [Updates](updates.md#the-website-mirror)); it does not yet.
 **Installer.** Run the `-setup.exe`. It installs for the current user only and needs no
 administrator rights; the default folder is `%LOCALAPPDATA%\LizzieYzy Next` and you can choose
 another one. If the Microsoft Edge WebView2 Runtime is missing, the installer downloads and
-installs it. Installing a newer version over an existing one updates it in place. Uninstall it
-from *Settings > Apps*; your settings and logs are kept unless you tick the option to delete
-the application data.
+installs it. Installing a newer version over an existing one updates it in place. If you choose
+**Uninstall before installing** (安装前卸载) there, only the program is replaced: none of your data is deleted.
+The installer and the uninstaller use the system's language: Simplified or Traditional Chinese,
+Japanese, Korean, or English for every other one.
+
+Uninstall it from *Settings > Apps*. Your data is kept unless you tick one of the two options,
+which are independent and start unticked:
+
+- **Delete settings and logs** (删除设置和日志) deletes everything the program keeps in its own
+  system folders ([listed below](#where-your-data-is)): settings, themes, logs, the **Save and
+  load** (存档与读档) slots, automatically recovered games, web page sign-ins and the passwords
+  and keys saved on this computer, which a portable copy of the program on this computer uses too.
+  The engines and games folder stays, also at its default place in those folders. If it was being
+  moved and the move is not finished, a later installation finishes or undoes the move at its first
+  start.
+- **Delete engines and games** (删除引擎与棋谱) deletes the program's subfolders of the engines
+  and games folder, whose real path the page shows, **with every file in them**, including games
+  and weights you put there yourself. Deleted games cannot be recovered. Files outside those
+  subfolders are kept, and the folder with them. A later installation uses the default place again.
+  If the folder was being moved and the move is not finished, only the folder in use is deleted; the
+  other place is listed and nothing in it is deleted.
+
+Links (symbolic links and directory junctions) are not followed: what they point to is kept. The
+engines and games are kept when their folder cannot be found (its disk is not connected), cannot
+be read or lacks the file that marks it as the program's (`.lizzieyzy-next-data`), and when the
+record of its place cannot be read. Nothing is deleted while another copy of the program is
+running. The last page lists what was not deleted and where it is, including earlier places that
+may still hold engines and games, so you can delete it by hand. Where it names a folder that also
+holds something you did not select, it says what to keep. A silent uninstall (`/S`) and an
+update never delete any of this data.
 
 **Portable zip.** Extract the zip to a folder you can write to (not under `C:\Program Files`) and
 run `lizzieyzy-next.exe` in the `LizzieYzy Next` folder. Nothing is installed, and the program
@@ -75,7 +102,7 @@ at the next start before asking again.
 **Start empty** (从空白开始) starts with nothing
 copied, and the question never comes back. Closing the question, or pressing Esc at it, quits;
 the next start asks again. Engine commands and other paths in the settings that lead into the
-installed program's `resources` folder point to the copies in `user-data\resources`; a path
+installed program's engines and games folder point to the copies in `user-data\resources`; a path
 anywhere else (for example an engine kept in a folder of your own) is copied as it is and still
 leads to that place. The passwords and keys in the system credential store (iKataGo passwords
 included) are not copied, but on this computer the portable program uses the same ones, so they
@@ -85,7 +112,10 @@ again in the portable program. Links in the installed program's data (symbolic l
 directory junctions) are not copied; when the copy leaves anything behind, the main window lists
 it once after it opens, and it stays where it was. When the installed program has not finished
 moving its version `0.1.0` data, nothing is copied: start the installed program once, then open
-the portable program again. The details are in
+the portable program again. Engines and games are copied from wherever the installed program
+keeps them. If that folder cannot be read, for example because its disk is not connected,
+nothing is copied either: connect the disk and choose **Copy data** again. The same goes while the
+installed program is moving that folder or was interrupted at it: let it finish, or start it once. The details are in
 [Settings and data](settings-and-data.md#data-folders).
 
 The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and
@@ -181,8 +211,8 @@ the newer `.deb` with `apt`. Your settings are kept either way. See [Updates](up
 ## Where your data is
 
 Settings (`config.json`, `persist.json`, with your themes, opening libraries and credentials) and
-the rest of your data (logs in `logs/journal-v1/`, engines and weights in
-`resources/`, saves) are kept per user, in folders named after the application identifier
+the rest of your data (logs in `logs/journal-v1/`, engines, weights and automatically saved games
+in `resources/`, saves) are kept per user, in folders named after the application identifier
 `cn.lizzieyzy.desktop`:
 
 | System | Settings | Logs, engines and other data |
@@ -191,9 +221,14 @@ the rest of your data (logs in `logs/journal-v1/`, engines and weights in
 | macOS | `~/Library/Application Support/cn.lizzieyzy.desktop` | the same folder |
 | Linux | `~/.config/cn.lizzieyzy.desktop` | `~/.local/share/cn.lizzieyzy.desktop` |
 
+On Linux, `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME` and `$XDG_CACHE_HOME` take the place of `~/.config`,
+`~/.local/share` and `~/.cache` here and below when they are set.
+
 Version `0.1.0` kept everything in `%APPDATA%\cn.lizzieyzy.desktop` on Windows; a later version
 moves its data over at the first start (see
-[Data folders](settings-and-data.md#data-folders)).
+[Data folders](settings-and-data.md#data-folders)). Engines, models and automatically saved games
+are brought together in `resources/` at that start as well; going back to version `0.1.0`
+afterwards is not supported.
 
 The **Save and load** (存档与读档) slots (`save/save.json` with `game<N>.sgf`/`.png` and the
 automatic slot `autoGame1`/`autoGame2`) are kept in the folder that holds `logs`. Saved games of
@@ -202,7 +237,46 @@ written.
 
 The installer uses these folders; the portable zip keeps the same files in its own `user-data`
 folder instead (see [Windows](#windows)). Uninstalling or deleting the program does not delete
-these folders; deleting a portable folder deletes its `user-data` with it. **Help** > **Diagnostics
+these folders, nor an engines and games folder you put
+[in another location](settings-and-data.md#location-of-the-engines-and-games-folder), except for
+what you tick in the [Windows uninstaller](#windows); deleting a
+portable folder deletes its `user-data` with it.
+
+On macOS and Linux, removing the program asks nothing about your data. To delete it, close the
+program first, then delete by hand. If the program ended while it moved the engines and games
+folder, start it once more before that and before you delete any file below: it finishes or undoes
+the move, and only then do you know where the folder is.
+
+- **Engines and games**: the folder **Engine settings** (引擎设置) > **Location** (存放位置)
+  shows; look it up before you remove the program. Unless you changed it, it is `resources` in the
+  folder for logs, engines and other data above. If you chose another location, the file
+  `engines-and-games-folder.json` in that same folder names it; delete this file too, so that a
+  later installation uses the default place. If `folder-move.json` is there as well, a move to
+  another disk is not finished yet. Delete the whole folder only if nothing of your own is in it.
+  Copy the games you want to keep from its `games` folder first.
+- **Settings and logs**: everything else in the folders above. To keep your engines and games, do
+  not delete these, which are not settings or logs:
+  - `resources`, and `engines-and-games-folder.json`, which names the folder when you chose another
+    location;
+  - `folder-move.json`, which the program needs to finish an interrupted move of the folder;
+  - `strength-models`, `strength-humansl40-policy-cache`, `contribution`, `MyGames`, `EngineGames`,
+    `AnalyzedGames` and `ContributeGames`: models, contribution files and automatically saved games
+    of an earlier version that are not in `resources` (or the location you chose) yet. If you see
+    any of them directly in the folder for logs, engines and other data, they have not been brought
+    together: start the program once to do that, or keep them where they are;
+  - anything whose name is one of these followed by a dot and more, such as
+    `resources.move-0.1.0`, a copy that was cut off;
+  - any other folder with a `.lizzieyzy-next-data` file in it, which marks an engines and games
+    folder (the file is hidden: show it with Command-Shift-Period in Finder, or with `ls -a`), and
+    any folder named like one in `resources`, such as `engines`, `weights` or `games`.
+
+  Also delete
+  `~/Library/Caches/cn.lizzieyzy.desktop` and `~/Library/WebKit/cn.lizzieyzy.desktop` on macOS, or
+  `~/.cache/cn.lizzieyzy.desktop` on Linux. Saved passwords and keys are in the system's credential
+  store: on macOS delete the entries whose names start with `cn.lizzieyzy.desktop.ai-commentary`
+  in *Keychain Access*; on Linux run `secret-tool clear application cn.lizzieyzy.desktop`.
+
+**Help** > **Diagnostics
 and Logs** (诊断与日志) shows the log files of the running program.
 
 If `config.json` is damaged (its content is not settings), the program keeps it in the same
@@ -241,6 +315,11 @@ choose either import and browse for the folder. A fresh start goes straight to e
 Restarting keeps your choice. Once the import succeeds, restarting resumes at engine setup or
 where you left off afterwards. The guide also covers rules, appearance, the win-rate graph and
 analysis habits. Only values brought over by the import are marked as imported.
+
+Before you import or download anything, the **Import settings** (导入设置) and **Engine** (引擎)
+pages let you put the [engines and games folder](settings-and-data.md#location-of-the-engines-and-games-folder)
+on another disk, or use one you already have, for example after reinstalling the system. The engine
+page then offers the engine packages and weights in that folder, so you need not download them again.
 
 **Help** > **Import settings from LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置)
 offers both imports later. [**Engines only**](settings-and-data.md#importing-lizzieyzy-next-java-settings)

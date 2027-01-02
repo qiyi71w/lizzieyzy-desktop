@@ -128,7 +128,7 @@ fn wide(path: &Path) -> io::Result<Vec<u16>> {
 
 // Same-directory rename, without MOVEFILE_REPLACE_EXISTING: a destination
 // that appeared during a first save has access rules we never inspected.
-pub(super) fn publish_new(staged: &Path, target: &Path) -> io::Result<()> {
+pub(crate) fn publish_new(staged: &Path, target: &Path) -> io::Result<()> {
     let (from, to) = (wide(staged)?, wide(target)?);
     // SAFETY: the two NUL-terminated names live through the call.
     if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {

@@ -27,6 +27,8 @@ mod diagnostics;
 mod editing;
 mod exporting;
 mod flash;
+mod folder;
+pub use folder::*;
 mod fox;
 mod fox_kifu;
 mod hawkeye;
@@ -406,6 +408,10 @@ pub struct Workbench {
     migration_save_error: Option<String>,
     /// What the portable first-start copy did not bring ([`Self::report_portable_not_copied`]).
     portable_not_copied: Vec<crate::api::PortableNotCopiedView>,
+    /// What the start-up arrangement left in its old place ([`Self::report_arrangement`]).
+    arrangement_left: Vec<crate::api::ArrangementLeftView>,
+    /// 存放位置: the 引擎与棋谱文件夹's state and a change of its location.
+    folder: folder::FolderFlow,
     /// 诊断与日志: the switches in effect and the 完整日志 session.
     diagnostics: crate::diagnostics::Diagnostics,
     /// Do not replace settings this session could not load or that another importer replaced.
@@ -586,7 +592,7 @@ impl Workbench {
         let chosen_theme = config.appearance.theme.clone();
         let theme_notes = crate::appearance::rename_earlier_java_themes(&storage, &mut config.appearance.theme);
         let theme_renamed = config.appearance.theme != chosen_theme;
-        let persisted: Persisted = settings::load_json(&storage.persist_file);
+        let persisted = settings::load_persisted(&storage);
         let system_language = Language::from_system_locale(system_locale);
         let active_language = config.ui.language.resolve(system_language);
         // An earlier version's layout state (its mode and panels, `persist.json`'s sizes and 排列,
@@ -609,7 +615,7 @@ impl Workbench {
         for kind in theme_notes { diagnostics.application(kind, kind != crate::diagnostics::journal::Notice::ThemeRenamed); }
         diagnostics.apply_and_record(&config.logging);
         engines.set_diagnostics(diagnostics.clone());
-        let runtime = storage.resources_dir.join("runtime/nvidia");
+        let runtime = crate::resources::ResourceStore::new(&storage.resources_dir).runtime_dir();
         if runtime.is_dir() {
             engines.set_library_dirs(vec![runtime]);
         }
@@ -703,6 +709,8 @@ impl Workbench {
             data_move_unfinished: false,
             migration_save_error: None,
             portable_not_copied: Vec::new(),
+            arrangement_left: Vec::new(),
+            folder: folder::FolderFlow::default(),
             diagnostics,
             settings_file_fault,
             saved_settings: std::cell::RefCell::new(loaded.bytes),
@@ -804,8 +812,14 @@ impl Workbench {
     }
 
     fn save_settings_files(&self, config: &Config, persisted: Option<&Persisted>) -> Result<(), ApiError> {
-        let _lock = self.guard_java_saves.then(|| self.lock_java_settings()).transpose()?;
+        let _lock = self.java_settings_lock()?;
         self.write_settings_locked(config, persisted)
+    }
+
+    /// The import lock, once an import guards the settings; it is in the 引擎与棋谱文件夹, where no
+    /// import is under way while it cannot be used.
+    fn java_settings_lock(&self) -> Result<Option<crate::java_import::engine_files::ImportLock>, ApiError> {
+        (self.guard_java_saves && self.folder_guard().is_usable()).then(|| self.lock_java_settings()).transpose()
     }
 
     /// Placement already holds the import lock. Validate after acquiring it, even for a
@@ -880,7 +894,7 @@ impl Workbench {
             let _ = self.move_typed_passwords();
             return self.save_settings_files(&self.config, Some(&self.persisted));
         }
-        settings::save_json(&self.storage.persist_file, &self.persisted)
+        settings::save_persisted(&self.storage, &self.persisted)
             .map_err(|e| settings_error(WINDOW_STATE_SAVE_FAILED, e))
     }
 
@@ -1184,14 +1198,17 @@ impl Workbench {
             return false;
         };
         let save = self.saves.remove(at);
+        if let Err(detail) = &result {
+            self.folder_save_failed(detail);
+        }
         if self.batch_save_finished(ticket, &result)
             || self.play_save_finished(ticket, &result)
-            || self.match_save_finished(ticket, &save.path, result.is_ok())
+            || self.match_save_finished(ticket, &save.path, &result)
             || self.contribution_save_finished(ticket, &result)
         {
             return true;
         }
-        let automatic = self.auto_analysis_save_finished(ticket, result.is_ok());
+        let automatic = self.auto_analysis_save_finished(ticket, &result);
         match result {
             Err(detail) => {
                 self.save_outcome = Some(SaveOutcome::Failed {
@@ -1560,6 +1577,24 @@ impl Workbench {
             .collect();
     }
 
+    /// What the start-up arrangement left in its old place ([`crate::storage::arrangement`]): the
+    /// interface names it once.
+    pub fn report_arrangement(&mut self, left: &[crate::storage::arrangement::Left]) {
+        use crate::api::{ArrangementLeftView, ArrangementLeftWhy};
+        use crate::storage::arrangement::LeftWhy;
+        self.arrangement_left = left
+            .iter()
+            .map(|left| ArrangementLeftView {
+                path: left.path.display().to_string(),
+                why: match left.why {
+                    LeftWhy::Unfinished => ArrangementLeftWhy::Unfinished,
+                    LeftWhy::Different => ArrangementLeftWhy::Different,
+                    LeftWhy::Link => ArrangementLeftWhy::Link,
+                },
+            })
+            .collect();
+    }
+
     /// Help > "清除所有个人数据": the personal data this product stores so far is the recent
     /// record list, 野狐棋谱's 近期搜索 (`fox-recent-searches`) and OGS 棋谱's 近期搜索 (kept only
     /// by this product; Java forgets them with the window). (Java removed a mistyped
@@ -1600,7 +1635,7 @@ impl Workbench {
         // deleted, the settings file is put back as it was (or removed if there was none), so
         // that the failed reset changes nothing, upgraded layouts not yet saved included.
         let previous = if next != self.config {
-            let lock = self.guard_java_saves.then(|| self.lock_java_settings()).transpose()?;
+            let lock = self.java_settings_lock()?;
             let previous = self.settings_before_write(true)?;
             let bytes = settings::write_config(&self.storage.config_file, &next, &self.storage.resources_dir)
                 .map_err(|e| settings_error(SETTINGS_SAVE_FAILED, e))?;
@@ -1701,6 +1736,7 @@ impl Workbench {
         v.data_move_unfinished = std::mem::take(&mut self.data_move_unfinished);
         v.migration_save_error = self.migration_save_error.take();
         v.portable_not_copied = std::mem::take(&mut self.portable_not_copied);
+        v.arrangement_left = std::mem::take(&mut self.arrangement_left);
         v.record_followed = self.record_followed.take();
         v.flash_outcome = self.take_flash_outcome();
         v.rules_prompt = self.rules_prompt.take();
@@ -1733,6 +1769,7 @@ impl Workbench {
         v.data_move_unfinished = self.data_move_unfinished;
         v.migration_save_error = self.migration_save_error.clone();
         v.portable_not_copied = self.portable_not_copied.clone();
+        v.arrangement_left = self.arrangement_left.clone();
         v.record_followed = self.record_followed.clone();
         v.flash_outcome = self.flash_outcome();
         v.rules_prompt = self.rules_prompt.clone();
@@ -1829,6 +1866,7 @@ impl Workbench {
                 big_winrate: self.config.big_winrate,
             },
             recent_files: self.config.recent_files.iter().rev().cloned().collect(),
+            game_folders: self.game_folders_view(),
             komi: self.komi,
             draw_bias: self.draw_bias,
             engine: self.engine_view(rules),
@@ -1859,6 +1897,9 @@ impl Workbench {
             data_move_unfinished: false,
             migration_save_error: None,
             portable_not_copied: Vec::new(),
+            arrangement_left: Vec::new(),
+            folder: self.folder_view(),
+            failed_game_saves: self.failed_game_saves_view(),
             record_followed: None,
             rules_prompt: None,
             java_import: self.java_import_view(),
@@ -1898,6 +1939,17 @@ impl Workbench {
     }
 
 
+
+    fn game_folders_view(&self) -> crate::api::GameFoldersView {
+        let folder = self.storage.resources();
+        let text = |path: PathBuf| path.to_string_lossy().into_owned();
+        crate::api::GameFoldersView {
+            play: text(folder.my_games()),
+            engine_match: text(folder.engine_games()),
+            analysis: text(folder.analyzed_games()),
+            contribution: text(folder.contribute_games()),
+        }
+    }
 
     fn document_view(&self) -> DocumentView {
         let rec = &self.doc.record;

@@ -36,6 +36,8 @@ function chooses(command: Command): boolean {
       return true;
     case "Batch":
       return command.op.type === "Choose" || command.op.type === "AddFiles";
+    case "FailedGame":
+      return command.op.type === "ChooseAndSave";
     case "SshCredential":
       return command.op.type === "ChooseKeyFile";
     case "Contribution":
@@ -301,6 +303,25 @@ export function sendExitPicture(request: number, thumbnail: SlotThumbnail | null
 
 export function onExitSaveFailed(handler: (request: number) => void): Promise<UnlistenFn> {
   return listen<number>("exit-save-failed", ({ payload }) => handler(payload));
+}
+
+/** The window is to close with `games` finished games in no file. */
+export function onExitUnsavedGames(handler: (request: number, games: number) => void): Promise<UnlistenFn> {
+  return listen<[number, number]>("exit-unsaved-games", ({ payload: [request, games] }) => handler(request, games));
+}
+
+export function resolveExitGames(request: number, leave: boolean): Promise<void> {
+  return invoke("resolve_exit_games", { request, leave });
+}
+
+/** The window is to close while the 引擎与棋谱文件夹 is being moved. */
+export function onExitFolderMove(handler: () => void): Promise<UnlistenFn> {
+  return listen("exit-folder-move", handler);
+}
+
+/** Whether to take the move back and exit. */
+export function resolveExitFolder(leave: boolean): Promise<void> {
+  return invoke("resolve_exit_folder", { leave });
 }
 
 export function resolveExitSave(request: number, leave: boolean): Promise<void> {

@@ -8,6 +8,11 @@
    "ConfigDialog2.modern.play.openingLibrary": "Opening library",
    "ConfigDialog2.modern.play.openingLibrarySub": "Built-in and imported opening libraries: import, delete, view the built-in library's license (Gomoku only)",
    "EngineGameInfo.gomokuDraw": "Draw",
+   "AutoSetup.navLocation": "Location",
+   "FunctionSearch.aliases.engine.location": "Location|engines and games folder|move engines|another disk|other drive|external drive|disk space|free space|storage|where are my engines|lizzieyzy-next-data",
+   "FunctionSearch.description.engine.location": "See where the engines and games folder is and how much space it takes, or use an engines and games folder in another location.",
+   "FolderChange.otherWindow": "Another LizzieYzy Next window is changing the location of the engines and games folder. Wait until it is done, then open the program again.",
+   "FolderChange.close": "Close",
    "FunctionSearch.aliases.customLayoutFirst": "Custom layout 1|first custom layout",
    "FunctionSearch.aliases.customLayoutSecond": "Custom layout 2|second custom layout",
    "FunctionSearch.aliases.menu.floatBoardMode": "Independent board mode|Independent main board|Independent sub board|Independent extra board",
@@ -87,8 +92,11 @@
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "paste picture|paste image|clipboard picture|screenshot|recognize picture|Paste tsumego picture",
    "FunctionSearch.description.menu.pasteTsumegoImage": "Read the tsumego picture on the clipboard: align the board grid and check the stones read in tsumego analysis.",
    "Menu.previousTsumego": "Back to previous problem",
+   "Menu.openAutoSavedGames": "Open auto-saved games",
    "FunctionSearch.aliases.menu.previousTsumego": "previous problem|last problem|restore problem|recover problem|closed by mistake|Back to previous problem",
-   "FunctionSearch.description.menu.previousTsumego": "Go back to the tsumego you last left or replaced, with its stones, side to play, trial branches, position and wall as they were. It is not kept after you quit the program."
+   "FunctionSearch.aliases.menu.openAutoSavedGames": "auto save|autosave|saved games folder|games folder|where are my games|game record folder|MyGames|EngineGames|AnalyzedGames|ContributeGames|Open auto-saved games",
+   "FunctionSearch.description.menu.previousTsumego": "Go back to the tsumego you last left or replaced, with its stones, side to play, trial branches, position and wall as they were. It is not kept after you quit the program.",
+   "FunctionSearch.description.menu.openAutoSavedGames": "Open the folder of automatically saved games: games against an engine, engine games, auto-analyzed games and contributed games."
   },
   "JaJp": {
    "AutoSetup.navEngineList": "エンジン一覧",
@@ -98,6 +106,11 @@
    "ConfigDialog2.modern.play.openingLibrary": "開局ライブラリ",
    "ConfigDialog2.modern.play.openingLibrarySub": "内蔵と読み込んだ開局ライブラリ：読み込み、削除、内蔵ライブラリのライセンス表示（五目並べのみ）",
    "EngineGameInfo.gomokuDraw": "引き分け",
+   "AutoSetup.navLocation": "保存場所",
+   "FunctionSearch.aliases.engine.location": "保存場所|エンジンと棋譜のフォルダー|別のディスク|外付けディスク|ディスク容量|空き容量|エンジンの場所|lizzieyzy-next-data",
+   "FunctionSearch.description.engine.location": "エンジンと棋譜のフォルダーの場所と使用容量を確認したり、別の場所にあるエンジンと棋譜のフォルダーを使用したりします。",
+   "FolderChange.otherWindow": "別の LizzieYzy Next ウィンドウが、エンジンと棋譜のフォルダーの保存場所を変更しています。完了してから、もう一度プログラムを開いてください。",
+   "FolderChange.close": "閉じる",
    "FunctionSearch.aliases.customLayoutFirst": "カスタムレイアウト1|最初のカスタムレイアウト",
    "FunctionSearch.aliases.customLayoutSecond": "カスタムレイアウト2|2番目のカスタムレイアウト",
    "FunctionSearch.aliases.menu.floatBoardMode": "独立碁盤モード|メイン碁盤を独立表示|サブ碁盤を独立表示|特別碁盤を独立表示",
@@ -177,8 +190,11 @@
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "画像を貼り付け|クリップボードの画像|スクリーンショット|画像認識|詰碁の画像を貼り付け",
    "FunctionSearch.description.menu.pasteTsumegoImage": "クリップボードの詰碁の画像を読み取ります。盤面の位置を合わせて石を読み取り、詰碁解析で確認します。",
    "Menu.previousTsumego": "前の問題に戻る",
+   "Menu.openAutoSavedGames": "自動保存された棋譜を開く",
    "FunctionSearch.aliases.menu.previousTsumego": "前の問題|問題を復元|問題を元に戻す|間違えて閉じた|前の問題に戻る",
-   "FunctionSearch.description.menu.previousTsumego": "最後に離れた、または別の問題に替えた詰碁に戻ります。問題図、手番、試し打ちの分岐、現在の位置、囲いは離れたときのままです。プログラムを終了すると残りません。"
+   "FunctionSearch.aliases.menu.openAutoSavedGames": "自動保存|棋譜の場所|棋譜フォルダー|対局の記録|MyGames|EngineGames|AnalyzedGames|ContributeGames|自動保存された棋譜を開く",
+   "FunctionSearch.description.menu.previousTsumego": "最後に離れた、または別の問題に替えた詰碁に戻ります。問題図、手番、試し打ちの分岐、現在の位置、囲いは離れたときのままです。プログラムを終了すると残りません。",
+   "FunctionSearch.description.menu.openAutoSavedGames": "自動保存された棋譜のフォルダーを開きます。エンジンとの対局、エンジン同士の対局、自動分析、訓練への貢献の棋譜が入っています。"
   },
   "KoKr": {
    "AutoSetup.navEngineList": "엔진 목록",
@@ -188,6 +204,11 @@
    "ConfigDialog2.modern.play.openingLibrary": "오프닝 라이브러리",
    "ConfigDialog2.modern.play.openingLibrarySub": "내장 및 가져온 오프닝 라이브러리: 가져오기, 삭제, 내장 라이브러리의 라이선스 보기(오목 전용)",
    "EngineGameInfo.gomokuDraw": "무승부",
+   "AutoSetup.navLocation": "저장 위치",
+   "FunctionSearch.aliases.engine.location": "저장 위치|엔진과 기보 폴더|다른 디스크|외장 디스크|디스크 공간|남은 공간|엔진 위치|lizzieyzy-next-data",
+   "FunctionSearch.description.engine.location": "엔진과 기보 폴더의 위치와 사용 공간을 보거나 다른 위치에 있는 엔진과 기보 폴더를 사용합니다.",
+   "FolderChange.otherWindow": "다른 LizzieYzy Next 창에서 엔진과 기보 폴더의 위치를 변경하고 있습니다. 완료된 후 프로그램을 다시 여세요.",
+   "FolderChange.close": "닫기",
    "FunctionSearch.aliases.customLayoutFirst": "사용자 지정 레이아웃 1|첫 번째 사용자 레이아웃",
    "FunctionSearch.aliases.customLayoutSecond": "사용자 지정 레이아웃 2|두 번째 사용자 레이아웃",
    "FunctionSearch.aliases.menu.floatBoardMode": "독립 바둑판 모드|바둑판 분리 모드|메인바둑판 분리|보조바둑판 분리|추가바둑판 분리",
@@ -267,8 +288,11 @@
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "그림 붙여넣기|이미지 붙여넣기|클립보드 그림|스크린샷|그림 인식|사활 그림 붙여넣기",
    "FunctionSearch.description.menu.pasteTsumegoImage": "클립보드의 사활 문제 그림을 읽습니다. 바둑판 격자를 맞추고 읽은 돌을 사활 분석에서 확인합니다.",
    "Menu.previousTsumego": "이전 문제로 돌아가기",
+   "Menu.openAutoSavedGames": "자동 저장된 기보 열기",
    "FunctionSearch.aliases.menu.previousTsumego": "이전 문제|문제 복원|문제 되찾기|실수로 닫은 문제|이전 문제로 돌아가기",
-   "FunctionSearch.description.menu.previousTsumego": "마지막으로 떠났거나 다른 문제로 바꾼 사활 문제로 돌아갑니다. 문제의 돌, 선수, 시험 착수 분기, 현재 위치, 울타리가 떠날 때 그대로입니다. 프로그램을 종료하면 남지 않습니다."
+   "FunctionSearch.aliases.menu.openAutoSavedGames": "자동 저장|기보 위치|기보 폴더|대국 기록|MyGames|EngineGames|AnalyzedGames|ContributeGames|자동 저장된 기보 열기",
+   "FunctionSearch.description.menu.previousTsumego": "마지막으로 떠났거나 다른 문제로 바꾼 사활 문제로 돌아갑니다. 문제의 돌, 선수, 시험 착수 분기, 현재 위치, 울타리가 떠날 때 그대로입니다. 프로그램을 종료하면 남지 않습니다.",
+   "FunctionSearch.description.menu.openAutoSavedGames": "자동 저장된 기보가 있는 폴더를 엽니다. 엔진과의 대국, 엔진 대국, 자동 분석, 기여 대국의 기보가 들어 있습니다."
   },
   "ThTh": {
    "AutoSetup.navEngineList": "รายการเอนจิน",
@@ -278,6 +302,11 @@
    "ConfigDialog2.modern.play.openingLibrary": "คลังหมากเปิด",
    "ConfigDialog2.modern.play.openingLibrarySub": "คลังหมากเปิดในตัวและที่นำเข้า: นำเข้า ลบ ดูสัญญาอนุญาตของคลังในตัว (เฉพาะ Gomoku)",
    "EngineGameInfo.gomokuDraw": "เสมอ",
+   "AutoSetup.navLocation": "ตำแหน่งจัดเก็บ",
+   "FunctionSearch.aliases.engine.location": "ตำแหน่งจัดเก็บ|โฟลเดอร์เอนจินและบันทึกเกม|ดิสก์อื่น|ดิสก์ภายนอก|พื้นที่ดิสก์|พื้นที่ว่าง|เอนจินอยู่ที่ไหน|lizzieyzy-next-data",
+   "FunctionSearch.description.engine.location": "ดูตำแหน่งและพื้นที่ที่ใช้ของโฟลเดอร์เอนจินและบันทึกเกม หรือใช้โฟลเดอร์เอนจินและบันทึกเกมในตำแหน่งอื่น",
+   "FolderChange.otherWindow": "หน้าต่าง LizzieYzy Next อื่นกำลังเปลี่ยนตำแหน่งโฟลเดอร์เอนจินและบันทึกเกม โปรดรอให้เสร็จก่อน แล้วเปิดโปรแกรมอีกครั้ง",
+   "FolderChange.close": "ปิด",
    "FunctionSearch.aliases.customLayoutFirst": "เค้าโครงกำหนดเอง 1|เค้าโครงกำหนดเองแรก",
    "FunctionSearch.aliases.customLayoutSecond": "เค้าโครงกำหนดเอง 2|เค้าโครงกำหนดเองที่สอง",
    "FunctionSearch.aliases.menu.floatBoardMode": "โหมดกระดานแยกหน้าต่าง|โหมดบอร์ดอิสระ|กระดานหลักอิสระ|บอร์ดย่อยอิสระ|กระดานพิเศษอิสระ",
@@ -357,10 +386,18 @@
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "วางภาพ|ภาพในคลิปบอร์ด|ภาพหน้าจอ|อ่านภาพ|วางภาพโจทย์",
    "FunctionSearch.description.menu.pasteTsumegoImage": "อ่านภาพโจทย์สึเมโกะในคลิปบอร์ด จัดตารางให้ตรงกระดาน แล้วตรวจหมากที่อ่านได้ในการวิเคราะห์สึเมโกะ",
    "Menu.previousTsumego": "กลับไปโจทย์ก่อนหน้า",
+   "Menu.openAutoSavedGames": "เปิดบันทึกเกมที่บันทึกอัตโนมัติ",
    "FunctionSearch.aliases.menu.previousTsumego": "โจทย์ก่อนหน้า|กู้คืนโจทย์|ปิดโจทย์ผิด|กลับไปโจทย์ก่อนหน้า",
-   "FunctionSearch.description.menu.previousTsumego": "กลับไปยังโจทย์สึเมโกะที่เพิ่งออกมาหรือเปลี่ยนไป โดยหมาก ฝ่ายเดินก่อน กิ่งที่ทดลอง ตำแหน่งปัจจุบัน และกำแพงยังเหมือนเดิม เมื่อปิดโปรแกรมแล้วจะไม่เก็บไว้"
+   "FunctionSearch.aliases.menu.openAutoSavedGames": "บันทึกอัตโนมัติ|โฟลเดอร์บันทึกเกม|บันทึกเกมอยู่ที่ไหน|MyGames|EngineGames|AnalyzedGames|ContributeGames|เปิดบันทึกเกมที่บันทึกอัตโนมัติ",
+   "FunctionSearch.description.menu.previousTsumego": "กลับไปยังโจทย์สึเมโกะที่เพิ่งออกมาหรือเปลี่ยนไป โดยหมาก ฝ่ายเดินก่อน กิ่งที่ทดลอง ตำแหน่งปัจจุบัน และกำแพงยังเหมือนเดิม เมื่อปิดโปรแกรมแล้วจะไม่เก็บไว้",
+   "FunctionSearch.description.menu.openAutoSavedGames": "เปิดโฟลเดอร์ของบันทึกเกมที่บันทึกอัตโนมัติ ได้แก่ เกมกับเอนจิน เกมระหว่างเอนจิน เกมที่วิเคราะห์อัตโนมัติ และเกมที่ส่งไปร่วมฝึก"
   },
   "ZhCn": {
+   "AutoSetup.navLocation": "存放位置",
+   "FunctionSearch.aliases.engine.location": "存放位置|引擎与棋谱文件夹|资源目录|换盘|其他磁盘|移动硬盘|磁盘空间|剩余空间|引擎在哪|lizzieyzy-next-data",
+   "FunctionSearch.description.engine.location": "查看引擎与棋谱文件夹的位置和占用空间，或改用其他位置的引擎与棋谱文件夹。",
+   "FolderChange.otherWindow": "另一个 LizzieYzy Next 窗口正在更换引擎与棋谱文件夹的存放位置。请等它完成后，再打开程序。",
+   "FolderChange.close": "关闭",
    "AutoSetup.navEngineList": "引擎列表",
    "AutoSetup.navPackages": "引擎包",
    "ConfigDialog2.modern.theme.interface": "界面主题",
@@ -447,10 +484,18 @@
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "粘贴图片|剪贴板图片|截图识别|识图|粘贴图片识图",
    "FunctionSearch.description.menu.pasteTsumegoImage": "识别剪贴板里的死活题图片：标定棋盘后识别棋子，在死活分析中核对修改。",
    "Menu.previousTsumego": "回到上一题",
+   "Menu.openAutoSavedGames": "打开自动保存的棋谱",
    "FunctionSearch.aliases.menu.previousTsumego": "上一题|找回题目|恢复题目|误关死活题|回到上一题",
-   "FunctionSearch.description.menu.previousTsumego": "回到最近一次离开或换掉的死活题，题面、先手、试下分支、当前位置和围墙都和离开时一样。退出程序后不再保留。"
+   "FunctionSearch.aliases.menu.openAutoSavedGames": "自动保存|棋谱在哪|棋谱文件夹|棋谱目录|对局记录|MyGames|EngineGames|AnalyzedGames|ContributeGames|打开自动保存的棋谱",
+   "FunctionSearch.description.menu.previousTsumego": "回到最近一次离开或换掉的死活题，题面、先手、试下分支、当前位置和围墙都和离开时一样。退出程序后不再保留。",
+   "FunctionSearch.description.menu.openAutoSavedGames": "打开自动保存的棋谱所在的文件夹：人机对局、引擎对局、自动分析和跑谱贡献的棋谱。"
   },
   "ZhTw": {
+   "AutoSetup.navLocation": "存放位置",
+   "FunctionSearch.aliases.engine.location": "存放位置|引擎與棋譜資料夾|換磁碟|其他磁碟|行動硬碟|磁碟空間|剩餘空間|引擎在哪|lizzieyzy-next-data",
+   "FunctionSearch.description.engine.location": "查看引擎與棋譜資料夾的位置和佔用空間，或改用其他位置的引擎與棋譜資料夾。",
+   "FolderChange.otherWindow": "另一個 LizzieYzy Next 視窗正在更換引擎與棋譜資料夾的存放位置。請等它完成後，再開啟程式。",
+   "FolderChange.close": "關閉",
    "AutoSetup.navEngineList": "引擎列表",
    "AutoSetup.navPackages": "引擎套件",
    "ConfigDialog2.modern.theme.interface": "介面主題",
@@ -537,8 +582,11 @@
    "FunctionSearch.aliases.menu.pasteTsumegoImage": "貼上圖片|剪貼簿圖片|截圖辨識|識圖|貼上圖片辨識",
    "FunctionSearch.description.menu.pasteTsumegoImage": "辨識剪貼簿裡的死活題圖片：標定棋盤後辨識棋子，在死活分析中核對修改。",
    "Menu.previousTsumego": "回到上一題",
+   "Menu.openAutoSavedGames": "開啟自動儲存的棋譜",
    "FunctionSearch.aliases.menu.previousTsumego": "上一題|找回題目|恢復題目|誤關死活題|回到上一題",
-   "FunctionSearch.description.menu.previousTsumego": "回到最近一次離開或換掉的死活題，題面、先手、試下分支、目前位置和圍牆都和離開時一樣。結束程式後不再保留。"
+   "FunctionSearch.aliases.menu.openAutoSavedGames": "自動儲存|棋譜在哪|棋譜資料夾|棋譜目錄|對局紀錄|MyGames|EngineGames|AnalyzedGames|ContributeGames|開啟自動儲存的棋譜",
+   "FunctionSearch.description.menu.previousTsumego": "回到最近一次離開或換掉的死活題，題面、先手、試下分支、目前位置和圍牆都和離開時一樣。結束程式後不再保留。",
+   "FunctionSearch.description.menu.openAutoSavedGames": "開啟自動儲存的棋譜所在的資料夾：人機對局、引擎對局、自動分析和跑譜貢獻的棋譜。"
   }
  }
 }

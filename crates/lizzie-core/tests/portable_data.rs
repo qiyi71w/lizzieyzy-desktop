@@ -9,6 +9,9 @@ use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::runtime::{EngineIo, InstanceId, Launcher};
 use lizzie_core::settings::{self, ByoyomiSoundSettings, CustomStoneSound, StoneSoundSettings};
 use lizzie_core::api::PortableNotCopiedWhy;
+use lizzie_core::storage::migration::SystemFiles;
+use lizzie_core::storage::process_lock::{self, ProcessLock};
+use lizzie_core::storage::{folder, location};
 use lizzie_core::storage::portable::{self, CopyOutcome, ExistingData, Folder, NotCopied as PortableNotCopied, Why};
 use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 use lizzie_core::workbench::Workbench;
@@ -18,6 +21,8 @@ mod seal;
 
 #[path = "support/case.rs"]
 mod case;
+#[path = "support/move_files.rs"]
+mod move_files;
 
 const ID: &str = "cn.lizzieyzy.desktop.acceptance";
 
@@ -230,6 +235,189 @@ fn copying_brings_the_data_and_leaves_the_original_unchanged() {
     }
     assert_engine_in_user_data(&s);
     assert!(question(&s).is_none(), "asked once");
+}
+
+/// An installed program that uses an engines-and-games folder elsewhere: the copy comes from
+/// there, waits while it is away, and brings neither the location record, the process locks nor
+/// the earlier folder at the default place.
+#[test]
+fn the_copy_comes_from_the_folder_the_installed_program_uses() {
+    let s = installed();
+    let storage = s.installed.storage();
+    let (disk, away) = (s.dir.path().join("disk"), s.dir.path().join("away"));
+    let used = disk.join("lizzieyzy-next-data");
+    resources(&used);
+    write(&used.join(folder::MARKER), b"");
+    write(&used.join("games/MyGames/new.sgf"), b"(;C[new])");
+    write(&storage.resources_dir.join("games/MyGames/old.sgf"), b"(;C[old])");
+    // Chosen by a link's path, where links are.
+    #[cfg(unix)]
+    let used = {
+        let link = s.dir.path().join("link");
+        std::os::unix::fs::symlink(&used, &link).unwrap();
+        link
+    };
+    location::write(&storage.data_dir, Some(&used), std::slice::from_ref(&storage.resources_dir), false, &SystemFiles).unwrap();
+    drop(ProcessLock::start(&storage.data_dir));
+    let before = originals(&s);
+
+    std::fs::rename(&disk, &away).unwrap();
+    let existing = question(&s).unwrap();
+    assert_eq!(existing.folder_unavailable(), Some(used.to_str().unwrap()));
+    let asked = top(&s);
+    let refused = existing.copy(&mut |_| panic!("nothing is copied")).unwrap_err();
+    assert!(refused.folder_unavailable && !refused.left);
+    assert_eq!(top(&s), asked);
+    assert!(!disk.exists());
+
+    std::fs::rename(&away, &disk).unwrap();
+    let existing = existing.look_again().unwrap().expect("still asked");
+    assert_eq!(existing.folder_unavailable(), None);
+    assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_eq!(originals(&s), before);
+    assert_engine_in_user_data(&s);
+    let games = tree(&s.roots.resources.join("games/MyGames"));
+    assert_eq!(games.keys().collect::<Vec<_>>(), [Path::new("new.sgf")]);
+    let names = top(&s);
+    for left_out in [location::RECORD, process_lock::IN_USE, process_lock::SWITCH] {
+        assert!(!names.iter().any(|name| name == left_out), "{left_out} in {names:?}");
+    }
+}
+
+/// The installed program is moving its folder, or was cut off at it: no side of the move is copied.
+#[test]
+fn nothing_is_copied_while_the_installed_folder_is_being_moved() {
+    use lizzie_core::storage::moving::{self, Record};
+    let s = installed();
+    let storage = s.installed.storage();
+    let (from, to) = (storage.resources_dir.clone(), s.dir.path().join("disk/lizzieyzy-next-data"));
+    write(&from.join(folder::MARKER), b"");
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let survey = moving::survey(&from, &SystemFiles).unwrap();
+    let record = Record { local_data: storage.data_dir.clone(), named: None, left: Vec::new() };
+    let mut moved = moving::begin(&from, &to, &survey, record, &SystemFiles, &mut |_, _| true).unwrap();
+    let existing = question(&s).unwrap();
+    assert!(existing.folder_moving());
+    let asked = top(&s);
+    let refused = existing.copy(&mut |_| panic!("nothing is copied")).unwrap_err();
+    assert!(refused.folder_moving && !refused.left);
+    assert_eq!(top(&s), asked);
+
+    moved.switch(Some(to), Vec::new(), &SystemFiles).unwrap();
+    let existing = existing.look_again().unwrap().expect("still asked");
+    assert!(!existing.folder_moving());
+    assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_engine_in_user_data(&s);
+}
+
+/// What the question found may be over by the time the user answers it.
+#[test]
+fn a_move_begun_after_the_question_is_not_copied_half() {
+    use lizzie_core::storage::moving::{self, Record};
+    let s = installed();
+    let storage = s.installed.storage();
+    let (from, to) = (storage.resources_dir.clone(), s.dir.path().join("disk/lizzieyzy-next-data"));
+    write(&from.join(folder::MARKER), b"");
+    write(&from.join("games/MyGames/kept.sgf"), b"(;GM[1])");
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let existing = question(&s).unwrap();
+    assert!(!existing.folder_moving());
+    let files = move_files::Fake { other_volume: Some(s.dir.path().join("disk")), ..Default::default() };
+    let survey = moving::survey(&from, &files).unwrap();
+    let record = Record { local_data: storage.data_dir.clone(), named: None, left: Vec::new() };
+    let mut moved = moving::begin(&from, &to, &survey, record, &files, &mut |_, _| true).unwrap();
+    let removal = moved.switch(Some(to.clone()), Vec::new(), &files).unwrap().unwrap();
+    // The old folder is being removed; the user answers the question now.
+    let mut looked = 0;
+    removal.run(true, &files, &mut |_, _| { looked += 1; looked < 3 });
+    assert!(from.exists());
+    let asked = top(&s);
+    let refused = existing.copy(&mut |_| true).expect_err("a part of the folder");
+    assert!(refused.folder_moving && !refused.left);
+    assert_eq!(top(&s), asked);
+
+    // The installed program finishes it; the same question is answered again.
+    moving::resume(&storage.data_dir, &location::locate(&s.installed), None, &files);
+    assert!(!from.exists());
+    assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_eq!(tree(&s.roots.resources), tree(&to));
+}
+
+#[test]
+fn a_move_begun_during_the_copy_ends_it() {
+    use lizzie_core::storage::moving::{self, Record};
+    for other_disk in [true, false] {
+        let s = installed();
+        let storage = s.installed.storage();
+        let (from, to) = (storage.resources_dir.clone(), s.dir.path().join("disk/lizzieyzy-next-data"));
+        write(&from.join(folder::MARKER), b"");
+        write(&from.join("games/MyGames/kept.sgf"), b"(;GM[1])");
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        let existing = question(&s).unwrap();
+        let asked = top(&s);
+        let files = move_files::Fake { other_volume: other_disk.then(|| s.dir.path().join("disk")), ..Default::default() };
+        // All of it, between two files of the copy.
+        let mut moved = false;
+        let result = existing.copy(&mut |copied| {
+            if copied > 0 && !std::mem::replace(&mut moved, true) {
+                let survey = moving::survey(&from, &files).unwrap();
+                let record = Record { local_data: storage.data_dir.clone(), named: None, left: Vec::new() };
+                let mut moved = moving::begin(&from, &to, &survey, record, &files, &mut |_, _| true).unwrap();
+                if let Some(removal) = moved.switch(Some(to.clone()), Vec::new(), &files).unwrap() {
+                    removal.run(true, &files, &mut |_, _| true);
+                }
+            }
+            true
+        });
+        let refused = result.expect_err("a part of the folder");
+        assert!(moved && refused.folder_moving && !refused.left, "{refused:?}");
+        assert_eq!(top(&s), asked, "nothing of it is left");
+        assert_eq!(existing.copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+        assert_eq!(tree(&s.roots.resources), tree(&to));
+    }
+}
+
+#[test]
+fn nothing_is_copied_while_the_installed_location_record_cannot_be_read() {
+    let s = installed();
+    let record = location::record_file(&s.installed.local_data);
+    write(&record, b"damaged");
+    let existing = question(&s).unwrap();
+    assert_eq!(existing.folder_unavailable(), Some(record.to_str().unwrap()));
+    assert!(existing.copy(&mut |_| true).unwrap_err().folder_unavailable);
+    existing.start_empty().unwrap();
+    assert!(question(&s).is_none());
+}
+
+/// The recent records and the choosers' folders among what is copied name the copies; the
+/// installed program's own, and a record elsewhere, stay as they are.
+#[test]
+fn remembered_records_and_folders_name_the_copies() {
+    let s = installed();
+    let storage = s.installed.storage();
+    let arranged = storage.resources().my_games().join("arranged.sgf");
+    write(&arranged, b"(;C[arranged])");
+    let elsewhere = s.dir.path().join("elsewhere.sgf");
+    let text = |path: &Path| path.to_str().unwrap().to_string();
+    let mut config: serde_json::Value = serde_json::from_slice(&std::fs::read(&storage.config_file).unwrap()).unwrap();
+    config["recentFiles"] = serde_json::json!([text(&elsewhere), text(&storage.data_dir.join("MyGames").join("g.sgf")), text(&arranged)]);
+    write(&storage.config_file, config.to_string().as_bytes());
+    let persist = serde_json::json!({ "lastFolder": text(arranged.parent().unwrap()), "lastImageFolder": text(s.dir.path()) });
+    write(&storage.persist_file, persist.to_string().as_bytes());
+    let before = originals(&s);
+    assert_eq!(question(&s).unwrap().copy(&mut |_| true).unwrap(), CopyOutcome::Copied(Vec::new()));
+    assert_eq!(originals(&s), before);
+
+    let copied = s.roots.storage();
+    let recent = settings::load_config(&copied.config_file, &copied.resources_dir).config.recent_files;
+    let games = copied.resources().my_games();
+    assert_eq!(recent, [text(&elsewhere), text(&s.roots.local_data.join("MyGames").join("g.sgf")), text(&games.join("arranged.sgf"))]);
+    for path in &recent[1..] {
+        assert!(Path::new(path).is_file(), "{path}");
+    }
+    let persisted = settings::load_persisted(&copied);
+    assert_eq!(persisted.last_folder, Some(text(&games)));
+    assert_eq!(persisted.last_image_folder, Some(text(s.dir.path())));
 }
 
 #[test]

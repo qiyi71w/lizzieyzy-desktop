@@ -181,16 +181,13 @@ fn resolve_executable(program: &str, roots: &[PathBuf]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 impl Workbench {
-    pub(super) fn strength_dir(&self, name: &str) -> PathBuf {
-        self.storage.data_dir.join(name)
-    }
     /// Controlled-engine scenarios admit their stand-in HumanSL model by its own digest instead of
     /// the official one (the official network is not part of the test fixtures).
     pub fn set_strength_human_digest(&mut self, digest: &str) {
         self.strength.human_digest = digest.into();
     }
     pub(super) fn strength_reload_models(&mut self) {
-        self.strength.models = s::selectable_models(&self.strength_dir("strength-models"), &self.strength.models);
+        self.strength.models = s::selectable_models(&self.storage.resources().strength_models(), &self.strength.models);
     }
     /// `effectiveModel` over the cached selectable models.
     fn strength_model(&self, id: &str) -> s::StrengthModel {
@@ -492,7 +489,7 @@ impl Workbench {
                 Ok(CommandResult::Done)
             }
             StrengthCommand::ImportModel { path } => {
-                match s::import_model(Path::new(&path), &self.strength_dir("strength-models")) {
+                match s::import_model(Path::new(&path), &self.storage.resources().strength_models(), &self.storage.folder()) {
                     Ok(model) => {
                         self.strength.active_model = model.id;
                         self.strength_reload_models();
@@ -584,6 +581,18 @@ impl Workbench {
             }
         }
     }
+    /// Held while a calculation is being prepared, which a cancelled one still is for a moment.
+    pub(super) fn strength_preparing(&self) -> Arc<Mutex<()>> {
+        self.strength.launch_gate.clone()
+    }
+    /// The calculation the user started runs.
+    pub(super) fn strength_manual_running(&self) -> bool {
+        self.strength.task.as_ref().is_some_and(|task| task.manual)
+    }
+    /// Ends the background calculation; it begins again when its turn comes.
+    pub(super) fn strength_stop(&mut self) {
+        self.strength_cancel(false);
+    }
     fn strength_invalidate(&mut self) {
         self.strength_cancel(false);
         self.strength.root = None;
@@ -656,7 +665,7 @@ impl Workbench {
                     self.strength
                         .update("HumanSL40.backgroundIdle", self.strength.status.completed, total);
                 }
-                if foreground && self.strength.attempted != self.strength.game_key {
+                if foreground && self.folder_usable() && self.strength.attempted != self.strength.game_key {
                     self.strength_start(snapshot.game, false);
                 }
             }
@@ -691,7 +700,7 @@ impl Workbench {
                 return;
             }
         };
-        let cache = self.strength_dir("strength-humansl40-policy-cache");
+        let (cache, folder) = (self.storage.resources().strength_cache(), self.storage.folder());
         let cached = self
             .strength
             .fingerprints
@@ -706,7 +715,7 @@ impl Workbench {
             // Java's single-thread queue also serializes cancelled launches with their successor.
             let _guard = gate.lock().unwrap();
             let result = (|| {
-                let mut parts = s::policy_command(&path, &human, &cache).map_err(|e| e.to_string())?;
+                let mut parts = s::policy_command(&path, &human, &cache, &folder).map_err(|e| e.to_string())?;
                 // HumanSlAnalysisRunner.buildHumanSlCommand: the runner also names the network as
                 // the human model; KataGo refuses the policy config's humanSL* keys without it.
                 parts.extend(["-human-model".into(), human.to_string_lossy().into_owned()]);
@@ -844,7 +853,7 @@ impl Workbench {
         revision != self.strength.status.revision || assets_changed
     }
     fn strength_pump(&mut self, now: Instant) {
-        let cache = self.strength_dir("strength-humansl40-policy-cache");
+        let cache = self.storage.resources().strength_cache();
         let Some(mut task) = self.strength.task.take() else {
             return;
         };

@@ -8,6 +8,7 @@ mod batch;
 mod contribution;
 mod editing;
 mod export;
+mod folder;
 mod fox_kifu;
 mod hawkeye;
 mod fox;
@@ -34,6 +35,7 @@ pub use contribution::*;
 pub use batch::*;
 pub use editing::*;
 pub use export::*;
+pub use folder::*;
 pub use fox_kifu::*;
 pub use hawkeye::*;
 pub use fox::*;
@@ -217,6 +219,18 @@ pub enum Command {
     /// named; an existing file is replaced without asking.
     SaveRecordTo {
         path: String,
+    },
+    /// A 人机对局 game whose automatic save failed ([`FailedGameSaveView`]); the open record is
+    /// neither saved nor changed.
+    FailedGame {
+        id: u64,
+        op: FailedGameCommand,
+    },
+    /// File > "打开自动保存的棋谱": the folder of automatically saved games, made when missing.
+    OpenGamesFolder,
+    /// 存放位置: where the 引擎与棋谱文件夹 is.
+    Folder {
+        op: FolderCommand,
     },
     /// Settings > "保存时显示覆盖原文件确认" and the replace prompt's "不再提示".
     SetReplaceFileHint {
@@ -1271,7 +1285,9 @@ pub enum CommandResult {
     /// The picture name gained the chosen format's extension and that file exists
     /// (`LizzieFrame.fileExists`); ask, then send `ExportImageTo` with this path.
     NeedsImageOverwriteConfirmation { path: String },
-    /// A folder was chosen ([`Command::ChooseJavaFolder`]).
+    /// Answer to a [`Command::Folder`].
+    Folder { result: Box<FolderResult> },
+    /// A folder was chosen ([`Command::ChooseJavaFolder`], [`FolderCommand::Pick`]).
     FolderChosen { path: String },
     /// A file was chosen ([`SshCredentialCommand::ChooseKeyFile`]).
     FileChosen { path: String },
@@ -1988,6 +2004,7 @@ pub struct WorkbenchView {
     pub settings: SettingsView,
     /// Newest first.
     pub recent_files: Vec<String>,
+    pub game_folders: GameFoldersView,
     /// Current session komi (toolbar komi field).
     pub komi: f64,
     /// 和棋归属 of this session, −10…+10 (0 at start); not part of the record.
@@ -2058,6 +2075,13 @@ pub struct WorkbenchView {
     /// installed program's folders, which stay where they are ([`crate::storage::portable`]);
     /// empty when it brought everything. Once.
     pub portable_not_copied: Vec<PortableNotCopiedView>,
+    /// What start-up left in its old place instead of bringing it into the 引擎与棋谱文件夹
+    /// ([`crate::storage::arrangement`]); empty when nothing new stays there. Once.
+    pub arrangement_left: Vec<ArrangementLeftView>,
+    /// 存放位置 of the 引擎与棋谱文件夹.
+    pub folder: FolderView,
+    /// The 人机对局 games whose automatic save failed, until each is saved elsewhere or given up.
+    pub failed_game_saves: Vec<FailedGameSaveView>,
     /// The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
     pub record_followed: Option<RecordFollowedView>,
     /// The running 人机对弈 (also while it gives the engine back).
@@ -3033,6 +3057,62 @@ pub struct RecordFollowedView {
     pub width: u16,
     pub height: u16,
     pub engine: String,
+}
+
+/// Where each kind of automatically saved game goes (full paths).
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct GameFoldersView {
+    /// 人机对局.
+    pub play: String,
+    /// 引擎对局.
+    pub engine_match: String,
+    /// 自动分析, for a record without a file of its own.
+    pub analysis: String,
+    /// 跑谱贡献.
+    pub contribution: String,
+}
+
+/// A finished 人机对局 game that could not be saved automatically.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct FailedGameSaveView {
+    pub id: u64,
+    /// The file the last attempt was to write.
+    pub path: String,
+    /// What the system said.
+    pub reason: String,
+    /// Another attempt is being written.
+    pub saving: bool,
+}
+
+/// What to do with a game of [`FailedGameSaveView`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "type")]
+pub enum FailedGameCommand {
+    /// "另存为": the save chooser, then save there.
+    ChooseAndSave,
+    /// Save to a known path (after an overwrite confirmation, automation), as
+    /// [`Command::SaveRecordTo`].
+    SaveTo { path: String },
+    /// Closes the notice without saving.
+    Discard,
+}
+
+/// An entry still in its old place after the start-up arrangement.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct ArrangementLeftView {
+    /// Its full path.
+    pub path: String,
+    pub why: ArrangementLeftWhy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+pub enum ArrangementLeftWhy {
+    /// A step failed; the next start goes on.
+    Unfinished,
+    /// The new place has a different file of that name.
+    Different,
+    /// A link: links are not followed.
+    Link,
 }
 
 /// An entry of the installed program's folders the portable first-start copy did not bring.

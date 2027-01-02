@@ -22,6 +22,7 @@ import type {
 import { openDiagnostics } from "./diagnostics";
 import { formPanel, message } from "./dialogs";
 import { configChoices } from "./javaConfigChoices";
+import { keptSwitches, switchSubjects, type ImportChoices } from "./javaImportChoices";
 import { product, t } from "./i18n";
 import { button, checkbox, footer, groupTitle, input, primaryButton, row, segmented, switchRow } from "./engine/controls";
 import { engineSelection, engineResults, type ImportAction, type ImportNavigation } from "./javaEngineSelection";
@@ -636,7 +637,7 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials
 /** A preview's content, added to `host`: how much comes over, the engines with their credential
  *  choices, the other credentials, the program folder, the replacements to confirm, the saved
  *  games and what needs attention. `reshow` takes the preview again with another program folder,
- *  and `copy`, whether the engine files are copied, as the user left it.
+ *  and the choices made; `before` is what was chosen in an earlier preview of the same settings.
  *  `changed` runs when whether it can be imported changes; `ready()` says whether it can (a
  *  replacement not yet confirmed holds it); `apply()` imports it with the choices made and
  *  resolves to the report, or null when refused or failed (`run` says why). `guide` (初始化设置's
@@ -646,8 +647,12 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials
 export interface PreviewParts {
   ready: () => boolean;
   apply: () => Promise<ImportReportView | null>;
+  /** What the user chose, for another preview of the same settings. */
+  choices: () => ImportChoices;
 }
-export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView, copy: boolean) => void, changed: () => void, guide = false, copy = true): PreviewParts {
+export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView, before: ImportChoices) => void, changed: () => void, guide = false, before: ImportChoices | null = null): PreviewParts {
+  const copy = before?.copy ?? true;
+  const kept = keptSwitches(p, before);
   /** The guide folds the engine table away: its 将导入 already names the engines. */
   const details = guide ? document.createElement("details") : null;
   const credentialEngines = p.engines.filter((e) => e.credential && e.status === "Imported");
@@ -672,6 +677,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     host.append(text("p", product("importWillCount", count(p.items, "Imported")), "java-import-counts"));
   }
   const showDestinations = engineTable(details ?? host, p.engines, credentials, !details);
+  credentials.forEach((box) => { box.checked = kept.has(box.dataset.key!); });
   // The credentials Java remembered: each comes over only when its switch is on.
   const choices = guide ? host : document.createElement("div");
   if (!guide) {
@@ -682,10 +688,13 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   const showAnalysis = analysisDetails(details ?? choices, p.analysis_files, p.engines, false);
   const copyEngines = copyChoice(choices, p, copy);
   let fileRevision: number | null = null;
-  const configs = configChoices(choices, () => void replan());
+  const configs = configChoices(choices, () => void replan(), before?.configs);
+  // The preview's own plan knows neither the credentials kept nor the configs: which configs there
+  // are to choose, and whether the kept ones are among them, only the plan made with them tells.
+  const replay = configs.draft.size > 0 || [...credentials.values()].some((box) => box.checked);
   let analysisFiles = p.analysis_files;
   const configFiles = () => p.engines.flatMap(e => e.files).concat(analysisFiles);
-  configs.update(configFiles(), false);
+  configs.update(replay ? null : configFiles(), false);
   const impact = text("p", "");
   const restoring = () => copyEngines.enabled() && configs.impacts().length > 0;
   const redraw = () => {
@@ -703,7 +712,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     copyEngines.input.scrollIntoView({ block: "nearest" });
   });
   const selected = () => [...credentials].filter(([, box]) => box.checked).map(([index]) => index);
-  let planning = false;
+  let planning = replay;
   let revision = 0;
   async function replan(box?: HTMLInputElement, retry = false) {
     const request = ++revision;
@@ -722,7 +731,8 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
       analysisFiles = result.analysis_files;
       copyEngines.update(result.bytes, result.error, result.uncopied_error);
       fileRevision = result.revision;
-      configs.update(result.error === null ? configFiles() : null, copyEngines.enabled());
+      // A kept choice the plan now offers is not in it yet.
+      if (configs.update(result.error === null ? configFiles() : null, copyEngines.enabled())) return replan(box, retry);
       if (replace && restoring()) replace.checked = false;
     } else {
       if (box) box.checked = !box.checked;
@@ -753,8 +763,8 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   const contribution = p.contribution_credential ? choice(choices, product("importCopyContribution", t("Menu.contributeMenu")), "import-contribution-credentials") : null;
   // 快速启动 commands carrying passwords or tokens: the program list comes over only when chosen.
   const quickLinks = p.quick_link_credential ? choice(choices, product("importCopyQuickLinks", t("Menu.quickLinks")), "import-quick-link-credentials") : null;
-  if (programNeeded) {
-    const program = input(p.program_dir ?? "");
+  const program = programNeeded ? input(before?.program ?? p.program_dir ?? "") : null;
+  if (program) {
     program.className = "java-import-path";
     program.dataset.key = "import-program";
     wideRow(host, product("importProgramFolder"), programFolder.credentials ? product("importProgramFolderCredentials", t("RemoteCompute.zhizi")) : "", program, button(product("browse"), async () => {
@@ -762,7 +772,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
       if (r?.type === "FolderChosen") program.value = r.path;
     }), button(product("importRepreview"), async () => {
       const r = await run({ type: "PreviewJavaImport", config_dir: folder, program_dir: program.value.trim() || null });
-      if (r?.type === "JavaImportPreview") reshow(r.preview, copyEngines.input.checked);
+      if (r?.type === "JavaImportPreview") reshow(r.preview, { ...chosen(), program: null });
       else if (r?.type === "JavaImportFailed") void message(product("importTitle"), failureText(r.failure), "warning");
     }));
     refusedProgramNote(host, p);
@@ -798,6 +808,17 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     && (!replace || confirmation?.hidden || replace.checked);
   // The Java slots come over only when chosen explicitly.
   const recovery = recoverable ? choice(host, product("javaImportRecovery"), "import-recovery", gamesLine(p.recovery)) : null;
+  const others = [commentaryKey, analysisSsh, cloudToken, cloudPassword, contribution, quickLinks, recovery].filter((box) => box !== null);
+  for (const box of others) box.checked = kept.has(box.dataset.key!);
+  const chosen = (): ImportChoices => {
+    const subjects = switchSubjects(p);
+    return {
+      copy: copyEngines.input.checked,
+      on: new Set([...credentials.values(), ...others].filter((box) => box.checked).map((box) => subjects.get(box.dataset.key!)!)),
+      configs: configs.draft,
+      program: !program || program.value === (p.program_dir ?? "") ? null : program.value,
+    };
+  };
   if (details) {
     details.dataset.key = "import-details";
     details.open = p.engines.some((e) => e.problems.length > 0);
@@ -805,8 +826,11 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
     host.append(details);
   } else attention(host, p.items, p.engines, p.recovery, false);
   logNote(host, false);
+  // Once the caller has the parts: `changed` asks them whether the import is ready.
+  if (replay) queueMicrotask(() => void replan());
   return {
     ready,
+    choices: chosen,
     apply: async () => {
       if (!ready()) return null;
       const copy = selected();
@@ -834,8 +858,9 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
         const request = revision;
         const report = await withCopyProgress(host, send);
         // A failed copy leaves the preview alive. Re-resolve its files once,
-        // without replacing the form, authorizations or unrelated choices.
-        if (!report && request === revision && host.isConnected && host.contains(configs.section)) {
+        // without replacing the form, authorizations or unrelated choices. Without the
+        // 引擎与棋谱文件夹 that would only be refused again.
+        if (!report && !state.view?.folder.problem && request === revision && host.isConnected && host.contains(configs.section)) {
           await replan(undefined, true);
         }
         return report;
@@ -847,10 +872,10 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
 }
 
 /** Step 2: what would be imported. */
-function showPreview(dialog: ImportDialog, p: ImportPreviewView, folder: string, copy = true): void {
+function showPreview(dialog: ImportDialog, p: ImportPreviewView, folder: string, before: ImportChoices | null = null): void {
   const { body, close } = dialog;
   body.replaceChildren();
-  const parts = previewParts(body, p, folder, (next, kept) => showPreview(dialog, next, folder, kept), () => updateApply(), false, copy);
+  const parts = previewParts(body, p, folder, (next, chosen) => showPreview(dialog, next, folder, chosen), () => updateApply(), false, before);
   const apply = primaryButton(product("importDo"), async () => {
     // While it runs (copying the engine files can take a while) the dialog neither imports again
     // nor goes back; the copy's own 停止复制 stops it.

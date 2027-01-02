@@ -15,6 +15,7 @@ import { endHumanSlFirst, registerHumanSlContinuation } from "../humansl/state";
 import { chosenEntry, chosenId, gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
 import { gameLibraryRow } from "../openings/library";
+import { savedGamesText } from "../savedGames";
 import "./game.css";
 
 registerProduct({
@@ -260,12 +261,6 @@ function advancedHelp(): HTMLButtonElement {
   return help;
 }
 
-/** 自动保存棋谱's place: "Lizzie目录" + File.separator + "MyGames文件夹". */
-function autoSaveText(): string {
-  const separator = navigator.userAgent.includes("Windows") ? "\\" : "/";
-  return `${t("NewAnaGameDialog.chkAutoSaveDirectory")}${separator}${t("NewAnaGameDialog.chkAutoSaveFolder")}`;
-}
-
 /** 当前局面续弈, 让子 and 自由让子; 当前局面续弈 disables 让子. A Gomoku game has no handicap. */
 function handicapRows(host: HTMLElement, g: GameSettings) {
   const cont = toggle(host, t("NewGameDialog.ContinuePlay"), "", g.continuePlay, "game.continuePlay");
@@ -363,7 +358,7 @@ export async function openNewGame(): Promise<void> {
   const ponder = toggle(body, t("NewGameDialog.chkPonder"), bare(t("NewGameDialog.chkPonderDescribe")), g.playPonder, "game.playPonder");
   const playMode = toggle(body, t("NewGameDialog.chkUsePlayMode"), bare(t("NewGameDialog.chkUsePlayModeDescribe")), g.usePlayMode, "game.usePlayMode");
   const { black, white } = shownSides(body, g);
-  const autoSave = toggle(body, t("NewAnaGameDialog.lblAutoSave"), autoSaveText(), g.autoSave, "game.autoSave");
+  const autoSave = toggle(body, t("NewAnaGameDialog.lblAutoSave"), savedGamesText("play"), g.autoSave, "game.autoSave");
   const dialog = formPanel(t("NewGameDialog.title"), body);
   okCancel(body, t("NewGameDialog.okButton"), async () => {
     if (chosenEntry(engine) < 0) {
@@ -464,7 +459,7 @@ export async function openNewAnaGame(): Promise<void> {
   const wrn = toggle(body, t("NewAnaGameDialog.lblDisableWRNInGame"), "", g.disableWrn, "game.disableWrn");
   const playMode = toggle(body, t("NewAnaGameDialog.chkUsePlayMode"), "", g.usePlayMode, "game.usePlayMode");
   const { black, white } = shownSides(body, g);
-  const autoSave = toggle(body, t("NewAnaGameDialog.lblAutoSave"), autoSaveText(), g.autoSave, "game.autoSave");
+  const autoSave = toggle(body, t("NewAnaGameDialog.lblAutoSave"), savedGamesText("play"), g.autoSave, "game.autoSave");
   const dialog = formPanel(t("NewAnaGameDialog.title"), body);
   okCancel(body, t("NewAnaGameDialog.okButton"), async () => {
     if (chosenEntry(engine) < 0) {

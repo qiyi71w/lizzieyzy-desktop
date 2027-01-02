@@ -5,6 +5,7 @@ use crate::engine::{
     profile::{new_profile_id, EngineProfile},
     tuning::ThreadPolicy,
 };
+use crate::storage::folder::RUNTIME;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -137,7 +138,7 @@ pub fn build_gtp_command(
     let overrides = match backend {
         Some(ExperimentalBackend::DirectMl) => Some("onnxProvider=directml".to_string()),
         Some(ExperimentalBackend::OpenVinoGpu | ExperimentalBackend::OpenVinoNpu) => {
-            let cache = resources_dir.join("runtime/katago-openvino-cache");
+            let cache = resources_dir.join(RUNTIME).join("katago-openvino-cache");
             let mut value = format!("onnxProvider=openvino,onnxOpenVINOCacheDir={}", cache.to_string_lossy());
             if backend == Some(ExperimentalBackend::OpenVinoNpu) {
                 value.push_str(",onnxOpenVINODeviceType=NPU");

@@ -112,6 +112,27 @@
 .ob-folder .ds-row-title {
   overflow-wrap: anywhere;
 }
+/* The folder's group is a block of its own in the page: its title keeps the space of a later one. */
+.ob-place:focus {
+  outline: none;
+}
+.ob-place > .ds-group-title {
+  margin-top: 22px;
+}
+/* The path has the whole line, its buttons the next one. */
+.ob-place > .ds-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.ob-place > .ds-row > .ds-row-text {
+  flex: 1 1 100%;
+}
+.ob-place > .ds-row > .ds-row-control {
+  margin-left: auto;
+}
+.ob-lead[hidden] + .ob-place > .ds-group-title {
+  margin-top: 18px;
+}
 /* 显卡: one graphics card per line; a long name wraps in the row rather than run past the page. */
 .ob-gpu {
   white-space: pre-line;

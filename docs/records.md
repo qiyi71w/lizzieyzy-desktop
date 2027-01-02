@@ -126,6 +126,9 @@ Opening, browsing, saving, exporting and editing game records.
   **Copy sub board screenshot** (复制小棋盘到剪贴板) (`Alt+C`) and **Copy SGF** (复制棋谱到剪贴板)
   (`Ctrl+C`) put the picture or the SGF text on the system clipboard; the board pictures come
   from the floating windows as for the screenshot entries.
+- **File** > **Open auto-saved games** (打开自动保存的棋谱) opens the folder of the games saved
+  automatically: games against an engine, engine games, automatic analysis and **Contribute**
+  (跑谱贡献) (see [Data folders](settings-and-data.md#data-folders)).
 - **File** > **Save and load** (存档与读档) or the toolbar's **Save and load** (存档) button opens Java's
   save-and-load panel: slots with the board picture, name and time; **New record** (新建存档),
   **Save** (asks first), **Rename** (重命名), **Delete** (删除), **Load** (加载) (or a click on the

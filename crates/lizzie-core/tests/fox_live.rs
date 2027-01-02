@@ -1,5 +1,7 @@
 //! Controlled GTP + actual loopback Fox peer, through the same Workbench commands as Tauri.
 //! No official account/client writes: these tests prove local lifecycle and transaction ownership.
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
 use std::{collections::HashMap, io::{Read, Write}, net::{TcpListener, TcpStream}, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use lizzie_core::{api::{Command, CommandResult, EditCommand, FoxCommand, FoxReplaceChoice, FoxStartOutcome}, browse::Navigation, engine::{gtp::LaunchSpec, profile::{EngineProfile, EngineStartup}, runtime::{EngineInput, EngineIo, InstanceId, Launcher}}, fox::{Framer, encode}, record::{Point, ROOT}, settings::Storage, workbench::Workbench};
 const CAPS: &str = "name\nversion\nlist_commands\nboardsize\nclear_board\nkomi\nplay\nundo\nset_position\nkata-analyze\nkata-get-rules\nkata-set-rules\nkata-get-param\nkata-set-param\nkgs-time_settings\nkata-time_settings\nkata-list_time_settings\nset_free_handicap\ntime_left\nstop\nkata-search_analyze_cancellable";
@@ -78,6 +80,7 @@ impl Harness {
             assert!(attempt<20, "every port picked was taken before Fox bound it");
         };
         self.serve(None); assert!(self.wb.inspect().fox.listening); assert!(!self.wb.inspect().fox.ready);
+        assert_eq!(folder_tasks::in_the_way(&mut self.wb), [lizzie_core::api::FolderTask::FoxAi]);
         let peer=TcpStream::connect(("127.0.0.1",port)).unwrap(); peer.set_nonblocking(true).unwrap(); peer.set_nodelay(true).unwrap(); self.peer=Some(peer);
         self.wait_for(|h| h.wb.inspect().fox.connection != 0);
     }

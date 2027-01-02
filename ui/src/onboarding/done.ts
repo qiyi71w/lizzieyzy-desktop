@@ -4,7 +4,7 @@
 import { state } from "../app";
 import type { WorkbenchView } from "../contract/generated";
 import { product, t } from "../i18n";
-import { downloadState } from "./download";
+import { downloadState, runningText } from "./download";
 import { engineSettingsPath } from "./engine";
 import { graphPath } from "./graph";
 import { reopenPath } from "./guide";
@@ -18,7 +18,7 @@ const join = (parts: string[], sep: string) => parts.filter(Boolean).join(produc
 function engineLine(view: WorkbenchView): string {
   const chain = downloadState();
   if (chain && chain.phase === "failed") return `${product("obDownloadFailed", chain.reason)}\n${product("obDownloadRetry", engineSettingsPath())}`;
-  if (chain && chain.phase !== "done") return product("obDownloadRunning", chain.packageName, chain.modelName);
+  if (chain && chain.phase !== "done") return runningText(chain);
   const { engines, default_index } = view.settings.engine;
   return engines[default_index ?? -1]?.name ?? product("obNoEngine");
 }

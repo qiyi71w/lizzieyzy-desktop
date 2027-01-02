@@ -136,7 +136,7 @@ impl Workbench {
 
     /// [`Self::restart_failed_foreground`]; with `reconnections` it is the next reconnection of a
     /// lost 智子 session after that many in a row, which waits its turn's time before it connects.
-    fn restart_foreground(
+    pub(super) fn restart_foreground(
         &mut self, profile_id: &str, reconnections: Option<usize>, continuation: Option<(InstanceId, Selection)>,
     ) -> bool {
         if self.engines.foreground().is_some() || self.setup_mode() {

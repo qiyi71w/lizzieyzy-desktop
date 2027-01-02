@@ -924,11 +924,8 @@ fn the_downloaded_lightweight_model_is_used_while_it_verifies_on_katago_1_17() {
     let args = world.args(*world.workers().last().unwrap());
     let at = args.iter().position(|a| a == "-model").unwrap();
     assert_eq!(std::path::Path::new(&args[at + 1]), model);
-    let config = &args[args.iter().position(|a| a == "-config").unwrap() + 1];
-    assert!(
-        config.ends_with("configs/analysis.cfg") && std::path::Path::new(config).is_file(),
-        "{config}"
-    );
+    let config = std::path::Path::new(&args[args.iter().position(|a| a == "-config").unwrap() + 1]);
+    assert!(config.ends_with("configs/analysis.cfg") && config.is_file(), "{}", config.display());
 
     // An older KataGo cannot run it: the configured command.
     world.set_version("1.16.4");

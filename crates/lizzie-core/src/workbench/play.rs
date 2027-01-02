@@ -9,8 +9,9 @@
 
 use std::time::{Duration, Instant};
 
-use super::{SaveJob, Workbench};
+use super::{PendingSave, SaveJob, Workbench};
 use crate::api::{
+    FailedGameSaveView,
     ApiError, CategoryStopView, Command, CommandResult, EditCommand, ErrorKind, ForbiddenMoveView, GameClockView,
     GameCommand, GameEnd, GameKind, GameNotice, GameOutcomeView, GamePhase, GameView, HawkeyeCommand,
     NodeAnalysisView, RecoveryCommand, ResourceCommand, TuningCommand,
@@ -110,9 +111,29 @@ pub(super) struct PlayFlow {
     notices: Vec<GameNotice>,
     voices: Vec<u8>,
     jobs: Vec<SaveJob>,
-    saves: Vec<u64>,
+    saves: Vec<GameSave>,
+    /// The games whose save failed, oldest first.
+    unsaved: Vec<UnsavedGame>,
     /// Games that gave a 广度 back the toolbar must show again (`restoreWRN`).
     wrn_given_back: u32,
+}
+
+/// A finished game's automatic save under way.
+struct GameSave {
+    ticket: u64,
+    path: String,
+    text: String,
+}
+
+/// A finished game that is in no file, as its save would have written it: by the time it failed,
+/// another record can be open.
+struct UnsavedGame {
+    id: u64,
+    path: String,
+    reason: String,
+    text: String,
+    /// The save to another place under way.
+    ticket: Option<u64>,
 }
 
 fn notice(key: &str) -> GameNotice {
@@ -295,6 +316,7 @@ impl Workbench {
             ];
             return parts.into_iter().flatten().find_map(|part| self.game_gate(&part));
         }
+        if let Some(result) = self.folder_gate(command) { return Some(result); }
         if let Some(result) = self.availability_gate(command) { return Some(result); }
         if let Some(result) = self.web_trial_gate(command) { return Some(result); }
         if let Some(result) = self.readboard_gate(command) { return Some(result); }
@@ -979,8 +1001,8 @@ impl Workbench {
         }
     }
 
-    /// `autoSavePlayedGame`: `MyGames/yyyy-MM-dd-HH-mmss(<PB>_Vs_<PW>).sgf` in the application
-    /// data directory (Java's work directory, as for 存档与读档 and 自动分析).
+    /// `autoSavePlayedGame`: `MyGames/yyyy-MM-dd-HH-mmss(<PB>_Vs_<PW>).sgf` among the automatically
+    /// saved games.
     fn queue_game_save(&mut self) -> String {
         let info = &self.doc.record.info;
         let name = if info.black.is_empty() && info.white.is_empty() {
@@ -989,8 +1011,7 @@ impl Workbench {
             format!("{}_Vs_{}", info.black, info.white)
         };
         let stamp = chrono::Local::now().format("%Y-%m-%d-%H-%M%S");
-        let work = &self.storage.data_dir;
-        let path = work.join("MyGames").join(format!("{stamp}({}).sgf", file_safe(&name)));
+        let path = self.storage.resources().my_games().join(format!("{stamp}({}).sgf", file_safe(&name)));
         let path = path.to_string_lossy().into_owned();
         // Written comments must not make a clean record unsaved (as 自动分析's copies).
         let clean = !self.doc.unsaved();
@@ -999,7 +1020,7 @@ impl Workbench {
             self.doc.saved_revision = Some(self.doc.revision);
         }
         job.create_parent = true;
-        self.play.saves.push(job.ticket);
+        self.play.saves.push(GameSave { ticket: job.ticket, path: path.clone(), text: job.text.clone() });
         self.play.jobs.push(job);
         path
     }
@@ -1008,14 +1029,87 @@ impl Workbench {
         std::mem::take(&mut self.play.jobs)
     }
 
-    /// A game's automatic save finished: it is not the record's own file.
+    /// A game's automatic save, or the save of an unsaved game to another place, finished: it is
+    /// not the open record's own file.
     pub(super) fn play_save_finished(&mut self, ticket: u64, result: &Result<(), String>) -> bool {
-        let Some(at) = self.play.saves.iter().position(|t| *t == ticket) else { return false };
-        self.play.saves.remove(at);
-        if result.is_err() {
-            self.log(true, crate::diagnostics::journal::Notice::GameSaveFailed);
+        if let Some(at) = self.play.saves.iter().position(|save| save.ticket == ticket) {
+            let GameSave { path, text, .. } = self.play.saves.remove(at);
+            if let Err(reason) = result {
+                self.log(true, crate::diagnostics::journal::Notice::GameSaveFailed);
+                self.play.unsaved.push(UnsavedGame { id: ticket, path, reason: reason.clone(), text, ticket: None });
+            }
+            return true;
+        }
+        let Some(at) = self.play.unsaved.iter().position(|game| game.ticket == Some(ticket)) else { return false };
+        match result {
+            Ok(()) => {
+                let game = self.play.unsaved.remove(at);
+                if let Some(parent) = std::path::Path::new(&game.path).parent() {
+                    self.persisted.last_folder = Some(parent.to_string_lossy().into_owned());
+                    // The written file stands even if the folder cannot be remembered.
+                    let _ = self.save_persisted();
+                }
+            }
+            Err(reason) => {
+                self.log(true, crate::diagnostics::journal::Notice::GameSaveFailed);
+                let game = &mut self.play.unsaved[at];
+                game.ticket = None;
+                game.reason = reason.clone();
+            }
         }
         true
+    }
+
+    pub(super) fn failed_game_saves_view(&self) -> Vec<FailedGameSaveView> {
+        self.play
+            .unsaved
+            .iter()
+            .map(|game| FailedGameSaveView {
+                id: game.id,
+                path: game.path.clone(),
+                reason: game.reason.clone(),
+                saving: game.ticket.is_some(),
+            })
+            .collect()
+    }
+
+    /// The finished games that are in no file and that the user has not given up, by their
+    /// [`FailedGameSaveView::id`].
+    pub fn unsaved_games(&self) -> Vec<u64> {
+        self.play.unsaved.iter().map(|game| game.id).collect()
+    }
+
+    /// The file name the last save of the unsaved game `id` had, without its ending as every
+    /// name a save chooser suggests; `None` when it is saved or given up by now, or being written.
+    pub fn unsaved_game_name(&self, id: u64) -> Option<String> {
+        let game = self.play.unsaved.iter().find(|game| game.id == id && game.ticket.is_none())?;
+        Some(std::path::Path::new(&game.path).file_stem()?.to_string_lossy().into_owned())
+    }
+
+    /// Saves the unsaved game `id` to `path`, written exactly as named, whatever record is open.
+    pub fn begin_save_unsaved_game(&mut self, id: u64, path: &str) -> Option<SaveJob> {
+        let game = self.play.unsaved.iter_mut().find(|game| game.id == id && game.ticket.is_none())?;
+        let ticket = self.next_save;
+        self.next_save += 1;
+        game.path = path.to_string();
+        game.ticket = Some(ticket);
+        let job = SaveJob { ticket, path: path.into(), create_parent: false, text: game.text.clone() };
+        self.saves.push(PendingSave {
+            ticket,
+            document: self.doc.id,
+            revision: 0,
+            path: path.to_string(),
+            export: None,
+            tsumego_problem_export: false,
+        });
+        Some(job)
+    }
+
+    /// The user closes the notice of the unsaved game `id` without saving it.
+    pub fn discard_unsaved_game(&mut self, id: u64) -> bool {
+        let before = self.play.unsaved.len();
+        self.play.unsaved.retain(|game| game.id != id || game.ticket.is_some());
+        self.play.unsaved.len() != before
     }
 
     /// The engine was given back (or is gone): the game is over; a waiting game starts.

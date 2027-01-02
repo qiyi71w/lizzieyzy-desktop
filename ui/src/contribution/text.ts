@@ -57,6 +57,7 @@ registerProduct({
  *  key is written out so the string extractor keeps it. */
 export function contributionText(key: string): string {
   const texts: Record<string, string> = {
+    "product.folderUnavailable": `${t("LizzieFrame.saveFileFailed")}\n${product("folderUnavailable")}`,
     "ContributeView.lblTip": t("ContributeView.lblTip"),
     "ContributeView.closeTip": t("ContributeView.closeTip"),
     "Contribute.slowQuit.repeatedly": t("Contribute.slowQuit.repeatedly"),

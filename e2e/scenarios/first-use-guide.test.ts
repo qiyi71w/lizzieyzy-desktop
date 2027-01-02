@@ -6,14 +6,13 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { clickInPage, MAX_STEPS } from "../harness/guide.ts";
 import { scenario } from "../harness/scenario.ts";
 import type { Observation, Session } from "../harness/session.ts";
 
 /** The language list's order (ui/src/workbench/displayPage.ts LANGUAGES): System, 简体中文,
  *  繁體中文, English. */
 const ENGLISH_DOWN = 3;
-/** The guide has nine steps; a few more presses mean it is stuck. */
-const MAX_STEPS = 12;
 
 interface SavedSettings {
   ui?: { language?: string };
@@ -71,7 +70,7 @@ scenario("first use guide sets the language and does not open again", { blankHom
     if (step >= MAX_STEPS) throw new Error(`the guide did not end after ${MAX_STEPS} presses (at ${guide.step})`);
     if (guide.step === "Engine") {
       // No engine to set up here: 稍后设置.
-      await s.input.click("guide.engine.later");
+      await clickInPage(s, "guide.engine.later");
       await s.waitFor("the engine set up later", (p) => p.ui.targets.find((t) => t.key === "guide.engine.later")?.checked && !p.ui.onboarding?.primary.disabled);
     }
     await s.input.click("guide.primary");

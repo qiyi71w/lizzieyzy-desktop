@@ -76,6 +76,11 @@ pub trait EngineIo: Send {
 /// Starts engine processes. The real launcher spawns OS processes; tests use a controlled one.
 pub trait Launcher: Send {
     fn launch(&self, instance: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>>;
+    /// The processes on this computer that are ending ([`EngineIo::terminate`]), and those that
+    /// will be.
+    fn local_endings(&self) -> super::process::LocalEndings {
+        Default::default()
+    }
 }
 
 /// Why [`Engines`] could not start a process: the log text, and the explanation when the start
@@ -702,6 +707,8 @@ struct Worker {
     secrets: Secrets,
     /// The SSH host it runs on (精析设置's 远程引擎).
     remote: Option<SshSettings>,
+    /// It works on this computer: on no SSH host, its own `ssh` command's included.
+    here: bool,
     /// A consumer read an answer from it ([`Engines::worker_answered`]).
     answered: bool,
 }
@@ -1222,6 +1229,8 @@ pub struct Engines {
     launcher: Box<dyn Launcher>,
     roots: Vec<PathBuf>,
     library_dirs: Vec<PathBuf>,
+    /// The message key of why no process starts on this computer ([`Engines::set_local_off`]).
+    local_off: Option<&'static str>,
     /// The system processes start on and the catalog of what packaged engines need of it.
     host: Option<(HostSystem, Catalog)>,
     /// Where the passwords of iKataGo commands are kept ([`super::ikatago`]).
@@ -1424,6 +1433,7 @@ impl Engines {
             launcher,
             roots,
             library_dirs: Vec::new(),
+            local_off: None,
             host: None,
             ikatago_passwords: None,
             measured_hardware: None,
@@ -1721,6 +1731,32 @@ impl Engines {
     /// Java `KataGoRuntimeHelper`: Windows NVIDIA DLL lookup for subsequent starts.
     pub fn set_library_dirs(&mut self, dirs: Vec<PathBuf>) {
         self.library_dirs = dirs;
+    }
+
+    /// From now on an engine or analysis process on this computer does not start, and its failure
+    /// carries the message key `why`; `None` lets them start again. Running ones go on, and so do
+    /// the engines on other hosts.
+    pub fn set_local_off(&mut self, why: Option<&'static str>) {
+        self.local_off = why;
+    }
+
+    pub fn local_off(&self) -> Option<&'static str> {
+        self.local_off
+    }
+
+    /// The ended processes of this computer that are not gone yet.
+    pub fn local_endings(&self) -> super::process::LocalEndings {
+        self.launcher.local_endings()
+    }
+
+    /// Analysis process `id` works on this computer, not on another host.
+    pub fn worker_here(&self, id: InstanceId) -> bool {
+        self.workers.iter().any(|w| w.id == id && w.here)
+    }
+
+    pub fn terminate_local_workers(&mut self) {
+        let local: Vec<InstanceId> = self.workers.iter().filter(|w| w.here).map(|w| w.id).collect();
+        local.into_iter().for_each(|id| self.terminate(id));
     }
     /// The system engine processes start on, and the resource catalog that records what the
     /// packaged engines need of it: every later start of a packaged engine is checked against it.
@@ -2041,6 +2077,9 @@ impl Engines {
                 cloud_recovery: false,
             }
         };
+        if let Some(why) = self.local_off.filter(|_| !profile.is_remote_managed()) {
+            return Err(Box::new(fail(why.into())));
+        }
         // A remote engine's command runs on its host as written: no local paths, thread policy
         // or launch overlays apply (Java `EngineThreadPolicy.isRemoteManaged`). A cloud engine
         // starts as an engine of the entry's 引擎类别.
@@ -4980,6 +5019,10 @@ impl Engines {
         ssh: Option<&SshSettings>,
         working_dir: Option<&std::path::Path>,
     ) -> Result<InstanceId, LaunchError> {
+        let here = ssh.is_none() && !super::ssh::is_external_ssh(command);
+        if let Some(why) = self.local_off.filter(|_| here) {
+            return Err(LaunchError::failed(why));
+        }
         let spec = match ssh {
             Some(_) if command.trim().is_empty() => return Err(LaunchError::failed("empty command")),
             Some(ssh) => gtp::LaunchSpec::remote(command, ssh),
@@ -5008,6 +5051,7 @@ impl Engines {
             separate_stderr: false,
             secrets,
             remote: ssh.cloned(),
+            here,
             answered: false,
         });
         Ok(id)
@@ -5061,7 +5105,7 @@ impl Engines {
             roots: self.roots.clone(), spec, apple: None, measured: Some(hardware.clone()),
             whole_game: saved.map(|p| p.command.clone()) });
         self.stage(id, Stage::WorkerStart);
-        self.workers.push(Worker { id, io: None, tail: VecDeque::new(), queued: Some(Vec::new()), requests: Arc::new(()), next_frame: 1, due: Instant::now(), report_diagnostics: false, separate_stderr: false, secrets: Secrets::default(), remote: None, answered: false });
+        self.workers.push(Worker { id, io: None, tail: VecDeque::new(), queued: Some(Vec::new()), requests: Arc::new(()), next_frame: 1, due: Instant::now(), report_diagnostics: false, separate_stderr: false, secrets: Secrets::default(), remote: None, here: true, answered: false });
         Ok(id)
     }
 

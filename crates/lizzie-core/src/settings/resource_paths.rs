@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::{AnalysisEngineSettings, Config, ContributionSettings};
+use super::{AnalysisEngineSettings, Config, ContributionSettings, Persisted};
 use crate::engine::{command_line::replace_values, profile::EngineProfile, ssh::is_external_ssh};
 use crate::quick_links::QuickLinkSettings;
 
@@ -45,7 +45,7 @@ impl Config {
     /// The settings: each engine entry's command, its ownership marker (command, weights and
     /// config) and the commands and files its benchmark and tuning results recorded; the analysis
     /// engine command; 跑谱贡献's engine, config and command; the two engines of 引擎对战; the 快速启动
-    /// programs; the lightweight model; the HumanSL model.
+    /// programs; the lightweight model; the HumanSL model; the recent records.
     pub fn convert_resource_paths(&mut self, resources_dir: &Path, form: PathForm) {
         self.convert(&Paths::new(resources_dir, form));
     }
@@ -54,9 +54,7 @@ impl Config {
     /// one of `keep` (paths relative to `resources_dir`; an empty one is `resources_dir` itself) or
     /// something below it stays as it is.
     pub fn store_resource_paths_keeping(&mut self, resources_dir: &Path, keep: &[PathBuf]) {
-        let mut paths = Paths::new(resources_dir, PathForm::Stored);
-        paths.keep = keep.iter().map(|path| path.to_string_lossy().into_owned()).collect();
-        self.convert(&paths);
+        self.convert(&Paths::storing(resources_dir, keep));
     }
 
     fn convert(&mut self, paths: &Paths) {
@@ -71,6 +69,28 @@ impl Config {
         paths.quick_links(&mut self.quick_links);
         for model in [&mut self.quick_model.path, &mut self.human_sl.model_path].into_iter().flatten() {
             paths.path(model);
+        }
+        for record in &mut self.recent_files {
+            paths.path(record);
+        }
+    }
+}
+
+impl Persisted {
+    /// [`Config::convert_resource_paths`] for the window state: the folders the record and picture
+    /// choosers start in.
+    pub fn convert_resource_paths(&mut self, resources_dir: &Path, form: PathForm) {
+        self.convert(&Paths::new(resources_dir, form));
+    }
+
+    /// [`Config::store_resource_paths_keeping`] for the window state.
+    pub(crate) fn store_resource_paths_keeping(&mut self, resources_dir: &Path, keep: &[PathBuf]) {
+        self.convert(&Paths::storing(resources_dir, keep));
+    }
+
+    fn convert(&mut self, paths: &Paths) {
+        for folder in [&mut self.last_folder, &mut self.last_image_folder].into_iter().flatten() {
+            paths.path(folder);
         }
     }
 }
@@ -92,6 +112,14 @@ impl Paths {
             dir: dir.trim_end_matches(is_separator).to_string(),
             form,
             keep: Vec::new(),
+        }
+    }
+
+    /// [`PathForm::Stored`], leaving the paths that name `keep` (relative to `resources_dir`).
+    fn storing(resources_dir: &Path, keep: &[PathBuf]) -> Paths {
+        Paths {
+            keep: keep.iter().map(|path| path.to_string_lossy().into_owned()).collect(),
+            ..Paths::new(resources_dir, PathForm::Stored)
         }
     }
 
@@ -165,6 +193,27 @@ impl Paths {
         (self.form == PathForm::Actual || !self.keep.iter().any(kept)).then_some((len, with))
     }
 
+    /// The file `path` relative to the resources directory, when it is in it.
+    pub(crate) fn inside(&self, path: &str) -> Option<PathBuf> {
+        let (len, _) = self.prefix(path)?;
+        Some(PathBuf::from(path[len..].trim_start_matches(is_separator)))
+    }
+
+    /// The files in the resources directory that `command` names, relative to it. The cache folder
+    /// of OpenVINO is no such file: the engine makes it where it is missing.
+    pub(crate) fn named(&self, command: &str) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        replace_values(command, |value| {
+            let starts = std::iter::once(0).chain(value.match_indices(['=', ',']).map(|(at, _)| at + 1));
+            for at in starts.filter(|&at| !value[..at].ends_with("CacheDir=")) {
+                let text = &value[at..];
+                found.extend(self.inside(&text[..text.find(',').unwrap_or(text.len())]));
+            }
+            None
+        });
+        found
+    }
+
     /// `text` with the path converted where one starts: at the start and, `within` a token, after
     /// each `=` and `,`. `None` when nothing changed.
     fn converted(&self, text: &str, within: bool) -> Option<String> {
@@ -195,7 +244,7 @@ impl Paths {
     /// A whole path. On Windows a verbatim path (`\\?\C:\…`, as a benchmark records the files it
     /// measured) inside the resources directory is kept in its plain form, when that names the
     /// same file ([`crate::engine::tuning::display_path`]).
-    fn path(&self, path: &mut String) {
+    pub(crate) fn path(&self, path: &mut String) {
         if let Some(converted) = self.converted(path, false) {
             *path = converted;
         } else if cfg!(windows) && self.form == PathForm::Stored {
@@ -241,13 +290,13 @@ impl Paths {
 }
 
 /// A separator of this platform's paths.
-fn is_separator(c: char) -> bool {
+pub(crate) fn is_separator(c: char) -> bool {
     c == '/' || cfg!(windows) && c == '\\'
 }
 
 /// The length of the beginning of `text` that names `dir`. On Windows letter case and the kind
 /// of separator do not matter.
-fn dir_prefix(text: &str, dir: &str) -> Option<usize> {
+pub(crate) fn dir_prefix(text: &str, dir: &str) -> Option<usize> {
     if !cfg!(windows) {
         return text.starts_with(dir).then_some(dir.len());
     }

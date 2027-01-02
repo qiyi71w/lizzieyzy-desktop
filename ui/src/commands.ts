@@ -92,6 +92,7 @@ export const COMMANDS: Record<string, CommandEntry> = {
   "menu.clearThisLizzieBestmoves": { run: () => run({ type: "ClearAnalysisInfo", scope: "Current" }) },
   "engine.configuration": engineSettings("engines"),
   "engine.setup": engineSettings("overview"),
+  "engine.location": engineSettings("location"),
   "engine.packages": engineSettings("packages"),
   "weights.download": engineSettings("weights"),
   "engine.acceleration": engineSettings("acceleration"),

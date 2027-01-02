@@ -1,5 +1,5 @@
 use super::*;
-use crate::{record::Stone, settings::DisplaySettings};
+use crate::{record::Stone, settings::DisplaySettings, storage::location::Folder};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -278,9 +278,10 @@ fn absolute(path: &Path) -> io::Result<PathBuf> {
         Ok(std::env::current_dir()?.join(path))
     }
 }
-/// Return argv without shell quoting. Writes the embedded policy-only config to the cache.
-pub fn policy_command(engine: &Path, human: &Path, cache: &Path) -> io::Result<Vec<String>> {
-    fs::create_dir_all(cache)?;
+/// Return argv without shell quoting. Writes the embedded policy-only config to the cache, which
+/// is in `folder`.
+pub fn policy_command(engine: &Path, human: &Path, cache: &Path, folder: &Folder) -> io::Result<Vec<String>> {
+    folder.make_dir(cache)?;
     let config = cache.join("policy-analysis.cfg");
     fs::write(&config, POLICY_CONFIG.as_bytes())?;
     Ok(vec![
@@ -394,7 +395,8 @@ mod tests {
     #[test]
     fn policy_command_embeds_only_policy_configuration() {
         let temp = tempfile::tempdir().unwrap();
-        let args = policy_command(Path::new("engine with spaces"), Path::new("human.bin.gz"), temp.path()).unwrap();
+        let args =
+            policy_command(Path::new("engine with spaces"), Path::new("human.bin.gz"), temp.path(), &Folder::default()).unwrap();
         assert_eq!(&args[1..3], &["analysis", "-model"]);
         assert_eq!(args.last().unwrap(), "-quit-without-waiting");
         assert_eq!(

@@ -10,7 +10,7 @@ mod journal;
 use lizzie_core::diagnostics::journal::Event as LogEvent;
 use lizzie_core::diagnostics::journal::Notice as LogKind;
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
@@ -23,148 +23,11 @@ use lizzie_core::storage::{Platform, StorageRoots, SystemDirs};
 #[path = "support/case.rs"]
 mod case;
 
+#[path = "support/move_files.rs"]
+mod move_files;
+use move_files::Fake;
+
 const ID: &str = "cn.lizzieyzy.desktop";
-
-/// Real file operations, with the Roaming and Local folders optionally on two volumes, copies
-/// that come out different, a folder that cannot be listed, and the process ending at a step.
-#[derive(Default)]
-struct Fake {
-    /// The local data root is on another volume: renaming into it is refused.
-    other_volume: Option<PathBuf>,
-    /// That volume takes the names that are one under this rule for one: a name in it means the
-    /// entry there that is one with it ([`case_folding`], [`normalizing`]).
-    fold: Option<fn(&str) -> String>,
-    corrupt: bool,
-    unreadable: Option<PathBuf>,
-    /// The process ends during this change (1 is the first).
-    end_at: Option<usize>,
-    changes: Cell<usize>,
-    ended: Cell<bool>,
-    log: RefCell<Vec<String>>,
-}
-
-impl Fake {
-    /// The entry `path` means: on a volume that folds names, the existing entry below the local
-    /// data root that each name is one with.
-    fn at(&self, path: &Path) -> PathBuf {
-        let (Some(root), Some(fold)) = (self.other_volume.as_ref(), self.fold) else { return path.to_path_buf() };
-        let Ok(rest) = path.strip_prefix(root) else { return path.to_path_buf() };
-        let mut at = root.clone();
-        for name in rest.iter() {
-            let existing = std::fs::read_dir(&at).ok().and_then(|entries| {
-                entries.flatten().map(|e| e.file_name()).find(|n| fold(&n.to_string_lossy()) == fold(&name.to_string_lossy()))
-            });
-            at.push(existing.as_deref().unwrap_or(name));
-        }
-        at
-    }
-    fn alive(&self) -> io::Result<()> {
-        if self.ended.get() {
-            Err(io::Error::other("the process has ended"))
-        } else {
-            Ok(())
-        }
-    }
-    /// The changes that were made: the one the process ended at never was.
-    fn made(self) -> Vec<String> {
-        let mut log = self.log.into_inner();
-        if self.ended.get() {
-            log.pop();
-        }
-        log
-    }
-    /// Counts a change; `Err` when the process ends at it, after `partial` did what a cut-off
-    /// change leaves behind.
-    fn change(&self, what: String, partial: impl FnOnce()) -> io::Result<()> {
-        self.alive()?;
-        self.changes.set(self.changes.get() + 1);
-        self.log.borrow_mut().push(what);
-        if self.end_at == Some(self.changes.get()) {
-            partial();
-            self.ended.set(true);
-            return Err(io::Error::new(ErrorKind::Interrupted, "the process ended"));
-        }
-        Ok(())
-    }
-}
-
-impl Files for Fake {
-    fn list(&self, dir: &Path) -> io::Result<Vec<(OsString, Kind)>> {
-        self.alive()?;
-        if self.unreadable.as_deref() == Some(dir) {
-            return Err(io::Error::new(ErrorKind::PermissionDenied, "refused"));
-        }
-        SystemFiles.list(&self.at(dir))
-    }
-    fn kind(&self, path: &Path) -> io::Result<Option<Kind>> {
-        self.alive()?;
-        SystemFiles.kind(&self.at(path))
-    }
-    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.change(format!("rename {} -> {}", from.display(), to.display()), || {})?;
-        if let Some(other) = &self.other_volume {
-            if from.starts_with(other) != to.starts_with(other) {
-                return Err(io::Error::new(ErrorKind::CrossesDevices, "another volume"));
-            }
-        }
-        SystemFiles.rename(&self.at(from), &self.at(to))
-    }
-    fn create_dir_all(&self, dir: &Path) -> io::Result<()> {
-        // The folders this makes, outermost first, for the checker of durable names.
-        let mut made: Vec<String> = dir.ancestors().take_while(|d| !d.exists()).map(|d| d.display().to_string()).collect();
-        made.reverse();
-        self.change(format!("mkdir {} new {}", dir.display(), made.join("|")), || {})?;
-        SystemFiles.create_dir_all(&self.at(dir))
-    }
-    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.change(format!("copy {} -> {}", from.display(), to.display()), || {
-            let bytes = std::fs::read(from).unwrap();
-            std::fs::write(to, &bytes[..bytes.len() / 2]).unwrap();
-        })?;
-        SystemFiles.copy(from, &self.at(to))?;
-        if self.corrupt {
-            // As long as its source, so only the SHA-256 tells them apart.
-            let mut bytes = std::fs::read(to).unwrap();
-            bytes[0] ^= 0xff;
-            std::fs::write(to, bytes).unwrap();
-        }
-        Ok(())
-    }
-    fn sync(&self, path: &Path) -> io::Result<()> {
-        self.change(format!("sync {}", path.display()), || {})?;
-        SystemFiles.sync(&self.at(path))
-    }
-    fn digest(&self, file: &Path) -> io::Result<(u64, [u8; 32])> {
-        self.alive()?;
-        SystemFiles.digest(&self.at(file))
-    }
-    fn remove_file(&self, file: &Path) -> io::Result<()> {
-        self.change(format!("rm {}", file.display()), || {})?;
-        SystemFiles.remove_file(&self.at(file))
-    }
-    fn remove_dir(&self, dir: &Path) -> io::Result<()> {
-        self.change(format!("rmdir {}", dir.display()), || {})?;
-        SystemFiles.remove_dir(&self.at(dir))
-    }
-    fn read(&self, file: &Path) -> io::Result<Option<Vec<u8>>> {
-        self.alive()?;
-        SystemFiles.read(file)
-    }
-    fn append(&self, file: &Path, text: &str) -> io::Result<()> {
-        self.change(format!("journal {}", text.trim()), || {
-            SystemFiles.append(file, &text[..text.len() / 2]).unwrap();
-        })?;
-        SystemFiles.append(file, text)
-    }
-    fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
-        self.change("settings".into(), || {})?;
-        SystemFiles.store_resource_paths(config_file, resources_dir, keep)
-    }
-    fn volume(&self, dir: &Path) -> io::Result<u64> {
-        self.alive()?;
-        Ok(if self.other_volume.as_ref().is_some_and(|other| dir.starts_with(other)) { 2 } else { 1 })
-    }
-}
 
 struct Setup {
     _dir: tempfile::TempDir,
@@ -979,6 +842,12 @@ impl Files for FailRemoveOnce {
     }
     fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
         self.inner.store_resource_paths(config_file, resources_dir, keep)
+    }
+    fn replace(&self, file: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.inner.replace(file, bytes)
+    }
+    fn link_target(&self, link: &Path) -> io::Result<PathBuf> {
+        self.inner.link_target(link)
     }
     fn volume(&self, dir: &Path) -> io::Result<u64> {
         self.inner.volume(dir)

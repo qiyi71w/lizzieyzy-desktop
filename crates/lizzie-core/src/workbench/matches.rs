@@ -4,9 +4,10 @@ mod parameters;
 mod rules;
 mod saving;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use super::folder::folder_stopped;
 use super::{SaveJob, Workbench};
 use crate::api::*;
 use crate::engine::profile::EngineProfile;
@@ -568,12 +569,7 @@ impl Workbench {
                     .continue_position
                     .then(|| ((*self.doc.record).clone(), self.cursor));
                 let timestamp = chrono::Local::now().format("%Y%m%d%H%M%S").to_string();
-                let mut folder = self
-                    .storage
-                    .save_dir
-                    .parent()
-                    .unwrap_or(Path::new("."))
-                    .join("EngineGames");
+                let mut folder = self.storage.resources().engine_games();
                 if session.batch_enabled {
                     folder = folder.join(if session.batch_name.is_empty() {
                         safe(&format!("{}_VS_{}_{timestamp}", names[0], names[1]))
@@ -788,8 +784,9 @@ impl Workbench {
                 r.image_pending = false;
                 self.matches.image_write = None;
                 self.matches.image = None;
-                if error.is_some() {
+                if let Some(error) = error {
                     r.save_failures.unsaved_images += 1;
+                    r.save_failures.folder_unavailable |= folder_stopped(&error);
                 }
                 self.match_retirement();
                 Ok(CommandResult::Done)
@@ -1863,14 +1860,7 @@ impl Workbench {
         r.outcome = Some(MatchOutcomeView {
             game: r.game,
             ordinal: r.ordinal,
-            games_dir: self
-                .storage
-                .save_dir
-                .parent()
-                .unwrap_or(Path::new("."))
-                .join("EngineGames")
-                .to_string_lossy()
-                .into_owned(),
+            games_dir: self.storage.resources().engine_games().to_string_lossy().into_owned(),
             batch: r.values.batch_enabled,
             end,
             started,
@@ -2396,8 +2386,9 @@ impl Workbench {
     pub(super) fn take_match_saves(&mut self) -> Vec<SaveJob> {
         std::mem::take(&mut self.matches.jobs)
     }
-    pub(super) fn match_save_finished(&mut self, ticket: u64, path: &str, written: bool) -> bool {
+    pub(super) fn match_save_finished(&mut self, ticket: u64, path: &str, result: &Result<(), String>) -> bool {
         let Some(r) = &mut self.matches.run else { return false };
+        let written = result.is_ok();
         if r.sgf_ticket == Some(ticket) {
             r.sgf_ticket = None;
             if written {
@@ -2415,6 +2406,7 @@ impl Workbench {
         } else {
             return false;
         }
+        r.save_failures.folder_unavailable |= result.as_ref().is_err_and(|detail| folder_stopped(detail));
         self.match_retirement();
         true
     }

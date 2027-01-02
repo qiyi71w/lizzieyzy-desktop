@@ -90,8 +90,9 @@ export interface UiReport {
   layouts?: { current: LayoutId; definition: LayoutDefinition } | null;
   /** The 五子棋规则 panel while it is open: the chosen rule; null while closed. */
   gomokuRules?: { rule: string | null } | null;
-  /** 初始化设置 (the first-use guide) while it is open: its step and main button. */
-  onboarding?: { step: string; primary: { text: string; disabled: boolean } } | null;
+  /** 初始化设置 (the first-use guide) while it is open: its step, main button, box and where its
+   *  footer begins (the page scrolls above it). */
+  onboarding?: { step: string; primary: { text: string; disabled: boolean }; box: { x: number; y: number; width: number; height: number }; footerTop: number } | null;
   /** The function search while it is open: its query, the result ids in their order and the
    *  selected one. */
   functionSearch?: { open: { query: string; rows: string[]; selected: string | null; activateEnabled: boolean } | null };

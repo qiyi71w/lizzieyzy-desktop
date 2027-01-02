@@ -202,9 +202,64 @@ fn history(root: &Path, active: &ConfigInputs) -> io::Result<History> {
     Ok(history)
 }
 
+/// The receipts in `to`, a copy of the resources folder `from`, that know a shared config by what it
+/// was on the disk of `from`: the name of each, its new one and its new content. The shared files
+/// are shared in the copy too.
+pub(crate) fn receipts_after_copy(from: &Path, to: &Path) -> io::Result<Vec<(String, String, Vec<u8>)>> {
+    let mut found = Vec::new();
+    let mut nodes = BTreeMap::new();
+    for path in files_below(&to.join(IMPORT_DIR).join("history"))? {
+        let bytes = fs::read(&path)?;
+        let id = key(&bytes);
+        let Ok(mut receipt) = serde_json::from_slice::<Receipt>(&bytes) else { continue };
+        if path.file_stem().and_then(OsStr::to_str) != Some(id.as_str()) { continue; }
+        nodes.extend(receipt.nodes().map(|node| (node.clone(), None)));
+        found.push((id, receipt));
+    }
+    if nodes.is_empty() { return Ok(Vec::new()); }
+    for dir in ["configs", "engines"] {
+        for path in files_below(&from.join(IMPORT_DIR).join(dir))? {
+            let Some(node) = config_node(&path) else { continue };
+            if let Some(now) = nodes.get_mut(&node) {
+                *now = config_node(&to.join(path.strip_prefix(from).map_err(|_| stale())?));
+            }
+        }
+    }
+    let mut changed = Vec::new();
+    for (id, mut receipt) in found {
+        for node in receipt.nodes() {
+            if let Some(Some(now)) = nodes.get(node) { node.clone_from(now); }
+        }
+        let bytes = serde_json::to_vec(&receipt)?;
+        let now = key(&bytes);
+        if now != id { changed.push((id, now, bytes)); }
+    }
+    Ok(changed)
+}
+
+/// The files below `dir`, no link followed; none when it is not there.
+fn files_below(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(at) = dirs.pop() {
+        let entries = match fs::read_dir(&at) {
+            Err(e) if e.kind() == ErrorKind::NotFound && at == dir => break,
+            entries => entries?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() { dirs.push(entry.path()); } else if kind.is_file() { files.push(entry.path()); }
+        }
+    }
+    Ok(files)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CopyPlan {
     pub(super) root: PathBuf,
+    /// What is at `root`, for making files in it.
+    pub(super) folder: crate::storage::location::Folder,
     pub(super) files: EngineFiles,
     pub(crate) entries: Vec<(usize, String)>,
     pub(super) items: Vec<Item>,
@@ -630,7 +685,7 @@ fn in_real_folder(path: &Path) -> PathBuf {
 /// The plan that copies everything but the files `left`.
 fn place(files: &EngineFiles, engines: &[(usize, String)], store: &ResourceStore, catalog: &Catalog,
     inputs: ConfigInputs, left: Vec<(PathBuf, Option<OsString>)>) -> io::Result<CopyPlan> {
-    let mut plan = CopyPlan { root: store.root().to_path_buf(), entries: engines.to_vec(), files: files.of(engines), left,
+    let mut plan = CopyPlan { root: store.root().to_path_buf(), folder: store.folder().clone(), entries: engines.to_vec(), files: files.of(engines), left,
         decisions: configs::Decisions::new(inputs), ignore_case: ignores_case(store.root()), ..Default::default() };
     plan.claim_names()?;
     let mut chosen = BTreeMap::new();
@@ -888,29 +943,6 @@ impl EngineFiles {
 }
 
 pub(super) fn require_space(dir: &Path, bytes: u64) -> io::Result<()> {
-    #[cfg(unix)]
-    let free = {
-        use std::os::unix::ffi::OsStrExt;
-        let path = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
-        let mut stat = std::mem::MaybeUninit::uninit();
-        // SAFETY: the path is NUL-terminated; statvfs initializes the output on success.
-        let stat = unsafe {
-            if libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) != 0 { return Err(io::Error::last_os_error()); }
-            stat.assume_init()
-        };
-        (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64)
-    };
-    #[cfg(windows)]
-    let free = {
-        use std::os::windows::ffi::OsStrExt;
-        let path: Vec<_> = dir.as_os_str().encode_wide().chain([0]).collect();
-        let mut free = 0;
-        // SAFETY: `path` is terminated and the only requested output is writable.
-        if unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(path.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        free
-    };
-    if free < bytes { return Err(io::Error::from(ErrorKind::StorageFull)); }
+    if crate::storage::disk::free_space(dir)? < bytes { return Err(io::Error::from(ErrorKind::StorageFull)); }
     Ok(())
 }

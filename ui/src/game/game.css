@@ -35,6 +35,27 @@
 }
 
 /* 高级时间设置说明 beside its field. */
+/* A finished game that was not saved (failedSaves.ts). It stays while the next game is played, so
+   it stands beside the board, over the right column; its title moves it. The path wraps inside. */
+.match-window.game-failed-save {
+  inset: auto 8px 56px auto;
+  width: 300px;
+  min-width: 0;
+  transform: none;
+}
+.game-failed-save > .modal-title {
+  user-select: none;
+}
+.game-failed-save p {
+  margin: 0 0 8px;
+}
+.game-failed-save p:last-child {
+  margin-bottom: 0;
+}
+.game-failed-path {
+  color: var(--ds-text-2);
+  overflow-wrap: anywhere;
+}
 .game-help {
   width: var(--ds-control-h);
   height: var(--ds-control-h);

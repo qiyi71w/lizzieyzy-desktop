@@ -8,6 +8,7 @@ import { formPanel, message } from "../dialogs";
 import { product, registerProduct, t } from "../i18n";
 import { button, footer, groupTitle, input, primaryButton, row, switchRow } from "../engine/controls";
 import { editRemoteEngine, stagePassword } from "../engine/remote";
+import { savedGamesText } from "../savedGames";
 import "./contribution.css";
 
 function contribution(op: ContributionCommand) {
@@ -78,7 +79,7 @@ async function settingsDialog(saved: ContributionSettings): Promise<void> {
     games: t("ContributeSettings.gamesTip") + (navigator.userAgent.includes("Windows") ? "" : t("ContributeSettings.gamesTip2")),
     config: t("ContributeSettings.configTip"),
     ownership: t("ContributeSettings.ownerShipTip"),
-    autoSave: t("ContributeSettings.autoSaveTip"),
+    autoSave: savedGamesText("contribution"),
     command: t("ContributeSettings.customCommandTip"),
     noRating: t("ContributeSettings.noRatingMatchesTip"),
     savedEngine: t("ContributeSettings.savedEngineTip"),

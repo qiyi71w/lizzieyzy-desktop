@@ -254,6 +254,7 @@ impl Workbench {
             && !self.whole_game_active()
             && !self.batch_engaged()
             && !self.tsumego_active()
+            && !(self.engines.local_off().is_some() && self.analysis_runs_here(AnalysisPurpose::AutoQuick))
     }
 
     fn quick_readiness(&self, borrow: bool) -> Readiness {
@@ -492,13 +493,19 @@ impl Workbench {
         };
         let created_config = match file {
             Some(path) if !path.exists() => {
-                r::create_file_once(&path, r::ANALYSIS_EXAMPLE)
-                    .map_err(|_| "AnalysisEngineCommandHelper.generateConfigFailed")?;
+                self.make_analysis_config(&path).ok_or("AnalysisEngineCommandHelper.generateConfigFailed")?;
                 Some(path.to_string_lossy().into_owned())
             }
             _ => None,
         };
         Ok(MadeCommand { command: generated.command, created_config, unchecked_config })
+    }
+
+    /// Makes the missing `analysis.cfg` at `path`, unless it is in the 引擎与棋谱文件夹 and that
+    /// takes no files now.
+    fn make_analysis_config(&self, path: &Path) -> Option<()> {
+        self.folder_guard().make_dir(path.parent()?).ok()?;
+        r::create_file_once(path, r::ANALYSIS_EXAMPLE).ok()
     }
 
     /// How a Windows path names a file here while this program does not run on Windows (WSL's
@@ -534,7 +541,7 @@ impl Workbench {
             .and_then(|(exe, model, backend)| {
                 let config = self.resources.store().analysis_config();
                 if !config.is_file() {
-                    r::create_file_once(&config, r::ANALYSIS_EXAMPLE).ok()?;
+                    self.make_analysis_config(&config)?;
                 }
                 let mut parts = vec![
                     exe,
@@ -891,6 +898,26 @@ impl Workbench {
         if self.quick.held.take().is_some() {
             self.quick.start_at = Some(Instant::now() + NAVIGATION);
         }
+    }
+
+    /// The engines on this computer are about to stop, the foreground one with them when `front`.
+    /// What needs one of them ends, and an analysis on another host goes on: whether a quick
+    /// analysis ended, and whether an idle process did or was waited for.
+    pub(super) fn quick_stop_here(&mut self, front: bool) -> (bool, bool) {
+        let goes_on = self.quick.task.as_ref().is_some_and(|task| match &task.attempt {
+            Some(Attempt::Process { instance, .. }) => !self.engines.worker_here(*instance),
+            Some(Attempt::Lease { .. }) => !front,
+            None => false,
+        });
+        let quick = !goes_on && (self.quick.task.is_some() || self.quick.start_at.is_some());
+        if quick {
+            self.quick_cancel();
+        }
+        let warm = self.quick.warm.as_ref().is_some_and(|(id, _)| self.engines.worker_here(*id));
+        if warm {
+            self.quick_drop_warm();
+        }
+        (quick, self.quick.warmup.take().is_some() || warm)
     }
 
     /// A cancelled task's borrowed engine is still being given back.

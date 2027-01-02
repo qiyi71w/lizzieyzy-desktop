@@ -25,15 +25,16 @@ use crate::engine::command_line::launch_file_option;
 use crate::engine::gtp::split_command;
 use crate::engine::ikatago;
 use crate::resources::{Catalog, ResourceError, ResourceResult, ResourceStore};
+use crate::storage::location::Folder;
 
 use crate::api::{ImportEngineView, ImportFileKind, ImportFileView};
 
 mod planning;
 pub use planning::{plan, ConfigInputs, CopyPlan};
-pub(crate) use planning::plan_with_configs;
+pub(crate) use planning::{plan_with_configs, receipts_after_copy};
 use planning::{guard, Stamp};
 /// The folder of the resources directory holding what Java imports copy.
-const IMPORT_DIR: &str = "java-import";
+const IMPORT_DIR: &str = crate::storage::folder::JAVA_IMPORT;
 /// The file in [`IMPORT_DIR`] an import holds locked while it puts its files in place.
 const LOCK_FILE: &str = ".lock";
 /// Shared libraries an engine program right in a Java root loads from beside it.
@@ -374,10 +375,11 @@ impl Drop for Staged {
     }
 }
 
-/// Creates `dir` with its missing parents; the folders it created, outermost first.
-fn make_dirs(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+/// Creates `dir`, which is in `folder`, with its missing parents; the folders it created,
+/// outermost first.
+fn make_dirs(folder: &Folder, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let missing: Vec<PathBuf> = dir.ancestors().take_while(|d| !d.exists()).map(Path::to_path_buf).collect();
-    fs::create_dir_all(dir)?;
+    folder.make_dir(dir)?;
     Ok(missing.into_iter().rev().collect())
 }
 
@@ -390,8 +392,8 @@ fn remove_empty(made: &[PathBuf]) {
 
 /// Creates a new staging folder in `parent` (with its missing parents, returned outermost first):
 /// a name in use is never taken, as whatever is there is not this import's.
-fn new_staging(parent: &Path) -> std::io::Result<(PathBuf, Vec<PathBuf>)> {
-    let made = make_dirs(parent)?;
+fn new_staging(folder: &Folder, parent: &Path) -> std::io::Result<(PathBuf, Vec<PathBuf>)> {
+    let made = make_dirs(folder, parent)?;
     loop {
         let dir = parent.join(format!(".staging-{}-{}", std::process::id(), NEXT_STAGE.fetch_add(1, Ordering::Relaxed)));
         match fs::create_dir(&dir) {
@@ -429,7 +431,7 @@ impl CopyPlan {
     pub(crate) fn stage_named(self, cancel: &AtomicBool, mut progress: impl FnMut(&str, u64, u64)) -> ResourceResult<Staged> {
         crate::resources::check_cancel(cancel)?;
         self.validate()?;
-        let (dir, made) = new_staging(&self.root.join(IMPORT_DIR))?;
+        let (dir, made) = new_staging(&self.folder, &self.root.join(IMPORT_DIR))?;
         let total = self.bytes;
         let owner = match same_file::Handle::from_path(&dir) {
             Ok(owner) => owner,
@@ -514,7 +516,7 @@ impl ImportLock {
     pub(crate) fn for_settings(store: &ResourceStore) -> ResourceResult<Self> {
         let dir = store.root().join(IMPORT_DIR);
         guard(store.root(), &dir)?;
-        let made = make_dirs(&dir)?;
+        let made = make_dirs(store.folder(), &dir)?;
         let mut lock = Self::take(&dir).inspect_err(|_| remove_empty(&made))?;
         lock.made = made;
         Ok(lock)
@@ -573,8 +575,8 @@ enum Undo {
 }
 
 /// Creates `dir` with its missing parents, to be removed again on undo.
-fn make_dirs_undone(dir: &Path, undo: &mut Vec<Undo>) -> std::io::Result<()> {
-    undo.extend(make_dirs(dir)?.into_iter().map(Undo::RemoveEmpty));
+fn make_dirs_undone(folder: &Folder, dir: &Path, undo: &mut Vec<Undo>) -> std::io::Result<()> {
+    undo.extend(make_dirs(folder, dir)?.into_iter().map(Undo::RemoveEmpty));
     Ok(())
 }
 
@@ -638,7 +640,7 @@ impl Staged {
             plan: std::mem::take(&mut self.plan),
         };
         for dir in &done.plan.new_dirs {
-            make_dirs_undone(dir.parent().unwrap(), &mut done.undo)?;
+            make_dirs_undone(store.folder(), dir.parent().unwrap(), &mut done.undo)?;
             fs::create_dir(dir)?;
             done.undo.push(Undo::RemoveEmpty(dir.clone()));
         }
@@ -647,7 +649,7 @@ impl Staged {
             let staged = done.staging.join(i.to_string());
             guard(store.root(), &staged)?;
             guard(store.root(), path)?;
-            make_dirs_undone(path.parent().unwrap(), &mut done.undo)?;
+            make_dirs_undone(store.folder(), path.parent().unwrap(), &mut done.undo)?;
             if let Some(alias) = &item.restore_from {
                 guard(store.root(), alias)?;
                 crate::resources::hard_link(alias, path)?;
@@ -663,7 +665,7 @@ impl Staged {
             let file = done.plan.destination(&link.real).ok_or_else(changed)?;
             guard(store.root(), &file.target)?;
             guard(store.root(), &link.target)?;
-            make_dirs_undone(link.target.parent().unwrap(), &mut done.undo)?;
+            make_dirs_undone(store.folder(), link.target.parent().unwrap(), &mut done.undo)?;
             crate::resources::hard_link(&file.target, &link.target)?;
             done.undo.push(Undo::Remove(link.target.clone()));
         }
@@ -671,7 +673,7 @@ impl Staged {
         done.receipt = record.file_stem().unwrap().to_string_lossy().into_owned();
         guard(store.root(), &record)?;
         if !record.try_exists()? {
-            make_dirs_undone(record.parent().unwrap(), &mut done.undo)?;
+            make_dirs_undone(store.folder(), record.parent().unwrap(), &mut done.undo)?;
             let staged = done.staging.join("record");
             let mut file = fs::File::create_new(&staged)?;
             file.write_all(&bytes)?;

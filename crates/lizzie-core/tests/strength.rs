@@ -1,5 +1,8 @@
 //! 棋力评估 through the public `Workbench::strength` command and view, with saved analysis read
 //! from SGF and a controlled HumanSL 40 policy process.
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
+
 use lizzie_core::api::{
     CommandResult, EditCommand, FlashTarget, OpenSource, PhaseBadge, PhaseReview, PhaseVerdict, StrengthCommand,
     StrengthContext, StrengthManualOutcome, StrengthPhases, StrengthReport, StrengthSideReport, StrengthStage,
@@ -333,6 +336,7 @@ fn manual_humansl40_prepares_every_turn_then_reports_and_reuses_its_cache() {
     let before = f.world.launched();
     assert_eq!(f.wb.strength(RUN).unwrap(), CommandResult::Done);
     assert!(f.wb.view(false).strength.manual.unwrap().running);
+    assert_eq!(folder_tasks::in_the_way(&mut f.wb), [lizzie_core::api::FolderTask::Strength]);
     let worker = policy_worker(&mut f, before);
     // KataGo refuses the policy config's humanSL* keys unless the network is also the human model
     // (Java HumanSlAnalysisRunner.buildHumanSlCommand appends it).
@@ -516,7 +520,7 @@ fn java_import_copies_the_strength_models_once_and_leaves_java_alone() {
     std::fs::write(team.join("booster.json"), booster).unwrap();
     std::fs::write(team.join("display-name.txt"), "Team").unwrap();
     // This client already has a different model in a directory of the same name.
-    let mine = f.dir.path().join("data").join("strength-models").join("club");
+    let mine = f.dir.path().join("data/resources/strength-models/club");
     std::fs::create_dir_all(&mine).unwrap();
     std::fs::write(mine.join("booster.json"), booster).unwrap();
     std::fs::write(mine.join("display-name.txt"), "Mine").unwrap();

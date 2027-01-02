@@ -4,7 +4,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lizzie_core::api::{ApiError, CommandResult, CommentLabels, ErrorKind, ExportKind, RecoveryCommand, SlotRef, SlotThumbnail};
+use lizzie_core::api::{
+    ApiError, CommandResult, CommentLabels, ErrorKind, ExportKind, FailedGameCommand, RecoveryCommand, SlotRef, SlotThumbnail,
+};
 use lizzie_core::formats::{self, picture};
 use lizzie_core::workbench::{RecoveryStep, Workbench};
 use tauri::{AppHandle, Emitter, Manager};
@@ -12,7 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 use lizzie_core::diagnostics::journal::Notice;
-use crate::{application, chooser_start, publish, queue_write, read_record, Shared, State};
+use crate::{application, choose_sgf, publish, queue_write, read_record, Shared, State};
 
 /// Without an answer the automatic slot is written without a picture after this long.
 const EXIT_AUTOSAVE_WAIT: Duration = Duration::from_secs(2);
@@ -76,6 +78,45 @@ impl ExitSave {
     }
 }
 
+/// The close and the finished games whose automatic save failed: they are in no file, so the user
+/// is asked once for all of them before they go. Lock it after the workbench and [`ExitSave`].
+#[derive(Default)]
+pub struct ExitGames {
+    request: u64,
+    /// The games the open question is about.
+    asked: Option<Vec<u64>>,
+    /// The games this close may lose, until the user stays.
+    given_up: Vec<u64>,
+}
+
+impl ExitGames {
+    /// Whether the window may close with the games `unsaved` in no file; otherwise the question to
+    /// show, as its request and the number of its games. A game that fails while a question is open
+    /// gets one of its own after the answer.
+    fn admit(&mut self, unsaved: &[u64]) -> Result<(), (u64, usize)> {
+        if unsaved.iter().all(|game| self.given_up.contains(game)) {
+            return Ok(());
+        }
+        if self.asked.is_none() {
+            self.request += 1;
+        }
+        let asked = self.asked.get_or_insert_with(|| unsaved.to_vec());
+        Err((self.request, asked.len()))
+    }
+
+    /// The answer to the question `request`; `None` when that one is not open.
+    fn answer(&mut self, request: u64, leave: bool) -> Option<bool> {
+        if request != self.request {
+            return None;
+        }
+        let asked = self.asked.take()?;
+        if leave {
+            self.given_up = asked;
+        }
+        Some(leave)
+    }
+}
+
 fn unavailable(e: impl std::fmt::Display) -> ApiError {
     ApiError::new(ErrorKind::Unavailable, e.to_string())
 }
@@ -94,24 +135,9 @@ pub async fn export_record(
     record: Option<u64>,
 ) -> Result<CommandResult, ApiError> {
     let last_folder = shared.workbench.lock().unwrap().persisted().last_folder.clone();
-    let start_dir = chooser_start(app, last_folder);
-    let dialog = app.dialog().clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut builder = dialog
-            .file()
-            .add_filter("*.sgf", &["sgf", "SGF"])
-            .set_file_name(suggested_name);
-        if let Some(dir) = start_dir {
-            builder = builder.set_directory(dir);
-        }
-        builder.blocking_save_file()
-    })
-    .await
-    .map_err(unavailable)?;
-    let Some(selected) = picked.and_then(|p| p.into_path().ok()) else {
+    let Some(selected) = choose_sgf(app, last_folder, suggested_name).await? else {
         return Ok(CommandResult::Unchanged);
     };
-    let selected = selected.to_string_lossy().into_owned();
     let target = formats::save_target(&selected);
     if target != selected && Path::new(&target).exists() {
         return Ok(CommandResult::NeedsExportOverwriteConfirmation { kind, path: target });
@@ -137,6 +163,43 @@ pub fn start_export(
     queue_write(app, shared, job)
 }
 
+/// A 人机对局 game whose automatic save failed: "另存为" like the open record's (last folder,
+/// `*.sgf`, the name the automatic save had chosen), or giving it up. The open record is not
+/// touched.
+pub async fn failed_game(app: &AppHandle, shared: &State, id: u64, op: FailedGameCommand) -> Result<CommandResult, ApiError> {
+    let target = match op {
+        FailedGameCommand::Discard => {
+            let done = shared.workbench.lock().unwrap().discard_unsaved_game(id);
+            return Ok(crate::changed(app, shared, done));
+        }
+        FailedGameCommand::SaveTo { path } => path,
+        FailedGameCommand::ChooseAndSave => {
+            let (name, last_folder) = {
+                let wb = shared.workbench.lock().unwrap();
+                let Some(name) = wb.unsaved_game_name(id) else { return Ok(CommandResult::Unchanged) };
+                (name, wb.persisted().last_folder.clone())
+            };
+            let Some(selected) = choose_sgf(app, last_folder, name).await? else {
+                return Ok(CommandResult::Unchanged);
+            };
+            let target = formats::save_target(&selected);
+            if target != selected && Path::new(&target).exists() {
+                return Ok(CommandResult::NeedsOverwriteConfirmation { path: target });
+            }
+            target
+        }
+    };
+    let job = shared.workbench.lock().unwrap().begin_save_unsaved_game(id, &target);
+    Ok(match job {
+        Some(job) => {
+            let started = queue_write(app, shared, job);
+            publish(app, shared);
+            started
+        }
+        None => CommandResult::Unchanged,
+    })
+}
+
 /// 仅导出原题面 SGF: save chooser (last folder, `*.sgf`, `suggested_name`), then serial write of
 /// the pure 原题面 without wall stones or trial variations.
 pub async fn export_tsumego_problem(
@@ -154,24 +217,9 @@ pub async fn export_tsumego_problem(
         }
         wb.persisted().last_folder.clone()
     };
-    let start_dir = chooser_start(app, last_folder);
-    let dialog = app.dialog().clone();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut builder = dialog
-            .file()
-            .add_filter("*.sgf", &["sgf", "SGF"])
-            .set_file_name(suggested_name);
-        if let Some(dir) = start_dir {
-            builder = builder.set_directory(dir);
-        }
-        builder.blocking_save_file()
-    })
-    .await
-    .map_err(unavailable)?;
-    let Some(selected) = picked.and_then(|p| p.into_path().ok()) else {
+    let Some(selected) = choose_sgf(app, last_folder, suggested_name).await? else {
         return Ok(CommandResult::Unchanged);
     };
-    let selected = selected.to_string_lossy().into_owned();
     let target = formats::save_target(&selected);
     if target != selected && Path::new(&target).exists() {
         return Ok(CommandResult::NeedsTsumegoProblemOverwriteConfirmation { path: target });
@@ -215,7 +263,7 @@ pub fn copy_record(app: &AppHandle, shared: &State, record: Option<u64>) -> Resu
 pub async fn export_image(app: &AppHandle, shared: &State, png: String) -> Result<CommandResult, ApiError> {
     let png = picture::png_from_base64(&png).map_err(|e| ApiError::new(ErrorKind::InvalidArgument, e))?;
     let folder = shared.workbench.lock().unwrap().picture_folder();
-    let start_dir = chooser_start(app, folder);
+    let start_dir = crate::chooser_start(app, folder);
     let dialog = app.dialog().clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let mut builder = dialog.file();
@@ -249,7 +297,11 @@ pub async fn export_image_to(shared: &State, path: String, png: String) -> Resul
 
 async fn write_picture(shared: &State, path: String, png: Vec<u8>) -> CommandResult {
     let target = path.clone();
+    let folder = shared.workbench.lock().unwrap().folder_guard();
     let result = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(refusal) = folder.refusal(Path::new(&target)) {
+            return Err(refusal);
+        }
         let (_, format) = picture::picture_target(&target);
         let bytes = picture::encode(&png, format)?;
         formats::write_file_atomic(Path::new(&target), &bytes).map_err(|e| e.to_string())
@@ -331,11 +383,34 @@ pub fn recovery_thumbnail(state: tauri::State<'_, State>, slot: SlotRef) -> taur
     tauri::ipc::Response::new(bytes)
 }
 
-fn cancel_exit(shared: &Shared) {
+/// Called with the workbench locked: whether no finished game would be lost, or the user lets
+/// them go. Otherwise the page asks (again, when a close during startup preceded its listener).
+pub fn exit_games(app: &AppHandle, shared: &Shared, wb: &Workbench) -> bool {
+    match shared.exit_games.lock().unwrap().admit(&wb.unsaved_games()) {
+        Ok(()) => true,
+        Err(question) => {
+            let _ = app.emit_to("main", "exit-unsaved-games", question);
+            false
+        }
+    }
+}
+
+#[tauri::command]
+pub fn resolve_exit_games(app: AppHandle, state: tauri::State<'_, State>, request: u64, leave: bool) {
+    let answer = state.exit_games.lock().unwrap().answer(request, leave);
+    match answer {
+        Some(true) => close_main(&app),
+        Some(false) => cancel_exit(&state),
+        None => {}
+    }
+}
+
+pub(crate) fn cancel_exit(shared: &Shared) {
     use std::sync::atomic::Ordering;
     shared.restart_after_exit.store(false, Ordering::SeqCst);
     shared.close_after_saves.store(false, Ordering::SeqCst);
     shared.java_imports.stay();
+    shared.exit_games.lock().unwrap().given_up.clear();
 }
 
 #[tauri::command]
@@ -387,7 +462,7 @@ fn write_exit(app: &AppHandle, shared: &Shared, request: u64, thumbnail: Option<
     }
 }
 
-fn close_main(app: &AppHandle) {
+pub(crate) fn close_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.close();
     }
@@ -430,6 +505,27 @@ pub fn exit_saved(app: &AppHandle, shared: &Shared, wb: &Workbench) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_close_asks_once_for_all_unsaved_games_and_loses_only_those() {
+        let mut exit = ExitGames::default();
+        assert_eq!(exit.admit(&[]), Ok(()));
+        // Two games, one question; closing again meanwhile shows no second one.
+        assert_eq!(exit.admit(&[4, 7]), Err((1, 2)));
+        assert_eq!(exit.admit(&[4, 7]), Err((1, 2)));
+        // Going back: the next close asks again, and the old answer counts no more.
+        assert_eq!(exit.answer(1, false), Some(false));
+        assert_eq!(exit.answer(1, true), None);
+        assert_eq!(exit.admit(&[4, 7]), Err((2, 2)));
+        // One more save fails while the question is open: the answer does not cover that game.
+        assert_eq!(exit.admit(&[4, 7, 9]), Err((2, 2)));
+        assert_eq!(exit.answer(2, true), Some(true));
+        assert_eq!(exit.admit(&[4, 7, 9]), Err((3, 3)));
+        assert_eq!(exit.answer(3, true), Some(true));
+        assert_eq!(exit.admit(&[4, 7, 9]), Ok(()));
+        // The close goes on over several events; a game saved meanwhile changes nothing.
+        assert_eq!(exit.admit(&[9]), Ok(()));
+    }
 
     #[test]
     fn failed_exit_consent_expires_on_stay_retry_and_record_change() {

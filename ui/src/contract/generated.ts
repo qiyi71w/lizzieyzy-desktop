@@ -168,7 +168,7 @@ export type EngineScope = "Current" | "Others" | "All";
 
 export type AnalysisScope = "All" | "Current";
 
-export type Command = { "type": "CloudAccount", op: CloudCommand, owner: number, } | { "type": "CloudActivate", settings: CloudSettings, confirmed: boolean, } | { "type": "CloudLocal" } | { "type": "CloudCancel" } | { "type": "CloudCancelRequest", owner: number, } | { "type": "CloudImportQr" } | { "type": "OpenCloudLink", custom: boolean, } | { "type": "Fox", op: FoxCommand, } | { "type": "Online", op: OnlineCommand, } | { "type": "Strength", op: StrengthCommand, } | { "type": "Commentary", op: CommentaryCommand, } | { "type": "ReadBoard", op: ReadBoardCommand, } | { "type": "CommentaryConnection", op: ConnectionCommand, } | { "type": "FoxKifu", op: FoxKifuCommand, } | { "type": "TencentKifu", op: TencentKifuCommand, } | { "type": "OgsKifu", op: OgsKifuCommand, } | { "type": "WebBoard", op: WebBoardCommand, } | { "type": "Update", op: UpdateCommand, } | { "type": "SshCredential", op: SshCredentialCommand, } | { "type": "Contribution", op: ContributionCommand, } | { "type": "SetAppearanceSettings", settings: AppearanceSettings, theme: ThemeSettings, } | { "type": "SetFrameFontSize", size: number, } | { "type": "AddTheme", name: string, } | { "type": "DeleteTheme", name: string, } | { "type": "ChooseAndOpenRecord" } | { "type": "OpenRecord", path: string, source: OpenSource, } | { "type": "PasteRecord", confirmed: boolean, } | { "type": "SaveRecord", confirmed: number | null, suggested_name: string, } | { "type": "ChooseAndSaveRecord", suggested_name: string, } | { "type": "SaveRecordTo", path: string, } | { "type": "SetReplaceFileHint", enabled: boolean, } | { "type": "ExportRecord", kind: ExportKind, suggested_name: string, labels: CommentLabels, } | { "type": "ExportRecordTo", kind: ExportKind, path: string, labels: CommentLabels, } | { "type": "CopyRecord" } | { "type": "ExportImage", png: string, } | { "type": "ExportImageTo", path: string, png: string, } | { "type": "CopyImage", png: string, } | { "type": "Recovery", op: RecoveryCommand, } | { "type": "Navigate", nav: Navigation, } | { "type": "GotoNode", node: number, } | { "type": "GotoMoveNumber", number: number, } | { "type": "SetReadKomi", enabled: boolean, } | { "type": "SetAppendWinrateToComment", enabled: boolean, } | { "type": "SetLanguage", language: Language, } | { "type": "Restart" } | { "type": "SetOnboarding", onboarding: Onboarding, } | { "type": "SetOnboardingReopen", step: OnboardingStep | null, } | { "type": "SetPlaySound", enabled: boolean, } | { "type": "SetStoneSounds", settings: StoneSoundSettings, } | { "type": "SetByoyomiSounds", settings: ByoyomiSoundSettings, } | { "type": "ClearPersonalData" } | { "type": "ResetUiPosition" } | { "type": "OpenLogFolder" } | { "type": "ExportDiagnostics", selection: DiagnosticSelection | null, images: [string, Array<number>] | null, } | { "type": "ClearDiagnosticHistory" } | { "type": "ToggleAnalysis" } | { "type": "HoldAnalysis", held: boolean, } | { "type": "ClearAnalysisCache", scope: AnalysisScope, } | { "type": "ClearAnalysisInfo", scope: AnalysisScope, } | { "type": "RefreshCurrentMove" } | { "type": "SwitchEngine", index: number, } | { "type": "RestartEngine" } | { "type": "ShutdownEngines", scope: EngineScope, } | { "type": "DisconnectZhizi" } | { "type": "ApplyLayout", id: LayoutId, } | { "type": "SaveLayouts", draft: LayoutsDraft, } | { "type": "SaveLayoutAs", name: string, definition: LayoutDefinition, apply: boolean, } | { "type": "RestoreBuiltInLayout", format: Format, } | { "type": "ChooseFloatBoardMode", item: FloatBoardModeItem, } | { "type": "ToggleIndependentBoard", board: IndependentBoard, } | { "type": "CloseIndependentBoard", board: IndependentBoard, } | { "type": "SwitchSecondaryEngine", index: number, } | { "type": "RestartSecondaryEngine" } | { "type": "ShutdownSecondaryEngine" } | { "type": "SaveEngineSettings", engines: Array<EngineProfile>, startup: EngineStartup, } | { "type": "SetEngineCategoryOrder", order: Array<EngineCategory>, } | { "type": "SetAnalysisSettings", settings: AnalysisSettings, } | { "type": "SaveInitSettings", display: DisplaySettings, analysis: AnalysisSettings, } | { "type": "SetKomi", komi: number, } | { "type": "SetDrawBias", value: number, } | { "type": "SetKataRules", rules: string, komi: number, rule_set: string | null, auto_load: boolean, } | { "type": "SaveStartupRules", rule_set: string | null, } | { "type": "SetKataParam", param: KataParam, enabled: boolean, value: number, } | { "type": "SetKataPdaSide", side: Stone, } | { "type": "SaveKataEngineParams", params: KataEngineParamsEdit, } | { "type": "SetKataParamShown", param: KataParam, shown: boolean, } | { "type": "SearchThreads", op: SearchThreadsCommand, } | { "type": "SaveLeelaEngineOptions", options: LeelaOptionSettings, } | { "type": "SaveCustomPda", settings: CustomPdaSettings, } | { "type": "SetPriorityPoint", point: Point, } | { "type": "ClearPriorityPoints" } | { "type": "SendGtpCommand", command: string, } | { "type": "SetConsoleVisible", visible: boolean, } | { "type": "SetFullTrace", enabled: boolean, scopes?: Array<TraceScope>, } | { "type": "SetLogging", settings: LoggingSettings, } | { "type": "SetQuickLinks", settings: QuickLinkSettings, } | { "type": "LaunchQuickLink", index: number, } | { "type": "ChooseQuickLinkProgram", title: string, filter_name: string, } | { "type": "SetPonderLimitTips", enabled: boolean, } | { "type": "SetAnalyzeSides", black: boolean, white: boolean, } | { "type": "AnswerRulesPrompt", prompt: number, accept: boolean, } | { "type": "ChooseJavaFolder", program: boolean, } | { "type": "PreviewJavaImport", config_dir: string, program_dir: string | null, } | { "type": "PreviewJavaEngines", config_dir: string, program_dir: string | null, previous: number | null, } | { "type": "ChooseJavaFile", title: string, } | { "type": "RepairJavaEngines", preview: number, repair: JavaEngineRepair, } | { "type": "PlanJavaEngines", preview: number, selected: Array<number>, configs: Array<string>, } | { "type": "CancelJavaEngineCopy", plan: number, } | { "type": "CheckJavaCredential", preview: number, choice: JavaEngineChoice, kind: JavaCredentialKind, } | { "type": "RevokeJavaCredential", preview: number, token: number, } | { "type": "AppendJavaEngines", preview: number, selected: Array<JavaEngineChoice>, credentials: Array<JavaCredentialConsent>, confirmed: boolean, plan: number, copy_files: boolean, } | { "type": "ApplyJavaImport", preview: number, copy_credentials: Array<number>, 
+export type Command = { "type": "CloudAccount", op: CloudCommand, owner: number, } | { "type": "CloudActivate", settings: CloudSettings, confirmed: boolean, } | { "type": "CloudLocal" } | { "type": "CloudCancel" } | { "type": "CloudCancelRequest", owner: number, } | { "type": "CloudImportQr" } | { "type": "OpenCloudLink", custom: boolean, } | { "type": "Fox", op: FoxCommand, } | { "type": "Online", op: OnlineCommand, } | { "type": "Strength", op: StrengthCommand, } | { "type": "Commentary", op: CommentaryCommand, } | { "type": "ReadBoard", op: ReadBoardCommand, } | { "type": "CommentaryConnection", op: ConnectionCommand, } | { "type": "FoxKifu", op: FoxKifuCommand, } | { "type": "TencentKifu", op: TencentKifuCommand, } | { "type": "OgsKifu", op: OgsKifuCommand, } | { "type": "WebBoard", op: WebBoardCommand, } | { "type": "Update", op: UpdateCommand, } | { "type": "SshCredential", op: SshCredentialCommand, } | { "type": "Contribution", op: ContributionCommand, } | { "type": "SetAppearanceSettings", settings: AppearanceSettings, theme: ThemeSettings, } | { "type": "SetFrameFontSize", size: number, } | { "type": "AddTheme", name: string, } | { "type": "DeleteTheme", name: string, } | { "type": "ChooseAndOpenRecord" } | { "type": "OpenRecord", path: string, source: OpenSource, } | { "type": "PasteRecord", confirmed: boolean, } | { "type": "SaveRecord", confirmed: number | null, suggested_name: string, } | { "type": "ChooseAndSaveRecord", suggested_name: string, } | { "type": "SaveRecordTo", path: string, } | { "type": "FailedGame", id: number, op: FailedGameCommand, } | { "type": "OpenGamesFolder" } | { "type": "Folder", op: FolderCommand, } | { "type": "SetReplaceFileHint", enabled: boolean, } | { "type": "ExportRecord", kind: ExportKind, suggested_name: string, labels: CommentLabels, } | { "type": "ExportRecordTo", kind: ExportKind, path: string, labels: CommentLabels, } | { "type": "CopyRecord" } | { "type": "ExportImage", png: string, } | { "type": "ExportImageTo", path: string, png: string, } | { "type": "CopyImage", png: string, } | { "type": "Recovery", op: RecoveryCommand, } | { "type": "Navigate", nav: Navigation, } | { "type": "GotoNode", node: number, } | { "type": "GotoMoveNumber", number: number, } | { "type": "SetReadKomi", enabled: boolean, } | { "type": "SetAppendWinrateToComment", enabled: boolean, } | { "type": "SetLanguage", language: Language, } | { "type": "Restart" } | { "type": "SetOnboarding", onboarding: Onboarding, } | { "type": "SetOnboardingReopen", step: OnboardingStep | null, } | { "type": "SetPlaySound", enabled: boolean, } | { "type": "SetStoneSounds", settings: StoneSoundSettings, } | { "type": "SetByoyomiSounds", settings: ByoyomiSoundSettings, } | { "type": "ClearPersonalData" } | { "type": "ResetUiPosition" } | { "type": "OpenLogFolder" } | { "type": "ExportDiagnostics", selection: DiagnosticSelection | null, images: [string, Array<number>] | null, } | { "type": "ClearDiagnosticHistory" } | { "type": "ToggleAnalysis" } | { "type": "HoldAnalysis", held: boolean, } | { "type": "ClearAnalysisCache", scope: AnalysisScope, } | { "type": "ClearAnalysisInfo", scope: AnalysisScope, } | { "type": "RefreshCurrentMove" } | { "type": "SwitchEngine", index: number, } | { "type": "RestartEngine" } | { "type": "ShutdownEngines", scope: EngineScope, } | { "type": "DisconnectZhizi" } | { "type": "ApplyLayout", id: LayoutId, } | { "type": "SaveLayouts", draft: LayoutsDraft, } | { "type": "SaveLayoutAs", name: string, definition: LayoutDefinition, apply: boolean, } | { "type": "RestoreBuiltInLayout", format: Format, } | { "type": "ChooseFloatBoardMode", item: FloatBoardModeItem, } | { "type": "ToggleIndependentBoard", board: IndependentBoard, } | { "type": "CloseIndependentBoard", board: IndependentBoard, } | { "type": "SwitchSecondaryEngine", index: number, } | { "type": "RestartSecondaryEngine" } | { "type": "ShutdownSecondaryEngine" } | { "type": "SaveEngineSettings", engines: Array<EngineProfile>, startup: EngineStartup, } | { "type": "SetEngineCategoryOrder", order: Array<EngineCategory>, } | { "type": "SetAnalysisSettings", settings: AnalysisSettings, } | { "type": "SaveInitSettings", display: DisplaySettings, analysis: AnalysisSettings, } | { "type": "SetKomi", komi: number, } | { "type": "SetDrawBias", value: number, } | { "type": "SetKataRules", rules: string, komi: number, rule_set: string | null, auto_load: boolean, } | { "type": "SaveStartupRules", rule_set: string | null, } | { "type": "SetKataParam", param: KataParam, enabled: boolean, value: number, } | { "type": "SetKataPdaSide", side: Stone, } | { "type": "SaveKataEngineParams", params: KataEngineParamsEdit, } | { "type": "SetKataParamShown", param: KataParam, shown: boolean, } | { "type": "SearchThreads", op: SearchThreadsCommand, } | { "type": "SaveLeelaEngineOptions", options: LeelaOptionSettings, } | { "type": "SaveCustomPda", settings: CustomPdaSettings, } | { "type": "SetPriorityPoint", point: Point, } | { "type": "ClearPriorityPoints" } | { "type": "SendGtpCommand", command: string, } | { "type": "SetConsoleVisible", visible: boolean, } | { "type": "SetFullTrace", enabled: boolean, scopes?: Array<TraceScope>, } | { "type": "SetLogging", settings: LoggingSettings, } | { "type": "SetQuickLinks", settings: QuickLinkSettings, } | { "type": "LaunchQuickLink", index: number, } | { "type": "ChooseQuickLinkProgram", title: string, filter_name: string, } | { "type": "SetPonderLimitTips", enabled: boolean, } | { "type": "SetAnalyzeSides", black: boolean, white: boolean, } | { "type": "AnswerRulesPrompt", prompt: number, accept: boolean, } | { "type": "ChooseJavaFolder", program: boolean, } | { "type": "PreviewJavaImport", config_dir: string, program_dir: string | null, } | { "type": "PreviewJavaEngines", config_dir: string, program_dir: string | null, previous: number | null, } | { "type": "ChooseJavaFile", title: string, } | { "type": "RepairJavaEngines", preview: number, repair: JavaEngineRepair, } | { "type": "PlanJavaEngines", preview: number, selected: Array<number>, configs: Array<string>, } | { "type": "CancelJavaEngineCopy", plan: number, } | { "type": "CheckJavaCredential", preview: number, choice: JavaEngineChoice, kind: JavaCredentialKind, } | { "type": "RevokeJavaCredential", preview: number, token: number, } | { "type": "AppendJavaEngines", preview: number, selected: Array<JavaEngineChoice>, credentials: Array<JavaCredentialConsent>, confirmed: boolean, plan: number, copy_files: boolean, } | { "type": "ApplyJavaImport", preview: number, copy_credentials: Array<number>, 
 /**
  * Separate, unchecked-by-default consent for Java's commentary API key.
  */
@@ -198,7 +198,7 @@ copy_quick_link_credentials: boolean, replace: boolean, recovery: RecoveryImport
  */
 copy_engines: boolean, file_revision: number | null, } | { "type": "CancelJavaImportCopy" } | { "type": "Resource", op: ResourceCommand, } | { "type": "Tuning", op: TuningCommand, } | { "type": "Edit", op: EditCommand, } | { "type": "SetEditSettings", settings: EditSettings, } | { "type": "ClickReview", point: Point, } | { "type": "SetDisplaySettings", settings: DisplaySettings, } | { "type": "TogglePanel", panel: WorkbenchPanel, } | { "type": "SetPanelSettings", settings: PanelSettings, } | { "type": "SetLayoutPanels", panels: LayoutPanels, } | { "type": "SetBigWinrate", style: BigWinrateStyle, on_top: boolean, } | { "type": "SetPanelSizes", sizes: PanelSizes, } | { "type": "NudgeBoardPosition", delta: number, } | { "type": "RestoreDefaultPanelSizes" } | { "type": "SetPanelArrangement", arrangement: PanelArrangement | null, } | { "type": "SetBottomToolbar", mode: BottomToolbar, } | { "type": "ToggleRawNet" } | { "type": "StopRawNet" } | { "type": "SetKataEstimate", mode: KataEstimateMode, } | { "type": "ToggleKataEstimate" } | { "type": "Score", op: ScoreCommand, } | { "type": "SetAutoQuickAnalyze", enabled: boolean, } | { "type": "SetLoadSgfLast", enabled: boolean, } | { "type": "SaveAnalysisEngineSettings", settings: AnalysisEngineSettings, shown_command: string, edited: boolean, } | { "type": "GenerateAnalysisCommand", engine: string | null, } | { "type": "SetQuickModelEnabled", enabled: boolean, } | { "type": "SetProblemList", settings: ProblemListSettings, } | { "type": "JumpToProblemMove", node: number, } | { "type": "StartFlashAnalysis", target: FlashTarget, } | { "type": "CancelFlashAnalysis" } | { "type": "RedoFlashAnalysis" } | { "type": "Region", op: RegionCommand, } | { "type": "SetRegionSettings", settings: RegionSettings, } | { "type": "Tracking", op: TrackingCommand, } | { "type": "SetTrackingSettings", settings: TrackingSettings, } | { "type": "StartAutoAnalysis", settings: AutoAnalysisSettings, } | { "type": "StopAutoAnalysis" } | { "type": "AnswerAutoAnalysisDiff", accept: boolean, } | { "type": "SaveAutoAnalysisSettings", settings: AutoAnalysisSettings, } | { "type": "DismissAutoAnalysisTip", never_again: boolean, } | { "type": "StartWholeGameAnalysis", visits: number, } | { "type": "PauseWholeGameAnalysis" } | { "type": "ResumeWholeGameAnalysis" } | { "type": "StopWholeGameAnalysis" } | { "type": "EstimateWholeGameAnalysis", visits: number, } | { "type": "Hawkeye", op: HawkeyeCommand, } | { "type": "SetHawkeyeSettings", settings: HawkeyeSettings, } | { "type": "ExportTable", rows: Array<Array<string>>, } | { "type": "Batch", op: BatchCommand, } | { "type": "Game", op: GameCommand, } | { "type": "Match", op: MatchCommand, } | { "type": "OpeningLibrary", op: OpeningLibraryCommand, } | { "type": "InspectMatchRules" } | { "type": "HumanSl", op: HumanSlCommand, } | { "type": "Tsumego", op: TsumegoCommand, } | { "type": "SetCaptureSettings", settings: CaptureSettings, } | { "type": "SetCaptureSensitivity", sensitivity: number, } | { "type": "SetCaptureHideMainWindow", hide: boolean | null, } | { "type": "SetTsumegoButtonShown", shown: boolean, } | { "type": "SetTopToolbarSettings", settings: TopToolbarSettings, } | { "type": "SetBottomButtons", settings: BottomButtonSettings, } | { "type": "PlanJavaImportFiles", preview: number, copy_credentials: Array<number>, configs: Array<string>, };
 
-export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: CloudReply, } | { "type": "CloudError", failure: CloudFailure, } | { "type": "CloudUrl", url: string, } | { "type": "CloudSwitch", profile: string, after: number, } | { "type": "ParametersRevised", after: number, } | { "type": "RulesApplied", after: number, instance: number, } | { "type": "Strength", report: StrengthReport, context: StrengthContext, phases: StrengthPhases, } | { "type": "StrengthPhases", phases: StrengthPhases, } | { "type": "CommentaryModels", models: Array<string>, } | { "type": "SshPassword", state: SshPasswordState, } | { "type": "ContributionPassword", state: SshPasswordState, } | { "type": "ContributionSavedEngines", candidates: Array<SavedEngineCandidate>, } | { "type": "OpeningLibraryNeedsRule" } | { "type": "OpeningLibraryRejected", problem: OpeningProblem, } | { "type": "ContributionQualification", qualification: ContributionQualification, } | { "type": "StrengthImportFailed", detail: string, } | { "type": "WholeGameEstimate", millis: number | null, } | { "type": "Unchanged" } | { "type": "OpenStarted", ticket: number, } | { "type": "NeedsConfirmation" } | { "type": "NeedsEditConfirmation", target: EditTarget, } | { "type": "NeedsBatchStop" } | { "type": "Exported", path: string, } | { "type": "ExportFailed", path: string, detail: string, } | { "type": "Refused", message_key: string, } | { "type": "SaveStarted", ticket: number, } | { "type": "SearchThreads", ticket: number, } | { "type": "NeedsReplaceConfirmation", document: number, file_name: string, } | { "type": "NeedsOverwriteConfirmation", path: string, } | { "type": "NeedsExportOverwriteConfirmation", kind: ExportKind, path: string, } | { "type": "NeedsImageOverwriteConfirmation", path: string, } | { "type": "FolderChosen", path: string, } | { "type": "FileChosen", path: string, } | { "type": "QuickLinkProgramChosen", program: QuickLinkProgram, } | { "type": "JavaImportPreview", preview: ImportPreviewView, } | { "type": "JavaEnginesPreview", preview: JavaEnginesPreview, } | { "type": "JavaEngineInvalidRoots", old: boolean, new: boolean, } | { "type": "JavaEnginesPlan", plan: number, rows: Array<JavaEngineRow>, bytes: number | null, error: string | null, } | { "type": "JavaEnginesAppended", rows: Array<JavaEngineRow>, } | { "type": "JavaCredentialChecked", token: number, overwrite: boolean, } | { "type": "JavaImportFailed", failure: ImportFailure, } | { "type": "JavaImported", report: ImportReportView, } | { "type": "Resource", result: ResourceResult, } | { "type": "Tuning", result: TuningResult, } | { "type": "AnalysisCommand", command: string, generated_config: string | null, unchecked_config: string | null, } | { "type": "TsumegoNotFramed", reason: TsumegoFrameFailure, } | { "type": "TsumegoEntered", outcome: TsumegoEnterOutcome, } | { "type": "TsumegoFrameApplied", attacker: Stone, komi: number, no_room: Array<Stone>, 
+export type CommandResult = { "type": "Done" } | { "type": "Cloud", reply: CloudReply, } | { "type": "CloudError", failure: CloudFailure, } | { "type": "CloudUrl", url: string, } | { "type": "CloudSwitch", profile: string, after: number, } | { "type": "ParametersRevised", after: number, } | { "type": "RulesApplied", after: number, instance: number, } | { "type": "Strength", report: StrengthReport, context: StrengthContext, phases: StrengthPhases, } | { "type": "StrengthPhases", phases: StrengthPhases, } | { "type": "CommentaryModels", models: Array<string>, } | { "type": "SshPassword", state: SshPasswordState, } | { "type": "ContributionPassword", state: SshPasswordState, } | { "type": "ContributionSavedEngines", candidates: Array<SavedEngineCandidate>, } | { "type": "OpeningLibraryNeedsRule" } | { "type": "OpeningLibraryRejected", problem: OpeningProblem, } | { "type": "ContributionQualification", qualification: ContributionQualification, } | { "type": "StrengthImportFailed", detail: string, } | { "type": "WholeGameEstimate", millis: number | null, } | { "type": "Unchanged" } | { "type": "OpenStarted", ticket: number, } | { "type": "NeedsConfirmation" } | { "type": "NeedsEditConfirmation", target: EditTarget, } | { "type": "NeedsBatchStop" } | { "type": "Exported", path: string, } | { "type": "ExportFailed", path: string, detail: string, } | { "type": "Refused", message_key: string, } | { "type": "SaveStarted", ticket: number, } | { "type": "SearchThreads", ticket: number, } | { "type": "NeedsReplaceConfirmation", document: number, file_name: string, } | { "type": "NeedsOverwriteConfirmation", path: string, } | { "type": "NeedsExportOverwriteConfirmation", kind: ExportKind, path: string, } | { "type": "NeedsImageOverwriteConfirmation", path: string, } | { "type": "Folder", result: FolderResult, } | { "type": "FolderChosen", path: string, } | { "type": "FileChosen", path: string, } | { "type": "QuickLinkProgramChosen", program: QuickLinkProgram, } | { "type": "JavaImportPreview", preview: ImportPreviewView, } | { "type": "JavaEnginesPreview", preview: JavaEnginesPreview, } | { "type": "JavaEngineInvalidRoots", old: boolean, new: boolean, } | { "type": "JavaEnginesPlan", plan: number, rows: Array<JavaEngineRow>, bytes: number | null, error: string | null, } | { "type": "JavaEnginesAppended", rows: Array<JavaEngineRow>, } | { "type": "JavaCredentialChecked", token: number, overwrite: boolean, } | { "type": "JavaImportFailed", failure: ImportFailure, } | { "type": "JavaImported", report: ImportReportView, } | { "type": "Resource", result: ResourceResult, } | { "type": "Tuning", result: TuningResult, } | { "type": "AnalysisCommand", command: string, generated_config: string | null, unchecked_config: string | null, } | { "type": "TsumegoNotFramed", reason: TsumegoFrameFailure, } | { "type": "TsumegoEntered", outcome: TsumegoEnterOutcome, } | { "type": "TsumegoFrameApplied", attacker: Stone, komi: number, no_room: Array<Stone>, 
 /**
  * True when trial moves went with the board they were played on.
  */
@@ -848,6 +848,178 @@ path: string, why: PortableNotCopiedWhy, };
 
 export type PortableNotCopiedWhy = "Link" | "KeptByMove";
 
+export type FolderCommand = { "type": "Measure" } | { "type": "Pick", title: string, } | { "type": "Plan", choice: FolderChoice, } | { "type": "Switch", plan: number, } | { "type": "Cancel" } | { "type": "Retry" } | { "type": "OpenLeft", path: string, };
+
+export type FolderChoice = { "type": "New", path: string, } | { "type": "Existing", path: string, } | { "type": "Default" };
+
+export type FolderResult = { "type": "Plan", plan: FolderPlanView, } | { "type": "Started" } | { "type": "Refused", refusal: FolderRefusal, };
+
+export type FolderPlanView = { id: number, 
+/**
+ * The folder's full path.
+ */
+path: string, 
+/**
+ * It is an engines-and-games folder already, which is used as it is.
+ */
+existing: boolean, 
+/**
+ * The folder in use goes there with everything in it, and is removed where it is.
+ */
+moves: boolean, 
+/**
+ * It is the default place.
+ */
+default: boolean, 
+/**
+ * The disk it is on may be disconnected.
+ */
+attachment: Attachment | null, 
+/**
+ * The space it takes there: for the whole folder on another disk, or the saved games copied.
+ */
+needed: number, free: number | null, 
+/**
+ * How many files of the saved games are copied into it.
+ */
+games: number, 
+/**
+ * The engine entries whose files are not in it.
+ */
+missing_engines: Array<string>, 
+/**
+ * The same of 精析设置, 跑谱贡献 and the HumanSL model.
+ */
+missing_settings: Array<FolderSetting>, 
+/**
+ * The engine configurations that name a place in the folder in use by its whole path. They
+ * are not rewritten.
+ */
+old_paths: Array<string>, };
+
+export type FolderSetting = "Analysis" | "Contribution" | "HumanSl";
+
+export type FolderTask = "Game" | "EngineMatch" | "Coach" | "Batch" | "AutoAnalysis" | "DeepAnalysis" | "Tuning" | "Strength" | "Contribution" | "Download" | "Install" | "Import" | "EngineCheck" | "FoxAi" | "WebTrial" | "BoardSync" | "SetupMode";
+
+export type FolderRefusal = { "type": "Portable" } | { "type": "NoLocks", detail: string, } | { "type": "Busy", tasks: Array<FolderTask>, } | { "type": "OtherProcess" } | { "type": "DataMoveUnfinished" } | { "type": "ArrangementUnfinished" } | { "type": "NotEmpty" } | { "type": "Place", refusal: PlaceRefusal, path: string, } | { "type": "Links", paths: Array<string>, } | { "type": "LinksInside", paths: Array<string>, } | { "type": "FolderIsLink", target: string, } | { "type": "SourceGone", path: string, } | { "type": "NoSpace", needed: number, free: number, } | { "type": "NoHardLinks" } | { "type": "Stale" } | { "type": "Failed", detail: string, };
+
+export type FolderView = { place: FolderPlace, 
+/**
+ * The folder's path; none while nobody knows it.
+ */
+path: string | null, 
+/**
+ * Why it cannot be used now.
+ */
+problem: FolderProblem | null, 
+/**
+ * The location record that cannot be read.
+ */
+record: string | null, 
+/**
+ * Why this program cannot change the location at all ([`FolderRefusal::NoLocks`]).
+ */
+no_locks: string | null, 
+/**
+ * Nothing of the user's is in it; none until it is measured.
+ */
+empty: boolean | null, used: number | null, free: number | null, 
+/**
+ * The folders used before that are still there. The program uses nothing in them.
+ */
+left: Array<LeftFolderView>, task: FolderTaskView | null, 
+/**
+ * How the latest change ended.
+ */
+outcome: FolderOutcome | null, };
+
+export type LeftFolderView = { path: string, size: number | null, 
+/**
+ * It cannot be reached now.
+ */
+missing: boolean, };
+
+export type FolderPhase = "Saving" | "Checking" | "Copying" | "Moving" | "Cancelling" | "Removing";
+
+export type FolderTaskView = { phase: FolderPhase, done: number, total: number, };
+
+export type FolderOutcome = { 
+/**
+ * Another one for each change.
+ */
+id: number, end: FolderEnd, 
+/**
+ * What could not be removed: of the old folder after [`FolderEnd::Switched`], otherwise
+ * copies this change made.
+ */
+remaining: Array<string>, 
+/**
+ * What was left alone, in the same place: it is not known to be this change's, or was changed
+ * since. It may be the user's.
+ */
+kept: Array<string>, 
+/**
+ * The next start goes on.
+ */
+again: boolean, 
+/**
+ * After [`FolderEnd::Switched`]: the folder in use is not known to be the one that was moved
+ * (another disk may be in its place), so the old one, in `kept`, was not removed.
+ */
+unconfirmed: boolean, };
+
+export type FolderEnd = { "type": "Switched", path: string, left: string | null, } | { "type": "Cancelled" } | { "type": "Interrupted" } | { "type": "Refused", refusal: FolderRefusal, };
+
+export type Attachment = "Removable" | "Network";
+
+export type FolderPlace = "Default" | "Portable" | "Chosen" | "Unknown";
+
+export type FolderProblem = { "type": "Record", detail: string, } | { "type": "Missing" } | { "type": "NotMarked" } | { "type": "Unreadable", detail: string, };
+
+export type PlaceRefusal = { "type": "Current" } | { "type": "InsideCurrent" } | { "type": "HoldsCurrent" } | { "type": "InsideProgram", folder: string, } | { "type": "InsideSystem", folder: string, } | { "type": "Character", character: string | null, } | { "type": "NotMarked" } | { "type": "Taken", path: string, } | { "type": "Unreadable", detail: string, } | { "type": "NotWritable", detail: string, };
+
+export type ArrangementLeftView = { 
+/**
+ * Its full path.
+ */
+path: string, why: ArrangementLeftWhy, };
+
+export type ArrangementLeftWhy = "Unfinished" | "Different" | "Link";
+
+export type FailedGameSaveView = { id: number, 
+/**
+ * The file the last attempt was to write.
+ */
+path: string, 
+/**
+ * What the system said.
+ */
+reason: string, 
+/**
+ * Another attempt is being written.
+ */
+saving: boolean, };
+
+export type FailedGameCommand = { "type": "ChooseAndSave" } | { "type": "SaveTo", path: string, } | { "type": "Discard" };
+
+export type GameFoldersView = { 
+/**
+ * 人机对局.
+ */
+play: string, 
+/**
+ * 引擎对局.
+ */
+engine_match: string, 
+/**
+ * 自动分析, for a record without a file of its own.
+ */
+analysis: string, 
+/**
+ * 跑谱贡献.
+ */
+contribution: string, };
+
 export type HistoryPoint = { node: number, move_number: number, to_play: Stone, visits: number, 
 /**
  * Side to move, 0–100.
@@ -975,7 +1147,7 @@ sounds: Array<StoneSound>, settings: SettingsView,
 /**
  * Newest first.
  */
-recent_files: Array<string>, 
+recent_files: Array<string>, game_folders: GameFoldersView, 
 /**
  * Current session komi (toolbar komi field).
  */
@@ -1097,6 +1269,19 @@ migration_save_error: string | null,
  * empty when it brought everything. Once.
  */
 portable_not_copied: Array<PortableNotCopiedView>, 
+/**
+ * What start-up left in its old place instead of bringing it into the 引擎与棋谱文件夹
+ * ([`crate::storage::arrangement`]); empty when nothing new stays there. Once.
+ */
+arrangement_left: Array<ArrangementLeftView>, 
+/**
+ * 存放位置 of the 引擎与棋谱文件夹.
+ */
+folder: FolderView, 
+/**
+ * The 人机对局 games whose automatic save failed, until each is saved elsewhere or given up.
+ */
+failed_game_saves: Array<FailedGameSaveView>, 
 /**
  * The empty record followed the foreground engine into its 引擎类别, once (not at start-up).
  */
@@ -3304,7 +3489,11 @@ export type MatchRulesUnverified = { name: string, commands: string, side: Stone
 
 export type MatchEnd = "Resigned" | "DoublePass" | "MaxMoves" | "UserStopped" | "Retired" | "Five" | "Draw" | "ForbiddenMove" | "CategoryMismatch";
 
-export type MatchSaveFailures = { unsaved_records: number, unsaved_images: number, summary_failed: boolean, };
+export type MatchSaveFailures = { unsaved_records: number, unsaved_images: number, summary_failed: boolean, 
+/**
+ * The 引擎与棋谱文件夹 they go to was unavailable.
+ */
+folder_unavailable: boolean, };
 
 export type MatchOutcomeView = { game: number, ordinal: number, games_dir: string, batch: boolean, end: MatchEnd, 
 /**

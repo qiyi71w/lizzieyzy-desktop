@@ -2,6 +2,9 @@
 //! command line, refusals, the watched game built from KataGo's JSON stream, retries, pause/slow/
 //! force stop, saving and the gates.
 
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -18,7 +21,7 @@ use lizzie_core::formats::sgf;
 use lizzie_core::java_import::{self, JavaSource};
 use lizzie_core::record::{Point, RecordFormat, Stone};
 use lizzie_core::settings::{ContributionSettings, Storage};
-use lizzie_core::workbench::{OpenOrigin, Workbench};
+use lizzie_core::workbench::{OpenOrigin, Workbench, FOLDER_UNAVAILABLE};
 use serde_json::{json, Value};
 
 const CONTRIBUTING: &str = "Contribute.tips.contributingAndStartAnotherLizzieYzy";
@@ -506,7 +509,7 @@ fn a_finished_game_reads_its_result_from_the_working_directory() {
     let sgf = fixture
         .dir
         .path()
-        .join("data/contribution/kata_contribute/kata1/sgfs/ABC123.sgf");
+        .join("data/resources/contribution/kata_contribute/kata1/sgfs/ABC123.sgf");
     std::fs::create_dir_all(sgf.parent().unwrap()).unwrap();
     std::fs::write(&sgf, "(;GM[1]KM[7.5]PB[Black]PW[White]RE[B+R]SZ[19])").unwrap();
     fixture.stdout(
@@ -844,6 +847,7 @@ fn the_board_is_read_only_while_contributing_and_free_when_paused() {
     let mut fixture = Fixture::new();
     fixture.configure(Fixture::settings("/opt/katago"));
     fixture.start();
+    assert_eq!(folder_tasks::in_the_way(&mut fixture.wb), [lizzie_core::api::FolderTask::Contribution]);
     let revision = fixture.view().document.revision;
     assert_eq!(
         fixture
@@ -999,7 +1003,7 @@ fn save_all_games_writes_the_folder_and_refuses_with_none() {
     let sgf = fixture
         .dir
         .path()
-        .join("data/contribution/kata_contribute/kata1/sgfs/ABC123.sgf");
+        .join("data/resources/contribution/kata_contribute/kata1/sgfs/ABC123.sgf");
     std::fs::create_dir_all(sgf.parent().unwrap()).unwrap();
     std::fs::write(&sgf, "(;RE[B+R]SZ[19])").unwrap();
     fixture.stdout(
@@ -1174,7 +1178,7 @@ fn a_game_allowing_suicide_keeps_its_suicide_move() {
     for n in 0..moves.len() {
         fixture.stdout(id, &line(json!(moves[..n]), json!(moves[n])));
     }
-    let sgf = fixture.dir.path().join("data/contribution/kata_contribute/kata1/sgfs/s9.sgf");
+    let sgf = fixture.dir.path().join("data/resources/contribution/kata_contribute/kata1/sgfs/s9.sgf");
     std::fs::create_dir_all(sgf.parent().unwrap()).unwrap();
     std::fs::write(&sgf, "(;RE[W+R]SZ[9])").unwrap();
     fixture.stdout(id, "Finished game 1 (training), uploaded sgf kata_contribute/kata1/sgfs/s9.sgf and training data x");
@@ -1252,7 +1256,7 @@ fn finish(fixture: &mut Fixture, id: InstanceId, game_id: &str) {
     let sgf = fixture
         .dir
         .path()
-        .join(format!("data/contribution/kata_contribute/kata1/sgfs/{game_id}.sgf"));
+        .join(format!("data/resources/contribution/kata_contribute/kata1/sgfs/{game_id}.sgf"));
     std::fs::create_dir_all(sgf.parent().unwrap()).unwrap();
     std::fs::write(&sgf, "(;RE[B+R]SZ[19])").unwrap();
     fixture.stdout(
@@ -1361,13 +1365,16 @@ fn a_failed_save_all_is_not_reported_as_saved() {
     fixture.configure(Fixture::settings("/opt/katago"));
     let id = fixture.start();
     fixture.stdout(id, &snapshot("A", json!([]), json!(["B", "Q16"]), 0.5, 0.5, None));
-    fixture.wb.contribution(ContributionCommand::SaveAllGames).unwrap();
-    for job in fixture.wb.take_background_saves() {
-        assert!(fixture.wb.complete_save(job.ticket, Err("disk full".into())));
+    for (detail, key) in [
+        ("disk full".to_string(), "LizzieFrame.saveFileFailed"),
+        (format!("{FOLDER_UNAVAILABLE}\n/disk/folder"), FOLDER_UNAVAILABLE),
+    ] {
+        fixture.wb.contribution(ContributionCommand::SaveAllGames).unwrap();
+        for job in fixture.wb.take_background_saves() {
+            assert!(fixture.wb.complete_save(job.ticket, Err(detail.clone())));
+        }
+        let notices = fixture.view().contribution_notices;
+        assert!(!notices.iter().any(|n| matches!(n, ContributionNotice::Saved { .. })), "{notices:?}");
+        assert!(notices.contains(&ContributionNotice::Message { key: key.into() }), "{notices:?}");
     }
-    let notices = fixture.view().contribution_notices;
-    assert!(!notices.iter().any(|n| matches!(n, ContributionNotice::Saved { .. })), "{notices:?}");
-    assert!(notices.contains(&ContributionNotice::Message {
-        key: "LizzieFrame.saveFileFailed".into()
-    }));
 }

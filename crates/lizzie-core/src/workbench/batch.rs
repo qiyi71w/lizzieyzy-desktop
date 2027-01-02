@@ -166,6 +166,12 @@ impl Workbench {
             || self.batch.releasing.is_some()
     }
 
+    /// The files the queue names.
+    pub(super) fn batch_paths(&mut self) -> impl Iterator<Item = &mut String> {
+        let ready = self.batch.ready.as_mut().map(|(_, doc)| &mut doc.path);
+        self.batch.queue.iter_mut().map(|item| &mut item.path).chain(ready)
+    }
+
     /// 批量分析 or 批量精析 runs (not its setup, nor a borrowed engine still being given back).
     pub(super) fn batch_running(&self) -> bool {
         self.batch.run.is_some() || self.auto_analysis_batch()
@@ -1429,8 +1435,8 @@ impl Workbench {
         }
         let stamp = chrono::Local::now().format("%Y%m%d%H%M%S").to_string();
         let label = super::exporting::java_text(self.active_language, "Leelaz.analyzed");
-        let work = self.storage.data_dir.clone();
-        let path = analyzed_output(Path::new(&d.path), &work, &stamp, &label);
+        let games = self.storage.resources().analyzed_games();
+        let path = analyzed_output(Path::new(&d.path), &games, &stamp, &label);
         let path_text = path.to_string_lossy().into_owned();
         let mark = self.kata_record(&d.store, &d.secondary).then_some(super::exporting::SaveMark::KataGo);
         let text = self.analyzed_text(&d.record, &d.store, Some(&d.secondary), None, &self.record_application(), mark);

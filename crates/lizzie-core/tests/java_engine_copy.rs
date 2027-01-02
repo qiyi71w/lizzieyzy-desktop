@@ -3,8 +3,12 @@
 //! with progress and a stop, and applying puts the files in place with the settings, the engine
 //! commands naming the copies in the settings file's relative form. Java's files are only read.
 
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
 #[path = "support/journal.rs"]
 mod journal;
+#[path = "support/move_files.rs"]
+mod move_files;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -127,6 +131,7 @@ fn preview(wb: &mut Workbench, java: &Path) -> lizzie_core::api::ImportPreviewVi
 /// Copies the engine files of preview `id` and applies it; the progress reported along the way.
 fn import_with_copy(wb: &mut Workbench, id: u64) -> (ImportReportView, Vec<(u64, u64)>) {
     let job = wb.java_engine_copy(id, &[]).unwrap().expect("engines to copy");
+    assert_eq!(folder_tasks::in_the_way(wb), [lizzie_core::api::FolderTask::Import]);
     let mut progress = Vec::new();
     let staged = job.run(|done, total| progress.push((done, total)));
     assert!(wb.finish_java_engine_copy(id, staged).unwrap());
@@ -1578,7 +1583,7 @@ fn a_failed_import_never_removes_files_another_import_uses() {
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let product = tmp.path().join("product");
     // A model folder of the same name makes A read the display name.
-    std::fs::create_dir_all(product.join("data/strength-models/m")).unwrap();
+    std::fs::create_dir_all(product.join("data/resources/strength-models/m")).unwrap();
     let resources = storage(&product).resources_dir;
 
     let mut wb_b = workbench(&product, Recorder::default());
@@ -1873,6 +1878,58 @@ fn either_import_mode_can_follow_the_other_across_reopen_with_only_a_hard_link_i
         assert_eq!(std::fs::read(&paths[2]).unwrap(), b"local");
         assert_eq!(std::fs::read(&paths[3]).unwrap(), b"numSearchThreads = 3\n");
     }
+}
+
+/// The folder with engines copied from Java goes to another disk: a configuration two of them
+/// share is still one file, and importing from Java again knows the copies.
+#[test]
+fn copies_keep_their_shared_configuration_and_their_source_on_another_disk() {
+    use lizzie_core::storage::location::{self, FolderPlace};
+    use lizzie_core::storage::moving::{self, Record, Resumed};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let java = shared_batch(tmp.path());
+    let settings_file = java.join("config.txt");
+    let mut all: serde_json::Value = serde_json::from_slice(&std::fs::read(&settings_file).unwrap()).unwrap();
+    std::fs::hard_link(java.join("configs/mine.cfg"), java.join("configs/alias.cfg")).unwrap();
+    let rows = all["leelaz"]["engine-settings-list"].as_array_mut().unwrap();
+    rows[2]["command"] = json!(KATA_MINE.replace("mine.cfg", "alias.cfg"));
+    write(&settings_file, json!({"leelaz":{"engine-settings-list": &rows[..2]}}).to_string().as_bytes());
+    let product = tmp.path().join("product");
+    let mut wb = workbench(&product, Recorder::default());
+    let p = preview(&mut wb, &java);
+    import_with_copy(&mut wb, p.id);
+    drop(wb);
+
+    // Moved, and the program ended right after the switch: the start finishes it.
+    let (data, from) = (storage(&product).data_dir, storage(&product).resources_dir);
+    write(&from.join(lizzie_core::storage::folder::MARKER), b"");
+    let disk = tmp.path().join("disk");
+    let to = disk.join("moved");
+    std::fs::create_dir_all(&disk).unwrap();
+    let files = move_files::Fake { other_volume: Some(disk), coarse_times: true, ..Default::default() };
+    let record = Record { local_data: data.clone(), named: None, left: Vec::new() };
+    let survey = moving::survey(&from, &files).unwrap();
+    let mut moved = moving::begin(&from, &to, &survey, record, &files, &mut |_, _| true).unwrap();
+    moved.switch(Some(to.clone()), Vec::new(), &files).unwrap();
+    let found = location::read(&data, FolderPlace::Default);
+    assert_eq!(found.folder, to);
+    let resumed = moving::resume(&data, &found, Some(&storage(&product).config_file), &files);
+    assert!(matches!(resumed, Some(Resumed::Done(ended)) if ended.remaining.is_empty() && ended.pending.is_none()));
+    assert!(!from.exists());
+
+    write(&settings_file, all.to_string().as_bytes());
+    let source = JavaSource::new(&java, None);
+    let moved_storage = Storage { resources_dir: to.clone(), folder_place: FolderPlace::Chosen, ..storage(&product) };
+    let mut wb = Workbench::new(moved_storage, Some("en-US"), Box::new(Recorder::default()), Vec::new());
+    let id = wb.preview_java_engines(java_import::read_engines(&source).unwrap()).id;
+    let rows = selected_plan(&mut wb, id, &[2]).1;
+    let config = rows[2].files[2].config.as_ref().expect("the shared configuration is known");
+    assert_eq!(config.versions[0].users, ["#1 Alpha", "#2 Beta"]);
+    append_copies(&mut wb, &source, &[2]);
+    let paths: Vec<String> = wb.config().engine.engines.iter().map(|e| option_values(&e.command, "-config")[0].clone()).collect();
+    assert_eq!(paths.len(), 3);
+    assert!(paths.iter().all(|path| *path == paths[0] && Path::new(path).starts_with(&to)), "{paths:?}");
 }
 
 #[test]

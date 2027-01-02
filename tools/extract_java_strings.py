@@ -1017,7 +1017,6 @@ CORRECTIONS: dict[str, dict[str, str]] = {
         "Movelistframe.titleHint": ",Y 표시/닫기,Q 항상 위에 전환",
         "Movelistframe.toEnd": " 이후",
         "Movelistframe.winrateMatch": "승률 일치",
-        "NewAnaGameDialog.chkAutoSaveDirectory": "LizzieYzy 경로",
         "RemoteCompute.customDescription": "KaTrain 호환 ws/wss 링크를 붙여넣거나 QR 코드를 가져옵니다.",
         "RemoteCompute.error.vipHint": "이 계정에 VIP 월간 이용 권한이 없거나 사용 가능한 VIP 연산 노드가 없을 수 있습니다. \"연결 모드\"에서 \"종량제 1x\"로 전환하거나 Zhizi 요금제를 확인하세요.",
         "RemoteCompute.invalidLinkMessage": "KaTrain 호환 ws:// 또는 wss:// 원격 엔진 링크를 붙여넣습니다.",

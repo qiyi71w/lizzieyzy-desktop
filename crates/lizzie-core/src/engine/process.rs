@@ -6,6 +6,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -23,6 +24,7 @@ const QUIT_GRACE: Duration = Duration::from_secs(3);
 pub struct ProcessLauncher {
     sink: Sink,
     endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    local: LocalEndings,
     ssh: Option<SshConnector>,
     cloud: Option<CloudConnector>,
 }
@@ -39,6 +41,7 @@ impl ProcessLauncher {
         ProcessLauncher {
             sink,
             endings: Arc::new(Mutex::new(Vec::new())),
+            local: LocalEndings::default(),
             ssh: None,
             cloud: None,
         }
@@ -78,6 +81,32 @@ impl ProcessWaiter {
         }
     }
 }
+
+/// The processes on this computer that were told to end and have not ended yet.
+#[derive(Clone, Default)]
+pub struct LocalEndings(Arc<AtomicUsize>);
+
+impl LocalEndings {
+    /// Every one of them is gone.
+    pub fn is_over(&self) -> bool {
+        self.0.load(Ordering::Acquire) == 0
+    }
+
+    fn begin(&self) -> LocalEnding {
+        self.0.fetch_add(1, Ordering::AcqRel);
+        LocalEnding(self.0.clone())
+    }
+}
+
+/// One of [`LocalEndings`], until it is dropped.
+struct LocalEnding(Arc<AtomicUsize>);
+
+impl Drop for LocalEnding {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 enum Write_ {
     Line(String),
     Quit,
@@ -87,6 +116,7 @@ struct ProcessIo {
     tx: Sender<Write_>,
     child: Arc<Mutex<Child>>,
     endings: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    local: LocalEndings,
     ended: bool,
 }
 
@@ -108,6 +138,10 @@ fn read_lines(stream: impl Read, mut each: impl FnMut(String)) {
 }
 
 impl Launcher for ProcessLauncher {
+    fn local_endings(&self) -> LocalEndings {
+        self.local.clone()
+    }
+
     fn launch(&self, instance: InstanceId, spec: &LaunchSpec) -> std::io::Result<Box<dyn EngineIo>> {
         if let Some(launch) = &spec.cloud {
             return match &self.cloud {
@@ -195,6 +229,7 @@ impl Launcher for ProcessLauncher {
             tx,
             child,
             endings: self.endings.clone(),
+            local: self.local.clone(),
             ended: false,
         }))
     }
@@ -208,7 +243,9 @@ impl ProcessIo {
         self.ended = true;
         let _ = self.tx.send(Write_::Quit);
         let child = self.child.clone();
+        let ending = self.local.begin();
         let handle = std::thread::spawn(move || {
+            let _ending = ending;
             let deadline = Instant::now() + QUIT_GRACE;
             loop {
                 let mut c = child.lock().unwrap();

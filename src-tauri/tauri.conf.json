@@ -41,7 +41,18 @@
     "longDescription": "LizzieYzy Next: a desktop Go (weiqi) review workbench migrated from LizzieYzy Next (Java).",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser",
+        "template": "nsis/installer.nsi",
+        "languages": ["English", "TradChinese", "SimpChinese", "Japanese", "Korean"],
+        "customLanguageFiles": {
+          "English": "nsis/English.nsh",
+          "TradChinese": "nsis/TradChinese.nsh",
+          "SimpChinese": "nsis/SimpChinese.nsh",
+          "Japanese": "nsis/Japanese.nsh",
+          "Korean": "nsis/Korean.nsh"
+        }
+      }
     },
     "macOS": { "signingIdentity": "-" }
   },

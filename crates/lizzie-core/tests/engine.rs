@@ -2,6 +2,8 @@
 //! identification, command confirmation, position sync, analysis ownership (late results,
 //! another document), pause, limits, switching, failure and exit.
 
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
 #[path = "support/seal.rs"]
 mod seal;
 
@@ -2063,6 +2065,7 @@ fn benchmark_analysis_pause_restores_only_when_user_has_not_paused() {
         answer_all(&mut wb, &world, engine, KATA);
         assert!(wb.view(false).engine.analysing);
         let job = wb.begin_benchmark("paused", false).unwrap();
+        assert_eq!(folder_tasks::in_the_way(&mut wb), [lizzie_core::api::FolderTask::Tuning]);
         answer_all(&mut wb, &world, engine, KATA);
         assert!(!wb.view(false).engine.analysing);
         if user_pauses {

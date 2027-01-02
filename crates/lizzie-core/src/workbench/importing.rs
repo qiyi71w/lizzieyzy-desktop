@@ -319,6 +319,14 @@ impl Workbench {
         self.java_request += 1;
     }
 
+    /// The 引擎与棋谱文件夹 is another one: a preview made or being made for the old one is not
+    /// applied to it. The engine selection's draft stays for reading its source again.
+    pub(super) fn java_import_follow(&mut self) {
+        self.java_preview = None;
+        self.java_plan = None;
+        self.supersede_engine_plan();
+    }
+
     /// A legacy layout migration writes both files. Defer it as a unit when closing
     /// during a cancelled import, rather than modifying settings on an aborted batch.
     pub fn layout_upgrade_pending(&self) -> bool { self.layouts_unsaved.get() }
@@ -569,7 +577,8 @@ impl Workbench {
         };
         let models = match crate::strength::copy_java_models(
             &candidate.source.config_dir.join("strength-models"),
-            &self.strength_dir("strength-models"),
+            &self.storage.resources().strength_models(),
+            &self.storage.folder(),
         ) {
             Ok(models) => models,
             Err(e) => {

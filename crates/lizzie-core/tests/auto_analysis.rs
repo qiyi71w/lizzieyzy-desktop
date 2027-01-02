@@ -1,14 +1,17 @@
 //! Single-record Java automatic analysis through the same public Workbench interface as Tauri.
+#[path = "support/folder_tasks.rs"]
+mod folder_tasks;
+
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use lizzie_core::api::{FlashTarget, OpenSource};
+use lizzie_core::api::{FlashTarget, FolderTask, OpenSource};
 use lizzie_core::engine::gtp::LaunchSpec;
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
 use lizzie_core::record::RecordFormat;
 use lizzie_core::settings::{AnalysisEngineSettings, AutoAnalysisSettings, Storage};
-use lizzie_core::workbench::{OpenOrigin, Workbench};
+use lizzie_core::workbench::{OpenOrigin, Workbench, FOLDER_UNAVAILABLE};
 
 /// The lines each launched instance has been sent, in launch order.
 type Sent = Vec<(InstanceId, Vec<String>)>;
@@ -303,11 +306,13 @@ fn flash_conflict_and_quick_process_handover() {
     wb.save_analysis_engine_settings(AnalysisEngineSettings { command: "katago analysis".into(), ..Default::default() }, "", true).unwrap().unwrap();
     wb.start_flash_analysis(FlashTarget::WholeGame).unwrap().unwrap();
     assert_eq!(wb.start_auto_analysis(settings()).unwrap(), Err("AutoAnalyze.conflict"));
+    assert_eq!(folder_tasks::in_the_way(&mut wb), [FolderTask::DeepAnalysis]);
     wb.cancel_flash_analysis();
     wb.set_auto_quick_analyze(true).unwrap(); open(&mut wb, LINE); serve(&mut wb, &world, id);
     wb.engine_tick(Instant::now() + Duration::from_secs(2));
     wb.start_auto_analysis(settings()).unwrap().unwrap();
     let view = wb.view(true); assert!(view.auto_analysis.active); assert!(!view.quick.running);
+    assert_eq!(folder_tasks::in_the_way(&mut wb), [FolderTask::AutoAnalysis]);
 }
 
 #[test]
@@ -345,7 +350,7 @@ fn autosave_is_a_captured_copy_and_settings_survive_restart() {
     drop(wb);
     let wb = Workbench::new(Storage::in_dirs(&dir.path().join("config"), &dir.path().join("data")), None, Box::new(world), vec![]);
     assert_eq!(wb.config().auto_analysis, s);
-    assert_eq!(wb.auto_analysis_output("20261022123456", "已分析"), dir.path().join("data/AnalyzedGames/20261022123456.sgf"));
+    assert_eq!(wb.auto_analysis_output("20261022123456", "已分析"), dir.path().join("data/resources/games/AnalyzedGames/20261022123456.sgf"));
 }
 
 #[test]
@@ -466,12 +471,18 @@ fn failed_quick_handback_refuses_auto_and_keeps_the_foreground_quarantined() {
 #[test]
 fn unavailable_engine_and_failed_autosave_have_java_messages() {
     let dir = tempfile::tempdir().unwrap(); let (mut wb, world, id) = setup(dir.path(), LINE);
-    let mut s = settings(); s.auto_save = true;
-    wb.start_auto_analysis(s).unwrap().unwrap(); serve(&mut wb, &world, id);
-    info(&mut wb, id, 10, 0, 0.5); wb.stop_auto_analysis();
-    let job = wb.take_background_saves().remove(0);
-    wb.complete_save(job.ticket, Err("read-only directory".into()));
-    assert_eq!(wb.view(true).auto_analysis.notice.unwrap().message_key, "LizzieFrame.saveFileFailed");
+    for (detail, key) in [
+        ("read-only directory".to_string(), "LizzieFrame.saveFileFailed"),
+        (format!("{FOLDER_UNAVAILABLE}\n/disk/folder"), FOLDER_UNAVAILABLE),
+    ] {
+        let mut s = settings(); s.auto_save = true;
+        wb.start_auto_analysis(s).unwrap().unwrap(); serve(&mut wb, &world, id);
+        info(&mut wb, id, 10, 0, 0.5); wb.stop_auto_analysis();
+        let job = wb.take_background_saves().remove(0);
+        wb.complete_save(job.ticket, Err(detail));
+        assert_eq!(wb.view(true).auto_analysis.notice.unwrap().message_key, key);
+        serve(&mut wb, &world, id);
+    }
     wb.shutdown_engines(lizzie_core::api::EngineScope::Current);
     assert_eq!(wb.start_auto_analysis(settings()).unwrap(), Err("AutoAnalyze.engineUnavailable"));
 }

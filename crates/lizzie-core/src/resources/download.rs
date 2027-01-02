@@ -394,6 +394,8 @@ impl RetryingFetch<'_> {
 /// delivered, else why it was given up ([`ResourceError::Cancelled`] for the one under way when
 /// the download was stopped). The result is the last address's failure when none delivered.
 ///
+/// Makes `directory` when it is missing, but not its parents: one on a drive that is gone stays so.
+///
 /// Never removes an old target before its replacement is fully downloaded and verified.
 /// Cancellation retains `.part` and tries no further address; integrity failures discard it.
 /// Errors writing the file here end the download, retaining `.part`.
@@ -415,7 +417,7 @@ pub fn download(
         return Err(invalid("No download address"));
     }
     check_cancel(cancel)?;
-    fs::create_dir_all(directory)?;
+    crate::storage::location::make_one(directory)?;
     let target = directory.join(&spec.file_name);
     let part = directory.join(format!("{}.part", spec.file_name));
     if let Some(existing) = valid_existing(&target, spec) {

@@ -41,6 +41,15 @@ export function downloadState(): DownloadState | null {
   return chain?.state ?? null;
 }
 
+export function downloadRunning(): boolean {
+  return !!chain && chain.state.phase !== "done" && chain.state.phase !== "failed";
+}
+
+/** What the running chain does, in a sentence. */
+export function runningText({ phase, packageName, modelName }: DownloadState): string {
+  return phase === "check" || phase === "apply" ? product("obTaskCheck") : product("obDownloadRunning", packageName, modelName);
+}
+
 /** Calls `listener` whenever the chain moves; returns its removal. */
 export function onDownloadChange(listener: () => void): () => void {
   listeners.add(listener);
@@ -133,7 +142,16 @@ async function next(): Promise<void> {
   changed();
 }
 
+let folder: string | null = null;
 registerViewHandler((view) => {
+  // What an ended chain left is in the folder used before.
+  if (view.folder.path !== folder) {
+    folder = view.folder.path;
+    if (chain && !downloadRunning()) {
+      chain = null;
+      changed();
+    }
+  }
   if (!chain || chain.task === null) return;
   const r = view.resources;
   const task = r?.task;
@@ -155,9 +173,9 @@ function settle(outcome: ResourceOutcome): void {
   else fail(outcomeText(outcome), outcome.followsDownloadSource);
 }
 
-/** The recommended package and weight for this computer, with their total size; null with why
- *  there is none. */
-export function recommendedDownload(): { asset: Asset; model: Model; packageName: string; modelName: string; size: string } | { reason: string } {
+/** The recommended package and weight for this computer, with the size of what is not in the
+ *  folder yet (`present`: both are); else why there is none. */
+export function recommendedDownload(): { asset: Asset; model: Model; packageName: string; modelName: string; size: string; present: boolean } | { reason: string } {
   const r = resourceView();
   if (!r || r.detecting || !r.machine) return { reason: product("obDownloadDetecting") };
   const option = r.recommendation?.packages.find((p) => p.recommended);
@@ -167,12 +185,12 @@ export function recommendedDownload(): { asset: Asset; model: Model; packageName
   const model = card && r.models.find((m) => m.id === card.id);
   if (!model) return { reason: product("obDownloadNoModel") };
   const needed = (currentPackage(r, asset.id) ? 0 : asset.sizeBytes) + (r.modelPresence[model.id]?.path ? 0 : model.sizeBytes);
-  return { asset, model, packageName: packageTitle(asset, r.packages), modelName: model.displayFamily, size: size(needed) };
+  return { asset, model, packageName: packageTitle(asset, r.packages), modelName: model.displayFamily, size: size(needed), present: needed === 0 };
 }
 
 /** Starts the chain for the recommended pair; one that already runs is left as it is. */
 export function startRecommendedDownload(asset: Asset, model: Model, packageName: string, modelName: string): void {
-  if (chain && chain.state.phase !== "done" && chain.state.phase !== "failed") return;
+  if (downloadRunning()) return;
   chain = { asset, model, task: null, state: { phase: "model", packageName, modelName, reason: "", changeSource: false, bytes: 0, total: null, transfer: null } };
   const r = resourceView();
   if (r?.modelPresence[model.id]?.path) void next();

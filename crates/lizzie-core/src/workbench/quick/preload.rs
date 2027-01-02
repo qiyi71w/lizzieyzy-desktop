@@ -78,7 +78,8 @@ impl Workbench {
     /// only when the warm-up is scheduled; here unchecking it while the warm-up waits stops it.
     fn warmup_action(&self, w: Warmup) -> Action {
         let a = &self.config.analysis_engine;
-        if !a.preload || !self.warmup_context_eligible() {
+        let off = self.engines.local_off().is_some() && self.analysis_runs_here(super::AnalysisPurpose::AutoQuick);
+        if !a.preload || off || !self.warmup_context_eligible() {
             return Action::Stop;
         }
         // The primary engine: the foreground one, or the one that failed in its seat.

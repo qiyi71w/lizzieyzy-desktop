@@ -508,18 +508,21 @@ fn prepare_adaptive_with_route(
     on_event: impl FnMut(r::DownloadEvent),
     verify: impl FnOnce(&Path) -> Result<(), UpdateError>,
 ) -> (Result<PathBuf, DownloadFailure>, r::RouteObservation) {
-    let (res, mut obs) = r::download_adaptive_with_route(
-        fetch,
-        clock,
-        &job.dir,
-        &job.spec,
-        plan,
-        hints,
-        policy,
-        &job.cancel,
-        progress,
-        on_event,
-    );
+    let (res, mut obs) = match std::fs::create_dir_all(&job.dir) {
+        Ok(()) => r::download_adaptive_with_route(
+            fetch,
+            clock,
+            &job.dir,
+            &job.spec,
+            plan,
+            hints,
+            policy,
+            &job.cancel,
+            progress,
+            on_event,
+        ),
+        Err(e) => (Err(e.into()), r::RouteObservation::default()),
+    };
     match res {
         Ok(done) => match verify(&done.path) {
             Ok(()) => (Ok(done.path), obs),

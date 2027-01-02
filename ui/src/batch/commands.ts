@@ -99,6 +99,7 @@ function showNotice(v: WorkbenchView): void {
   if (!n || n.id === lastNotice) return;
   lastNotice = n.id;
   const failures = n.failures.map((f) => `${noticeText(f.message_key)}: ${f.path}`);
+  if (n.failures.some((f) => f.detail.startsWith("product.folderUnavailable"))) failures.push(product("folderUnavailable"));
   // A batch that ended on an unreadable record names it in its own line only. One the analysis
   // engine does not analyse says why (棋类不符, or its rules were refused) in place of the key.
   const end = n.unfit ? analysisUnfitText(n.unfit) : noticeText(n.message_key);

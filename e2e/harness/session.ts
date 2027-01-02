@@ -2,9 +2,9 @@
 // directory and loopback channel port, observed through the channel and driven through `Input`.
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Command, WorkbenchView } from "../../ui/src/contract/generated.ts";
@@ -42,6 +42,11 @@ export interface SessionOptions {
   /** With `engine`: further entries of the same KataGo after the default one, each with its own
    *  id and name; scenarios select them by id. */
   moreEngines?: { id: string; name: string }[];
+  /** With `engine`: KataGo, its network and its configuration are in the application's own engines
+   *  and games folder (`folder`), as an engine the application installed. */
+  engineInFolder?: boolean;
+  /** Folders and files the application hands to the system are recorded (`opened`), not opened. */
+  recordOpened?: boolean;
 }
 
 /** One start of the application: its process, ours (`child`) or one it started in its place. */
@@ -77,6 +82,8 @@ export class ScenarioFailure extends Error {
 export class Session {
   readonly dir: string;
   readonly home: string;
+  /** The engines and games folder at its default place. */
+  readonly folder: string;
   readonly deadline: number;
   #options: SessionOptions;
   #display: Display | null = null;
@@ -100,6 +107,7 @@ export class Session {
   constructor(dir: string, deadline: number, options: SessionOptions) {
     this.dir = dir;
     this.home = join(dir, "home");
+    this.folder = join(this.home, ".local", "share", APP_ID, "resources");
     this.deadline = deadline;
     this.#options = options;
     mkdirSync(dir, { recursive: false });
@@ -165,6 +173,8 @@ export class Session {
       LIZZIEYZY_TAURI_FRAMES: join(this.dir, "frames.jsonl"),
       WEBKIT_DISABLE_COMPOSITING_MODE: "1",
     });
+
+    if (this.#options.recordOpened) env.PATH = `${this.#recordingOpeners()}:${env.PATH}`;
 
     this.#displayStart = startDisplay(this.dir, this.deadline, env);
     this.#display = await this.#displayStart;
@@ -295,6 +305,23 @@ export class Session {
     await this.#attach(run);
   }
 
+  /** A folder with stand-ins for the programs the application opens a path with: `xdg-open`, and
+   *  under WSL `powershell.exe`, which gets it in a variable. */
+  #recordingOpeners(): string {
+    const bin = join(this.dir, "bin");
+    mkdirSync(bin);
+    const log = join(this.dir, "opened.log");
+    writeFileSync(join(bin, "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${log}'\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "powershell.exe"), `#!/bin/sh\nprintf '%s\\n' "$OPEN_RS_TARGET" >> '${log}'\n`, { mode: 0o755 });
+    return bin;
+  }
+
+  /** With `recordOpened`: the paths the application handed to the system so far. */
+  opened(): string[] {
+    const log = join(this.dir, "opened.log");
+    return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
+  }
+
   #engineEntry(): object {
     const assets = process.env.E2E_ASSETS;
     if (!assets) throw new Blocked(`engine assets unavailable: ${process.env.E2E_ASSETS_BLOCKED ?? "not prepared"}`);
@@ -306,14 +333,25 @@ export class Session {
       .replace(/^logDir = .*$/m, `logDir = ${logs}`)
       .replace(/^logSearchInfo = .*$/m, "logSearchInfo = false")
       .replace(/^numSearchThreads = .*$/m, `numSearchThreads = ${SEARCH_THREADS}`);
-    const cfgPath = join(this.dir, "gtp.cfg");
+    let { katago, network } = engine;
+    let cfgPath = join(this.dir, "gtp.cfg");
+    if (this.#options.engineInFolder) {
+      const program = join(this.folder, "engines", "katago");
+      const weights = join(this.folder, "weights");
+      const configs = join(this.folder, "configs");
+      for (const dir of [weights, configs]) mkdirSync(dir, { recursive: true });
+      // Without the links beside the program (an AppImage's icons): a folder with one does not move.
+      cpSync(dirname(katago), program, { recursive: true, filter: (from) => !lstatSync(from).isSymbolicLink() });
+      cpSync(network, join(weights, basename(network)));
+      [katago, network, cfgPath] = [join(program, basename(katago)), join(weights, basename(network)), join(configs, "gtp.cfg")];
+    }
     writeFileSync(cfgPath, cfg);
     const quote = (p: string) => (/\s/.test(p) ? `"${p}"` : p);
     return {
       id: ENGINE_ID,
       // Longer than the status lines are wide, as an entry named after its network is.
       name: "KataGo (g170-b6c96-s175395328-d26788732 end-to-end test network)",
-      command: `${quote(engine.katago)} gtp -model ${quote(engine.network)} -config ${quote(cfgPath)}`,
+      command: `${quote(katago)} gtp -model ${quote(network)} -config ${quote(cfgPath)}`,
       isDefault: true,
     };
   }

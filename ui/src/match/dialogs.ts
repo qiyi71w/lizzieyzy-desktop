@@ -22,6 +22,7 @@ import { chosenEntry, chosenId, gameEngineSelect } from "../engine/category";
 import { drawBiasRow, gomokuRecord } from "../editing/gomoku";
 import { matchOpeningRow } from "../openings/library";
 import { locateControl } from "../search/highlight";
+import { savedGamesText } from "../savedGames";
 import "./match.css";
 
 registerProduct({
@@ -583,7 +584,7 @@ async function openEnginePkConfig(): Promise<void> {
   const maxMoves = field(String(s.maxMoves), "match.maxMoves", "int");
   const maxOn = toggle(body, t("EnginePkConfig.lblGameMAX"), "", s.maxMovesEnabled, "match.maxMovesOn", maxMoves);
   groupTitle(body, product("matchGroupKifu"));
-  const autoSave = toggle(body, t("EnginePkConfig.chkAutosave"), "", s.autoSave, "match.autoSave");
+  const autoSave = toggle(body, t("EnginePkConfig.chkAutosave"), savedGamesText("engine_match"), s.autoSave, "match.autoSave");
   const saveWinrate = toggle(body, t("EnginePkConfig.chkSaveWinrate"), "", s.saveWinrate, "match.saveWinrate");
   const batchName = field(s.batchName, "match.batchName");
   row(body, named(t("EnginePkConfig.lblnameSetting")), "", batchName);
@@ -657,7 +658,7 @@ async function openEnginePkConfig(): Promise<void> {
 
 /** A non-modal window over the workbench: the dialog frame with a close button in its title;
  *  Escape in the window is that button. */
-function toolWindow(cls: string, title: string, closeKey: string, close: () => void): HTMLDivElement {
+export function toolWindow(cls: string, title: string, closeKey: string, close: () => void): HTMLDivElement {
   const box = el("div", `modal-box match-window ${cls}`);
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", title);

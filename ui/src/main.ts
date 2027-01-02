@@ -36,6 +36,8 @@ import "./about";
 import "./update";
 import "./dataMove";
 import "./portableNotCopied";
+import "./arrangementLeft";
+import "./folderUnavailable";
 import { startNoticesClosed } from "./startNotices";
 import "./quickLinks";
 import { boardUi, candidatesShownFor, onBoardUiChange } from "./display/state";
