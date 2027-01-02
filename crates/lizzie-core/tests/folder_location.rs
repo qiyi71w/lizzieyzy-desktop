@@ -691,9 +691,14 @@ fn stopping_a_change_brings_everything_back() {
     assert_eq!(wb.view(true).folder.outcome.unwrap().end, FolderEnd::Cancelled);
     assert_eq!(tree(&new), other);
     assert_eq!(world.running(), [text(&old.join("engines/katago"))]);
-    // The start probes the engine with one request, which it stops at once.
+    assert!(!analyses(&sent), "paused as before: {sent:?}");
+}
+
+/// Whether the engine analyses after the commands `sent`. The start probes it with one request,
+/// which it stops at once.
+fn analyses(sent: &[String]) -> bool {
     let last = sent.iter().rposition(|line| line.starts_with("kata-analyze"));
-    assert!(last.is_none_or(|at| sent[at + 1..].contains(&"stop".into())), "paused as before: {sent:?}");
+    last.is_some_and(|at| !sent[at + 1..].contains(&"stop".into()))
 }
 
 #[test]
@@ -1499,13 +1504,19 @@ fn a_move_that_fails_at_any_step_leaves_one_folder_with_its_engine() {
         let mine = old.join("games/MyGames/mine.sgf");
         put(&mine, "(;SZ[19];B[pd])");
         open(&mut wb, &mine);
+        let paused = fail_at % 2 == 0;
+        if paused {
+            // Opening a record goes on analysing.
+            wb.toggle_analysis().unwrap();
+        }
         let before = tree(&old);
         let choice = new_in(&home);
         let new = home.at("disk").join(FOLDER_NAME);
         let files = Fake { fail_at: Some(fail_at), ..across(&home) };
         let end = change(&mut wb, choice, &files);
-        world.serve(&mut wb);
+        let sent = world.serve(&mut wb);
         let step = files.refused.borrow().clone();
+        assert_eq!(analyses(&sent), !paused, "after {step}: {sent:?}");
         let outcome = wb.view(true).folder.outcome.unwrap();
         let used = match end {
             FolderEnd::Switched { .. } => &new,
@@ -1642,9 +1653,13 @@ fn the_folder_a_link_points_to_can_be_chosen_and_then_moved() {
 
 #[test]
 fn a_move_can_be_stopped_until_the_new_folder_is_in_use() {
-    for stop in ["while copying", "when the copy is whole", "by closing the program"] {
+    let stops = ["while copying", "when the copy is whole", "by closing the program"];
+    for (stop, paused) in stops.into_iter().flat_map(|stop| [(stop, false), (stop, true)]) {
         let (home, world) = (Home::new(), World::default());
         let mut wb = with_engine(&home, &world);
+        if paused {
+            wb.toggle_analysis().unwrap();
+        }
         let old = home.roots().default_resources();
         let before = tree(&old);
         let planned = { let choice = new_in(&home); plan(&mut wb, choice).unwrap() };
@@ -1678,7 +1693,8 @@ fn a_move_can_be_stopped_until_the_new_folder_is_in_use() {
             let cleaned = cleanup.run(&files, &mut |_, _| {});
             wb.complete_folder_cleanup(cleaned);
         }
-        world.serve(&mut wb);
+        let sent = world.serve(&mut wb);
+        assert_eq!(analyses(&sent), !paused, "{stop}: {sent:?}");
         let view = wb.view(true).folder;
         assert!(view.task.is_none());
         let outcome = view.outcome.unwrap();

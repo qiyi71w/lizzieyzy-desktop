@@ -186,6 +186,7 @@ impl Files for Fake {
             let bytes = std::fs::read(from).unwrap();
             std::fs::write(to, &bytes[..bytes.len() / 2]).unwrap();
         })?;
+        let to = &self.at(to);
         let content = SystemFiles.copy_new(from, to, go_on)?;
         if self.corrupt {
             let mut bytes = std::fs::read(to).unwrap();
@@ -203,7 +204,7 @@ impl Files for Fake {
     }
     fn digest_while(&self, file: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::Result<[u8; 32]> {
         self.change(format!("compare {}", file.display()), || {})?;
-        SystemFiles.digest_while(file, go_on)
+        SystemFiles.digest_while(&self.at(file), go_on)
     }
     fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.change(format!("name {} -> {}", from.display(), to.display()), || {})?;
@@ -211,7 +212,7 @@ impl Files for Fake {
     }
     fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.change(format!("link {} -> {}", from.display(), to.display()), || {})?;
-        SystemFiles.hard_link(from, to)
+        SystemFiles.hard_link(&self.at(from), &self.at(to))
     }
     fn takes_hard_links(&self, _: &Path) -> io::Result<bool> {
         self.alive()?;

@@ -376,7 +376,8 @@ mod tests {
 
     #[test]
     fn only_a_folder_that_can_be_deleted_is_answered_as_one_and_the_reason_is_told() {
-        for (identifier, _) in LANGUAGES {
+        let begins = ["This folder has no ", "这个文件夹里没有", "這個資料夾裡沒有", "このフォルダーには", "이 폴더에는"];
+        for ((identifier, _), begins) in LANGUAGES.into_iter().zip(begins) {
             let dir = tempfile::tempdir().unwrap();
             let folder = dir.path().canonicalize().unwrap().join("games folder");
             let roots = home(dir.path(), &folder);
@@ -386,6 +387,7 @@ mod tests {
             assert_eq!(run(&roots, &["--uninstall-info".as_ref(), answer.as_ref(), language.as_ref()]), LEFT);
             let words = Words::of(Language::of(identifier)).unwrap();
             let reason = reason(&Why::Folder(FolderProblem::NotMarked), &words);
+            assert!(reason.starts_with(begins), "{identifier}: {reason}");
             assert_eq!(read(&answer), format!("{}\r\n\r\n{reason}\r\n", folder.display()));
             let delete: [&OsStr; 6] = [
                 "--uninstall-delete".as_ref(),

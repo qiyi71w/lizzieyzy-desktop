@@ -250,10 +250,7 @@ fn the_content_list_names_every_place() {
     let storage = s.roots.storage();
     let folder: ResourcesFolder = storage.resources();
     let store = lizzie_core::resources::ResourceStore::new(&storage.resources_dir);
-    for (old, place) in PLACES {
-        assert_eq!(s.place(old), s.roots.local_data.join(place).join(""));
-    }
-    let places = [
+    let arranged = [
         folder.strength_models(),
         folder.strength_cache(),
         folder.contribution(),
@@ -261,6 +258,9 @@ fn the_content_list_names_every_place() {
         folder.engine_games(),
         folder.analyzed_games(),
         folder.contribute_games(),
+    ];
+    assert_eq!(arranged, PLACES.map(|(_, place)| s.roots.local_data.join(place)));
+    let places = [
         store.downloads_dir(),
         store.weights_dir(),
         store.human_sl_models_dir(),
@@ -269,7 +269,7 @@ fn the_content_list_names_every_place() {
         store.gtp_config(),
         store.analysis_config(),
     ];
-    for place in places {
+    for place in arranged.into_iter().chain(places) {
         let first = place
             .strip_prefix(folder.root())
             .unwrap()
@@ -770,18 +770,18 @@ fn a_folder_that_is_a_link_to_another_volume_gets_checked_copies() {
     let other = s.dir.path().join("other volume");
     std::fs::rename(&s.roots.resources, &other).unwrap();
     std::os::unix::fs::symlink(&other, &s.roots.resources).unwrap();
-    let files = s.across();
-    finished(&s.arrange(&files));
+    let before = tree(&s.roots.local_data);
+    let failed = s.arrange(&Fake { corrupt: true, ..s.across() });
+    assert_eq!(failed.error.map(|e| e.kind()), Some(ErrorKind::InvalidData));
+    let mut after = tree(&s.roots.local_data);
+    after.remove(Path::new(JOURNAL));
+    assert_eq!(after, before, "a copy that differs keeps every source");
+    assert_eq!(std::fs::read_link(&s.roots.resources).unwrap(), other);
+
+    finished(&s.arrange(&s.across()));
     s.assert_arranged("a link");
     assert_eq!(std::fs::read_link(&s.roots.resources).unwrap(), other);
     assert!(other.join("games/MyGames").is_dir() && other.join(MARKER).is_file());
-    let log = files.log.borrow();
-    for (file, _) in FILES {
-        let source = text(&s.local(file));
-        let copied = log.iter().position(|step| step.starts_with(&format!("copy {source} ")));
-        let removed = log.iter().position(|step| *step == format!("rm {source}"));
-        assert!(copied.is_some() && copied < removed, "{file}: {log:#?}");
-    }
 }
 
 /// Links are not followed. Across volumes they stay; on one volume a link that names its target
