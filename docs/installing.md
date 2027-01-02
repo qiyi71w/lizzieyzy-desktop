@@ -36,7 +36,7 @@ approved (see [Updates](updates.md#the-website-mirror)); it does not yet.
 administrator rights; the default folder is `%LOCALAPPDATA%\LizzieYzy Next` and you can choose
 another one. If the Microsoft Edge WebView2 Runtime is missing, the installer downloads and
 installs it. Installing a newer version over an existing one updates it in place. If you choose
-*Uninstall before installing* there, only the program is replaced: none of your data is deleted.
+**Uninstall before installing** (安装前卸载) there, only the program is replaced: none of your data is deleted.
 The installer and the uninstaller use the system's language: Simplified or Traditional Chinese,
 Japanese, Korean, or English for every other one.
 
@@ -243,16 +243,17 @@ what you tick in the [Windows uninstaller](#windows); deleting a
 portable folder deletes its `user-data` with it.
 
 On macOS and Linux, removing the program asks nothing about your data. To delete it, close the
-program first, then delete by hand:
+program first, then delete by hand. If the program ended while it moved the engines and games
+folder, start it once more before that and before you delete any file below: it finishes or undoes
+the move, and only then do you know where the folder is.
 
 - **Engines and games**: the folder **Engine settings** (引擎设置) > **Location** (存放位置)
   shows; look it up before you remove the program. Unless you changed it, it is `resources` in the
   folder for logs, engines and other data above. If you chose another location, the file
   `engines-and-games-folder.json` in that same folder names it; delete this file too, so that a
-  later installation uses the default place. If `folder-move.json` is there as well, a move of the
-  folder was not finished: start the program once before you remove it, so that it finishes the
-  move. Delete the whole folder only if nothing of your own is in it. Copy the games you want to
-  keep from its `games` folder first.
+  later installation uses the default place. If `folder-move.json` is there as well, a move to
+  another disk is not finished yet. Delete the whole folder only if nothing of your own is in it.
+  Copy the games you want to keep from its `games` folder first.
 - **Settings and logs**: everything else in the folders above. To keep your engines and games, do
   not delete these, which are not settings or logs:
   - `resources`, and `engines-and-games-folder.json`, which names the folder when you chose another

@@ -485,7 +485,7 @@ or growing, so it is the one folder to back up or look in: engine packages and w
 and caches, what **Contribute** (跑谱贡献) downloads, and the automatically saved games. The
 file `.lizzieyzy-next-data` in it marks it as this program's; leave it there.
 
-Automatically saved games are in its `games/` folder, in the same place for every user. **File** >
+Automatically saved games are in its `games/` folder, in the same place for every user. **File** (文件) >
 **Open auto-saved games** (打开自动保存的棋谱) opens it, making it first when nothing has been
 saved yet:
 
@@ -601,11 +601,11 @@ fills back in.
 
 **Engine settings** (引擎设置) > **Location** (存放位置) shows where the
 [engines and games folder](#data-folders) is, the space it takes and the free space of its disk.
-**Open engines and games folder** (打开引擎与棋谱文件夹) and **Open games folder**
-(打开棋谱文件夹) open it. Only this folder can be somewhere else; settings and logs always stay in
-the system's folders.
+**Open engines and games folder** (打开引擎与棋谱文件夹) opens it, and **Open games folder**
+(打开棋谱文件夹) opens the `games/` folder in it. Only this folder can be somewhere else: the
+settings and logs of an installed program always stay in the system's folders.
 
-**An engines and games folder you already have.** **Use existing folder…** (选用已有文件夹…) takes
+**An engines and games folder you already have.** **Use existing folder** (选用已有文件夹) takes
 a folder this program has used before, for example the one of an earlier installation or one on
 another disk. Choose the folder itself or the folder that contains it; the program recognizes it by
 the file `.lizzieyzy-next-data` in it. Before anything changes, the question shows the full path and
@@ -622,7 +622,7 @@ whose files are not in that folder. The entries are kept as they are. After you 
 - the folder used so far stays as it is. **Location** lists it under **Earlier folders**
   (以前的文件夹) with its size, and the program no longer reads or writes it.
 
-**Moving the folder.** **Move to another location…** (移到其他位置…) takes the whole folder, with
+**Moving the folder.** **Move to another location** (移到其他位置) takes the whole folder, with
 the files you put in it yourself, to a folder named `lizzieyzy-next-data` in the place you choose;
 **Move back to default location** (移回默认位置) brings it back. If a folder with that name is
 already there, the program offers to use it when it is an engines and games folder, uses it when it
@@ -660,7 +660,7 @@ While a move is unfinished, or when one begins during the copy, the portable pro
 the installed program's data and says why. Try again once the move is done.
 
 While the folder is still empty (no engines, weights, models, downloads or games yet),
-**Change location…** (更换位置…) creates a new one in the place you choose instead.
+**Change location** (更换位置) creates a new one in the place you choose instead.
 
 The program does not restart for any of these changes: the local engines stop, and afterwards go on
 as they were; remote engines are not interrupted, and you can go on viewing, editing and saving
@@ -682,7 +682,7 @@ starts, the program opens without local engines, says why and creates nothing th
 
 - **Retry** (重试) looks again. Once the disk is connected, the engines start as usual, without a
   restart; a remote engine you switched to meanwhile stays in use;
-- **Choose another location…** (选择其他位置…) uses another engines and games folder or creates an
+- **Choose another location** (选择其他位置) uses another engines and games folder or creates an
   empty one;
 - **Use default location** (改用默认位置) goes back to `resources/` in the local data folder.
 

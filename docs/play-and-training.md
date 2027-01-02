@@ -42,12 +42,12 @@ available again.
   confirmation), **Stop game** (结束对局) (`Space`) and the engine's own resignation or the human's
   timeout end the game as Java does: the result (B+R, W+R, B+T, W+T) is recorded, the played line
   becomes the main line, the game is saved as `MyGames/<time>(<black>_Vs_<white>).sgf` among the
-  automatically saved games (**File** > **Open auto-saved games** (打开自动保存的棋谱) opens their
+  automatically saved games (**File** (文件) > **Open auto-saved games** (打开自动保存的棋谱) opens their
   folder, and the dialog's **Auto Save Game Record** (自动保存棋谱) switch shows it), and analysis
   stays paused; a finished game is counted with **Game** > **Final score** (终局点目). If that save
   fails (the
   [engines and games folder](settings-and-data.md#location-of-the-engines-and-games-folder) may be on a disk
-  that is not connected), `Game not saved automatically` says why and where at once, and **Save as…** (另存为…)
+  that is not connected), `Game not saved automatically` says why and where at once, and **Save as** (另存为)
   there saves that very game, even when the next one is already running; the open record and its
   unsaved changes stay as they are. The notice stays until the game is saved or you choose
   **Don't save** (不保存). Closing the program with such games asks once for all of them: **Stay**

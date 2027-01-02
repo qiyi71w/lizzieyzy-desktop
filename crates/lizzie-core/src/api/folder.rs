@@ -18,7 +18,9 @@ pub enum FolderCommand {
     Plan { choice: FolderChoice },
     /// Carries out the plan the user confirmed.
     Switch { plan: u64 },
-    /// Stops the change under way; everything stays as it was.
+    /// Stops the change under way before the new folder is in use: the old one stays in use, and
+    /// [`FolderView::outcome`] says what could not be removed or was kept in the new place. Later
+    /// it does nothing.
     Cancel,
     /// 重试: looks for the unavailable folder again.
     Retry,

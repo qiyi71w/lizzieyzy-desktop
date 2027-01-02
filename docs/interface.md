@@ -532,8 +532,8 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   (使用文件夹里已有的引擎包), which adds an engine beside them, while **Keep using the current
   engines** (继续使用现有的引擎) is chosen at first; or this computer and the ways to get one: download the
   recommended package and weight, an engine package already in the engines and games folder (shown
-  when there is one: **Next** asks for a weight, checks that the engine starts and then asks as
-  **Use this setup** does, without a download), an existing KataGo, a downloaded package, or
+  when there is one: **Next** (下一步) asks for a weight, checks that the engine starts and then asks as
+  **Use this setup** (使用此配置) does, without a download), an existing KataGo, a downloaded package, or
   later; while this
   computer is still being detected an existing KataGo is proposed, and the download once its
   recommendation arrives, unless the user chose a way), **Rules** (KataGo's startup rules;
@@ -581,7 +581,7 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   first and end the guide; what was saved stays. **Rules** applies the rules as the rules
   panel's **Apply** when a KataGo is ready and goes on once KataGo reads them back; a
   refusal, no answer within 10 seconds or a replaced engine keeps the page with the reason, and
-  **Next** (下一步) tries again. Without a ready KataGo it saves them, and the engine takes them
+  **Next** tries again. Without a ready KataGo it saves them, and the engine takes them
   as it starts. Tab and Shift+Tab stay in the guide; the focus starts on the page's first
   control.
 - **Settings > Initialization settings** opens the guide again from **Engine**, every step free
