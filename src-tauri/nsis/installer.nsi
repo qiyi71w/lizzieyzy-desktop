@@ -476,7 +476,7 @@ Var DataResult         ; what the program said to the deletion: its exit code, `
 ; The program's exit code when its text says what stays
 !define DATA_LEFT 3
 ; What is not settings and logs in the system folders (`system_folder_names` in uninstall.rs)
-!define NOT_SETTINGS "resources$\r$\nstrength-models$\r$\nstrength-humansl40-policy-cache$\r$\ncontribution$\r$\nMyGames$\r$\nEngineGames$\r$\nAnalyzedGames$\r$\nContributeGames$\r$\nengines-and-games-folder.json"
+!define NOT_SETTINGS "resources$\r$\nstrength-models$\r$\nstrength-humansl40-policy-cache$\r$\ncontribution$\r$\nMyGames$\r$\nEngineGames$\r$\nAnalyzedGames$\r$\nContributeGames$\r$\nfolder-move.json$\r$\nengines-and-games-folder.json"
 ; A text box that wraps long paths and can be scrolled and copied from
 !define TEXTBOX 'nsDialogs::CreateControl EDIT "${DEFAULT_STYLES}|${WS_TABSTOP}|${WS_VSCROLL}|${ES_MULTILINE}|${ES_AUTOVSCROLL}|${ES_READONLY}" "${WS_EX_CLIENTEDGE}"'
 

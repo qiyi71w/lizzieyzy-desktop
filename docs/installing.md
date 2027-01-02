@@ -52,6 +52,8 @@ which are independent and start unticked:
   and games folder, whose real path the page shows, **with every file in them**, including games
   and weights you put there yourself. Deleted games cannot be recovered. Files outside those
   subfolders are kept, and the folder with them. A later installation uses the default place again.
+  If the folder was being moved and the move is not finished, only the folder in use is deleted; the
+  other place is listed and nothing in it is deleted.
 
 Links (symbolic links and directory junctions) are not followed: what they point to is kept. The
 engines and games are kept when their folder cannot be found (its disk is not connected), cannot
@@ -110,7 +112,8 @@ it once after it opens, and it stays where it was. When the installed program ha
 moving its version `0.1.0` data, nothing is copied: start the installed program once, then open
 the portable program again. Engines and games are copied from wherever the installed program
 keeps them. If that folder cannot be read, for example because its disk is not connected,
-nothing is copied either: connect the disk and choose **Copy data** again. The details are in
+nothing is copied either: connect the disk and choose **Copy data** again. The same goes while the
+installed program is moving that folder or was interrupted at it: let it finish, or start it once. The details are in
 [Settings and data](settings-and-data.md#data-folders).
 
 The portable program needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and
@@ -241,12 +244,15 @@ program first, then delete by hand:
   shows; look it up before you remove the program. Unless you changed it, it is `resources` in the
   folder for logs, engines and other data above. If you chose another location, the file
   `engines-and-games-folder.json` in that same folder names it; delete this file too, so that a
-  later installation uses the default place. Delete the whole folder only if nothing of your own is
-  in it. Copy the games you want to keep from its `games` folder first.
+  later installation uses the default place. If `folder-move.json` is there as well, a move of the
+  folder was not finished: start the program once before you remove it, so that it finishes the
+  move. Delete the whole folder only if nothing of your own is in it. Copy the games you want to
+  keep from its `games` folder first.
 - **Settings and logs**: everything else in the folders above. To keep your engines and games, do
   not delete these, which are not settings or logs:
   - `resources`, and `engines-and-games-folder.json`, which names the folder when you chose another
     location;
+  - `folder-move.json`, which the program needs to finish an interrupted move of the folder;
   - `strength-models`, `strength-humansl40-policy-cache`, `contribution`, `MyGames`, `EngineGames`,
     `AnalyzedGames` and `ContributeGames`: models, contribution files and automatically saved games
     of an earlier version that are not in `resources` (or the location you chose) yet. If you see

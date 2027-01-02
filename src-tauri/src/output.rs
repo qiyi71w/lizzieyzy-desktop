@@ -405,7 +405,7 @@ pub fn resolve_exit_games(app: AppHandle, state: tauri::State<'_, State>, reques
     }
 }
 
-fn cancel_exit(shared: &Shared) {
+pub(crate) fn cancel_exit(shared: &Shared) {
     use std::sync::atomic::Ordering;
     shared.restart_after_exit.store(false, Ordering::SeqCst);
     shared.close_after_saves.store(false, Ordering::SeqCst);
@@ -462,7 +462,7 @@ fn write_exit(app: &AppHandle, shared: &Shared, request: u64, thumbnail: Option<
     }
 }
 
-fn close_main(app: &AppHandle) {
+pub(crate) fn close_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.close();
     }

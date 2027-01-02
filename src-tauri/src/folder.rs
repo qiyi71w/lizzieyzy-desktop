@@ -8,8 +8,12 @@ use std::time::{Duration, Instant};
 
 use lizzie_core::api::{ApiError, CommandResult, ErrorKind, FolderCommand, FolderRefusal, FolderResult};
 use lizzie_core::settings::Language;
+use lizzie_core::storage::location::{self, Location};
 use lizzie_core::storage::migration::SystemFiles;
-use lizzie_core::workbench::{folder_changing_text, FolderStep};
+use lizzie_core::storage::moving::{self, Resumed};
+use lizzie_core::storage::process_lock::ProcessLock;
+use lizzie_core::storage::StorageRoots;
+use lizzie_core::workbench::{folder_changing_text, FolderExit, FolderStep};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -133,22 +137,35 @@ fn switch(app: &AppHandle, shared: &State, id: u64) {
     publish(app, shared);
     if let Some(job) = job {
         let mut shown: Option<Instant> = None;
-        let ready = job.run(&SystemFiles, &mut |done, total| {
+        let mut progress = |done, total| {
             if shown.is_none_or(|at| at.elapsed() >= Duration::from_millis(120)) {
                 shown = Some(Instant::now());
                 if shared.workbench.lock().unwrap().folder_progress(id, done, total) {
                     publish(app, shared);
                 }
             }
-        });
-        let cleanup = shared.workbench.lock().unwrap().complete_folder_switch(id, ready, &SystemFiles);
+        };
+        let ready = job.run(&SystemFiles, &mut progress);
+        let (cleanup, usable) = {
+            let mut wb = shared.workbench.lock().unwrap();
+            (wb.complete_folder_switch(id, ready, &SystemFiles), wb.folder_guard().is_usable())
+        };
         crate::check_launches(app, shared);
         publish(app, shared);
-        if let Some(cleanup) = cleanup {
-            cleanup.run(&SystemFiles);
+        // What this computer and the folder in use have: at once when it is in use already, as
+        // what is left to remove may take long.
+        if usable {
+            crate::resources::startup(app.clone(), shared.clone());
         }
-        // What this computer and the folder in use have, and how full it is.
-        crate::resources::startup(app.clone(), shared.clone());
+        if let Some(cleanup) = cleanup {
+            let cleaned = cleanup.run(&SystemFiles, &mut progress);
+            shared.workbench.lock().unwrap().complete_folder_cleanup(cleaned);
+            crate::check_launches(app, shared);
+            publish(app, shared);
+        }
+        if !usable {
+            crate::resources::startup(app.clone(), shared.clone());
+        }
     }
     measure(app, shared);
     // The window was closed meanwhile and waits for the change to end.
@@ -156,6 +173,36 @@ fn switch(app: &AppHandle, shared: &State, id: u64) {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.close();
         }
+    }
+}
+
+/// The move the program ended in before is finished or taken back, when this process is the only
+/// one; before anything reads the settings. With `found`, the location then.
+pub fn resume(roots: &StorageRoots, found: Location, lock: &mut ProcessLock) -> (Location, Option<Resumed>) {
+    let begun = found.moving.is_some() || roots.local_data.join(moving::LIST).exists();
+    if !begun || lock.alone().is_err() {
+        return (found, None);
+    }
+    let resumed = moving::resume(&roots.local_data, &found, Some(&roots.storage().config_file), &SystemFiles);
+    lock.share();
+    (location::locate(roots), resumed)
+}
+
+/// The user's answer to the question of closing the program during a move.
+#[tauri::command]
+pub fn resolve_exit_folder(app: AppHandle, state: tauri::State<'_, State>, leave: bool) {
+    if !leave {
+        crate::output::cancel_exit(&state);
+        return;
+    }
+    // Held until the end of the change is told to close the window.
+    let mut wb = state.workbench.lock().unwrap();
+    let wait = wb.folder_exit(true) == FolderExit::Wait;
+    state.close_after_folder.store(wait, Ordering::SeqCst);
+    drop(wb);
+    publish(&app, &state);
+    if !wait {
+        crate::output::close_main(&app);
     }
 }
 

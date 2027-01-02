@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use lizzie_core::settings::{self, Persisted};
 use lizzie_core::storage::arrangement::{self, Arrangement, LeftWhy, JOURNAL};
-use lizzie_core::storage::folder::{ResourcesFolder, MARKER, ROOT_FILES, SUBFOLDERS};
+use lizzie_core::storage::folder::{ResourcesFolder, MARKER, MOVE_MARK, ROOT_FILES, SUBFOLDERS};
 use lizzie_core::storage::migration::{self, Files, SystemFiles, Why};
 use lizzie_core::storage::{portable, Platform, StorageRoots, SystemDirs};
 
@@ -281,7 +281,7 @@ fn the_content_list_names_every_place() {
             .to_string();
         assert!(SUBFOLDERS.contains(&first.as_str()), "{}", place.display());
     }
-    assert_eq!(ROOT_FILES, [MARKER]);
+    assert_eq!(ROOT_FILES, [MARKER, MOVE_MARK]);
 }
 
 #[test]

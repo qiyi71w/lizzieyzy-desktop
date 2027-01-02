@@ -4,6 +4,7 @@
 //! - `combination_…`: the four combinations, at the default and at a chosen place;
 //! - `user_…`: the user's own files in and beside the program's subfolders;
 //! - `link_…`, `folder_…`, `earlier_…`, `identity_…`: what is never followed or touched;
+//! - `unfinished_…`: a move of the folder that was cut off, at every one of its steps;
 //! - `failure_…`: every single step refused, and the process ending at every step;
 //! - `running_…`: another copy of the program;
 //! - `by_hand_…`: what the user is told to delete instead.
@@ -16,9 +17,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lizzie_core::storage::folder::{MARKER, SUBFOLDERS};
-use lizzie_core::storage::location::{self, FolderPlace, FolderProblem, RECORD};
+use lizzie_core::storage::folder::{MARKER, MOVE_MARK, ROOT_FILES, SUBFOLDERS};
+use lizzie_core::storage::location::{self, FolderPlace, FolderProblem, Move, RECORD};
 use lizzie_core::storage::migration::{Files, SystemFiles};
+use lizzie_core::storage::moving::{self, LIST};
 use lizzie_core::storage::process_lock::{ProcessLock, Start, IN_USE, SWITCH};
 use lizzie_core::storage::uninstall::{self, Choice, Left, Progress, Why};
 use lizzie_core::storage::{portable, Platform, StorageRoots, SystemDirs};
@@ -581,6 +583,167 @@ fn earlier_place_or_system_folder_inside_a_subfolder_stays() {
     assert!(roots.config != moved.config);
 }
 
+// ----------------------------------------------------------------------- an unfinished move
+
+/// The user's own file beside the program's subfolders: it moves with the folder.
+const NOTE: &str = "我的笔记.txt";
+
+/// The program's data as a move that `files` lets go so far leaves it: from the default place to
+/// [`CHOSEN`], or `back`.
+fn moved(back: bool, files: impl FnOnce(&Home) -> Fake) -> (Home, Fake) {
+    let home = Home::with(back.then_some(CHOSEN));
+    let (local, default, chosen) = (home.roots().local_data, home.roots().default_resources(), home.at(CHOSEN));
+    fs::create_dir_all(chosen.parent().unwrap()).unwrap();
+    let (from, to) = if back { (&chosen, &default) } else { (&default, &chosen) };
+    put(from.join(NOTE), "mine");
+    let files = files(&home);
+    let survey = moving::survey(from, &SystemFiles).unwrap();
+    let record = moving::Record { local_data: local, named: back.then(|| chosen.clone()), left: Vec::new() };
+    if let Ok(mut moved) = moving::begin(from, to, &survey, record, &files, &mut |_, _| true) {
+        if let Ok(Some(removal)) = moved.switch((!back).then(|| chosen.clone()), Vec::new(), &files) {
+            removal.run(true, &files, &mut |_, _| true);
+        }
+    }
+    (home, files)
+}
+
+fn cut_off(home: &Home, other_disk: bool, end_at: usize) -> Fake {
+    Fake { other_volume: other_disk.then(|| home.at("盘 D")), end_at: Some(end_at), ..Fake::default() }
+}
+
+fn step_of(home: &Home) -> &'static str {
+    match location::locate(&home.roots()).moving {
+        None => "-",
+        Some(Move::Renaming { .. }) => "renaming",
+        Some(Move::Copying { .. }) => "copying",
+        Some(Move::Removing { .. }) => "removing",
+    }
+}
+
+/// The folder without the number of the move.
+fn content(folder: &Path) -> Tree {
+    let mut found = if folder.exists() { tree(folder) } else { Tree::new() };
+    found.remove(Path::new(MOVE_MARK));
+    found
+}
+
+/// The next start of a program that is installed again.
+fn start_again(home: &Home) {
+    let roots = home.roots();
+    moving::resume(&roots.local_data, &location::locate(&roots), Some(&roots.storage().config_file), &SystemFiles);
+}
+
+/// Each ticked choice at each end of a move that the record calls `state`.
+fn unfinished(state: &str) {
+    for back in [false, true] {
+        let mut seen = 0;
+        for end_at in 1.. {
+            let (home, files) = moved(back, |home| cut_off(home, state != "renaming", end_at));
+            if !files.ended.get() {
+                break;
+            }
+            if step_of(&home) != state {
+                continue;
+            }
+            seen += 1;
+            for (settings, games) in [(false, true), (true, false), (true, true)] {
+                let (home, files) = moved(back, |home| cut_off(home, state != "renaming", end_at));
+                let case = format!("{state}, back {back}, settings {settings}, games {games}, after {:?}", files.log.borrow().last());
+                let roots = home.roots();
+                let location = location::locate(&roots);
+                let (folder, other) = (location.folder.clone(), location.left[0].clone());
+                let (before, whole) = (home.tree(), content(&folder));
+                assert!(SUBFOLDERS.iter().all(|name| whole.contains_key(Path::new(name))) && folder != other, "{case}");
+                let page = uninstall::engines_and_games(&roots, &SystemFiles);
+                assert_eq!((page.folder.as_ref(), page.problem, page.earlier.first()), (Some(&folder), None, Some(&other)), "{case}");
+
+                let left = home.delete(settings, games);
+
+                let mut gone = Vec::new();
+                if games {
+                    gone.extend(SUBFOLDERS.iter().chain(&ROOT_FILES).map(|name| folder.join(name)));
+                    gone.extend([LIST, RECORD].map(|name| roots.local_data.join(name)));
+                }
+                if settings {
+                    gone.push(roots.config.clone());
+                    gone.extend(SETTINGS_IN_LOCAL.map(|file| roots.local_data.join(Path::new(file).iter().next().unwrap())));
+                }
+                let mut expected = without(&before, &home, &gone);
+                let local = roots.local_data.strip_prefix(home.at("")).unwrap();
+                if !expected.keys().any(|path| path != local && path.starts_with(local)) {
+                    expected.remove(local);
+                }
+                assert_eq!(home.tree(), expected, "{case}");
+
+                let others = content(&other);
+                if games {
+                    let told = [Left { path: folder.clone(), why: Why::OtherFiles }, Left { path: other.clone(), why: Why::Earlier }];
+                    assert_eq!(left, told, "{case}");
+                    fs::create_dir_all(&roots.local_data).unwrap();
+                    start_again(&home);
+                    assert_eq!(content(&other), others, "{case}");
+                } else {
+                    assert_eq!(left, [], "{case}");
+                    assert_eq!(location::locate(&roots), location, "{case}");
+                    // The move is finished or taken back as if nothing had been deleted.
+                    start_again(&home);
+                    assert_eq!((content(&folder), step_of(&home)), (whole, "-"), "{case}");
+                    assert_eq!(location::locate(&roots).folder, folder, "{case}");
+                    assert!(!other.exists() && !roots.local_data.join(LIST).exists(), "{case}");
+                }
+            }
+        }
+        assert!(seen > 1, "{state}: {seen}");
+    }
+}
+
+#[test]
+fn unfinished_renaming_deletes_only_what_is_ticked_of_the_folder_in_use() {
+    unfinished("renaming");
+}
+
+#[test]
+fn unfinished_copying_deletes_only_what_is_ticked_of_the_folder_in_use() {
+    unfinished("copying");
+}
+
+#[test]
+fn unfinished_removing_deletes_only_what_is_ticked_of_the_folder_in_use() {
+    unfinished("removing");
+}
+
+/// A deletion of the engines and games that stops part way, and a program that starts after it: the
+/// other place, told to stay, is not removed once the folder in use is not whole.
+#[test]
+fn unfinished_move_is_not_gone_on_with_after_a_deletion_that_stopped() {
+    for state in ["copying", "removing"] {
+        let ends: Vec<usize> = (1..)
+            .map(|end_at| (end_at, moved(false, |home| cut_off(home, true, end_at))))
+            .take_while(|(_, (_, files))| files.ended.get())
+            .filter(|(_, (home, _))| step_of(home) == state)
+            .map(|(end_at, _)| end_at)
+            .collect();
+        // The copy is whole at its last step, and the old folder is before the first one.
+        let end_at = if state == "copying" { ends[ends.len() - 1] } else { ends[0] };
+        for stops in [true, false] {
+            for step in 1.. {
+                let (home, _) = moved(false, |home| cut_off(home, true, end_at));
+                let location = location::locate(&home.roots());
+                let (folder, other) = (location.folder.clone(), location.left[0].clone());
+                let (whole, others) = (content(&folder), content(&other));
+                let files = Fake { end_at: stops.then_some(step), fail_at: (!stops).then_some(step), ..Fake::default() };
+                home.delete_with(false, true, &files);
+                if files.changes.get() < step {
+                    break;
+                }
+                start_again(&home);
+                let case = format!("{state}, stops {stops}, step {step}: {:?}", files.log.borrow().last());
+                assert!(content(&folder) == whole || content(&other) == others, "{case}");
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------- identities
 
 #[test]
@@ -746,9 +909,16 @@ fn mixed(chosen: Option<&str>) -> Home {
     home
 }
 
+/// A copy to the other place that was cut off.
+fn half_moved(chosen: Option<&str>) -> Home {
+    let (home, _) = moved(chosen.is_some(), |home| cut_off(home, true, 20));
+    assert_eq!(step_of(&home), "copying");
+    home
+}
+
 #[test]
 fn by_hand_goes_what_the_program_would_have_deleted() {
-    for make in [Home::with, mixed] {
+    for make in [Home::with, mixed, half_moved] {
         for chosen in [None, Some(CHOSEN)] {
             for (settings, games) in [(true, false), (false, true), (true, true)] {
                 let case = format!("settings {settings}, games {games}, at {chosen:?}");

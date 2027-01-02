@@ -5,11 +5,18 @@
 //! - **settings and logs** ([`Choice::settings`]): everything in the program's own system folders
 //!   (configuration root, local data root, cache), the stored sign-in information among it, except
 //!   what belongs to the other part there: the default 引擎与棋谱文件夹, the names earlier versions
-//!   kept engines and games under, any folder with the marker, and the location record;
-//! - **engines and games** ([`Choice::games`]): in the folder in use, [`SUBFOLDERS`] with all they
-//!   hold, then [`ROOT_FILES`], then the folder when nothing else is in it, then the location
-//!   record. The order makes a deletion that stops part way recognizable and repeatable: the marker
-//!   and the record go only once the rest is gone.
+//!   kept engines and games under, any folder with the marker, the location record and the list of
+//!   an unfinished move;
+//! - **engines and games** ([`Choice::games`]): the list of an unfinished move, then in the folder
+//!   in use [`SUBFOLDERS`] with all they hold, then [`ROOT_FILES`], then the folder when nothing else
+//!   is in it, then the location record. The order makes a deletion that stops part way recognizable
+//!   and repeatable: the marker and the record go only once the rest is gone.
+//!
+//! While a move of the folder is not finished ([`super::moving`]), the folder in use is the one the
+//! location record finds, and the move's other place is one of the earlier ones: listed, never
+//! deleted. Without the settings nothing is lost that the next start needs to go on with the move.
+//! Without the engines and games the move is over: its list goes first, so that no later start
+//! removes anything in the other place either, wherever the deletion stops.
 //!
 //! A link (a symbolic link or a directory junction, at any depth) is never followed. One inside a
 //! deleted folder goes as itself and what it points to is reported; a folder that is itself a link
@@ -30,9 +37,13 @@ use std::path::{Component, Path, PathBuf};
 use super::folder::{ResourcesFolder, FROM_LOCAL_DATA, GAME_FOLDERS, ROOT_FILES, SUBFOLDERS};
 use super::location::{self, FolderPlace, FolderProblem, Location};
 use super::migration::{Files, Kind};
+use super::moving;
 use super::process_lock::{NotAlone, ProcessLock, Start, IN_USE, SWITCH};
 use super::portable::RESOURCES;
 use super::{Platform, StorageRoots};
+
+/// The files in the local data root that belong to the engines and games.
+const FOLDER_FILES: [&str; 2] = [moving::LIST, location::RECORD];
 
 /// The ticked parts. The default is none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -154,9 +165,9 @@ fn by_hand(roots: &StorageRoots, choice: &Choice, why: &Why, files: &dyn Files) 
             .map_err(|e| unreadable(shown, &e))?;
         whole = (paths == [shown.as_path()]).then_some(real);
         // With the settings it comes with the folder it is in.
-        let record = location::record_file(&roots.local_data);
-        if !choice.settings && matches!(files.kind(&record), Ok(Some(_))) {
-            paths.push(record);
+        if !choice.settings {
+            let about = FOLDER_FILES.map(|name| roots.local_data.join(name));
+            paths.extend(about.into_iter().filter(|file| matches!(files.kind(file), Ok(Some(_)))));
         }
         Ok(paths)
     });
@@ -177,7 +188,7 @@ fn by_hand(roots: &StorageRoots, choice: &Choice, why: &Why, files: &dyn Files) 
                 for (name, kind) in files.list(&real)? {
                     let path = real.join(&name);
                     let folder = || kind == Kind::Dir && whole.as_ref().is_some_and(|folder| same(files, &path, folder));
-                    if (matches!(games, Some(Ok(_))) && name == location::RECORD) || folder() {
+                    if (matches!(games, Some(Ok(_))) && FOLDER_FILES.iter().any(|file| name == *file)) || folder() {
                         entries.push((path, kind));
                     }
                 }
@@ -251,8 +262,8 @@ pub fn not_ticked_in(roots: &StorageRoots, choice: &Choice, left: &[Left], files
                 Err(_) => system_folder_names().map(|name| path.join(name)).collect(),
             };
             if choice.games.is_some() {
-                let record = location::record_file(&roots.local_data);
-                inside.retain(|path| *path != record && !same(files, path, &location.folder));
+                let about = FOLDER_FILES.map(|name| roots.local_data.join(name));
+                inside.retain(|path| !about.contains(path) && !same(files, path, &location.folder));
             }
         }
         let folder = real(path);
@@ -267,9 +278,9 @@ pub fn not_ticked_in(roots: &StorageRoots, choice: &Choice, left: &[Left], files
 }
 
 /// The names in a system folder that are not the settings': what holds, or once held, engines and
-/// games, and the location record.
+/// games, the list of an unfinished move and the location record.
 pub fn system_folder_names() -> impl Iterator<Item = &'static str> {
-    games_names().chain([location::RECORD])
+    games_names().chain(FOLDER_FILES)
 }
 
 /// The folder of the engines and games at `location` as it really is, when they can be deleted and
@@ -391,11 +402,11 @@ fn games_names() -> impl Iterator<Item = &'static str> {
 
 /// Whether the entry `name` of a system folder belongs to the engines and games: one of
 /// [`games_names`], also with an addition (`resources.move-0.1.0`, a copy that was cut off), a name
-/// of the folder's own content, or the location record. Without regard to case on every system: an
-/// entry kept by mistake does no harm.
+/// of the folder's own content, or one of [`FOLDER_FILES`]. Without regard to case on every system:
+/// an entry kept by mistake does no harm.
 fn is_games(name: &str) -> bool {
     let compare = Platform::Windows;
-    SUBFOLDERS.into_iter().chain(ROOT_FILES).chain([location::RECORD]).any(|known| compare.same_name(name, known))
+    SUBFOLDERS.into_iter().chain(ROOT_FILES).chain(FOLDER_FILES).any(|known| compare.same_name(name, known))
         || games_names().any(|known| compare.same_name(name, known) || compare.name_starts_with(name, &format!("{known}.")))
 }
 
@@ -426,6 +437,9 @@ impl Job<'_> {
             Ok(real) => real,
             Err(left) => return self.left.push(left),
         };
+        let local = &self.roots.local_data;
+        let gone = self.remove_all(local, local, &[], &|| program_entries(self.files, local, &[moving::LIST], Kind::File));
+        self.left.extend(gone.left);
         let keep = kept_by_games(self.roots, self.location, self.files);
         let gone = self.remove_all(&real, folder, &keep, &|| program_entries(self.files, &real, &SUBFOLDERS, Kind::Dir));
         self.left.extend(gone.left);

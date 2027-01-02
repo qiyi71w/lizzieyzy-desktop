@@ -54,10 +54,14 @@ pub struct FolderPlanView {
     pub path: String,
     /// It is an engines-and-games folder already, which is used as it is.
     pub existing: bool,
+    /// The folder in use goes there with everything in it, and is removed where it is.
+    pub moves: bool,
     /// It is the default place.
     pub default: bool,
     /// The disk it is on may be disconnected.
     pub attachment: Option<FolderAttachment>,
+    /// The space it takes there: for the whole folder on another disk, or the saved games copied.
+    pub needed: u64,
     pub free: Option<u64>,
     /// How many files of the saved games are copied into it.
     pub games: u64,
@@ -65,6 +69,9 @@ pub struct FolderPlanView {
     pub missing_engines: Vec<String>,
     /// The same of 精析设置, 跑谱贡献 and the HumanSL model.
     pub missing_settings: Vec<FolderSetting>,
+    /// The engine configurations that name a place in the folder in use by its whole path. They
+    /// are not rewritten.
+    pub old_paths: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -111,11 +118,20 @@ pub enum FolderRefusal {
     DataMoveUnfinished,
     /// The start-up arrangement is not finished.
     ArrangementUnfinished,
-    /// The folder in use has content, which this change would leave behind.
+    /// Content came into the folder in use, which this change would leave behind.
     NotEmpty,
     Place { refusal: PlaceRefusal, path: String },
     /// These links are among the saved games to copy.
     Links { paths: Vec<String> },
+    /// These links are in the folder to move.
+    LinksInside { paths: Vec<String> },
+    /// The folder in use is itself a link, to `target`.
+    FolderIsLink { target: String },
+    /// The folder in use cannot be reached any more.
+    SourceGone { path: String },
+    NoSpace { needed: u64, free: u64 },
+    /// Engines share a configuration, and the disk gives a file one name only.
+    NoHardLinks,
     /// The plan is not the latest one, or a change is under way.
     Stale,
     Failed { detail: String },
@@ -158,7 +174,12 @@ pub enum FolderPhase {
     Checking,
     /// Copying the saved games: `done` of `total` files.
     Copying,
+    /// Moving the folder: `done` of `total` bytes.
+    Moving,
     Cancelling,
+    /// The new place is in use, and the old folder is removed: `done` of `total` files. This
+    /// cannot be taken back.
+    Removing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -173,8 +194,17 @@ pub struct FolderOutcome {
     /// Another one for each change.
     pub id: u64,
     pub end: FolderEnd,
-    /// Copies this change made that could not be removed again.
+    /// What could not be removed: of the old folder after [`FolderEnd::Switched`], otherwise
+    /// copies this change made.
     pub remaining: Vec<String>,
+    /// What was left alone, in the same place: it is not known to be this change's, or was changed
+    /// since. It may be the user's.
+    pub kept: Vec<String>,
+    /// The next start goes on.
+    pub again: bool,
+    /// After [`FolderEnd::Switched`]: the folder in use is not known to be the one that was moved
+    /// (another disk may be in its place), so the old one, in `kept`, was not removed.
+    pub unconfirmed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -183,5 +213,7 @@ pub enum FolderEnd {
     /// `left`: the folder used before, when it is still there.
     Switched { path: String, left: Option<String> },
     Cancelled,
+    /// The program ended during the move, before the switch; this start took it back.
+    Interrupted,
     Refused { refusal: FolderRefusal },
 }

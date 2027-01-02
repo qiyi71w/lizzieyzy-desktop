@@ -14,21 +14,23 @@ use std::process::{Child, Command as Process, Stdio};
 use std::sync::{Arc, Mutex};
 
 use lizzie_core::api::*;
-use lizzie_core::engine::gtp::LaunchSpec;
+use lizzie_core::engine::gtp::{split_command, LaunchSpec};
 use lizzie_core::engine::profile::{EngineProfile, EngineStartup};
 use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
+use lizzie_core::engine::tuning::{self, ThreadPolicy};
 use lizzie_core::formats::sgf;
-use lizzie_core::record::RecordFormat;
-use lizzie_core::resources::ANALYSIS_EXAMPLE;
 use lizzie_core::java_import::{self, JavaSource};
+use lizzie_core::record::RecordFormat;
+use lizzie_core::resources::{Catalog, Downloaded, ResourceStore, ANALYSIS_EXAMPLE};
 use lizzie_core::settings::{Onboarding, OnboardingSource, OnboardingStep, Storage};
 use lizzie_core::storage::folder::{ResourcesFolder, MARKER};
 use lizzie_core::storage::location::{self, Folder, FolderPlace, FolderProblem};
 use lizzie_core::storage::migration::{Files, SystemFiles};
+use lizzie_core::storage::moving;
 use lizzie_core::storage::place::{self, InUse, PlaceRefusal, Surroundings, FOLDER_NAME};
 use lizzie_core::storage::process_lock::{NotAlone, ProcessLock, Start};
 use lizzie_core::storage::{games, Platform, StorageRoots, SystemDirs};
-use lizzie_core::workbench::{FolderStart, FolderStep, OpenOrigin, Workbench, FOLDER_UNAVAILABLE};
+use lizzie_core::workbench::{FolderExit, FolderStart, FolderStep, OpenOrigin, Workbench, FOLDER_UNAVAILABLE};
 use move_files::Fake;
 
 const ID: &str = "cn.test";
@@ -309,7 +311,7 @@ fn a_copy_that_stops_anywhere_takes_back_only_its_own() {
         assert_eq!(tree(&from), old);
         match ended {
             Err((games::CopyEnd::Failed { .. }, left)) => {
-                assert!(left.is_empty(), "{left:?}");
+                assert!(left.is_clean(), "{left:?}");
                 assert_eq!(tree(&into), before, "after {:?}", files.refused);
             }
             Ok(_) => {
@@ -327,7 +329,7 @@ fn a_copy_that_stops_anywhere_takes_back_only_its_own() {
             assert_eq!(total, 4);
             done < stop_at
         });
-        assert!(matches!(ended, Err((games::CopyEnd::Cancelled, left)) if left.is_empty()));
+        assert!(matches!(ended, Err((games::CopyEnd::Cancelled, left)) if left.is_clean()));
         assert_eq!(tree(&into), before);
     }
     // A copy that came out different is none.
@@ -547,7 +549,8 @@ fn change(wb: &mut Workbench, choice: FolderChoice, files: &dyn Files) -> Folder
         assert!(wb.view(true).folder.task.is_some());
         let ready = job.run(files, &mut |_, _| {});
         if let Some(cleanup) = wb.complete_folder_switch(id, ready, files) {
-            cleanup.run(files);
+            let cleaned = cleanup.run(files, &mut |_, _| {});
+            wb.complete_folder_cleanup(cleaned);
         }
     }
     let view = wb.view(true).folder;
@@ -712,10 +715,18 @@ fn an_empty_folder_moves_by_making_a_new_one() {
     fs::create_dir_all(home.at("disk")).unwrap();
     let choice = FolderChoice::New { path: text(&home.at("disk")) };
     let new = home.at("disk").join(FOLDER_NAME);
-    // Content that came meanwhile keeps the folder where it is.
+    // Content that came after the question keeps the folder where it is.
+    let empty = plan(&mut wb, choice.clone()).unwrap();
+    assert!(!empty.moves);
     put(old.join("weights/net.bin.gz"), "x");
-    assert_eq!(plan(&mut wb, choice.clone()), Err(FolderRefusal::NotEmpty));
+    let id = wb.begin_folder_switch(empty.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let ready = job.run(&SystemFiles, &mut |_, _| {});
+    assert!(wb.complete_folder_switch(id, ready, &SystemFiles).is_none());
+    assert_eq!(wb.view(true).folder.outcome.unwrap().end, FolderEnd::Refused { refusal: FolderRefusal::NotEmpty });
     fs::remove_file(old.join("weights/net.bin.gz")).unwrap();
+    world.serve(&mut wb);
+    world.0.lock().unwrap().retain(|p| p.1.starts_with("ssh:") || !world.1.lock().unwrap().contains(&p.0));
     let end = change(&mut wb, choice, &SystemFiles);
     assert_eq!(end, FolderEnd::Switched { path: text(&new), left: None });
     world.serve(&mut wb);
@@ -999,11 +1010,18 @@ fn the_portable_program_keeps_its_place() {
         arrangement_unfinished: false,
     });
     let new = marked(home.at("disk/engines"));
-    let before = tree(&home.at(""));
+    // Everything but the log, which its own thread writes at any time.
+    let logs = roots.storage().logs_dir;
+    let all = || {
+        let mut found = tree(&home.at(""));
+        found.retain(|path, _| !home.at("").join(path).starts_with(&logs));
+        found
+    };
+    let before = all();
     for choice in [existing(&new), FolderChoice::New { path: text(&home.at("free")) }, FolderChoice::Default] {
         assert_eq!(plan(&mut wb, choice), Err(FolderRefusal::Portable));
     }
-    assert_eq!(tree(&home.at("")), before);
+    assert_eq!(all(), before);
 }
 
 /// The program running the script `quits` as the engine of its folder, which touches `up` at its
@@ -1344,4 +1362,507 @@ fn an_engine_selection_is_planned_again_for_the_location_chosen_after_it() {
     wb.begin_java_preview();
     change(&mut wb, FolderChoice::Default, &SystemFiles);
     assert!(wb.begin_java_engine_reread(next.id, &source).is_none());
+}
+
+// ---------------------------------------------------------------------------- moving it
+
+/// The disk another place is on, as the file operations of a test see it.
+fn across(home: &Home) -> Fake {
+    Fake { other_volume: Some(home.at("disk")), ..Fake::default() }
+}
+
+fn new_in(home: &Home) -> FolderChoice {
+    fs::create_dir_all(home.at("disk")).unwrap();
+    FolderChoice::New { path: text(&home.at("disk")) }
+}
+
+/// A folder in use whose engine was measured, with a registered weight, and the program running it.
+fn measured(home: &Home, world: &World) -> Workbench {
+    let mut wb = with_engine(home, world);
+    let old = home.roots().default_resources();
+    put(old.join("engines/gtp.cfg"), "numSearchThreads = 2");
+    put(old.join("weights/net.bin.gz"), "a weight");
+    put(old.join("my notes.txt"), "mine");
+    for file in ["engines/katago", "engines/gtp.cfg", "weights/net.bin.gz"] {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_001, 123_456_789);
+        fs::File::options().append(true).open(old.join(file)).unwrap().set_modified(time).unwrap();
+    }
+    let store = ResourceStore::new(&old);
+    let catalog = Catalog::embedded().unwrap();
+    let weight = Downloaded { path: old.join("weights/net.bin.gz"), size: 8, sha256: "ab".repeat(32), reused: false };
+    store.register_weight(&catalog, &weight).unwrap();
+
+    let command = format!("\"{}\" gtp -model \"{}\" -config \"{}\"",
+        old.join("engines/katago").display(), old.join("weights/net.bin.gz").display(), old.join("engines/gtp.cfg").display());
+    let mut front = wb.config().engine.engines[0].clone();
+    front.command = command;
+    let record = environment_of(&front);
+    front.thread_policy = Some(ThreadPolicy { environment: Some(record.clone()), nn_server_threads: 2, batch_size: 8, ..ThreadPolicy::default() });
+    wb.save_engine_settings(vec![front], EngineStartup::Default).unwrap();
+    drop(wb);
+    // The user closed the notice of the benchmark for these files.
+    let file = home.roots().storage().config_file;
+    let mut raw: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    raw["engine"]["startupBenchmark"] = true.into();
+    raw["engine"]["startupBenchmarkDismissedVersion"] = 5.into();
+    for signature in ["for other files".to_string(), signature_of(&record)] {
+        raw["engine"]["startupBenchmarkDismissedSignature"] = signature.clone().into();
+        fs::write(&file, serde_json::to_vec(&raw).unwrap()).unwrap();
+        world.0.lock().unwrap().clear();
+        let mut wb = start(home, world);
+        world.serve(&mut wb);
+        let asks = wb.begin_startup_benchmark(None).is_some();
+        assert_eq!(asks, !signature.starts_with('|'), "{signature}");
+        if !asks {
+            return wb;
+        }
+    }
+    unreachable!()
+}
+
+fn environment_of(profile: &EngineProfile) -> serde_json::Value {
+    let mut words = split_command(&profile.command);
+    let spec = LaunchSpec { program: words.remove(0), args: words, working_dir: Some(std::env::temp_dir()), ..LaunchSpec::default() };
+    tuning::environment(&profile.command, &spec).unwrap()
+}
+
+/// As the startup benchmark makes it of an environment record.
+fn signature_of(record: &serde_json::Value) -> String {
+    let part = |key: &str| format!("|{}:{}:{}", record[key]["path"].as_str().unwrap(), record[key]["size"], record[key]["modified"]);
+    let example = Path::new(record["config"]["path"].as_str().unwrap()).with_file_name("analysis_example.cfg");
+    format!("{}{}|{}:0:0{}", part("engine"), part("config"), example.display(), part("model"))
+}
+
+#[test]
+fn a_folder_with_content_moves_with_everything_that_names_it() {
+    for other_disk in [true, false] {
+        let (home, world) = (Home::new(), World::default());
+        let mut wb = measured(&home, &world);
+        let old = home.roots().default_resources();
+        let (mine, other) = (old.join("games/MyGames/mine.sgf"), home.at("own/other.sgf"));
+        for path in [&other, &mine] {
+            put(path, "(;SZ[19];B[pd])");
+            open(&mut wb, path);
+        }
+        world.serve(&mut wb);
+        let before = tree(&old);
+        let files = if other_disk { Fake { coarse_times: true, ..across(&home) } } else { Fake::default() };
+        let choice = new_in(&home);
+        let new = home.at("disk").join(FOLDER_NAME);
+        let end = change(&mut wb, choice, &files);
+        assert_eq!(end, FolderEnd::Switched { path: text(&new), left: None });
+        let outcome = wb.view(true).folder.outcome.unwrap();
+        assert!(outcome.remaining.is_empty() && !outcome.again);
+        assert!(!old.exists());
+        let now = tree(&new);
+        assert_eq!(now.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>());
+        assert_eq!(now[Path::new("my notes.txt")].as_deref(), Some(b"mine".as_slice()));
+
+        let sent = world.serve(&mut wb);
+        assert_eq!(world.running(), [text(&new.join("engines/katago"))]);
+        assert!(sent.iter().any(|line| line.starts_with("kata-analyze")), "analysis goes on: {sent:?}");
+        let moved = new.join("games/MyGames/mine.sgf");
+        assert_eq!(wb.document().path.as_deref(), Some(text(&moved).as_str()));
+        assert_eq!(wb.view(true).recent_files, [text(&moved), text(&other)]);
+
+        // The results are those of the files in the new place, now and at the next start.
+        for _ in 0..2 {
+            let weights = ResourceStore::new(&new).inventory().unwrap().weights;
+            assert_eq!(weights.iter().map(|w| w.sha256.is_some()).collect::<Vec<_>>(), [true], "the weight stays verified");
+            let profile = wb.config().engine.engines[0].clone();
+            let record = environment_of(&profile);
+            assert!(tuning::same_environment(profile.thread_policy.as_ref().unwrap().environment.as_ref().unwrap(), &record));
+            assert_eq!(wb.config().engine.startup_benchmark_dismissed_signature, signature_of(&record));
+            assert!(wb.begin_startup_benchmark(None).is_none(), "no benchmark is asked for again");
+            drop(wb);
+            world.0.lock().unwrap().clear();
+            wb = start(&home, &world);
+            world.serve(&mut wb);
+        }
+
+        // And back to the default place.
+        assert_eq!(change(&mut wb, FolderChoice::Default, &files), FolderEnd::Switched { path: text(&old), left: None });
+        assert!(!new.exists());
+        assert_eq!(location::locate(&home.roots()).place, FolderPlace::Default);
+        assert_eq!(tree(&old).len(), before.len());
+        world.serve(&mut wb);
+        assert!(wb.begin_startup_benchmark(None).is_none());
+    }
+}
+
+#[test]
+fn a_move_that_fails_at_any_step_leaves_one_folder_with_its_engine() {
+    for fail_at in 1.. {
+        let (home, world) = (Home::new(), World::default());
+        let mut wb = with_engine(&home, &world);
+        let old = home.roots().default_resources();
+        let mine = old.join("games/MyGames/mine.sgf");
+        put(&mine, "(;SZ[19];B[pd])");
+        open(&mut wb, &mine);
+        let before = tree(&old);
+        let choice = new_in(&home);
+        let new = home.at("disk").join(FOLDER_NAME);
+        let files = Fake { fail_at: Some(fail_at), ..across(&home) };
+        let end = change(&mut wb, choice, &files);
+        world.serve(&mut wb);
+        let step = files.refused.borrow().clone();
+        let outcome = wb.view(true).folder.outcome.unwrap();
+        let used = match end {
+            FolderEnd::Switched { .. } => &new,
+            FolderEnd::Refused { .. } => &old,
+            other => panic!("{other:?} after {step}"),
+        };
+        assert_eq!(world.running(), [text(&used.join("engines/katago"))], "after {step}");
+        assert_eq!(wb.document().path.as_deref(), Some(text(&used.join("games/MyGames/mine.sgf")).as_str()), "after {step}");
+        assert_eq!(location::locate(&home.roots()).folder, *used, "after {step}");
+        let whole = tree(used);
+        assert!(before.iter().all(|(name, content)| whole.get(name) == Some(content)), "after {step}");
+        assert!(outcome.remaining.is_empty() || outcome.again, "what stays is tried again after {step}");
+        if step.is_empty() {
+            assert!(fail_at > 30 && !old.exists());
+            return;
+        }
+        // The next start sees to what is left.
+        drop(wb);
+        resume(&home);
+        let one = if *used == new { &old } else { &new };
+        assert!(!one.exists(), "after {step}");
+        assert_eq!(tree(used), before, "after {step}");
+    }
+}
+
+/// What the program's start does with an unfinished move.
+fn resume(home: &Home) -> Option<moving::Resumed> {
+    let roots = home.roots();
+    moving::resume(&roots.local_data, &location::locate(&roots), Some(&roots.storage().config_file), &SystemFiles)
+}
+
+#[test]
+fn a_game_saved_into_the_new_place_stays_when_the_move_is_cancelled() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let source = home.roots().default_resources().join("games/mine.sgf");
+    put(&source, "(;SZ[19];B[pd])");
+    open(&mut wb, &source);
+    let before = tree(&home.roots().default_resources());
+    let planned = { let choice = new_in(&home); plan(&mut wb, choice).unwrap() };
+    let id = wb.begin_folder_switch(planned.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    wb.edit(EditCommand::Pass).unwrap();
+    let files = across(&home);
+    let ready = job.run(&files, &mut |_, _| {});
+    let copied = home.at("disk").join(FOLDER_NAME).join("games/mine.sgf");
+    let save = wb.begin_save(&text(&copied), "test");
+    let (ticket, saved) = (save.ticket, save.text.clone());
+    let result = save.write(&wb.folder_guard());
+    assert_eq!(result, Ok(()));
+    wb.complete_save(ticket, result);
+    assert!(wb.cancel_folder_switch());
+    if let Some(cleanup) = wb.complete_folder_switch(id, ready, &files) {
+        let cleaned = cleanup.run(&files, &mut |_, _| {});
+        wb.complete_folder_cleanup(cleaned);
+    }
+    assert_eq!(fs::read_to_string(&copied).ok(), Some(saved), "the save the user was told of");
+    let outcome = wb.view(true).folder.outcome.unwrap();
+    assert_eq!((outcome.end, outcome.kept, outcome.remaining, outcome.again), (FolderEnd::Cancelled, vec![text(&copied)], vec![], false));
+    let there = tree(&home.at("disk").join(FOLDER_NAME));
+    assert_eq!(there.keys().map(|path| text(path)).collect::<Vec<_>>(), ["games", "games/mine.sgf"], "nothing of the copy is left");
+    assert_eq!(tree(&home.roots().default_resources()), before);
+}
+
+/// The same where only the games are copied, into a folder that is there already.
+#[test]
+fn a_game_saved_over_its_copy_stays_when_the_change_is_cancelled() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    put(old.join("games/a/mine.sgf"), "mine");
+    put(old.join("games/b/other.sgf"), "other");
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    fs::File::options().append(true).open(old.join("games/a/mine.sgf")).unwrap().set_modified(earlier).unwrap();
+    let new = marked(home.at("disk/engines"));
+    let planned = plan(&mut wb, existing(&new)).unwrap();
+    let id = wb.begin_folder_switch(planned.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let ready = job.run(&SystemFiles, &mut |_, _| {});
+    // As long as before, like a game with one move changed.
+    put(new.join("games/a/mine.sgf"), "MINE");
+    assert!(wb.cancel_folder_switch());
+    assert!(wb.complete_folder_switch(id, ready, &SystemFiles).is_none());
+    let outcome = wb.view(true).folder.outcome.unwrap();
+    assert_eq!((outcome.end, outcome.kept, outcome.remaining), (FolderEnd::Cancelled, vec![text(&new.join("games/a/mine.sgf"))], vec![]));
+    assert_eq!(fs::read_to_string(new.join("games/a/mine.sgf")).unwrap(), "MINE");
+    assert!(!new.join("games/b").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_folder_a_link_points_to_can_be_chosen_and_then_moved() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let (old, real) = (home.roots().default_resources(), home.at("real"));
+    fs::rename(&old, &real).unwrap();
+    std::os::unix::fs::symlink(&real, &old).unwrap();
+    assert_eq!(plan(&mut wb, new_in(&home)), Err(FolderRefusal::FolderIsLink { target: text(&real) }));
+    // Nothing else of it can be chosen, and not the link again.
+    for (path, refusal) in [(&old, PlaceRefusal::Current), (&real.join("engines"), PlaceRefusal::InsideCurrent)] {
+        put(real.join("engines").join(MARKER), "");
+        assert_eq!(plan(&mut wb, existing(path)), Err(FolderRefusal::Place { refusal, path: text(path) }));
+        fs::remove_file(real.join("engines").join(MARKER)).unwrap();
+    }
+    let mine = old.join("games/MyGames/mine.sgf");
+    put(&mine, "(;SZ[19];B[pd])");
+    open(&mut wb, &mine);
+    world.serve(&mut wb);
+    let before = tree(&real);
+
+    let chosen = plan(&mut wb, existing(&real)).unwrap();
+    assert!(chosen.existing && !chosen.moves && !chosen.default, "{chosen:?}");
+    assert_eq!((chosen.games, chosen.needed, chosen.missing_engines.len()), (0, 0, 0));
+    let end = change(&mut wb, existing(&real), &SystemFiles);
+    assert_eq!(end, FolderEnd::Switched { path: text(&real), left: None });
+    assert_eq!(tree(&real), before, "no game is copied to itself");
+    assert_eq!(fs::read_link(&old).unwrap(), real);
+    assert_eq!(wb.document().path.as_deref(), Some(text(&real.join("games/MyGames/mine.sgf")).as_str()));
+    assert_eq!(wb.view(true).recent_files, [text(&real.join("games/MyGames/mine.sgf"))]);
+    world.serve(&mut wb);
+    assert_eq!(world.running(), [text(&real.join("engines/katago"))]);
+    let found = location::locate(&home.roots());
+    assert_eq!((found.place, found.folder, found.left), (FolderPlace::Chosen, real.clone(), vec![]));
+    // It is the folder in use like any other now.
+    assert_eq!(plan(&mut wb, existing(&real)), Err(FolderRefusal::Place { refusal: PlaceRefusal::Current, path: text(&real) }));
+
+    let new = home.at("disk").join(FOLDER_NAME);
+    let choice = new_in(&home);
+    assert_eq!(change(&mut wb, choice, &across(&home)), FolderEnd::Switched { path: text(&new), left: None });
+    assert!(!real.exists());
+    assert_eq!(tree(&new), before);
+    assert_eq!(fs::read_link(&old).unwrap(), real);
+}
+
+#[test]
+fn a_move_can_be_stopped_until_the_new_folder_is_in_use() {
+    for stop in ["while copying", "when the copy is whole", "by closing the program"] {
+        let (home, world) = (Home::new(), World::default());
+        let mut wb = with_engine(&home, &world);
+        let old = home.roots().default_resources();
+        let before = tree(&old);
+        let planned = { let choice = new_in(&home); plan(&mut wb, choice).unwrap() };
+        assert!(planned.moves && !planned.existing);
+        let id = wb.begin_folder_switch(planned.id).unwrap();
+        let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+        assert!(world.running().is_empty());
+        let files = across(&home);
+        let wb_cell = std::cell::RefCell::new(&mut wb);
+        let ready = job.run(&files, &mut |done, total| {
+            let mut wb = wb_cell.borrow_mut();
+            wb.folder_progress(id, done, total);
+            let view = wb.view(true).folder.task.unwrap();
+            if done > 0 && view.phase == FolderPhase::Moving {
+                match stop {
+                    "while copying" => assert!(wb.cancel_folder_switch()),
+                    "by closing the program" => {
+                        assert_eq!(wb.folder_exit(false), FolderExit::Ask);
+                        assert_eq!(wb.folder_exit(false), FolderExit::Ask, "nothing stops before the answer");
+                        assert_eq!(wb.folder_exit(true), FolderExit::Wait);
+                    }
+                    _ => {}
+                }
+            }
+        });
+        if stop == "when the copy is whole" {
+            assert!(wb.cancel_folder_switch());
+        }
+        if let Some(cleanup) = wb.complete_folder_switch(id, ready, &files) {
+            assert!(world.running().is_empty(), "the engines wait until the copy is gone");
+            let cleaned = cleanup.run(&files, &mut |_, _| {});
+            wb.complete_folder_cleanup(cleaned);
+        }
+        world.serve(&mut wb);
+        let view = wb.view(true).folder;
+        assert!(view.task.is_none());
+        let outcome = view.outcome.unwrap();
+        assert_eq!((outcome.end, outcome.remaining, outcome.again), (FolderEnd::Cancelled, vec![], false), "{stop}");
+        assert_eq!(wb.folder_exit(false), FolderExit::Free);
+        assert_eq!(fs::read_dir(home.at("disk")).unwrap().count(), 0, "nothing stays there {stop}");
+        assert_eq!(tree(&old), before);
+        assert_eq!(world.running(), [text(&old.join("engines/katago"))]);
+    }
+}
+
+#[test]
+fn the_new_folder_is_used_while_the_old_one_is_removed() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    let planned = { let choice = new_in(&home); plan(&mut wb, choice).unwrap() };
+    let new = home.at("disk").join(FOLDER_NAME);
+    let id = wb.begin_folder_switch(planned.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let files = across(&home);
+    let ready = job.run(&files, &mut |_, _| {});
+    let cleanup = wb.complete_folder_switch(id, ready, &files).unwrap();
+    world.serve(&mut wb);
+    assert_eq!(wb.view(true).folder.task.unwrap().phase, FolderPhase::Removing);
+    assert_eq!(world.running(), [text(&new.join("engines/katago"))]);
+    assert_eq!(command(&mut wb, Command::OpenGamesFolder), None);
+    assert!(wb.folder_guard().is_usable());
+    let other = Other::start(&home.roots().local_data);
+    assert!(!other.2, "another process waits for the end");
+    other.end();
+    assert!(!wb.cancel_folder_switch(), "this cannot be taken back");
+    // Closing the program stops the removal; the next start goes on.
+    assert_eq!(wb.folder_exit(false), FolderExit::Wait);
+    let cleaned = cleanup.run(&files, &mut |_, _| {});
+    wb.complete_folder_cleanup(cleaned);
+    assert_eq!(wb.folder_exit(false), FolderExit::Free);
+    assert!(old.join("engines/katago").exists());
+    assert_eq!(location::locate(&home.roots()).left, [old.clone()]);
+    drop(wb);
+    let resumed = resume(&home).unwrap();
+    assert!(!old.exists());
+    let mut wb = start(&home, &world);
+    wb.report_folder_move(resumed);
+    let outcome = wb.view(true).folder.outcome.unwrap();
+    assert_eq!((outcome.end, outcome.again), (FolderEnd::Switched { path: text(&new), left: None }, false));
+}
+
+#[test]
+fn what_keeps_a_folder_from_moving_is_said_before_anything_changes() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    put(old.join("engines/gtp.cfg"), &format!("homeDataDir = {}", old.display()));
+    put(old.join("java-import/configs/a.cfg"), "shared");
+    let (before, choice) = (tree(&old), new_in(&home));
+    let size: u64 = before.values().flatten().map(|content| content.len() as u64).sum();
+    let with = |wb: &mut Workbench, files: &Fake| {
+        let planned = wb.begin_folder_plan(choice.clone())?.run_with(files);
+        wb.complete_folder_plan(planned)
+    };
+    let fits = Fake { free: Some(size), ..across(&home) };
+    let view = with(&mut wb, &fits).unwrap();
+    assert_eq!((view.needed, view.free, view.moves), (size, Some(size), true));
+    assert_eq!(view.old_paths, [text(&old.join("engines/gtp.cfg"))]);
+    let full = Fake { free: Some(size - 1), ..across(&home) };
+    let no_space = FolderRefusal::NoSpace { needed: size, free: size - 1 };
+    assert_eq!(with(&mut wb, &full), Err(no_space.clone()));
+    // The disk filled up while the user read the question.
+    let id = wb.begin_folder_switch(view.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let ready = job.run(&full, &mut |_, _| {});
+    assert!(wb.complete_folder_switch(id, ready, &full).is_none());
+    assert_eq!(wb.view(true).folder.outcome.unwrap().end, FolderEnd::Refused { refusal: no_space });
+    assert!(full.log.borrow().is_empty());
+    world.serve(&mut wb);
+
+    fs::hard_link(old.join("java-import/configs/a.cfg"), old.join("java-import/configs/b.cfg")).unwrap();
+    assert_eq!(with(&mut wb, &Fake { one_name: true, ..across(&home) }), Err(FolderRefusal::NoHardLinks));
+    fs::remove_file(old.join("java-import/configs/b.cfg")).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/", old.join("root")).unwrap();
+        assert_eq!(with(&mut wb, &fits), Err(FolderRefusal::LinksInside { paths: vec![text(&old.join("root"))] }));
+        fs::remove_file(old.join("root")).unwrap();
+        // The folder itself is a link: the user chooses what it points to.
+        let real = home.at("real");
+        fs::rename(&old, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &old).unwrap();
+        assert_eq!(with(&mut wb, &fits), Err(FolderRefusal::FolderIsLink { target: text(&real) }));
+        fs::remove_file(&old).unwrap();
+        fs::rename(&real, &old).unwrap();
+    }
+    assert_eq!(tree(&old), before);
+    assert_eq!(fs::read_dir(home.at("disk")).unwrap().count(), 0);
+    assert_eq!(world.running(), [text(&old.join("engines/katago"))]);
+    assert_eq!(location::locate(&home.roots()).place, FolderPlace::Default);
+}
+
+/// The disk of the folder in use goes after the user confirmed.
+#[test]
+fn a_folder_that_went_after_the_question_is_not_left() {
+    for moves in [true, false] {
+        let (home, world) = (Home::new(), World::default());
+        let used = home.at("usb/engines");
+        install(&used);
+        put(used.join("games/a.sgf"), "a");
+        location::write(&home.roots().local_data, Some(&used), &[], false, &SystemFiles).unwrap();
+        let mut wb = start(&home, &world);
+        let other = home.at("disk/other");
+        install(&other);
+        let (choice, there) = (if moves { new_in(&home) } else { existing(&other) }, tree(&home.at("disk")));
+        for when in ["before the change", "while it runs"] {
+            let planned = plan(&mut wb, choice.clone()).unwrap();
+            assert_eq!(planned.moves, moves);
+            let id = wb.begin_folder_switch(planned.id).unwrap();
+            let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+            let mut away = when == "before the change";
+            if away {
+                fs::rename(home.at("usb"), home.at("unplugged")).unwrap();
+            }
+            let ready = job.run(&across(&home), &mut |_, _| {
+                if !std::mem::replace(&mut away, true) {
+                    fs::rename(home.at("usb"), home.at("unplugged")).unwrap();
+                }
+            });
+            if let Some(cleanup) = wb.complete_folder_switch(id, ready, &across(&home)) {
+                let cleaned = cleanup.run(&across(&home), &mut |_, _| {});
+                wb.complete_folder_cleanup(cleaned);
+            }
+            let view = wb.view(true).folder;
+            let end = view.outcome.unwrap().end;
+            assert_eq!(end, FolderEnd::Refused { refusal: FolderRefusal::SourceGone { path: text(&used) } }, "{when}");
+            assert_eq!(view.problem, Some(FolderProblem::Missing));
+            assert_eq!((view.place, view.path), (FolderPlace::Chosen, Some(text(&used))));
+            assert_eq!(tree(&home.at("disk")), there, "{when}");
+            fs::rename(home.at("unplugged"), home.at("usb")).unwrap();
+            let retried = wb.begin_folder_retry().unwrap().run();
+            wb.complete_folder_retry(retried);
+            assert_eq!(location::locate(&home.roots()).folder, used);
+            assert!(wb.folder_guard().is_usable());
+        }
+    }
+}
+
+/// What a move could not remove from the default place is no folder to go back to.
+#[test]
+fn the_rest_of_a_moved_folder_does_not_take_over_from_the_whole_one() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    let choice = new_in(&home);
+    assert!(matches!(change(&mut wb, choice, &across(&home)), FolderEnd::Switched { .. }));
+    put(old.join("games/late.sgf"), "late");
+    let taken = PlaceRefusal::Taken { path: text(&old) };
+    assert_eq!(plan(&mut wb, FolderChoice::Default), Err(FolderRefusal::Place { refusal: taken, path: text(&old) }));
+    fs::remove_file(old.join("games/late.sgf")).unwrap();
+    assert!(matches!(change(&mut wb, FolderChoice::Default, &across(&home)), FolderEnd::Switched { left: None, .. }));
+    assert!(old.join("engines/katago").is_file() && !home.at("disk").join(FOLDER_NAME).exists());
+}
+
+/// Choosing another folder needs room for the games it has not.
+#[test]
+fn the_games_to_copy_need_their_space() {
+    let (home, world) = (Home::new(), World::default());
+    let mut wb = with_engine(&home, &world);
+    let old = home.roots().default_resources();
+    for (file, text) in [("a.sgf", "12345"), ("b.sgf", "1234567")] {
+        put(old.join("games").join(file), text);
+    }
+    let new = marked(home.at("disk/engines"));
+    put(new.join("games/a.sgf"), "12345");
+    let there = tree(&new);
+    let with = |wb: &mut Workbench, free| {
+        let planned = wb.begin_folder_plan(existing(&new))?.run_with(&Fake { free: Some(free), ..Fake::default() });
+        wb.complete_folder_plan(planned)
+    };
+    assert_eq!(with(&mut wb, 6), Err(FolderRefusal::NoSpace { needed: 7, free: 6 }));
+    let view = with(&mut wb, 7).unwrap();
+    assert_eq!((view.needed, view.free, view.games), (7, Some(7), 2));
+    let id = wb.begin_folder_switch(view.id).unwrap();
+    let FolderStep::Run(job) = wb.folder_step(id) else { panic!("it runs") };
+    let ready = job.run(&Fake { free: Some(6), ..Fake::default() }, &mut |_, _| {});
+    assert!(wb.complete_folder_switch(id, ready, &SystemFiles).is_none());
+    assert_eq!(tree(&new), there);
+    assert_eq!(location::locate(&home.roots()).place, FolderPlace::Default);
 }

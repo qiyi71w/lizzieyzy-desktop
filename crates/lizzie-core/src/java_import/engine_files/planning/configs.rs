@@ -18,23 +18,7 @@ pub(super) struct Baseline {
 /// evidence of the same file, including birth time where available to avoid inode reuse.
 pub(super) fn physical(path: &Path) -> io::Result<(Option<String>, bool)> {
     let meta = fs::metadata(path)?;
-    #[cfg(unix)]
-    let (volume, file, links) = {
-        use std::os::unix::fs::MetadataExt;
-        (meta.dev(), meta.ino(), meta.nlink())
-    };
-    #[cfg(windows)]
-    let (volume, file, links) = {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-        let handle = fs::File::open(path)?;
-        let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        // SAFETY: handle stays open and info is writable for this call.
-        if unsafe { GetFileInformationByHandle(handle.as_raw_handle(), &mut info) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        (info.dwVolumeSerialNumber, (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow), info.nNumberOfLinks)
-    };
+    let (volume, file, links) = crate::storage::disk::identity(path)?;
     Ok((meta.created().ok().map(|birth| key(format!("{volume}:{file}:{birth:?}").as_bytes())), links > 1))
 }
 
@@ -203,6 +187,13 @@ impl CopyPlan {
                 change: if restored { ConfigChange::Restored } else if item.reuse { ConfigChange::Reused } else { ConfigChange::Copied },
             });
         }
+    }
+}
+
+impl Receipt {
+    /// The identities of the shared configs the receipt knows.
+    pub(super) fn nodes(&mut self) -> impl Iterator<Item = &mut String> {
+        self.dependencies.iter_mut().filter_map(|dependency| dependency.node.as_mut())
     }
 }
 

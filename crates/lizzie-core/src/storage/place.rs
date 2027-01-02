@@ -9,7 +9,8 @@ use serde::Serialize;
 
 use super::folder::{ResourcesFolder, CONFIGS, MARKER, MARKER_TEXT};
 use super::location::{marked, FolderProblem};
-use super::migration::{Files, Kind};
+use super::migration::{Files, Kind, SystemFiles};
+use super::moving::{state, Ended};
 use super::portable;
 use crate::resources::{ResourceStore, ANALYSIS_EXAMPLE};
 
@@ -79,10 +80,11 @@ pub fn find(chosen: &Path, existing: bool) -> Result<Found, PlaceRefusal> {
     Ok(Found { folder, existing: false })
 }
 
-/// Whether nothing is at `path`, or an empty folder.
+/// Whether nothing is at `path`, or an empty folder: also one where the program left only what it
+/// makes itself ([`is_empty`]).
 pub fn vacant(path: &Path) -> Result<bool, PlaceRefusal> {
     match std::fs::read_dir(path) {
-        Ok(mut entries) => Ok(entries.next().is_none()),
+        Ok(_) => Ok(!path.join(MARKER).exists() && is_empty(path, &SystemFiles).map_err(unreadable)?),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(path.symlink_metadata().is_err()),
         Err(e) if e.kind() == ErrorKind::NotADirectory => Ok(false),
         Err(e) => Err(unreadable(e)),
@@ -97,8 +99,15 @@ pub struct InUse<'a> {
     pub usable: bool,
 }
 
+/// Whether `folder` is what the link `link` points to, and no link itself.
+pub fn is_target(folder: &Path, link: &Path) -> bool {
+    let is_link = |path: &Path| path.symlink_metadata().is_ok_and(|meta| meta.is_symlink());
+    is_link(link) && !is_link(folder) && matches!((real(folder), real(link)), (Ok(a), Ok(b)) if a == b)
+}
+
 /// Why `folder` cannot be the 引擎与棋谱文件夹 while it is at `current` (`None`: nobody knows
-/// where). The default one, `default`, is where the program itself put it.
+/// where). The default one, `default`, is where the program itself put it. Of a folder in use by a
+/// link to it, the folder itself can be chosen: from then on it can move.
 pub fn refusal(
     folder: &Path,
     current: Option<InUse>,
@@ -116,15 +125,15 @@ fn check(folder: &Path, current: Option<InUse>, default: &Path, around: &Surroun
         return Err(PlaceRefusal::Character { character: Some(character) });
     }
     let real = real(folder).map_err(unreadable)?;
-    if let Some(InUse { folder: current, usable }) = current {
-        let current = match self::real(current) {
+    if let Some(InUse { folder: named, usable }) = current {
+        let current = match self::real(named) {
             Ok(current) => current,
             Err(e) if usable => return Err(unreadable(e)),
             // Its drive is gone, and no other place is on it.
-            Err(_) => current.to_path_buf(),
+            Err(_) => named.to_path_buf(),
         };
         if real == current {
-            if usable {
+            if usable && !is_target(folder, named) {
                 return Err(PlaceRefusal::Current);
             }
         } else if real.starts_with(&current) {
@@ -152,7 +161,7 @@ fn unreadable(e: io::Error) -> PlaceRefusal {
 }
 
 /// `path` with every link on the way followed, as far as it exists.
-fn real(path: &Path) -> io::Result<PathBuf> {
+pub(super) fn real(path: &Path) -> io::Result<PathBuf> {
     let at = nearest(path)?;
     Ok(std::fs::canonicalize(at)?.join(path.strip_prefix(at).unwrap_or(Path::new(""))))
 }
@@ -170,7 +179,7 @@ pub fn nearest(path: &Path) -> io::Result<&Path> {
 }
 
 /// Tries whether a file can be made where `path` is or will be. The file is gone again.
-fn writable(path: &Path) -> io::Result<()> {
+pub(crate) fn writable(path: &Path) -> io::Result<()> {
     tempfile::tempfile_in(nearest(path)?).map(drop)
 }
 
@@ -198,11 +207,19 @@ pub fn is_empty(folder: &Path, files: &dyn Files) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Something an attempt made, to be taken back when it ends.
+#[derive(Clone, Debug)]
+pub struct Made {
+    pub path: PathBuf,
+    /// The size and modified time a finished file had; none for a folder, and while it is written.
+    pub(super) state: Option<(u64, u64)>,
+}
+
 /// Makes `folder` an engines-and-games folder: an empty one is made and marked; the content of
 /// the default one, when it has some, is this program's anyway. What the configuration made by
 /// this program itself in `from` says is made here too, as the settings may name it. The folders
 /// and files made, for [`unmake`].
-pub fn make(folder: &Path, from: Option<&Path>, files: &dyn Files) -> Result<Vec<PathBuf>, (Vec<PathBuf>, io::Error)> {
+pub fn make(folder: &Path, from: Option<&Path>, files: &dyn Files) -> Result<Vec<Made>, (Vec<Made>, io::Error)> {
     let mut made = Vec::new();
     let result = (|| {
         let config = ResourceStore::new(folder).analysis_config();
@@ -214,13 +231,11 @@ pub fn make(folder: &Path, from: Option<&Path>, files: &dyn Files) -> Result<Vec
         make_dir(folder, files, &mut made)?;
         if generated && files.kind(&config)?.is_none() {
             make_dir(&folder.join(CONFIGS), files, &mut made)?;
-            made.push(config.clone());
-            files.replace(&config, ANALYSIS_EXAMPLE)?;
+            make_file(config, ANALYSIS_EXAMPLE, files, &mut made)?;
         }
         let marker = folder.join(MARKER);
         if files.kind(&marker)?.is_none() {
-            made.push(marker.clone());
-            files.replace(&marker, MARKER_TEXT)?;
+            make_file(marker, MARKER_TEXT, files, &mut made)?;
         }
         files.sync(folder)
     })();
@@ -230,8 +245,17 @@ pub fn make(folder: &Path, from: Option<&Path>, files: &dyn Files) -> Result<Vec
     }
 }
 
+fn make_file(path: PathBuf, bytes: &[u8], files: &dyn Files, made: &mut Vec<Made>) -> io::Result<()> {
+    made.push(Made { path: path.clone(), state: None });
+    files.replace(&path, bytes)?;
+    if let Some(made) = made.last_mut() {
+        made.state = state(&path)?;
+    }
+    Ok(())
+}
+
 /// Makes the missing folders on the way to `dir`, adding them to `made`.
-pub(super) fn make_dir(dir: &Path, files: &dyn Files, made: &mut Vec<PathBuf>) -> io::Result<()> {
+pub(super) fn make_dir(dir: &Path, files: &dyn Files, made: &mut Vec<Made>) -> io::Result<()> {
     let mut missing = Vec::new();
     for dir in dir.ancestors() {
         if files.kind(dir)?.is_some() {
@@ -241,7 +265,7 @@ pub(super) fn make_dir(dir: &Path, files: &dyn Files, made: &mut Vec<PathBuf>) -
     }
     for dir in missing.into_iter().rev() {
         files.create_dir_all(&dir)?;
-        made.push(dir.clone());
+        made.push(Made { path: dir.clone(), state: None });
         if let Some(parent) = dir.parent() {
             files.sync(parent)?;
         }
@@ -249,22 +273,35 @@ pub(super) fn make_dir(dir: &Path, files: &dyn Files, made: &mut Vec<PathBuf>) -
     Ok(())
 }
 
-/// Takes back what an attempt `made`, and nothing else: a folder something else came into stays.
-/// What could not be removed.
-pub fn unmake(made: &[PathBuf], files: &dyn Files) -> Vec<PathBuf> {
-    made.iter()
-        .rev()
-        .filter(|path| {
-            let gone = match files.kind(path) {
-                Ok(Some(Kind::Dir)) => files.remove_dir(path),
-                Ok(Some(_)) => files.remove_file(path),
-                Ok(None) => Ok(()),
+/// Takes back what an attempt `made`, and nothing else: a file that was written since stays, and
+/// so does a folder something else came into.
+pub fn unmake(made: &[Made], files: &dyn Files) -> Ended {
+    let mut ended = Ended::default();
+    for Made { path, state: then } in made.iter().rev() {
+        // Whether it is as it was made, and gone.
+        let gone = match files.kind(path) {
+            Ok(Some(Kind::Dir)) => match files.list(path) {
+                Ok(inside) if !inside.is_empty() => Ok(false),
+                Ok(_) => files.remove_dir(path).map(|()| true),
                 Err(e) => Err(e),
-            };
-            gone.is_err()
-        })
-        .cloned()
-        .collect()
+            },
+            Ok(Some(_)) => match state(path) {
+                Ok(now) if then.is_some() && now != *then => Ok(false),
+                Ok(_) => files.remove_file(path).map(|()| true),
+                Err(e) => Err(e),
+            },
+            Ok(None) => Ok(true),
+            Err(e) => Err(e),
+        };
+        match gone {
+            Ok(true) => {}
+            // What is named in the folder already is why it stays.
+            Ok(false) if ended.kept.iter().chain(&ended.remaining).any(|inside| inside.starts_with(path)) => {}
+            Ok(false) => ended.kept.push(path.clone()),
+            Err(_) => ended.remaining.push(path.clone()),
+        }
+    }
+    ended
 }
 
 /// Removes the marker and the empty folders of `folder`, and `folder` itself when nothing else is
@@ -281,6 +318,21 @@ pub fn clear_empty(folder: &Path, files: &dyn Files) {
     }
     let _ = files.remove_file(&ResourcesFolder::new(folder).marker());
     clear(folder, files);
+}
+
+/// Empties the [`vacant`] folder `folder`, and removes it with `whole`.
+pub(super) fn clear_vacant(folder: &Path, whole: bool, files: &dyn Files) -> io::Result<()> {
+    let generated = ResourceStore::new(folder).analysis_config();
+    if files.read(&generated)?.as_deref() == Some(ANALYSIS_EXAMPLE) {
+        files.remove_file(&generated)?;
+    }
+    for (name, kind) in files.list(folder)? {
+        if kind == Kind::Dir {
+            clear_vacant(&folder.join(name), true, files)?;
+        }
+    }
+    // Refused while something is in it.
+    if whole { files.remove_dir(folder) } else { Ok(()) }
 }
 
 /// The size of the files below `folder`; links count for nothing. `None` when `stop` said so.

@@ -919,8 +919,8 @@ If you confirm an import with missing files, edit that entry’s launch command 
   settings** (`Alt+X`) at **Engine list**, the bottom bar **Update weights** (更新官方权重) button at
   the weights page and its **Remote Compute** button at **Remote Compute**; function search
   reaches each page by its name): this client does not bundle an engine. **Location** shows where
-  the engines and games folder is and lets you use another one (so does the first-use guide while
-  the folder is empty), see
+  the engines and games folder is and lets you move it or use another one (while the folder is
+  empty, the first-use guide offers another one too), see
   [Location of the engines and games folder](settings-and-data.md#location-of-the-engines-and-games-folder).
   Opening the window detects the computer (OS,
   CPU architecture and threads, memory, NVIDIA GPUs through `nvidia-smi` with VRAM, driver and

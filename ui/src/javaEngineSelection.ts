@@ -17,6 +17,7 @@ import { product, t } from "./i18n";
 import { engineCopyProgress, engineCopyTotals, engineImportCounts } from "./javaEngineText";
 import { formatBytes } from "./bytes";
 import { tagged } from "./setup/card";
+import { folderChanging } from "./setup/dialog";
 import "./setup/setupText";
 
 type Explain = (problem: EngineProblem) => string;
@@ -495,7 +496,7 @@ export function engineSelection(
   const place = state.view?.folder.path;
   const unfollow = registerViewHandler(({ folder }) => {
     if (signal.aborted || !body.contains(pane)) { unfollow(); return; }
-    if (folder.path === place || folder.task || folder.problem) return;
+    if (folder.path === place || folderChanging() || folder.problem) return;
     unfollow();
     void reload("", undefined, true);
   });

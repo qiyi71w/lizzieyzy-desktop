@@ -134,6 +134,8 @@ pub fn save_target(selected: &str) -> String {
 
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::publish_new;
 
 static STAGE_COUNTER: AtomicU64 = AtomicU64::new(0);
 

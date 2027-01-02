@@ -31,7 +31,7 @@ use crate::api::{ImportEngineView, ImportFileKind, ImportFileView};
 
 mod planning;
 pub use planning::{plan, ConfigInputs, CopyPlan};
-pub(crate) use planning::plan_with_configs;
+pub(crate) use planning::{plan_with_configs, receipts_after_copy};
 use planning::{guard, Stamp};
 /// The folder of the resources directory holding what Java imports copy.
 const IMPORT_DIR: &str = crate::storage::folder::JAVA_IMPORT;

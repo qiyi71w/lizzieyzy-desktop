@@ -6,7 +6,7 @@ import { run, state } from "../app";
 import type { FolderView, WorkbenchView } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";
 import { product, t } from "../i18n";
-import { resourceView } from "../setup/dialog";
+import { folderChanging, resourceView } from "../setup/dialog";
 import { changeFolder, folderPlace, type FolderChange } from "../setup/location";
 import { endText, phaseText, problemText } from "../setup/locationText";
 import { action, size } from "../setup/setupText";
@@ -15,8 +15,7 @@ import { el, type GuideContext } from "./step";
 
 /** Nothing can be put into the folder now: its location is changing, or it cannot be used. */
 export function folderHeld(): boolean {
-  const folder = state.view?.folder;
-  return !!folder?.task || !!folder?.problem;
+  return folderChanging() || !!state.view?.folder.problem;
 }
 
 /** The task that has to end before the location can change, by its name. */
@@ -72,8 +71,10 @@ export function folderBlock(ctx: GuideContext): FolderBlock {
     const [label, path] = folderPlace(folder), place = el("span", "ob-path", path);
     place.dataset.key = "guide.location.path";
     const controls: HTMLElement[] = [];
-    if (task) controls.push(action("guide.location.cancel", product("cancel"), () => run({ type: "Folder", op: { type: "Cancel" } }), task.phase !== "Cancelling"));
-    else if (folder.empty && !problem && !portable && !folder.no_locks && !imported) {
+    if (task) {
+      // Nothing is left to cancel while the old folder is removed.
+      if (task.phase !== "Removing") controls.push(action("guide.location.cancel", product("cancel"), () => run({ type: "Folder", op: { type: "Cancel" } }), task.phase !== "Cancelling"));
+    } else if (folder.empty && !problem && !portable && !folder.no_locks && !imported) {
       controls.push(change("guide.location.change", product("folderChange"), "New", waits), change("guide.location.existing", product("folderUseExisting"), "Existing", waits));
       if (folder.place === "Chosen") controls.push(change("guide.location.default", product("folderUseDefault"), "Default", waits));
     }

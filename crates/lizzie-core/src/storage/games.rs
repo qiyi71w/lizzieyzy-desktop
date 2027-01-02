@@ -4,13 +4,15 @@
 //! with the same content is that game; with another content, both stay and the copy gets a free name
 //! (`<name> (2).sgf`). A copy is written under a name of its own, compared with its source and on
 //! disk before it gets its name, so a stopped one never looks like a game. The source is only read.
+//! A copy that was saved over since is the user's, and stays when the copies are taken back.
 
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use super::migration::{Files, Kind};
-use super::place::{make_dir, unmake};
+use super::moving::{state, Ended};
+use super::place::{make_dir, unmake, Made};
 
 /// The games' places in the other folder.
 #[derive(Debug, Default)]
@@ -18,7 +20,7 @@ pub struct Copied {
     /// Where each file of the source is now.
     pub places: HashMap<PathBuf, PathBuf>,
     /// The files and folders this copy made.
-    pub made: Vec<PathBuf>,
+    pub made: Vec<Made>,
 }
 
 #[derive(Debug)]
@@ -55,9 +57,34 @@ pub fn links(games: &Path, into: &Path, files: &dyn Files) -> io::Result<Vec<Pat
     Ok(found)
 }
 
-/// The number of files below `games`.
-pub fn count(games: &Path, files: &dyn Files) -> io::Result<u64> {
-    Ok(list(games, files)?.len() as u64)
+/// The number of files below `games`, and the space the copies [`copy`] would make of them in
+/// `into` take.
+pub fn measure(games: &Path, into: &Path, files: &dyn Files) -> io::Result<(u64, u64)> {
+    let all = list(games, files)?;
+    let mut needed = 0;
+    for relative in &all {
+        let content = files.digest(&games.join(relative))?;
+        if !place_for(&into.join(relative), content, files)?.1 {
+            needed += content.0;
+        }
+    }
+    Ok((all.len() as u64, needed))
+}
+
+/// Where the game `content` goes that is to be at `to`, and whether it is there already.
+fn place_for(to: &Path, content: (u64, [u8; 32]), files: &dyn Files) -> io::Result<(PathBuf, bool)> {
+    let mut target = to.to_path_buf();
+    let mut number = 1;
+    while let Some(kind) = files.kind(&target)? {
+        if kind == Kind::File && files.digest(&target)? == content {
+            return Ok((target, true));
+        }
+        number += 1;
+        let stem = to.file_stem().unwrap_or_default().to_string_lossy();
+        let extension = to.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        target = to.with_file_name(format!("{stem} ({number}){extension}"));
+    }
+    Ok((target, false))
 }
 
 /// The files below `dir`, relative to it.
@@ -83,13 +110,13 @@ fn list(dir: &Path, files: &dyn Files) -> io::Result<Vec<PathBuf>> {
 
 /// Copies the files below `games` to `into`. `go_on` is asked before each one, with the number done
 /// and the number of all. However it ends, [`Copied::made`] names what was made; on an end before
-/// the last file nothing of it is left, except what the returned list names.
+/// the last file nothing of it is left, except what the returned [`Ended`] names.
 pub fn copy(
     games: &Path,
     into: &Path,
     files: &dyn Files,
     go_on: &mut dyn FnMut(u64, u64) -> bool,
-) -> Result<Copied, (CopyEnd, Vec<PathBuf>)> {
+) -> Result<Copied, (CopyEnd, Ended)> {
     let mut copied = Copied::default();
     match copy_all(games, into, files, go_on, &mut copied) {
         Ok(()) => Ok(copied),
@@ -117,20 +144,13 @@ fn copy_all(
     Ok(())
 }
 
-fn copy_one(from: &Path, to: &Path, files: &dyn Files, made: &mut Vec<PathBuf>) -> io::Result<PathBuf> {
+fn copy_one(from: &Path, to: &Path, files: &dyn Files, made: &mut Vec<Made>) -> io::Result<PathBuf> {
     let content = files.digest(from)?;
     let Some(dir) = to.parent() else { return Err(ErrorKind::InvalidInput.into()) };
     make_dir(dir, files, made)?;
-    let mut target = to.to_path_buf();
-    let mut number = 1;
-    while let Some(kind) = files.kind(&target)? {
-        if kind == Kind::File && files.digest(&target)? == content {
-            return Ok(target);
-        }
-        number += 1;
-        let stem = to.file_stem().unwrap_or_default().to_string_lossy();
-        let extension = to.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-        target = to.with_file_name(format!("{stem} ({number}){extension}"));
+    let (target, there) = place_for(to, content, files)?;
+    if there {
+        return Ok(target);
     }
     let mut unfinished = target.clone().into_os_string();
     unfinished.push(format!(".copying-{}", std::process::id()));
@@ -138,15 +158,17 @@ fn copy_one(from: &Path, to: &Path, files: &dyn Files, made: &mut Vec<PathBuf>) 
     if files.kind(&unfinished)?.is_some() {
         return Err(io::Error::new(ErrorKind::AlreadyExists, unfinished.to_string_lossy()));
     }
-    made.push(unfinished.clone());
+    made.push(Made { path: unfinished.clone(), state: None });
     files.copy(from, &unfinished)?;
     files.sync(&unfinished)?;
     if files.digest(&unfinished)? != content {
         return Err(io::Error::new(ErrorKind::InvalidData, "the copy differs from the game"));
     }
-    files.rename(&unfinished, &target)?;
+    let copy = state(&unfinished)?;
+    // Another game may have come to that name meanwhile.
+    files.rename_new(&unfinished, &target)?;
     made.pop();
-    made.push(target.clone());
+    made.push(Made { path: target.clone(), state: copy });
     files.sync(dir)?;
     Ok(target)
 }

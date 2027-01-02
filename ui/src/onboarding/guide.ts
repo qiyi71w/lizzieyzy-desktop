@@ -11,7 +11,7 @@ import { icon } from "../design/icons";
 import { closeBox, dialogOpen, isTab, openModalLayer, options, trapTab } from "../dialogs";
 import { openSettingsAt } from "../engine/settingsTargets";
 import { product, t } from "../i18n";
-import { openEngineSettings as openEngineWindow } from "../setup/dialog";
+import { folderChanging, openEngineSettings as openEngineWindow } from "../setup/dialog";
 import { phaseText } from "../setup/locationText";
 import { analysisStep } from "./analysis";
 import { doneStep } from "./done";
@@ -93,7 +93,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   let reached = STEP_ORDER.indexOf(first);
   let busy = false;
   /** While the 引擎与棋谱文件夹's location changes the page stays: the core takes no progress then. */
-  const changing = () => !!state.view?.folder.task;
+  const changing = folderChanging;
   let held = changing();
 
   const shown = (): OnboardingStep[] => STEP_ORDER.filter((id) => {
@@ -215,7 +215,9 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
 
   function drawTask() {
     const folder = state.view?.folder.task;
-    const now = folder ? { text: `${product("folderTaskName")} · ${phaseText(folder)}`, bytes: 0, total: null, rate: "", source: "" } : downloadTask();
+    // A download can begin while the old folder is removed.
+    const download = changing() ? null : downloadTask();
+    const now = folder && !download ? { text: `${product("folderTaskName")} · ${phaseText(folder)}`, bytes: 0, total: null, rate: "", source: "" } : download;
     task.hidden = !now;
     if (!now) return;
     taskText.textContent = now.text;

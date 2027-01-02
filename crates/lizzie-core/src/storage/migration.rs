@@ -105,6 +105,108 @@ pub trait Files {
     fn same_folder(&self, a: &Path, b: &Path) -> io::Result<bool> {
         super::same_folder(a, b)
     }
+
+    // What the move of the 引擎与棋谱文件夹 ([`super::moving`]) needs beside these; given for the file
+    // system itself.
+
+    /// Copies the file `from` to `to`, where nothing is, with its permissions and modified time,
+    /// and waits until it is on disk; the SHA-256 of what was read. `go_on` is told the bytes of
+    /// each part; on its `false` the copy stops ([`ErrorKind::Interrupted`]) as it is.
+    fn copy_new(&self, from: &Path, to: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::Result<[u8; 32]> {
+        copy_new(from, to, go_on)
+    }
+    /// The SHA-256 of the file `file`, read as [`Files::copy_new`] reads.
+    fn digest_while(&self, file: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::Result<[u8; 32]> {
+        hash_parts(&mut std::fs::File::open(file)?, go_on, |_| Ok(()))
+    }
+    /// Renames the file `from` to `to` on the same volume; [`ErrorKind::AlreadyExists`] when
+    /// something is there, which stays.
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        rename_new(from, to)
+    }
+    /// Gives the file `from` the second name `to`, where nothing is.
+    fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::hard_link(from, to)
+    }
+    /// Whether a file in the existing folder `dir` can have two names. Tried with a file that is
+    /// gone again.
+    fn takes_hard_links(&self, dir: &Path) -> io::Result<bool> {
+        let probe = tempfile::Builder::new().prefix(".lizzieyzy-next-").tempdir_in(dir)?;
+        let file = probe.path().join("a");
+        std::fs::write(&file, b"")?;
+        Ok(std::fs::hard_link(&file, probe.path().join("b")).is_ok())
+    }
+    /// The space left on the disk of the existing folder `dir`.
+    fn free_space(&self, dir: &Path) -> io::Result<u64> {
+        super::disk::free_space(dir)
+    }
+}
+
+fn hash_parts(
+    from: &mut std::fs::File,
+    go_on: &mut dyn FnMut(u64) -> bool,
+    mut each: impl FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<[u8; 32]> {
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        let n = match from.read(&mut buffer) {
+            // A signal, not the stop `go_on` asks for.
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            read => read?,
+        };
+        if n == 0 {
+            return Ok(hasher.finalize().into());
+        }
+        hasher.update(&buffer[..n]);
+        each(&buffer[..n])?;
+        if !go_on(n as u64) {
+            return Err(ErrorKind::Interrupted.into());
+        }
+    }
+}
+
+fn copy_new(from: &Path, to: &Path, go_on: &mut dyn FnMut(u64) -> bool) -> io::Result<[u8; 32]> {
+    let mut input = std::fs::File::open(from)?;
+    let meta = input.metadata()?;
+    let mut output = std::fs::File::create_new(to)?;
+    let digest = hash_parts(&mut input, go_on, |part| output.write_all(part))?;
+    // The time before the permissions: a file marked read-only may take none afterwards. A file
+    // system that keeps neither leaves the copy as good, unless a program would not start.
+    if let Ok(modified) = meta.modified() {
+        let _ = output.set_modified(modified);
+    }
+    if let Err(e) = output.set_permissions(meta.permissions()) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let runs = |mode: u32| mode & 0o100 != 0;
+            if runs(meta.permissions().mode()) && !runs(output.metadata()?.permissions().mode()) {
+                return Err(e);
+            }
+        }
+        #[cfg(not(unix))]
+        drop(e);
+    }
+    output.sync_all()?;
+    Ok(digest)
+}
+
+#[cfg(windows)]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    crate::formats::publish_new(from, to)
+}
+
+#[cfg(not(windows))]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let Err(refused) = tempfile::TempPath::try_from_path(from)?.persist_noclobber(to) else { return Ok(()) };
+    // The file stays: it is no temporary one that goes with its guard.
+    let _ = refused.path.keep();
+    if refused.error.kind() == ErrorKind::AlreadyExists || to.symlink_metadata().is_ok() {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    // A file system that has neither this rename nor second names.
+    std::fs::rename(from, to)
 }
 
 /// [`Files`] on the file system.
