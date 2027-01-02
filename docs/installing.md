@@ -248,6 +248,11 @@ Restarting keeps your choice. Once the import succeeds, restarting resumes at en
 where you left off afterwards. The guide also covers rules, appearance, the win-rate graph and
 analysis habits. Only values brought over by the import are marked as imported.
 
+Before you import or download anything, the **Import settings** (导入设置) and **Engine** (引擎)
+pages let you put the [engines and games folder](settings-and-data.md#location-of-the-engines-and-games-folder)
+on another disk, or use one you already have, for example after reinstalling the system. The engine
+page then offers the engine packages and weights in that folder, so you need not download them again.
+
 **Help** > **Import settings from LizzieYzy Next (Java)** (从 LizzieYzy Next（Java 版）导入设置)
 offers both imports later. [**Engines only**](settings-and-data.md#importing-lizzieyzy-next-java-settings)
 adds selected engines without switching or starting one. Repair moved paths in the preview.

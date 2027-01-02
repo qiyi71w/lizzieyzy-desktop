@@ -20,7 +20,8 @@ use lizzie_core::engine::runtime::{EngineInput, EngineIo, InstanceId, Launcher};
 use lizzie_core::formats::sgf;
 use lizzie_core::record::RecordFormat;
 use lizzie_core::resources::ANALYSIS_EXAMPLE;
-use lizzie_core::settings::{Onboarding, Storage};
+use lizzie_core::java_import::{self, JavaSource};
+use lizzie_core::settings::{Onboarding, OnboardingSource, OnboardingStep, Storage};
 use lizzie_core::storage::folder::{ResourcesFolder, MARKER};
 use lizzie_core::storage::location::{self, Folder, FolderPlace, FolderProblem};
 use lizzie_core::storage::migration::{Files, SystemFiles};
@@ -1256,4 +1257,91 @@ fn an_unreadable_record_waits_for_the_user_and_is_kept() {
     assert!(matches!(change(&mut wb, FolderChoice::Default, &SystemFiles), FolderEnd::Switched { left: None, .. }));
     assert_eq!(world.running(), [text(&ResourcesFolder::new(&storage.resources_dir).root().join("engines/katago"))]);
     assert!(tree(&storage.data_dir).values().flatten().any(|bytes| bytes == b"damaged"));
+}
+
+// ---------------------------------------------------------------------------- the first-use guide
+
+/// A LizzieYzy Next (Java) folder with one engine of its own.
+fn java(home: &Home) -> JavaSource {
+    let java = home.at("java");
+    for file in ["engines/katago", "engines/gtp.cfg", "weights/net.bin.gz"] {
+        put(java.join(file), file);
+    }
+    let command = "engines/katago gtp -model weights/net.bin.gz -config engines/gtp.cfg";
+    let config = serde_json::json!({ "leelaz": { "engine-settings-list": [{ "name": "Mine", "isDefault": true, "command": command }] } });
+    put(java.join("config.txt"), &config.to_string());
+    JavaSource::new(&java, None)
+}
+
+fn destinations<'a>(files: impl IntoIterator<Item = &'a ImportFileView>) -> Vec<PathBuf> {
+    files.into_iter().filter_map(|file| file.destination.as_ref().map(PathBuf::from)).collect()
+}
+
+/// A preview made before the change, or being made during it, is not applied to the new folder; the
+/// next one names that folder, the files go there, and the guide goes on from there after a restart.
+#[test]
+fn an_import_of_the_guide_goes_to_the_location_chosen_after_its_preview() {
+    let (home, world) = (Home::new(), World::default());
+    let source = java(&home);
+    let old = home.roots().default_resources();
+    let mut wb = start(&home, &world);
+    let at_import = Onboarding::InProgress { step: OnboardingStep::Import, import: Some(OnboardingSource::Full) };
+    wb.set_onboarding(at_import).unwrap();
+    let before = wb.preview_java_import(java_import::read(&source).unwrap());
+    let files = destinations(&before.engines[0].files);
+    assert!(!files.is_empty() && files.iter().all(|file| file.starts_with(&old)), "{files:?}");
+
+    let request = wb.begin_java_preview();
+    fs::create_dir_all(home.at("disk")).unwrap();
+    let new = home.at("disk").join(FOLDER_NAME);
+    let end = change(&mut wb, FolderChoice::New { path: text(&home.at("disk")) }, &SystemFiles);
+    assert_eq!(end, FolderEnd::Switched { path: text(&new), left: None });
+    assert!(!wb.java_preview_current(request), "a reading under way belongs to the old folder");
+    assert!(wb.java_engine_copy(before.id, &[]).unwrap().is_none());
+    assert!(wb.apply_java_import(before.id, &[], false, false, true, None).unwrap().is_err());
+    drop(wb);
+
+    let mut wb = start(&home, &World::default());
+    let view = wb.view(true);
+    assert_eq!((view.folder.path, view.settings.onboarding), (Some(text(&new)), at_import));
+    let after = wb.preview_java_import(java_import::read(&source).unwrap());
+    let files = destinations(&after.engines[0].files);
+    assert!(!files.is_empty() && files.iter().all(|file| file.starts_with(&new)), "{files:?}");
+    assert_eq!(after.engine_copy_bytes, before.engine_copy_bytes);
+    let staged = wb.java_engine_copy(after.id, &[]).unwrap().unwrap().run(|_, _| {});
+    assert!(wb.finish_java_engine_copy(after.id, staged).unwrap());
+    wb.apply_java_import(after.id, &[], false, false, true, None).unwrap().unwrap();
+    for file in files {
+        assert!(file.is_file(), "{}", file.display());
+    }
+    assert!(!old.join("java-import").exists() && !old.join("weights").exists());
+}
+
+/// The engine selection keeps its draft: its source can be read again under the same preview.
+#[test]
+fn an_engine_selection_is_planned_again_for_the_location_chosen_after_it() {
+    let (home, world) = (Home::new(), World::default());
+    let source = java(&home);
+    let mut wb = start(&home, &world);
+    let preview = wb.preview_java_engines(java_import::read_engines(&source).unwrap());
+    let planning = wb.java_engine_selection(preview.id, &[0], Vec::new()).unwrap();
+    fs::create_dir_all(home.at("disk")).unwrap();
+    let new = home.at("disk").join(FOLDER_NAME);
+    change(&mut wb, FolderChoice::New { path: text(&home.at("disk")) }, &SystemFiles);
+    assert!(matches!(wb.finish_java_engine_selection(planning()), CommandResult::Refused { .. }), "planned for the old folder");
+    assert!(wb.java_engine_selection(preview.id, &[0], Vec::new()).is_none());
+
+    let (request, again) = wb.begin_java_engine_reread(preview.id, &source).expect("the draft's source");
+    assert!(wb.java_preview_current(request));
+    let next = wb.refresh_java_engines(java_import::read_engines(&again).unwrap(), Some(preview.id));
+    assert_eq!(next.rows[0].previous_index, Some(0), "the row is still the chosen one");
+    let planning = wb.java_engine_selection(next.id, &[0], Vec::new()).unwrap();
+    let CommandResult::JavaEnginesPlan { rows, error: None, .. } = wb.finish_java_engine_selection(planning()) else { panic!("no plan") };
+    let files = destinations(&rows[0].files);
+    assert!(!files.is_empty() && files.iter().all(|file| file.starts_with(&new)), "{files:?}");
+
+    // A selection given up for another preview does not come back with a change.
+    wb.begin_java_preview();
+    change(&mut wb, FolderChoice::Default, &SystemFiles);
+    assert!(wb.begin_java_engine_reread(next.id, &source).is_none());
 }

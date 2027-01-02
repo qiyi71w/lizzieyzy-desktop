@@ -12,6 +12,7 @@ import { closeBox, dialogOpen, isTab, openModalLayer, options, trapTab } from ".
 import { openSettingsAt } from "../engine/settingsTargets";
 import { product, t } from "../i18n";
 import { openEngineSettings as openEngineWindow } from "../setup/dialog";
+import { phaseText } from "../setup/locationText";
 import { analysisStep } from "./analysis";
 import { doneStep } from "./done";
 import { byteProgress, downloadTask, onDownloadChange } from "./download";
@@ -91,6 +92,9 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   /** The furthest step a first use reached: steps before it are ticked, and it and they are free. */
   let reached = STEP_ORDER.indexOf(first);
   let busy = false;
+  /** While the 引擎与棋谱文件夹's location changes the page stays: the core takes no progress then. */
+  const changing = () => !!state.view?.folder.task;
+  let held = changing();
 
   const shown = (): OnboardingStep[] => STEP_ORDER.filter((id) => {
     if (id === "Welcome") return !reopen && !imported;
@@ -159,7 +163,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
           b.setAttribute("aria-description", product("obStepPassed"));
         }
         if (id === current) b.setAttribute("aria-current", "page");
-        b.disabled = busy || (!reopen && k > reached);
+        b.disabled = busy || changing() || (!reopen && k > reached);
         b.onclick = () => void go(id);
         nav.append(b);
       }
@@ -210,7 +214,8 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   primary.onclick = () => void forward();
 
   function drawTask() {
-    const now = downloadTask();
+    const folder = state.view?.folder.task;
+    const now = folder ? { text: `${product("folderTaskName")} · ${phaseText(folder)}`, bytes: 0, total: null, rate: "", source: "" } : downloadTask();
     task.hidden = !now;
     if (!now) return;
     taskText.textContent = now.text;
@@ -226,15 +231,16 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   function drawFoot() {
     const ids = shown();
     skip.hidden = current === "Done";
+    skip.disabled = close.disabled = changing();
     const main = page(current).primary();
     place(start, [...(skip.hidden ? [] : [skip]), ...(main.status ?? []), task]);
     drawTask();
     back.hidden = ids.indexOf(current) <= 0;
-    back.disabled = busy;
+    back.disabled = busy || changing();
     // Written only when it changed: drawn on every view, setting the same text would replace the
     // button's text node, and WebKit drops a click whose press landed on a node gone by its release.
     if (primary.textContent !== main.label) primary.textContent = main.label;
-    primary.disabled = (busy && !main.stop) || !main.enabled;
+    primary.disabled = ((busy || changing()) && !main.stop) || !main.enabled;
     place(end, [...(back.hidden ? [] : [back]), primary]);
     regainFocus();
   }
@@ -311,7 +317,7 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
   /** 跳过引导 (or the close box, or Escape): a first use asks first, then ends as finished. Reopened,
    *  关闭 ends it at once. Saved pages stay; the shown page's unsaved changes are dropped. */
   async function leave() {
-    if (busy) return;
+    if (busy || changing()) return;
     if (!reopen) {
       const answer = await options(product("obSkip"), product("obSkipText", reopenPath()), [[product("obSkipConfirm"), "guide.skip.confirm"], [product("obSkipContinue"), "guide.skip.continue"]], 0, "info");
       if (answer !== 0) return;
@@ -361,6 +367,10 @@ export function openGuide(reopen: boolean, at?: OnboardingStep): void {
 
   const unsubscribeView = registerViewHandler((v) => {
     for (const p of pages.values()) p.update?.(v);
+    if (held !== changing()) {
+      held = !held;
+      drawNav();
+    }
     drawFoot();
   });
   const unsubscribeDownload = onDownloadChange(() => {

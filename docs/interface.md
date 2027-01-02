@@ -521,13 +521,17 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   with a short summary, **Needs attention** (需要留意), then the questions to answer — each engine
   with a password or key, the other remembered credentials, the program folder, replacements,
   the saved games — with the engine table folded under **Engine details** (引擎明细); the report
-  after the import is the Help dialog's), **Engine** (the
+  after the import is the Help dialog's; the page also shows the [engines and games folder](settings-and-data.md#location-of-the-engines-and-games-folder)
+  the engine files are copied to), **Engine** (the
   engines there are, the default one being the one **Load at startup** (程序启动时自动加载) >
   **Default engine** (默认引擎) loads; each tagged as starting correctly, failed to start or not
   checked, the last for one this
   session never started — remote engines are not started to find out — and the commands shown
-  with their credentials masked; or this computer and four ways to get one: download the
-  recommended package and weight, an existing KataGo, a downloaded package, or later; while this
+  with their credentials masked; or this computer and the ways to get one: download the
+  recommended package and weight, an engine package already in the engines and games folder (shown
+  when there is one: **Next** asks for a weight, checks that the engine starts and then asks as
+  **Use this setup** does, without a download), an existing KataGo, a downloaded package, or
+  later; while this
   computer is still being detected an existing KataGo is proposed, and the download once its
   recommendation arrives, unless the user chose a way), **Rules** (KataGo's startup rules;
   while they are unset and no import brought them, preselected by the interface language:
@@ -555,7 +559,14 @@ Menus, toolbars, dialogs, the main window, settings, appearance and panels.
   shown on **Finish** and in **Engine settings** and is not retried; when no address delivered a
   file that comes from GitHub, **Engine** offers **Change download source** (修改下载源) beside **Download the recommended
   engine and weight** (下载推荐的引擎和权重), which opens **Config > Advanced** at **Download
-  source** (下载源) above the guide. Engines added in **Engine settings** after it are listed on **Engine**
+  source** (下载源) above the guide. **Import settings** and **Engine** show where the engines and
+  games folder is and the free space of its disk. While the folder is empty, **Change location**
+  (更换位置) and **Use existing folder** (选用已有文件夹) work there as in **Engine settings** >
+  **Location** (存放位置); the import preview, the packages and the free space follow at once.
+  A folder with content is only shown, with a link to **Location**; the portable program's is
+  always only shown. While the location changes the guide stays on its page; while it changes or the folder
+  cannot be used, nothing is imported or downloaded and the page says why. Engines added in
+  **Engine settings** after the download are listed on **Engine**
   with their state. While the guide is in progress no engine starts by itself: not after its
   import (**Engine** shows the imported engines as not checked) nor when the program starts
   midway (a language restart, a quit); only the user's own choices on **Engine** start one (the

@@ -108,6 +108,12 @@ impl Workbench {
         self.java_request
     }
 
+    /// What the engine selection planned no longer holds; only reading its source again renews it.
+    pub(super) fn supersede_engine_plan(&mut self) {
+        let standing = self.java_engines.as_ref().map_or(Standing::Superseded, |preview| preview.standing);
+        self.reserve_java_read(if standing == Standing::Superseded { standing } else { Standing::Rereading });
+    }
+
     pub fn java_preview_current(&self, request: u64) -> bool { self.java_request == request }
 
     pub fn refresh_java_engines(&mut self, batch: EngineBatch, previous: Option<u64>) -> JavaEnginesPreview {

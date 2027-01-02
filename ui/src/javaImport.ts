@@ -646,6 +646,8 @@ function engineTable(host: HTMLElement, engines: ImportEngineView[], credentials
 export interface PreviewParts {
   ready: () => boolean;
   apply: () => Promise<ImportReportView | null>;
+  /** Whether the engine files are to be copied, as the user left it. */
+  copying: () => boolean;
 }
 export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: string, reshow: (p: ImportPreviewView, copy: boolean) => void, changed: () => void, guide = false, copy = true): PreviewParts {
   /** The guide folds the engine table away: its 将导入 already names the engines. */
@@ -807,6 +809,7 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
   logNote(host, false);
   return {
     ready,
+    copying: () => copyEngines.input.checked,
     apply: async () => {
       if (!ready()) return null;
       const copy = selected();
@@ -834,8 +837,9 @@ export function previewParts(host: HTMLElement, p: ImportPreviewView, folder: st
         const request = revision;
         const report = await withCopyProgress(host, send);
         // A failed copy leaves the preview alive. Re-resolve its files once,
-        // without replacing the form, authorizations or unrelated choices.
-        if (!report && request === revision && host.isConnected && host.contains(configs.section)) {
+        // without replacing the form, authorizations or unrelated choices. Without the
+        // 引擎与棋谱文件夹 that would only be refused again.
+        if (!report && !state.view?.folder.problem && request === revision && host.isConnected && host.contains(configs.section)) {
           await replan(undefined, true);
         }
         return report;

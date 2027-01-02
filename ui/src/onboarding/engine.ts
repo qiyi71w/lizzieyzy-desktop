@@ -8,13 +8,21 @@ import type { InstalledPackage, WorkbenchView } from "../contract/generated";
 import { groupTitle, row } from "../engine/controls";
 import { product } from "../i18n";
 import { tagged } from "../setup/card";
-import { canChooseSetup, guideCommand, packageTarget, planSetup, resourceCommand, resourceView, setupBusy } from "../setup/dialog";
-import { importPackage, validationText } from "../setup/packages";
+import { canChooseSetup, goWeights, guideCommand, packageTarget, planSetup, resourceCommand, resourceView, setupBusy } from "../setup/dialog";
+import { backendLabel, importPackage, packageTitle, validationText } from "../setup/packages";
 import { size } from "../setup/setupText";
-import { downloadState, recommendedDownload, startRecommendedDownload } from "./download";
+import { downloadState, recommendedDownload, runningText, startRecommendedDownload } from "./download";
+import { folderBlock, folderHeld } from "./place";
 import { choiceList, el, importedTag, pageHead, type GuideContext, type Step } from "./step";
 
-type Way = "download" | "local" | "package" | "later";
+type Way = "download" | "installed" | "local" | "package" | "later";
+
+/** An installed package as 引擎包 names it. */
+function installedName(p: InstalledPackage): string {
+  const packages = resourceView()?.packages ?? [], backend = p.receipt.experimentalBackend;
+  const asset = packages.find((a) => a.id === p.receipt.assetId);
+  return backend ? backendLabel(backend) : asset ? packageTitle(asset, packages) : p.receipt.assetId;
+}
 
 /** 打开「引擎设置」 as a link inside a note; `closed` runs once the window is closed again. */
 function settingsLink(ctx: GuideContext, page: "overview" | "engines", closed: () => void): HTMLButtonElement {
@@ -93,6 +101,22 @@ export function engineStep(ctx: GuideContext): Step {
   let pending: { way: Way; task: number } | null = null;
   /** The package the import installed, once it has. */
   let importedPackage: InstalledPackage | null = null;
+  const place = folderBlock(ctx);
+  let folder = state.view?.folder.path;
+  /** The program of the package chosen among those in the folder. */
+  let installedProgram = "";
+  /** The main button sets that package up. */
+  let applying = false;
+  /** The packages in the folder that can run, those with a weight there first. */
+  const installedPackages = (): InstalledPackage[] => {
+    const r = resourceView();
+    const usable = r?.inventory.packages.filter((p) => p.usable) ?? [];
+    return r ? usable.sort((a, b) => Number(goWeights(r, b.executable).length > 0) - Number(goWeights(r, a.executable).length > 0)) : usable;
+  };
+  const installedChoice = (): InstalledPackage | undefined => {
+    const packages = installedPackages();
+    return packages.find((p) => p.executable === installedProgram) ?? packages[0];
+  };
   // Installation can succeed even if the first CUDA check fails. The completion
   // identifies the checked executable, including when the same ZIP was installed before.
   const finishChoice = () => {
@@ -132,7 +156,7 @@ export function engineStep(ctx: GuideContext): Step {
     const chain = downloadState();
     const imported = view.java_import.guide?.engine_ids ?? [];
     const shape = JSON.stringify([engines.map((e) => [e.id, e.name]), view.settings.engine.default_index, view.engine.engines.map((e) => [e.command, e.state]), view.engine.foreground?.index, view.engine.foreground?.ready, view.engine.down?.index,
-      "reason" in offer ? offer.reason : [offer.asset.id, offer.model.id, offer.size], chain?.phase, chain?.reason, r?.chosenEngine, r?.verification?.status, r?.verificationExecutable, pending?.task, importedPackage?.executable, setupBusy(), imported, chosen]);
+      "reason" in offer ? offer.reason : [offer.asset.id, offer.model.id, offer.size, offer.present], r?.inventory, folderHeld(), chain?.phase, chain?.reason, r?.chosenEngine, r?.verification?.status, r?.verificationExecutable, pending?.task, importedPackage?.executable, setupBusy(), imported, chosen]);
     if (shape === drawn) return;
     drawn = shape;
     // The page is drawn again: the control that had the focus takes it back.
@@ -144,6 +168,7 @@ export function engineStep(ctx: GuideContext): Step {
     listing = engines.length > 0 && (!chain || chain.phase === "done" || chain.phase === "failed") && !pending && !importedPackage && chosen === null;
     if (listing) {
       engineList(element, ctx, view, settingsClosed);
+      element.insertBefore(place.element, element.querySelector(":scope > .ds-note"));
     } else {
       choicesPage();
     }
@@ -155,11 +180,12 @@ export function engineStep(ctx: GuideContext): Step {
     const chain = downloadState();
     pageHead(element, product("obEngineTitle"), product("obEngineLead"));
     machineRows(element);
+    element.append(place.element);
     groupTitle(element, product("obHow"));
     const chooseProgram = el("button", "", product("obChooseProgram"));
     chooseProgram.type = "button";
     chooseProgram.dataset.key = "guide.engine.chooseProgram";
-    chooseProgram.disabled = setupBusy();
+    chooseProgram.disabled = setupBusy() || folderHeld();
     chooseProgram.onclick = async () => {
       select("local");
       const result = await guideCommand(() => resourceCommand({ type: "ChooseLocalEngine", choice: { executable: null, config: null, weight: null } }));
@@ -170,7 +196,7 @@ export function engineStep(ctx: GuideContext): Step {
     const chooseFile = el("button", "", product("obChooseFile"));
     chooseFile.type = "button";
     chooseFile.dataset.key = "guide.engine.chooseFile";
-    chooseFile.disabled = setupBusy() || !r;
+    chooseFile.disabled = setupBusy() || folderHeld() || !r;
     chooseFile.onclick = async () => {
       if (!r) return;
       select("package");
@@ -185,17 +211,30 @@ export function engineStep(ctx: GuideContext): Step {
     changeSource.type = "button";
     changeSource.dataset.key = "guide.engine.changeSource";
     changeSource.onclick = () => void ctx.openDownloadSource();
+    // What the folder already has is used without a download.
+    const installed = installedPackages(), use = installedChoice();
+    const packages = el("select");
+    packages.dataset.key = "guide.engine.installed.package";
+    packages.setAttribute("aria-label", product("obInstalledPackage"));
+    for (const p of installed) packages.append(new Option(installedName(p), p.executable));
+    if (use) packages.value = use.executable;
+    packages.onchange = () => { installedProgram = packages.value; chosen = "installed"; redraw(); };
+    const weights = r && use ? goWeights(r, use.executable).length : 0;
     const choices = choiceList(element, product("obHow"), "engine", [
       { key: "download", title: product("obDownload"), sub: "", controls: chain?.phase === "failed" && chain.changeSource ? [changeSource] : undefined },
+      ...(use ? [{ key: "installed", title: product("obInstalled"), sub: product(weights ? "obInstalledSub" : "obInstalledNoWeight", installedName(use), weights), controls: installed.length > 1 ? [packages] : undefined }] : []),
       { key: "local", title: product("obLocal"), sub: product("obLocalSub"), controls: [chooseProgram] },
       { key: "package", title: product("obPackage"), sub: product("obPackageSub"), controls: [chooseFile] },
       { key: "later", title: product("obLater"), sub: product("obLaterSub", engineSettingsPath()) },
     ]);
-    const [download, local, pack] = choices;
+    const choice = (key: Way) => choices.find((c) => c.radio.value === key)!;
+    const download = choice("download"), local = choice("local"), pack = choice("package");
+    if (use && !weights) choice("installed").radio.disabled = true;
+    if (use && applying && r?.task) choice("installed").sub.textContent = product("obTaskCheck");
     // The download's line: what it fetches and its size, how far it is, or why it cannot.
-    if (chain && chain.phase !== "failed") download.sub.textContent = chain.phase === "done" ? product("obDownloadDone") : product("obDownloadRunning", chain.packageName, chain.modelName);
+    if (chain && chain.phase !== "failed") download.sub.textContent = chain.phase === "done" ? product("obDownloadDone") : runningText(chain);
     else if ("reason" in offer) { download.sub.textContent = offer.reason; download.radio.disabled = true; }
-    else download.sub.textContent = product("obDownloadSub", offer.packageName, offer.modelName, offer.size);
+    else download.sub.textContent = offer.present ? product("obDownloadPresent", offer.packageName, offer.modelName) : product("obDownloadSub", offer.packageName, offer.modelName, offer.size);
     if (chain?.phase === "failed") download.sub.textContent = `${product("obDownloadFailed", chain.reason)}\n${download.sub.textContent}`;
     // The existing KataGo chosen and its check.
     if (r?.chosenEngine) {
@@ -215,6 +254,14 @@ export function engineStep(ctx: GuideContext): Step {
     const note = el("p", "ds-note", product("obEngineNote"));
     note.append(" ", settingsLink(ctx, "overview", settingsClosed));
     element.append(note);
+  };
+  /** The folder's row; another folder has other packages, and its engines are to be checked. */
+  const followFolder = (view: WorkbenchView) => {
+    place.update(view);
+    if (view.folder.path === folder) return;
+    folder = view.folder.path;
+    importedPackage = pending = null;
+    if (chosen === "installed") chosen = null;
   };
   const redraw = () => {
     drawn = "";
@@ -239,26 +286,37 @@ export function engineStep(ctx: GuideContext): Step {
     await promise;
     return profiles() !== before;
   };
-  if (state.view) draw(state.view);
+  if (state.view) {
+    place.update(state.view);
+    draw(state.view);
+  }
 
   return {
     element,
     update(view) {
       finishChoice();
+      followFolder(view);
       draw(view);
     },
-    shown: () => { if (state.view) draw(state.view); },
+    shown() {
+      if (state.view) draw(state.view);
+      place.shown();
+    },
     primary() {
       const chain = downloadState();
       const now = way();
       if (listing || now === "later") return { label: product("obNext"), enabled: true };
       if (now === "download") {
-        const running = !!chain && chain.phase !== "failed";
-        return { label: running ? product("obNext") : product("obDownloadContinue"), enabled: running || !("reason" in recommendedDownload()) };
+        const running = !!chain && chain.phase !== "failed", offer = recommendedDownload(), ready = !("reason" in offer);
+        return { label: running || (ready && offer.present) ? product("obNext") : product("obDownloadContinue"), enabled: running || (ready && !folderHeld()) };
       }
       const r = resourceView();
+      if (now === "installed") {
+        const use = installedChoice(), target = use && packageTarget(use);
+        return { label: product("obNext"), enabled: !!r && !!target && !setupBusy() && !folderHeld() && goWeights(r, target.executable).length > 0 };
+      }
       const target = now === "local" ? r?.chosenEngine : importedPackage && packageTarget(importedPackage);
-      return { label: product("obNext"), enabled: !pending && canChooseSetup(target ?? null) };
+      return { label: product("obNext"), enabled: !pending && !folderHeld() && canChooseSetup(target ?? null) };
     },
     async commit() {
       const r = resourceView();
@@ -273,6 +331,16 @@ export function engineStep(ctx: GuideContext): Step {
         return true;
       }
       // Only a profile actually applied goes on; 取消 or a refusal keeps the page.
+      if (now === "installed") {
+        const use = installedChoice(), target = use && packageTarget(use);
+        if (!target) return false;
+        applying = true;
+        try {
+          return await applySetup(target);
+        } finally {
+          applying = false;
+        }
+      }
       if (now === "local" && r?.chosenEngine) return applySetup(r.chosenEngine, r.chosenWeight ?? undefined);
       const target = importedPackage && packageTarget(importedPackage);
       if (now === "package" && target) return applySetup(target);

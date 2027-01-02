@@ -997,9 +997,7 @@ impl Workbench {
         }
         self.batch_paths().for_each(follow);
         self.folder_problem(None);
-        // A preview made for the old folder is not applied to this one.
-        self.stop_java_import_for_exit();
-        self.java_engine_files = None;
+        self.java_import_follow();
         self.resources_follow();
         self.strength_reload_models();
     }

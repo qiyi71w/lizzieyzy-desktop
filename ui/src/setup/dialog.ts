@@ -386,7 +386,7 @@ export async function planSetup(target: ResourceEngineChoice, weight?: string): 
   const profile = profileList(r.setupTargets, true);
   const chosen = await chooseSetup(r, profile, target.executable, weight); if (chosen === null) return;
   const engine = { ...target, updateProfileId: profile.value || null };
-  if (needsCudaCheck(r, engine)) {
+  if (needsCudaCheck(r, engine) || !setupVerified(engine)) {
     const owner = windowInstance;
     if (!await verifySetupChoice(engine, chosen) || owner !== windowInstance) return;
   }
