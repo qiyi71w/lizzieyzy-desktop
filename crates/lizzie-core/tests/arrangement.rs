@@ -834,3 +834,36 @@ fn an_old_place_that_is_the_new_one_loses_nothing() {
         }
     }
 }
+
+/// An arrangement into one folder is cut off, and the next start arranges into another one: what has
+/// the name of the cut-off copy there is the user's. The copy goes once its own folder is in use
+/// again, and then its name is the user's there too.
+#[test]
+fn an_arrangement_that_goes_on_in_another_folder_takes_nothing_there_for_its_copy() {
+    for at in 1.. {
+        let mut s = old_layout(false);
+        let (one, other) = (s.dir.path().join("disk/one"), s.dir.path().join("disk/other"));
+        s.roots.resources = one.clone();
+        let files = Fake { other_volume: Some(s.dir.path().join("disk")), end_at: Some(at), ..Fake::default() };
+        s.arrange(&files);
+        if !files.ended.get() {
+            break;
+        }
+        let context = format!("{at} {:?}", files.log.borrow().last());
+        let whole = || Fake { other_volume: Some(s.dir.path().join("disk")), ..Fake::default() };
+        let users = [&one, &other].map(|folder| folder.join("games/MyGames.move-0.1.0/only.sgf"));
+        write(&users[1], b"(;C[only])");
+        s.roots.resources = other;
+        finished(&s.arrange(&whole()));
+        assert!(users[1].exists(), "{context}");
+        assert!(tree(&s.roots.resources).values().any(|content| content == b"(;C[mine])") || one.join("games").join(MINE).exists(), "{context}");
+
+        s.roots.resources = one.clone();
+        finished(&s.arrange(&whole()));
+        let partial: Vec<PathBuf> = tree(&one).into_keys().filter(|path| text(path).contains(migration::PARTIAL)).collect();
+        assert!(partial.is_empty(), "{context}: {partial:?}");
+        write(&users[0], b"(;C[only])");
+        finished(&s.arrange(&whole()));
+        assert!(users[0].exists(), "{context}");
+    }
+}

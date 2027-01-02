@@ -546,13 +546,39 @@ pub(super) struct Journal {
 impl Journal {
     /// The journal's lines; a line cut off by an interruption is passed over.
     pub(super) fn read(bytes: &[u8]) -> Journal {
+        Journal::read_where(bytes, |_, _| true)
+    }
+
+    /// [`Journal::read`] for a move from `from` to `to`, where earlier ones may have gone to another
+    /// folder: what they say of their destination (the copies under way, the new names, whether the
+    /// settings followed) is not about `to`. A destination in the source folder is the same one
+    /// wherever that is now.
+    pub(super) fn read_for(bytes: &[u8], from: &Path, to: &Path) -> Journal {
+        fn place<'a>(from: &Path, to: &'a Path) -> &'a Path {
+            to.strip_prefix(from).unwrap_or(to)
+        }
+        Journal::read_where(bytes, |began, went| place(Path::new(began), Path::new(went)) == place(from, to))
+    }
+
+    /// The lines, those about a destination only after a [`Line::Start`] whose folders are `ours`.
+    fn read_where(bytes: &[u8], ours: impl Fn(&str, &str) -> bool) -> Journal {
+        let mut here = true;
         let mut journal = Journal {
             cut: bytes.last().is_some_and(|b| *b != b'\n'),
             ..Journal::default()
         };
         for line in bytes.split(|b| *b == b'\n') {
             match serde_json::from_slice(line) {
-                Ok(Line::Start { .. }) => journal.start(),
+                Ok(Line::Start { from, to }) => {
+                    here = ours(&from, &to);
+                    if here {
+                        journal.start();
+                    } else {
+                        // The next change here begins with a line of its own.
+                        journal.started = false;
+                    }
+                }
+                Ok(Line::Placing(_) | Line::Copying(_) | Line::Released(_) | Line::Renamed { .. } | Line::Settings) if !here => {}
                 Ok(Line::Placing(path)) => {
                     journal.placing.insert(path);
                 }
@@ -855,6 +881,7 @@ impl<'a> Mover<'a> {
     fn release(&mut self, partial: &Path) -> io::Result<()> {
         let name = key(partial.strip_prefix(self.to).unwrap_or(partial));
         if self.journal.copying.contains(&name) {
+            self.begin()?;
             self.record(&Line::Released(name.clone()))?;
             self.journal.copying.remove(&name);
         }

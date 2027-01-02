@@ -76,7 +76,7 @@ pub fn run(roots: &StorageRoots, migrated: &migration::Outcome, files: &dyn File
     let mut done = Arrangement::default();
     let path = roots.local_data.join(JOURNAL);
     let (journal, readable) = match files.read(&path) {
-        Ok(bytes) => (Journal::read(&bytes.unwrap_or_default()), true),
+        Ok(bytes) => (Journal::read_for(&bytes.unwrap_or_default(), &roots.local_data, &roots.resources), true),
         Err(e) => {
             done.error = Some(e);
             (Journal::default(), false)
