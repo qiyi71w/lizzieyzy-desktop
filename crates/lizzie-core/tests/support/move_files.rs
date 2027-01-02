@@ -4,7 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use lizzie_core::storage::migration::{Files, Kind, SystemFiles};
@@ -141,7 +141,8 @@ impl Files for Fake {
     }
     fn sync(&self, path: &Path) -> io::Result<()> {
         self.change(format!("sync {}", path.display()), || {})?;
-        SystemFiles.sync(&self.at(path))
+        // No test can see what a flush adds, and thousands of them take minutes on Windows.
+        self.at(path).symlink_metadata().map(|_| ())
     }
     fn digest(&self, file: &Path) -> io::Result<(u64, [u8; 32])> {
         self.alive()?;
@@ -160,10 +161,9 @@ impl Files for Fake {
         SystemFiles.read(file)
     }
     fn append(&self, file: &Path, text: &str) -> io::Result<()> {
-        self.change(format!("journal {}", text.trim()), || {
-            SystemFiles.append(file, &text[..text.len() / 2]).unwrap();
-        })?;
-        SystemFiles.append(file, text)
+        let append = |text: &str| std::fs::OpenOptions::new().create(true).append(true).open(file)?.write_all(text.as_bytes());
+        self.change(format!("journal {}", text.trim()), || append(&text[..text.len() / 2]).unwrap())?;
+        append(text)
     }
     fn store_resource_paths(&self, config_file: &Path, resources_dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
         self.change("settings".into(), || {})?;
