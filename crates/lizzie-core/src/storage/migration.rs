@@ -100,6 +100,11 @@ pub trait Files {
     /// The volume the existing folder `dir` is on (Unix: its device; Windows: the volume serial
     /// number): two folders with the same one are on one volume.
     fn volume(&self, dir: &Path) -> io::Result<u64>;
+    /// Whether `a` and `b` are one folder on disk, however each is written; one that is not there
+    /// is no other one.
+    fn same_folder(&self, a: &Path, b: &Path) -> io::Result<bool> {
+        super::same_folder(a, b)
+    }
 }
 
 /// [`Files`] on the file system.

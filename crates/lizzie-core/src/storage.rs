@@ -22,6 +22,7 @@ pub mod migration;
 pub mod place;
 pub mod portable;
 pub mod process_lock;
+pub mod uninstall;
 
 use std::path::{Path, PathBuf};
 

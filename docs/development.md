@@ -376,6 +376,36 @@ Tauri CLI's appimagetool and the AppImage's own runtime. The runtime keeps its e
 permissions in both packages, also when the AppImage runs with `--appimage-extract-and-run`. The
 Windows packages do not carry it.
 
+The Windows installer is made from this repository's own NSIS template and language files
+(`src-tauri/nsis/`, named in `src-tauri/tauri.conf.json`), because Tauri's uninstaller has one
+option that deletes all data. They are copies of the files in `tauri-bundler` 2.10.3, the version in
+the pinned `@tauri-apps/cli` 2.12.3, and differ in the uninstaller (the two options on its
+confirm page, the page that lists what was not deleted, and its language, which follows the
+system) and in how the installer replaces another version: it runs that version's uninstaller with
+`/P`, which shows no page to choose data on and deletes none, also in versions with Tauri's own
+uninstaller, and asks first when the program is running. `/UPDATE` would not do: Tauri's
+uninstaller still shows its option with it, and leaves shortcuts that point to the old folder when
+another one is chosen. The script only collects the choices and shows the program's answers. Before
+the program is removed it runs `<program> --uninstall-info` and `--uninstall-delete`
+(`src-tauri/src/uninstall.rs`); what each option deletes is decided in
+`crates/lizzie-core/src/storage/uninstall.rs` and tested in
+`crates/lizzie-core/tests/uninstall.rs`. The program's answers are worded in
+`src-tauri/nsis/uninstall.json`, in the installer's five languages.
+
+A custom template does not follow Tauri. Whenever `@tauri-apps/cli` is upgraded:
+
+1. Find the `tauri-bundler` version of the new CLI: the version in `crates/tauri-bundler/Cargo.toml`
+   at the CLI's release tag (`@tauri-apps/cli-v<version>`) in the Tauri repository.
+2. Download both versions of the crate
+   (`https://static.crates.io/crates/tauri-bundler/tauri-bundler-<version>.crate`, a `.tar.gz`) and
+   compare `src/bundle/windows/nsis/` in them: `installer.nsi`, the five files in `languages/` that
+   are used here, and `mod.rs`, `utils.nsh` and `FileAssociation.nsh`, which the template depends on.
+3. Apply the template's and the language files' changes here and update the version and commit in
+   the head comments. `diff` against the new originals must then show only the head comments, the
+   places marked `LizzieYzy Next:` and the strings from `deleteSettings` on.
+4. Build the installer on Windows and try the uninstaller: with nothing ticked, with each option,
+   silently (`/S`), and an update over an installed version, also with *Uninstall before installing*.
+
 `--identity acceptance` builds the same program as *LizzieYzy Next Acceptance*: identifier
 `cn.lizzieyzy.desktop.acceptance`, binary `lizzieyzy-next-acceptance`, its own
 install location, package name and data directories, and the acceptance channel compiled in

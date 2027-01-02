@@ -74,6 +74,23 @@ pub fn storage_roots(identifier: &str) -> Option<(StorageRoots, Option<ExistingD
     }
 }
 
+/// The storage roots for the uninstaller's commands ([`crate::uninstall`]): as [`storage_roots`]
+/// has them, but nothing is asked, reported or made. A Roaming folder that cannot be reached is
+/// named all the same, so that what is in it is told as not deleted.
+pub fn uninstall_roots(identifier: &str) -> Option<StorageRoots> {
+    let local_data = dirs::data_local_dir()?;
+    let config = dirs::config_dir();
+    #[cfg(windows)]
+    let config = config.or_else(roaming_unverified);
+    let system = SystemDirs {
+        config: config?,
+        cache: dirs::cache_dir().unwrap_or_else(|| local_data.clone()),
+        local_data,
+    };
+    let program = std::env::current_exe().ok();
+    Some(StorageRoots::resolve(Platform::current(), identifier, &system, program.as_deref().and_then(Path::parent)))
+}
+
 /// Where Windows has Roaming, without checking that the folder can be reached
 /// (`KF_FLAG_DONT_VERIFY`; `dirs` checks, and names nothing while the folder is unreachable).
 #[cfg(windows)]

@@ -171,6 +171,10 @@ impl Files for Fake {
         self.alive()?;
         SystemFiles.link_target(&self.at(link))
     }
+    fn same_folder(&self, a: &Path, b: &Path) -> io::Result<bool> {
+        self.alive()?;
+        SystemFiles.same_folder(&self.at(a), &self.at(b))
+    }
     fn volume(&self, dir: &Path) -> io::Result<u64> {
         self.alive()?;
         Ok(

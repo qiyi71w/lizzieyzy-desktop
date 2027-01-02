@@ -54,6 +54,7 @@ mod tsumego_capture;
 mod tsumego_image;
 mod tsumego_tool;
 mod tuning;
+mod uninstall;
 mod update;
 mod web_board;
 mod yike_browser;
@@ -3140,6 +3141,17 @@ pub fn update_helper() -> Option<i32> {
     update::helper()
 }
 
+/// When this process was started by the Windows uninstaller for its data, does that and returns the
+/// exit code; the program does not start.
+pub fn uninstall_command() -> Option<i32> {
+    uninstall::run(|| startup::uninstall_roots(&context().config().identifier))
+}
+
+/// The program's configuration and embedded files. The macro may be used once in a program.
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 /// Writes what the move of version 0.1.0's data did to the log; true when it is unfinished.
 fn log_data_move(log: &logging::Log, outcome: &storage_migration::Outcome) -> bool {
     use storage_migration::Outcome;
@@ -3424,7 +3436,7 @@ fn start(
 }
 
 pub fn run() {
-    let context = tauri::generate_context!();
+    let context = context();
     let (roots, existing, around) = startup::storage_roots(&context.config().identifier)
         .map_or((None, None, Surroundings::default()), |(roots, existing, around)| (Some(roots), existing, around));
     let logs = roots.as_ref().map(|roots| roots.storage().logs_dir);

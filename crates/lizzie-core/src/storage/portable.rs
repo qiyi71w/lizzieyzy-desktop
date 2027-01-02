@@ -64,7 +64,7 @@ const STAGED: &str = "copy";
 const PLACING: &str = "placing.json";
 
 /// The 引擎与棋谱文件夹's name in the portable program's `user-data/`.
-const RESOURCES: &str = "resources";
+pub(super) const RESOURCES: &str = "resources";
 
 /// WebView2's own folder in its data directory. The portable program's web view already has its
 /// own when the question is asked (it shows the question), and the web pages' data (sign-ins,

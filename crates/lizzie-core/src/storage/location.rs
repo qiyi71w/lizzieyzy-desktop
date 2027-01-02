@@ -169,6 +169,18 @@ pub fn write(
     Ok(())
 }
 
+/// Removes the record: from then on the folder is the default one.
+pub fn clear(local_data: &Path, files: &dyn Files) -> io::Result<()> {
+    let file = record_file(local_data);
+    if files.kind(&file)?.is_none() {
+        return Ok(());
+    }
+    files.remove_file(&file)?;
+    // The removed name; the record is gone either way.
+    let _ = files.sync(local_data);
+    Ok(())
+}
+
 /// The 引擎与棋谱文件夹 in use, for whoever makes files in it: a chosen one that is not there is
 /// never made again.
 #[derive(Clone, Debug, Default)]
